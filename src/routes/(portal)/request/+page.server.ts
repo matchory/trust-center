@@ -20,6 +20,7 @@ import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Answers that carry what a visitor typed, their address included. */
@@ -33,7 +34,7 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 	// and the action has already marked that private — Kit refuses a header set
 	// twice.
 	if (request.method === 'GET' || request.method === 'HEAD') {
-		setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+		setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 	}
 
 	const db = getDb();

@@ -9,6 +9,7 @@ import { listPublicUpdates } from '#lib/server/content/updates.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { BUNDLE_MAX_BYTES, publicPackFiles } from '#lib/server/delivery/bundle.ts';
 import { firstSentence } from '#lib/markdown/plain.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { PageServerLoad } from './$types';
 
 /** The register shows the start of the list; the documents page has the rest (spec §6.2). */
@@ -53,7 +54,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 		shown: group.controls.length
 	}));
 
-	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 	return {
 		certifications,
 		// A section link is offered only where that section exists, so the panel

@@ -1,8 +1,9 @@
 /**
  * What an editor's form holds, by input name, for the save bar to tell what a
  * person changed since the page loaded or last saved. A list per name because
- * repeated fields are `name="x"` repeated, and their order is the order the
- * server stores (linked evidence), so a reorder is a change.
+ * repeated fields are `name="x"` repeated. Order is compared too: no editor
+ * reorders a repeated field without changing its members, so this never counts
+ * a change nobody made.
  */
 export type FormSnapshot = Map<string, string[]>;
 

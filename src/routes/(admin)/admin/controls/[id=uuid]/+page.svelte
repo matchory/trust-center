@@ -18,6 +18,7 @@
 	import { CONTROL_STATUSES, SHOWN_CONTROL_STATUSES } from '#lib/content-types.ts';
 	import { endonym, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
 	import { tierLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
@@ -57,7 +58,7 @@
 		!data.control.published
 			? m.admin_control_unpublished()
 			: shown(data.control.status)
-				? m.admin_control_live()
+				? m.admin_control_live({ seconds: PORTAL_CACHE_SECONDS })
 				: m.admin_control_not_shown()
 	);
 	const saveLabel = $derived(
@@ -231,7 +232,9 @@
 
 		<HistoryPanel
 			entries={data.history}
-			allHref={localizePath('/admin/audit', data.locale)}
+			allHref={data.staff.role === 'admin'
+				? `${localizePath('/admin/audit', data.locale)}?subjectType=control&subjectId=${data.control.id}`
+				: null}
 			locale={data.locale}
 		/>
 

@@ -18,18 +18,52 @@ import {
 	document as documentTable,
 	documentCategory
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, signInAsApprover, submitAndWait } from '../helpers/admin';
 
 type Db = ReturnType<typeof createDb>['db'];
+
+/**
+ * A connection per test, closed in the test's own `finally`: one shared from
+ * `beforeAll` is closed by `afterAll` while a timed-out test's cleanup still
+ * needs it, and the group it seeded is then left behind. Every row a test
+ * seeds is noted here the moment it exists, so `close` removes it even when
+ * seeding fails part-way.
+ */
+function openDb() {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const groups: string[] = [];
+	const categories: string[] = [];
+	return {
+		db,
+		groups,
+		categories,
+		async close() {
+			try {
+				for (const id of groups) await removeGroup(db, id);
+				for (const id of categories) {
+					await db.delete(documentTable).where(eq(documentTable.categoryId, id));
+					await db.delete(documentCategory).where(eq(documentCategory.id, id));
+				}
+			} finally {
+				await close();
+			}
+		}
+	};
+}
+
+type Fixture = ReturnType<typeof openDb>;
 
 /**
  * One group of three controls, named in German, in a database shared with
  * every other `app` spec: each test asserts inside its own group's section,
  * so the groups other files leave behind never enter an assertion.
  */
-async function seedGroup(db: Db) {
+async function seedGroup({ db, groups }: Fixture) {
 	const suffix = randomUUID().slice(0, 8);
 	const groupId = await createControlGroup(db, { slug: `order-${suffix}` });
+	groups.push(groupId);
 	const groupName = `Reihenfolge ${suffix}`;
 	await setControlGroupTranslation(db, groupId, 'de', { name: groupName, description: null });
 
@@ -74,22 +108,13 @@ async function moved(page: Page, move: () => Promise<unknown>) {
 	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
 }
 
-// A connection per test, closed in the test's own `finally`: one shared from
-// `beforeAll` is closed by `afterAll` while a timed-out test's cleanup still
-// needs it, and the group it seeded is then left behind.
-function openDb() {
-	const databaseUrl = process.env.DATABASE_URL;
-	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
-	return createDb(databaseUrl);
-}
-
 test.describe('controls list', () => {
 	test('controls are listed by group, with names, and reordered from the keyboard', async ({
 		page
 	}) => {
-		const { db, close } = openDb();
-		const { groupId, groupName, ids } = await seedGroup(db);
+		const fx = openDb();
 		try {
+			const { groupId, groupName, ids } = await seedGroup(fx);
 			await signInAsAdmin(page);
 			await gotoAdmin(page, '/de/admin/controls');
 
@@ -103,14 +128,12 @@ test.describe('controls list', () => {
 			await gotoAdmin(page, '/de/admin/controls');
 			expect(await orderIn(page, groupId)).toEqual([ids[0], ids[2], ids[1]]);
 		} finally {
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
 		}
 	});
 
 	test('a control is reordered by dragging', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids } = await seedGroup(db);
+		const fx = openDb();
 		// The list is the first console page that drags: a library that wrote a
 		// style attribute or injected a stylesheet would be refused by
 		// `style-src 'self'`, and the drag would still appear to work. Only what
@@ -127,6 +150,7 @@ test.describe('controls list', () => {
 		const violations = () =>
 			page.evaluate(() => [...(window as unknown as { cspViolations: string[] }).cspViolations]);
 		try {
+			const { groupId, ids } = await seedGroup(fx);
 			await signInAsAdmin(page);
 			await gotoAdmin(page, '/de/admin/controls');
 			const before = await violations();
@@ -139,48 +163,64 @@ test.describe('controls list', () => {
 			await gotoAdmin(page, '/de/admin/controls');
 			expect(await orderIn(page, groupId)).toEqual([ids[1], ids[0], ids[2]]);
 		} finally {
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
 		}
 	});
 
 	test('a stale reorder is refused', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids, suffix } = await seedGroup(db);
+		const fx = openDb();
 		try {
+			const { groupId, ids, suffix } = await seedGroup(fx);
 			await signInAsAdmin(page);
 			await gotoAdmin(page, '/de/admin/controls');
 
 			// Somebody else adds a control to the group after the page loaded, so
 			// the order the page submits no longer names every control in it.
-			await createControl(db, { slug: `order-${suffix}-4`, groupId, position: 3 });
+			await createControl(fx.db, { slug: `order-${suffix}-4`, groupId, position: 3 });
 
 			await page.getByTestId(`control-menu-${ids[2]}`).click();
 			await page.getByTestId(`control-${ids[2]}`).getByTestId('move-up').click();
 
 			await expect(page.getByTestId('reorder-refused')).toBeVisible();
 		} finally {
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
 		}
 	});
 });
 
-test.describe('controls editor', () => {
-	/** A second group to move a control into, named in German as the select shows it. */
-	async function seedOtherGroup(db: Db, suffix: string) {
-		const id = await createControlGroup(db, { slug: `other-${suffix}` });
-		const name = `Andere ${suffix}`;
-		await setControlGroupTranslation(db, id, 'de', { name, description: null });
-		return { id, name };
-	}
+/** A second group to move a control into, named in German as the select shows it. */
+async function seedOtherGroup({ db, groups }: Fixture, suffix: string) {
+	const id = await createControlGroup(db, { slug: `other-${suffix}` });
+	groups.push(id);
+	const name = `Andere ${suffix}`;
+	await setControlGroupTranslation(db, id, 'de', { name, description: null });
+	return { id, name };
+}
 
+/** Two documents to link as evidence, titled by their slugs. */
+async function seedDocuments({ db, categories }: Fixture, suffix: string) {
+	const categoryId = await createCategory(db, { slug: `evidence-${suffix}` });
+	categories.push(categoryId);
+	const first = await createDocument(db, { slug: `evidence-a-${suffix}`, categoryId });
+	const second = await createDocument(db, { slug: `evidence-b-${suffix}`, categoryId });
+	return { first, second };
+}
+
+async function linkedEvidence(db: Db, controlId: string) {
+	const rows = await db
+		.select({ documentId: controlEvidence.documentId })
+		.from(controlEvidence)
+		.where(eq(controlEvidence.controlId, controlId));
+	return rows.map((row) => row.documentId);
+}
+
+test.describe('controls editor', () => {
 	test('one save writes the group and both languages', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids, suffix } = await seedGroup(db);
-		const other = await seedOtherGroup(db, suffix);
-		const controlId = ids[0]!;
+		const fx = openDb();
 		try {
+			const { ids, suffix } = await seedGroup(fx);
+			const other = await seedOtherGroup(fx, suffix);
+			const controlId = ids[0]!;
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
 
@@ -195,28 +235,47 @@ test.describe('controls editor', () => {
 			await expect(page.getByTestId('translation-title-en')).toHaveValue(`New ${suffix}`);
 			await expect(page.locator('select[name="groupId"]')).toHaveValue(other.id);
 
-			const events = await db
+			const events = await fx.db
 				.select({ action: auditEvent.action })
 				.from(auditEvent)
 				.where(and(eq(auditEvent.subjectType, 'control'), eq(auditEvent.subjectId, controlId)));
 			expect(events.map((event) => event.action)).toEqual(
 				expect.arrayContaining(['control.updated', 'control.translation.updated'])
 			);
+
+			// The history's way to the whole record: the audit log, narrowed to this control.
+			await page.getByTestId('history-all').click();
+			await expect(page.getByTestId('audit-filter-subject')).toBeVisible();
+			const actions = await page.getByTestId(/^audit-action-/).allTextContents();
+			expect(actions.length).toBeGreaterThanOrEqual(2);
+			for (const action of actions) expect(action).toContain('control.');
 		} finally {
-			await removeGroup(db, other.id);
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
+		}
+	});
+
+	// The audit log is admin only: an approver is not offered a link that answers 403.
+	test("an approver's history has no link to the audit log", async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { ids } = await seedGroup(fx);
+			await signInAsApprover(page);
+			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
+			await expect(page.getByTestId('history')).toBeVisible();
+			await expect(page.getByTestId('history-all')).toHaveCount(0);
+		} finally {
+			await fx.close();
 		}
 	});
 
 	// The English title is the second step; past the operation's bound it is
 	// refused, and the group the first step already wrote must roll back with it.
 	test('a refused save writes nothing', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids, suffix } = await seedGroup(db);
-		const other = await seedOtherGroup(db, suffix);
-		const controlId = ids[0]!;
+		const fx = openDb();
 		try {
+			const { groupId, ids, suffix } = await seedGroup(fx);
+			const other = await seedOtherGroup(fx, suffix);
+			const controlId = ids[0]!;
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
 
@@ -230,22 +289,20 @@ test.describe('controls editor', () => {
 			page.once('dialog', (dialog) => dialog.accept());
 			await page.reload();
 			await expect(page.locator('select[name="groupId"]')).toHaveValue(groupId);
-			const [row] = await db
+			const [row] = await fx.db
 				.select({ groupId: control.groupId })
 				.from(control)
 				.where(eq(control.id, controlId));
 			expect(row?.groupId).toBe(groupId);
 		} finally {
-			await removeGroup(db, other.id);
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
 		}
 	});
 
 	test('the rail says what saving does', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids, suffix } = await seedGroup(db);
+		const fx = openDb();
 		try {
+			const { ids, suffix } = await seedGroup(fx);
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
 
@@ -254,21 +311,20 @@ test.describe('controls editor', () => {
 			);
 			await submitAndWait(page, 'publish-toggle', '?/setPublished');
 			await expect(page.getByTestId('publish-sentence')).toHaveText(
-				'Im Portal sichtbar. Was Sie speichern, sehen Besuchende sofort.'
+				'Im Portal sichtbar. Was Sie speichern, erscheint dort innerhalb von 60 Sekunden.'
 			);
 
 			await page.getByTestId('translation-title-de').fill(`Live ${suffix}`);
-			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern, sofort im Portal');
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern, live im Portal');
 		} finally {
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
 		}
 	});
 
 	test('publishing waits for unsaved changes', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids, suffix } = await seedGroup(db);
+		const fx = openDb();
 		try {
+			const { ids, suffix } = await seedGroup(fx);
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
 
@@ -278,22 +334,20 @@ test.describe('controls editor', () => {
 				page.getByText('Speichern oder verwerfen Sie zuerst Ihre Änderungen.')
 			).toBeVisible();
 		} finally {
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
 		}
 	});
 
 	test('leaving with unsaved changes asks', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids, suffix } = await seedGroup(db);
+		const fx = openDb();
 		try {
+			const { ids, suffix } = await seedGroup(fx);
 			await signInAsAdmin(page);
 			const path = `/de/admin/controls/${ids[0]}`;
 			await gotoAdmin(page, path);
-			const documents = page.getByRole('navigation', { name: 'Verwaltung' }).getByRole('link', {
-				name: 'Dokumente',
-				exact: true
-			});
+			const documents = page
+				.getByRole('navigation', { name: 'Verwaltung' })
+				.getByRole('link', { name: 'Dokumente', exact: true });
 
 			await page.getByTestId('translation-title-de').fill(`Verlassen ${suffix}`);
 			let asked = 0;
@@ -314,55 +368,77 @@ test.describe('controls editor', () => {
 			await expect(page).toHaveURL(/\/de\/admin\/documents$/);
 			expect(asked).toBe(1);
 		} finally {
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
 		}
 	});
 
-	// The picker changes the form by script; the save bar must still see it.
+	// The picker changes the form by script; the save bar must still see it, and
+	// the keyboard must stay with the picker as its buttons come and go.
 	test('evidence is linked and unlinked from the picker', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids, suffix } = await seedGroup(db);
-		const categoryId = await createCategory(db, { slug: `evidence-${suffix}` });
-		const first = await createDocument(db, { slug: `evidence-a-${suffix}`, categoryId });
-		const second = await createDocument(db, { slug: `evidence-b-${suffix}`, categoryId });
-		const controlId = ids[0]!;
-		const linked = async () =>
-			(
-				await db
-					.select({ documentId: controlEvidence.documentId })
-					.from(controlEvidence)
-					.where(eq(controlEvidence.controlId, controlId))
-			).map((row) => row.documentId);
+		const fx = openDb();
 		try {
+			const { ids, suffix } = await seedGroup(fx);
+			const { first, second } = await seedDocuments(fx, suffix);
+			const controlId = ids[0]!;
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+			// With JavaScript the hidden inputs submit, never the `<noscript>` select.
+			await expect(page.locator('select[name="evidence"]')).toHaveCount(0);
 
-			await page.getByTestId('evidence-add').click();
+			const add = page.getByTestId('evidence-add');
+			await add.click();
+			await expect(page.getByTestId(`evidence-option-${first}`)).toBeVisible();
 			await page.getByRole('searchbox').fill(`evidence-b-${suffix}`);
 			await expect(page.getByTestId(`evidence-option-${first}`)).toHaveCount(0);
 			await page.getByTestId(`evidence-option-${second}`).click();
-			await expect(page.getByTestId(`evidence-chip-${second}`)).toBeVisible();
+			const secondChip = page.getByTestId(`evidence-chip-${second}`);
+			await expect(secondChip.getByRole('button')).toBeFocused();
 			await expect(page.getByTestId('save-bar-changes')).toContainText('Nachweise');
-			await submitAndWait(page, 'save-bar-save', '?/save');
-			expect(await linked()).toEqual([second]);
 
-			await page.getByTestId(`evidence-chip-${second}`).getByRole('button').click();
+			// Escape closes the search and hands the keyboard back to its button.
+			await add.click();
+			await expect(page.getByRole('searchbox')).toBeFocused();
+			await page.keyboard.press('Escape');
+			await expect(page.getByRole('searchbox')).toBeHidden();
+			await expect(add).toBeFocused();
+
+			await add.click();
+			await page.getByTestId(`evidence-option-${first}`).click();
+			// Nothing left to link says so, rather than showing an empty list.
+			await add.click();
+			await expect(page.getByTestId('evidence-none-left')).toHaveText('Keine weiteren Dokumente.');
+			await page.keyboard.press('Escape');
+
 			await submitAndWait(page, 'save-bar-save', '?/save');
-			expect(await linked()).toEqual([]);
+			// Stored as a set: the table has no order column.
+			expect((await linkedEvidence(fx.db, controlId)).sort()).toEqual([first, second].sort());
+
+			// Loaded with evidence, an unrelated edit is the only change counted.
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+			await page.getByTestId('translation-title-de').fill(`Mit Nachweis ${suffix}`);
+			await expect(page.getByTestId('save-bar-changes')).toHaveText(
+				'1 ungespeicherte Änderung: Titel (Deutsch)'
+			);
+			await page.getByTestId('save-bar-discard').click();
+
+			// Removing hands focus to the next chip, then to the last one left, then
+			// to the add button.
+			await page.getByTestId(`evidence-chip-${second}`).getByRole('button').click();
+			await expect(page.getByTestId(`evidence-chip-${first}`).getByRole('button')).toBeFocused();
+			await page.getByTestId(`evidence-chip-${first}`).getByRole('button').click();
+			await expect(add).toBeFocused();
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			expect(await linkedEvidence(fx.db, controlId)).toEqual([]);
 		} finally {
-			await removeGroup(db, groupId);
-			await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
-			await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
-			await close();
+			await fx.close();
 		}
 	});
 
 	test('the address is folded away and warns once published', async ({ page }) => {
-		const { db, close } = openDb();
-		const { groupId, ids } = await seedGroup(db);
-		await db.update(control).set({ published: true }).where(eq(control.id, ids[1]!));
+		const fx = openDb();
 		try {
+			const { ids } = await seedGroup(fx);
+			await fx.db.update(control).set({ published: true }).where(eq(control.id, ids[1]!));
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
 			const slug = page.locator('input[name="slug"]');
@@ -376,8 +452,38 @@ test.describe('controls editor', () => {
 				page.getByText('Wenn Sie sie ändern, funktionieren Links mit der alten Adresse nicht mehr.')
 			).toBeVisible();
 		} finally {
-			await removeGroup(db, groupId);
-			await close();
+			await fx.close();
+		}
+	});
+});
+
+test.describe('controls editor without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	// The chips need a script; the `<noscript>` select is the whole selection then.
+	test('evidence is linked through the select', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { ids, suffix } = await seedGroup(fx);
+			const { first, second } = await seedDocuments(fx, suffix);
+			const controlId = ids[0]!;
+			await fx.db.insert(controlEvidence).values({ controlId, documentId: first });
+			await signInAsAdmin(page);
+			await page.goto(`/de/admin/controls/${controlId}`);
+
+			const select = page.locator('select[name="evidence"]');
+			await expect(select).toHaveValues([first]);
+			await select.selectOption([first, second]);
+			await page.getByTestId('save-bar-save').click();
+			await expect(page.locator('select[name="evidence"]')).toHaveValues([first, second]);
+			expect((await linkedEvidence(fx.db, controlId)).sort()).toEqual([first, second].sort());
+
+			await page.locator('select[name="evidence"]').selectOption([second]);
+			await page.getByTestId('save-bar-save').click();
+			await expect(page.locator('select[name="evidence"]')).toHaveValues([second]);
+			expect(await linkedEvidence(fx.db, controlId)).toEqual([second]);
+		} finally {
+			await fx.close();
 		}
 	});
 });

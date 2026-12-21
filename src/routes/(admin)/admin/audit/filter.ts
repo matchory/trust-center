@@ -4,6 +4,9 @@ export function text(params: URLSearchParams, key: string): string {
 	return params.get(key)?.trim() ?? '';
 }
 
+/** The shape of every `subject_type` the log records (`control`, `document_file`). */
+const SUBJECT_TYPE = /^[a-z][a-z_]*$/;
+
 /**
  * A `<input type="date">` submits `YYYY-MM-DD` or nothing. Anything else is a
  * hand-edited URL: it is dropped rather than 400'd, because a filter that
@@ -39,6 +42,11 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 	const to = text(params, 'to');
 	const before = text(params, 'before');
 	const after = text(params, 'after');
+	// One item's history, as an editor's history panel links to it. Both or
+	// neither: a subject id means nothing without the type it belongs to.
+	const subjectType = text(params, 'subjectType');
+	const subjectId = text(params, 'subjectId');
+	const subject = SUBJECT_TYPE.test(subjectType) && subjectId !== '';
 
 	return {
 		action: action || undefined,
@@ -46,6 +54,8 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 		from: day(from, false),
 		to: day(to, true),
 		beforeSeq: /^\d+$/.test(before) ? BigInt(before) : undefined,
-		afterSeq: /^\d+$/.test(after) ? BigInt(after) : undefined
+		afterSeq: /^\d+$/.test(after) ? BigInt(after) : undefined,
+		subjectType: subject ? subjectType : undefined,
+		subjectId: subject ? subjectId : undefined
 	};
 }

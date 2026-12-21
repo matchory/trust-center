@@ -60,9 +60,15 @@
 		setChanged([]);
 	}
 
+	// After the first flush, not at mount: an input a component draws only once
+	// it has mounted (the evidence picker's, which `<noscript>` stands in for
+	// without JavaScript) is not in the DOM yet when this runs, and would later
+	// read as a change nobody made.
 	onMount(() => {
-		resnapshot();
-		mounted = true;
+		void tick().then(() => {
+			resnapshot();
+			mounted = true;
+		});
 	});
 
 	// A successful save is the new baseline, read once the reloaded data is in

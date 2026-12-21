@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPublicControlGroups } from '#lib/server/content/controls.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
@@ -20,6 +21,6 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 		hasEvidence: group.controls.some((item) => item.evidence.length > 0)
 	}));
 
-	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 	return { groups };
 };

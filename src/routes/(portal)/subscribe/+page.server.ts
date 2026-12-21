@@ -14,13 +14,14 @@ import {
 	subscribe,
 	subscriptionLocale
 } from '#lib/server/subscriptions/index.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ setHeaders }) => {
 	// A public form, identical for everyone, so it stays cacheable exactly as
 	// /request is. The confirm and manage pages are NOT — they carry a token,
 	// and spec §10.3 is where that divergence is argued.
-	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 };
 
 // The submitted choices travel back with every refusal so the page can redraw

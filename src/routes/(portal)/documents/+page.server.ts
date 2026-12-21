@@ -3,6 +3,7 @@ import { DOCUMENT_TIERS } from '#lib/content-types.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) => {
@@ -43,7 +44,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 	// Locale lives in the path, so this response varies by nothing a cache
 	// cannot see. Short and revalidatable rather than long: an operator
 	// publishing a new AVV expects it visible in seconds.
-	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 
 	return {
 		categories,

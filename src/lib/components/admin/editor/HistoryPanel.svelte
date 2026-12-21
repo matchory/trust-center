@@ -18,8 +18,11 @@
 		locale
 	}: {
 		entries: { id: string; at: Date; action: string; sentence: string }[];
-		/** The audit log, filtered to this item. */
-		allHref: string;
+		/**
+		 * The audit log, filtered to this item; null where the viewer may not open
+		 * the log (it is admin only), since a link there would only answer 403.
+		 */
+		allHref: string | null;
 		locale: string;
 	} = $props();
 </script>
@@ -37,7 +40,13 @@
 			<li class="text-ink-muted">{m.admin_no_entries()}</li>
 		{/each}
 	</ul>
-	<a href={allHref} class="mt-3 inline-block text-sm text-accent underline underline-offset-4">
-		{m.admin_history_all()}
-	</a>
+	{#if allHref}
+		<a
+			href={allHref}
+			data-testid="history-all"
+			class="mt-3 inline-block text-sm text-accent underline underline-offset-4"
+		>
+			{m.admin_history_all()}
+		</a>
+	{/if}
 </Panel>

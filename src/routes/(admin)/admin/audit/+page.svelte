@@ -54,6 +54,15 @@
      `before` and `after` is deliberate: changing the filter starts paging over. -->
 <form method="GET" data-testid="audit-filters" class="mb-4">
 	<Panel>
+		<!-- One item's history, reached from its editor. Kept through a change of
+		     the other filters; "clear" drops it with them. -->
+		{#if data.filter.subjectId}
+			<input type="hidden" name="subjectType" value={data.filter.subjectType} />
+			<input type="hidden" name="subjectId" value={data.filter.subjectId} />
+			<p class="mb-3 text-sm text-ink-muted" data-testid="audit-filter-subject">
+				{m.admin_audit_filter_subject()}
+			</p>
+		{/if}
 		<div class="flex flex-wrap items-end gap-3 text-sm">
 			<label class="flex flex-col gap-1">
 				<span class="text-ink-muted">{m.admin_audit_action()}</span>

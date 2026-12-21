@@ -19,7 +19,7 @@
 		group.translations.find((translation) => translation.locale === locale)?.description ?? '';
 </script>
 
-<PageHeader title={m.admin_groups()} />
+<PageHeader title={m.admin_control_groups()} />
 
 <!-- A row refused because it changed since this page loaded: one notice for
      the list, whichever row was saved. -->

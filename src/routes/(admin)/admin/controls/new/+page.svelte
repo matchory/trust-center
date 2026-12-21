@@ -36,7 +36,7 @@
 	<!-- The one way this field fails: the group was deleted after the page
 	     loaded, and the operation names the field (`foreignKeyFields`). -->
 	<Field
-		label={m.admin_group()}
+		label={m.admin_control_group()}
 		error={form?.field === 'groupId' ? m.admin_error_missing_group() : null}
 	>
 		<Select data-testid="control-group" name="groupId" required>

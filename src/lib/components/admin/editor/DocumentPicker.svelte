@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { FileText, Plus, X } from '@lucide/svelte';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -12,6 +12,11 @@
 	 * The selection is submitted as one hidden input per id, in the order shown,
 	 * because the operation takes the complete set every time. The search input
 	 * has no name, so typing in it is never a change the save bar counts.
+	 *
+	 * Without JavaScript the chips cannot change, so a native multiple select
+	 * inside `<noscript>` carries the selection instead. Exactly one of the two
+	 * submits: the hidden inputs are drawn only once this component has mounted,
+	 * and a browser running scripts never builds what `<noscript>` holds.
 	 */
 	let {
 		name,
@@ -32,6 +37,12 @@
 	let open = $state(false);
 	let query = $state('');
 	let root: HTMLElement;
+	let mounted = $state(false);
+	const uid = $props.id();
+
+	onMount(() => {
+		mounted = true;
+	});
 
 	const byId = $derived(new Map(options.map((option) => [option.id, option])));
 	const chosen = $derived(ids.flatMap((id) => byId.get(id) ?? []));
@@ -52,17 +63,41 @@
 		root.dispatchEvent(new Event('input', { bubbles: true }));
 	}
 
+	// Focus stays with the picker: the button pressed is gone after either
+	// change, and without this it falls to the page's body.
+	const focusRemove = (id: string) =>
+		root.querySelector<HTMLButtonElement>(`[data-remove="${id}"]`)?.focus();
+	const focusAdd = () => document.getElementById(`${uid}-add`)?.focus();
+
 	async function add(id: string) {
 		open = false;
 		query = '';
 		await changed([...ids, id]);
+		focusRemove(id);
+	}
+
+	async function remove(id: string) {
+		const index = ids.indexOf(id);
+		const neighbour = ids[index + 1] ?? ids[index - 1];
+		await changed(ids.filter((other) => other !== id));
+		if (neighbour) focusRemove(neighbour);
+		else focusAdd();
 	}
 
 	async function toggle() {
 		open = !open;
 		if (!open) return;
 		await tick();
-		root.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+		document.getElementById(`${uid}-search`)?.focus();
+	}
+
+	function close(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !open) return;
+		// Inside the editor's form: Escape must close the list, nothing more.
+		event.preventDefault();
+		open = false;
+		query = '';
+		focusAdd();
 	}
 </script>
 
@@ -80,12 +115,13 @@
 					<button
 						type="button"
 						class="rounded-full p-1 text-ink-muted hover:bg-panel hover:text-ink"
+						data-remove={doc.id}
 						aria-label={m.admin_evidence_remove({ title: doc.title })}
-						onclick={() => changed(ids.filter((id) => id !== doc.id))}
+						onclick={() => remove(doc.id)}
 					>
 						<X size={14} aria-hidden="true" />
 					</button>
-					<input type="hidden" {name} value={doc.id} />
+					{#if mounted}<input type="hidden" {name} value={doc.id} />{/if}
 				</li>
 			{/each}
 		</ul>
@@ -93,22 +129,43 @@
 		<p class="text-sm text-ink-muted">{m.admin_evidence_none()}</p>
 	{/if}
 
-	<div class="grid gap-2">
+	<noscript>
+		<select
+			{name}
+			multiple
+			size={Math.min(Math.max(options.length, 2), 8)}
+			aria-label={m.admin_evidence()}
+			class="w-full rounded-lg border border-line-strong bg-panel px-2 py-1 text-base text-ink"
+		>
+			<!-- The linked ones first, so a long list shows what is linked without scrolling. -->
+			{#each [...chosen, ...options.filter((option) => !ids.includes(option.id))] as option (option.id)}
+				<option value={option.id} selected={ids.includes(option.id)}>
+					{option.title} · {option.tier}
+				</option>
+			{/each}
+		</select>
+	</noscript>
+
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div class="grid gap-2" onkeydown={close}>
 		<Button
 			type="button"
 			size="sm"
 			variant="ghost"
 			class="justify-self-start"
+			id="{uid}-add"
 			data-testid="evidence-add"
 			aria-expanded={open}
+			aria-controls="{uid}-panel"
 			onclick={toggle}
 		>
 			<Plus size={14} aria-hidden="true" />
 			{m.admin_evidence_add()}
 		</Button>
 
-		{#if open}
+		<div id="{uid}-panel" hidden={!open} class="grid gap-2">
 			<Input
+				id="{uid}-search"
 				bind:value={query}
 				type="search"
 				aria-label={m.admin_evidence_search()}
@@ -128,13 +185,13 @@
 						</button>
 					</li>
 				{:else}
-					{#if query.trim()}
-						<li class="px-3 py-2 text-sm text-ink-muted">
-							{m.admin_no_matches({ query: query.trim() })}
-						</li>
-					{/if}
+					<li class="px-3 py-2 text-sm text-ink-muted" data-testid="evidence-none-left">
+						{query.trim()
+							? m.admin_no_matches({ query: query.trim() })
+							: m.admin_evidence_no_more()}
+					</li>
 				{/each}
 			</ul>
-		{/if}
+		</div>
 	</div>
 </div>
