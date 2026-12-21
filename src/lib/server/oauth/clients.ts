@@ -4,7 +4,8 @@ import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant } from '../db/schema';
 import { OAuthError } from './errors';
-import { fetchPinned, isPublicAddress, type PinnedResponse } from './fetch-guard';
+import { isPublicAddress } from '../http/addresses';
+import { fetchPinned, type PinnedResponse } from './fetch-guard';
 
 export type DocumentResponse = PinnedResponse;
 

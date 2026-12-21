@@ -19,7 +19,7 @@ import {
 	sweepUnusedClients,
 	type DocumentResponse
 } from '../../src/lib/server/oauth/clients';
-import { fetchPinned, isPublicAddress } from '../../src/lib/server/oauth/fetch-guard';
+import { fetchPinned } from '../../src/lib/server/oauth/fetch-guard';
 
 /**
  * A client is who its metadata document says it is, fetched from where its id
@@ -590,35 +590,6 @@ describe('assertRedirectAllowed', () => {
 	it('allows a loopback redirect_uri (http://127.0.0.1:<any port>/…)', () => {
 		expect(() => assertRedirectAllowed(client, 'http://127.0.0.1:53682/callback')).not.toThrow();
 		expect(() => assertRedirectAllowed(client, 'http://127.0.0.1:53682/elsewhere')).toThrow();
-	});
-});
-
-describe('isPublicAddress', () => {
-	it('tells a public address from every reserved range the fetch must not reach', () => {
-		expect(isPublicAddress('93.184.216.34')).toBe(true);
-		expect(isPublicAddress('2606:2800:220:1::1')).toBe(true);
-		for (const address of ['10.0.0.1', '127.0.0.1', '169.254.0.1', '::1', 'fd00::1', '224.0.0.1']) {
-			expect(isPublicAddress(address), address).toBe(false);
-		}
-	});
-
-	// Each of these tunnels or translates to an IPv4 address, or is deprecated
-	// site-local space: a name resolving to one could reach a private host.
-	it.each([
-		['local-use NAT64, 64:ff9b:1::/48', '64:ff9b:1::a00:1'],
-		['6to4, 2002::/16', '2002:a00:1::1'],
-		['Teredo, 2001::/32', '2001:0:4136:e378:8000:63bf:3fff:fdd2'],
-		['IPv4-compatible, ::/96', '::a00:1'],
-		['site-local, fec0::/10', 'fec0::1'],
-		['6to4 relay anycast, 192.88.99.0/24', '192.88.99.1']
-	])('refuses %s', (_name, address) => {
-		expect(isPublicAddress(address)).toBe(false);
-	});
-
-	it('still lets public addresses near those ranges through', () => {
-		for (const address of ['8.8.8.8', '192.88.100.1', '2001:4860:4860::8888', '2003::1']) {
-			expect(isPublicAddress(address), address).toBe(true);
-		}
 	});
 });
 

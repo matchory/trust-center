@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP, isIPv4 } from 'node:net';
+import { classifyAddress, mappedIPv4 } from '../http/addresses';
 
 export type AllowEntry =
 	{ kind: 'host'; host: string; port: number | undefined } | { kind: 'cidr'; cidr: string };
@@ -86,59 +87,6 @@ function ipv6ToInt(address: string): bigint {
 		(accumulator, group) => (accumulator << 16n) + BigInt(parseInt(group || '0', 16)),
 		0n
 	);
-}
-
-/**
- * `::ffff:169.254.169.254` is the cloud metadata endpoint wearing an IPv6 hat,
- * and a classifier correct only for canonical input is not a classifier
- * (spec §6.3). Every comparison below therefore runs on the IPv4 form when one
- * exists.
- */
-function unmap(address: string): string {
-	const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-	return mapped ? mapped[1]! : address;
-}
-
-const DENIED_RANGES = [
-	'127.0.0.0/8',
-	// The cloud metadata endpoint 169.254.169.254 lives here; no legitimate
-	// webhook does, and no configuration makes reaching it the operator's intent.
-	'169.254.0.0/16',
-	'0.0.0.0/8',
-	'224.0.0.0/4',
-	'255.255.255.255/32',
-	'::/128',
-	'::1/128',
-	'fe80::/10',
-	'ff00::/8'
-];
-
-const PRIVATE_RANGES = [
-	'10.0.0.0/8',
-	'172.16.0.0/12',
-	'192.168.0.0/16',
-	// CGNAT is in scope because Alibaba Cloud's metadata service is at
-	// 100.100.100.200, which the unconditional denials do not name.
-	'100.64.0.0/10',
-	'fc00::/7'
-];
-
-/**
- * `denied` is denied unconditionally — the allowlist cannot reach it.
- * `private` needs an allowlist entry. Everything else is `public`.
- */
-export function classifyAddress(address: string): 'denied' | 'private' | 'public' {
-	const normalised = unmap(address).toLowerCase();
-
-	// One list per verdict rather than a branch per family: `inCidr` already
-	// dispatches on family and returns false across it, so an IPv4 address
-	// simply never matches an IPv6 entry. Keeping the mask arithmetic in one
-	// place matters more here than anywhere else in this file — `validateCidr`
-	// documents how a single wrong shift silently matches every address.
-	if (DENIED_RANGES.some((cidr) => inCidr(normalised, cidr))) return 'denied';
-	if (PRIVATE_RANGES.some((cidr) => inCidr(normalised, cidr))) return 'private';
-
-	return 'public';
 }
 
 /**
@@ -298,7 +246,7 @@ function inCidr(address: string, cidr: string): boolean {
 	const [base, bitsRaw] = cidr.split('/');
 	if (!base || !bitsRaw || !/^\d+$/.test(bitsRaw)) return false;
 
-	const normalised = unmap(address);
+	const normalised = mappedIPv4(address) ?? address;
 	const bits = Number(bitsRaw);
 
 	// Defence in depth for a caller that builds an `AllowEntry` directly
