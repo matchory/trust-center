@@ -27,13 +27,7 @@
 	<Panel>
 		<div class="grid gap-4">
 			<Field label={m.admin_rule_pattern()}>
-				<Input
-					data-testid="rule-pattern"
-					name="pattern"
-					required
-					placeholder={m.admin_placeholder_domain()}
-					class="font-mono"
-				/>
+				<Input data-testid="rule-pattern" name="pattern" required class="font-mono" />
 				<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>
 			</Field>
 

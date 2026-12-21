@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { documentTitle } from '#lib/document-title.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	// Rendered inside the portal layout, so the visitor keeps the navigation and
@@ -19,7 +20,7 @@
 </script>
 
 <svelte:head>
-	<title>{title}</title>
+	<title>{documentTitle(title, page.data.branding?.organizationName)}</title>
 	<meta name="robots" content="noindex" />
 </svelte:head>
 

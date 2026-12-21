@@ -18,17 +18,18 @@
 	} = $props();
 </script>
 
-<!-- `text-sm`, the step `Button` labels use: a field and the button that
-     submits it sit on one row (the audit log's filter, the search rows), and
-     two type sizes on one baseline read as misaligned however equal the
-     heights are.
+<!-- `text-base`, and `Button` labels use the same step: a field and the button
+     that submits it sit on one row (the audit log's filter, the search rows),
+     and two type sizes on one baseline read as misaligned however equal the
+     heights are. The field does not shrink to the button: typed text is what
+     is read, and iOS zooms the page into any field under 16px on focus.
      `ink-faint` fails 4.5:1 and therefore lives here, on the placeholder and
      the disabled state, rather than anywhere a page could reach it. -->
 <input
 	{...rest}
 	bind:value
 	aria-invalid={invalid || undefined}
-	class="h-9 rounded-lg border bg-panel px-3 text-sm text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
+	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
 		? 'border-danger'
 		: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
 />

@@ -20,7 +20,6 @@
 
 <PageHeader
 	title={nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug}
-	back={{ href: localizePath('/admin/agreements', data.locale), label: m.nav_agreements() }}
 />
 
 <!-- Any of the page's forms refused because the agreement changed since this

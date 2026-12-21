@@ -47,11 +47,7 @@
 			</Field>
 
 			<Field label={m.admin_legal_entity()}>
-				<Input
-					name="legalEntity"
-					value={data.subprocessor.legalEntity}
-					placeholder={m.admin_placeholder_legal_entity()}
-				/>
+				<Input name="legalEntity" value={data.subprocessor.legalEntity} />
 			</Field>
 
 			<Field label={m.subprocessors_country()}>

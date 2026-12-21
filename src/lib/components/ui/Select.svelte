@@ -24,7 +24,7 @@
 	<select
 		{...rest}
 		aria-invalid={invalid || undefined}
-		class="rounded-lg border bg-panel px-3 text-sm text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
+		class="rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
 			? 'py-1'
 			: 'h-9 appearance-none pr-8'} {invalid ? 'border-danger' : 'border-line-strong'}{className
 			? ` ${className}`

@@ -21,7 +21,6 @@
 <PageHeader
 	title={data.requester.email}
 	description={`${data.requester.name} · ${data.requester.company} · ${m.admin_first_seen_at()} ${formatDate(data.requester.firstSeenAt, data.locale)}`}
-	back={{ href: localizePath('/admin/requesters', data.locale), label: m.nav_requesters() }}
 />
 
 <div class="mb-8">

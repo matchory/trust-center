@@ -4,6 +4,7 @@
 	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { documentTitle } from '#lib/document-title.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	// What answers an address no route matches (`/en/no-such-page`,
@@ -55,7 +56,7 @@
 </script>
 
 <svelte:head>
-	<title>{title}</title>
+	<title>{documentTitle(title, organizationName)}</title>
 	<meta name="robots" content="noindex" />
 	<link rel="stylesheet" href="/branding.css" />
 </svelte:head>

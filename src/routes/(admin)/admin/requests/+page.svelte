@@ -98,14 +98,17 @@
 		     match what is on screen (the audit export's own rule). `secondary`,
 		     because the work on this screen is deciding a request and A10 allows
 		     one filled button per page — §11 asserts it. -->
-		<Button
-			href={`${localizePath('/admin/requests/export', data.locale)}${page.url.search}`}
-			size="sm"
-			variant="secondary"
-			data-testid="request-export"
-		>
-			{m.admin_requests_export()}
-		</Button>
+		<!-- Not offered when the export would be empty: it is the segment on screen. -->
+		{#if rows.length > 0}
+			<Button
+				href={`${localizePath('/admin/requests/export', data.locale)}${page.url.search}`}
+				size="sm"
+				variant="secondary"
+				data-testid="request-export"
+			>
+				{m.admin_requests_export()}
+			</Button>
+		{/if}
 	{/snippet}
 </PageHeader>
 

@@ -25,6 +25,9 @@
 	// because there are a hundred buttons and one piece of state.
 	let copied: string | null = $state(null);
 
+	let filtered = $derived(Object.values(data.filter).some(Boolean));
+	let paged = $derived(page.url.searchParams.has('before') || page.url.searchParams.has('after'));
+
 	async function copy(row: Row) {
 		// The whole record, as JSON, because A5's line is about *this record*
 		// rather than about its meta blob — an auditor pasting into a ticket
@@ -40,14 +43,17 @@
 		     action on the page, and the bar is the filter's own row.
 		     Current query string, not just the filter fields: what downloads must
 		     match what is on screen, `before` or `after` cursor included. -->
-		<Button
-			href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
-			size="sm"
-			variant="secondary"
-			data-testid="audit-export"
-		>
-			{m.admin_audit_export()}
-		</Button>
+		<!-- Not offered when the export would be empty: it is what is on screen. -->
+		{#if data.events.length > 0}
+			<Button
+				href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
+				size="sm"
+				variant="secondary"
+				data-testid="audit-export"
+			>
+				{m.admin_audit_export()}
+			</Button>
+		{/if}
 	{/snippet}
 </PageHeader>
 
@@ -104,9 +110,11 @@
 			     must never look identical to a complete one. It stays beside the
 			     filter the export inherits, while the button itself sits in the
 			     page header (A5). -->
-			<span class="text-sm text-ink-muted" data-testid="audit-export-cap">
-				{m.admin_audit_export_cap({ count: data.exportCap })}
-			</span>
+			{#if data.events.length > 0}
+				<span class="text-sm text-ink-muted" data-testid="audit-export-cap">
+					{m.admin_audit_export_cap({ count: data.exportCap })}
+				</span>
+			{/if}
 		</div>
 	</Panel>
 </form>
@@ -204,10 +212,11 @@
      and keyset-paginated, so a client-side box narrows the hundred rows in the
      payload while looking like it searches 1,204 events. The filter above is the
      search, and it is in the URL. -->
-<!-- A filter, or a cursor past either end, that leaves nothing says so rather
-     than claiming the log is new. -->
+<!-- A filter that leaves nothing says so rather than claiming the log is new.
+     A cursor past either end with no filter is neither: the table's own "nothing
+     in this view" says it, so no state is passed for it. -->
 {#snippet emptyState()}
-	{#if Object.values(data.filter).some(Boolean) || page.url.searchParams.has('before') || page.url.searchParams.has('after')}
+	{#if filtered}
 		<EmptyState
 			data-testid="audit-no-matches"
 			title={m.admin_audit_no_matches_title()}
@@ -225,7 +234,7 @@
 <DataTable
 	rows={data.events}
 	testIdPrefix="audit"
-	empty={emptyState}
+	empty={filtered || !paged ? emptyState : null}
 	density="dense"
 	expand={expanded}
 	columns={[

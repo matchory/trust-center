@@ -132,7 +132,7 @@
 			multiple
 			size={Math.min(Math.max(options.length, 2), 8)}
 			aria-label={m.admin_evidence()}
-			class="w-full rounded-lg border border-line-strong bg-panel px-2 py-1 text-sm text-ink"
+			class="w-full rounded-lg border border-line-strong bg-panel px-2 py-1 text-base text-ink"
 		>
 			<!-- The linked ones first, so a long list shows what is linked without scrolling. -->
 			{#each [...chosen, ...options.filter((option) => !ids.includes(option.id))] as option (option.id)}

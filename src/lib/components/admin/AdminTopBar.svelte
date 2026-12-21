@@ -84,9 +84,16 @@
 	// a sub-screen such as the control groups, it leads back there.
 	let sectionCurrent = $derived(trail.length === 0 && section?.path === current);
 
-	// The tab's title is the breadcrumb read backwards, so the two can never
-	// disagree: the page, its section, the organisation.
-	let title = $derived(documentTitle(trail.at(-1)?.label, section?.label(), organizationName));
+	// The tab's title is the whole breadcrumb read backwards, so the two can
+	// never disagree: the page, any parents between, its section, the
+	// organisation.
+	let title = $derived(
+		documentTitle(
+			...trail.map((crumb) => crumb.label).reverse(),
+			section?.label(),
+			organizationName
+		)
+	);
 </script>
 
 <svelte:head>

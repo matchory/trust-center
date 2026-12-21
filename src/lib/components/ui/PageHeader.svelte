@@ -2,13 +2,11 @@
 	let {
 		title,
 		description = null,
-		back = null,
 		size = 'md',
 		actions = null
 	}: {
 		title: string;
 		description?: string | null;
-		back?: { href: string; label: string } | null;
 		/**
 		 * `lg` is the public portal's scale, which the admin console's is not:
 		 * the portal replaced a 30px `SectionHeading` with this component, and a
@@ -23,9 +21,6 @@
 
 <header class="mb-8 flex flex-wrap items-start gap-3">
 	<div class="grid gap-1">
-		{#if back}
-			<a href={back.href} class="text-sm text-accent underline underline-offset-4">{back.label}</a>
-		{/if}
 		<h1
 			class={size === 'lg' ? 'text-3xl font-semibold tracking-tight text-ink' : 'text-2xl text-ink'}
 		>

@@ -42,7 +42,10 @@
 	// because the portal restyles `md` by padding and font size (app.css,
 	// `.portal-shell`) and a fixed one would clip its buttons, and because a
 	// long label that wraps must still fit.
-	const SIZE = { sm: 'min-h-8 px-2.5 py-1 text-sm', md: 'min-h-9 px-3.5 py-1.5 text-sm' };
+	// The fields' type step (`text-base`) too, so a label and a typed value on
+	// one row share a baseline size; the vertical padding is what leaves the
+	// 24px line inside the 36px and 32px boxes, border included.
+	const SIZE = { sm: 'min-h-8 px-2.5 py-0.5 text-base', md: 'min-h-9 px-3.5 py-1 text-base' };
 
 	// `className` is appended rather than left in `rest`: a literal `class=`
 	// after `{...rest}` would discard whatever the call site passed.
