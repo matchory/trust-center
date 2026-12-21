@@ -107,7 +107,10 @@ test('an approver is refused Settings → Branding by route and by action', asyn
 	await expectRefused(
 		page,
 		['/en/admin/settings/branding'],
-		[{ path: '/en/admin/settings/branding', form: { primaryColor: 'not-a-colour' } }]
+		[
+			{ path: '/en/admin/settings/branding?/save', form: { primaryColor: 'not-a-colour' } },
+			{ path: '/en/admin/settings/branding?/removeLogo', form: { variant: 'logo' } }
+		]
 	);
 });
 

@@ -238,7 +238,33 @@ describe('branding action: fonts and dark logo', () => {
 		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
 		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
 		// The action reads only `request`, `locals` and the client address.
-		return (actions.default as (event: unknown) => Promise<unknown>)({ ...event, request });
+		return (actions.save as (event: unknown) => Promise<unknown>)({ ...event, request });
+	}
+
+	async function removeLogo(variant: string) {
+		const { actions } =
+			await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
+		const form = new FormData();
+		form.set('variant', variant);
+		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
+		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+		return (actions.removeLogo as (event: unknown) => Promise<unknown>)({ ...event, request });
+	}
+
+	async function lastBrandingEvent() {
+		const { db, schema } = await modules();
+		const [event] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'settings.branding.updated'),
+					eq(schema.auditEvent.actorId, staffId)
+				)
+			)
+			.orderBy(desc(schema.auditEvent.seq))
+			.limit(1);
+		return event;
 	}
 
 	const file = (bytes: Uint8Array, name = 'face.woff2', type = 'font/woff2') =>
@@ -462,12 +488,47 @@ describe('branding action: fonts and dark logo', () => {
 		const oldKey = first.darkLogoStorageKey!;
 		expect(await storedExists(oldKey)).toBe(true);
 
-		await submit({ removeLogoDark: 'on' });
+		expect(await removeLogo('logoDark')).toMatchObject({ removed: 'logoDark' });
 		const second = await branding.getBranding(db);
 
 		expect(second.darkLogoStorageKey).toBeNull();
 		expect(second.darkLogoContentType).toBeNull();
 		expect(await storedExists(oldKey)).toBe(false);
+	});
+
+	it('removes the logo on its own, keeps the rest, and records which fields it cleared', async () => {
+		await setBrandingTo({ contactEmail: 'kept@acme.example' });
+		await submit({ logo: new File([PNG as BlobPart], 'logo.png', { type: 'image/png' }) });
+		const { db, branding } = await modules();
+		const oldKey = (await branding.getBranding(db)).logoStorageKey!;
+
+		// With the stamps the write moved, which the page shows without reloading.
+		const answer = (await removeLogo('logo')) as { removed: string; updatedAt: Date };
+		expect(answer.removed).toBe('logo');
+		expect(answer.updatedAt).toBeInstanceOf(Date);
+
+		const after = await branding.getBranding(db);
+		expect(after).toMatchObject({
+			logoStorageKey: null,
+			logoContentType: null,
+			contactEmail: 'kept@acme.example'
+		});
+		expect(await storedExists(oldKey)).toBe(false);
+		const meta = (await lastBrandingEvent())!.meta as { changed: string[]; logoReplaced: boolean };
+		expect([...meta.changed].sort()).toEqual(['logoContentType', 'logoStorageKey']);
+		expect(meta.logoReplaced).toBe(true);
+	});
+
+	it('records nothing when the logo is already gone', async () => {
+		await setBrandingTo({});
+		const before = (await lastBrandingEvent())?.seq ?? null;
+
+		expect(await removeLogo('logo')).toEqual({ removed: 'logo' });
+		expect((await lastBrandingEvent())?.seq ?? null).toEqual(before);
+	});
+
+	it('refuses a variant that is not a logo', async () => {
+		expect(await removeLogo('font400')).toMatchObject({ status: 400 });
 	});
 
 	it('keeps the stored name and colours when a submission omits them', async () => {

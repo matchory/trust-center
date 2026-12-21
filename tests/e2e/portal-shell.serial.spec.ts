@@ -263,12 +263,12 @@ test.describe('fixture theme', () => {
 		await expect(logo).toHaveAccessibleName(FIXTURE_THEME.organizationName);
 		await expect
 			.poll(() => logo.evaluate((image: HTMLImageElement) => image.currentSrc))
-			.toMatch(/\/api\/branding\/logo-dark$/);
+			.toMatch(/\/api\/branding\/logo-dark\?v=[0-9a-f]{12}$/);
 
 		await page.emulateMedia({ colorScheme: 'light' });
 		await expect
 			.poll(() => logo.evaluate((image: HTMLImageElement) => image.currentSrc))
-			.toMatch(/\/api\/branding\/logo$/);
+			.toMatch(/\/api\/branding\/logo\?v=[0-9a-f]{12}$/);
 	});
 
 	test('the footer opens no external link with a referrer or an opener', async ({ page }) => {
@@ -417,7 +417,7 @@ test.describe('an operator with only a light-ground logo', () => {
 			// No dark-ground source to swap to: the light logo is what is drawn.
 			await expect
 				.poll(() => header.evaluate((image: HTMLImageElement) => image.currentSrc))
-				.toMatch(/\/api\/branding\/logo$/);
+				.toMatch(/\/api\/branding\/logo\?v=[0-9a-f]{12}$/);
 			await expect(page.getByTestId('footer-logo')).toHaveAttribute(
 				'src',
 				/^\/api\/branding\/logo\?v=[0-9a-f]{12}$/

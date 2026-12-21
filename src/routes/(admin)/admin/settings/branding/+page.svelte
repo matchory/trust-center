@@ -2,8 +2,8 @@
 	import { enhance } from '$app/forms';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
+	import LogoField from '#lib/components/admin/LogoField.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
-	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import ColorInput from '#lib/components/ui/ColorInput.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
@@ -23,7 +23,7 @@
 		relativeLuminance,
 		WCAG_AA_TEXT
 	} from '#lib/contrast.ts';
-	import { formatDateTime, formatDay } from '#lib/format.ts';
+	import { formatBytes, formatDateTime, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -84,9 +84,52 @@
 		await update({ reset: false });
 		if (result.type !== 'success') return;
 		edits = {};
+		removedLogos = {};
+		stamps = null;
 		for (const input of formElement.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
 			input.value = '';
+			// So a logo's preview of the file it was holding gives way to the
+			// stored logo it has become.
+			input.dispatchEvent(new Event('change', { bubbles: true }));
 		}
+	});
+
+	const REMOVE_LOGO_FORM = 'branding-remove-logo';
+
+	/**
+	 * A logo's removal answers with what it changed rather than reloading the
+	 * page's data: a reload re-renders every field from what is saved, and would
+	 * drop the edits the operator has not saved yet in the rest of the form. Both
+	 * give way to the reloaded data after the next successful save.
+	 */
+	let removedLogos = $state<{ logo?: boolean; logoDark?: boolean }>({});
+	let stamps = $state<{ updatedAt: Date | null; securityExpires: Date | null } | null>(null);
+	let logoUrl = $derived(removedLogos.logo ? null : data.branding.logoUrl);
+	let darkLogoUrl = $derived(removedLogos.logoDark ? null : data.branding.darkLogoUrl);
+	let updatedAt = $derived(stamps ? stamps.updatedAt : data.updatedAt);
+	let securityExpires = $derived(stamps ? stamps.securityExpires : data.securityExpires);
+
+	const removeLogo = guarded(() => async ({ result, update }) => {
+		if (result.type !== 'success' || !result.data) return update();
+		const answer = result.data as {
+			removed: 'logo' | 'logoDark';
+			updatedAt?: Date | null;
+			securityExpires?: Date | null;
+		};
+		removedLogos[answer.removed] = true;
+		if (answer.updatedAt !== undefined) {
+			stamps = { updatedAt: answer.updatedAt, securityExpires: answer.securityExpires ?? null };
+		}
+		await update({ invalidateAll: false });
+	});
+	let uploadLimit = $derived(formatBytes(data.maxUploadBytes, data.locale));
+	let logoHint = $derived(m.admin_branding_logo_hint({ limit: uploadLimit }));
+	let logoLabels = $derived({
+		none: m.admin_branding_logo_none(),
+		replace: m.admin_branding_logo_replace(),
+		unsaved: m.admin_branding_logo_unsaved(),
+		typeRefused: m.admin_branding_logo_type_refused(),
+		sizeRefused: m.admin_branding_logo_size_refused({ limit: uploadLimit })
 	});
 
 	const hexError = (value: string, disabled = false) =>
@@ -181,7 +224,13 @@
 
 	<!-- No `max-w-lg`: the grid column is the measure now, and A7 draws these
 	     fields spanning their panel. -->
-	<form method="POST" enctype="multipart/form-data" use:enhance={keepValues} class="grid gap-4">
+	<form
+		method="POST"
+		action="?/save"
+		enctype="multipart/form-data"
+		use:enhance={keepValues}
+		class="grid gap-4"
+	>
 		<!-- Two named panels, as A7 groups them. One unnamed panel made
 		     "organisation name" and "imprint URL" read as the same kind of
 		     setting; they are not, and only one of the two is a colour decision. -->
@@ -430,86 +479,45 @@
 		</Panel>
 
 		<Panel title={m.admin_branding_logos()}>
-			<div class="grid gap-4">
-				<Field label={m.admin_logo()}>
-					<!-- A7 draws the current logo as a preview tile beside a dashed
-					     replacement target, where this was a bare "Choose File / No file
-					     chosen". `FileDropzone` is the document editor's, extracted when
-					     this became its second copy. -->
-					<div class="flex flex-wrap items-stretch gap-3">
-						<div
-							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
-								bg-panel-muted px-3 py-4"
-						>
-							{#if data.branding.logoUrl}
-								<img
-									src={data.branding.logoUrl}
-									alt={data.branding.organizationName}
-									class="max-h-10 w-auto"
-								/>
-							{:else}
-								<span class="text-sm text-ink-muted">{m.admin_branding_logo_none()}</span>
-							{/if}
-						</div>
+			<!-- A7 draws the current logo as a preview tile beside a dashed
+			     replacement target. The tile shows a chosen file at once, before
+			     it is saved, and says so. -->
+			<div class="grid gap-6">
+				<LogoField
+					label={m.admin_logo()}
+					hint={logoHint}
+					name="logo"
+					testId="branding-logo"
+					storedUrl={logoUrl}
+					alt={data.branding.organizationName}
+					maxBytes={data.maxUploadBytes}
+					labels={logoLabels}
+					remove={{
+						form: REMOVE_LOGO_FORM,
+						label: m.admin_branding_logo_remove(),
+						confirm: m.admin_branding_logo_remove_confirm()
+					}}
+				/>
 
-						<FileDropzone class="flex-1">
-							<span>
-								{m.admin_branding_logo_replace()}
-								<span class="block text-ink-muted">{m.admin_branding_logo_hint()}</span>
-							</span>
-							<input
-								type="file"
-								data-testid="branding-logo"
-								name="logo"
-								accept="image/png,image/svg+xml,image/webp"
-							/>
-						</FileDropzone>
-					</div>
-				</Field>
-
-				<Field label={m.admin_branding_logo_dark()} hint={m.admin_branding_logo_dark_hint()}>
-					<div class="flex flex-wrap items-stretch gap-3">
-						<!-- The dark ramp's canvas whatever the console's own mode: this
-						     logo is only ever shown on a dark ground, so that is the
-						     ground to judge it on. -->
-						<div
-							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
-								bg-[var(--ui-dark-canvas)] px-3 py-4"
-						>
-							{#if data.branding.darkLogoUrl}
-								<img
-									src={data.branding.darkLogoUrl}
-									alt={data.branding.organizationName}
-									class="max-h-10 w-auto"
-								/>
-							{:else}
-								<span class="text-sm text-[color:var(--ui-dark-ink-muted)]">
-									{m.admin_branding_logo_none()}
-								</span>
-							{/if}
-						</div>
-
-						<FileDropzone class="flex-1">
-							<span>
-								{m.admin_branding_logo_replace()}
-								<span class="block text-ink-muted">{m.admin_branding_logo_hint()}</span>
-							</span>
-							<input
-								type="file"
-								data-testid="branding-logo-dark"
-								name="logoDark"
-								accept="image/png,image/svg+xml,image/webp"
-							/>
-						</FileDropzone>
-					</div>
-				</Field>
-
-				{#if data.branding.darkLogoUrl}
-					<label class="flex items-center gap-2 text-sm">
-						<input type="checkbox" name="removeLogoDark" data-testid="branding-logo-dark-remove" />
-						{m.admin_branding_logo_dark_remove()}
-					</label>
-				{/if}
+				<!-- The dark ramp's canvas whatever the console's own mode: this logo
+				     is only ever shown on a dark ground, so that is the ground to
+				     judge it on. -->
+				<LogoField
+					label={m.admin_branding_logo_dark()}
+					hint={`${m.admin_branding_logo_dark_hint()} ${logoHint}`}
+					name="logoDark"
+					testId="branding-logo-dark"
+					storedUrl={darkLogoUrl}
+					alt={data.branding.organizationName}
+					dark
+					maxBytes={data.maxUploadBytes}
+					labels={logoLabels}
+					remove={{
+						form: REMOVE_LOGO_FORM,
+						label: m.admin_branding_logo_dark_remove(),
+						confirm: m.admin_branding_logo_dark_remove_confirm()
+					}}
+				/>
 			</div>
 		</Panel>
 
@@ -556,15 +564,15 @@
 					     contact, nothing once the expiry has passed. -->
 					{#if !data.branding.securityContactEmail}
 						{m.admin_branding_security_unpublished()}
-					{:else if !data.securityExpires}
+					{:else if !securityExpires}
 						{m.admin_branding_security_expires_never()}
-					{:else if data.securityExpires.getTime() <= Date.now()}
+					{:else if securityExpires.getTime() <= Date.now()}
 						{m.admin_branding_security_expired({
-							date: formatDay(data.securityExpires, data.locale)
+							date: formatDay(securityExpires, data.locale)
 						})}
 					{:else}
 						{m.admin_branding_security_expires({
-							date: formatDay(data.securityExpires, data.locale)
+							date: formatDay(securityExpires, data.locale)
 						})}
 					{/if}
 				</p>
@@ -621,12 +629,22 @@
 			</a>
 
 			<span class="text-sm text-ink-muted" data-testid="branding-saved-at">
-				{data.updatedAt
-					? m.admin_last_saved({ at: formatDateTime(data.updatedAt, data.locale) })
+				{updatedAt
+					? m.admin_last_saved({ at: formatDateTime(updatedAt, data.locale) })
 					: m.admin_never_saved()}
 			</span>
 		</div>
 	</form>
+
+	<!-- The logos' removal buttons submit this, by `form`, from inside the page
+	     form: forms cannot nest, and a removal must not save the rest. -->
+	<form
+		id={REMOVE_LOGO_FORM}
+		method="POST"
+		action="?/removeLogo"
+		use:enhance={removeLogo}
+		hidden
+	></form>
 
 	<Notice tone="info" title={m.admin_branding_affects_title()} data-testid="branding-affects">
 		<!-- Static copy, and the last item is the load-bearing one: it is true

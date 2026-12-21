@@ -102,12 +102,6 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		return refuse(fail<AdminActionFailure>(400, { field: 'font400' }));
 	}
 
-	if (form.get('removeLogoDark') && darkLogoStorageKey) {
-		replaced.push(darkLogoStorageKey);
-		darkLogoStorageKey = null;
-		darkLogoContentType = null;
-	}
-
 	// The file field is optional: an empty one means "keep the current logo",
 	// which is why readUpload's "no file" rejection is not an error here.
 	for (const slot of ['logoDark', 'logo'] as const) {

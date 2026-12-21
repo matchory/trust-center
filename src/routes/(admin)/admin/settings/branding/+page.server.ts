@@ -15,6 +15,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
 import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
 import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
+import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { setting } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
@@ -26,28 +27,34 @@ const issueView = (issue: ThemeIssue) => ({
 	message: themeIssueMessage(issue.reason)
 });
 
+/**
+ * A7's last-saved line and the security.txt expiry, which every write of the
+ * setting moves. `updatedAt` is null before anything was ever saved, a real
+ * state on a fresh deployment that reads as "never" rather than as an epoch.
+ */
+async function savedStamps(db: Db, savedAt: string | null) {
+	const [row] = await db
+		.select({ updatedAt: setting.updatedAt })
+		.from(setting)
+		.where(eq(setting.key, BRANDING_SETTING_KEY))
+		.limit(1);
+	return { updatedAt: row?.updatedAt ?? null, securityExpires: securityTxtExpiry(savedAt) };
+}
+
 export const load: PageServerLoad = async () => {
 	const db = getDb();
+	const branding = await getBranding(db);
 
-	const [branding, row] = await Promise.all([
-		getBranding(db),
-		db
-			.select({ updatedAt: setting.updatedAt })
-			.from(setting)
-			.where(eq(setting.key, BRANDING_SETTING_KEY))
-			.limit(1)
-	]);
-
-	// A7's last-saved line. Null before anything was ever saved, which is a real
-	// state on a fresh deployment and reads as "never" rather than as an epoch.
 	// Issues of the *stored* value: a theme saved before these rules existed
 	// keeps rendering, and the page warns until it is corrected.
 	return {
 		branding: pageBranding(branding),
 		locales: getConfig().locales,
-		updatedAt: row[0]?.updatedAt ?? null,
+		...(await savedStamps(db, branding.savedAt)),
 		issues: themeIssues(branding).map(issueView),
-		securityExpires: securityTxtExpiry(branding.savedAt)
+		// The server's own limit, so the page can refuse a logo that is too large
+		// before it is sent rather than after.
+		maxUploadBytes: getConfig().maxUploadBytes
 	};
 };
 
@@ -75,8 +82,25 @@ function readPerLocale(
 	return result;
 }
 
+/**
+ * Field names only, never values: contactEmail is personal data, and an audit
+ * row can never be corrected once written. `savedAt` moves on every save and is
+ * not a change an operator made.
+ */
+const changedFields = (after: Branding, before: Branding) =>
+	(Object.keys(after) as (keyof Branding)[]).filter(
+		(key) => key !== 'savedAt' && JSON.stringify(after[key]) !== JSON.stringify(before[key])
+	);
+
+const LOGO_SLOTS = {
+	logo: { key: 'logoStorageKey', type: 'logoContentType' },
+	logoDark: { key: 'darkLogoStorageKey', type: 'darkLogoContentType' }
+} as const;
+
 export const actions: Actions = {
-	default: async (event) => {
+	// Named, not `default`: SvelteKit refuses a default action beside named ones,
+	// and the logos' removal is one.
+	save: async (event) => {
 		const { request, locals } = event;
 		const form = await request.formData();
 		const db = getDb();
@@ -152,12 +176,7 @@ export const actions: Actions = {
 		// Only now that the setting points at the replacements.
 		await discard(replaced);
 
-		// Field names only, never values: contactEmail is personal data, and an
-		// audit row can never be corrected once written. `savedAt` moves on every
-		// save and is not a change an operator made.
-		const changed = (Object.keys(branding) as (keyof Branding)[]).filter(
-			(key) => key !== 'savedAt' && JSON.stringify(branding[key]) !== JSON.stringify(current[key])
-		);
+		const changed = changedFields(branding, current);
 
 		await recordEvent(db, {
 			action: 'settings.branding.updated',
@@ -169,5 +188,44 @@ export const actions: Actions = {
 		});
 
 		return { saved: true };
+	},
+
+	/**
+	 * Removes one logo on its own, from a button beside it, without saving the
+	 * rest of the form. Recorded as the save that removed it used to be, under
+	 * the same action with the fields it cleared.
+	 */
+	removeLogo: async (event) => {
+		const form = await event.request.formData();
+		const slot = z.enum(['logo', 'logoDark']).safeParse(form.get('variant'));
+		if (!slot.success) return fail<AdminActionFailure>(400, { field: 'variant' });
+
+		const db = getDb();
+		const current = await getBranding(db);
+		const fields = LOGO_SLOTS[slot.data];
+		const storageKey = current[fields.key];
+
+		// Already gone, from a double submit or a stale tab: nothing happened, so
+		// nothing is recorded.
+		if (storageKey === null) return { removed: slot.data };
+
+		const branding: Branding = { ...current, [fields.key]: null, [fields.type]: null };
+		await setBranding(db, branding);
+		// Only now that the setting no longer points at it.
+		await discard([storageKey]);
+
+		await recordEvent(db, {
+			action: 'settings.branding.updated',
+			actor: { type: 'staff', id: event.locals.staff!.id },
+			subjectType: 'setting',
+			subjectId: 'branding',
+			ip: clientIp(event) ?? undefined,
+			meta: { changed: changedFields(branding, current), logoReplaced: slot.data === 'logo' }
+		});
+
+		// What the page needs to stay true without reloading its data, which
+		// would drop the unsaved edits in the rest of the form: the write moved
+		// both stamps.
+		return { removed: slot.data, ...(await savedStamps(db, (await getBranding(db)).savedAt)) };
 	}
 };

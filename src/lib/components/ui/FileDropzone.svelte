@@ -31,8 +31,12 @@
 		event.preventDefault();
 		over = false;
 		const input = event.currentTarget.querySelector('input[type=file]');
-		if (input instanceof HTMLInputElement && event.dataTransfer)
+		if (input instanceof HTMLInputElement && event.dataTransfer) {
 			input.files = event.dataTransfer.files;
+			// Assigning `files` fires nothing, so a caller listening for the
+			// choice (a preview) would miss a dropped file.
+			input.dispatchEvent(new Event('change', { bubbles: true }));
+		}
 	}}
 >
 	{@render children()}

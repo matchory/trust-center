@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { setting } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -228,3 +229,79 @@ test('the preview opens the portal home in a new tab', async ({ page }) => {
 	await expect(preview).toHaveAttribute('target', '_blank');
 	await expect(preview).toHaveAttribute('rel', /noopener/);
 });
+
+const LOGO = {
+	name: 'logo.svg',
+	mimeType: 'image/svg+xml',
+	buffer: readFileSync(new URL('../fixtures/theme/logo-light.svg', import.meta.url))
+};
+
+test('a chosen logo shows at once, marked as not saved, and as the stored logo once saved', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	const preview = page.getByTestId('branding-logo-preview');
+	await page.getByTestId('branding-logo').setInputFiles(LOGO);
+
+	// Before any request: the tile draws the chosen file from an object URL.
+	await expect(preview.locator('img')).toHaveAttribute('src', /^blob:/);
+	await expect(preview).toHaveAttribute('data-pending', 'true');
+	await expect(page.getByTestId('branding-logo-unsaved')).toBeVisible();
+
+	await submitAndWait(page, 'branding-save', '?/save');
+	await expect(page.getByTestId('branding-saved')).toBeVisible();
+	await expect(preview.locator('img')).toHaveAttribute(
+		'src',
+		/^\/api\/branding\/logo\?v=[0-9a-f]{12}$/
+	);
+	await expect(preview).not.toHaveAttribute('data-pending');
+	await expect(page.getByTestId('branding-logo-unsaved')).toHaveCount(0);
+});
+
+test('a file the server would refuse is refused before it is sent', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	await page
+		.getByTestId('branding-logo-dark')
+		.setInputFiles({ name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('jpeg') });
+
+	await expect(page.getByTestId('branding-logo-dark-refused')).toBeVisible();
+	await expect(page.getByTestId('branding-logo-dark')).toHaveValue('');
+	await expect(page.getByTestId('branding-logo-dark-preview')).not.toHaveAttribute('data-pending');
+});
+
+test('the remove button removes the logo after a confirmation, keeping unsaved edits', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+	await page.getByTestId('branding-logo').setInputFiles(LOGO);
+	await submitAndWait(page, 'branding-save', '?/save');
+	await expect(page.getByTestId('branding-logo-remove')).toBeVisible();
+
+	// An edit the operator has not saved, which the removal must not lose.
+	const name = page.getByTestId('branding-organization-name');
+	await name.fill('Unsaved GmbH');
+
+	// Declined: nothing happens.
+	page.once('dialog', (dialog) => dialog.dismiss());
+	await page.getByTestId('branding-logo-remove').click();
+	await expect(page.getByTestId('branding-logo-remove')).toBeVisible();
+	expect((await currentBranding()).logoStorageKey).toBeTruthy();
+
+	page.once('dialog', (dialog) => dialog.accept());
+	await submitAndWait(page, 'branding-logo-remove', '?/removeLogo');
+
+	await expect(page.getByTestId('branding-logo-preview')).toContainText('Noch kein Logo');
+	await expect(page.getByTestId('branding-logo-remove')).toHaveCount(0);
+	await expect(name).toHaveValue('Unsaved GmbH');
+	expect((await currentBranding()).logoStorageKey ?? null).toBeNull();
+});
+
+async function currentBranding() {
+	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
+	return (row?.value ?? {}) as { logoStorageKey?: string | null };
+}
