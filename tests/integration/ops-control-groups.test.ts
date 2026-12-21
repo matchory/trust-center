@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
-import { opsModules, caught } from '../helpers/ops';
+import { opsModules, caught, trackPeople, inConsole } from '../helpers/ops';
 
 /**
  * The control group operations (operations spec §Operations): the console's
@@ -26,7 +25,7 @@ beforeAll(async () => {
 	});
 });
 
-const staff: string[] = [];
+const people = trackPeople();
 const groups: string[] = [];
 const controls: string[] = [];
 
@@ -40,22 +39,9 @@ afterAll(async () => {
 	if (groups.length > 0) {
 		await db.delete(schema.controlGroup).where(inArray(schema.controlGroup.id, groups));
 	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
 
-async function person(): Promise<string> {
-	const { db } = await opsModules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
 type Actor = ReturnType<typeof inConsole>;
 
 async function run(name: string, actor: Actor, input: unknown) {
@@ -108,12 +94,12 @@ async function addControl(groupId: string) {
 
 describe('control group operations', () => {
 	it('create without a position puts the group first, as the console does', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await newGroup(inConsole(id))).toMatchObject({ position: 0 });
 	});
 
 	it('create writes control_group.created with the console meta and the names', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id), { en: { name: 'Access', description: 'Who' } });
 
 		expect(created).toMatchObject({
@@ -130,7 +116,7 @@ describe('control group operations', () => {
 	});
 
 	it('create with a taken slug is a conflict on slug and writes no group', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newGroup(inConsole(id));
 		expect(
 			await caught(
@@ -144,7 +130,7 @@ describe('control group operations', () => {
 	});
 
 	it('update writes control_group.updated and the names', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id));
 
 		const updated = (await run('control_groups.update', inConsole(id), {
@@ -163,7 +149,7 @@ describe('control group operations', () => {
 
 	it('a locale with a description and no name is skipped, as the console always did', async () => {
 		const { db, schema } = await opsModules();
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id));
 		const updated = (await run('control_groups.update', inConsole(id), {
 			id: created.id,
@@ -180,7 +166,7 @@ describe('control group operations', () => {
 	});
 
 	it('an update without position keeps the position', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id));
 		const set = (await run('control_groups.update', inConsole(id), {
 			id: created.id,
@@ -197,7 +183,7 @@ describe('control group operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id));
 		await run('control_groups.update', inConsole(id), {
 			id: created.id,
@@ -221,7 +207,7 @@ describe('control group operations', () => {
 	});
 
 	it('update of a group that is gone is not_found', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(
 				run('control_groups.update', inConsole(id), {
@@ -236,7 +222,7 @@ describe('control group operations', () => {
 
 	it('delete refuses a non-empty group with precondition and keeps its controls', async () => {
 		const { db, schema } = await opsModules();
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id));
 		const controlId = await addControl(created.id);
 
@@ -254,7 +240,7 @@ describe('control group operations', () => {
 	});
 
 	it('delete of an empty group writes control_group.deleted', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id));
 
 		expect(await run('control_groups.delete', inConsole(id), { id: created.id })).toEqual({
@@ -269,7 +255,7 @@ describe('control group operations', () => {
 	});
 
 	it('a second delete is not_found and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newGroup(inConsole(id));
 		await run('control_groups.delete', inConsole(id), { id: created.id });
 
@@ -289,7 +275,7 @@ describe('control group operations', () => {
 	// What Postgres would refuse, or store without limit, is refused before it
 	// is asked (see controls.update).
 	it('a position outside the column is invalid on create and on update', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(
 				run('control_groups.create', inConsole(id), {
@@ -322,7 +308,7 @@ describe('a control group is named by its name', () => {
 		run('control_groups.create', actor, { translations }) as Promise<AdminGroup>;
 
 	it('a create with no slug makes the slug from the default-locale name', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const created = await create(inConsole(id), {
 			de: { name, description: '' },
@@ -336,7 +322,7 @@ describe('a control group is named by its name', () => {
 	});
 
 	it('a second group with the same name gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const first = await create(inConsole(id), { de: { name } });
 		const second = await create(inConsole(id), { de: { name } });
@@ -346,7 +332,7 @@ describe('a control group is named by its name', () => {
 	});
 
 	it('a create with neither a slug nor a name is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await caught(create(inConsole(id), {}))).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -354,7 +340,7 @@ describe('a control group is named by its name', () => {
 	});
 
 	it('the delete event names the group as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const created = await create(inConsole(id), { de: { name } });
 		groups.push(created.id);

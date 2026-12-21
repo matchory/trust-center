@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
-import { opsModules, caught } from '../helpers/ops';
+import { opsModules, caught, trackPeople, inConsole } from '../helpers/ops';
 
 /**
  * The document category operations (operations spec §Operations): the console's
@@ -26,7 +25,7 @@ beforeAll(async () => {
 	});
 });
 
-const staff: string[] = [];
+const people = trackPeople();
 const categories: string[] = [];
 const documents: string[] = [];
 
@@ -41,22 +40,9 @@ afterAll(async () => {
 	if (categories.length > 0) {
 		await db.delete(schema.documentCategory).where(inArray(schema.documentCategory.id, categories));
 	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
 
-async function person(): Promise<string> {
-	const { db } = await opsModules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
 type Actor = ReturnType<typeof inConsole>;
 
 async function run(name: string, actor: Actor, input: unknown) {
@@ -127,12 +113,12 @@ async function addDocument(categoryId: string) {
 
 describe('document category operations', () => {
 	it('create without a position puts the category first, as the console does', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await newCategory(inConsole(id))).toMatchObject({ position: 0 });
 	});
 
 	it('create writes document_category.created with the console meta and the names', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id), {
 			de: { name: 'Verträge' },
 			en: { name: 'Contracts' }
@@ -148,7 +134,7 @@ describe('document category operations', () => {
 	});
 
 	it('create without a default-locale name is invalid naming the locale', async () => {
-		const id = await person();
+		const id = await people.person();
 		const { db, schema } = await opsModules();
 		const slug = `ops-cat-${randomUUID().slice(0, 8)}`;
 		expect(
@@ -168,7 +154,7 @@ describe('document category operations', () => {
 	});
 
 	it('create with a taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newCategory(inConsole(id));
 		expect(
 			await caught(
@@ -182,7 +168,7 @@ describe('document category operations', () => {
 	});
 
 	it('update writes document_category.updated and the names', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id));
 
 		const updated = (await run('document_categories.update', inConsole(id), {
@@ -199,7 +185,7 @@ describe('document category operations', () => {
 	});
 
 	it('update without a default-locale name is invalid naming the locale and changes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id));
 		expect(
 			await caught(
@@ -215,7 +201,7 @@ describe('document category operations', () => {
 	});
 
 	it('an update without position keeps the position', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id));
 		const set = (await run('document_categories.update', inConsole(id), {
 			id: created.id,
@@ -232,7 +218,7 @@ describe('document category operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id));
 		await run('document_categories.update', inConsole(id), {
 			id: created.id,
@@ -256,7 +242,7 @@ describe('document category operations', () => {
 	});
 
 	it('update of a category that is gone is not_found', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(
 				run('document_categories.update', inConsole(id), {
@@ -270,7 +256,7 @@ describe('document category operations', () => {
 
 	it('delete refuses a category with documents, and its documents and their files stay', async () => {
 		const { db, schema } = await opsModules();
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id));
 		const documentId = await addDocument(created.id);
 
@@ -293,7 +279,7 @@ describe('document category operations', () => {
 	});
 
 	it('delete of an empty category writes document_category.deleted', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id));
 
 		expect(await run('document_categories.delete', inConsole(id), { id: created.id })).toEqual({
@@ -308,7 +294,7 @@ describe('document category operations', () => {
 	});
 
 	it('a second delete is not_found and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCategory(inConsole(id));
 		await run('document_categories.delete', inConsole(id), { id: created.id });
 
@@ -328,7 +314,7 @@ describe('document category operations', () => {
 	// What Postgres would refuse, or store without limit, is refused before it
 	// is asked (see controls.update).
 	it('a position outside the column is invalid on create and on update', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(
 				run('document_categories.create', inConsole(id), {
@@ -361,7 +347,7 @@ describe('a document category is named by its name', () => {
 		run('document_categories.create', actor, { translations }) as Promise<AdminCategory>;
 
 	it('a create with no slug makes the slug from the default-locale name', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const created = await create(inConsole(id), {
 			de: { name },
@@ -375,7 +361,7 @@ describe('a document category is named by its name', () => {
 	});
 
 	it('a second category with the same name gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const first = await create(inConsole(id), { de: { name } });
 		const second = await create(inConsole(id), { de: { name } });
@@ -385,7 +371,7 @@ describe('a document category is named by its name', () => {
 	});
 
 	it('a create with neither a slug nor a name is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await caught(create(inConsole(id), {}))).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -393,7 +379,7 @@ describe('a document category is named by its name', () => {
 	});
 
 	it('the delete event names the category as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = unique();
 		const created = await create(inConsole(id), { de: { name } });
 		categories.push(created.id);
