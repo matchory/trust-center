@@ -23,10 +23,13 @@ describe('default colours', () => {
 		}).toEqual(DEFAULT_COLOURS);
 	});
 
-	it("are the token layer's own accent and ink, not new values", () => {
+	it("are the token layer's own accent, panel and ink, not new values", () => {
 		const css = readFileSync(fileURLToPath(new URL('../../src/app.css', import.meta.url)), 'utf8');
 		expect(css).toContain(`--ui-light-accent: ${DEFAULT_COLOURS.primaryColor};`);
 		expect(css).toContain(`--ui-light-ink: ${DEFAULT_COLOURS.inkColor};`);
+		// The portal's light canvas is the operator's surface, white by default:
+		// the panel token's white, not the console's own off-white canvas.
+		expect(css).toContain(`--ui-light-panel: ${DEFAULT_COLOURS.surfaceColor};`);
 	});
 
 	it('are not stored when left unchanged', () => {

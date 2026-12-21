@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { CircleAlert } from '@lucide/svelte';
+	import { setFieldDescription } from './field-context';
 
 	let {
 		label,
@@ -22,16 +23,30 @@
 		errorTestId?: string;
 		children: import('svelte').Snippet;
 	} = $props();
+
+	const id = $props.id();
+	setFieldDescription({
+		get describedBy() {
+			return [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ') || undefined;
+		}
+	});
 </script>
 
-<!-- A wrapping <label> rather than a `for`/`id` pair: the control is always the
-     only one inside, and an id would have to be unique across a page that
-     repeats fields per locale. -->
+<!-- A wrapping <label> by default rather than a `for`/`id` pair: the control is
+     usually the only one inside, and an id would have to be unique across a
+     page that repeats fields per locale. A field with more than one control
+     (a swatch and its hex) passes `for` and gets a `for`/`id` label instead,
+     naming the control it means. The hint and the error line describe the
+     control in both branches, through `field-context.ts`. -->
 {#snippet body()}
 	{@render children()}
-	{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
+	{#if hint}<span id="{id}-hint" class="text-sm text-ink-muted">{hint}</span>{/if}
 	{#if error}
-		<span data-testid={errorTestId} class="flex items-center gap-1 text-sm text-danger">
+		<span
+			id="{id}-error"
+			data-testid={errorTestId}
+			class="flex items-center gap-1 text-sm text-danger"
+		>
 			<CircleAlert size={13} class="shrink-0" aria-hidden="true" />
 			{error}
 		</span>

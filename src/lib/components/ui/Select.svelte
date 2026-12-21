@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ChevronDown } from '@lucide/svelte';
 	import type { HTMLSelectAttributes } from 'svelte/elements';
+	import { getFieldDescription } from './field-context';
 
 	let {
 		invalid = false,
@@ -17,12 +18,15 @@
 	 * no arrow and keeps its native look; it also keeps its own height, which
 	 * the fixed `h-9` of a dropdown cut to one row.
 	 */
+	const description = getFieldDescription();
+
 	let multiple = $derived(Boolean(rest.multiple));
 </script>
 
 {#snippet field()}
 	<select
 		{...rest}
+		aria-describedby={rest['aria-describedby'] ?? description?.describedBy}
 		aria-invalid={invalid || undefined}
 		class="rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
 			? 'py-1'

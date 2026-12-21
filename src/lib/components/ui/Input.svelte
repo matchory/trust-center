@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getFieldDescription } from './field-context';
 	import type { HTMLInputAttributes } from 'svelte/elements';
 
 	// `class` is pulled out of the rest props on purpose. A literal `class=`
@@ -16,6 +17,8 @@
 		mono?: boolean;
 		value?: string | number;
 	} = $props();
+
+	const field = getFieldDescription();
 </script>
 
 <!-- `text-base`, and `Button` labels use the same step: a field and the button
@@ -27,6 +30,7 @@
      the disabled state, rather than anywhere a page could reach it. -->
 <input
 	{...rest}
+	aria-describedby={rest['aria-describedby'] ?? field?.describedBy}
 	bind:value
 	aria-invalid={invalid || undefined}
 	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid

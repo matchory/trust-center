@@ -51,6 +51,12 @@ test('the contrast readout answers as the operator picks a colour', async ({ pag
 	// rather than showing a number nobody reads.
 	await page.getByTestId('branding-primary-color').fill('#ffee88');
 	await expect(readout).toHaveAttribute('data-passes', 'false');
+
+	// On a surface too dark to save, the sentence about the accent being
+	// readable on it would not be true; the surface's own reason shows instead.
+	await page.getByTestId('branding-surface-color').fill('#333333');
+	await expect(page.getByTestId('branding-contrast-surface')).toBeVisible();
+	await expect(readout).not.toContainText('lesbar ist');
 });
 
 test('a save with the colours untouched keeps them and the readout', async ({ page }) => {

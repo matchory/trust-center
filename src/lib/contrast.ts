@@ -26,6 +26,14 @@ export const WCAG_AA_TEXT = 4.5;
  *  boundary, which is what the focus ring is measured against. */
 export const WCAG_AA_LARGE = 3;
 
+/**
+ * Spec §4.3: the lightest an operator's surface may be darker than, since the
+ * light theme paints white panels and the footer on it. Here rather than in
+ * `theme.ts`, which refuses a save below it, so the settings page can tell
+ * while the colour is being picked; both read this one value.
+ */
+export const MIN_SURFACE_LUMINANCE = 0.85;
+
 /** What the stored branding accepts as a colour (`branding.ts`'s `hexColor`). */
 export function isHexColour(value: string): boolean {
 	return /^#[0-9a-fA-F]{6}$/.test(value);

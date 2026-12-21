@@ -16,7 +16,13 @@
 	import Ban from '@lucide/svelte/icons/ban';
 	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { FONT_WEIGHTS, HOME_LEAD_MAX, HOME_TITLE_MAX } from '#lib/content-types.ts';
-	import { contrastReadout, isHexColour, WCAG_AA_TEXT } from '#lib/contrast.ts';
+	import {
+		contrastReadout,
+		isHexColour,
+		MIN_SURFACE_LUMINANCE,
+		relativeLuminance,
+		WCAG_AA_TEXT
+	} from '#lib/contrast.ts';
 	import { formatDateTime, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -25,19 +31,28 @@
 	let { data, form }: PageProps = $props();
 
 	/**
-	 * The colours the readout is about, held as local state because it updates
-	 * as the operator types or picks, before anything is saved. Derived from the
-	 * saved values rather than seeded from them once, so each is the saved value
-	 * again whenever the page's data reloads and the operator's own edit in
-	 * between. Seeded once, they followed the form's reset after a save to an
-	 * empty hex (the readout's "NaN:1", the black pickers) and never came back.
+	 * The colour fields' unsaved edits, over the saved values. Live state,
+	 * because the readout follows the operator's typing and picking before
+	 * anything is saved. Kept apart from `data` rather than seeded from it once
+	 * (which followed the form's reset after a save to an empty hex: the
+	 * "NaN:1" and the black pickers) or derived from it (which a reload of the
+	 * page's data replaces): a reload that is not a save, such as removing a
+	 * logo, keeps what the operator was changing, and a successful save clears
+	 * the edits because they are then what `data` holds.
 	 */
-	let primary = $derived(data.branding.primaryColor);
-	let surface = $derived(data.branding.surfaceColor);
-	let ink = $derived(data.branding.inkColor);
-	let sameAsAccent = $derived(data.branding.actionColor === null);
+	let edits = $state<{
+		primary?: string;
+		surface?: string;
+		ink?: string;
+		action?: string;
+		sameAsAccent?: boolean;
+	}>({});
+	let primary = $derived(edits.primary ?? data.branding.primaryColor);
+	let surface = $derived(edits.surface ?? data.branding.surfaceColor);
+	let ink = $derived(edits.ink ?? data.branding.inkColor);
+	let sameAsAccent = $derived(edits.sameAsAccent ?? data.branding.actionColor === null);
 	// While "same as accent" is on, the field shows the accent it stands for.
-	let action = $derived(data.branding.actionColor ?? data.branding.primaryColor);
+	let action = $derived(edits.action ?? data.branding.actionColor ?? data.branding.primaryColor);
 
 	// What the page warns about: a refused save names every fault in what was
 	// submitted; otherwise it is whatever the stored theme still gets wrong (a
@@ -50,6 +65,12 @@
 	// The operator's brand colour as given, on their own portal's surface. Null
 	// while either hex is incomplete, which shows a dash rather than a number.
 	let readout = $derived(contrastReadout(primary, surface));
+	// Below the floor the save is refused for the surface itself, and the
+	// sentence about the accent being readable on it would not be true; the
+	// surface's own reason shows instead.
+	let surfaceTooDark = $derived(
+		isHexColour(surface) && relativeLuminance(surface) < MIN_SURFACE_LUMINANCE
+	);
 	const ratioFormat = $derived(
 		new Intl.NumberFormat(data.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 	);
@@ -62,6 +83,7 @@
 	const keepValues = guarded(() => async ({ formElement, result, update }) => {
 		await update({ reset: false });
 		if (result.type !== 'success') return;
+		edits = {};
 		for (const input of formElement.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
 			input.value = '';
 		}
@@ -235,7 +257,7 @@
 					<ColorInput
 						id="branding-primary"
 						name="primaryColor"
-						bind:value={primary}
+						bind:value={() => primary, (value) => (edits.primary = value)}
 						saved={data.branding.primaryColor}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_primary() })}
 						testId="branding-primary-color"
@@ -246,7 +268,7 @@
 					<ColorInput
 						id="branding-surface"
 						name="surfaceColor"
-						bind:value={surface}
+						bind:value={() => surface, (value) => (edits.surface = value)}
 						saved={data.branding.surfaceColor}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_surface() })}
 						testId="branding-surface-color"
@@ -279,7 +301,11 @@
 							ratio: readout ? ratioFormat.format(readout.ratio) : '–'
 						})}
 					</Badge>
-					{#if readout && !readout.passes}
+					{#if surfaceTooDark}
+						<span class="text-sm text-ink-muted" data-testid="branding-contrast-surface">
+							{m.admin_branding_issue_surface_too_dark()}
+						</span>
+					{:else if readout && !readout.passes}
 						<span class="text-sm text-ink-muted">
 							{m.admin_branding_contrast_fails({
 								target: WCAG_AA_TEXT.toLocaleString(data.locale)
@@ -292,7 +318,7 @@
 					<ColorInput
 						id="branding-ink"
 						name="inkColor"
-						bind:value={ink}
+						bind:value={() => ink, (value) => (edits.ink = value)}
 						saved={data.branding.inkColor}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_color_ink() })}
 						testId="branding-ink-color"
@@ -311,7 +337,7 @@
 					<ColorInput
 						id="branding-action"
 						name="actionColor"
-						bind:value={action}
+						bind:value={() => action, (value) => (edits.action = value)}
 						saved={data.branding.actionColor ?? data.branding.primaryColor}
 						disabled={sameAsAccent}
 						pickLabel={m.admin_branding_pick_colour({ colour: m.admin_branding_action_color() })}
@@ -323,7 +349,7 @@
 						type="checkbox"
 						data-testid="branding-action-same"
 						name="actionSameAsAccent"
-						bind:checked={sameAsAccent}
+						bind:checked={() => sameAsAccent, (checked) => (edits.sameAsAccent = checked)}
 					/>
 					{m.admin_branding_action_same()}
 				</label>
@@ -378,7 +404,7 @@
 							name="font{weight}"
 							accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"
 							aria-label={m.admin_branding_font_weight({ weight })}
-							class="text-sm"
+							class="w-full min-w-0 text-sm"
 						/>
 						{#if stored}
 							<label class="flex items-center gap-2 text-sm text-ink-muted">

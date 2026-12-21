@@ -1,5 +1,5 @@
 import { FONT_WEIGHTS } from '#lib/content-types.ts';
-import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
+import { contrastRatio, MIN_SURFACE_LUMINANCE, WCAG_AA_TEXT } from '#lib/contrast.ts';
 import {
 	accentRamp,
 	DARK_ACCENT_MAX_LUMINANCE,
@@ -28,8 +28,6 @@ const PRODUCT_FONT_STACK =
 	"'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif";
 const DARK_ACTION_INK = '#0e1116';
 
-/** Spec §4.3: the surface the light theme paints panels and the footer on. */
-const MIN_SURFACE_LUMINANCE = 0.85;
 const MIN_INK_CONTRAST = 7;
 
 /** Candidate hovers in order of preference; the first that keeps the ink legible wins. */
