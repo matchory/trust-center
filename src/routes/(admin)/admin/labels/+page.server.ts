@@ -1,4 +1,4 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import {
@@ -10,6 +10,7 @@ import {
 } from '#lib/server/access/labels.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { duplicateFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -18,10 +19,12 @@ import type { Actions, PageServerLoad } from './$types';
 // one edits the shape of the policy rather than working a queue.
 const MESSAGE = 'Labels are restricted to administrators.';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	requireAdminRole(locals, MESSAGE);
 
-	return { labels: await listLabels(getDb()) };
+	// The create form opens on "New" (`?new`), a link rather than a script, so
+	// it opens without JavaScript too.
+	return { labels: await listLabels(getDb()), creating: url.searchParams.has('new') };
 };
 
 export const actions: Actions = {
@@ -62,7 +65,8 @@ export const actions: Actions = {
 			meta: { key: parsed.data.key }
 		});
 
-		return { created: true };
+		// The list without `?new`: the form closes and the new label is in it.
+		redirect(303, localizePath('/admin/labels', event.locals.locale));
 	},
 
 	delete: async (event) => {

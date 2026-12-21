@@ -9,11 +9,15 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	await gotoAdmin(page, '/de/admin/settings/integrations');
 	await expect(page.getByRole('heading', { name: 'Anbindungen' })).toBeVisible();
 
+	// The form is behind "New", and closes once the endpoint is made.
+	await expect(page.getByTestId('endpoint-url')).toHaveCount(0);
+	await page.getByTestId('endpoint-new').click();
 	await page.getByTestId('endpoint-name').fill('Ops Teams channel');
 	await page.getByTestId('endpoint-url').fill(`https://${host}/webhook/abc?secret=shh`);
 	await page.getByTestId('endpoint-format').selectOption('teams');
 	await page.getByTestId('endpoint-patterns').fill('access_request.pending\naccess_grant.revoked');
 	await submitAndWait(page, 'endpoint-create', '?/create');
+	await expect(page.getByTestId('endpoint-url')).toHaveCount(0);
 
 	// The list shows the host and never the path, because a Teams Workflows URL
 	// carries its shared secret in the query string (spec §11).

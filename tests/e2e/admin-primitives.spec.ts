@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
+import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { accessGrant, requester } from '../../src/lib/server/db/schema';
+import { seedGrant, seedRequester } from '../setup/fixtures';
 import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { expectAccessible } from '../helpers/a11y';
 
@@ -53,7 +56,11 @@ test.beforeAll(async () => {
 	waiting = { id: requestId, email };
 });
 
+/** Rows a case made, removed once the file is done with the database. */
+const cleanups: (() => Promise<unknown>)[] = [];
+
 test.afterAll(async () => {
+	for (const cleanup of cleanups) await cleanup();
 	await closeDb();
 });
 
@@ -110,7 +117,7 @@ test('a filter matching nothing keeps the header and says so', async ({ page }) 
 	// silent failure. `bind:value` happens to adopt a pre-hydration value, so
 	// this would mostly pass — "mostly" is the reason every admin spec goes
 	// through the helper rather than deciding case by case.
-	await gotoAdmin(page, '/en/admin/labels');
+	await gotoAdmin(page, '/en/admin/labels?new');
 
 	// A key, lowercase with no dots (`^[a-z0-9][a-z0-9_-]*$`), unique per run:
 	// worker processes share one database.
@@ -187,6 +194,15 @@ test('the Requests entry carries a count when something is waiting', async ({ pa
 });
 
 test('the grants table sheds two columns at a narrow viewport', async ({ page }) => {
+	// A grant of its own: with none the page is the empty state and draws no
+	// table, so the case passed only when another file had made one first.
+	const requesterId = await seedRequester(db);
+	const grantId = await seedGrant(db, { requesterId });
+	cleanups.push(async () => {
+		await db.delete(accessGrant).where(eq(accessGrant.id, grantId));
+		await db.delete(requester).where(eq(requester.id, requesterId));
+	});
+
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants');
 

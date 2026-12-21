@@ -19,56 +19,74 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	let listHref = $derived(localizePath('/admin/settings/integrations', data.locale));
+	// A refused create keeps its form open: the answer may come back at the
+	// action's own address (without JavaScript), which has no `?new`.
+	let creating = $derived(data.creating || !!form?.field);
 </script>
 
-<PageHeader title={m.admin_integrations()} />
+<PageHeader title={m.admin_integrations()}>
+	{#snippet actions()}
+		{#if !creating}
+			<Button variant="primary" href="{listHref}?new" data-testid="endpoint-new">
+				{m.admin_new()}
+			</Button>
+		{/if}
+	{/snippet}
+</PageHeader>
 
 <EgressOffNotice enabled={data.egressEnabled} />
 
-<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-2xl gap-3">
-	<Panel>
-		<div class="grid gap-3">
-			<Field label={m.admin_integrations_name()}>
-				<Input data-testid="endpoint-name" name="name" required />
-			</Field>
+{#if creating}
+	<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-2xl gap-3">
+		<Panel title={m.admin_integrations_new()}>
+			<div class="grid gap-3">
+				<Field label={m.admin_integrations_name()}>
+					<Input data-testid="endpoint-name" name="name" required />
+				</Field>
 
-			<Field label={m.admin_integrations_url()}>
-				<Input
-					data-testid="endpoint-url"
-					name="url"
-					type="url"
-					required
-					placeholder={m.admin_placeholder_endpoint_url()}
-				/>
-			</Field>
+				<Field label={m.admin_integrations_url()}>
+					<Input
+						data-testid="endpoint-url"
+						name="url"
+						type="url"
+						required
+						placeholder={m.admin_placeholder_endpoint_url()}
+					/>
+				</Field>
 
-			<Field label={m.admin_integrations_format()}>
-				<Select data-testid="endpoint-format" name="format">
-					{#each data.formats as format (format)}
-						<option value={format}>{format}</option>
-					{/each}
-				</Select>
-			</Field>
+				<Field label={m.admin_integrations_format()}>
+					<Select data-testid="endpoint-format" name="format">
+						{#each data.formats as format (format)}
+							<option value={format}>{format}</option>
+						{/each}
+					</Select>
+				</Field>
 
-			<Field label={m.admin_integrations_patterns()}>
-				<Textarea
-					data-testid="endpoint-patterns"
-					name="patterns"
-					rows={3}
-					required
-					class="font-mono text-sm"
-				/>
-				<span class="text-sm text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
-			</Field>
+				<Field label={m.admin_integrations_patterns()}>
+					<Textarea
+						data-testid="endpoint-patterns"
+						name="patterns"
+						rows={3}
+						required
+						class="font-mono text-sm"
+					/>
+					<span class="text-sm text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
+				</Field>
 
-			<EndpointFormError field={form?.field} />
+				<EndpointFormError field={form?.field} />
 
-			<Button variant="primary" data-testid="endpoint-create" class="justify-self-start">
-				{m.admin_integrations_new()}
-			</Button>
-		</div>
-	</Panel>
-</form>
+				<div class="flex flex-wrap items-center gap-2">
+					<Button variant="primary" data-testid="endpoint-create">{m.admin_create()}</Button>
+					<Button variant="ghost" href={listHref} data-testid="endpoint-cancel">
+						{m.admin_cancel()}
+					</Button>
+				</div>
+			</div>
+		</Panel>
+	</form>
+{/if}
 
 <ul class="divide-y rounded border border-line bg-panel">
 	{#each data.endpoints as endpoint (endpoint.id)}
@@ -122,13 +140,19 @@
 			{/if}
 		</li>
 	{:else}
-		<!-- The form above is the first action, so the state has none of its own. -->
 		<li>
 			<EmptyState
 				data-testid="integrations-empty"
 				title={m.admin_endpoints_empty_title()}
 				message={m.admin_endpoints_empty_message()}
-			/>
+			>
+				{#if !creating}
+					<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
+					<Button variant="secondary" href="{listHref}?new" data-testid="integrations-empty-create">
+						{m.admin_integrations_new()}
+					</Button>
+				{/if}
+			</EmptyState>
 		</li>
 	{/each}
 </ul>

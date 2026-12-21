@@ -9,10 +9,16 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { formatDay } from '#lib/format.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	let listHref = $derived(localizePath('/admin/labels', data.locale));
+	// A refused create keeps its form open: the answer may come back at the
+	// action's own address (without JavaScript), which has no `?new`.
+	let creating = $derived(data.creating || form?.field === 'key');
 
 	let columns = $derived([
 		{ key: 'key', header: m.admin_label_key() },
@@ -36,48 +42,67 @@
 	);
 </script>
 
-<PageHeader title={m.nav_labels()} description={m.admin_labels_intro()} />
-
-<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<Panel>
-		<div class="grid gap-3">
-			<Field label={m.admin_label_key()} hint={m.admin_label_key_hint()}>
-				<Input
-					data-testid="label-key"
-					name="key"
-					required
-					placeholder={m.admin_placeholder_label_key()}
-					class="font-mono"
-					invalid={form?.field === 'key'}
-				/>
-			</Field>
-
-			<Field label={m.admin_label_description()}>
-				<Input data-testid="label-description" name="description" />
-			</Field>
-
-			{#if form?.field === 'key'}
-				<p data-testid="error-key" class="text-sm text-danger">{m.admin_label_key_hint()}</p>
-			{/if}
-
-			<Button variant="primary" data-testid="label-create" class="justify-self-start">
+<PageHeader title={m.nav_labels()} description={m.admin_labels_intro()}>
+	{#snippet actions()}
+		{#if !creating}
+			<Button variant="primary" href="{listHref}?new" data-testid="label-new">
 				{m.admin_new()}
 			</Button>
-		</div>
-	</Panel>
-</form>
+		{/if}
+	{/snippet}
+</PageHeader>
+
+{#if creating}
+	<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
+		<Panel title={m.admin_label_new()}>
+			<div class="grid gap-3">
+				<Field label={m.admin_label_key()} hint={m.admin_label_key_hint()}>
+					<Input
+						data-testid="label-key"
+						name="key"
+						required
+						placeholder={m.admin_placeholder_label_key()}
+						class="font-mono"
+						invalid={form?.field === 'key'}
+					/>
+				</Field>
+
+				<Field label={m.admin_label_description()}>
+					<Input data-testid="label-description" name="description" />
+				</Field>
+
+				{#if form?.field === 'key'}
+					<p data-testid="error-key" class="text-sm text-danger">{m.admin_label_key_hint()}</p>
+				{/if}
+
+				<div class="flex flex-wrap items-center gap-2">
+					<Button variant="primary" data-testid="label-create">{m.admin_create()}</Button>
+					<Button variant="ghost" href={listHref} data-testid="label-cancel">
+						{m.admin_cancel()}
+					</Button>
+				</div>
+			</div>
+		</Panel>
+	</form>
+{/if}
 
 {#if form?.message === 'in_use'}
 	<p data-testid="label-in-use" class="mb-2 text-sm text-danger">{m.admin_label_in_use()}</p>
 {/if}
 
 {#if data.labels.length === 0}
-	<!-- No action of its own: the form above is where the first label is made. -->
 	<EmptyState
 		data-testid="labels-empty"
 		title={m.admin_labels_empty_title()}
 		message={m.admin_labels_empty_message()}
-	/>
+	>
+		{#if !creating}
+			<!-- Secondary: the header's "New" is the screen's one filled button (A10). -->
+			<Button variant="secondary" href="{listHref}?new" data-testid="labels-empty-create">
+				{m.admin_label_new()}
+			</Button>
+		{/if}
+	</EmptyState>
 {:else}
 	<DataTable
 		{rows}
