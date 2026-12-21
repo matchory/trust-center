@@ -10,8 +10,8 @@ import { runOperation } from '../run';
 
 /**
  * An input's refusal reason as the console's pages name it in `message`, for
- * the reasons a page words. A list past its bound (`too_many`) is not one yet,
- * so it stays the field's plain refusal, as before reasons existed.
+ * the reasons a page words. A stale version is a conflict, not an input's
+ * refusal, so it has no entry here.
  */
 const CONSOLE_REASON: Partial<Record<OpErrorReason, string>> = {
 	too_long: 'too-long',

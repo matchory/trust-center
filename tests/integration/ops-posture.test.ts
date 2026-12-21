@@ -740,6 +740,42 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		});
 	});
 
+	// A withdrawal and the delete of a published statement both change the
+	// home page, so both date the statements that stay on it (`home_changed_at`,
+	// which the portal's "last updated" reads), and neither moves their version.
+	it('a withdrawal and the delete of a shown statement date the home page, not its versions', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const [stays, withdrawn, deleted] = await published(inConsole(id), 3);
+		const homeOf = async () => {
+			const [row] = await db
+				.select({
+					at: schema.postureStatement.homeChangedAt,
+					updatedAt: schema.postureStatement.updatedAt
+				})
+				.from(schema.postureStatement)
+				.where(eq(schema.postureStatement.id, stays!.id));
+			return row!;
+		};
+		const before = await homeOf();
+
+		await run('posture.update', inConsole(id), updateInput(withdrawn!, { published: false }));
+		const afterWithdrawal = await homeOf();
+		expect(afterWithdrawal.at).not.toEqual(before.at);
+		expect(afterWithdrawal.updatedAt).toEqual(before.updatedAt);
+
+		// Set back, so the delete's own stamp is what the next read sees.
+		const longAgo = new Date('2020-01-01T00:00:00Z');
+		await db
+			.update(schema.postureStatement)
+			.set({ homeChangedAt: longAgo })
+			.where(eq(schema.postureStatement.id, stays!.id));
+		await run('posture.delete', inConsole(id), { id: deleted!.id });
+		const afterDelete = await homeOf();
+		expect(afterDelete.at!.getTime()).toBeGreaterThan(longAgo.getTime());
+		expect(afterDelete.updatedAt).toEqual(before.updatedAt);
+	});
+
 	it('refuses a list that is not every statement once, and more than six shown', async () => {
 		const id = await person();
 		const created = await newStatement(inConsole(id));

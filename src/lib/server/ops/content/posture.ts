@@ -177,14 +177,20 @@ const shownOf = (rows: { id: string; published: boolean }[]) =>
 
 const EVERY_STATEMENT = 'shown and hidden must name every posture statement, each once';
 
-/** Whether a save publishes: read before any lock, to decide which locks to take. */
-async function wouldPublish(db: Db, input: { id: string; published: boolean }) {
-	if (!input.published) return false;
+/**
+ * Whether a save publishes or withdraws: read before any lock, to decide
+ * which locks to take. A write that changes what the home page shows counts
+ * its places or dates the statements on it (`stampHome`), so it takes every
+ * row, in id order, before its own; any other write holds its own row only.
+ * Taking its own row first and then the shown ones, in whatever order an
+ * UPDATE meets them, deadlocks against a reorder or a second withdrawal.
+ */
+async function flipsHome(db: Db, input: { id: string; published: boolean }) {
 	const [row] = await db
 		.select({ published: postureStatement.published })
 		.from(postureStatement)
 		.where(eq(postureStatement.id, input.id));
-	return !!row && !row.published;
+	return !!row && row.published !== input.published;
 }
 
 /** Refused before anything is written: the home page shows six, and a seventh would be a place nobody sees. */
@@ -304,7 +310,7 @@ export const updatePostureOp = defineOperation({
 		// A publish counts the home page's places, so the decision reads them
 		// under the locks `run` then holds in the same transaction. Only a
 		// publish: an edit of a statement already shown locks its own row.
-		const order = (await wouldPublish(ctx.db, input)) ? await lockedOrder(ctx.db) : [];
+		const order = (await flipsHome(ctx.db, input)) ? await lockedOrder(ctx.db) : [];
 		const [row] = await ctx.db
 			.select({
 				slug: postureStatement.slug,
@@ -356,16 +362,16 @@ export const updatePostureOp = defineOperation({
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		// A publish takes every row first, in id order, then this one (already
-		// held): taking this row first and the rest after could close a cycle
-		// with a reorder. Any other save locks this row alone.
-		const lockedAll = await wouldPublish(ctx.db, input);
+		// A publish or withdrawal takes every row first, in id order, then this
+		// one (already held; see `flipsHome`). Any other save locks this row alone.
+		const lockedAll = await flipsHome(ctx.db, input);
 		const order = lockedAll ? await lockedOrder(ctx.db) : [];
 		const row = await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		const publishing = input.published && !row.published;
-		// Read unlocked, the flag said published; locked, it says not. A
-		// withdrawal moved the version in between, so the caller's is stale.
-		if (publishing && !lockedAll) {
+		// Read unlocked, the flag matched; locked, it does not. Somebody's
+		// publish or withdrawal moved the version in between, so the caller's
+		// is stale, and no lock is taken out of order to find out more.
+		if (row.published !== input.published && !lockedAll) {
 			throw new OpError('conflict', { field: 'expectedUpdatedAt', reason: 'stale' });
 		}
 		if (publishing) refuseSeventh(shownOf(order).length);
@@ -450,6 +456,11 @@ export const deletePostureOp = defineOperation({
 	// Deleting a published statement takes it off the portal: a change of what
 	// visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
+		// Every row, in id order, as every write that can change the home page
+		// takes them (see `flipsHome`); this one is among them. The runner
+		// decides the mode from this in the delete's own transaction, so a
+		// publish cannot slip in between.
+		await lockedOrder(ctx.db);
 		const [row] = await ctx.db
 			.select({
 				slug: postureStatement.slug,
@@ -457,26 +468,31 @@ export const deletePostureOp = defineOperation({
 				updatedAt: postureStatement.updatedAt
 			})
 			.from(postureStatement)
-			.where(eq(postureStatement.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a publish cannot slip in between.
-			.for('update');
+			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) =>
-		`Delete the published posture statement ${current?.label ?? input.id}`,
+	// Only a published statement waits, and `current` read it, so it has a name.
+	describe: (_input, current) =>
+		`Delete the published posture statement ${current?.label ?? 'that no longer exists'}`,
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
+		// Every row first, in id order: a published statement's delete dates the
+		// home page, and taking this row before the rest could deadlock against
+		// a reorder. A delete is rare enough to pay for it every time.
+		const rows = await lockedOrder(ctx.db);
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		}
+		const wasShown = rows.some((row) => row.id === input.id && row.published);
 		// Read before the row goes: the event names what was deleted, as it read.
 		const name = auditName(await labelsOf(ctx.db, input.id));
 		if (!(await deletePosture(ctx.db, input.id))) throw new OpError('not_found');
+		// As a withdrawal: the home page changed, and the statements that stay are dated.
+		if (wasShown) await stampHome(ctx.db);
 		await recordEvent(ctx.db, {
 			action: 'posture.deleted',
 			...audited(ctx, input.id),
