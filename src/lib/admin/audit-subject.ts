@@ -146,7 +146,7 @@ export const AUDIT_VERB_SENTENCE = {
 	logo_set: m.audit_sentence_logo_set,
 	pinned: m.audit_sentence_pinned,
 	unpinned: m.audit_sentence_unpinned,
-	pins_reordered: m.audit_sentence_pins_reordered,
+	pins_set: m.audit_sentence_pins_set,
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
@@ -653,7 +653,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.pinned': { kind: 'document', name: named },
 	'document.unpinned': { kind: 'document', name: named },
 	// About the home page's list, not one document.
-	'document.pins_reordered': { kind: 'document', name: none },
+	'document.pins_set': { kind: 'document', name: none },
 	// The storage sweep: no row named the objects, so there is nothing to name.
 	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
 	'document_category.created': { kind: 'document_category', name: named },

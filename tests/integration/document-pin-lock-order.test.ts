@@ -25,6 +25,8 @@ let two: Db;
 let closeTwo: () => Promise<void>;
 let holder: Db;
 let closeHolder: () => Promise<void>;
+let three: Db;
+let closeThree: () => Promise<void>;
 let staffId: string;
 const APPLICATION = `pin-lock-${crypto.randomUUID().slice(0, 8)}`;
 const categories: string[] = [];
@@ -47,6 +49,7 @@ beforeAll(async () => {
 	url.searchParams.set('application_name', APPLICATION);
 	({ db: one, close: closeOne } = createDb(url.href));
 	({ db: two, close: closeTwo } = createDb(url.href));
+	({ db: three, close: closeThree } = createDb(url.href));
 	({ db: holder, close: closeHolder } = createDb(url.href));
 	staffId = await seedStaff(one);
 });
@@ -54,7 +57,13 @@ beforeAll(async () => {
 afterAll(async () => {
 	const { document, documentCategory, postureStatement, staffUser } =
 		await import('../../src/lib/server/db/schema');
-	await one.update(document).set({ pinPosition: null });
+	// Only this file's documents: they are the ones in its categories.
+	if (categories.length > 0) {
+		await one
+			.update(document)
+			.set({ pinPosition: null })
+			.where(inArray(document.categoryId, categories));
+	}
 	if (statements.length > 0) {
 		await one.delete(postureStatement).where(inArray(postureStatement.id, statements));
 	}
@@ -63,6 +72,7 @@ afterAll(async () => {
 	}
 	await one.delete(staffUser).where(inArray(staffUser.id, [staffId]));
 	await closeHolder();
+	await closeThree();
 	await closeTwo();
 	await closeOne();
 });
@@ -106,11 +116,16 @@ async function until(count: number) {
 	}
 }
 
-/** Runs `first`, then `second`, while `held`'s document row is locked on a third connection. */
+/**
+ * Runs each write in turn, each started once the ones before it wait, while
+ * `held`'s document row is locked on another connection; releases it once all
+ * of them wait.
+ */
+const noop = () => {};
+
 async function interleaved(
 	held: string,
-	first: () => Promise<unknown>,
-	second: () => Promise<unknown>
+	...writes: (() => Promise<unknown>)[]
 ): Promise<PromiseSettledResult<unknown>[]> {
 	const { document } = await import('../../src/lib/server/db/schema');
 	let release!: () => void;
@@ -123,18 +138,20 @@ async function interleaved(
 		await released;
 	});
 	await isLocked;
-	const results: Promise<PromiseSettledResult<unknown>[]>[] = [];
+	const started: Promise<unknown>[] = [];
 	try {
-		const a = first();
-		await until(1);
-		const b = second();
-		await until(2);
-		results.push(Promise.allSettled([a, b]));
+		for (const [index, write] of writes.entries()) {
+			const running = write();
+			started.push(running);
+			// It waits, or it does not have to: a write the lock order lets
+			// through finishes instead, which is what the fix is for.
+			await Promise.race([until(index + 1), running.then(noop, noop)]);
+		}
 	} finally {
 		release();
 		await hold;
 	}
-	return results[0]!;
+	return Promise.allSettled(started);
 }
 
 function deadlocked(reason: unknown): boolean {
@@ -192,6 +209,49 @@ it('a document delete and a pin at once never deadlock', async () => {
 			held,
 			() => run(one, 'documents.pin', { pinned: [other, held] }),
 			() => run(two, 'documents.delete', { id: doomed })
+		);
+		expectNoDeadlock(results);
+	}
+});
+
+// The cycle a reorder that took its category before its documents closed: a
+// document moved into the category holds itself and waits on the category's
+// key-share lock; the reorder held the category and waited on a document the
+// pin held; the pin waited on the moved document. The pin is stopped by a row
+// between the two (held), so it holds the reorder's document when the
+// reorder asks, and reaches the moved one only after the move has asked for
+// the category.
+it('a document moved into a category, a reorder of it and a pin at once never deadlock', async () => {
+	const run = await ops();
+	const { createCategory, createDocument, getDocumentForAdmin } =
+		await import('../../src/lib/server/content/documents');
+	const { document } = await import('../../src/lib/server/db/schema');
+	for (let round = 0; round < 5; round++) {
+		const from = await createCategory(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 });
+		const into = await createCategory(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 });
+		categories.push(from, into);
+		const ids: string[] = [];
+		for (let n = 0; n < 3; n++) {
+			ids.push(
+				await createDocument(one, { slug: `lock-${crypto.randomUUID()}`, categoryId: from })
+			);
+		}
+		const [member, held, moved] = [...ids].sort() as [string, string, string];
+		await one.update(document).set({ categoryId: into }).where(eq(document.id, member));
+		const doc = (await getDocumentForAdmin(one, moved))!;
+		const results = await interleaved(
+			held,
+			() => run(one, 'documents.pin', { pinned: [member, moved] }),
+			() => run(two, 'documents.reorder', { categoryId: into, ids: [member] }),
+			() =>
+				run(three, 'documents.update', {
+					id: moved,
+					expectedUpdatedAt: doc.updatedAt.toISOString(),
+					slug: doc.slug,
+					categoryId: into,
+					tier: doc.tier,
+					groupIds: []
+				})
 		);
 		expectNoDeadlock(results);
 	}

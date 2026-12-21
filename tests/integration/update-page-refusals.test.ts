@@ -54,13 +54,18 @@ afterAll(async () => {
 async function post(id: string, fields: Record<string, string>): Promise<unknown> {
 	const { actions } = await import('../../src/routes/(admin)/admin/updates/[id=uuid]/+page.server');
 	const body = new FormData();
-	for (const [name, value] of Object.entries(fields)) body.set(name, value);
+	// As the editor's save bar posts a text-only save: each changed field named
+	// in `_changed`, so only `updates.set_translations` runs.
+	for (const [name, value] of Object.entries(fields)) {
+		body.set(name, value);
+		if (name !== 'expectedUpdatedAt') body.append('_changed', name);
+	}
 	const event = {
 		...fakeRequestEvent({ params: { id }, locals: { staff: { id: staffId } } as never }),
 		request: new Request('https://trust.example.com/', { method: 'POST', body })
 	};
 	try {
-		return await (actions.saveTranslations as (event: unknown) => Promise<unknown>)(event);
+		return await (actions.save as (event: unknown) => Promise<unknown>)(event);
 	} catch (cause) {
 		return cause;
 	}

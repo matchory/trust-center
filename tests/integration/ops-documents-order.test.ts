@@ -41,10 +41,15 @@ const grants: string[] = [];
 const clients: string[] = [];
 const categories: string[] = [];
 
-// Pins are one list for the whole table, so every case leaves it empty.
+// Pins are one list for the whole table, so every case leaves this file's
+// documents unpinned; no other file pins any.
 afterEach(async () => {
 	const { db, schema } = await modules();
-	await db.update(schema.document).set({ pinPosition: null });
+	if (categories.length === 0) return;
+	await db
+		.update(schema.document)
+		.set({ pinPosition: null })
+		.where(inArray(schema.document.categoryId, categories));
 });
 
 afterAll(async () => {
@@ -358,13 +363,13 @@ describe('documents.pin', () => {
 		await run('documents.pin', inConsole(id), { pinned: [b, c] });
 		expect(await pinsNow()).toEqual([b, c]);
 		expect(await events('document.unpinned', a)).toHaveLength(1);
-		const arranged = await events('document.pins_reordered');
+		const arranged = await events('document.pins_set');
 		expect(arranged.at(-1)).toMatchObject({ subjectType: 'document', meta: { pinned: [b, c] } });
 
 		// The list as it stands changes nothing, and records nothing.
 		const before = arranged.length;
 		await run('documents.pin', inConsole(id), { pinned: [b, c] });
-		expect(await events('document.pins_reordered')).toHaveLength(before);
+		expect(await events('document.pins_set')).toHaveLength(before);
 	});
 
 	it('refuses a sixth pin, an unknown or repeated document, and a stale expectedOrder', async () => {
@@ -458,6 +463,70 @@ describe('documents.pin', () => {
 			confirmedVia: 'console',
 			confirmedBy: id
 		});
+	});
+
+	it('a change to the pins dates the portal, and moves no version', async () => {
+		const { db, schema } = await modules();
+		const { portalLastUpdated } = await import('../../src/lib/server/content/last-updated');
+		const id = await person();
+		const { rows } = await categoryOf(inConsole(id), ['A', 'B']);
+		const [a, b] = rows.map((row) => row.id) as [string, string];
+		for (const row of rows) await publish(inConsole(id), row);
+		// Every source dated in the past, so only the pins can make the date now.
+		const past = new Date('2020-01-01T00:00:00Z');
+		await db
+			.update(schema.document)
+			.set({ updatedAt: past, homeChangedAt: null })
+			.where(inArray(schema.document.id, [a, b]));
+		const dated = async () =>
+			db
+				.select({ id: schema.document.id, at: schema.document.homeChangedAt })
+				.from(schema.document)
+				.where(inArray(schema.document.id, [a, b]));
+
+		const before = new Date();
+		await run('documents.pin', inConsole(id), { pinned: [a] });
+		expect((await dated()).find((row) => row.id === a)!.at!.getTime()).toBeGreaterThanOrEqual(
+			before.getTime() - 1000
+		);
+		expect((await dated()).find((row) => row.id === b)!.at).toBeNull();
+		const last = await portalLastUpdated(db, { locales: ['de', 'en'] });
+		expect(last!.getTime()).toBeGreaterThanOrEqual(before.getTime() - 1000);
+
+		// Taking the last pin off dates the page too: the unpinned one carries it.
+		await db.update(schema.document).set({ homeChangedAt: past }).where(eq(schema.document.id, a));
+		const again = new Date();
+		await run('documents.pin', inConsole(id), { pinned: [] });
+		expect((await dated()).find((row) => row.id === a)!.at!.getTime()).toBeGreaterThanOrEqual(
+			again.getTime() - 1000
+		);
+		const [row] = await db
+			.select({ updatedAt: schema.document.updatedAt })
+			.from(schema.document)
+			.where(eq(schema.document.id, a));
+		expect(row!.updatedAt.getTime()).toBe(past.getTime());
+	});
+
+	// The same rule the list says it with: published is not enough to be shown.
+	it("an agent's pin of a published document readable in no language says it is not shown", async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const agent = await agentOf(id);
+		const { category } = await categoryOf(inConsole(id), []);
+		const [untitled] = await db
+			.insert(schema.document)
+			.values({
+				slug: `untitled-${randomUUID().slice(0, 8)}`,
+				categoryId: category,
+				status: 'published'
+			})
+			.returning({ id: schema.document.id, slug: schema.document.slug });
+		const refusal = (await caught(run('documents.pin', agent, { pinned: [untitled!.id] }))) as {
+			pendingActionId: string;
+		};
+		expect(await pendingDescription(refusal.pendingActionId)).toBe(
+			`Pin to the home page, in this order: ${untitled!.slug} (published but readable in no language, so not shown); this pins ${untitled!.slug} (published but readable in no language, so not shown)`
+		);
 	});
 
 	it('a deleted pinned document frees its place', async () => {

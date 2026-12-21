@@ -536,13 +536,15 @@ document after the fifth filled its place there; that document is no longer on
 the home page, and is still on the documents page. Pin documents and order them
 under **Documents**, in the "On the home page" section. Every pin takes one of
 the five places, whatever the document's status, and only a published one is
-shown. `documents.update` no longer takes `position`: the order within a
+shown; with no document pinned, the home page shows no documents.
+`documents.update` no longer takes `position`: the order within a
 category is `documents.reorder`
 (`PUT /api/v2/document-categories/{categoryId}/documents/order`, MCP tool
 `documents_reorder`), and the home page's documents are `documents.pin`
 (`PUT /api/v2/documents/pins`, MCP tool `documents_pin`). A document moved to
 another category goes last there. The migration writes no audit events: what
-it records is what the home page already showed.
+it records is what the home page already showed. Pinning, unpinning and
+reordering the pins date the portal's "last updated" (migration `0061`).
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.

@@ -273,7 +273,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// resulting list as a whole (operations spec §Agent modes for the keys).
 	'document.pinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'document.unpinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'document.pins_reordered': ['pinned', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.pins_set': ['pinned', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// The storage sweep's run: how many objects no row named, never which.
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],

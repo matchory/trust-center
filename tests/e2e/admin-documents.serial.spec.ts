@@ -235,6 +235,33 @@ test.describe('documents list', () => {
 		}
 	});
 
+	// A pin list naming fewer documents unpins the rest, so it carries the pins
+	// the page loaded: a tab left open after somebody else pinned is refused,
+	// and never unpins theirs.
+	test('a pin from a stale tab is refused and unpins nothing', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { own } = await seed(fx, 2, 2);
+			const [a, b] = own as [string, string];
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/de/admin/documents');
+
+			// Somebody pins b after the page loaded.
+			await fx.db.update(documentTable).set({ pinPosition: 0 }).where(eq(documentTable.id, b));
+
+			await page.getByTestId(`document-menu-${a}`).click();
+			await moved(page, '?/pin', () =>
+				page.getByTestId(`document-${a}`).getByTestId('pin').click()
+			);
+			await expect(page.getByTestId('reorder-refused')).toBeVisible();
+			expect(await pins(fx)).toEqual([b]);
+			// The server's pins are what the page shows now.
+			await expect(page.getByTestId(`document-pinned-${b}`)).toBeVisible();
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('a full home page refuses a sixth pin and says why', async ({ page }) => {
 		const fx = openDb();
 		try {

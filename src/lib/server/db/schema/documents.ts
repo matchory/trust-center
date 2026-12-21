@@ -59,6 +59,10 @@ export const document = pgTable(
 		// not pinned" cannot be written. Every pin counts against the home page's
 		// five, whatever the status; only `documents.pin` writes it.
 		pinPosition: integer('pin_position'),
+		// The last change to which documents the home page shows or their order
+		// (`documents.pin`), on each document that change pinned, unpinned or
+		// moved. The portal's "last updated" reads it; no version moves.
+		homeChangedAt: timestamp('home_changed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},

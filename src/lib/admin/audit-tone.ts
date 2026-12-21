@@ -104,7 +104,7 @@ export const AUDIT_VERB_TONE = {
 	logo_set: 'neutral',
 	pinned: 'neutral',
 	unpinned: 'neutral',
-	pins_reordered: 'neutral',
+	pins_set: 'neutral',
 	logo_removed: 'neutral',
 	variant_deleted: 'neutral',
 	response_time_set: 'neutral',

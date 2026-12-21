@@ -495,19 +495,23 @@ export async function reorderDocuments(
 /**
  * Makes `ids` the pinned documents, in that order, and unpins every other.
  * Like an order, a pin is the list's and not part of a document's version, so
- * `updatedAt` stays and no open editor goes stale.
+ * `updatedAt` stays and no open editor goes stale. The home page changed, so
+ * every document pinned before or after is dated (`homeChangedAt`), which the
+ * portal's "last updated" reads: an unpinned one too, or taking the last pin
+ * off would date nothing.
  */
 export async function setDocumentPins(db: Db, ids: readonly string[]): Promise<void> {
+	const now = new Date();
 	await db
 		.update(document)
-		.set({ pinPosition: null })
+		.set({ pinPosition: null, homeChangedAt: now })
 		.where(
 			ids.length === 0
 				? isNotNull(document.pinPosition)
 				: and(isNotNull(document.pinPosition), notInArray(document.id, [...ids]))
 		);
 	for (const [pinPosition, id] of ids.entries()) {
-		await db.update(document).set({ pinPosition }).where(eq(document.id, id));
+		await db.update(document).set({ pinPosition, homeChangedAt: now }).where(eq(document.id, id));
 	}
 }
 

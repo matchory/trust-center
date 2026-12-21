@@ -59,10 +59,15 @@ export const actions: Actions = {
 	}),
 
 	// The pinned list as the page shows it after a pin, an unpin or a move
-	// among the pins. No `expectedOrder` either: a person's console call never
-	// waits, and the list it posts is the one on screen.
+	// among the pins, with the pins the page loaded as `expectedOrder`: unlike
+	// a category's order, a pin list that names fewer documents is not
+	// refused (it unpins the rest), so a tab left open after somebody else
+	// pinned would otherwise unpin theirs without a word.
 	pin: formAction(pinDocumentsOp, {
-		read: (form) => ({ pinned: form.getAll('id').map(String) }),
+		read: (form) => ({
+			pinned: form.getAll('id').map(String),
+			expectedOrder: form.getAll('expectedOrder').map(String)
+		}),
 		fallbackField: 'pinned'
 	})
 };

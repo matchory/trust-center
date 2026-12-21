@@ -139,7 +139,15 @@
 	});
 
 	let refusedOrder = $derived(form?.field === 'ids' && form?.message === 'precondition');
-	let refusedPins = $derived(form?.field === 'pinned' && form?.message === 'precondition');
+	// Refused as stale: a document named that no longer exists, or the pins
+	// changed since the page loaded (`expectedOrder`). Either way the server's
+	// pins are what the page now shows.
+	let refusedPins = $derived(
+		(form?.field === 'pinned' && form?.message === 'precondition') ||
+			form?.field === 'expectedOrder'
+	);
+	// What the page loaded, posted with every pin list so a stale tab is refused.
+	let expectedPins = $derived(data.pinned.map((row) => ({ name: 'expectedOrder', value: row.id })));
 	// A list sent past five: the page refuses that before posting it, so this
 	// is the operation's own count (its bound on `pinned`), in the same words.
 	let overfull = $derived(form?.field === 'pinned' && form?.message === 'too-many');
@@ -331,6 +339,7 @@
 			testIdPrefix="document-pinned"
 			{empty}
 			refused={refusedPins}
+			hidden={expectedPins}
 			menu={pinnedMenu}
 			dragGroup="documents"
 			foreign={{
@@ -390,5 +399,8 @@
 <form method="POST" action="?/pin" use:enhance={pinSubmit} bind:this={pinForm} class="hidden">
 	{#each pinIds as id (id)}
 		<input type="hidden" name="id" value={id} />
+	{/each}
+	{#each data.pinned as row (row.id)}
+		<input type="hidden" name="expectedOrder" value={row.id} />
 	{/each}
 </form>

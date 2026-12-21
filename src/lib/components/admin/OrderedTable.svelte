@@ -38,7 +38,8 @@
 		linked = null,
 		menu = null,
 		dragGroup = null,
-		foreign = null
+		foreign = null,
+		hidden = []
 	}: {
 		sections: readonly Section[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -90,6 +91,11 @@
 			/** Said inside a section with no rows, which is still a drop target. */
 			emptySection: Record<string, () => string>;
 		} | null;
+		/**
+		 * Inputs every form of the table posts besides the order: what the page
+		 * loaded, for an operation to refuse a move made from a stale tab.
+		 */
+		hidden?: readonly { name: string; value: string }[];
 		/** More items for a row's menu, after the moves: actions the list owns, such as pinning. */
 		menu?: import('svelte').Snippet<[Row, string]> | null;
 		/**
@@ -708,6 +714,9 @@
 		<!-- Linked sections: one form, every section under its own input, so a
 		     move between two is one call and one order. -->
 		<form method="POST" {action} use:enhance={submitFor(ALL)} {@attach register(ALL)}>
+			{#each hidden as input, index (index)}
+				<input type="hidden" name={input.name} value={input.value} />
+			{/each}
 			{#each ordered as section (section.id)}
 				{#each section.rows as row (row.id)}
 					<input type="hidden" name={linked.fields[section.id]} value={row.id} />
@@ -723,6 +732,9 @@
 				{@attach register(section.id)}
 			>
 				{#if sectionField}<input type="hidden" name={sectionField} value={section.id} />{/if}
+				{#each hidden as input, index (index)}
+					<input type="hidden" name={input.name} value={input.value} />
+				{/each}
 				{#each section.rows as row (row.id)}
 					<input type="hidden" name="id" value={row.id} />
 				{/each}

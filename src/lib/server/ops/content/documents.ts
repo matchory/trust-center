@@ -4,6 +4,7 @@ import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
 import { translationAction } from '../../admin/actions';
 import { documentGroupIds, setDocumentGroups } from '../../access/groups';
 import { recordEvent } from '../../audit';
+import { documentShownIn } from '../../../admin/documents';
 import { getConfig } from '../../config';
 import {
 	addDocumentFile,
@@ -778,38 +779,51 @@ export const deleteDocumentFileOp = defineOperation({
 const EVERY_DOCUMENT = 'ids must name every document of the category, each once';
 
 /**
- * Locks the category's row. A document created in the category or moved into
- * it checks its foreign key with a share lock on this row, so holding it
- * serialises those against a reorder, and two reorders of one category
- * (`answers.reorder` locks its category the same way).
+ * Locks the category's documents in id order, then the category's row, and
+ * reads the documents in the order the console and the documents page show
+ * (position, then slug), or null when the category does not exist.
+ *
+ * The documents come first, in the order `documents.pin` takes every
+ * document. Taken after the category, a three-way cycle closes: a
+ * `documents.update` moving a document into this category holds that
+ * document and waits on the category's key-share lock, which a reorder
+ * holding the category blocks; the reorder waits on a document the pin
+ * holds; the pin waits on the moved document. Taken first, a reorder holds no
+ * category while it waits on a document.
+ *
+ * Holding the category's row then serialises two reorders of one category,
+ * and a document created in it or moved into it, which checks its foreign
+ * key under a share lock: such a write commits first, and the order read
+ * after it names the new document, so a list that does not is refused as a
+ * precondition rather than written past it.
  */
-async function lockCategory(db: Db, categoryId: string) {
-	const [row] = await db
-		.select({ slug: documentCategory.slug })
-		.from(documentCategory)
-		.where(eq(documentCategory.id, categoryId))
-		.for('update');
-	return row;
-}
-
-/**
- * The category's documents in the order the console and the documents page
- * show (position, then slug), locked in id order first, as `documents.pin`
- * takes them: two writers that lock several documents then queue on the
- * same first row, and neither can hold one the other waits for.
- */
-async function members(db: Db, categoryId: string) {
-	await db
+async function lockedCategory(db: Db, categoryId: string) {
+	const locked = await db
 		.select({ id: document.id })
 		.from(document)
 		.where(eq(document.categoryId, categoryId))
 		.orderBy(asc(document.id))
 		.for('update');
-	return db
+	const [category] = await db
+		.select({ slug: documentCategory.slug })
+		.from(documentCategory)
+		.where(eq(documentCategory.id, categoryId))
+		.for('update');
+	if (!category) return null;
+	const rows = await db
 		.select({ id: document.id, slug: document.slug, status: document.status })
 		.from(document)
 		.where(eq(document.categoryId, categoryId))
 		.orderBy(asc(document.position), asc(document.slug));
+	// A document that arrived between the two locks is one this call holds no
+	// lock on, and writing its position would wait on a document while holding
+	// the category. Whoever moved it in committed first, so the list the caller
+	// sent was read before it: refused as stale, as any list missing one is.
+	const held = new Set(locked.map((row) => row.id));
+	if (rows.some((row) => !held.has(row.id))) {
+		throw new OpError('precondition', { field: 'ids', detail: EVERY_DOCUMENT });
+	}
+	return { slug: category.slug, rows };
 }
 
 const categoryNames = (db: Db, categoryId: string) =>
@@ -866,9 +880,9 @@ export const reorderDocumentsOp = defineOperation({
 	// The mode is decided from what this reads, so it reads under the locks
 	// `run` then holds in the same transaction.
 	current: async (ctx, input) => {
-		const category = await lockCategory(ctx.db, input.categoryId);
+		const category = await lockedCategory(ctx.db, input.categoryId);
 		if (!category) return null;
-		const rows = await members(ctx.db, input.categoryId);
+		const { rows } = category;
 		return {
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.status === 'published').map((row) => row.id)),
@@ -904,8 +918,9 @@ export const reorderDocumentsOp = defineOperation({
 		return { ...input, expectedOrder: current.order };
 	},
 	run: async (ctx, input) => {
-		if (!(await lockCategory(ctx.db, input.categoryId))) throw new OpError('not_found');
-		const order = (await members(ctx.db, input.categoryId)).map((row) => row.id);
+		const category = await lockedCategory(ctx.db, input.categoryId);
+		if (!category) throw new OpError('not_found');
+		const order = category.rows.map((row) => row.id);
 		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
@@ -936,9 +951,11 @@ export const reorderDocumentsOp = defineOperation({
  *
  * Pins have no parent row whose lock could stand for the list, and two calls
  * that each pin a different document into an empty home page lock no row in
- * common unless every row is taken. `members` takes a category's documents in
- * the same order, and every other document writer holds its own row only, so
- * nothing closes a cycle with this. `no key update`, because a pin changes no
+ * common unless every row is taken. `lockedCategory` takes a category's
+ * documents in the same order, before its category row, and every other
+ * document writer holds its own row only: `documents.update` holds one, then
+ * at most a key-share lock on a category, which nothing that waits on a
+ * document holds. So nothing closes a cycle with this. `no key update`, because a pin changes no
  * key: a posture statement or certification linking a document checks it
  * under a key-share lock, which this leaves free, and a document's delete,
  * which locks those links first (`lockDocumentLinks`) and the document last,
@@ -950,6 +967,7 @@ async function lockedPins(db: Db) {
 			id: document.id,
 			slug: document.slug,
 			status: document.status,
+			categoryId: document.categoryId,
 			pinPosition: document.pinPosition
 		})
 		.from(document)
@@ -962,6 +980,52 @@ async function lockedPins(db: Db) {
 }
 
 const EVERY_PIN = 'pinned must name documents that exist, each once';
+
+/**
+ * Why each of these documents would take no place on the home page, by the
+ * rule the console's list says it with (`documentShownIn`): not published,
+ * or published with no title or category name any enabled language can read.
+ */
+async function notShown(
+	db: Db,
+	rows: readonly { id: string; status: string; categoryId: string }[]
+): Promise<Map<string, string>> {
+	const ids = rows.map((row) => row.id);
+	const categoryIds = [...new Set(rows.map((row) => row.categoryId))];
+	const [titles, names] = await Promise.all([
+		ids.length === 0
+			? []
+			: db
+					.select({ id: documentTranslation.documentId, locale: documentTranslation.locale })
+					.from(documentTranslation)
+					.where(inArray(documentTranslation.documentId, ids)),
+		categoryIds.length === 0
+			? []
+			: db
+					.select({
+						id: documentCategoryTranslation.categoryId,
+						locale: documentCategoryTranslation.locale
+					})
+					.from(documentCategoryTranslation)
+					.where(inArray(documentCategoryTranslation.categoryId, categoryIds))
+	]);
+	const { locales, defaultLocale } = getConfig();
+	const reasons = new Map<string, string>();
+	for (const row of rows) {
+		if (row.status !== 'published') {
+			reasons.set(row.id, 'not published');
+			continue;
+		}
+		const shownIn = documentShownIn(
+			titles.filter((title) => title.id === row.id).map((title) => title.locale),
+			names.filter((name) => name.id === row.categoryId).map((name) => name.locale),
+			locales,
+			defaultLocale
+		);
+		if (shownIn.length === 0) reasons.set(row.id, 'published but readable in no language');
+	}
+	return reasons;
+}
 
 /**
  * Refuses a pin list naming a document that does not exist, or one twice.
@@ -997,12 +1061,12 @@ export const pinDocumentsOp = defineOperation({
 	current: async (ctx, input) => {
 		const { rows, pinned } = await lockedPins(ctx.db);
 		const mentioned = new Set([...pinned, ...input.pinned]);
-		const shown = rows.filter((row) => mentioned.has(row.id));
+		const named = rows.filter((row) => mentioned.has(row.id));
 		return {
 			rows,
 			pinned,
-			published: new Set(shown.filter((row) => row.status === 'published').map((row) => row.id)),
-			labels: await titled(ctx.db, shown, ctx.locale)
+			notShown: await notShown(ctx.db, named),
+			labels: await titled(ctx.db, named, ctx.locale)
 		};
 	},
 	// What the home page shows and in which order is the person's decision,
@@ -1016,8 +1080,10 @@ export const pinDocumentsOp = defineOperation({
 	// change, the pinned list, said whole.
 	describe: (input, current) => {
 		// `pin` has refused any id the table does not hold, so every one has a name.
-		const name = (id: string) =>
-			`${current?.labels.get(id) ?? 'unknown'}${current?.published.has(id) ? '' : ' (not published, so not shown)'}`;
+		const name = (id: string) => {
+			const why = current?.notShown.get(id);
+			return `${current?.labels.get(id) ?? 'unknown'}${why ? ` (${why}, so not shown)` : ''}`;
+		};
 		const list = (ids: readonly string[]) => ids.map(name).join(', ');
 		const before = new Set(current?.pinned ?? []);
 		const after = new Set(input.pinned);
@@ -1088,7 +1154,7 @@ export const pinDocumentsOp = defineOperation({
 			});
 		}
 		await recordEvent(ctx.db, {
-			action: 'document.pins_reordered',
+			action: 'document.pins_set',
 			actor: actorToAudit(ctx.actor),
 			subjectType: 'document',
 			ip: ctx.ip,
