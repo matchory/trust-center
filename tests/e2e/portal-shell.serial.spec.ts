@@ -491,7 +491,7 @@ test.describe('security.txt', () => {
 	});
 });
 
-// Not a test: a look at the shell, run on demand with SHOTS=1 and compared by eye
+// Not a test: a look at the shell, run on demand with `SHOTS=1 pnpm test:e2e` and compared by eye
 // against docs/design/portal/P1-home.png. `screenshots/` is git-ignored.
 test.describe('screenshots', { tag: '@shots' }, () => {
 	for (const theme of ['default', 'fixture'] as const) {

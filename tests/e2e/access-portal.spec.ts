@@ -551,7 +551,7 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 	await expect(page.getByTestId('verify-failed-new')).toHaveAttribute('href', '/en/request');
 });
 
-// Not a test: a look at the gated pages, run on demand with SHOTS=1 and
+// Not a test: a look at the gated pages, run on demand with `SHOTS=1 pnpm test:e2e` and
 // compared with P4 and the request page by eye; `screenshots/` is git-ignored.
 test.describe('screenshots', { tag: '@shots' }, () => {
 	const WIDTHS = [

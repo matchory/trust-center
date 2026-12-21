@@ -220,7 +220,7 @@ test('the 61st search in a minute from one address is refused with a message', a
 });
 
 // Not a test: a look at the search field and its results, run on demand with
-// SHOTS=1. `screenshots/` is git-ignored.
+// `SHOTS=1 pnpm test:e2e`. `screenshots/` is git-ignored.
 test.describe('screenshots', { tag: '@shots' }, () => {
 	const states = [
 		{ state: 'home', path: '/en', ready: 'home-search' },

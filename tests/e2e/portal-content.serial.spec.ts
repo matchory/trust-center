@@ -708,7 +708,7 @@ test.describe('updates page', () => {
 });
 
 // Not a test: the two pages, compared by eye with the home page. Run on demand
-// with SHOTS=1; `screenshots/` is git-ignored.
+// with `SHOTS=1 pnpm test:e2e`; `screenshots/` is git-ignored.
 test.describe('screenshots', { tag: '@shots' }, () => {
 	async function shoot(page: Page, name: string, width: number, height: number, path: string) {
 		await page.setViewportSize({ width, height });

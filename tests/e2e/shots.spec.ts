@@ -31,7 +31,7 @@ import { awaitHydration } from '../helpers/hydration';
  * ORIGIN, BODY_SIZE_LIMIT and ADDRESS_HEADER, each for a reason a second copy
  * would lose.
  *
- * Tagged `@shots`, so it runs only in the `shots` project (SHOTS=1): a normal
+ * Tagged `@shots`, so it runs only in the `shots` projects (`SHOTS=1 pnpm test:e2e`): a normal
  * `pnpm test:e2e` neither pays for it nor counts it as skipped.
  */
 

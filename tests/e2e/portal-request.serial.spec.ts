@@ -481,7 +481,7 @@ test.describe('with forty requestable documents', () => {
 });
 
 // Not a test: the ask and confirm states, compared by eye with P2 and P3. Run
-// on demand with SHOTS=1; `screenshots/` is git-ignored.
+// on demand with `SHOTS=1 pnpm test:e2e`; `screenshots/` is git-ignored.
 test.describe('screenshots', { tag: '@shots' }, () => {
 	let seed: PortalSeed | undefined;
 	// The figures' own sample address; three submissions stay under its limit.

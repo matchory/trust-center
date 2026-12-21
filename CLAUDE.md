@@ -23,7 +23,7 @@ pnpm test:integration tests/integration/audit.test.ts -t 'append-only'
 pnpm test:e2e tests/e2e/portal.spec.ts --project=app  # --project=origin runs origin.spec.ts only
 pnpm test:e2e tests/e2e/request.spec.ts --project=app --no-deps     # skip the serial project
 pnpm test:e2e tests/e2e/portal-a11y.serial.spec.ts --project=serial
-SHOTS=1 pnpm test:e2e --project=shots                  # the screenshot captures, tagged @shots
+SHOTS=1 pnpm test:e2e                                  # only the screenshot captures, tagged @shots
 ```
 
 The **`serial` Playwright project** runs `*.serial.spec.ts` on one worker, in file-name order, on the freshly provisioned database, and `app` depends on it. A spec belongs there when it applies the fixture theme, changes branding or access settings that public pages read, or asserts on counts, absence or emptiness of portal content; each such spec restores what it changed in `afterAll`, and one that needs an empty portal is named to sort first (`portal-00-…`). A focused `app` run needs `--no-deps`, or it runs the whole serial project first.

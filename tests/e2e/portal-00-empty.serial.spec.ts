@@ -75,7 +75,7 @@ test('with only a status page set, the panel holds that row and nothing else', a
 });
 
 // Not a test: the empty home page, compared by eye with the seeded one. Run on
-// demand with SHOTS=1; `screenshots/` is git-ignored.
+// demand with `SHOTS=1 pnpm test:e2e`; `screenshots/` is git-ignored.
 test('screenshot of the empty home page', { tag: '@shots' }, async ({ page }) => {
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/en');

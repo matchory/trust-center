@@ -21,9 +21,11 @@ const CONFIGURED_ORIGIN = 'https://trust.example.test';
 // Screenshot captures (`@shots`) and the states-sheet check, which needs a dev
 // server (`@states`), assert nothing a CI run could act on. They are left out
 // of every project below rather than skipped inside it, so a skip in the
-// report means a case that should have run, and they run in the `shots`
-// projects, which exist only when SHOTS or STATES_URL asks for them:
-// `SHOTS=1 pnpm test:e2e --project=shots`.
+// report means a case that should have run. SHOTS or STATES_URL swaps the
+// whole project list for the `shots` projects, rather than adding them beside
+// the others: a capture applies the fixture theme or needs an empty portal, and
+// next to `serial` it would break the one-worker rule those specs rely on.
+// `SHOTS=1 pnpm test:e2e`.
 const ON_DEMAND = /@shots|@states/;
 const onDemand = process.env.SHOTS || process.env.STATES_URL;
 
@@ -49,67 +51,65 @@ export default defineConfig({
 	// back with nothing to read because there was nothing to read.
 	use: { baseURL: PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' },
 
-	projects: [
-		// The branding setting and the published portal content are global to the one
-		// e2e database. A spec that applies a theme or seeds the portal must not share
-		// the run with specs that read or save them: that is how admin-branding's
-		// "discard returns the form to what is saved" failed once. These specs run on
-		// one worker and before `app`, so a spec needing an empty portal also sees
-		// the freshly provisioned database.
-		{
-			name: 'serial',
-			testMatch: /\.serial\.spec\.ts$/,
-			grepInvert: ON_DEMAND,
-			workers: 1,
-			fullyParallel: false
-		},
-		{
-			name: 'app',
-			testIgnore: [
-				/origin\.spec\.ts$/,
-				/\.serial\.spec\.ts$/,
-				/api-only\.spec\.ts$/,
-				/mcp-only\.spec\.ts$/
+	projects: onDemand
+		? [
+				// The same split as `serial` and `app`, for the same reason.
+				{
+					name: 'shots-serial',
+					testMatch: /\.serial\.spec\.ts$/,
+					grep: ON_DEMAND,
+					workers: 1,
+					fullyParallel: false
+				},
+				{
+					name: 'shots',
+					testIgnore: [/\.serial\.spec\.ts$/],
+					grep: ON_DEMAND,
+					dependencies: ['shots-serial']
+				}
+			]
+		: [
+				// The branding setting and the published portal content are global to the one
+				// e2e database. A spec that applies a theme or seeds the portal must not share
+				// the run with specs that read or save them: that is how admin-branding's
+				// "discard returns the form to what is saved" failed once. These specs run on
+				// one worker and before `app`, so a spec needing an empty portal also sees
+				// the freshly provisioned database.
+				{
+					name: 'serial',
+					testMatch: /\.serial\.spec\.ts$/,
+					grepInvert: ON_DEMAND,
+					workers: 1,
+					fullyParallel: false
+				},
+				{
+					name: 'app',
+					testIgnore: [
+						/origin\.spec\.ts$/,
+						/\.serial\.spec\.ts$/,
+						/api-only\.spec\.ts$/,
+						/mcp-only\.spec\.ts$/
+					],
+					grepInvert: ON_DEMAND,
+					dependencies: ['serial']
+				},
+				{
+					name: 'origin',
+					testMatch: /origin\.spec\.ts$/,
+					use: { baseURL: ORIGIN_PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' }
+				},
+				{
+					name: 'api-only',
+					testMatch: /api-only\.spec\.ts$/,
+					use: { baseURL: API_ONLY, locale: 'de-DE', trace: 'retain-on-failure' },
+					dependencies: ['serial']
+				},
+				{
+					name: 'mcp-only',
+					testMatch: /mcp-only\.spec\.ts$/,
+					use: { baseURL: MCP_ONLY, locale: 'de-DE', trace: 'retain-on-failure' }
+				}
 			],
-			grepInvert: ON_DEMAND,
-			dependencies: ['serial']
-		},
-		{
-			name: 'origin',
-			testMatch: /origin\.spec\.ts$/,
-			use: { baseURL: ORIGIN_PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' }
-		},
-		{
-			name: 'api-only',
-			testMatch: /api-only\.spec\.ts$/,
-			use: { baseURL: API_ONLY, locale: 'de-DE', trace: 'retain-on-failure' },
-			dependencies: ['serial']
-		},
-		{
-			name: 'mcp-only',
-			testMatch: /mcp-only\.spec\.ts$/,
-			use: { baseURL: MCP_ONLY, locale: 'de-DE', trace: 'retain-on-failure' }
-		},
-		// The same split as `serial` and `app`, for the same reason: a serial
-		// file's capture applies the fixture theme or needs an empty portal.
-		...(onDemand
-			? [
-					{
-						name: 'shots-serial',
-						testMatch: /\.serial\.spec\.ts$/,
-						grep: ON_DEMAND,
-						workers: 1,
-						fullyParallel: false
-					},
-					{
-						name: 'shots',
-						testIgnore: [/\.serial\.spec\.ts$/],
-						grep: ON_DEMAND,
-						dependencies: ['shots-serial']
-					}
-				]
-			: [])
-	],
 
 	// Run the server that actually ships — `build/index.js`, the same entry the
 	// Dockerfile's CMD names — rather than `vite dev` or `vite preview`. Parity
