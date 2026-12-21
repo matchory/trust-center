@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { extractGroups, isStaffRole, mapRole, ROLE_RANK } from '../../src/lib/server/auth/roles';
-import { lowerRole } from '../../src/lib/server/ops/run';
+import {
+	extractGroups,
+	isStaffRole,
+	lowerRole,
+	mapRole,
+	ROLE_RANK
+} from '../../src/lib/server/auth/roles';
 
 const GROUPS = {
 	admin: 'trust-center-admins',

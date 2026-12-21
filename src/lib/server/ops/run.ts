@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { uniqueViolationField } from '../admin/actions';
-import { ROLE_RANK } from '../auth/roles';
+import { lowerRole, ROLE_RANK } from '../auth/roles';
 import { pgConstraintName, pgErrorCode } from '../db/errors';
 import { getConfig } from '../config';
 import type { Db } from '../db';
@@ -21,16 +21,6 @@ import type {
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 import { reviewedTypes } from './review';
-
-/**
- * The role an agent acts with: the lower of the one its person consented to
- * and the one they hold now. A promotion therefore reaches an existing agent
- * only through a new consent, and a demotion as soon as the person's row has
- * it, which is at their next sign-in (the only writer of `staff_user.role`).
- */
-export function lowerRole(a: Role, b: Role): Role {
-	return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
-}
 
 export interface RunOptions {
 	db?: Db;

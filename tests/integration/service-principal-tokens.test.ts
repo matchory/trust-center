@@ -17,11 +17,10 @@ import { OAuthError } from '../../src/lib/server/oauth/errors';
 import { createGrant } from '../../src/lib/server/oauth/grants';
 import {
 	issueAccessToken,
-	recordTokenRefusal,
 	revokeByToken,
-	sweepOAuthTokens,
-	verifyAccessToken
+	sweepOAuthTokens
 } from '../../src/lib/server/oauth/tokens';
+import { recordAgentTokenRefusal, verifyAgentToken } from '../../src/lib/server/http/agent-auth';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import {
 	addSecretCredential,
@@ -207,12 +206,12 @@ describe('grantedScopes', () => {
 	});
 });
 
-describe('verifyAccessToken', () => {
+describe('verifyAgentToken', () => {
 	it('verifies a principal token as the service kind with its scopes', async () => {
 		const p = await principal();
 		const c = await credential(p);
 		const token = await issue(p, c);
-		expect(await verifyAccessToken(db, token, API)).toEqual({
+		expect(await verifyAgentToken(db, token, API)).toEqual({
 			kind: 'service',
 			principalId: p,
 			credentialId: c,
@@ -230,18 +229,18 @@ describe('verifyAccessToken', () => {
 		const c = await credential(p);
 		const forApi = await issue(p, c);
 		const forMcp = await issue(p, c, { resource: MCP });
-		expect(await refusal(verifyAccessToken(db, forApi, MCP))).toMatch(/^invalid_token/);
-		expect(await refusal(verifyAccessToken(db, forMcp, API))).toMatch(/^invalid_token/);
+		expect(await refusal(verifyAgentToken(db, forApi, MCP))).toMatch(/^invalid_token/);
+		expect(await refusal(verifyAgentToken(db, forMcp, API))).toMatch(/^invalid_token/);
 	});
 
 	it('refuses an expired token and an unknown one', async () => {
 		const p = await principal();
 		const c = await credential(p);
 		const token = await issue(p, c, { now: new Date(Date.now() - 16 * 60_000) });
-		expect(await refusal(verifyAccessToken(db, token, API))).toBe(
+		expect(await refusal(verifyAgentToken(db, token, API))).toBe(
 			'invalid_token: access token expired'
 		);
-		expect(await refusal(verifyAccessToken(db, `tct_${randomUUID()}`, API))).toMatch(
+		expect(await refusal(verifyAgentToken(db, `tct_${randomUUID()}`, API))).toMatch(
 			/^invalid_token/
 		);
 	});
@@ -254,10 +253,10 @@ describe('verifyAccessToken', () => {
 		const nextToken = await issue(p, next);
 		await revokeCredential(db, { principalId: p, credentialId: old, byStaffId: staff });
 
-		expect(await refusal(verifyAccessToken(db, oldToken, API))).toBe(
+		expect(await refusal(verifyAgentToken(db, oldToken, API))).toBe(
 			'invalid_token: credential revoked'
 		);
-		expect(await verifyAccessToken(db, nextToken, API)).toMatchObject({
+		expect(await verifyAgentToken(db, nextToken, API)).toMatchObject({
 			kind: 'service',
 			credentialId: next
 		});
@@ -268,7 +267,7 @@ describe('verifyAccessToken', () => {
 		const c = await credential(p);
 		const token = await issue(p, c);
 		await setPrincipalDisabled(db, { id: p, disabled: true, byStaffId: staff });
-		expect(await refusal(verifyAccessToken(db, token, API))).toBe(
+		expect(await refusal(verifyAgentToken(db, token, API))).toBe(
 			'invalid_token: principal disabled'
 		);
 	});
@@ -281,7 +280,7 @@ describe('verifyAccessToken', () => {
 			.update(servicePrincipalCredential)
 			.set({ expiresAt: new Date(Date.now() - 1000) })
 			.where(eq(servicePrincipalCredential.id, c));
-		expect(await refusal(verifyAccessToken(db, token, API))).toBe(
+		expect(await refusal(verifyAgentToken(db, token, API))).toBe(
 			'invalid_token: credential expired'
 		);
 	});
@@ -294,7 +293,7 @@ describe('verifyAccessToken', () => {
 			.update(servicePrincipal)
 			.set({ scopes: ['content:read'] })
 			.where(eq(servicePrincipal.id, p));
-		expect(await verifyAccessToken(db, token, API)).toMatchObject({ scopes: ['content:read'] });
+		expect(await verifyAgentToken(db, token, API)).toMatchObject({ scopes: ['content:read'] });
 	});
 
 	it('still resolves a grant’s tca_ token as the grant kind', async () => {
@@ -318,7 +317,7 @@ describe('verifyAccessToken', () => {
 		grant = { clientId: client!.id, grantId };
 		const { access_token } = await issueAccessToken(db, grantId, new Date());
 		expect(access_token).toMatch(/^tca_/);
-		expect(await verifyAccessToken(db, access_token, MCP)).toEqual({
+		expect(await verifyAgentToken(db, access_token, MCP)).toEqual({
 			kind: 'grant',
 			staffId: staff,
 			grantId,
@@ -336,8 +335,8 @@ describe('revokeByToken', () => {
 		const kept = await issue(p, c);
 		await revokeByToken(db, revoked, { ip: '203.0.113.21' });
 
-		expect(await refusal(verifyAccessToken(db, revoked, API))).toMatch(/^invalid_token/);
-		expect(await verifyAccessToken(db, kept, API)).toMatchObject({ credentialId: c });
+		expect(await refusal(verifyAgentToken(db, revoked, API))).toMatch(/^invalid_token/);
+		expect(await verifyAgentToken(db, kept, API)).toMatchObject({ credentialId: c });
 		const [live] = await db
 			.select({ revokedAt: servicePrincipalCredential.revokedAt })
 			.from(servicePrincipalCredential)
@@ -370,7 +369,7 @@ describe('revokeByToken', () => {
 	});
 });
 
-describe('recordTokenRefusal', () => {
+describe('recordAgentTokenRefusal', () => {
 	async function refusals(principalId: string) {
 		return db
 			.select()
@@ -389,14 +388,13 @@ describe('recordTokenRefusal', () => {
 		const token = await issue(p, c);
 		await setPrincipalDisabled(db, { id: p, disabled: true, byStaffId: staff });
 		for (let i = 0; i < 7; i++) {
-			const cause = await verifyAccessToken(db, token, API).then(
+			const cause = await verifyAgentToken(db, token, API).then(
 				() => {
 					throw new Error('verified');
 				},
 				(error: OAuthError) => error
 			);
-			await recordTokenRefusal(db, {
-				kind: 'access',
+			await recordAgentTokenRefusal(db, {
 				token,
 				cause,
 				caller: { ip: '203.0.113.22' }
@@ -413,8 +411,7 @@ describe('recordTokenRefusal', () => {
 		const q = await principal();
 		const d = await credential(q);
 		const expired = await issue(q, d, { now: new Date(Date.now() - 16 * 60_000) });
-		await recordTokenRefusal(db, {
-			kind: 'access',
+		await recordAgentTokenRefusal(db, {
 			token: expired,
 			cause: new OAuthError('invalid_token', 'access token expired')
 		});
@@ -435,9 +432,9 @@ describe('the sweep', () => {
 			.from(servicePrincipalToken)
 			.where(eq(servicePrincipalToken.principalId, p));
 		expect(rows).toHaveLength(1);
-		expect(await refusal(verifyAccessToken(db, lapsed, API))).toBe(
+		expect(await refusal(verifyAgentToken(db, lapsed, API))).toBe(
 			'invalid_token: unknown access token'
 		);
-		expect(await verifyAccessToken(db, live, API)).toMatchObject({ kind: 'service' });
+		expect(await verifyAgentToken(db, live, API)).toMatchObject({ kind: 'service' });
 	});
 });

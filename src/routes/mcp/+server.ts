@@ -4,22 +4,11 @@ import {
 	readRequestBody,
 	WebStandardStreamableHTTPServerTransport
 } from '@modelcontextprotocol/server';
-import { eq } from 'drizzle-orm';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { staffUser } from '#lib/server/db/schema/index.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { authenticateAgent, chargeAgent } from '#lib/server/http/agent-auth.ts';
 import { mcpMaxBodyBytes } from '#lib/server/mcp/limits.ts';
 import { buildMcpServer } from '#lib/server/mcp/server.ts';
-import { OAuthError } from '#lib/server/oauth/errors.ts';
-import {
-	recordTokenRefusal,
-	verifyAccessToken,
-	type GrantCaller
-} from '#lib/server/oauth/tokens.ts';
-import type { Role } from '#lib/server/ops/define.ts';
-import { lowerRole } from '#lib/server/ops/run.ts';
-import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
 const NO_STORE = { 'cache-control': 'no-store' };
@@ -39,6 +28,17 @@ function unauthorized(error?: string): Response {
 			...NO_STORE,
 			'content-type': 'application/json',
 			'www-authenticate': `Bearer ${challenge.join(', ')}`
+		}
+	});
+}
+
+function rateLimited(retryAfterSeconds: number): Response {
+	return new Response(JSON.stringify({ error: 'rate_limited' }), {
+		status: 429,
+		headers: {
+			...NO_STORE,
+			'content-type': 'application/json',
+			'retry-after': String(retryAfterSeconds)
 		}
 	});
 }
@@ -63,70 +63,30 @@ export const POST: RequestHandler = async (event) => {
 	const config = getConfig();
 	const db = getDb();
 
-	const header = request.headers.get('authorization') ?? '';
-	const bearer = /^Bearer ([^ ]+)$/i.exec(header)?.[1];
-	if (!bearer) return unauthorized();
-
-	const caller = {
-		ip: clientIp(event) ?? undefined,
-		ua: request.headers.get('user-agent') ?? undefined
-	};
-	let who: GrantCaller;
-	try {
-		const verified = await verifyAccessToken(db, bearer, `${config.baseUrl}/mcp`);
-		// A principal's resource is only ever `/api/v2`, so its token already fails
-		// the resource check in `verifyAccessToken`: this is the second of two locks, so that no
-		// later change to either alone lets a principal act through MCP.
-		if (verified.kind !== 'grant') return unauthorized('invalid_token');
-		who = verified;
-	} catch (cause) {
-		if (!(cause instanceof OAuthError)) throw cause;
-		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
-		return unauthorized('invalid_token');
+	const authenticated = await authenticateAgent(event, 'mcp');
+	if ('refused' in authenticated) {
+		if (authenticated.refused === 'rate_limited')
+			return rateLimited(authenticated.retryAfterSeconds);
+		return unauthorized(authenticated.refused === 'invalid_token' ? 'invalid_token' : undefined);
 	}
+	const { who, caller } = authenticated;
 
 	// Read here, once, and handed to the transport parsed: it answers a batch of
 	// up to a hundred messages in one request, and the limit is on calls, so each
-	// message has to be counted before any of them runs. The transport's own
-	// answers for a body it would not have taken are kept.
+	// message has to be counted before any of them runs. The first was counted
+	// before the body was read; the rest of a batch is counted here. The
+	// transport's own answers for a body it would not have taken are kept.
 	const body = await readRequestBody(request, mcpMaxBodyBytes(config.maxUploadBytes));
 	if (body.tooLarge) return rpcError(413, -32000, 'Payload Too Large');
 	let message: unknown;
-	let malformed = false;
 	try {
 		message = JSON.parse(body.text);
 	} catch {
-		malformed = true;
+		return rpcError(400, -32700, 'Parse error: Invalid JSON');
 	}
-
-	const limited = await consumeRateLimit(db, {
-		key: rateLimitKey('mcp:grant', who.grantId),
-		limit: config.mcp.rateLimitPerMinute,
-		windowSeconds: 60,
-		cost: Array.isArray(message) ? Math.max(1, message.length) : 1
-	});
-	if (!limited.allowed) {
-		return new Response(JSON.stringify({ error: 'rate_limited' }), {
-			status: 429,
-			headers: {
-				...NO_STORE,
-				'content-type': 'application/json',
-				'retry-after': String(limited.retryAfterSeconds)
-			}
-		});
-	}
-	if (malformed) return rpcError(400, -32700, 'Parse error: Invalid JSON');
-
-	// The role for the tool list, capped by the consent as `runOperation` caps
-	// it again on every call.
-	const [person] = await db
-		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
-		.from(staffUser)
-		.where(eq(staffUser.id, who.staffId));
-	if (!person || person.disabledAt) {
-		const cause = new OAuthError('invalid_token', 'person disabled');
-		await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
-		return unauthorized('invalid_token');
+	if (Array.isArray(message) && message.length > 1) {
+		const limited = await chargeAgent(db, who, 'mcp', message.length - 1);
+		if (!limited.allowed) return rateLimited(limited.retryAfterSeconds);
 	}
 
 	const server = buildMcpServer({
@@ -134,7 +94,7 @@ export const POST: RequestHandler = async (event) => {
 		actor: {
 			kind: 'staff',
 			staffId: who.staffId,
-			role: lowerRole(person.role as Role, who.consentedRole),
+			role: who.role,
 			via: { kind: 'oauth', grantId: who.grantId, clientHost: who.clientHost }
 		},
 		locale: config.defaultLocale,

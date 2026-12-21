@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, it } from 'vitest';
 import * as schema from '../../src/lib/server/db/schema';
 import { readActivity, serializeActivityPage } from '../../src/lib/server/rest/activity';
 import { recordRead } from '../../src/lib/server/rest/reads';
-import { verifyAccessToken } from '../../src/lib/server/oauth/tokens';
+import { verifyAgentToken } from '../../src/lib/server/http/agent-auth';
 import { consumeRateLimit, rateLimitKey } from '../../src/lib/server/ratelimit';
 import { createApiClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
@@ -24,8 +24,8 @@ import type { Db } from '../../src/lib/server/db';
  *   pnpm bench tests/bench/activity.bench.ts
  *
  * The request is the route's own sequence, called directly rather than over
- * HTTP so the number is the database's and not the adapter's: `verifyAccessToken`
- * and `consumeRateLimit` (what `authenticateApi` does), then
+ * HTTP so the number is the database's and not the adapter's: `verifyAgentToken`
+ * and `consumeRateLimit` (what `authenticateAgent` does), then
  * `readActivity`, `recordRead` and `serializeActivityPage`.
  *
  * Measured at three ledger sizes. The expectation to check is that a page's
@@ -69,7 +69,7 @@ function percentile(sorted: number[], p: number): number {
 
 /** The handler's sequence, minus HTTP. Returns the number of rows served. */
 async function request(target: Db, cursor: ActivityCursor | null): Promise<number> {
-	const client = await verifyAccessToken(target, presented, 'https://trust.example.com/api/v2');
+	const client = await verifyAgentToken(target, presented, 'https://trust.example.com/api/v2');
 	if (client.kind !== 'service') throw new Error('bench secret did not resolve');
 	await consumeRateLimit(target, {
 		key: rateLimitKey('api2:service', client.principalId),

@@ -11,7 +11,7 @@ import {
 	oauthToken,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { lowerRole } from '../../src/lib/server/ops/run';
+import { lowerRole } from '../../src/lib/server/auth/roles';
 import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oauth/assertion';
 import type { DocumentResponse } from '../../src/lib/server/oauth/clients';
 import { exchangeAssertion, REVOKED_DESCRIPTION } from '../../src/lib/server/oauth/enterprise';

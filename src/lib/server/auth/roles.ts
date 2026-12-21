@@ -7,6 +7,16 @@ export type StaffRole = 'admin' | 'approver' | 'contributor';
  */
 export const ROLE_RANK: Record<StaffRole, number> = { contributor: 0, approver: 1, admin: 2 };
 
+/**
+ * The role an agent acts with: the lower of the one its person consented to
+ * and the one they hold now. A promotion therefore reaches an existing agent
+ * only through a new consent, and a demotion as soon as the person's row has
+ * it, which is at their next sign-in (the only writer of `staff_user.role`).
+ */
+export function lowerRole(a: StaffRole, b: StaffRole): StaffRole {
+	return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
+}
+
 /** A stored role is text: one this build does not know is no role at all. */
 export function isStaffRole(value: unknown): value is StaffRole {
 	return typeof value === 'string' && Object.hasOwn(ROLE_RANK, value);

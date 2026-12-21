@@ -18,7 +18,7 @@ import type { Db } from '../db';
 import { oauthGrant, staffUser } from '../db/schema';
 import type { Role } from '../ops/define';
 import { rejectGrantPendingActions } from '../ops/pending';
-import { lowerRole } from '../ops/run';
+import { lowerRole } from '../auth/roles';
 
 /**
  * A person's consent for one client to act as them against one resource

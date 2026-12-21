@@ -1,4 +1,5 @@
 import { getConfig } from '../config/index';
+import type { AgentRefusal } from '../http/agent-auth';
 import { routeProblem, type Problem } from './problem';
 
 /**
@@ -47,3 +48,13 @@ export function unauthorized(error?: string): Response {
 export const insufficientScope = (scope: string) => ({
 	'www-authenticate': `Bearer error="insufficient_scope", scope="${scope}"`
 });
+
+/** An agent turned away at the door, as the API answers it. */
+export function agentRefused(refusal: AgentRefusal): Response {
+	if (refusal.refused === 'rate_limited') {
+		return problemResponse(routeProblem('rate-limited'), {
+			'retry-after': String(refusal.retryAfterSeconds)
+		});
+	}
+	return unauthorized(refusal.refused === 'invalid_token' ? 'invalid_token' : undefined);
+}
