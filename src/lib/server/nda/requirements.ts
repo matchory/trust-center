@@ -163,9 +163,6 @@ export interface RequirementRow extends RequirementChoice {
  * the failure lands at the decision, where a person is present, rather than at
  * the click-through, where one is not and the requester's deadline is already
  * running. A `waived` entry is not checked: nobody will be shown it.
- *
- * `locales` is an argument rather than a `getConfig()` call, as everything
- * below the route layer is.
  */
 export async function recordRequirements(
 	db: Db,

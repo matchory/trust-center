@@ -2,16 +2,14 @@ import { fail, redirect } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { parseAgreementBody } from '#lib/markdown/subset.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { agreementOwed } from '#lib/server/access/grants.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplate, ndaTemplateTranslation } from '#lib/server/db/schema/index.ts';
-import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress, requestOrigin } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
-import { recordAcceptance, VersionMoved } from '#lib/server/nda/acceptance.ts';
-import { activateGrants } from '#lib/server/nda/activation.ts';
-import { acceptanceScope } from '#lib/server/nda/settings.ts';
+import { acceptAgreement } from '#lib/server/nda/accept.ts';
+import { VersionMoved } from '#lib/server/nda/acceptance.ts';
 import { renderRecord, storeRecord } from '#lib/server/nda/record.ts';
 import { effectiveVersion } from '#lib/server/nda/templates.ts';
 import type { EffectiveVersion } from '#lib/server/nda/templates.ts';
@@ -113,14 +111,13 @@ export const actions: Actions = {
 		let created: boolean;
 		let effective: EffectiveVersion;
 		try {
-			({ acceptanceId, created, effective } = await recordAcceptance(db, {
+			({ acceptanceId, created, effective } = await acceptAgreement(db, {
 				requesterId: requester.id,
+				templateId: event.params.templateId,
 				versionId,
 				typedName,
 				sha256,
-				ip,
-				ua: event.request.headers.get('user-agent'),
-				locales: config.locales
+				origin: requestOrigin(event)
 			}));
 		} catch (cause) {
 			// The version moved while they were reading. Re-rendering is the whole
@@ -137,7 +134,7 @@ export const actions: Actions = {
 		// A re-submit is the same acceptance, so it renders nothing — a second
 		// render would orphan the first object and restamp the record's own date.
 		if (created) {
-			// The version `recordAcceptance` resolved inside its transaction, not a
+			// The version `acceptAgreement` resolved inside its transaction, not a
 			// second lookup: it validated the submitted hash against exactly these
 			// bytes, and asking again out here invites a different answer.
 			const body = effective.bodies[event.locals.locale];
@@ -200,26 +197,6 @@ export const actions: Actions = {
 				}
 			}
 		}
-
-		// One acceptance can complete several grants — a prospect who asked twice
-		// before signing once — so this is a set operation, not a call about the
-		// grant that happened to send them here.
-		await activateGrants(db, requester.id, {
-			scope: await acceptanceScope(db),
-			locales: config.locales
-		});
-
-		// The typed name and the address are the requester's own data, so neither
-		// reaches `meta` — §10 keeps that to the identifiers a reader needs.
-		await recordEvent(db, {
-			action: 'nda_acceptance.recorded',
-			actor: { type: 'requester', id: requester.id },
-			subjectType: 'nda_acceptance',
-			subjectId: acceptanceId,
-			ip: ip ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined,
-			meta: { templateId: event.params.templateId, versionId }
-		});
 
 		redirect(303, localizePath('/access/agreements', event.locals.locale));
 	}

@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '../../access-types';
+import { recordEvent, type StaffAct } from '../audit';
 import { groupByKey } from '../collections';
 import { accessRule, accessRuleTier } from '../db/schema';
 import { honouredTiers, ruleTiers, setRuleTiers } from './scope';
@@ -354,7 +355,43 @@ function toAdminRow(row: typeof accessRule.$inferSelect, tiers: ScopeTier[]): Ad
 	};
 }
 
-export async function createRule(db: Db, input: RuleInput): Promise<string> {
+/**
+ * What an `access_rule.*` audit event publishes about a rule.
+ *
+ * The whole rule, because a rule decides who gets documents without a human
+ * in the loop and the audit row is the only place a deleted one survives —
+ * **except the note body**. `ruleSchema.note` is 500 characters of operator
+ * free text, and `meta` is published verbatim to every `activity:read`
+ * consumer, in a column that can never be corrected, deleted or redacted and
+ * that the requester-erasure path does not touch. It is not requester personal
+ * data by the audit log's invariant, but it is the one `meta` field an operator
+ * can type a customer name or a deal detail into, and in practice they do.
+ *
+ * `noteLength` keeps the audit fact — a note of this size was set, `0` for none
+ * — without the text. The note itself is unaffected: it is still stored on
+ * `access_rule`, still shown on the rules page, and still editable and
+ * deletable, which is precisely what the audit column is not.
+ *
+ * Not a spread of the input: a field added to `ruleSchema` must not reach a
+ * published column by default.
+ */
+function ruleAuditMeta(rule: RuleInput): Record<string, unknown> {
+	return {
+		pattern: rule.pattern,
+		action: rule.action,
+		tiers: rule.tiers,
+		priority: rule.priority,
+		requiredLabelId: rule.requiredLabelId,
+		noteLength: rule.note?.length ?? 0
+	};
+}
+
+/**
+ * No duplicate guard, deliberately: `access_rule.pattern` carries no unique
+ * constraint, and two rules for one domain is a legitimate configuration —
+ * `matchRule` breaks the tie by priority.
+ */
+export async function createRule(db: Db, input: RuleInput, by: StaffAct): Promise<string> {
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.insert(accessRule)
@@ -370,11 +407,26 @@ export async function createRule(db: Db, input: RuleInput): Promise<string> {
 		if (!row) throw new Error('failed to create rule');
 
 		await setRuleTiers(tx, row.id, input.tiers);
+		await recordEvent(tx, {
+			action: 'access_rule.created',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_rule',
+			subjectId: row.id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: ruleAuditMeta(input)
+		});
 		return row.id;
 	});
 }
 
-export async function updateRule(db: Db, id: string, input: RuleInput): Promise<boolean> {
+/** Answers whether the rule exists; a stale form's save records nothing. */
+export async function updateRule(
+	db: Db,
+	id: string,
+	input: RuleInput,
+	by: StaffAct
+): Promise<boolean> {
 	return db.transaction(async (tx) => {
 		const changed = await tx
 			.update(accessRule)
@@ -391,10 +443,39 @@ export async function updateRule(db: Db, id: string, input: RuleInput): Promise<
 		if (changed.length === 0) return false;
 
 		await setRuleTiers(tx, id, input.tiers);
+		await recordEvent(tx, {
+			action: 'access_rule.updated',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_rule',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: ruleAuditMeta(input)
+		});
 		return true;
 	});
 }
 
-export async function deleteRule(db: Db, id: string): Promise<void> {
-	await db.delete(accessRule).where(eq(accessRule.id, id));
+/**
+ * Read before the delete, in its transaction: the audit row is the only place a
+ * deleted rule survives, and "what did that rule say" is the question asked
+ * afterwards. Answers whether the rule existed; a second delete records nothing.
+ */
+export async function deleteRule(db: Db, id: string, by: StaffAct): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const rule = await getRule(tx, id);
+		if (!rule) return false;
+
+		await tx.delete(accessRule).where(eq(accessRule.id, id));
+		await recordEvent(tx, {
+			action: 'access_rule.deleted',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_rule',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: ruleAuditMeta(rule)
+		});
+		return true;
+	});
 }

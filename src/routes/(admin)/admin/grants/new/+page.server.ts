@@ -2,7 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { defaultGrantDays } from '#lib/server/access/grants.ts';
+import { grantDefaultDaysSetting } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
 import {
 	MAX_BULK_INVITES,
@@ -15,10 +15,10 @@ import {
 	inviteRequesters,
 	InviteRejected,
 	InviteSkipped,
-	requestableDocuments,
 	skippedInvitations,
 	type InviteOutcome
-} from '#lib/server/access/requests.ts';
+} from '#lib/server/access/invite.ts';
+import { requestableDocuments } from '#lib/server/access/submit.ts';
 import {
 	inviteTokenValid,
 	mintInviteToken,
@@ -27,12 +27,12 @@ import {
 import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { getBranding } from '#lib/server/content/branding.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { requestOrigin } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimitIfItFits, rateLimitKey, refundRateLimit } from '#lib/server/ratelimit.ts';
 import { DefaultTemplateMissing, RequirementNotRenderable } from '#lib/server/nda/requirements.ts';
-import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
+import { defaultTemplateSetting } from '#lib/server/nda/settings.ts';
+import { readSettings } from '#lib/server/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -44,13 +44,11 @@ import type { Actions, PageServerLoad } from './$types';
  */
 export const load: PageServerLoad = async ({ locals, cookies }) => {
 	const db = getDb();
-	const config = getConfig();
 
-	const [documents, groups, defaultTermDays, defaultTemplate] = await Promise.all([
+	const [documents, groups, [defaultTermDays, defaultTemplate]] = await Promise.all([
 		requestableDocuments(db, locals.locale),
 		listGroups(db),
-		defaultGrantDays(db, config.accessGrantDefaultDays),
-		defaultTemplateId(db)
+		readSettings(db, [grantDefaultDaysSetting, defaultTemplateSetting])
 	]);
 
 	return {
@@ -217,16 +215,8 @@ export const actions: Actions = {
 			tiers,
 			groupIds,
 			termDays: parsed.data.termDays,
-			acceptanceDueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
 			staffUserId: staff.id,
-			locales: config.locales,
-			acceptanceScope: await acceptanceScope(db),
-			defaultTemplateId: await defaultTemplateId(db),
-			linkTtlMinutes: config.magicLinkTtlMinutes,
-			baseUrl: config.baseUrl,
-			organizationName: (await getBranding(db)).organizationName,
-			ip: clientIp(event),
-			ua: event.request.headers.get('user-agent')
+			origin: requestOrigin(event)
 		};
 
 		// Not a redirect: the per-address result is the page's whole answer, and

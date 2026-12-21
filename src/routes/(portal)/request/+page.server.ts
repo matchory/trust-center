@@ -1,22 +1,19 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import type { DocumentTier } from '#lib/content-types.ts';
-import { localizePath } from '#lib/i18n/locale.ts';
-import { defaultGrantDays } from '#lib/server/access/grants.ts';
-import { refusesPersonalEmail, responseTimeDays } from '#lib/server/access/portal-settings.ts';
+import { grantDefaultDaysSetting } from '#lib/server/access/grants.ts';
 import {
-	RequestRejected,
-	requestableDocuments,
-	submitRequest
-} from '#lib/server/access/requests.ts';
+	refusesPersonalEmailSetting,
+	responseTimeSetting
+} from '#lib/server/access/portal-settings.ts';
+import { RequestRejected, requestableDocuments, submitRequest } from '#lib/server/access/submit.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
 import { requestSignInLink } from '#lib/server/identity/requester.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
-import { enqueueEmail } from '#lib/server/mail/queue.ts';
+import { clientIp, limiterAddress, requestOrigin } from '#lib/server/http/client-ip.ts';
+import { readSettings } from '#lib/server/settings.ts';
 import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
@@ -38,12 +35,10 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 
 	const db = getDb();
 	const config = getConfig();
-	const [requestable, listed, responseDays, refuses, grantDays] = await Promise.all([
+	const [requestable, listed, [responseDays, refuses, grantDays]] = await Promise.all([
 		requestableDocuments(db, locals.locale),
 		listPortalDocuments(db, { locale: locals.locale, defaultLocale: config.defaultLocale }),
-		responseTimeDays(db),
-		refusesPersonalEmail(db),
-		defaultGrantDays(db, config.accessGrantDefaultDays)
+		readSettings(db, [responseTimeSetting, refusesPersonalEmailSetting, grantDefaultDaysSetting])
 	]);
 
 	// `requestableDocuments` decides what may be asked for, exactly the set
@@ -187,7 +182,6 @@ export const actions: Actions = {
 		}
 
 		const db = getDb();
-		const config = getConfig();
 		const ip = clientIp(event);
 
 		// Two limiters, deliberately. The email limiter stops one address being
@@ -203,7 +197,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			const { requestId, magicLinkToken } = await submitRequest(db, {
+			await submitRequest(db, {
 				email: parsed.data.email,
 				name: parsed.data.name,
 				company: parsed.data.company,
@@ -211,35 +205,7 @@ export const actions: Actions = {
 				documentIds,
 				tiers,
 				locale: event.locals.locale,
-				linkTtlMinutes: config.magicLinkTtlMinutes
-			});
-
-			const url = `${config.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(magicLinkToken)}`,
-				event.locals.locale
-			)}`;
-
-			await enqueueEmail(db, {
-				to: parsed.data.email,
-				template: 'verify_request',
-				locale: event.locals.locale,
-				payload: { url }
-			});
-
-			await recordEvent(db, {
-				// Not `requester`: nobody has proven they control that address yet.
-				actor: { type: 'system', id: null },
-				action: 'access_request.submitted',
-				subjectType: 'access_request',
-				subjectId: requestId,
-				ip: ip ?? undefined,
-				ua: event.request.headers.get('user-agent') ?? undefined,
-				// No email, name, or company: spec §10 confines requester personal
-				// data to ip, ua, and actor_id. The row itself holds the submission.
-				meta: {
-					documentCount: documentIds.length,
-					tiers
-				}
+				origin: requestOrigin(event)
 			});
 		} catch (cause) {
 			if (!(cause instanceof RequestRejected)) throw cause;
@@ -276,7 +242,6 @@ export const actions: Actions = {
 		if (!parsed.success) return fail<ResumeFailure>(400, { resumeField: 'email' });
 
 		const db = getDb();
-		const config = getConfig();
 		const ip = clientIp(event);
 
 		// Its own buckets, not the request form's: one address should not be able
@@ -296,29 +261,7 @@ export const actions: Actions = {
 			if (!limited.allowed) return fail<ResumeFailure>(429, { resumeField: 'throttled' });
 		}
 
-		const issued = await requestSignInLink(db, {
-			email: parsed.data.email,
-			ttlMinutes: config.magicLinkTtlMinutes,
-			ip,
-			ua: event.request.headers.get('user-agent')
-		});
-
-		if (issued) {
-			const url = `${config.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(issued.token)}`,
-				issued.locale
-			)}`;
-
-			await enqueueEmail(db, {
-				to: parsed.data.email,
-				template: 'sign_in',
-				// The requester's stored locale, not the one browsing: it is the
-				// language they last identified themselves in, and it is what the
-				// approval and expiry mails already use.
-				locale: issued.locale,
-				payload: { url }
-			});
-		}
+		await requestSignInLink(db, { email: parsed.data.email, origin: requestOrigin(event) });
 
 		// Always the same result, always the same shape; the address is the one
 		// typed, echoed rather than looked up.

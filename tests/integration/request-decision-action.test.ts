@@ -55,7 +55,7 @@ afterAll(async () => {
 /** A verified request no rule decided, waiting on staff. */
 async function pendingRequest(): Promise<{ requestId: string; email: string }> {
 	const { db } = await modules();
-	const { submitRequest } = await import('../../src/lib/server/access/requests');
+	const { submitRequest } = await import('../../src/lib/server/access/submit');
 	const { verifyRequest } = await import('../../src/lib/server/access/verify');
 
 	const email = `decided-${randomUUID()}@decided-${randomUUID().slice(0, 8)}.example`;
@@ -69,14 +69,13 @@ async function pendingRequest(): Promise<{ requestId: string; email: string }> {
 		documentIds: [],
 		tiers: ['request'],
 		locale: 'en',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 	const verified = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'en',
-		grantTtlDays: 30
+		locale: 'en'
 	});
 	if (!verified.ok || verified.status !== 'pending') {
 		throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);

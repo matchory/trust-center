@@ -1,56 +1,29 @@
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import { defaultGrantDays, setDefaultGrantDays } from '#lib/server/access/grants.ts';
-import {
-	refusesPersonalEmail,
-	RESPONSE_TIME_DAYS,
-	responseTimeDays,
-	responseTimeSchema,
-	setRefusesPersonalEmail,
-	setResponseTimeDays
-} from '#lib/server/access/portal-settings.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
+import { RESPONSE_TIME_DAYS, responseTimeSchema } from '#lib/server/access/portal-settings.ts';
+import { getAccessSettings, saveAccessSettings } from '#lib/server/access/settings.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { staffAct } from '#lib/server/http/client-ip.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
-import {
-	ACCEPTANCE_SCOPES,
-	acceptanceDueDays,
-	acceptanceScope,
-	defaultTemplateId,
-	setAcceptanceDueDays,
-	setAcceptanceScope,
-	setDefaultTemplateId
-} from '#lib/server/nda/settings.ts';
+import { ACCEPTANCE_SCOPES } from '#lib/server/nda/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
 	const config = getConfig();
 	const db = getDb();
 
-	const [grantDefaultDays, template, scope, dueDays, templates, responseTime, refusesPersonal] =
-		await Promise.all([
-			defaultGrantDays(db, config.accessGrantDefaultDays),
-			defaultTemplateId(db),
-			acceptanceScope(db),
-			acceptanceDueDays(db, config.ndaAcceptanceDueDays),
-			listTemplates(db, config.locales),
-			responseTimeDays(db),
-			refusesPersonalEmail(db)
-		]);
+	const [settings, templates] = await Promise.all([
+		getAccessSettings(db),
+		listTemplates(db, config.locales)
+	]);
 
 	return {
-		grantDefaultDays,
+		...settings,
 		envDefault: config.accessGrantDefaultDays,
-		defaultTemplateId: template,
-		acceptanceScope: scope,
-		acceptanceDueDays: dueDays,
 		acceptanceDueDaysEnvDefault: config.ndaAcceptanceDueDays,
 		templates,
-		responseTimeDays: responseTime,
-		refusesPersonalEmail: refusesPersonal,
 		responseTimeChoices: RESPONSE_TIME_DAYS
 	};
 };
@@ -90,64 +63,19 @@ export const actions: Actions = {
 		if (!parsedResponseTime.success)
 			return fail<AdminActionFailure>(400, { field: 'responseTimeDays' });
 
-		// A checkbox posts nothing when it is clear, so absence is the value.
-		const personalEmail = form.has('refusesPersonalEmail');
-
-		const db = getDb();
-		const [previousResponseTime, previousPersonalEmail] = await Promise.all([
-			responseTimeDays(db),
-			refusesPersonalEmail(db)
-		]);
-
-		await setDefaultGrantDays(db, grantDefaultDays.data);
-		await setDefaultTemplateId(db, parsedTemplateId.data);
-		await setAcceptanceScope(db, parsedScope.data);
-		await setAcceptanceDueDays(db, parsedDueDays.data);
-
-		// The values themselves, unlike branding's field-names-only rule: this is
-		// operator configuration, and "what did this deployment require, and for
-		// how long" is a question the log should be able to answer.
-		await recordEvent(db, {
-			action: 'settings.access.updated',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'access',
-			ip: clientIp(event) ?? undefined,
-			meta: {
+		await saveAccessSettings(
+			getDb(),
+			{
 				grantDefaultDays: grantDefaultDays.data,
 				defaultTemplateId: parsedTemplateId.data,
 				acceptanceScope: parsedScope.data,
-				acceptanceDueDays: parsedDueDays.data
-			}
-		});
-
-		// One event per setting and only when it moved, so the log answers "when
-		// did the stated response time change" without a row per unrelated save.
-		const actor = { type: 'staff', id: event.locals.staff!.id } as const;
-
-		if (parsedResponseTime.data !== previousResponseTime) {
-			await setResponseTimeDays(db, parsedResponseTime.data);
-			await recordEvent(db, {
-				action: 'settings.access.response_time_set',
-				actor,
-				subjectType: 'setting',
-				subjectId: 'access',
-				ip: clientIp(event) ?? undefined,
-				meta: { responseTimeDays: parsedResponseTime.data }
-			});
-		}
-
-		if (personalEmail !== previousPersonalEmail) {
-			await setRefusesPersonalEmail(db, personalEmail);
-			await recordEvent(db, {
-				action: 'settings.access.personal_email_notice_set',
-				actor,
-				subjectType: 'setting',
-				subjectId: 'access',
-				ip: clientIp(event) ?? undefined,
-				meta: { refusesPersonalEmail: personalEmail }
-			});
-		}
+				acceptanceDueDays: parsedDueDays.data,
+				responseTimeDays: parsedResponseTime.data,
+				// A checkbox posts nothing when it is clear, so absence is the value.
+				refusesPersonalEmail: form.has('refusesPersonalEmail')
+			},
+			staffAct(event)
+		);
 
 		return { saved: true };
 	}

@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import { expect, test, type Page } from './fixtures';
 import { eq, inArray } from 'drizzle-orm';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { seedRule } from '../setup/fixtures';
 import {
 	addDocumentFile,
@@ -128,7 +128,7 @@ async function signIn(
 		documentIds: [documentId],
 		tiers: [],
 		locale,
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	await page.goto(`/${locale}/access/verify?token=${encodeURIComponent(magicLinkToken)}`);
@@ -236,7 +236,7 @@ test('a spent verification link cannot be replayed', async ({ page }) => {
 		documentIds: [documentId],
 		tiers: [],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	const url = `/de/access/verify?token=${encodeURIComponent(magicLinkToken)}`;
@@ -529,7 +529,7 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 		documentIds: [documentId],
 		tiers: [],
 		locale: 'en',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}`;
 
@@ -580,7 +580,7 @@ test.describe('screenshots', () => {
 			documentIds: [documentId],
 			tiers: [],
 			locale: 'en',
-			linkTtlMinutes: 60
+			origin: {}
 		});
 		for (const size of WIDTHS) {
 			await page.setViewportSize(size);

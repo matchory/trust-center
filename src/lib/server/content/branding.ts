@@ -7,6 +7,7 @@ import {
 	HOME_TITLE_MAX,
 	LOGO_CONTENT_TYPES
 } from '../../content-types';
+import { recordEvent, type StaffAct } from '../audit';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -94,6 +95,41 @@ export async function setBranding(db: Db, values: Branding): Promise<void> {
 			target: setting.key,
 			set: { value, updatedAt: new Date() }
 		});
+}
+
+/**
+ * The settings page's save: the new branding and its event, in one transaction.
+ * The event names the fields that moved, never their values: `contactEmail` is
+ * personal data, and an audit row can never be corrected once written.
+ * `savedAt` moves on every save and is not a change an operator made.
+ */
+export async function saveBranding(
+	db: Db,
+	input: {
+		branding: Branding;
+		previous: Branding;
+		logoReplaced: boolean;
+	},
+	by: StaffAct
+): Promise<void> {
+	const changed = (Object.keys(input.branding) as (keyof Branding)[]).filter(
+		(key) =>
+			key !== 'savedAt' &&
+			JSON.stringify(input.branding[key]) !== JSON.stringify(input.previous[key])
+	);
+
+	await db.transaction(async (tx) => {
+		await setBranding(tx, input.branding);
+		await recordEvent(tx, {
+			action: 'settings.branding.updated',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'setting',
+			subjectId: 'branding',
+			ip: by.ip,
+			ua: by.ua,
+			meta: { changed, logoReplaced: input.logoReplaced }
+		});
+	});
 }
 
 /* ── The accent ramp ─────────────────────────────────────────────────────────

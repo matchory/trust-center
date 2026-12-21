@@ -208,9 +208,8 @@ export async function setVersionBody(
 }
 
 /**
- * All-or-nothing (§5.2). `locales` is the *enabled* set, passed in rather than
- * read from config: a module that needs a configured environment to answer a
- * question about rows is untestable, and the route owns that lookup.
+ * All-or-nothing (§5.2). `locales` is the *enabled* set: what a version must
+ * be complete in to be published.
  */
 export async function publishVersion(
 	db: Db,

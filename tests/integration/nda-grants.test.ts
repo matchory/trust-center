@@ -7,7 +7,7 @@ import {
 	grantedDocuments
 } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
-import { decideRequest, DecisionRejected } from '../../src/lib/server/access/requests';
+import { decideRequest, DecisionRejected } from '../../src/lib/server/access/decide';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -30,7 +30,7 @@ import {
 } from '../../src/lib/server/nda/requirements';
 import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { activateGrants } from '../../src/lib/server/nda/activation';
-import { setDefaultTemplateId } from '../../src/lib/server/nda/settings';
+import { defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import { createTemplate } from '../../src/lib/server/nda/templates';
 import {
 	seedAgreement,
@@ -40,17 +40,25 @@ import {
 	seedRequest,
 	seedRequester
 } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
+
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
 
 const LOCALES = ['de', 'en'];
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 let staffId: string;
 
 beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	const [staff] = await db
 		.insert(staffUser)
@@ -68,6 +76,7 @@ beforeAll(async () => {
 // `nda_template_version.template_id` are both ON DELETE RESTRICT, so a group or
 // a version left behind here makes every later file's template cleanup fail.
 afterAll(async () => {
+	await cleanUpMail();
 	await db.delete(accessGrant);
 	await db.delete(ndaAcceptance);
 	await db.delete(document);
@@ -92,11 +101,15 @@ beforeEach(async () => {
 /** A request-tier document whose one group carries this agreement. */
 async function documentCarrying(templateId: string): Promise<string> {
 	const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
-	const groupId = await createGroup(db, {
-		slug: `carries-${randomUUID().slice(0, 8)}`,
-		position: 0,
-		ndaTemplateId: templateId
-	});
+	const groupId = await createGroup(
+		db,
+		{
+			slug: `carries-${randomUUID().slice(0, 8)}`,
+			position: 0,
+			ndaTemplateId: templateId
+		},
+		BY
+	);
 	await setDocumentGroups(db, documentId, [groupId]);
 	return documentId;
 }
@@ -129,7 +142,11 @@ describe('proposing the agreements a scope requires', () => {
 	it('takes the agreement of a group a covered document belongs to', async () => {
 		const { templateId } = await seedAgreement(db, { slug: 'acme', locales: LOCALES });
 		const documentId = await seedDocument(db, { slug: 'pack', tier: 'request' });
-		const groupId = await createGroup(db, { slug: 'acme', position: 0, ndaTemplateId: templateId });
+		const groupId = await createGroup(
+			db,
+			{ slug: 'acme', position: 0, ndaTemplateId: templateId },
+			BY
+		);
 		await setDocumentGroups(db, documentId, [groupId]);
 
 		expect(
@@ -148,16 +165,24 @@ describe('proposing the agreements a scope requires', () => {
 		const acme = await seedAgreement(db, { slug: 'acme', locales: LOCALES });
 		const bosch = await seedAgreement(db, { slug: 'bosch', locales: LOCALES });
 		const documentId = await seedDocument(db, { slug: 'pack', tier: 'request' });
-		const acmeGroup = await createGroup(db, {
-			slug: 'acme',
-			position: 0,
-			ndaTemplateId: acme.templateId
-		});
-		const boschGroup = await createGroup(db, {
-			slug: 'bosch',
-			position: 1,
-			ndaTemplateId: bosch.templateId
-		});
+		const acmeGroup = await createGroup(
+			db,
+			{
+				slug: 'acme',
+				position: 0,
+				ndaTemplateId: acme.templateId
+			},
+			BY
+		);
+		const boschGroup = await createGroup(
+			db,
+			{
+				slug: 'bosch',
+				position: 1,
+				ndaTemplateId: bosch.templateId
+			},
+			BY
+		);
 		await setDocumentGroups(db, documentId, [acmeGroup, boschGroup]);
 
 		expect(
@@ -188,7 +213,11 @@ describe('proposing the agreements a scope requires', () => {
 	it('ignores a document outside the scope', async () => {
 		const { templateId } = await seedAgreement(db, { slug: 'acme', locales: LOCALES });
 		const outside = await seedDocument(db, { slug: 'other', tier: 'request' });
-		const groupId = await createGroup(db, { slug: 'acme', position: 0, ndaTemplateId: templateId });
+		const groupId = await createGroup(
+			db,
+			{ slug: 'acme', position: 0, ndaTemplateId: templateId },
+			BY
+		);
 		await setDocumentGroups(db, outside, [groupId]);
 		const documentId = await seedDocument(db, { slug: 'pack', tier: 'request' });
 
@@ -301,20 +330,18 @@ describe('recording what a grant is waiting on', () => {
 		const documentId = await documentCarrying(acme);
 		const requestId = await seedRequest(db, { requesterId });
 
-		const { status, grantId } = await decideRequest(db, {
+		const { status, grantId } = (await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'approve',
 			documentIds: [documentId],
 			tiers: [],
 			groupIds: [],
 			termDays: 30,
 			reason: null,
-			requirements: [{ templateId: acme, disposition: 'waived', reason: 'on paper' }],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
-		});
+			requirements: [{ templateId: acme, disposition: 'waived', reason: 'on paper' }]
+		}))!;
 
 		expect(status).toBe('approved');
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId!));
@@ -331,17 +358,15 @@ describe('recording what a grant is waiting on', () => {
 		await expect(
 			decideRequest(db, {
 				requestId,
-				staffUserId: staffId,
+				staff: { id: staffId },
+				origin: {},
 				decision: 'approve',
 				documentIds: [documentId],
 				tiers: [],
 				groupIds: [],
 				termDays: 30,
 				reason: null,
-				requirements: [{ templateId: bosch, disposition: 'waived', reason: 'on paper' }],
-				acceptanceDueDays: 14,
-				locales: LOCALES,
-				acceptanceScope: 'person'
+				requirements: [{ templateId: bosch, disposition: 'waived', reason: 'on paper' }]
 			})
 		).rejects.toBeInstanceOf(DecisionRejected);
 		expect(
@@ -353,9 +378,10 @@ describe('recording what a grant is waiting on', () => {
 		const documentId = await documentCarrying(acme);
 		const requestId = await seedRequest(db, { requesterId });
 
-		const { grantId } = await decideRequest(db, {
+		const { grantId } = (await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'approve',
 			documentIds: [documentId],
 			tiers: [],
@@ -363,11 +389,8 @@ describe('recording what a grant is waiting on', () => {
 			termDays: 30,
 			reason: null,
 			// What a stale form posts: the requirement is recomputed, not read here.
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
-		});
+			requirements: []
+		}))!;
 
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId!));
 		expect(row?.expiresAt).toBeNull();
@@ -383,8 +406,8 @@ describe('counting what a grant confers', () => {
 		// agreement: the left joins multiply the row, so a plain count(*) would
 		// report two documents where there is one.
 		const documentId = await seedDocument(db, { slug: 'handbook', tier: 'request' });
-		const first = await createGroup(db, { slug: 'acme', position: 0, ndaTemplateId: null });
-		const second = await createGroup(db, { slug: 'bosch', position: 1, ndaTemplateId: null });
+		const first = await createGroup(db, { slug: 'acme', position: 0, ndaTemplateId: null }, BY);
+		const second = await createGroup(db, { slug: 'bosch', position: 1, ndaTemplateId: null }, BY);
 		await setDocumentGroups(db, documentId, [first, second]);
 
 		const requesterId = await seedRequester(db);
@@ -405,7 +428,7 @@ describe('counting what a grant confers', () => {
 	it('counts a grant behind an unaccepted agreement as delivering nothing', async () => {
 		// The narrowing path, which the aggregate must not short-circuit.
 		const { templateId } = await seedAgreement(db, { slug: 'mutual', locales: LOCALES });
-		await setDefaultTemplateId(db, templateId);
+		await defaultTemplateSetting.set(db, templateId);
 		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'nda' });
 
 		const requesterId = await seedRequester(db);
@@ -461,20 +484,18 @@ describe('activating what an acceptance completes', () => {
 		const documentId = await documentCarrying(templateId);
 		const requestId = await seedRequest(db, { requesterId });
 
-		const { grantId } = await decideRequest(db, {
+		const { grantId } = (await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'approve',
 			documentIds: [documentId],
 			tiers: [],
 			groupIds: [],
 			termDays: 30,
 			reason: null,
-			requirements: [{ templateId, disposition: 'required', reason: null }],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
-		});
+			requirements: [{ templateId, disposition: 'required', reason: null }]
+		}))!;
 
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId!));
 		expect(row?.expiresAt).not.toBeNull();
@@ -496,7 +517,6 @@ describe('activating what an acceptance completes', () => {
 
 		const { activated } = await activateGrants(db, requesterId, {
 			scope: 'person',
-			locales: LOCALES,
 			now: new Date()
 		});
 
@@ -511,7 +531,6 @@ describe('activating what an acceptance completes', () => {
 
 		const { activated } = await activateGrants(db, requesterId, {
 			scope: 'person',
-			locales: LOCALES,
 			now: new Date()
 		});
 

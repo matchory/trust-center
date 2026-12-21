@@ -1,5 +1,6 @@
 import { isIPv6 } from 'node:net';
-import type { RequestEvent } from '@sveltejs/kit';
+import { error, type RequestEvent } from '@sveltejs/kit';
+import type { Origin, StaffAct } from '../audit';
 
 /**
  * `getClientAddress()` throws when adapter-node cannot determine an address —
@@ -15,6 +16,27 @@ export function clientIp(event: Pick<RequestEvent, 'getClientAddress'>): string 
 	} catch {
 		return null;
 	}
+}
+
+/** The request's `Origin`, for a write that records its own event. */
+export function requestOrigin(event: Pick<RequestEvent, 'getClientAddress' | 'request'>): Origin {
+	return {
+		ip: clientIp(event) ?? undefined,
+		ua: event.request.headers.get('user-agent') ?? undefined
+	};
+}
+
+/**
+ * The signed-in staff member and the request's `Origin`. The console layout and
+ * the hook have already refused a request with no staff session, so a missing
+ * one here is a route reached some other way, and refused.
+ */
+export function staffAct(
+	event: Pick<RequestEvent, 'getClientAddress' | 'request' | 'locals'>
+): StaffAct {
+	const staff = event.locals.staff;
+	if (!staff) error(403, 'Forbidden');
+	return { staffId: staff.id, ...requestOrigin(event) };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { accessGrant, accessGrantAcceptance, accessGrantNda, requester } from '../db/schema';
 import { groupByKey } from '../collections';
+import { getConfig } from '../config';
 import { validAcceptance } from './acceptance';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
@@ -47,7 +48,7 @@ export function isActivatable(
 export async function activateGrants(
 	db: Db,
 	requesterId: string,
-	options: { scope: AcceptanceScope; locales: readonly string[]; now?: Date }
+	options: { scope: AcceptanceScope; now?: Date }
 ): Promise<{ activated: string[] }> {
 	const now = options.now ?? new Date();
 
@@ -103,7 +104,7 @@ export async function activateGrants(
 			companyDomain: person.companyDomain,
 			templateId,
 			scope: options.scope,
-			locales: options.locales
+			locales: getConfig().locales
 		});
 
 		if (!held) continue;

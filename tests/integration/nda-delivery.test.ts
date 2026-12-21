@@ -20,11 +20,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { recordRequirements } from '../../src/lib/server/nda/requirements';
-import {
-	ACCEPTANCE_SCOPE_SETTING_KEY,
-	DEFAULT_TEMPLATE_SETTING_KEY,
-	setDefaultTemplateId
-} from '../../src/lib/server/nda/settings';
+import { acceptanceScopeSetting, defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import { createVersion, publishVersion, setVersionBody } from '../../src/lib/server/nda/templates';
 import {
 	seedAgreement,
@@ -33,6 +29,9 @@ import {
 	seedRequester,
 	seedStaff
 } from '../setup/fixtures';
+
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
 
 const LOCALES = ['de', 'en'];
 const options = { locales: LOCALES };
@@ -90,7 +89,7 @@ async function newDocument(slug: string, tier: 'request' | 'nda'): Promise<strin
 }
 
 async function newGroup(slug: string, position: number, ndaTemplateId?: string): Promise<string> {
-	const id = await createGroup(db, { slug, position, ndaTemplateId: ndaTemplateId ?? null });
+	const id = await createGroup(db, { slug, position, ndaTemplateId: ndaTemplateId ?? null }, BY);
 	created.groups.push(id);
 	return id;
 }
@@ -106,7 +105,7 @@ async function newGroup(slug: string, position: number, ndaTemplateId?: string):
 async function clearNdaSettings(): Promise<void> {
 	await db
 		.delete(setting)
-		.where(inArray(setting.key, [DEFAULT_TEMPLATE_SETTING_KEY, ACCEPTANCE_SCOPE_SETTING_KEY]));
+		.where(inArray(setting.key, [defaultTemplateSetting.key, acceptanceScopeSetting.key]));
 }
 
 /**
@@ -195,11 +194,16 @@ afterEach(async () => {
 
 /** Puts the document in a group that carries the agreement. */
 async function gateTheDocument(): Promise<void> {
-	await updateGroup(db, groupId, {
-		slug: `acme-${randomUUID().slice(0, 8)}`,
-		position: 0,
-		ndaTemplateId: acme
-	});
+	await updateGroup(
+		db,
+		groupId,
+		{
+			slug: `acme-${randomUUID().slice(0, 8)}`,
+			position: 0,
+			ndaTemplateId: acme
+		},
+		BY
+	);
 	await setDocumentGroups(db, documentId, [groupId]);
 }
 
@@ -342,7 +346,7 @@ describe('live delivery', () => {
 		// grants.ts states that the tier filter is applied at query time "so a
 		// document moved from request to nda must stop being downloadable
 		// immediately, without anybody remembering to revisit existing grants".
-		await setDefaultTemplateId(db, acme);
+		await defaultTemplateSetting.set(db, acme);
 		await setGrantTiers(db, grantId, ['request', 'nda']);
 		await db.update(document).set({ tier: 'nda' }).where(eq(document.id, documentId));
 

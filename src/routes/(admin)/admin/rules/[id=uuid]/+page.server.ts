@@ -1,12 +1,11 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { deleteRule, getRule, ruleSchema, updateRule } from '#lib/server/access/rules.ts';
+import { deleteRule, getRule, updateRule } from '#lib/server/access/rules.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
-import { saveMetaAction } from '#lib/server/admin/actions.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
+import { invalidFail } from '#lib/server/admin/actions.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
-import { ruleAuditMeta } from '../audit-meta';
+import { staffAct } from '#lib/server/http/client-ip.ts';
+import { readRuleForm } from '../rule-form';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -17,45 +16,21 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-	// `access_rule` has no translations and no published state, so this is
-	// `saveMetaAction` at its plainest: parse, update, record
-	// `access_rule.updated` with the rule in `meta` — everything but the note
-	// body, for the reason `ruleAuditMeta` records. The explicit `meta` is what
-	// keeps a field added to `ruleSchema` out of a published column by default.
-	saveMeta: saveMetaAction({
-		type: 'access_rule',
-		schema: ruleSchema,
-		read: (form) => ({
-			pattern: form.get('pattern'),
-			action: form.get('action'),
-			tiers: form.getAll('tiers').map(String),
-			priority: form.get('priority') ?? 100,
-			requiredLabelId: form.get('requiredLabelId') ?? '',
-			note: form.get('note') ?? ''
-		}),
-		update: (db, id, data) => updateRule(db, id, data),
-		meta: ruleAuditMeta,
-		fallbackField: 'pattern'
-	}),
+	saveMeta: async (event) => {
+		const parsed = readRuleForm(await event.request.formData());
+		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
+
+		// A form from a tab left open after the rule was deleted changes nothing.
+		if (!(await updateRule(getDb(), event.params.id, parsed.data, staffAct(event)))) {
+			error(404, 'Rule not found');
+		}
+		return { saved: true };
+	},
 
 	remove: async (event) => {
-		const db = getDb();
-		// Read before the delete: the audit row is the only place a deleted rule
-		// survives, and "what did that rule say" is the question asked afterwards.
-		const rule = await getRule(db, event.params.id);
-		if (!rule) error(404, 'Rule not found');
-
-		await deleteRule(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'access_rule.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_rule',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: ruleAuditMeta(rule)
-		});
-
+		if (!(await deleteRule(getDb(), event.params.id, staffAct(event)))) {
+			error(404, 'Rule not found');
+		}
 		redirect(303, localizePath('/admin/rules', event.locals.locale));
 	}
 };

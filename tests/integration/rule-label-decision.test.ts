@@ -12,24 +12,32 @@ import {
 	label
 } from '../../src/lib/server/db/schema';
 import { domainScopeWidens } from '../../src/lib/server/nda/acceptance';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { assertFacts } from '../../src/lib/server/api/facts';
 import { createLabel } from '../../src/lib/server/access/labels';
 import { grantTiers } from '../../src/lib/server/access/scope';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedRule, seedStaff } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
+
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 let docId: string;
 
 beforeAll(async () => {
+	useTestConfig();
 	// `TEST_DATABASE_URL`, not `DATABASE_URL`: the global setup mints a fresh
 	// database per run and puts it here. Every integration file opens it this way.
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	const [category] = await db
 		.insert(documentCategory)
@@ -75,6 +83,7 @@ async function cleanupCreated(): Promise<void> {
 }
 
 afterAll(async () => {
+	await cleanUpMail();
 	// `access_rule` before `cleanupCreated()` — see the comment on `beforeEach`.
 	await db.delete(accessRule);
 	await cleanupCreated();
@@ -143,7 +152,7 @@ async function labelledDomain() {
 	const domain = `d${suffix}.example`;
 	const key = `customer-${suffix}`;
 
-	const labelId = await createLabel(db, { key, description: null });
+	const labelId = await createLabel(db, { key, description: null }, BY);
 	createdLabelIds.push(labelId);
 	const { principalId, credentialId } = await createApiClient(db, {
 		scopes: ['facts:write'],
@@ -174,7 +183,7 @@ async function submitFrom(
 		documentIds: [...documentIds],
 		tiers,
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 }
 
@@ -183,9 +192,7 @@ function verify(token: string) {
 		token,
 		ip: null,
 		ua: null,
-		locale: 'de',
-		grantTtlDays: 30,
-		staffNotification: null
+		locale: 'de'
 	});
 }
 
@@ -266,10 +273,14 @@ describe('verification reads the domain labels (spec §6)', () => {
 		// A label asserted on this domain but referenced by no rule: labels being
 		// present must not change behaviour for a rule that never required one —
 		// otherwise "labels asserted but no rule references them" is untested.
-		const labelId = await createLabel(db, {
-			key: `unused-${randomUUID().slice(0, 8)}`,
-			description: null
-		});
+		const labelId = await createLabel(
+			db,
+			{
+				key: `unused-${randomUUID().slice(0, 8)}`,
+				description: null
+			},
+			BY
+		);
 		createdLabelIds.push(labelId);
 		const { principalId } = await createApiClient(db, {
 			scopes: ['facts:write'],

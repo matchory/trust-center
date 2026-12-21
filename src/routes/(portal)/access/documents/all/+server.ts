@@ -1,7 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-documents.ts';
-import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { archiveBody, bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
 import {
@@ -72,10 +71,7 @@ export const GET: RequestHandler = async (event) => {
 
 	// The same list the page drew its links from, so the archive holds what the
 	// page offered and nothing else.
-	const { documents } = await grantedDocumentList(db, requester.id, {
-		locale: locals.locale,
-		locales: getConfig().locales
-	});
+	const { documents } = await grantedDocumentList(db, requester.id, { locale: locals.locale });
 	const fileIds = readyFileIds(documents);
 
 	// The page offers this only from two; one file is the single download.

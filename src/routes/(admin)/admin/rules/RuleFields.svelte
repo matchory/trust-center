@@ -1,0 +1,103 @@
+<script lang="ts">
+	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
+	import Field from '#lib/components/ui/Field.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import { tierLabel } from '#lib/portal/words.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import type { AccessRuleAction, ScopeTier } from '#lib/access-types.ts';
+
+	/**
+	 * The fields of the create and the edit form, which post the same names to
+	 * the same parse (`readRuleForm`): a field added to one and not the other is
+	 * a rule one page can write and the other silently resets.
+	 */
+	let {
+		rule = {
+			pattern: '',
+			action: 'review',
+			tiers: ['request'],
+			priority: 100,
+			requiredLabelId: null,
+			note: null
+		},
+		labels
+	}: {
+		rule?: {
+			pattern: string;
+			action: AccessRuleAction;
+			tiers: readonly ScopeTier[];
+			priority: number;
+			requiredLabelId: string | null;
+			note: string | null;
+		};
+		labels: readonly { id: string; key: string }[];
+	} = $props();
+
+	const ACTION_LABEL: Record<string, () => string> = {
+		auto_approve: () => m.admin_rule_action_auto_approve(),
+		review: () => m.admin_rule_action_review(),
+		deny: () => m.admin_rule_action_deny()
+	};
+</script>
+
+<Field label={m.admin_rule_pattern()}>
+	<Input
+		data-testid="rule-pattern"
+		name="pattern"
+		required
+		placeholder="acme.example"
+		value={rule.pattern}
+		class="font-mono"
+	/>
+	<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>
+</Field>
+
+<Field label={m.admin_rule_action()}>
+	<Select data-testid="rule-action" name="action">
+		{#each ACCESS_RULE_ACTIONS as action (action)}
+			<option value={action} selected={action === rule.action}>
+				{ACTION_LABEL[action]?.() ?? action}
+			</option>
+		{/each}
+	</Select>
+</Field>
+
+<fieldset class="grid gap-1">
+	<legend class="text-sm font-medium">{m.admin_rule_tiers()}</legend>
+	{#each SCOPE_TIERS as tier (tier)}
+		<label class="flex items-center gap-2 text-sm">
+			<input
+				data-testid="rule-tier-{tier}"
+				type="checkbox"
+				name="tiers"
+				value={tier}
+				checked={rule.tiers.includes(tier)}
+			/>
+			{tierLabel(tier, 'list')}
+			{#if tier === 'nda'}
+				<span class="text-ink-muted">{m.admin_rule_tier_nda_pending()}</span>
+			{/if}
+		</label>
+	{/each}
+	<span class="text-sm text-ink-muted">{m.admin_rule_tiers_hint()}</span>
+</fieldset>
+
+<Field label={m.admin_priority()}>
+	<Input type="number" data-testid="rule-priority" name="priority" value={rule.priority} />
+	<span class="text-sm text-ink-muted">{m.admin_priority_hint()}</span>
+</Field>
+
+<Field label={m.admin_rule_label()}>
+	<Select data-testid="rule-required-label" name="requiredLabelId">
+		<option value="" selected={rule.requiredLabelId === null}>{m.admin_rule_label_none()}</option>
+		{#each labels as label (label.id)}
+			<option value={label.id} selected={label.id === rule.requiredLabelId}>{label.key}</option>
+		{/each}
+	</Select>
+	<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>
+</Field>
+
+<Field label={m.admin_note()}>
+	<Input data-testid="rule-note" name="note" value={rule.note ?? ''} />
+</Field>

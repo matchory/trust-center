@@ -2,13 +2,12 @@ import { fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { invalidFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	BRANDING_SETTING_KEY,
 	getBranding,
 	pageBranding,
 	parseBranding,
-	setBranding,
+	saveBranding,
 	type Branding
 } from '#lib/server/content/branding.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -17,7 +16,7 @@ import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
 import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { setting } from '#lib/server/db/schema/index.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { staffAct } from '#lib/server/http/client-ip.ts';
 import { themeIssueMessage } from '#lib/theme-issue-message.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -77,7 +76,7 @@ function readPerLocale(
 
 export const actions: Actions = {
 	default: async (event) => {
-		const { request, locals } = event;
+		const { request } = event;
 		const form = await request.formData();
 		const db = getDb();
 		const current = await getBranding(db);
@@ -143,7 +142,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			await setBranding(db, branding);
+			await saveBranding(db, { branding, previous: current, logoReplaced }, staffAct(event));
 		} catch (cause) {
 			await discard(written);
 			throw cause;
@@ -151,22 +150,6 @@ export const actions: Actions = {
 
 		// Only now that the setting points at the replacements.
 		await discard(replaced);
-
-		// Field names only, never values: contactEmail is personal data, and an
-		// audit row can never be corrected once written. `savedAt` moves on every
-		// save and is not a change an operator made.
-		const changed = (Object.keys(branding) as (keyof Branding)[]).filter(
-			(key) => key !== 'savedAt' && JSON.stringify(branding[key]) !== JSON.stringify(current[key])
-		);
-
-		await recordEvent(db, {
-			action: 'settings.branding.updated',
-			actor: { type: 'staff', id: locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'branding',
-			ip: clientIp(event) ?? undefined,
-			meta: { changed, logoReplaced }
-		});
 
 		return { saved: true };
 	}

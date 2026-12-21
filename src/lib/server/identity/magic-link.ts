@@ -1,11 +1,24 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { localizePath } from '../../i18n/locale';
+import { getConfig } from '../config';
 import { magicLink } from '../db/schema';
 import type { MagicLinkPurpose } from '../db/schema';
 import type { Db } from '../db';
 
 function hashToken(token: string): string {
 	return createHash('sha256').update(token).digest('hex');
+}
+
+/**
+ * Where a mailed link lands: `/access/verify` consumes both purposes, in the
+ * locale the mail is written in.
+ */
+export function magicLinkUrl(token: string, locale: string): string {
+	return `${getConfig().baseUrl}${localizePath(
+		`/access/verify?token=${encodeURIComponent(token)}`,
+		locale
+	)}`;
 }
 
 export async function issueMagicLink(

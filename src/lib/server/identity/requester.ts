@@ -15,8 +15,10 @@ import {
 } from '../db/schema';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
-import { recordEvent } from '../audit';
-import { issueMagicLink } from './magic-link';
+import { recordEvent, type Origin } from '../audit';
+import { getConfig } from '../config';
+import { enqueueEmail } from '../mail/queue';
+import { issueMagicLink, magicLinkUrl } from './magic-link';
 import type { Db } from '../db';
 
 export const REQUESTER_SESSION_COOKIE = '__Secure-tc_requester_session';
@@ -164,39 +166,48 @@ export async function findOrCreateInvitedRequester(
  */
 export async function requestSignInLink(
 	db: Db,
-	input: { email: string; ttlMinutes: number; ip: string | null; ua: string | null }
-): Promise<{ token: string; expiresAt: Date; requesterId: string; locale: string } | null> {
+	input: { email: string; origin: Origin }
+): Promise<{ token: string; requesterId: string } | null> {
 	// Lower-cased to match, because `requester.email` is stored lower-cased by
 	// `upsertRequester` and carries a UNIQUE constraint on exactly that form.
 	const email = input.email.trim().toLowerCase();
+	const config = getConfig();
 
-	const [row] = await db
-		.select({ id: requester.id, locale: requester.locale })
-		.from(requester)
-		.where(eq(requester.email, email))
-		.limit(1);
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ id: requester.id, locale: requester.locale })
+			.from(requester)
+			.where(eq(requester.email, email))
+			.limit(1);
 
-	if (!row) return null;
+		if (!row) return null;
 
-	const { token, expiresAt } = await issueMagicLink(db, {
-		purpose: 'sign_in',
-		ttlMinutes: input.ttlMinutes,
-		requesterId: row.id
+		const { token } = await issueMagicLink(tx, {
+			purpose: 'sign_in',
+			ttlMinutes: config.magicLinkTtlMinutes,
+			requesterId: row.id
+		});
+
+		await enqueueEmail(tx, {
+			to: email,
+			template: 'sign_in',
+			locale: row.locale,
+			payload: { url: magicLinkUrl(token, row.locale) }
+		});
+
+		await recordEvent(tx, {
+			// `system`, not `requester`: a lapsed session is not proof of anything,
+			// and nobody has proven control of that mailbox yet. Following the link
+			// is what does, and that records `requester.signed_in`.
+			actor: { type: 'system', id: null },
+			action: 'requester.sign_in_requested',
+			subjectType: 'requester',
+			subjectId: row.id,
+			...input.origin
+		});
+
+		return { token, requesterId: row.id };
 	});
-
-	await recordEvent(db, {
-		// `system`, not `requester`: a lapsed session is not proof of anything,
-		// and nobody has proven control of that mailbox yet. Following the link
-		// is what does, and that records `requester.signed_in`.
-		actor: { type: 'system', id: null },
-		action: 'requester.sign_in_requested',
-		subjectType: 'requester',
-		subjectId: row.id,
-		ip: input.ip ?? undefined,
-		ua: input.ua ?? undefined
-	});
-
-	return { token, expiresAt, requesterId: row.id, locale: row.locale };
 }
 
 export async function createRequesterSession(
@@ -254,11 +265,30 @@ export async function validateRequesterSession(
 	return { requester: row.requester, expiresAt: row.session.expiresAt };
 }
 
-export async function revokeRequesterSession(db: Db, token: string): Promise<void> {
-	await db
-		.update(requesterSession)
-		.set({ revokedAt: new Date() })
-		.where(eq(requesterSession.tokenHash, hashToken(token)));
+/**
+ * Revoked at the server, not merely forgotten at the client: a cookie copied off
+ * the wire must stop working the moment someone signs out. The event names the
+ * person the session was signed in as, and is written only when there was one.
+ */
+export async function signOutRequester(
+	db: Db,
+	input: { token: string; requesterId: string | null; origin: Origin }
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		await tx
+			.update(requesterSession)
+			.set({ revokedAt: new Date() })
+			.where(eq(requesterSession.tokenHash, hashToken(input.token)));
+
+		if (!input.requesterId) return;
+		await recordEvent(tx, {
+			action: 'requester.signed_out',
+			actor: { type: 'requester', id: input.requesterId },
+			subjectType: 'requester',
+			subjectId: input.requesterId,
+			...input.origin
+		});
+	});
 }
 
 /** Used by purgeRequester, and by `signInRequester` whenever a requester signs in. */

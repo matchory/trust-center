@@ -2,12 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { defaultGrantDays } from '../../src/lib/server/access/grants';
+import { grantDefaultDaysSetting } from '../../src/lib/server/access/grants';
 import {
-	refusesPersonalEmail,
-	responseTimeDays,
-	setRefusesPersonalEmail,
-	setResponseTimeDays
+	refusesPersonalEmailSetting,
+	responseTimeSetting
 } from '../../src/lib/server/access/portal-settings';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -35,7 +33,7 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
-let savedResponseDays: Awaited<ReturnType<typeof responseTimeDays>> = null;
+let savedResponseDays: Awaited<ReturnType<typeof responseTimeSetting.get>> = null;
 let savedRefuses = false;
 const emails: string[] = [];
 
@@ -49,14 +47,14 @@ function address(label: string): string {
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
-	savedResponseDays = await responseTimeDays(db);
-	savedRefuses = await refusesPersonalEmail(db);
+	savedResponseDays = await responseTimeSetting.get(db);
+	savedRefuses = await refusesPersonalEmailSetting.get(db);
 });
 
 test.afterAll(async () => {
 	try {
-		await setResponseTimeDays(db, savedResponseDays);
-		await setRefusesPersonalEmail(db, savedRefuses);
+		await responseTimeSetting.set(db, savedResponseDays);
+		await refusesPersonalEmailSetting.set(db, savedRefuses);
 		if (emails.length > 0) {
 			// The scope rows and the verification links cascade with the request.
 			await db.delete(accessRequest).where(inArray(accessRequest.submittedEmail, emails));
@@ -205,7 +203,7 @@ test.describe('with the seed', () => {
 	});
 
 	test('the review step promises a time only when one is set', async ({ page }) => {
-		await setResponseTimeDays(db, null);
+		await responseTimeSetting.set(db, null);
 		await page.goto('/en/request');
 		const review = page.getByTestId('request-step-review');
 		// No time set: the step is its title alone, with no promise beneath it.
@@ -217,23 +215,23 @@ test.describe('with the seed', () => {
 			/^\s*3\s*We review your request\s*$/
 		);
 
-		await setResponseTimeDays(db, 2);
+		await responseTimeSetting.set(db, 2);
 		await page.goto('/en/request');
 		await expect(review).toContainText('Usually within 2 working days.');
 
-		await setResponseTimeDays(db, 1);
+		await responseTimeSetting.set(db, 1);
 		await page.goto('/en/request');
 		await expect(review).toContainText('Usually within 1 working day.');
 
 		await page.goto('/de/request');
 		await expect(review).toContainText('In der Regel innerhalb von 1 Werktag.');
-		await setResponseTimeDays(db, 5);
+		await responseTimeSetting.set(db, 5);
 		await page.goto('/de/request');
 		await expect(review).toContainText('In der Regel innerhalb von 5 Werktagen.');
 	});
 
 	test('the other steps carry the real link lifetime and access length', async ({ page }) => {
-		const days = await defaultGrantDays(db, 90);
+		const days = await grantDefaultDaysSetting.get(db);
 		await page.goto('/en/request');
 
 		const steps = page.getByTestId('request-steps');
@@ -248,14 +246,14 @@ test.describe('with the seed', () => {
 	});
 
 	test('the personal-email notice follows its setting', async ({ page }) => {
-		await setRefusesPersonalEmail(db, false);
+		await refusesPersonalEmailSetting.set(db, false);
 		await page.goto('/en/request');
 		await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
 			'We send a confirmation link to this address.'
 		);
 		await expect(page.getByTestId('request-personal-email-notice')).toHaveCount(0);
 
-		await setRefusesPersonalEmail(db, true);
+		await refusesPersonalEmailSetting.set(db, true);
 		await page.goto('/en/request');
 		await expect(page.getByTestId('request-personal-email-notice')).toHaveText(
 			'Personal addresses such as Gmail are not accepted.'
@@ -263,7 +261,7 @@ test.describe('with the seed', () => {
 		await expect(page.getByTestId('request-email')).toHaveAccessibleDescription(
 			/Personal addresses such as Gmail are not accepted\./
 		);
-		await setRefusesPersonalEmail(db, savedRefuses);
+		await refusesPersonalEmailSetting.set(db, savedRefuses);
 	});
 
 	test('the privacy notice is linked only when the operator set one', async ({ page }) => {
@@ -493,8 +491,8 @@ test.describe('screenshots', () => {
 	test.beforeAll(async () => {
 		emails.push(SHOT_EMAIL);
 		seed = await seedPortal(db);
-		await setResponseTimeDays(db, 2);
-		await setRefusesPersonalEmail(db, true);
+		await responseTimeSetting.set(db, 2);
+		await refusesPersonalEmailSetting.set(db, true);
 	});
 
 	test.afterAll(async () => {

@@ -144,8 +144,8 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'the auto-decision: `pending` when a rule blocked, else the rule action’s outcome.'
 	},
 	{
-		file: 'src/routes/(admin)/admin/requests/[id=uuid]/+page.server.ts',
-		expr: '`access_request.${decided.status}`',
+		file: 'src/lib/server/access/decide.ts',
+		expr: '`access_request.${outcome.status}`',
 		actions: ['access_request.approved', 'access_request.denied', 'access_request.info_requested'],
 		note: 'decideRequest’s three outcomes. `unverified` and `pending` are not decisions.'
 	},
@@ -311,10 +311,10 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'document_file.deleted: set only when a person confirmed an agent’s pending deletion (operations spec §Agent modes).'
 	},
 	{
-		file: 'src/routes/(admin)/admin/groups/+page.server.ts',
-		expr: 'parsed.data',
+		file: 'src/lib/server/access/groups.ts',
+		expr: 'input',
 		schema: { module: 'src/lib/server/access/groups.ts', name: 'groupSchema' },
-		note: 'access_group.created spreads the parsed group form. Operator configuration.'
+		note: 'access_group.created and .updated spread the parsed group form. Operator configuration.'
 	},
 	{
 		file: 'src/routes/auth/sso/callback/+server.ts',
@@ -914,13 +914,11 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		// Two editors are still on saveMetaAction. Controls, FAQ answers,
-		// certifications, subprocessors, posture statements, documents, updates
-		// and agreements moved onto operations (operations spec phases 1 and 2),
-		// and their call sites check A reads directly. This count falls with
-		// each that follows.
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(2);
-		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
+		// No editor is on saveMetaAction or saveTranslationsAction any more: the
+		// content types moved onto operations, and the rule and group editors
+		// onto writes that record their own event, whose call sites check A reads
+		// directly. An editor that takes up either helper again is scanned.
+		expect(editors).toHaveLength(0);
 	});
 
 	it('A — declares every key every call site can publish, for that action', () => {

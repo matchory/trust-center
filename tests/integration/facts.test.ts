@@ -16,6 +16,9 @@ import { createApiClient, deleteApiClients, type TestClient } from '../helpers/a
 import { rejectionCause } from '../helpers/db';
 import { seedStaff } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 let db: Db;
 let close: () => Promise<void>;
 
@@ -50,7 +53,7 @@ async function scopedClient(keys: string[]): Promise<{ caller: Caller; keys: str
 	const suffix = randomUUID().slice(0, 8);
 	const scoped = keys.map((key) => `${key}-${suffix}`);
 	const labelIds = [];
-	for (const key of scoped) labelIds.push(await createLabel(db, { key, description: null }));
+	for (const key of scoped) labelIds.push(await createLabel(db, { key, description: null }, BY));
 	createdLabelIds.push(...labelIds);
 
 	const { principalId, credentialId } = await createApiClient(db, {

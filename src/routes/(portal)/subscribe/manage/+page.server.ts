@@ -2,10 +2,9 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { UPDATE_KINDS } from '#lib/content-types.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { requestOrigin } from '#lib/server/http/client-ip.ts';
 import {
 	managePath,
 	saveSubscription,
@@ -74,17 +73,12 @@ export const actions: Actions = {
 		const config = getConfig();
 		const locale = subscriptionLocale(parsed.data.locale, config.locales, config.defaultLocale);
 
-		await saveSubscription(getDb(), found.id, { locale, topics: parsed.data.topics });
-
-		await recordEvent(getDb(), {
-			actor: { type: 'subscriber', id: found.id },
-			action: 'subscription.topics_changed',
-			subjectType: 'subscription',
-			subjectId: found.id,
-			ip: clientIp(event) ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined,
-			meta: { topicCount: parsed.data.topics.length, locale }
-		});
+		await saveSubscription(
+			getDb(),
+			found.id,
+			{ locale, topics: parsed.data.topics },
+			requestOrigin(event)
+		);
 
 		// The path prefix names the locale being left, so a locale change has to
 		// land on the new one — otherwise the page redraws in the old language
@@ -97,23 +91,7 @@ export const actions: Actions = {
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
 		if (!found) error(404, 'Not found');
 
-		await unsubscribe(getDb(), found.id);
-
-		await recordEvent(getDb(), {
-			// Written after the delete. The audit row's actor_id now points at a
-			// row that is gone, and that is the design (spec §10.2): the link
-			// between occurrence and person is broken while the occurrence
-			// survives. We do NOT additionally clear actor_id — the triggers
-			// would permit it, but it would destroy an auditor's ability to read
-			// "confirmed on the 3rd, left on the 20th" as one story, for no
-			// privacy gain now that the UUID points at nothing.
-			actor: { type: 'subscriber', id: found.id },
-			action: 'subscription.unsubscribed',
-			subjectType: 'subscription',
-			subjectId: found.id,
-			ip: clientIp(event) ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined
-		});
+		await unsubscribe(getDb(), found.id, requestOrigin(event));
 
 		// The row `load` would look up by token is now gone, so returning here
 		// and letting SvelteKit re-run `load` (which it always does after an

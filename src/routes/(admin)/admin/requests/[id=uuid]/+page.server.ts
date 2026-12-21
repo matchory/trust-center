@@ -4,18 +4,17 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import {
 	decideRequest,
 	DecisionRejected,
-	getRequestForAdmin,
 	QuestionNotCurrent,
-	queueQuestion,
 	questionReplyTo,
-	requestableDocuments,
 	type Decision
-} from '#lib/server/access/requests.ts';
+} from '#lib/server/access/decide.ts';
+import { getRequestForAdmin } from '#lib/server/access/queue.ts';
+import { requestableDocuments } from '#lib/server/access/submit.ts';
 import { requestArrival } from '#lib/server/access/attribution.ts';
-import { countGrantDocuments, defaultGrantDays } from '#lib/server/access/grants.ts';
+import { grantDefaultDaysSetting } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
-import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
+import { queryEvents } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -25,11 +24,10 @@ import {
 	RequirementNotRenderable,
 	type RequirementChoice
 } from '#lib/server/nda/requirements.ts';
-import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
+import { defaultTemplateSetting } from '#lib/server/nda/settings.ts';
+import { readSettings } from '#lib/server/settings.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
-import { issueMagicLink } from '#lib/server/identity/magic-link.ts';
-import { enqueueEmail } from '#lib/server/mail/queue.ts';
+import { requestOrigin } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -38,18 +36,17 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	// Independent reads. Awaited in sequence they were one round trip each
 	// before this page rendered, and nothing here needs anything else here.
-	const [request, documents, groups, defaultTermDays, templates, defaultTemplate] =
+	const [request, documents, groups, [defaultTermDays, defaultTemplate], templates] =
 		await Promise.all([
 			getRequestForAdmin(db, params.id),
 			// The full list, not just what was asked for: §9.4 lets an approver
 			// narrow *or* widen.
 			requestableDocuments(db, locals.locale),
 			listGroups(db),
-			defaultGrantDays(db, config.accessGrantDefaultDays),
+			readSettings(db, [grantDefaultDaysSetting, defaultTemplateSetting]),
 			// For the names, so the requirement list reads as agreements rather
 			// than as uuids.
-			listTemplates(db, config.locales),
-			defaultTemplateId(db)
+			listTemplates(db, config.locales)
 		]);
 
 	if (!request) error(404, 'Not found');
@@ -111,43 +108,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 /**
- * The mail a decision produces carries a `sign_in` magic link rather than a
- * bare portal URL. By the time a human decides, the requester's session from
- * verification is long gone, and a link to a page that bounces them to the
- * request form is not a notification of approval.
- */
-async function notifyRequester(
-	requesterId: string,
-	email: string,
-	locale: string,
-	template: 'request_approved' | 'request_acceptance_required' | 'request_denied',
-	payload: { documentCount: number; agreementCount: number; expiresAt: string; reason: string }
-): Promise<void> {
-	const db = getDb();
-	const config = getConfig();
-
-	const { token } = await issueMagicLink(db, {
-		purpose: 'sign_in',
-		requesterId,
-		ttlMinutes: config.magicLinkTtlMinutes
-	});
-
-	const url = `${config.baseUrl}${localizePath(
-		`/access/verify?token=${encodeURIComponent(token)}`,
-		locale
-	)}`;
-
-	await enqueueEmail(db, {
-		to: email,
-		template,
-		// The requester's locale, recorded at verification — not the operator's.
-		// A German prospect who used the German portal must not get English mail.
-		locale,
-		payload: { url, ...payload }
-	});
-}
-
-/**
  * Every refusal carries the question as typed. The form is a native POST, so
  * the page that answers a refusal is rendered from scratch, and a question
  * somebody wrote would otherwise be gone with the tab's state.
@@ -155,13 +115,8 @@ async function notifyRequester(
 type DecisionFailure = AdminActionFailure & { question: string };
 
 async function decide(event: Parameters<Actions[string]>[0], decision: Decision) {
-	const db = getDb();
-	const config = getConfig();
 	const staff = event.locals.staff;
 	if (!staff) error(403, 'Forbidden');
-
-	const request = await getRequestForAdmin(db, event.params.id);
-	if (!request) error(404, 'Not found');
 
 	const form = await event.request.formData();
 	const reason = String(form.get('reason') ?? '').trim() || null;
@@ -195,22 +150,14 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		return refuse(400, { field: 'decision' });
 	}
 
-	// A term in days, not an absolute date. In Phase 3b a grant's clock starts
-	// at acceptance rather than at approval, and a date chosen today would land
-	// wherever that happened to fall; days is also the unit the default setting
-	// is already stored in.
+	// A term in days, not an absolute date: a grant's clock starts at
+	// acceptance rather than at approval, and a date chosen today would land
+	// wherever that happened to fall. Blank takes the deployment's default.
 	const termRaw = String(form.get('termDays') ?? '').trim();
-	const termDays = termRaw
-		? Number(termRaw)
-		: await defaultGrantDays(db, config.accessGrantDefaultDays);
-
-	if (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650) {
+	const termDays = termRaw ? Number(termRaw) : null;
+	if (termDays !== null && (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650)) {
 		return refuse(400, { field: 'termDays' });
 	}
-
-	const documentIds = form.getAll('documentIds').map(String).filter(Boolean);
-	const tiers = form.getAll('tiers').map(String).filter(Boolean);
-	const groupIds = form.getAll('groupIds').map(String).filter(Boolean);
 
 	// Two fields rather than one `templateId:disposition` pair per row: an
 	// unchecked checkbox posts nothing, so a single field would need a hidden
@@ -227,75 +174,21 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		reason: String(form.get(`reason.${templateId}`) ?? '').trim() || null
 	}));
 
-	const dueDays = await acceptanceDueDays(db, config.ndaAcceptanceDueDays);
-	const scope = await acceptanceScope(db);
-
 	let outcome;
 	try {
-		// One transaction around the decision, its event and — for a question —
-		// its mail. A request marked as asked with no mail queued refuses the
-		// operator's retry as "already asked"; an event without its decision is a
-		// line in an append-only log about something that never happened.
-		outcome = await db.transaction(async (tx) => {
-			const decided = await decideRequest(tx, {
-				requestId: request.id,
-				staffUserId: staff.id,
-				decision,
-				documentIds,
-				tiers,
-				groupIds,
-				termDays,
-				// Not the question. `access_request.reason` outlives a requester purge
-				// and egress ships it; the question lives only in its queued mail,
-				// whose payload a purge blanks, as the retention sweep does once the
-				// mail has been sent.
-				reason,
-				requirements,
-				acceptanceDueDays: dueDays,
-				locales: config.locales,
-				acceptanceScope: scope,
-				questionAskedAt
-			});
-
-			await recordEvent(tx, {
-				action: `access_request.${decided.status}`,
-				actor: { type: 'staff', id: staff.id },
-				subjectType: 'access_request',
-				subjectId: request.id,
-				ip: clientIp(event) ?? undefined,
-				ua: event.request.headers.get('user-agent') ?? undefined,
-				// No email, name, or company: spec §10 keeps requester personal data out
-				// of meta. The domain is the company's, and it is what rules match on.
-				meta: {
-					domain: request.companyDomain,
-					grantId: decided.grantId,
-					tiers,
-					groupIds,
-					termDays,
-					documentCount: documentIds.length,
-					// Which agreements were required and which excused is the part of a
-					// decision an auditor asks about. Template ids are the company's own
-					// objects, not the requester's data. What the decision froze, not what
-					// the form posted: the two differ for a stale form.
-					requirements: decided.requirements.map(
-						(entry) => `${entry.templateId}:${entry.disposition}`
-					)
-				}
-			});
-
-			// Not a decision, so no sign-in link: there is nothing new to open. The
-			// answer comes back by email to a person, never into the app.
-			if (decided.status === 'info_requested') {
-				await queueQuestion(tx, {
-					requestId: request.id,
-					to: request.email,
-					locale: request.requesterLocale,
-					question,
-					replyTo: questionReplyTo(staff.email, config.mail.staffNotificationEmail)
-				});
-			}
-
-			return decided;
+		outcome = await decideRequest(getDb(), {
+			requestId: event.params.id,
+			staff,
+			decision,
+			documentIds: form.getAll('documentIds').map(String).filter(Boolean),
+			tiers: form.getAll('tiers').map(String).filter(Boolean),
+			groupIds: form.getAll('groupIds').map(String).filter(Boolean),
+			termDays,
+			reason,
+			question,
+			requirements,
+			questionAskedAt,
+			origin: requestOrigin(event)
 		});
 	} catch (cause) {
 		// Nothing was sent. The page renders the request as it now stands, whose
@@ -314,46 +207,13 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 		throw cause;
 	}
 
+	if (!outcome) error(404, 'Not found');
+
 	if (outcome.status === 'info_requested') {
 		// The decision form is a native POST, so without a redirect a reload
 		// re-sends it: another mail, another event. The status on the page it
 		// lands on is the confirmation.
-		redirect(303, localizePath(`/admin/requests/${request.id}`, event.locals.locale));
-	}
-
-	if (outcome.status === 'approved' || outcome.status === 'denied') {
-		// An approval with something outstanding is not "your access is ready" —
-		// the requester's next step is an agreement, and the mail has to say so.
-		// Asked of the grant, not of the form: a returning requester whose earlier
-		// acceptance already covers the agreement has an open grant now, and
-		// "please read and accept" would send them to a step that is done.
-		const template =
-			outcome.status === 'denied'
-				? 'request_denied'
-				: outcome.active
-					? 'request_approved'
-					: 'request_acceptance_required';
-
-		await notifyRequester(request.requesterId, request.email, request.requesterLocale, template, {
-			// What the grant actually covers, asked of the grant. The form's
-			// document list is only one of three scope sources now, so counting
-			// it here would tell a requester granted a tier or a group that they
-			// have nothing.
-			//
-			// An inert grant confers nothing yet — `countGrantDocuments` filters
-			// `expires_at > now()` — and the acceptance-required body names no
-			// count, because the form's list misses tiers and groups.
-			documentCount:
-				outcome.grantId && outcome.active
-					? await countGrantDocuments(db, outcome.grantId, { locales: config.locales })
-					: 0,
-			agreementCount: outcome.requirements.filter((entry) => entry.disposition === 'required')
-				.length,
-			// Only meaningful for a grant whose clock has started; the
-			// acceptance-required body does not render it.
-			expiresAt: new Date(Date.now() + termDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-			reason: reason ?? ''
-		});
+		redirect(303, localizePath(`/admin/requests/${event.params.id}`, event.locals.locale));
 	}
 }
 

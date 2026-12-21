@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { domainLabel, label } from '../db/schema';
+import { recordEvent, type StaffAct } from '../audit';
 import { pgErrorCode } from '../db/errors';
 import { candidatePatterns, patternMatches } from './rules';
 import type { Db } from '../db';
@@ -38,11 +39,22 @@ export async function listLabels(db: Db): Promise<LabelRow[]> {
 	return db.select().from(label).orderBy(asc(label.key));
 }
 
-export async function createLabel(db: Db, input: LabelInput): Promise<string> {
-	const [row] = await db.insert(label).values(input).returning({ id: label.id });
-	if (!row) throw new Error('failed to create label');
+export async function createLabel(db: Db, input: LabelInput, by: StaffAct): Promise<string> {
+	return db.transaction(async (tx) => {
+		const [row] = await tx.insert(label).values(input).returning({ id: label.id });
+		if (!row) throw new Error('failed to create label');
 
-	return row.id;
+		await recordEvent(tx, {
+			action: 'label.created',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'label',
+			subjectId: row.id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: { key: input.key }
+		});
+		return row.id;
+	});
 }
 
 /**
@@ -59,15 +71,26 @@ export async function createLabel(db: Db, input: LabelInput): Promise<string> {
  * Facts carrying the label cascade and are not a refusal: a fact is state a CRM
  * re-asserts, a rule is policy an operator wrote.
  *
- * Returns false when nothing was deleted, for the reason `revokeToken` and
- * `deleteFact` return the same: the log forbids DELETE, so a `label.deleted`
- * event for a stale id or a double-submitted form is permanent noise in a
- * record that cannot be corrected.
+ * Returns false when nothing was deleted, and records nothing then: the log
+ * forbids DELETE, so a `label.deleted` event for a stale id or a
+ * double-submitted form is permanent noise in a record that cannot be corrected.
  */
-export async function deleteLabel(db: Db, id: string): Promise<boolean> {
+export async function deleteLabel(db: Db, id: string, by: StaffAct): Promise<boolean> {
 	try {
-		const deleted = await db.delete(label).where(eq(label.id, id)).returning({ id: label.id });
-		return deleted.length > 0;
+		return await db.transaction(async (tx) => {
+			const deleted = await tx.delete(label).where(eq(label.id, id)).returning({ id: label.id });
+			if (deleted.length === 0) return false;
+
+			await recordEvent(tx, {
+				action: 'label.deleted',
+				actor: { type: 'staff', id: by.staffId },
+				subjectType: 'label',
+				subjectId: id,
+				ip: by.ip,
+				ua: by.ua
+			});
+			return true;
+		});
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {

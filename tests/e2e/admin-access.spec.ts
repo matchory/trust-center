@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { eq, like } from 'drizzle-orm';
-import { createGrant, GRANT_DEFAULT_DAYS_SETTING_KEY } from '../../src/lib/server/access/grants';
+import { createGrant, grantDefaultDaysSetting } from '../../src/lib/server/access/grants';
 import { ruleTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, accessRule, requester, setting } from '../../src/lib/server/db/schema';
@@ -30,7 +30,7 @@ test.afterAll(async () => {
 	await db.delete(accessRule).where(like(accessRule.pattern, '%.e2e-rule.example'));
 	// The grant-duration setting is global: leaving it behind would silently
 	// shorten the default term for every other spec sharing this database.
-	await db.delete(setting).where(eq(setting.key, GRANT_DEFAULT_DAYS_SETTING_KEY));
+	await db.delete(setting).where(eq(setting.key, grantDefaultDaysSetting.key));
 	// The two portal settings are global as well; put them back as they were.
 	for (const key of PORTAL_SETTING_KEYS) await db.delete(setting).where(eq(setting.key, key));
 	if (previousPortalSettings.length > 0) {

@@ -22,6 +22,9 @@ import {
 } from '../../src/lib/server/db/schema';
 import { seedGrant, seedRequest, seedRequester, seedRule } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 let db: Db;
 let close: () => Promise<void>;
 
@@ -73,7 +76,7 @@ describe('scope sets', () => {
 
 	it('round-trips a grant group set', async () => {
 		const grantId = await seedGrant(db);
-		const groupId = await createGroup(db, { slug: 'customer', position: 0 });
+		const groupId = await createGroup(db, { slug: 'customer', position: 0 }, BY);
 		await setGrantGroups(db, grantId, [groupId]);
 		expect(await grantGroups(db, grantId)).toEqual([groupId]);
 	});

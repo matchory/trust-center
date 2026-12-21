@@ -9,6 +9,9 @@ import { domainLabel, label } from '../../src/lib/server/db/schema';
 import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 /**
  * Two racing retractions of one fact remove one row, so they write one event.
  * A third connection holds the row locked until both retractions wait on it.
@@ -28,10 +31,14 @@ beforeAll(async () => {
 	({ db, close } = createDb(url));
 	({ db: holder, close: closeHolder } = createDb(url));
 
-	labelId = await createLabel(db, {
-		key: `vetted-${randomUUID().slice(0, 8)}`,
-		description: null
-	});
+	labelId = await createLabel(
+		db,
+		{
+			key: `vetted-${randomUUID().slice(0, 8)}`,
+			description: null
+		},
+		BY
+	);
 	client = await createApiClient(db, {
 		scopes: ['facts:write'],
 		staffId: await seedStaff(db),

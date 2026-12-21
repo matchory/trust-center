@@ -3,6 +3,8 @@ import { asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { groupByKey } from '../collections';
 import { accessGroup, accessGroupTranslation, documentGroup } from '../db/schema';
+import { translationAction } from '../admin/actions';
+import { recordEvent, type StaffAct } from '../audit';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';
@@ -112,19 +114,52 @@ export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | n
 	};
 }
 
-export async function createGroup(db: Db, input: GroupInput): Promise<string> {
-	const [row] = await db.insert(accessGroup).values(input).returning({ id: accessGroup.id });
-	if (!row) throw new Error('failed to create access group');
-	return row.id;
+export async function createGroup(db: Db, input: GroupInput, by: StaffAct): Promise<string> {
+	return db.transaction(async (tx) => {
+		const [row] = await tx.insert(accessGroup).values(input).returning({ id: accessGroup.id });
+		if (!row) throw new Error('failed to create access group');
+
+		await recordEvent(tx, {
+			action: 'access_group.created',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_group',
+			subjectId: row.id,
+			ip: by.ip,
+			ua: by.ua,
+			// Operator configuration, not requester data, so the whole thing belongs
+			// in meta — the same reasoning `access_rule.created` records.
+			meta: { ...input }
+		});
+		return row.id;
+	});
 }
 
-export async function updateGroup(db: Db, id: string, input: GroupInput): Promise<boolean> {
-	const changed = await db
-		.update(accessGroup)
-		.set(input)
-		.where(eq(accessGroup.id, id))
-		.returning({ id: accessGroup.id });
-	return changed.length > 0;
+/** Answers whether the group exists; a stale form's save records nothing. */
+export async function updateGroup(
+	db: Db,
+	id: string,
+	input: GroupInput,
+	by: StaffAct
+): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const changed = await tx
+			.update(accessGroup)
+			.set(input)
+			.where(eq(accessGroup.id, id))
+			.returning({ id: accessGroup.id });
+		if (changed.length === 0) return false;
+
+		await recordEvent(tx, {
+			action: 'access_group.updated',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_group',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: { ...input }
+		});
+		return true;
+	});
 }
 
 /**
@@ -133,18 +168,35 @@ export async function updateGroup(db: Db, id: string, input: GroupInput): Promis
  * than in the route: which constraint fires is a fact about the tables, and a
  * route that has to know `23503` knows something it has no way to verify.
  *
- * This was written as `cause.code === '23503'` in 3a and was wrong twice over,
- * so deleting a group a live grant named returned a 500 rather than the message
- * the route has been rendering for it all along. Drizzle wraps the driver error,
- * so the code is not where `cause.code` looks for it — hence `pgErrorCode`. And
- * Postgres reports an explicit ON DELETE RESTRICT as 23001, not 23503; 23503 is
- * what NO ACTION raises. Both are the same fact — a row still references this
- * one — so both are matched, and neither reading depends on remembering which
- * clause a future column is declared with.
+ * Drizzle wraps the driver error, so the code is not where `cause.code` looks
+ * for it — hence `pgErrorCode`. And Postgres reports an explicit ON DELETE
+ * RESTRICT as 23001, not 23503; 23503 is what NO ACTION raises. Both are the
+ * same fact — a row still references this one — so both are matched, and
+ * neither reading depends on remembering which clause a future column is
+ * declared with.
+ *
+ * Read before the delete, in its transaction: the audit row is the only place a
+ * deleted group survives, and "what was in that group" is asked afterwards.
+ * Answers whether the group existed.
  */
-export async function deleteGroup(db: Db, id: string): Promise<void> {
+export async function deleteGroup(db: Db, id: string, by: StaffAct): Promise<boolean> {
 	try {
-		await db.delete(accessGroup).where(eq(accessGroup.id, id));
+		return await db.transaction(async (tx) => {
+			const group = await getGroup(tx, id);
+			if (!group) return false;
+
+			await tx.delete(accessGroup).where(eq(accessGroup.id, id));
+			await recordEvent(tx, {
+				action: 'access_group.deleted',
+				actor: { type: 'staff', id: by.staffId },
+				subjectType: 'access_group',
+				subjectId: id,
+				ip: by.ip,
+				ua: by.ua,
+				meta: { slug: group.slug, documentCount: group.documentCount }
+			});
+			return true;
+		});
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {
@@ -167,6 +219,38 @@ export async function setGroupTranslation(
 			target: [accessGroupTranslation.groupId, accessGroupTranslation.locale],
 			set: values
 		});
+}
+
+/**
+ * Every locale the form filled in, and one event naming them. Answers whether
+ * the group exists: a translation references its group, so one for a group
+ * that is gone is refused by the foreign key, and nothing is written.
+ */
+export async function setGroupTranslations(
+	db: Db,
+	id: string,
+	values: ReadonlyMap<string, { name: string; description: string | null }>,
+	by: StaffAct
+): Promise<boolean> {
+	try {
+		await db.transaction(async (tx) => {
+			for (const [locale, entry] of values) await setGroupTranslation(tx, id, locale, entry);
+
+			await recordEvent(tx, {
+				action: translationAction('access_group'),
+				actor: { type: 'staff', id: by.staffId },
+				subjectType: 'access_group',
+				subjectId: id,
+				ip: by.ip,
+				ua: by.ua,
+				meta: { locales: [...values.keys()] }
+			});
+		});
+		return true;
+	} catch (cause) {
+		if (pgErrorCode(cause) === '23503') return false;
+		throw cause;
+	}
 }
 
 /** The groups a document belongs to, beside the setter that writes them. */

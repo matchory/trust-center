@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { and, eq } from 'drizzle-orm';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { createRule, deleteRule } from '../../src/lib/server/access/rules';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { grantGroups } from '../../src/lib/server/access/scope';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -24,6 +24,9 @@ import {
 	signInAsApprover,
 	submitAndWait
 } from '../helpers/admin';
+
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -85,15 +88,14 @@ async function verifiedRequest(
 		documentIds: [docA, docB],
 		tiers: [],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	const outcome = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'de',
-		grantTtlDays: 30
+		locale: 'de'
 	});
 
 	const expected = options.expect ?? 'pending';
@@ -149,7 +151,7 @@ test('an approver grants a group and a term in days', async ({ page }) => {
 	// bundle, which is the whole point of a group.
 	const { requestId } = await pendingRequest();
 	const slug = `e2e-pack-${randomUUID().slice(0, 8)}`;
-	const groupId = await createGroup(db, { slug, position: 0 });
+	const groupId = await createGroup(db, { slug, position: 0 }, BY);
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
@@ -420,7 +422,7 @@ test('the queue never lists an unverified request', async ({ page }) => {
 		documentIds: [docA],
 		tiers: [],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	await signInAsAdmin(page);
@@ -502,14 +504,18 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 	// §9.1, and the property that matters: the name comes from the decision's
 	// audit event. A rule edited since would otherwise be misattributed.
 	const domain = `auto-${randomUUID().slice(0, 8)}.example`;
-	const ruleId = await createRule(db, {
-		pattern: domain,
-		action: 'auto_approve',
-		tiers: ['request'],
-		priority: 10,
-		requiredLabelId: null,
-		note: null
-	});
+	const ruleId = await createRule(
+		db,
+		{
+			pattern: domain,
+			action: 'auto_approve',
+			tiers: ['request'],
+			priority: 10,
+			requiredLabelId: null,
+			note: null
+		},
+		BY
+	);
 
 	// The rule's own domain, so evaluation reaches it and decides — the helper's
 	// guard is what says it did.
@@ -537,7 +543,7 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 
 	// Rules are deployment-wide configuration, so this one goes when the case
 	// does — a leftover auto-approve rule decides another spec's request.
-	await deleteRule(db, ruleId);
+	await deleteRule(db, ruleId, BY);
 });
 
 test('the queue exports the segment on screen as CSV', async ({ page }) => {

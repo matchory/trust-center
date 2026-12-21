@@ -3,9 +3,7 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { grantedDocumentList, waitingDocumentList } from '#lib/server/access/your-documents.ts';
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
-import { getConfig } from '#lib/server/config/index.ts';
 import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
-import { acceptanceScope } from '#lib/server/nda/settings.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
 	ndaAcceptance,
@@ -22,20 +20,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!requester) redirect(303, localizePath('/request', locals.locale));
 
 	const db = getDb();
-	const config = getConfig();
-	const granted = await grantedDocumentList(db, requester.id, {
-		locale: locals.locale,
-		locales: config.locales
-	});
+	const granted = await grantedDocumentList(db, requester.id, { locale: locals.locale });
 
 	// What they still owe. Without this a requester whose grant is waiting on an
 	// acceptance lands here, sees an empty page, and has no way to learn that one
 	// step is left — the approval mail is the only place it was ever said.
-	const outstanding = await outstandingAgreements(db, requester.id, {
-		locales: config.locales,
-		locale: locals.locale,
-		scope: await acceptanceScope(db)
-	});
+	const outstanding = await outstandingAgreements(db, requester.id, { locale: locals.locale });
 
 	// Listed whatever the state of their grants: a record is evidence of what
 	// they signed, and it outlives the access it was signed for.

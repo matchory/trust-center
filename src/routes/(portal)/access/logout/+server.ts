@@ -1,12 +1,11 @@
 import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { requestOrigin } from '#lib/server/http/client-ip.ts';
 import {
 	REQUESTER_SESSION_COOKIE,
 	requesterCookieOptions,
-	revokeRequesterSession
+	signOutRequester
 } from '#lib/server/identity/requester.ts';
 import type { RequestHandler } from './$types';
 
@@ -16,25 +15,13 @@ import type { RequestHandler } from './$types';
  * out still works when the session it is revoking has already expired.
  */
 export const POST: RequestHandler = async (event) => {
-	const db = getDb();
 	const token = event.cookies.get(REQUESTER_SESSION_COOKIE);
-	const requesterId = event.locals.requester?.id;
-
 	if (token) {
-		// Revoked at the server, not merely forgotten at the client: a cookie
-		// copied off the wire must stop working the moment someone signs out.
-		await revokeRequesterSession(db, token);
-
-		if (requesterId) {
-			await recordEvent(db, {
-				action: 'requester.signed_out',
-				actor: { type: 'requester', id: requesterId },
-				subjectType: 'requester',
-				subjectId: requesterId,
-				ip: clientIp(event) ?? undefined,
-				ua: event.request.headers.get('user-agent') ?? undefined
-			});
-		}
+		await signOutRequester(getDb(), {
+			token,
+			requesterId: event.locals.requester?.id ?? null,
+			origin: requestOrigin(event)
+		});
 	}
 
 	// Every attribute must match how it was set, or the delete silently does

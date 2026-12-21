@@ -7,6 +7,9 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRequest, accessRule, requester } from '../../src/lib/server/db/schema';
 import { seedRequest, seedRequester, seedRule } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 let db: Db;
 let close: () => Promise<void>;
 
@@ -64,7 +67,7 @@ it('says a rule is gone rather than inventing a name for it', async () => {
 	// A2's row must not go blank, and it must not guess: the id in the ledger is
 	// permanent, the rule row is not.
 	const { requestId, ruleId } = await decidedByRule('attribution-b.example');
-	await deleteRule(db, ruleId);
+	await deleteRule(db, ruleId, BY);
 	rules.splice(rules.indexOf(ruleId), 1);
 
 	expect(await rulesThatDecided(db, [requestId])).toEqual(
@@ -113,7 +116,7 @@ it('reads when the address was verified, and which rule sent it to review', asyn
 
 it('reports a deleted rule as gone rather than as no rule', async () => {
 	const { requestId, ruleId } = await decidedByRule('attribution-d.example');
-	await deleteRule(db, ruleId);
+	await deleteRule(db, ruleId, BY);
 	rules.splice(rules.indexOf(ruleId), 1);
 
 	expect((await requestArrival(db, requestId))?.rule).toEqual({ ruleId, pattern: null });

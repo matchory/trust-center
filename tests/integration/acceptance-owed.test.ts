@@ -26,6 +26,9 @@ import {
 	seedRequester
 } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 /**
  * The acceptance route records an acceptance only of an agreement this asks
  * for (red-team F-02): without it the agreement step was self-service, and any
@@ -58,11 +61,15 @@ beforeAll(async () => {
 	// requires does not depend on the deployment's default agreement, which
 	// other files change.
 	documentId = await seedDocument(db, { slug: `owed-doc-${suffix}`, tier: 'request' });
-	groupId = await createGroup(db, {
-		slug: `owed-${suffix}`,
-		position: 0,
-		ndaTemplateId: templateId
-	});
+	groupId = await createGroup(
+		db,
+		{
+			slug: `owed-${suffix}`,
+			position: 0,
+			ndaTemplateId: templateId
+		},
+		BY
+	);
 	await setDocumentGroups(db, documentId, [groupId]);
 });
 

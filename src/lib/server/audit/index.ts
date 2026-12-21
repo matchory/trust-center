@@ -84,6 +84,20 @@ export interface AuditEventInput {
 	meta?: Record<string, unknown>;
 }
 
+/**
+ * Where an act came from, for a write that records its own event: the client
+ * address and user agent of the request that caused it, when there was one.
+ */
+export interface Origin {
+	ip?: string;
+	ua?: string;
+}
+
+/** A staff member acting through the console, from where. */
+export interface StaffAct extends Origin {
+	staffId: string;
+}
+
 export type AuditEventRow = typeof auditEvent.$inferSelect;
 
 // Lives here rather than in egress/ because subsystems A and B both consume

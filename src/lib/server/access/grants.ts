@@ -11,13 +11,15 @@ import {
 	accessRequestDocument,
 	document,
 	documentGroup,
-	requester,
-	setting
+	requester
 } from '../db/schema';
+import { recordEvent, type StaffAct } from '../audit';
 import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom, proposeRequirements } from '../nda/requirements';
-import { acceptanceScope, defaultTemplateId } from '../nda/settings';
+import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings';
+import { getConfig } from '../config';
+import { defineSetting } from '../settings';
 import {
 	grantGroups,
 	grantTiers,
@@ -34,8 +36,8 @@ import { publishedDocument } from '../content/documents';
 
 /**
  * `locales` decides which version of an agreement is the effective one, and so
- * whether an acceptance of it is still valid (§6.2). An argument rather than a
- * `getConfig()` call, as everything below the route layer is.
+ * whether an acceptance of it is still valid (§6.2). The delivery reads take it
+ * from their caller, which already holds the enabled set.
  */
 export interface DeliveryOptions {
 	locales: readonly string[];
@@ -44,12 +46,6 @@ export interface DeliveryOptions {
 export type { GrantState };
 
 /**
- * `expiresAt` is required rather than defaulted from config, for the same
- * reason `drainOutbox` takes its settings as arguments: a module that calls
- * `getConfig()` cannot run without a fully configured environment, which makes
- * it untestable and tells it more than it needs to know. The caller owns the
- * lookup.
- *
  * A null `expiresAt` mints an **inert** grant — one waiting on an acceptance —
  * and then `acceptanceDueAt` must say when that wait ends; the pairing is
  * `access_grant_inert_check`. Both are stated by the caller rather than
@@ -317,7 +313,7 @@ async function narrowByAgreements(
 	// These four are independent of each other, and this is the gated download
 	// path — they go together rather than one round trip at a time.
 	const [defaultTemplate, waivers, scope, people] = await Promise.all([
-		defaultTemplateId(db),
+		defaultTemplateSetting.get(db),
 		db
 			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
 			.from(accessGrantNda)
@@ -330,7 +326,7 @@ async function narrowByAgreements(
 					eq(accessGrantNda.disposition, 'waived')
 				)
 			),
-		acceptanceScope(db),
+		acceptanceScopeSetting.get(db),
 		db
 			.select({ id: requester.id, companyDomain: requester.companyDomain })
 			.from(requester)
@@ -573,7 +569,7 @@ export async function agreementOwed(
 		.limit(1);
 	if (frozen) return true;
 
-	const defaultTemplate = await defaultTemplateId(db);
+	const defaultTemplate = await defaultTemplateSetting.get(db);
 	const requires = (scoped: Parameters<typeof proposeFrom>[0]): boolean => {
 		try {
 			return proposeFrom(scoped, { defaultTemplateId: defaultTemplate }).includes(templateId);
@@ -659,19 +655,33 @@ export async function mayDownload(
 }
 
 /**
- * Answers whether this call revoked the grant, so a caller records the event
- * only then: a second submit, or an id naming no grant, revokes nothing.
+ * Revokes a grant and records it, in one transaction. Answers whether this call
+ * revoked it: a second submit, or an id naming no grant, revokes nothing and
+ * records nothing, because the log is append-only.
  */
-export async function revokeGrant(db: Db, grantId: string, staffUserId: string): Promise<boolean> {
-	// The `revoked_at IS NULL` predicate keeps a second revocation from moving
-	// the timestamp — the first one is when access actually ended.
-	const revoked = await db
-		.update(accessGrant)
-		.set({ revokedAt: new Date(), revokedByStaffId: staffUserId })
-		.where(and(eq(accessGrant.id, grantId), isNull(accessGrant.revokedAt)))
-		.returning({ id: accessGrant.id });
+export async function revokeGrant(db: Db, grantId: string, by: StaffAct): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		// The `revoked_at IS NULL` predicate keeps a second revocation from moving
+		// the timestamp — the first one is when access actually ended.
+		const revoked = await tx
+			.update(accessGrant)
+			.set({ revokedAt: new Date(), revokedByStaffId: by.staffId })
+			.where(and(eq(accessGrant.id, grantId), isNull(accessGrant.revokedAt)))
+			.returning({ id: accessGrant.id });
+		if (revoked.length === 0) return false;
 
-	return revoked.length > 0;
+		// Nothing derived from the requester: spec §10 keeps their personal data
+		// out of meta, and the grant id already names the row.
+		await recordEvent(tx, {
+			action: 'access_grant.revoked',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_grant',
+			subjectId: grantId,
+			ip: by.ip,
+			ua: by.ua
+		});
+		return true;
+	});
 }
 
 export interface AdminGrantRow {
@@ -736,8 +746,9 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 
 	// Three batched queries, not three per row: the grants page lists every
 	// grant there has ever been, and a per-row query would be one round trip
-	// per grant for the same answer.
-	const ids = rows.map((row) => row.id);
+	// per grant for the same answer. The ids travel as one array parameter, not
+	// an `IN` list of one parameter each, which Postgres refuses past 65,535.
+	const ids = sql`ANY(${sql.param(rows.map((row) => row.id))}::uuid[])`;
 
 	const [counts, tierRows, groupRows] = await Promise.all([
 		// Counted in Postgres rather than by shipping one row per membership and
@@ -745,17 +756,17 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 		db
 			.select({ grantId: accessGrantDocument.grantId, count: sql<number>`count(*)::int` })
 			.from(accessGrantDocument)
-			.where(inArray(accessGrantDocument.grantId, ids))
+			.where(sql`${accessGrantDocument.grantId} = ${ids}`)
 			.groupBy(accessGrantDocument.grantId),
 		db
 			.select({ grantId: accessGrantTier.grantId, tier: accessGrantTier.tier })
 			.from(accessGrantTier)
-			.where(inArray(accessGrantTier.grantId, ids))
+			.where(sql`${accessGrantTier.grantId} = ${ids}`)
 			.orderBy(asc(accessGrantTier.tier)),
 		db
 			.select({ grantId: accessGrantGroup.grantId, groupId: accessGrantGroup.groupId })
 			.from(accessGrantGroup)
-			.where(inArray(accessGrantGroup.grantId, ids))
+			.where(sql`${accessGrantGroup.grantId} = ${ids}`)
 	]);
 
 	const countByGrant = new Map(counts.map((row) => [row.grantId, row.count]));
@@ -835,41 +846,13 @@ export async function getGrantForAdmin(
 	};
 }
 
-export const GRANT_DEFAULT_DAYS_SETTING_KEY = 'access.grant_default_days';
-
-const grantDays = z.number().int().positive().max(3650);
-
 /**
  * How long a grant lasts when nobody names an expiry. The stored setting wins
  * over the environment's `ACCESS_GRANT_DEFAULT_DAYS`, so an operator can change
  * the term without a redeploy.
- *
- * `fallback` is an argument rather than a `getConfig()` call, for the same
- * reason `createGrant` requires `expiresAt`: a module that needs a fully
- * configured environment to answer a question about a row is untestable, and
- * the routes already own the lookup.
- *
- * A stored value that fails validation falls back rather than throwing. It is
- * reachable only by editing the table by hand, and a malformed one must not
- * take the decision page down with it.
  */
-export async function defaultGrantDays(db: Db, fallback: number): Promise<number> {
-	const [row] = await db
-		.select()
-		.from(setting)
-		.where(eq(setting.key, GRANT_DEFAULT_DAYS_SETTING_KEY))
-		.limit(1);
-
-	const parsed = grantDays.safeParse(row?.value);
-	return parsed.success ? parsed.data : fallback;
-}
-
-export async function setDefaultGrantDays(db: Db, days: number): Promise<void> {
-	await db
-		.insert(setting)
-		.values({ key: GRANT_DEFAULT_DAYS_SETTING_KEY, value: grantDays.parse(days) })
-		.onConflictDoUpdate({
-			target: setting.key,
-			set: { value: grantDays.parse(days), updatedAt: new Date() }
-		});
-}
+export const grantDefaultDaysSetting = defineSetting<number>(
+	'access.grant_default_days',
+	z.number().int().positive().max(3650),
+	() => getConfig().accessGrantDefaultDays
+);

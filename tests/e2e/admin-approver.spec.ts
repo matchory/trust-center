@@ -9,6 +9,9 @@ import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { signInAsApprover } from '../helpers/admin';
 import { SeededRows, seedAgreement } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 /**
  * An `app` spec: it posts only to rows it seeded, and only bodies a shared
  * setting would refuse, so nothing global changes whichever way the guard answers.
@@ -37,15 +40,19 @@ test.beforeAll(async () => {
 	requesterId = person.id;
 	seeded.requesters.push(requesterId);
 	// A pattern no other spec's requester matches.
-	ruleId = await createRule(db, {
-		pattern: `*.approver-boundary-${suffix}.example`,
-		action: 'auto_approve',
-		priority: 1,
-		requiredLabelId: null,
-		note: null,
-		tiers: ['request']
-	});
-	groupId = await createGroup(db, { slug: `approver-boundary-${suffix}`, position: 99 });
+	ruleId = await createRule(
+		db,
+		{
+			pattern: `*.approver-boundary-${suffix}.example`,
+			action: 'auto_approve',
+			priority: 1,
+			requiredLabelId: null,
+			note: null,
+			tiers: ['request']
+		},
+		BY
+	);
+	groupId = await createGroup(db, { slug: `approver-boundary-${suffix}`, position: 99 }, BY);
 	({ templateId, versionId } = await seedAgreement(db, {
 		slug: `approver-boundary-${suffix}`,
 		locales: ['de', 'en']
@@ -55,7 +62,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
 	try {
-		await deleteRule(db, ruleId);
+		await deleteRule(db, ruleId, BY);
 		await db.delete(accessGroup).where(eq(accessGroup.id, groupId));
 		await seeded.cleanUp(db);
 		await db.delete(requester).where(eq(requester.id, requesterId));

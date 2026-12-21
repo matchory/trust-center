@@ -545,7 +545,6 @@
 	"admin_invite_refused_failed": "Could not be invited. Try this address again.",
 	"admin_invite_refused_invalid": "Not a valid email address.",
 	"admin_invite_result_invited": "Invited",
-	"admin_invite_result_invited_no_mail": "Access granted, but the invitation email failed. This person has not been told.",
 	"admin_invite_results_domains": "Invited by domain: {domains}",
 	"admin_invite_results_summary": "{invited} invited, {refused} not invited",
 	"admin_invite_results_title": "Invitations",

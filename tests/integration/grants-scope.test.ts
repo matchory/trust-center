@@ -18,6 +18,9 @@ import {
 const LOCALES = ['de', 'en'];
 import { seedDocument, seedRequester } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 let db: Db;
 let close: () => Promise<void>;
 
@@ -87,7 +90,7 @@ describe('grant resolution over sets', () => {
 
 	it('covers a whole group, including a document added to it later', async () => {
 		const requesterId = await seedRequester(db);
-		const groupId = await createGroup(db, { slug: 'customer', position: 0 });
+		const groupId = await createGroup(db, { slug: 'customer', position: 0 }, BY);
 
 		await createGrant(db, {
 			requesterId,
@@ -169,7 +172,7 @@ describe('grant resolution over sets', () => {
 
 	it('deduplicates a document covered by two sources', async () => {
 		const requesterId = await seedRequester(db);
-		const groupId = await createGroup(db, { slug: 'customer', position: 0 });
+		const groupId = await createGroup(db, { slug: 'customer', position: 0 }, BY);
 		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
 		await setDocumentGroups(db, documentId, [groupId]);
 

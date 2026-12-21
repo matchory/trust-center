@@ -3,7 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { grantedDocuments } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { grantTiers } from '../../src/lib/server/access/scope';
 import { seedAgreement, seedRule } from '../setup/fixtures';
 import { issueMagicLink } from '../../src/lib/server/identity/magic-link';
@@ -23,15 +23,25 @@ import {
 	outboundEmail,
 	setting
 } from '../../src/lib/server/db/schema';
+import { useTestConfig } from '../helpers/config';
+
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
 
 let db: Db;
 let close: () => Promise<void>;
 let docId: string;
 
 const GRANT_TTL_DAYS = 30;
+const STAFF_ADDRESS = 'trust@matchory.example';
 const LOCALES = ['de', 'en'];
 
 beforeAll(async () => {
+	useTestConfig({
+		ACCESS_GRANT_DEFAULT_DAYS: String(GRANT_TTL_DAYS),
+		BASE_URL: 'https://trust.example',
+		STAFF_NOTIFICATION_EMAIL: STAFF_ADDRESS
+	});
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -62,6 +72,7 @@ afterAll(async () => {
 	await db.delete(accessGroup);
 	await db.delete(ndaTemplateVersion);
 	await db.delete(ndaTemplate);
+	await db.delete(outboundEmail);
 	await close();
 });
 
@@ -95,21 +106,12 @@ async function submitFrom(
 		documentIds: [...(scope.documentIds ?? [docId])],
 		tiers: [...(scope.tiers ?? [])],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 }
 
-function verify(token: string, staffNotification?: { to: string; baseUrl: string }) {
-	return verifyRequest(db, {
-		token,
-		ip: null,
-		ua: null,
-		locale: 'de',
-		grantTtlDays: GRANT_TTL_DAYS,
-		staffNotification: staffNotification
-			? { to: staffNotification.to, locale: 'de', baseUrl: staffNotification.baseUrl }
-			: null
-	});
+function verify(token: string) {
+	return verifyRequest(db, { token, ip: null, ua: null, locale: 'de' });
 }
 
 describe('verifyRequest', () => {
@@ -183,23 +185,25 @@ describe('verifyRequest', () => {
 	});
 
 	it('notifies staff about a pending request, and not about an approved one', async () => {
-		const notify = { to: 'trust@matchory.example', baseUrl: 'https://trust.example' };
+		const toStaff = () =>
+			db.select().from(outboundEmail).where(eq(outboundEmail.to, STAFF_ADDRESS));
 
 		const pending = await submitFrom(`human${Date.now()}.example`);
-		await verify(pending.magicLinkToken, notify);
+		await verify(pending.magicLinkToken);
 
-		const queued = await db.select().from(outboundEmail);
+		const queued = await toStaff();
 		expect(queued).toHaveLength(1);
 		expect(queued[0]?.template).toBe('staff_new_request');
-		expect(queued[0]?.to).toBe(notify.to);
-		expect(String((queued[0]?.payload as { url?: string })?.url)).toContain(pending.requestId);
+		expect(String((queued[0]?.payload as { url?: string })?.url)).toBe(
+			`https://trust.example/admin/requests/${pending.requestId}`
+		);
 
 		const domain = `quiet${Date.now()}.example`;
 		await seedRule(db, { pattern: domain, priority: 10, tiers: ['request'] });
 		const approved = await submitFrom(domain);
-		await verify(approved.magicLinkToken, notify);
+		await verify(approved.magicLinkToken);
 
-		expect(await db.select().from(outboundEmail)).toHaveLength(1);
+		expect(await toStaff()).toHaveLength(1);
 	});
 });
 
@@ -301,7 +305,9 @@ describe('what an auto-approval may hand out', () => {
 		const [event] = await db
 			.select({ meta: auditEvent.meta })
 			.from(auditEvent)
-			.where(eq(auditEvent.subjectId, requestId));
+			.where(
+				and(eq(auditEvent.subjectId, requestId), eq(auditEvent.action, 'access_request.pending'))
+			);
 		expect(event?.meta).toMatchObject({ blockedBy: 'tier' });
 	});
 
@@ -311,13 +317,17 @@ describe('what an auto-approval may hand out', () => {
 		// hold every NDA-tier document — including ones published next month — for
 		// the full term. Every step is something an operator configured, and nobody
 		// looked.
-		const group = await createGroup(db, {
-			slug: `gated-${randomUUID().slice(0, 8)}`,
-			position: 0,
-			ndaTemplateId: (
-				await seedAgreement(db, { slug: `nda-${randomUUID().slice(0, 8)}`, locales: LOCALES })
-			).templateId
-		});
+		const group = await createGroup(
+			db,
+			{
+				slug: `gated-${randomUUID().slice(0, 8)}`,
+				position: 0,
+				ndaTemplateId: (
+					await seedAgreement(db, { slug: `nda-${randomUUID().slice(0, 8)}`, locales: LOCALES })
+				).templateId
+			},
+			BY
+		);
 		await setDocumentGroups(db, docId, [group]);
 
 		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });
@@ -336,13 +346,17 @@ describe('what an auto-approval may hand out', () => {
 		// The same rule asked of what the request names: the requester, not staff,
 		// chose those documents, so a pattern match may not hand out one an
 		// agreement gates either (red-team F-02).
-		const group = await createGroup(db, {
-			slug: `gated-${randomUUID().slice(0, 8)}`,
-			position: 0,
-			ndaTemplateId: (
-				await seedAgreement(db, { slug: `nda-${randomUUID().slice(0, 8)}`, locales: LOCALES })
-			).templateId
-		});
+		const group = await createGroup(
+			db,
+			{
+				slug: `gated-${randomUUID().slice(0, 8)}`,
+				position: 0,
+				ndaTemplateId: (
+					await seedAgreement(db, { slug: `nda-${randomUUID().slice(0, 8)}`, locales: LOCALES })
+				).templateId
+			},
+			BY
+		);
 		await setDocumentGroups(db, docId, [group]);
 
 		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });

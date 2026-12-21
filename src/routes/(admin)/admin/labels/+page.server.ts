@@ -8,10 +8,9 @@ import {
 	LabelInUse,
 	listLabels
 } from '#lib/server/access/labels.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { duplicateFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { staffAct } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Admin only, not approver: a label is what an access rule keys on, so creating
@@ -26,7 +25,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 export const actions: Actions = {
 	create: async (event) => {
-		const staff = requireAdminRole(event.locals, MESSAGE);
+		requireAdminRole(event.locals, MESSAGE);
 
 		const form = await event.request.formData();
 		const parsed = labelSchema.safeParse({
@@ -44,39 +43,25 @@ export const actions: Actions = {
 			});
 		}
 
-		const db = getDb();
-
-		let id: string;
 		try {
-			id = await createLabel(db, parsed.data);
+			await createLabel(getDb(), parsed.data, staffAct(event));
 		} catch (cause) {
 			return duplicateFail(cause, 'key');
 		}
-
-		await recordEvent(db, {
-			action: 'label.created',
-			actor: { type: 'staff', id: staff.id },
-			subjectType: 'label',
-			subjectId: id,
-			ip: clientIp(event) ?? undefined,
-			meta: { key: parsed.data.key }
-		});
 
 		return { created: true };
 	},
 
 	delete: async (event) => {
-		const staff = requireAdminRole(event.locals, MESSAGE);
+		requireAdminRole(event.locals, MESSAGE);
 
 		const form = await event.request.formData();
 		const parsed = z.string().uuid().safeParse(form.get('id'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
 
-		const db = getDb();
-
 		let deleted: boolean;
 		try {
-			deleted = await deleteLabel(db, parsed.data);
+			deleted = await deleteLabel(getDb(), parsed.data, staffAct(event));
 		} catch (cause) {
 			// The same shape a group in use uses: 409, and the form says why.
 			if (cause instanceof LabelInUse)
@@ -84,18 +69,6 @@ export const actions: Actions = {
 			throw cause;
 		}
 
-		// Nothing transitioned, so nothing is narrated — the log is append-only
-		// and an event describing a deletion that did not happen is permanent.
-		if (!deleted) return { deleted: false };
-
-		await recordEvent(db, {
-			action: 'label.deleted',
-			actor: { type: 'staff', id: staff.id },
-			subjectType: 'label',
-			subjectId: parsed.data,
-			ip: clientIp(event) ?? undefined
-		});
-
-		return { deleted: true };
+		return { deleted };
 	}
 };

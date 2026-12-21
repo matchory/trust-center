@@ -230,7 +230,7 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 				email: address('confirm'),
 				locale,
 				topics: ['document'],
-				ttlMinutes: 60
+				origin: {}
 			});
 			if (pending.kind !== 'created') throw new Error('expected a new subscription');
 			await page.goto(`/${locale}/subscribe/confirm?token=${pending.confirmToken}`);

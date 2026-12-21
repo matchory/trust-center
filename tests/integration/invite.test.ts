@@ -8,7 +8,7 @@ import {
 	InviteRejected,
 	InviteSkipped,
 	skippedInvitations
-} from '../../src/lib/server/access/requests';
+} from '../../src/lib/server/access/invite';
 import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState, mayDownload } from '../../src/lib/server/access/grants';
@@ -39,12 +39,20 @@ import {
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { seedAgreement, seedDocument, seedRequest, seedStaff } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
+import { getBranding } from '../../src/lib/server/content/branding';
+import { failingInsert } from '../helpers/failing-insert';
+
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
 
 const LOCALES = ['de', 'en'];
 const BASE_URL = 'https://trust.example';
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 
 let staffId: string;
 /** A `request`-tier document nothing gates. */
@@ -81,16 +89,8 @@ function invitation(overrides: Partial<Parameters<typeof inviteRequester>[1]> = 
 		tiers: [],
 		groupIds: [],
 		termDays: 30,
-		acceptanceDueDays: 14,
 		staffUserId: staffId,
-		locales: LOCALES,
-		acceptanceScope: 'person' as const,
-		defaultTemplateId: null,
-		linkTtlMinutes: 60,
-		baseUrl: BASE_URL,
-		organizationName: 'Acme GmbH',
-		ip: null,
-		ua: null,
+		origin: {},
 		...overrides
 	};
 
@@ -115,9 +115,11 @@ async function queuedSignInToken(email: string): Promise<string> {
 }
 
 beforeAll(async () => {
+	useTestConfig({ BASE_URL, MAGIC_LINK_TTL_MINUTES: '60', NDA_ACCEPTANCE_DUE_DAYS: '14' });
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	staffId = await seedStaff(db);
 
@@ -135,25 +137,34 @@ beforeAll(async () => {
 	// The gate is a group carrying an agreement rather than the `nda` tier: that
 	// one needs `nda.default_template_id`, and `setting` is a global row other
 	// files in this suite delete wholesale.
-	gatedGroup = await createGroup(db, {
-		slug: `inv-grp-${randomUUID().slice(0, 8)}`,
-		position: 0,
-		ndaTemplateId: templateId
-	});
+	gatedGroup = await createGroup(
+		db,
+		{
+			slug: `inv-grp-${randomUUID().slice(0, 8)}`,
+			position: 0,
+			ndaTemplateId: templateId
+		},
+		BY
+	);
 	await setDocumentGroups(db, gatedDoc, [gatedGroup]);
 
 	// Carries no agreement, so an invitation scoped to it stays live — which is
 	// what makes the grant-derived document count observable at all. A group
 	// scope names no documents, so the count cannot come from the form.
-	plainGroup = await createGroup(db, {
-		slug: `inv-plain-${randomUUID().slice(0, 8)}`,
-		position: 0,
-		ndaTemplateId: null
-	});
+	plainGroup = await createGroup(
+		db,
+		{
+			slug: `inv-plain-${randomUUID().slice(0, 8)}`,
+			position: 0,
+			ndaTemplateId: null
+		},
+		BY
+	);
 	await setDocumentGroups(db, openDoc, [plainGroup]);
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	// Children before parents, and grants before the group their scope names:
 	// `access_grant_group.group_id` is ON DELETE RESTRICT, and
 	// `nda_acceptance.version_id` and `access_group.nda_template_id` both are
@@ -228,7 +239,7 @@ describe('inviteRequester', () => {
 
 		const payload = row!.payload as Record<string, unknown>;
 		expect(String(payload.url)).toContain(`${BASE_URL}/de/access/verify`);
-		expect(payload.organization).toBe('Acme GmbH');
+		expect(payload.organization).toBe((await getBranding(db)).organizationName);
 		// What the invitation actually covers, and how long the link lasts —
 		// the two facts `sign_in` cannot carry.
 		expect(payload.documentCount).toBe(1);
@@ -411,7 +422,7 @@ describe('an invitation whose scope carries an agreement', () => {
 			ua: null,
 			locales: LOCALES
 		});
-		await activateGrants(db, requesterId, { scope: 'person', locales: LOCALES });
+		await activateGrants(db, requesterId, { scope: 'person' });
 
 		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(true);
 
@@ -461,14 +472,18 @@ describe('an invitation to a domain a deny rule covers', () => {
 	/** A unique wildcard `deny` rule, and the domain family it covers. */
 	async function denyRule() {
 		const base = `denied-${randomUUID().slice(0, 8)}.example`;
-		const id = await createRule(db, {
-			pattern: `*.${base}`,
-			action: 'deny',
-			tiers: [],
-			priority: 10,
-			requiredLabelId: null,
-			note: 'Competitor — do not send documents'
-		});
+		const id = await createRule(
+			db,
+			{
+				pattern: `*.${base}`,
+				action: 'deny',
+				tiers: [],
+				priority: 10,
+				requiredLabelId: null,
+				note: 'Competitor — do not send documents'
+			},
+			BY
+		);
 		ruleIds.push(id);
 
 		return { id, base, pattern: `*.${base}` };
@@ -579,14 +594,18 @@ describe('an invitation to a domain a deny rule covers', () => {
 		// the operator typing the address is one.
 		const base = `reviewed-${randomUUID().slice(0, 8)}.example`;
 		ruleIds.push(
-			await createRule(db, {
-				pattern: `*.${base}`,
-				action: 'review',
-				tiers: [],
-				priority: 10,
-				requiredLabelId: null,
-				note: null
-			})
+			await createRule(
+				db,
+				{
+					pattern: `*.${base}`,
+					action: 'review',
+					tiers: [],
+					priority: 10,
+					requiredLabelId: null,
+					note: null
+				},
+				BY
+			)
 		);
 
 		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@sub.${base}` });
@@ -630,8 +649,8 @@ describe('inviteRequesters', () => {
 		const outcomes = await inviteRequesters(db, [first, second], shared());
 
 		expect(outcomes).toEqual([
-			{ email: first, status: 'invited', mailQueued: true },
-			{ email: second, status: 'invited', mailQueued: true }
+			{ email: first, status: 'invited' },
+			{ email: second, status: 'invited' }
 		]);
 
 		const people = await db
@@ -669,14 +688,18 @@ describe('inviteRequesters', () => {
 	it('refuses one address and invites the rest', async () => {
 		const base = `bulk-denied-${randomUUID().slice(0, 8)}.example`;
 		ruleIds.push(
-			await createRule(db, {
-				pattern: `*.${base}`,
-				action: 'deny',
-				tiers: [],
-				priority: 10,
-				requiredLabelId: null,
-				note: null
-			})
+			await createRule(
+				db,
+				{
+					pattern: `*.${base}`,
+					action: 'deny',
+					tiers: [],
+					priority: 10,
+					requiredLabelId: null,
+					note: null
+				},
+				BY
+			)
 		);
 
 		const fine = address(`bulk-fine-${randomUUID().slice(0, 8)}.example`);
@@ -690,7 +713,7 @@ describe('inviteRequesters', () => {
 		expect(outcomes).toEqual([
 			{ email: 'not-an-address', status: 'refused', reason: 'invalid' },
 			{ email: denied, status: 'refused', reason: 'deny', pattern: `*.${base}` },
-			{ email: fine, status: 'invited', mailQueued: true }
+			{ email: fine, status: 'invited' }
 		]);
 
 		// The refusal rolled back only itself.
@@ -720,38 +743,23 @@ describe('inviteRequesters', () => {
 		expect(outcomes).toEqual([{ email: only, status: 'refused', reason: 'scope' }]);
 	});
 
-	it('reports an address whose mail could not be queued as invited, not refused', async () => {
+	it('refuses an address whose mail could not be queued, and leaves it nothing', async () => {
 		const target = address(`bulk-nomail-${randomUUID().slice(0, 8)}.example`);
 
-		// The queue insert fails after the invitation's transaction committed.
-		// Only the outer handle's `insert` into `outbound_email` is refused: the
-		// transaction runs on its own handle, so the grant, its event and the
-		// link are written as usual.
-		const failingQueue = new Proxy(db, {
-			get(target, property, receiver) {
-				const value = Reflect.get(target, property, receiver);
-				if (property !== 'insert') return value;
-				return (table: unknown) => {
-					if (table === outboundEmail) throw new Error('queue unavailable');
-					return (value as (table: unknown) => unknown).call(target, table);
-				};
-			}
-		}) as Db;
+		// The queue insert fails inside the invitation's transaction, so the
+		// grant, its event and the link roll back with it: an address must not
+		// hold access it was never told of.
+		const failing = failingInsert(db, outboundEmail);
 
-		const outcomes = await inviteRequesters(failingQueue, [target], shared());
+		const outcomes = await inviteRequesters(failing, [target], shared());
 
-		expect(outcomes).toEqual([{ email: target, status: 'invited', mailQueued: false }]);
+		expect(outcomes).toEqual([{ email: target, status: 'refused', reason: 'failed' }]);
 
 		const [person] = await db
 			.select({ id: requesterTable.id })
 			.from(requesterTable)
 			.where(eq(requesterTable.email, target));
-		const grants = await db
-			.select({ id: accessGrant.id })
-			.from(accessGrant)
-			.where(eq(accessGrant.requesterId, person!.id));
-		expect(grants).toHaveLength(1);
-		expect(await invitedEvents(grants.map((row) => row.id))).toHaveLength(1);
+		expect(person).toBeUndefined();
 		expect(await db.select().from(outboundEmail).where(eq(outboundEmail.to, target))).toHaveLength(
 			0
 		);
@@ -869,7 +877,7 @@ describe('an address that already holds access or has asked for it', () => {
 		await seedRequest(db, { requesterId, status: 'denied' });
 
 		const outcomes = await inviteRequesters(db, [input.email], input);
-		expect(outcomes).toEqual([{ email: input.email, status: 'invited', mailQueued: true }]);
+		expect(outcomes).toEqual([{ email: input.email, status: 'invited' }]);
 	});
 
 	it('lets only one of two concurrent invitations to the same address through', async () => {

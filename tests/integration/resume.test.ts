@@ -2,10 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { magicLink, requester } from '../../src/lib/server/db/schema';
+import { magicLink, outboundEmail, requester } from '../../src/lib/server/db/schema';
 import { queryEvents } from '../../src/lib/server/audit';
 import { consumeSignInLink } from '../../src/lib/server/access/verify';
 import { requestSignInLink, upsertRequester } from '../../src/lib/server/identity/requester';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -15,14 +17,18 @@ let close: () => Promise<void>;
 // triggers, drizzle/0003-0004), which is why nothing here asserts on a global
 // event count.
 const createdRequesterIds: string[] = [];
+let cleanUpMail: () => Promise<void>;
 
-beforeAll(() => {
+beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	await db.delete(magicLink).where(inArray(magicLink.requesterId, createdRequesterIds));
 	await db.delete(requester).where(inArray(requester.id, createdRequesterIds));
 	await close();
@@ -46,9 +52,7 @@ describe('requestSignInLink', () => {
 
 		const issued = await requestSignInLink(db, {
 			email: person.email,
-			ttlMinutes: 30,
-			ip: null,
-			ua: null
+			origin: {}
 		});
 
 		expect(issued).not.toBeNull();
@@ -71,9 +75,7 @@ describe('requestSignInLink', () => {
 
 		const issued = await requestSignInLink(db, {
 			email: `unknown-${randomUUID()}@acme.example`,
-			ttlMinutes: 30,
-			ip: null,
-			ua: null
+			origin: {}
 		});
 
 		expect(issued).toBeNull();
@@ -81,17 +83,21 @@ describe('requestSignInLink', () => {
 		expect(after).toHaveLength(before.length);
 	});
 
-	it('carries the requester their stored locale, not the one that asked', async () => {
+	it('mails the link in the stored locale, not the one that asked', async () => {
 		const person = await seedRequester('en');
 
 		const issued = await requestSignInLink(db, {
 			email: person.email,
-			ttlMinutes: 30,
-			ip: null,
-			ua: null
+			origin: {}
 		});
 
-		expect(issued?.locale).toBe('en');
+		const [mail] = await db
+			.select({ locale: outboundEmail.locale, payload: outboundEmail.payload })
+			.from(outboundEmail)
+			.where(eq(outboundEmail.to, person.email));
+		expect(mail?.locale).toBe('en');
+		expect(JSON.stringify(mail?.payload)).toContain(encodeURIComponent(issued!.token));
+		expect(JSON.stringify(mail?.payload)).toContain('/en/access/verify');
 	});
 
 	it('matches a known address case-insensitively, as the requester table stores it', async () => {
@@ -99,9 +105,7 @@ describe('requestSignInLink', () => {
 
 		const issued = await requestSignInLink(db, {
 			email: person.email.toUpperCase(),
-			ttlMinutes: 30,
-			ip: null,
-			ua: null
+			origin: {}
 		});
 
 		expect(issued?.requesterId).toBe(person.id);
@@ -112,9 +116,7 @@ describe('requestSignInLink', () => {
 
 		await requestSignInLink(db, {
 			email: person.email,
-			ttlMinutes: 30,
-			ip: '198.51.100.7',
-			ua: 'probe/1.0'
+			origin: { ip: '198.51.100.7', ua: 'probe/1.0' }
 		});
 
 		const events = await queryEvents(db, {
@@ -139,9 +141,7 @@ describe('requestSignInLink', () => {
 
 		await requestSignInLink(db, {
 			email: `unknown-${randomUUID()}@acme.example`,
-			ttlMinutes: 30,
-			ip: null,
-			ua: null
+			origin: {}
 		});
 
 		const after = await queryEvents(db, { action: 'requester.sign_in_requested', limit: 500 });
@@ -157,9 +157,7 @@ describe('the requester lookup the resume form depends on', () => {
 
 		const issued = await requestSignInLink(db, {
 			email: person.email,
-			ttlMinutes: 30,
-			ip: null,
-			ua: null
+			origin: {}
 		});
 
 		expect(issued).toBeNull();

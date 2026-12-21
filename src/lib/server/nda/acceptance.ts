@@ -12,6 +12,8 @@ import {
 } from '../db/schema';
 import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
+import { getConfig } from '../config';
+import { acceptanceScopeSetting } from './settings';
 import { effectiveVersion } from './templates';
 import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
@@ -39,10 +41,9 @@ export interface AcceptanceInput {
 	ip: string | null;
 	ua: string | null;
 	/**
-	 * The enabled locales. An argument rather than a `getConfig()` call, and not
-	 * optional: what counts as *the* effective version depends on which locales
-	 * must be complete, so a check made without them could refuse the very
-	 * version the page rendered.
+	 * The locales a version must be complete in. Not optional: what counts as
+	 * *the* effective version depends on them, so a check made without them could
+	 * refuse the very version the page rendered.
 	 */
 	locales: readonly string[];
 }
@@ -296,13 +297,13 @@ export async function outstandingAgreements(
 	db: Db,
 	requesterId: string,
 	options: {
-		/** The enabled set, which decides which version is effective. */
-		locales: readonly string[];
 		/** The one to name the agreements in — the reader's, not the operator's. */
 		locale: string;
-		scope: AcceptanceScope;
 	}
 ): Promise<OutstandingAgreement[]> {
+	const locales = getConfig().locales;
+	const scope = await acceptanceScopeSetting.get(db);
+
 	const [person] = await db
 		.select({ companyDomain: requester.companyDomain })
 		.from(requester)
@@ -361,8 +362,8 @@ export async function outstandingAgreements(
 			requesterId,
 			companyDomain: person.companyDomain,
 			templateId: row.templateId,
-			scope: options.scope,
-			locales: options.locales
+			scope,
+			locales
 		});
 		if (held) continue;
 

@@ -1,19 +1,10 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { UPDATE_KINDS, type UpdateKind } from '#lib/content-types.ts';
-import { localizePath } from '#lib/i18n/locale.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
-import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
-import { enqueueEmail } from '#lib/server/mail/queue.ts';
+import { clientIp, limiterAddress, requestOrigin } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
-import {
-	issueManageToken,
-	managePath,
-	subscribe,
-	subscriptionLocale
-} from '#lib/server/subscriptions/index.ts';
+import { subscribe } from '#lib/server/subscriptions/index.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ setHeaders }) => {
@@ -56,7 +47,6 @@ export const actions: Actions = {
 		}
 
 		const db = getDb();
-		const config = getConfig();
 		const ip = clientIp(event);
 
 		// Two limiters, mirroring /request: the email limiter stops one address
@@ -70,68 +60,12 @@ export const actions: Actions = {
 			if (!limited.allowed) return fail<SubscribeFailure>(429, { field: 'throttled', ...echo });
 		}
 
-		const result = await subscribe(db, {
+		// The one mail each case sends, and the event, are `subscribe`'s.
+		await subscribe(db, {
 			email: parsed.data.email,
 			locale: event.locals.locale,
 			topics: parsed.data.topics,
-			ttlMinutes: config.magicLinkTtlMinutes
-		});
-
-		if (result.kind === 'already') {
-			// Changes nothing and audits nothing (P4.4, P4.17): an unauthenticated
-			// caller must not edit — or append audit rows against — a stranger's
-			// subscription. The mail is the only trace, and outbound_email holds it.
-			// It carries the manage link, which is the recovery path for someone
-			// who has lost every mail we sent them.
-			//
-			// The token is issued here rather than returned by `subscribe`, so a
-			// stranger's credential never reaches a response body — only their
-			// mailbox. Null only when an unsubscribe has just removed the row.
-			//
-			// The subscription's own locale, not the submitter's (spec §6.4): a
-			// re-submission from a browser in another language must still mail the
-			// address the language it originally chose, with a matching link.
-			const found = await issueManageToken(db, result.subscriptionId);
-			if (found) {
-				// Clamped, as every other subscriber-facing mail is: a locale the
-				// operator has since disabled would make this recovery link 404.
-				const locale = subscriptionLocale(found.locale, config.locales, config.defaultLocale);
-				await enqueueEmail(db, {
-					to: parsed.data.email,
-					template: 'subscription_already',
-					locale,
-					payload: { url: `${config.baseUrl}${managePath(found.token, locale)}` }
-				});
-			}
-			return { submitted: true };
-		}
-
-		await enqueueEmail(db, {
-			to: parsed.data.email,
-			template: 'subscription_confirm',
-			locale: event.locals.locale,
-			payload: {
-				url: `${config.baseUrl}${localizePath(
-					`/subscribe/confirm?token=${encodeURIComponent(result.confirmToken)}`,
-					event.locals.locale
-				)}`
-			}
-		});
-
-		await recordEvent(db, {
-			// `system`, not `subscriber`: nobody has proven they control that
-			// address yet, exactly as `access_request.submitted` reasons. The
-			// `subscriber` actor starts at confirmation, which is the moment
-			// consent becomes a fact worth attributing (spec §10.1).
-			actor: { type: 'system', id: null },
-			action: 'subscription.requested',
-			subjectType: 'subscription',
-			subjectId: result.subscriptionId,
-			ip: ip ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined,
-			// No address and no topic list: spec §10.2 confines subscriber personal
-			// data to ip, ua and actor_id. The row itself holds the rest.
-			meta: { topicCount: parsed.data.topics.length }
+			origin: requestOrigin(event)
 		});
 
 		// Identical in all three cases. This is the enumeration resistance: known

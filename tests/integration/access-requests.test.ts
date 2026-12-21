@@ -16,25 +16,29 @@ import {
 	listRequestsForAdmin,
 	openRequestCount,
 	openRequestSummary,
-	requestableDocuments,
 	requestSegmentCounts,
 	resetOpenRequestCache,
-	statusesForSegment,
-	submitRequest
-} from '../../src/lib/server/access/requests';
+	statusesForSegment
+} from '../../src/lib/server/access/queue';
+import { requestableDocuments, submitRequest } from '../../src/lib/server/access/submit';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { REQUEST_SEGMENTS } from '../../src/lib/admin-types';
 import type { Db } from '../../src/lib/server/db';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 let requestTierId: string;
 let ndaTierId: string;
 let publicTierId: string;
 let draftRequestTierId: string;
 
 beforeAll(async () => {
+	useTestConfig();
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	const [category] = await db
 		.insert(documentCategory)
@@ -72,6 +76,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	await close();
 });
 
@@ -80,7 +85,7 @@ const submission = {
 	company: 'Acme',
 	justification: null,
 	locale: 'de',
-	linkTtlMinutes: 30
+	origin: {}
 };
 
 describe('requestableDocuments', () => {

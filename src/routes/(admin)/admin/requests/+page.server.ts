@@ -5,7 +5,7 @@ import {
 	listRequestsForAdmin,
 	requestSegmentCounts,
 	statusesForSegment
-} from '#lib/server/access/requests.ts';
+} from '#lib/server/access/queue.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 

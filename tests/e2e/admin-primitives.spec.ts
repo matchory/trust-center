@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
@@ -35,15 +35,14 @@ test.beforeAll(async () => {
 		documentIds: [],
 		tiers: ['request'],
 		locale: 'en',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	const outcome = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'en',
-		grantTtlDays: 30
+		locale: 'en'
 	});
 
 	if (!outcome.ok || outcome.status !== 'pending') {

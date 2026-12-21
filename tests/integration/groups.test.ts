@@ -22,6 +22,9 @@ import { ScopeGroupInUse, setGrantGroups } from '../../src/lib/server/access/sco
 import { createTemplate } from '../../src/lib/server/nda/templates';
 import { seedDocument, seedGrant } from '../setup/fixtures';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 let db: Db;
 let close: () => Promise<void>;
 
@@ -59,7 +62,7 @@ describe('access groups', () => {
 	});
 
 	it('creates a group and lists it with a zero document count', async () => {
-		const id = await createGroup(db, { slug: 'customer-pack', position: 10 });
+		const id = await createGroup(db, { slug: 'customer-pack', position: 10 }, BY);
 
 		const rows = await listGroups(db);
 		expect(rows).toHaveLength(1);
@@ -68,7 +71,7 @@ describe('access groups', () => {
 	});
 
 	it('stores one name and description per locale', async () => {
-		const id = await createGroup(db, { slug: 'customer-pack', position: 0 });
+		const id = await createGroup(db, { slug: 'customer-pack', position: 0 }, BY);
 		await setGroupTranslation(db, id, 'en', {
 			name: 'Customer pack',
 			description: 'For customers'
@@ -81,7 +84,7 @@ describe('access groups', () => {
 	});
 
 	it('replaces a translation rather than duplicating it', async () => {
-		const id = await createGroup(db, { slug: 'customer-pack', position: 0 });
+		const id = await createGroup(db, { slug: 'customer-pack', position: 0 }, BY);
 		await setGroupTranslation(db, id, 'en', { name: 'First', description: null });
 		await setGroupTranslation(db, id, 'en', { name: 'Second', description: null });
 
@@ -90,8 +93,8 @@ describe('access groups', () => {
 	});
 
 	it('replaces membership wholesale, so removing means posting a shorter list', async () => {
-		const groupA = await createGroup(db, { slug: 'a', position: 0 });
-		const groupB = await createGroup(db, { slug: 'b', position: 1 });
+		const groupA = await createGroup(db, { slug: 'a', position: 0 }, BY);
+		const groupB = await createGroup(db, { slug: 'b', position: 1 }, BY);
 		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
 
 		await setDocumentGroups(db, documentId, [groupA, groupB]);
@@ -104,7 +107,7 @@ describe('access groups', () => {
 	});
 
 	it('counts members per group in the list', async () => {
-		const id = await createGroup(db, { slug: 'customer-pack', position: 0 });
+		const id = await createGroup(db, { slug: 'customer-pack', position: 0 }, BY);
 		const first = await seedDocument(db, { slug: 'soc2', tier: 'request' });
 		const second = await seedDocument(db, { slug: 'pentest', tier: 'request' });
 		await setDocumentGroups(db, first, [id]);
@@ -115,23 +118,23 @@ describe('access groups', () => {
 	});
 
 	it('drops membership and translations when the group is deleted', async () => {
-		const id = await createGroup(db, { slug: 'customer-pack', position: 0 });
+		const id = await createGroup(db, { slug: 'customer-pack', position: 0 }, BY);
 		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
 		await setGroupTranslation(db, id, 'en', { name: 'Customer pack', description: null });
 		await setDocumentGroups(db, documentId, [id]);
 
-		await deleteGroup(db, id);
+		await deleteGroup(db, id, BY);
 
 		expect(await getGroup(db, id)).toBeNull();
 		expect(await listGroups(db)).toEqual([]);
 	});
 
 	it('keeps the document when a group it belongs to is deleted', async () => {
-		const id = await createGroup(db, { slug: 'customer-pack', position: 0 });
+		const id = await createGroup(db, { slug: 'customer-pack', position: 0 }, BY);
 		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
 		await setDocumentGroups(db, documentId, [id]);
 
-		await deleteGroup(db, id);
+		await deleteGroup(db, id, BY);
 
 		// The cascade runs from the group to the membership row, never onward
 		// to the document. A group is an organisational convenience; deleting
@@ -141,20 +144,20 @@ describe('access groups', () => {
 	});
 
 	it('orders by position, then slug', async () => {
-		await createGroup(db, { slug: 'zulu', position: 0 });
-		await createGroup(db, { slug: 'alpha', position: 0 });
-		await createGroup(db, { slug: 'first', position: -1 });
+		await createGroup(db, { slug: 'zulu', position: 0 }, BY);
+		await createGroup(db, { slug: 'alpha', position: 0 }, BY);
+		await createGroup(db, { slug: 'first', position: -1 }, BY);
 
 		const rows = await listGroups(db);
 		expect(rows.map((row) => row.slug)).toEqual(['first', 'alpha', 'zulu']);
 	});
 
 	it('renames a group without disturbing its membership', async () => {
-		const id = await createGroup(db, { slug: 'old', position: 0 });
+		const id = await createGroup(db, { slug: 'old', position: 0 }, BY);
 		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
 		await setDocumentGroups(db, documentId, [id]);
 
-		await updateGroup(db, id, { slug: 'new', position: 5 });
+		await updateGroup(db, id, { slug: 'new', position: 5 }, BY);
 
 		const detail = await getGroup(db, id);
 		expect(detail?.slug).toBe('new');
@@ -164,8 +167,13 @@ describe('access groups', () => {
 
 	it('refuses to delete a template a group still names', async () => {
 		const templateId = await createTemplate(db, { slug: 'partner' });
-		const groupId = await createGroup(db, { slug: 'partners', position: 0 });
-		await updateGroup(db, groupId, { slug: 'partners', position: 0, ndaTemplateId: templateId });
+		const groupId = await createGroup(db, { slug: 'partners', position: 0 }, BY);
+		await updateGroup(
+			db,
+			groupId,
+			{ slug: 'partners', position: 0, ndaTemplateId: templateId },
+			BY
+		);
 
 		// The same shape as ScopeGroupInUse: the database refuses, and the operator
 		// retires rather than deletes. drizzle wraps the driver error under
@@ -182,17 +190,22 @@ describe('access groups', () => {
 
 	it('carries the chosen agreement back out of the group', async () => {
 		const templateId = await createTemplate(db, { slug: 'reseller' });
-		const groupId = await createGroup(db, { slug: 'resellers', position: 0 });
-		await updateGroup(db, groupId, { slug: 'resellers', position: 0, ndaTemplateId: templateId });
+		const groupId = await createGroup(db, { slug: 'resellers', position: 0 }, BY);
+		await updateGroup(
+			db,
+			groupId,
+			{ slug: 'resellers', position: 0, ndaTemplateId: templateId },
+			BY
+		);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBe(templateId);
 	});
 
 	it('lets an operator clear the agreement again', async () => {
 		const templateId = await createTemplate(db, { slug: 'temporary' });
-		const groupId = await createGroup(db, { slug: 'temp', position: 0 });
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: templateId });
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: null });
+		const groupId = await createGroup(db, { slug: 'temp', position: 0 }, BY);
+		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: templateId }, BY);
+		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: null }, BY);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBeNull();
 	});
@@ -201,10 +214,10 @@ describe('access groups', () => {
 		// The route has rendered an "in use" message for this since 3a, but the
 		// code it matched on was never reachable — Drizzle wraps the driver error —
 		// so an operator got a 500 instead. Nothing tested it until now.
-		const groupId = await createGroup(db, { slug: 'in-use-pack', position: 0 });
+		const groupId = await createGroup(db, { slug: 'in-use-pack', position: 0 }, BY);
 		const grantId = await seedGrant(db);
 		await setGrantGroups(db, grantId, [groupId]);
 
-		await expect(deleteGroup(db, groupId)).rejects.toBeInstanceOf(ScopeGroupInUse);
+		await expect(deleteGroup(db, groupId, BY)).rejects.toBeInstanceOf(ScopeGroupInUse);
 	});
 });

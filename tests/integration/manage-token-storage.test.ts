@@ -9,32 +9,38 @@ import {
 	subscribe,
 	subscriptionByManageToken
 } from '../../src/lib/server/subscriptions';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 
 /** F-21: reading the database yields no working manage link. */
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 const email = `subscriber-${randomUUID()}@acme.example`;
 let subscriptionId: string;
 
 beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	const subscribed = await subscribe(db, {
 		email,
 		locale: 'en',
 		topics: ['advisory'],
-		ttlMinutes: 60
+		origin: {}
 	});
 	if (subscribed.kind !== 'created') throw new Error(`unexpected outcome ${subscribed.kind}`);
-	const confirmed = await confirmSubscription(db, subscribed.confirmToken);
+	const confirmed = await confirmSubscription(db, subscribed.confirmToken, {});
 	if (!confirmed) throw new Error('confirmation failed');
 	subscriptionId = confirmed.subscriptionId;
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	await db.delete(subscription).where(eq(subscription.email, email));
 	await close();
 });
@@ -68,7 +74,7 @@ it('issues no token for a subscription that is not confirmed', async () => {
 		email: pending,
 		locale: 'en',
 		topics: ['advisory'],
-		ttlMinutes: 60
+		origin: {}
 	});
 	try {
 		expect(await issueManageToken(db, subscribed.subscriptionId)).toBeNull();

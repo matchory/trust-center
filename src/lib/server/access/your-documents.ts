@@ -1,7 +1,8 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { documentUpdatedAt } from '../content/documents';
 import { document, documentFile, documentTranslation } from '../db/schema';
-import { documentsAwaitingAcceptance, grantedDocuments, type DeliveryOptions } from './grants';
+import { getConfig } from '../config';
+import { documentsAwaitingAcceptance, grantedDocuments } from './grants';
 import type { Db } from '../db';
 
 /*
@@ -37,9 +38,9 @@ export interface GrantedDocument {
 export async function grantedDocumentList(
 	db: Db,
 	requesterId: string,
-	options: DeliveryOptions & { locale: string }
+	options: { locale: string }
 ): Promise<{ documents: GrantedDocument[]; expiresAt: Date | null; endsTogether: boolean }> {
-	const granted = await grantedDocuments(db, requesterId, { locales: options.locales });
+	const granted = await grantedDocuments(db, requesterId, { locales: getConfig().locales });
 	if (granted.length === 0) return { documents: [], expiresAt: null, endsTogether: true };
 
 	const rows = await db

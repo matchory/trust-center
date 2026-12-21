@@ -28,7 +28,7 @@ function day(value: string, endOfDay: boolean): Date | undefined {
  * Here rather than exported from `+page.server.ts` because a `+page.server.ts`
  * module may only export `load` and a handful of other named exports SvelteKit
  * recognises — `vite build` refuses anything else, which `pnpm dev` never
- * catches. Same shape as `../rules/audit-meta.ts`, which exists for the same
+ * catches. Same shape as `../rules/rule-form.ts`, which exists for the same
  * reason.
  */
 export function filterFrom(params: URLSearchParams): AuditFilter {

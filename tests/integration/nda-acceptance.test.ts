@@ -37,6 +37,7 @@ import {
 	seedRule,
 	seedStaff
 } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 const LOCALES = ['de', 'en'];
 
@@ -51,7 +52,8 @@ let requesterEmail: string;
 let colleagueId: string;
 let strangerId: string;
 
-beforeAll(() => {
+beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -300,7 +302,7 @@ describe('whose acceptance covers whom', () => {
 });
 
 describe('what a requester still owes', () => {
-	const options = { locales: LOCALES, locale: 'de', scope: 'person' as const };
+	const options = { locale: 'de' };
 
 	it('lists an agreement a grant of theirs requires', async () => {
 		await seedInertGrant(db, { requesterId, requires: [templateId] });

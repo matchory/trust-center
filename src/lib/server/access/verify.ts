@@ -12,12 +12,13 @@ import {
 import { consumeMagicLink } from '../identity/magic-link';
 import { domainOf, upsertRequester } from '../identity/requester';
 import { enqueueEmail } from '../mail/queue';
-import { createGrant } from './grants';
+import { getConfig } from '../config';
+import { createGrant, grantDefaultDaysSetting } from './grants';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules } from './rules';
 import { honouredTiers, requestTiers } from './scope';
 import { DefaultTemplateMissing, proposeRequirements } from '../nda/requirements';
-import { defaultTemplateId } from '../nda/settings';
+import { defaultTemplateSetting } from '../nda/settings';
 import type { AccessRequestStatus, AccessRuleAction, ScopeTier } from '../../access-types';
 import type { Db } from '../db';
 
@@ -36,31 +37,23 @@ export interface VerifyRequestInput {
 	ip: string | null;
 	ua: string | null;
 	locale: string;
-	/** How long an auto-approved grant lasts. Passed in; see `createGrant`. */
-	grantTtlDays: number;
-	/**
-	 * Where "a new request is waiting for triage" goes (spec §11). Null when the
-	 * deployment watches the queue directly — an unset address must never fail a
-	 * verification.
-	 */
-	staffNotification?: { to: string; locale: string; baseUrl: string } | null;
 }
 
 /**
  * The whole of spec §9.2 and §9.3 in one transaction: consume the link, create
- * the identity, adopt the request, evaluate the rules, and — when they allow —
- * mint the grant. All or nothing, because a half-applied verification leaves a
- * request whose `access_request_verification_check` constraint cannot hold.
- *
- * The staff notification is queued *after* the transaction commits. A mail
- * enqueued inside one that later rolls back is a mail about a request that does
- * not exist.
+ * the identity, adopt the request, evaluate the rules, mint the grant when they
+ * allow, and — when they send it to a person — queue the staff notification.
+ * All or nothing, because a half-applied verification leaves a request whose
+ * `access_request_verification_check` constraint cannot hold, and a mail queued
+ * inside the transaction goes with it if it rolls back.
  */
 export async function verifyRequest(
 	db: Db,
 	input: VerifyRequestInput
 ): Promise<VerificationOutcome> {
-	const outcome = await db.transaction(async (tx): Promise<VerificationOutcome> => {
+	const config = getConfig();
+
+	return db.transaction(async (tx): Promise<VerificationOutcome> => {
 		const link = await consumeMagicLink(tx, input.token, 'verify_request');
 		if (!link?.requestId) return { ok: false };
 
@@ -194,6 +187,8 @@ export async function verifyRequest(
 		let grantId: string | null = null;
 
 		if (status === 'approved') {
+			// Auto-approval by rule uses the same term a human approval would.
+			const termDays = await grantDefaultDaysSetting.get(tx);
 			({ grantId } = await createGrant(tx, {
 				requesterId: requester.id,
 				requestId: request.id,
@@ -203,13 +198,13 @@ export async function verifyRequest(
 				// match may not hand out a blanket, and in this phase the simplest
 				// correct form of that is tiers and explicit documents only.
 				groupIds: [],
-				expiresAt: new Date(Date.now() + input.grantTtlDays * 24 * 60 * 60 * 1000),
+				expiresAt: new Date(Date.now() + termDays * 86_400_000),
 				// An auto-approved grant is never inert. §10.1 forbids a pattern
 				// match from handing out access an agreement gates, so there is
 				// nothing for it to wait on — Task 19 makes that a refusal rather
 				// than an assumption.
 				acceptanceDueAt: null,
-				termDays: input.grantTtlDays
+				termDays
 			}));
 		}
 
@@ -242,23 +237,23 @@ export async function verifyRequest(
 			}
 		});
 
+		// `pending` is the only outcome that needs a human, so it is the only one
+		// worth waking an operator for. An unset address must never fail a
+		// verification (spec §11).
+		const staffAddress = config.mail.staffNotificationEmail;
+		if (status === 'pending' && staffAddress) {
+			await enqueueEmail(tx, {
+				to: staffAddress,
+				template: 'staff_new_request',
+				// Rendered in the deployment's default locale: the recipient is the
+				// operator, not the requester, and there is no per-staff locale.
+				locale: config.defaultLocale,
+				payload: { url: `${config.baseUrl}/admin/requests/${request.id}` }
+			});
+		}
+
 		return { ok: true, requesterId: requester.id, requestId: request.id, status, grantId };
 	});
-
-	// `pending` is the only outcome that needs a human, so it is the only one
-	// worth waking an operator for.
-	if (outcome.ok && outcome.status === 'pending' && input.staffNotification) {
-		await enqueueEmail(db, {
-			to: input.staffNotification.to,
-			template: 'staff_new_request',
-			// Rendered in the deployment's default locale: the recipient is the
-			// operator, not the requester, and this phase has no per-staff locale.
-			locale: input.staffNotification.locale,
-			payload: { url: `${input.staffNotification.baseUrl}/admin/requests/${outcome.requestId}` }
-		});
-	}
-
-	return outcome;
 }
 
 /**
@@ -322,7 +317,7 @@ async function scopeNeedsAHuman(
 		const proposal = await proposeRequirements(
 			db,
 			{ documentIds, tiers, groupIds: [] },
-			{ defaultTemplateId: await defaultTemplateId(db) }
+			{ defaultTemplateId: await defaultTemplateSetting.get(db) }
 		);
 		return proposal.length > 0;
 	} catch (cause) {

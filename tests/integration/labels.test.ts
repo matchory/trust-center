@@ -15,6 +15,9 @@ import {
 	LabelInUse
 } from '../../src/lib/server/access/labels';
 
+/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
+const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 let db: Db;
 let close: () => Promise<void>;
 
@@ -63,7 +66,7 @@ async function seedLabel(key = `k-${randomUUID().slice(0, 8)}`): Promise<string>
 
 /** `createLabel`, remembering the id so `afterAll` deletes exactly it. */
 async function newLabel(input: { key: string; description: string | null }): Promise<string> {
-	const id = await createLabel(db, input);
+	const id = await createLabel(db, input, BY);
 	createdLabelIds.push(id);
 	return id;
 }
@@ -175,7 +178,7 @@ describe('label store', () => {
 		});
 		await seedRule(id);
 
-		await expect(deleteLabel(db, id)).rejects.toBeInstanceOf(LabelInUse);
+		await expect(deleteLabel(db, id, BY)).rejects.toBeInstanceOf(LabelInUse);
 	});
 
 	it('deletes a label nothing references', async () => {
@@ -184,7 +187,7 @@ describe('label store', () => {
 			description: null
 		});
 
-		expect(await deleteLabel(db, id)).toBe(true);
+		expect(await deleteLabel(db, id, BY)).toBe(true);
 
 		expect(await db.select().from(label).where(eq(label.id, id))).toHaveLength(0);
 	});
@@ -193,7 +196,7 @@ describe('label store', () => {
 	// true return. The audit log forbids DELETE, so an event written for a stale
 	// id or a double-submitted form is permanent, uncorrectable noise.
 	it('reports that nothing was deleted for an id that is already gone', async () => {
-		expect(await deleteLabel(db, randomUUID())).toBe(false);
+		expect(await deleteLabel(db, randomUUID(), BY)).toBe(false);
 	});
 });
 

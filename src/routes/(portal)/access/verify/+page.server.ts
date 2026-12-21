@@ -1,6 +1,5 @@
 import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { consumeSignInLink, verifyRequest } from '#lib/server/access/verify.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -46,16 +45,7 @@ export const actions: Actions = {
 			token,
 			ip,
 			ua: event.request.headers.get('user-agent'),
-			locale: event.locals.locale,
-			// Auto-approval by rule uses the same term a human approval would.
-			grantTtlDays: await defaultGrantDays(db, config.accessGrantDefaultDays),
-			staffNotification: config.mail.staffNotificationEmail
-				? {
-						to: config.mail.staffNotificationEmail,
-						locale: config.defaultLocale,
-						baseUrl: config.baseUrl
-					}
-				: null
+			locale: event.locals.locale
 		});
 
 		// One route, two kinds of link: the verification link a submission
