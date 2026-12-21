@@ -78,8 +78,8 @@ export async function revokeGrant(
 	input: {
 		grantId: string;
 		byStaffId: string | null;
-		/** The inbound API token that ended it (SCIM), when no person did. */
-		byTokenId?: string;
+		/** The SCIM secret whose caller ended it, when no person did. */
+		byScimSecretId?: string;
 		reason?: string;
 		/** Set when the grant's own client asked (RFC 7009), with where it asked from. */
 		throughAgent?: { ip?: string; ua?: string };
@@ -147,8 +147,8 @@ export async function revokeGrant(
 							via: { grantId: input.grantId, clientHost: changed.clientHost }
 						})
 					}
-				: input.byTokenId
-					? { type: 'api-token', id: input.byTokenId }
+				: input.byScimSecretId
+					? { type: 'scim', id: input.byScimSecretId }
 					: { type: 'system', id: null },
 			subjectType: 'oauth_grant',
 			subjectId: input.grantId,
@@ -195,7 +195,7 @@ function revocationStrength(
  */
 export async function revokeStaffGrants(
 	db: Db,
-	input: { staffId: string; reason: string; byTokenId?: string }
+	input: { staffId: string; reason: string; byScimSecretId?: string }
 ): Promise<void> {
 	await db.transaction(async (tx) => {
 		await tx
@@ -211,7 +211,7 @@ export async function revokeStaffGrants(
 			await revokeGrant(tx as unknown as Db, {
 				grantId: grant.id,
 				byStaffId: null,
-				byTokenId: input.byTokenId,
+				byScimSecretId: input.byScimSecretId,
 				reason: input.reason
 			});
 		}

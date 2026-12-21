@@ -47,8 +47,10 @@ test('robots.txt names the sitemap at BASE_URL', async ({ request }) => {
 	expect(body).toContain(`${CONFIGURED}/sitemap.xml`);
 });
 
-test('with agents off, no spelling of an agent path reaches its route', async ({ request }) => {
-	// This server leaves MCP_ENABLED unset. The router decodes a percent-escape
+test('with agents and SCIM off, no spelling of their paths reaches its route', async ({
+	request
+}) => {
+	// This server leaves MCP_ENABLED and SCIM_ENABLED unset. The router decodes a percent-escape
 	// before it matches, so a gate that reads the path as written lets `/%6Dcp`
 	// through to the `/mcp` route. Driven over HTTP because only the real
 	// router shows the difference.
@@ -60,6 +62,8 @@ test('with agents off, no spelling of an agent path reaches its route', async ({
 		['GET', '/auth/%6Fauth/authorize'],
 		['POST', '/auth/oauth/%74oken'],
 		['POST', '/auth/%6Fauth/revoke'],
+		['GET', '/auth/scim/Users'],
+		['GET', '/auth/%73cim/Users'],
 		['GET', '/de/admin/%6Fauth/consent'],
 		['GET', '/de/admin/%61gents'],
 		['GET', '/api/%762/openapi.json'],

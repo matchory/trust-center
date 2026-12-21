@@ -7,9 +7,10 @@ import {
 
 const on = { enabled: true };
 const off = { enabled: false };
-const apiOnly = { mcp: off, api: on };
-const mcpOnly = { mcp: on, api: off };
-const neither = { mcp: off, api: off };
+const apiOnly = { mcp: off, api: on, scim: off };
+const mcpOnly = { mcp: on, api: off, scim: off };
+const neither = { mcp: off, api: off, scim: off };
+const scimOnly = { mcp: off, api: off, scim: on };
 
 describe('surfaceOfPath', () => {
 	it.each([
@@ -20,6 +21,9 @@ describe('surfaceOfPath', () => {
 		['/api/v2/controls', 'api'],
 		['/.well-known/oauth-protected-resource/api/v2', 'api'],
 		['/auth/oauth/token', 'either'],
+		['/auth/scim', 'scim'],
+		['/auth/scim/Users', 'scim'],
+		['/auth/sso/login', null],
 		['/.well-known/oauth-authorization-server', 'either'],
 		['/admin/oauth/consent', 'either'],
 		['/admin/agents', 'either'],
@@ -39,6 +43,8 @@ describe('surfaceOfRoute', () => {
 		['/(admin)/admin/agents', 'either'],
 		['/(admin)/admin/oauth/consent', 'either'],
 		['/auth/oauth/token', 'either'],
+		['/auth/scim/Users/[id=uuid]', 'scim'],
+		['/auth/sso/login', null],
 		[null, null]
 	] as const)('%s is %s', (routeId, surface) => {
 		expect(surfaceOfRoute(routeId)).toBe(surface);
@@ -65,6 +71,18 @@ describe('agentRefused', () => {
 
 	it('refuses the shared paths with both off', () => {
 		expect(agentRefused('/auth/oauth/token', '/auth/oauth/token', neither)).toBe(true);
+	});
+
+	it('answers SCIM by its own switch, whatever the agents’ say', () => {
+		expect(agentRefused('/auth/scim/Users', '/auth/scim/Users', scimOnly)).toBe(false);
+		expect(agentRefused('/auth/oauth/token', '/auth/oauth/token', scimOnly)).toBe(true);
+		expect(
+			agentRefused('/auth/%73cim/Users', '/auth/scim/Users', {
+				mcp: on,
+				api: on,
+				scim: off
+			})
+		).toBe(true);
 	});
 
 	it('leaves other paths alone', () => {

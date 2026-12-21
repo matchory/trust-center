@@ -130,6 +130,7 @@ export default defineConfig({
 				// e2e specs seed the client's metadata document as already cached.
 				MCP_ENABLED: 'true',
 				API_ENABLED: 'true',
+				SCIM_ENABLED: 'true',
 				// Set here rather than taken from `.env`, where it is commented out:
 				// the contributor specs need the dev IdP's contributor accounts to
 				// sign in as one.

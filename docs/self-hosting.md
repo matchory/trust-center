@@ -120,6 +120,7 @@ refusal is recorded in the audit log.
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v1` calls one token may make per minute — per token, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
 | `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
+| `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on. Off, its paths answer 404. Independent of the two switches above. See §15. |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute, through MCP or the JSON API. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
@@ -469,6 +470,15 @@ has gone through. The authorization server moved in the same version, from
 API client configured with the token endpoint's address needs
 `${BASE_URL}/auth/oauth/token` instead. An agent that kept the old address may
 have to be connected again. The old paths answer 404.
+
+**Before upgrading to the version that gives SCIM its own secret,** if you use
+SCIM (§15): set `SCIM_ENABLED=true`. After the upgrade, create a secret under
+**Sign-in** in the console, and give your identity provider that secret and the
+new address, `${BASE_URL}/auth/scim`. Until you have done both, deactivations
+do not arrive, so do it straight after the upgrade. An API token with the old
+`scim:write` permission no longer opens anything by it; revoke a token that had
+no other. If you consume the activity feed or the audit sink, expect the new
+actor type `scim` where these events used to say `api-token`.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
@@ -1949,7 +1959,6 @@ There are three capabilities, and a token can do nothing outside them:
 | --- | --- |
 | `activity:read` | `GET /api/v1/activity`. Read-only. |
 | `facts:write` | `PUT` and `GET /api/v1/facts` — assert labels about a domain, and read back what a domain currently carries. There is no separate read capability. |
-| `scim:write` | `/api/v1/scim` — your identity provider's SCIM client, which switches staff members off and on. See §15. |
 
 A `facts:write` token carries one more thing: **the labels it may assert**,
 ticked on the same form. A token with no labels ticked can call the facts
@@ -2074,7 +2083,8 @@ somebody notices. `actorType` tells you a staff member approved a request; no
 column tells you which one.
 
 `actorType` is one of `staff`, `staff-unresolved`, `requester`, `subscriber`,
-`system`, `api-token` and `service`. A `service` event was caused by a service
+`system`, `api-token`, `service` and `scim`. A `scim` event was caused by your
+identity provider's SCIM client (§15). A `service` event was caused by a service
 principal, an integration registered in the console and calling `/api/v2`. The
 actor's id is not served, as no actor's is; in the ledger it is that principal's
 `service_principal.id`, and the credential it signed in with is kept beside it.
@@ -2338,7 +2348,7 @@ To send one straight away, change an attribute the IdP maps for them.
   next request is sent to sign in.
 - Signing in is refused with *"Your account has been deactivated in your
   identity provider."*, even if the IdP still authenticates them.
-- The audit log records `staff.disabled`, with the SCIM token as the actor and
+- The audit log records `staff.disabled`, with actor type `scim` (the secret your IdP presented) and
   `scim_deactivated` as the reason. A refused sign-in is a `staff.login.denied`
   with reason `scim_inactive`.
 
@@ -2361,19 +2371,20 @@ lifetime.
 
 ### Setting it up
 
-1. Mint an API token with the **`scim:write`** capability (§14). Give it no
-   expiry, or put the expiry in your calendar: provisioning stops the moment it
-   lapses.
-2. Make `/api/v1/scim` reachable from your IdP. Its SCIM client calls in from
+1. Set **`SCIM_ENABLED=true`** and restart, then create a secret in the console
+   under **Sign-in**. It is shown once and does not expire. Two can be valid at a
+   time, so you can replace one without provisioning stopping: create the new
+   one, enter it at your IdP, then revoke the old one.
+2. Make `/auth/scim` reachable from your IdP. Its SCIM client calls in from
    the internet, so a deployment reachable only on a private network needs a
    route for this path.
 3. Point the IdP at it:
    - **Entra ID:** in the enterprise application's *Provisioning*, choose
-     *Automatic*. Tenant URL `https://<your host>/api/v1/scim`, secret token the
+     *Automatic*. Tenant URL `https://<your host>/auth/scim`, secret token the
      one you minted. Under *Mappings → Provision Microsoft Entra ID Users*,
      keep `userName` mapped from `userPrincipalName`, and **untick *Delete***
      under *Target Object Actions* (see below).
-   - **Okta:** a SCIM 2.0 app with base URL `https://<your host>/api/v1/scim`
+   - **Okta:** a SCIM 2.0 app with base URL `https://<your host>/auth/scim`
      and HTTP header authentication with the token. Enable *Create Users*,
      *Update User Attributes* and *Deactivate Users*.
 4. Check that the sign-in name your IdP sends as `userName` is the one it
@@ -2393,9 +2404,9 @@ the deactivation has already taken effect, so nothing is lost by refusing it.
 
 ### What the endpoint supports
 
-`GET` and `POST /api/v1/scim/Users`, `GET`, `PUT` and `PATCH
-/api/v1/scim/Users/{id}`, and `GET /api/v1/scim/ServiceProviderConfig`, all
-behind the token and the same rate limit as the rest of the API (§14). Filters
+`GET` and `POST /auth/scim/Users`, `GET`, `PUT` and `PATCH
+/auth/scim/Users/{id}`, and `GET /auth/scim/ServiceProviderConfig`, all
+behind the secret and without a rate limit. Filters
 are limited to `userName eq "…"` and `externalId eq "…"`, which is what IdP
 clients send to check whether a user exists. Of a user, only `userName`,
 `externalId`, `displayName` and `active` are kept. Other attributes your IdP

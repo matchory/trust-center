@@ -77,15 +77,15 @@ export const auditEvent = pgTable(
 			.on(table.seq.desc().nullsFirst())
 			.where(sql`${table.action} LIKE '%.published'`),
 		// Widened by hand in drizzle/0025 for the 'subscriber' actor (spec §10.1),
-		// in drizzle/0029 for 'api-token' (spec §8.1) and in drizzle/0051 for
-		// 'service': Drizzle regenerates check constraints rather than altering
+		// in drizzle/0029 for 'api-token' (spec §8.1), in drizzle/0051 for
+		// 'service' and in drizzle/0053 for 'scim': Drizzle regenerates check constraints rather than altering
 		// them, so this text is kept in sync with those migrations' hand-written
 		// ALTERs by hand too. The
 		// `AuditActor` union is the other half — `tests/integration/audit.test.ts`
 		// asserts every one of its members inserts, so the two cannot drift.
 		check(
 			'audit_event_actor_type_check',
-			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token', 'service')`
+			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token', 'service', 'scim')`
 		)
 	]
 );

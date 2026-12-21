@@ -37,7 +37,7 @@ import { endpointDisabledReason, scopeTierLabel, staffRoleLabel } from './words'
 import type { AuditVerb } from './audit-tone';
 
 /**
- * The 27 kinds of thing an audit event can be about, as a closed union.
+ * The kinds of thing an audit event can be about, as a closed union.
  *
  * Not read from `audit_event.subject_type` at runtime, because nothing in this
  * codebase declares that column's vocabulary — `META_KEYS` keys on actions, so
@@ -73,6 +73,7 @@ export const SUBJECT_KINDS = [
 	'posture_statement',
 	'request_export',
 	'requester',
+	'scim_secret',
 	'service_principal',
 	'setting',
 	'staff',
@@ -204,6 +205,7 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 		named: m.audit_subject_service_principal_named,
 		bare: m.audit_subject_service_principal
 	},
+	scim_secret: { named: m.audit_subject_scim_secret_named, bare: m.audit_subject_scim_secret },
 	pending_action: {
 		named: m.audit_subject_pending_action_named,
 		bare: m.audit_subject_pending_action
@@ -604,6 +606,9 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 		name: lookup,
 		detail: 'reason'
 	},
+	// The row has no name: the noun alone says which secret there is to speak of.
+	'scim_secret.created': { kind: 'scim_secret', name: none },
+	'scim_secret.revoked': { kind: 'scim_secret', name: none },
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	// A grant's refusal names the connection; a service principal's carries no
 	// `clientHost`, reads through `SERVICE_ACTION_SENTENCE`, and names the scope
@@ -898,7 +903,8 @@ const ACTOR_NOUN: Record<string, (inputs?: Record<string, never>, o?: MessageLoc
 	subscriber: m.audit_actor_subscriber,
 	system: m.audit_actor_system,
 	'api-token': m.audit_actor_api_token,
-	service: m.audit_actor_service
+	service: m.audit_actor_service,
+	scim: m.audit_actor_scim
 };
 
 /** Which name table an actor type resolves through. `staff-unresolved` has a

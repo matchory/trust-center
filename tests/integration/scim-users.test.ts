@@ -3,14 +3,14 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
-	apiToken,
+	scimSecret,
 	auditEvent,
 	oauthClient,
 	oauthGrant,
 	scimUser,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { createToken } from '../../src/lib/server/api/tokens';
+import { createScimSecret } from '../../src/lib/server/scim/secret';
 import {
 	createStaffSession,
 	upsertStaffUser,
@@ -41,18 +41,13 @@ beforeAll(async () => {
 	({ db, close } = createDb(url));
 
 	minter = (await staff()).id;
-	const { id } = await createToken(db, {
-		name: `scim-${randomUUID()}`,
-		capabilities: ['scim:write'],
-		expiresAt: null,
-		staffId: minter,
-		labelIds: []
-	});
-	actor = { tokenId: id };
+	const created = await createScimSecret(db, { staffId: minter });
+	if (created === 'limit') throw new Error('another file left two live SCIM secrets');
+	actor = { secretId: created.id };
 });
 
 /**
- * Scoped to what this file created. The token goes before the staff row it
+ * Scoped to what this file created. The secret goes before the staff row it
  * names as `created_by`; `scim_user` sets its link to null on its own, and
  * `staff_session` cascades. Audit rows stay — the log forbids DELETE — and
  * every assertion below is scoped to a subject id this file created.
@@ -62,7 +57,7 @@ afterAll(async () => {
 	// A grant names its person and its client, neither with a cascade.
 	await db.delete(oauthGrant).where(inArray(oauthGrant.staffUserId, staffIds));
 	if (clientIds.length > 0) await db.delete(oauthClient).where(inArray(oauthClient.id, clientIds));
-	await db.delete(apiToken).where(eq(apiToken.id, actor.tokenId));
+	await db.delete(scimSecret).where(eq(scimSecret.id, actor.secretId));
 	await db.delete(staffUser).where(inArray(staffUser.id, staffIds));
 	await close();
 });
@@ -157,8 +152,8 @@ describe('deactivation', () => {
 		expect(await eventsFor(member.id)).toEqual([
 			{
 				action: 'staff.disabled',
-				actorType: 'api-token',
-				actorId: actor.tokenId,
+				actorType: 'scim',
+				actorId: actor.secretId,
 				meta: { reason: 'scim_deactivated' }
 			}
 		]);
@@ -222,8 +217,8 @@ describe('deactivation', () => {
 		// actor of the `staff.disabled` event beside it.
 		expect(ended.events).toEqual([
 			{
-				actorType: 'api-token',
-				actorId: actor.tokenId,
+				actorType: 'scim',
+				actorId: actor.secretId,
 				meta: {
 					clientHost: 'agent.example',
 					resource: 'https://trust.example.com/mcp',

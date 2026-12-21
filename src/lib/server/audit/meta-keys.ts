@@ -169,6 +169,11 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'service_principal.token_revoked': [],
 	'service_principal.access_token_refused': ['reason'],
 
+	// --- The SCIM secret (src/lib/server/scim/secret.ts) ---------------------
+	// The subject is the secret's row; nothing about the secret itself.
+	'scim_secret.created': [],
+	'scim_secret.revoked': [],
+
 	// --- Agents' pending actions (src/lib/server/ops/pending.ts) -------------
 	// `reason` is `rejected` (by a person), `revoked` (with the grant) or
 	// `expired` (left for 24 hours); the operation's own event, when it runs,

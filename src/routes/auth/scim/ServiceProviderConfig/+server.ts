@@ -4,7 +4,7 @@ import type { RequestHandler } from './$types';
 
 /**
  * What this endpoint supports (RFC 7643 §5), which some clients read before
- * their first sync. Behind the token like everything else: RFC 7644 allows it
+ * their first sync. Behind the secret like everything else: RFC 7644 allows it
  * unauthenticated, but nothing gains from announcing a provisioning endpoint.
  */
 export const GET: RequestHandler = (event) =>
@@ -22,7 +22,7 @@ export const GET: RequestHandler = (event) =>
 				{
 					type: 'oauthbearertoken',
 					name: 'Bearer token',
-					description: 'An API token with the scim:write capability.'
+					description: 'The SCIM secret created on the console’s sign-in settings page.'
 				}
 			]
 		})

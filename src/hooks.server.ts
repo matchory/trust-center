@@ -222,7 +222,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		error(404, `Locale "${route.locale}" is not enabled on this deployment.`);
 	}
 
-	// Agents are off unless an operator turns them on (operations spec
+	// Agents, and SCIM, are off unless an operator turns them on (operations spec
 	// §Identity and OAuth): then every path they use answers as if it did not
 	// exist, before any session or database work, and a deployment that never
 	// connects one carries none of the surface.

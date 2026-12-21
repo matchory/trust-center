@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { createToken } from '../../src/lib/server/api/tokens';
+import { createScimSecret } from '../../src/lib/server/scim/secret';
 import { upsertStaffUser } from '../../src/lib/server/auth/session';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { apiToken, scimUser, staffUser } from '../../src/lib/server/db/schema';
+import { scimSecret, scimUser, staffUser } from '../../src/lib/server/db/schema';
 import { createScimUser, reconcileLogin, type ScimActor } from '../../src/lib/server/scim/users';
 
 /**
@@ -32,20 +32,15 @@ beforeAll(async () => {
 	({ db, close } = createDb(url));
 	({ db: holder, close: closeHolder } = createDb(url));
 
-	const { id } = await createToken(db, {
-		name: `scim-lock-${randomUUID()}`,
-		capabilities: ['scim:write'],
-		expiresAt: null,
-		staffId: await staff(),
-		labelIds: []
-	});
-	actor = { tokenId: id };
+	const created = await createScimSecret(db, { staffId: await staff() });
+	if (created === 'limit') throw new Error('another file left two live SCIM secrets');
+	actor = { secretId: created.id };
 });
 
-/** The token before the staff row it names as `created_by`. */
+/** The secret before the staff row it names as `created_by`. */
 afterAll(async () => {
 	await db.delete(scimUser).where(inArray(scimUser.id, scimIds));
-	await db.delete(apiToken).where(eq(apiToken.id, actor.tokenId));
+	await db.delete(scimSecret).where(eq(scimSecret.id, actor.secretId));
 	await db.delete(staffUser).where(inArray(staffUser.id, staffIds));
 	await closeHolder();
 	await close();
