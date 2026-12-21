@@ -9,6 +9,7 @@
 	import SegmentedFilter from '#lib/components/ui/SegmentedFilter.svelte';
 	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
 	import OrderedTable from '#lib/components/admin/OrderedTable.svelte';
+	import { isShownControlStatus } from '#lib/content-types.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { CONTROL_STATUS_TONE, controlStatusLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -84,7 +85,11 @@
 {/snippet}
 
 {#snippet publishedCell(row: Row)}
-	<ContentStateBadge state={row.published ? 'published' : 'draft'} />
+	<!-- The editor's header chip, word for word: a published control in a
+	     status the portal does not show is not "published" to anyone reading it. -->
+	<ContentStateBadge
+		state={!row.published ? 'draft' : isShownControlStatus(row.status) ? 'published' : 'hidden'}
+	/>
 {/snippet}
 
 {#snippet empty()}

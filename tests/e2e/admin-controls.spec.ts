@@ -409,7 +409,9 @@ test.describe('controls editor', () => {
 			// shared database, so "none at all left" holds only on an empty one.
 			await add.click();
 			await page.getByRole('searchbox').fill(suffix);
-			await expect(page.getByTestId('evidence-none-left')).toBeVisible();
+			await expect(page.getByTestId('evidence-none-left')).toHaveText(
+				`Keine Treffer für ${suffix}`
+			);
 			await page.keyboard.press('Escape');
 
 			await submitAndWait(page, 'save-bar-save', '?/save');

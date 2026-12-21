@@ -31,7 +31,7 @@
 		rail
 	}: {
 		title: string;
-		state: 'published' | 'draft';
+		state: 'published' | 'hidden' | 'draft';
 		meta: string | null;
 		/** The item on the portal; null while it is unpublished, as there is no preview. */
 		portalHref: string | null;
@@ -59,7 +59,7 @@
 		{/if}
 	</div>
 	<div class="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
-		<ContentStateBadge state={contentState} />
+		<ContentStateBadge state={contentState} data-testid="editor-state" />
 		{#if meta}<span>{meta}</span>{/if}
 	</div>
 </header>

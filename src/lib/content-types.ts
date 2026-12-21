@@ -16,6 +16,8 @@ export type ControlStatus = (typeof CONTROL_STATUSES)[number];
  */
 export const SHOWN_CONTROL_STATUSES = ['implemented', 'in_progress', 'planned'] as const;
 export type ShownControlStatus = (typeof SHOWN_CONTROL_STATUSES)[number];
+export const isShownControlStatus = (status: string): status is ShownControlStatus =>
+	(SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
 /**
  * An answer's tiers are the documents' tiers, so "who may read this" means one
  * thing across the portal. There is no `internal` tier: an answer nobody has

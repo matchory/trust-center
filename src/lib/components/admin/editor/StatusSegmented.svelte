@@ -26,7 +26,9 @@
 	<legend class="mb-1.5 text-sm font-medium text-ink">
 		{m.admin_controls_column_state()}
 	</legend>
-	<div class="flex flex-wrap gap-1 rounded-lg border border-line-strong p-1">
+	<!-- `w-fit`: the group is as wide as its four labels. Stretched to the
+	     rail, the border drew an empty band to the right of the last one. -->
+	<div class="flex w-fit flex-wrap gap-1 rounded-lg border border-line-strong p-1">
 		{#each CONTROL_STATUSES as status (status)}
 			<label
 				data-testid="control-status-{status}"

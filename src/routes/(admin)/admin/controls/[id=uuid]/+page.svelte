@@ -15,7 +15,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
-	import { SHOWN_CONTROL_STATUSES } from '#lib/content-types.ts';
+	import { isShownControlStatus as shown } from '#lib/content-types.ts';
 	import { endonym, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
@@ -43,8 +43,6 @@
 		const fields = [translation?.title];
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
-
-	const shown = (status: string) => (SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
 
 	// The status picked but not yet saved, so the save button names what saving
 	// it does: a published control moved to "not applicable" leaves the portal.
@@ -100,7 +98,7 @@
 
 <EditorShell
 	title={data.breadcrumb}
-	state={data.control.published ? 'published' : 'draft'}
+	state={!data.control.published ? 'draft' : shown(data.control.status) ? 'published' : 'hidden'}
 	meta={groupName(data.control.groupId)}
 	portalHref={data.portalHref}
 	{formId}

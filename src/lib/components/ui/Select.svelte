@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { ChevronDown } from '@lucide/svelte';
 	import type { HTMLSelectAttributes } from 'svelte/elements';
 
 	let {
@@ -7,14 +8,43 @@
 		children,
 		...rest
 	}: HTMLSelectAttributes & { invalid?: boolean; children: import('svelte').Snippet } = $props();
+
+	/**
+	 * The native arrow is drawn differently by each engine, and padding moves it
+	 * differently too, so no one right padding gives it room in all three. The
+	 * arrow is ours instead — `appearance-none` and a chevron over the padding
+	 * it reserves — and looks the same everywhere. A list box (`multiple`) has
+	 * no arrow and keeps its native look; it also keeps its own height, which
+	 * the fixed `h-9` of a dropdown cut to one row.
+	 */
+	let multiple = $derived(Boolean(rest.multiple));
 </script>
 
-<select
-	{...rest}
-	aria-invalid={invalid || undefined}
-	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {invalid
-		? 'border-danger'
-		: 'border-line-strong'}{className ? ` ${className}` : ''}"
->
-	{@render children()}
-</select>
+{#snippet field()}
+	<select
+		{...rest}
+		aria-invalid={invalid || undefined}
+		class="rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
+			? 'py-1'
+			: 'h-9 appearance-none pr-9'} {invalid ? 'border-danger' : 'border-line-strong'}{className
+			? ` ${className}`
+			: ''}"
+	>
+		{@render children()}
+	</select>
+{/snippet}
+
+{#if multiple}
+	{@render field()}
+{:else}
+	<!-- `inline-grid`, so the wrapper sits in a layout as the select alone did:
+	     inline-level in a flow, stretched as a grid or flex column's item. -->
+	<span class="relative inline-grid">
+		{@render field()}
+		<ChevronDown
+			size={16}
+			aria-hidden="true"
+			class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-ink-muted"
+		/>
+	</span>
+{/if}

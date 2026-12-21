@@ -52,17 +52,19 @@
 	     reader says "Deutsch" as German (WCAG 3.1.2). -->
 	<span lang={locale}>{endonym(locale)}</span>
 	{#if state.missing === 0}
-		<CircleCheck size={12} class="ml-1 text-ok" aria-hidden="true" />
+		<CircleCheck size={12} class="shrink-0 text-ok" aria-hidden="true" />
 	{:else if state.missing === state.total}
-		<span class="ml-1 text-xs text-ink-muted">{m.admin_locale_empty()}</span>
+		<span class="text-xs text-ink-muted">{m.admin_locale_empty()}</span>
 	{:else}
-		<span class="ml-1 text-xs text-warn">
+		<span class="text-xs text-warn">
 			{m.admin_locale_fields_missing({ count: state.missing })}
 		</span>
 	{/if}
 {/snippet}
 
-<div class="mb-3 flex gap-2 border-b border-line">
+<!-- A tab never wraps: its label and its state are one line, and the strip
+     scrolls sideways instead when the locales outgrow it. -->
+<div class="mb-3 flex gap-2 overflow-x-auto border-b border-line">
 	{#each locales as locale (locale)}
 		{@const state = completeness(locale)}
 		{#if layout === 'stacked'}
@@ -72,7 +74,7 @@
 			<a
 				href="#locale-pane-{locale}"
 				data-testid="locale-tab-{locale}"
-				class="border-b-2 border-transparent px-3 py-2 text-sm text-ink-muted"
+				class="inline-flex shrink-0 items-center gap-1 border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-ink-muted"
 			>
 				{@render chip(locale, state)}
 			</a>
@@ -81,7 +83,8 @@
 				type="button"
 				data-testid="locale-tab-{locale}"
 				onclick={() => (active = locale)}
-				class="border-b-2 px-3 py-2 text-sm {active === locale
+				class="inline-flex shrink-0 items-center gap-1 border-b-2 px-3 py-2 text-sm whitespace-nowrap {active ===
+				locale
 					? 'border-ink font-medium'
 					: 'border-transparent text-ink-muted'}"
 			>
