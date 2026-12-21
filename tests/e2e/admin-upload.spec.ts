@@ -46,8 +46,8 @@ async function emptyDocument(page: import('@playwright/test').Page): Promise<str
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(`upload-doc-${stamp}`);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${stamp}` });
-	await page.getByTestId('document-tier').selectOption('request');
-	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await page.getByTestId('document-tier-request').click();
+	await submitAndWait(page, 'save-bar-save', '/admin/documents/new');
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 
 	return page.url().split('/').pop()!;

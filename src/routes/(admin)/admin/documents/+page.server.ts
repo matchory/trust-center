@@ -1,12 +1,68 @@
-import { listCategories, listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { nameOf } from '#lib/admin/names.ts';
+import { parseDocumentSegment } from '#lib/admin-types.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import {
+	HOME_DOCUMENTS,
+	listCategories,
+	listDocumentsForAdmin
+} from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import type { PageServerLoad } from './$types';
+import { formAction } from '#lib/server/ops/adapters/form.ts';
+import { pinDocumentsOp, reorderDocumentsOp } from '#lib/server/ops/content/documents.ts';
+import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => {
+// The home page's pins first, then one section per category in the
+// categories' order, each with its documents in theirs: the order
+// `documents.reorder` writes is the documents page's, so what a person drags
+// is what a visitor reads.
+export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = getDb();
 	const [documents, categories] = await Promise.all([
 		listDocumentsForAdmin(db),
 		listCategories(db)
 	]);
-	return { documents, categories };
+	const { defaultLocale } = getConfig();
+
+	const rows = documents.map((doc) => ({
+		id: doc.id,
+		slug: doc.slug,
+		title: nameOf(doc.titles, locals.locale, defaultLocale),
+		titleLocales: Object.keys(doc.titles),
+		categoryId: doc.categoryId,
+		tier: doc.tier,
+		status: doc.status,
+		pinPosition: doc.pinPosition
+	}));
+
+	return {
+		segment: parseDocumentSegment(url.searchParams.get('segment')),
+		homeMax: HOME_DOCUMENTS,
+		pinned: rows
+			.filter((row) => row.pinPosition !== null)
+			.sort((a, b) => a.pinPosition! - b.pinPosition!),
+		categories: categories.map((category) => ({
+			id: category.id,
+			name: nameOf(category.names, locals.locale, defaultLocale) ?? category.slug,
+			nameLocales: Object.keys(category.names),
+			documents: rows.filter((row) => row.categoryId === category.id)
+		}))
+	};
+};
+
+export const actions: Actions = {
+	// The console posts the order it shows and no `expectedOrder`: a document
+	// added to or moved out of the category since the page loaded makes the ids
+	// disagree with the category, which the operation refuses as a precondition.
+	reorder: formAction(reorderDocumentsOp, {
+		read: (form) => ({ categoryId: form.get('categoryId'), ids: form.getAll('id').map(String) }),
+		fallbackField: 'ids'
+	}),
+
+	// The pinned list as the page shows it after a pin, an unpin or a move
+	// among the pins. No `expectedOrder` either: a person's console call never
+	// waits, and the list it posts is the one on screen.
+	pin: formAction(pinDocumentsOp, {
+		read: (form) => ({ pinned: form.getAll('id').map(String) }),
+		fallbackField: 'pinned'
+	})
 };

@@ -3,7 +3,11 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { listCategories } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	translationFailure,
+	translationsFromForm
+} from '#lib/server/ops/adapters/form.ts';
 import { createDocumentOp } from '#lib/server/ops/content/documents.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { m } from '#lib/paraglide/messages.js';
@@ -16,9 +20,12 @@ export const load: PageServerLoad = async () => ({
 });
 
 export const actions: Actions = {
+	// `documents.create` from the title and summary in the default locale, which
+	// the address is made from, in the category and tier the rail names. The
+	// new document starts as a draft, last in its category and not pinned.
 	default: formAction(createDocumentOp, {
 		read: (form) => ({
-			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title']),
+			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title', 'summary']),
 			categoryId: form.get('categoryId'),
 			tier: form.get('tier') ?? 'public'
 		}),
@@ -27,6 +34,7 @@ export const actions: Actions = {
 				303,
 				localizePath(`/admin/documents/${(result as { id: string }).id}`, event.locals.locale)
 			),
+		onFailure: translationFailure,
 		fallbackField: 'title'
 	})
 };

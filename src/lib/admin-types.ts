@@ -137,3 +137,11 @@ export type ContentSegment = (typeof CONTENT_SEGMENTS)[number];
 export function parseContentSegment(value: string | null): ContentSegment {
 	return CONTENT_SEGMENTS.find((segment) => segment === value) ?? 'all';
 }
+
+/** A document has a third state, taken down, which the list filters for too. */
+export const DOCUMENT_SEGMENTS = ['all', 'published', 'draft', 'archived'] as const;
+export type DocumentSegment = (typeof DOCUMENT_SEGMENTS)[number];
+
+export function parseDocumentSegment(value: string | null): DocumentSegment {
+	return DOCUMENT_SEGMENTS.find((segment) => segment === value) ?? 'all';
+}

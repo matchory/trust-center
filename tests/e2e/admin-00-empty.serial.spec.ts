@@ -42,7 +42,18 @@ const EMPTY_LISTS = [
 	{ path: '/de/admin/groups', testId: 'groups-empty', title: 'Noch keine Dokumentgruppen' },
 	{ path: '/de/admin/agreements', testId: 'agreements-empty', title: 'Noch keine Vereinbarungen' },
 	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
-	{ path: '/de/admin/documents', testId: 'documents-empty', title: 'Noch keine Dokumente' },
+	// A document needs a category: with none, the list and the create page say
+	// so and lead there rather than offer a form whose select is empty.
+	{
+		path: '/de/admin/documents',
+		testId: 'documents-no-category',
+		title: 'Zuerst eine Kategorie anlegen'
+	},
+	{
+		path: '/de/admin/documents/new',
+		testId: 'document-no-category',
+		title: 'Zuerst eine Kategorie anlegen'
+	},
 	{
 		path: '/de/admin/documents/categories',
 		testId: 'categories-empty',

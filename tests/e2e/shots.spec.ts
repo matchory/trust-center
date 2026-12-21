@@ -189,12 +189,12 @@ async function seedPlainDocument(page: Page): Promise<string> {
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(`Pentest ${stamp}`);
 	await page.getByTestId('document-category').selectOption({ label: `Berichte ${stamp}` });
-	await page.getByTestId('document-tier').selectOption('request');
-	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await page.getByTestId('document-tier-request').click();
+	await submitAndWait(page, 'save-bar-save', '/admin/documents/new');
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 	const documentId = page.url().split('/').pop()!;
 
-	await submitAndWait(page, 'document-publish', '?/setStatus');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 	return documentId;
 }
 
