@@ -15,8 +15,14 @@ export default defineConfig({
 	// every SSR dependency regardless of externalization, so production was never affected —
 	// only `pnpm dev` 500s. noExternal forces Vite to process the package (and its `.svelte`
 	// files) through the Svelte plugin in dev too.
+	//
+	// @atlaskit/pragmatic-drag-and-drop for a different reason, and one the build does hit: its
+	// subpaths (`/combine`, `/element/adapter`) are directories with a `package.json` and the
+	// package has no `exports` map, so the server build's bare `import` of them is a directory
+	// import, which Node's ESM loader refuses (ERR_UNSUPPORTED_DIR_IMPORT) on the first page
+	// that renders `OrderedTable`. Bundled, Vite resolves them through each `module` field.
 	ssr: {
-		noExternal: ['@lucide/svelte']
+		noExternal: ['@lucide/svelte', '@atlaskit/pragmatic-drag-and-drop']
 	},
 	plugins: [
 		paraglideVitePlugin({

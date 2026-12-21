@@ -125,3 +125,15 @@ export function matchesGrantSegment(
 		row.expiresAt.getTime() - now.getTime() <= EXPIRING_WINDOW_DAYS * 86_400_000
 	);
 }
+
+/**
+ * A content list's publication filter. Unlike the request and grant pills it
+ * carries no counts and filters rows the page already has: the reorderable
+ * lists load every row, because a section's order is only submitted whole.
+ */
+export const CONTENT_SEGMENTS = ['all', 'published', 'draft'] as const;
+export type ContentSegment = (typeof CONTENT_SEGMENTS)[number];
+
+export function parseContentSegment(value: string | null): ContentSegment {
+	return CONTENT_SEGMENTS.find((segment) => segment === value) ?? 'all';
+}
