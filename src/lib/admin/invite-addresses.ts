@@ -1,3 +1,5 @@
+import { regexes } from 'zod/v4/core';
+
 /**
  * The most addresses one invitation form sends. Each is its own transaction and
  * its own mail, so the bound is about what an operator can still read back on
@@ -64,4 +66,18 @@ export function domainCounts(addresses: readonly string[]): { domain: string; co
 	}
 
 	return [...counts].map(([domain, count]) => ({ domain, count }));
+}
+
+/**
+ * Whether an entry is an address an invitation can go to: zod's own email
+ * pattern, which is what `z.string().email()` tests, and 254 characters at most,
+ * the longest address a mailbox can have and nothing longer worth handing to
+ * whatever reads the domain label by label. Here rather than as a zod schema in
+ * the action, because the address field decides it as the person types: a check
+ * of its own in the browser would one day refuse what the server accepts, or
+ * the other way round. The pattern is imported from zod's core, not its schema
+ * builder, so the page does not ship the builder for one regular expression.
+ */
+export function isInviteAddress(address: string): boolean {
+	return address.length <= 254 && regexes.email.test(address);
 }

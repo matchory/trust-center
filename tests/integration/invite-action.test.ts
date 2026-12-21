@@ -70,15 +70,32 @@ async function token(staffId: string, options: { session?: string; issuedAt?: nu
 }
 
 /**
- * Posts the form with these addresses and, unless `empty`, a scope naming a
- * document that does not exist: past every form-level check, refused per address.
+ * Posts the form with these addresses, one chip per line as the address field
+ * posts them (an `email`, `name` and `company` each), and, unless `empty`, a
+ * scope naming a document that does not exist: past every form-level check,
+ * refused per address.
  */
 async function invite(staffId: string, email: string, formToken?: string, empty = false) {
+	return post(staffId, formToken, (form) => {
+		for (const address of email.split('\n')) {
+			form.append('email', address);
+			form.append('name', '');
+			form.append('company', '');
+		}
+		if (!empty) form.set('documentIds', randomUUID());
+	});
+}
+
+/** Posts the form with whatever `fill` puts in it besides the term and the token. */
+async function post(
+	staffId: string,
+	formToken: string | undefined,
+	fill: (form: FormData) => void
+) {
 	const { actions } = await import('../../src/routes/(admin)/admin/grants/new/+page.server');
 	const form = new FormData();
-	form.set('email', email);
+	fill(form);
 	form.set('termDays', '30');
-	if (!empty) form.set('documentIds', randomUUID());
 	form.set('token', formToken ?? (await token(staffId)));
 
 	const event = fakeRequestEvent({
@@ -258,6 +275,53 @@ describe('the invitation form', () => {
 
 		const fine = (await invite(staffId, addresses(1), once)) as Failure;
 		expect(fine).toMatchObject({ status: 400, data: { field: 'scope' } });
+	});
+
+	it('refuses more addresses than one form may send, from the plain field too', async () => {
+		const { MAX_BULK_INVITES } = await import('../../src/lib/admin/invite-addresses');
+		const staffId = await staffMember();
+
+		// The chips stop at the limit; a browser without JavaScript does not.
+		const refused = (await post(staffId, undefined, (form) => {
+			form.set('addresses', addresses(MAX_BULK_INVITES + 1).replaceAll('\n', ', '));
+			form.set('documentIds', randomUUID());
+		})) as Failure;
+		expect(refused).toMatchObject({ status: 400, data: { field: 'email', message: 'too_many' } });
+		expect(await counted(staffId)).toBe(0);
+	});
+
+	it('refuses chips whose names or companies do not line up with their addresses', async () => {
+		const staffId = await staffMember();
+
+		// Two addresses and one name: whose it is cannot be told, so nobody is
+		// invited under a name that may be someone else's.
+		const refused = (await post(staffId, undefined, (form) => {
+			form.append('email', `a-${randomUUID()}@invite-action.example`);
+			form.append('email', `b-${randomUUID()}@invite-action.example`);
+			form.append('name', 'Only One');
+			form.append('company', '');
+			form.append('company', '');
+			form.set('documentIds', randomUUID());
+		})) as Failure;
+		expect(refused).toMatchObject({ status: 400, data: { field: 'invitee' } });
+		expect(await counted(staffId)).toBe(0);
+	});
+
+	it('reads the plain field a browser without JavaScript sends, and invites an address once', async () => {
+		const staffId = await staffMember();
+		const chip = `chip-${randomUUID()}@invite-action.example`;
+		const typed = `typed-${randomUUID()}@invite-action.example`;
+
+		// The chip's address typed again in the plain field, in capitals, is the
+		// same person: two outcomes, not three.
+		const answered = (await post(staffId, undefined, (form) => {
+			form.append('email', chip);
+			form.append('name', '');
+			form.append('company', '');
+			form.set('addresses', `${chip.toUpperCase()}, ${typed}`);
+			form.set('documentIds', randomUUID());
+		})) as { invited: { email: string }[] };
+		expect(answered.invited.map((row) => row.email)).toEqual([chip, typed]);
 	});
 
 	it('refuses a token that is another person’s, another session’s, forged or an hour old', async () => {

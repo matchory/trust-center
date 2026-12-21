@@ -8,12 +8,11 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
-	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import AddressChips from '#lib/components/admin/AddressChips.svelte';
 	import {
 		domainCounts,
 		MAX_BULK_INVITES,
-		MAX_INVITES_PER_HOUR,
-		parseInviteAddresses
+		MAX_INVITES_PER_HOUR
 	} from '#lib/admin/invite-addresses.ts';
 	import { endonym } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
@@ -22,12 +21,40 @@
 
 	let { data, form }: PageProps = $props();
 
-	// The addresses as the action will read them, for the preview under the
-	// field: a paste reaching the wrong company shows up as an unexpected domain
-	// before anything is sent (`INVITE-BULK`). Client state, so a browser without
-	// JavaScript sends without the preview and still gets the result list.
-	let emailText = $state('');
-	let pasted = $derived(parseInviteAddresses(emailText));
+	// The addresses as chips, for the preview under the field: a paste reaching
+	// the wrong company shows up as an unexpected domain before anything is sent
+	// (`INVITE-BULK`). Client state, so a browser without JavaScript sends
+	// without the preview and still gets the result list.
+	let addresses = $state<string[]>([]);
+	let selected = $state<string | null>(null);
+
+	/**
+	 * Each invitee's own name and company, by address. Kept when a chip is
+	 * removed, so an address taken out and put back keeps what was typed for it.
+	 * `known` is a person on record: what is stored for them is shown and kept
+	 * (`findOrCreateInvitedRequester` never overwrites it), so there is nothing
+	 * to type.
+	 */
+	let invitees = $state<Record<string, { name: string; company: string; known: boolean }>>({});
+
+	const people = $derived(new Map(data.directory.people.map((person) => [person.email, person])));
+	const companies = $derived(
+		new Map(data.directory.companies.map((entry) => [entry.domain, entry.company]))
+	);
+
+	// The company comes from the address's domain when everybody known there
+	// gave the same one; it is the operator's to change.
+	function added(address: string) {
+		if (invitees[address]) return;
+		const person = people.get(address);
+		invitees[address] = person
+			? { name: person.name, company: person.company, known: true }
+			: {
+					name: '',
+					company: companies.get(address.slice(address.lastIndexOf('@') + 1)) ?? '',
+					known: false
+				};
+	}
 
 	// An entry with no `@` has no domain to show; it is refused on its own line
 	// of the result instead.
@@ -112,7 +139,7 @@
 <form
 	method="POST"
 	use:enhance={guardSubmit}
-	onreset={() => (emailText = '')}
+	onreset={() => (invitees = {})}
 	class="grid max-w-2xl gap-4"
 >
 	<!-- Spent by the first submit: the same form posted twice sends once. A
@@ -122,39 +149,63 @@
 	<Panel>
 		<div class="grid gap-4">
 			<!-- One field for one address or many: one is the single invitation as
-			     it always was, several are each invited on their own. -->
-			<Field
+			     it always was, several are each invited on their own. Each chip is
+			     one invitee, with their own name and company. -->
+			<AddressChips
 				label={m.admin_invite_email()}
-				hint={m.admin_invite_email_hint({ max: MAX_BULK_INVITES })}
+				name="email"
+				textName="addresses"
+				testId="invite-email"
+				max={MAX_BULK_INVITES}
+				hint={m.admin_invite_email_hint_chips({ max: MAX_BULK_INVITES })}
+				plainHint={m.admin_invite_email_hint({ max: MAX_BULK_INVITES })}
+				placeholder={m.admin_placeholder_invite_email()}
+				suggestions={data.directory.people}
+				bind:addresses
+				bind:selected
+				chipName={(address) => invitees[address]?.name ?? ''}
+				onadd={added}
+				detailsLabel={(address) => m.admin_invite_details_title({ address })}
 			>
-				<Textarea
-					data-testid="invite-email"
-					name="email"
-					rows={3}
-					required
-					autocomplete="off"
-					spellcheck="false"
-					oninput={(event) => (emailText = event.currentTarget.value)}
-				/>
-			</Field>
-			{#if pasted.length > 1}
+				{#snippet fields(address)}
+					<input type="hidden" name="name" value={invitees[address]?.name ?? ''} />
+					<input type="hidden" name="company" value={invitees[address]?.company ?? ''} />
+				{/snippet}
+				{#snippet details(address)}
+					{@const invitee = invitees[address]}
+					{#if invitee?.known}
+						<div class="grid gap-1 text-sm" data-testid="invite-known">
+							{#if invitee.name}<span class="text-ink">{invitee.name}</span>{/if}
+							{#if invitee.company}<span class="text-ink">{invitee.company}</span>{/if}
+							<span class="text-ink-muted">{m.admin_invite_known()}</span>
+						</div>
+					{:else if invitee}
+						<Field label={m.admin_name()} hint={m.admin_invite_identity_hint()}>
+							<Input
+								data-testid="invite-name"
+								bind:value={invitee.name}
+								maxlength={200}
+								autocomplete="off"
+								placeholder={m.admin_placeholder_person_name()}
+							/>
+						</Field>
+						<Field label={m.admin_company()}>
+							<Input
+								data-testid="invite-company"
+								bind:value={invitee.company}
+								maxlength={200}
+								autocomplete="off"
+								placeholder={m.admin_placeholder_company()}
+							/>
+						</Field>
+					{/if}
+				{/snippet}
+			</AddressChips>
+			{#if addresses.length > 1}
 				<p data-testid="invite-preview" class="text-sm text-ink-muted" aria-live="polite">
-					{m.admin_invite_preview({ domains: byDomain(pasted) })}
+					{m.admin_invite_preview({ domains: byDomain(addresses) })}
 				</p>
 			{/if}
-
-			<Field label={m.admin_name()} hint={m.admin_invite_identity_hint()}>
-				<Input data-testid="invite-name" name="name" autocomplete="off" />
-			</Field>
-
-			<Field label={m.admin_company()}>
-				<Input
-					data-testid="invite-company"
-					name="company"
-					autocomplete="off"
-					placeholder={m.admin_placeholder_company()}
-				/>
-			</Field>
 
 			<Field label={m.admin_invite_locale()}>
 				<Select data-testid="invite-locale" name="locale">
@@ -283,9 +334,9 @@
 						? m.admin_invite_error_too_many({ max: MAX_BULK_INVITES })
 						: m.admin_invite_error_email()}
 				</p>
-			{:else if form?.field === 'name'}
+			{:else if form?.field === 'invitee'}
 				<p data-testid="invite-error" class="text-sm text-danger">
-					{m.admin_invite_error_name_bulk()}
+					{m.admin_invite_error_invitee()}
 				</p>
 			{:else if form?.field && form.field !== 'deny'}
 				<!-- `deny` is not something the operator typed wrong, so it gets the

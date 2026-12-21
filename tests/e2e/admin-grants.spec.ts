@@ -150,9 +150,15 @@ test('an invitation to an address longer than a mail server accepts is refused',
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/grants/new');
 
-	// Well formed, so length is the only thing refusing it.
-	await page.getByTestId('invite-email').fill(`long@${'a.'.repeat(300)}example`);
+	// Well formed, so length is the only thing refusing it: it stays in the
+	// field with the reason rather than becoming a chip, and holds the send
+	// back. The server's own refusal is `invite-action.test.ts`'s.
+	const long = `long@${'a.'.repeat(300)}example`;
+	await page.getByTestId('invite-email').fill(long);
+	await page.getByTestId('invite-email').press('Enter');
 	await page.getByTestId('invite-send').click();
 
-	await expect(page.getByTestId('invite-error')).toBeVisible();
+	await expect(page.getByTestId('invite-email')).toHaveValue(long);
+	await expect(page.getByTestId('invite-email-problem')).toBeVisible();
+	await expect(page.getByTestId('invite-email-chip')).toHaveCount(0);
 });

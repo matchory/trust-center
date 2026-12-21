@@ -5,10 +5,12 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
 import {
+	isInviteAddress,
 	MAX_BULK_INVITES,
 	MAX_INVITES_PER_HOUR,
 	parseInviteAddresses
 } from '#lib/admin/invite-addresses.ts';
+import { inviteDirectory } from '#lib/server/identity/requester.ts';
 import {
 	InviteDeniedByRule,
 	inviteRequester,
@@ -17,6 +19,7 @@ import {
 	InviteSkipped,
 	requestableDocuments,
 	skippedInvitations,
+	type Invitee,
 	type InviteOutcome
 } from '#lib/server/access/requests.ts';
 import {
@@ -47,11 +50,12 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 	const db = getDb();
 	const config = getConfig();
 
-	const [documents, groups, defaultTermDays, defaultTemplate] = await Promise.all([
+	const [documents, groups, defaultTermDays, defaultTemplate, directory] = await Promise.all([
 		requestableDocuments(db, locals.locale),
 		listGroups(db),
 		defaultGrantDays(db, config.accessGrantDefaultDays),
-		defaultTemplateId(db)
+		defaultTemplateId(db),
+		inviteDirectory(db)
 	]);
 
 	return {
@@ -61,6 +65,9 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 		groups,
 		tiers: [...PHASE_TIERS],
 		defaultTermDays,
+		// The address field's suggestions and the company it fills in for a
+		// domain it knows.
+		directory,
 		// §4.4 fails closed, so an `nda`-tier scope with no default agreement
 		// cannot be invited at all. The page says so before the operator fills
 		// the form in, the same way the decision page does.
@@ -86,18 +93,63 @@ type InviteFailure = AdminActionFailure & {
 };
 
 const schema = z.object({
-	// Optional, unlike the public request form: the operator is asserting
-	// somebody else's identity and may legitimately know only the address.
-	// Whatever they type is never allowed to overwrite what a returning prospect
-	// declared for themselves — see `findOrCreateInvitedRequester`.
-	name: z.string().trim().max(200).default(''),
-	company: z.string().trim().max(200).default(''),
 	termDays: z.coerce.number().int().min(1).max(3650)
 });
 
-// 254 characters is the longest address a mailbox can have; nothing longer is
-// worth handing to whatever reads the domain label by label.
-const address = z.string().email().max(254);
+// Optional, unlike the public request form: the operator is asserting
+// somebody else's identity and may legitimately know only the address.
+// Whatever they type is never allowed to overwrite what a returning prospect
+// declared for themselves — see `findOrCreateInvitedRequester`.
+const detail = z.string().trim().max(200);
+
+/**
+ * Who the form invites, from its two sources.
+ *
+ * The address field's chips post one `email`, `name` and `company` each, in
+ * that order and always all three, so the n-th of each belongs to the same
+ * person; counts that differ mean a form this page did not render, and are
+ * refused rather than paired up wrongly. Parallel repeated fields rather than
+ * a JSON object per chip: they are read with `form.getAll` like every other
+ * repeated field, and there is no second format to parse and validate.
+ *
+ * `addresses` is the field's own text: what a browser without JavaScript sends
+ * (comma-separated, as `<input type="email" multiple>` takes them), what a
+ * submit before the page has hydrated carries, and otherwise empty, because
+ * the field turns each address into a chip as it is typed. It names nobody.
+ *
+ * Lowercased and deduplicated across both, first one kept, so one person
+ * entered twice is invited once with the details given first.
+ */
+function invitees(form: FormData): Invitee[] | null {
+	const emails = form.getAll('email').map(String);
+	const names = form.getAll('name').map(String);
+	const companies = form.getAll('company').map(String);
+	if (names.length !== emails.length || companies.length !== emails.length) return null;
+
+	const listed = [
+		...emails.map((email, index) => ({
+			email: email.trim().toLowerCase(),
+			name: names[index]!,
+			company: companies[index]!
+		})),
+		...parseInviteAddresses(String(form.get('addresses') ?? '')).map((email) => ({
+			email,
+			name: '',
+			company: ''
+		}))
+	].filter((invitee) => invitee.email !== '');
+
+	const seen = new Map<string, Invitee>();
+	for (const invitee of listed) {
+		const name = detail.safeParse(invitee.name);
+		const company = detail.safeParse(invitee.company);
+		if (!name.success || !company.success) return null;
+		if (!seen.has(invitee.email)) {
+			seen.set(invitee.email, { ...invitee, name: name.data, company: company.data });
+		}
+	}
+	return [...seen.values()];
+}
 
 export const actions: Actions = {
 	default: async (event) => {
@@ -115,10 +167,11 @@ export const actions: Actions = {
 		const refuse = (status: number, failure: Omit<InviteFailure, 'token'>) =>
 			fail<InviteFailure>(status, { ...failure, token: mintInviteToken(session ?? '', staff.id) });
 
-		// One field for one address or many (`INVITE-BULK`), parsed by the same
-		// function the form's domain preview runs, so what the operator was shown
-		// is what is sent.
-		const addresses = parseInviteAddresses(String(form.get('email') ?? ''));
+		// One person or many (`INVITE-BULK`), each with their own name and
+		// company.
+		const people = invitees(form);
+		if (!people) return refuse(400, { field: 'invitee' });
+		const addresses = people.map((invitee) => invitee.email);
 
 		// Refused before anything is sent, rather than inviting the first fifty
 		// and dropping the rest.
@@ -131,13 +184,11 @@ export const actions: Actions = {
 		// the bulk path, where each address is answered on its own line.
 		const bulk = addresses.length > 1;
 
-		if (!bulk && !address.safeParse(addresses[0] ?? '').success) {
+		if (!bulk && !isInviteAddress(addresses[0] ?? '')) {
 			return refuse(400, { field: 'email' });
 		}
 
 		const parsed = schema.safeParse({
-			name: form.get('name') ?? '',
-			company: form.get('company') ?? '',
 			termDays: String(form.get('termDays') ?? '').trim() || undefined
 		});
 
@@ -145,12 +196,6 @@ export const actions: Actions = {
 		// action's union and drop `deny`, which the form reads.
 		if (!parsed.success) {
 			return refuse(400, { field: String(parsed.error.issues[0]?.path[0] ?? 'termDays') });
-		}
-
-		// A name is one person's. Applied to every address it would be wrong for
-		// all but one; dropped silently, the operator would believe it was kept.
-		if (bulk && parsed.data.name) {
-			return refuse(400, { field: 'name', message: 'bulk' });
 		}
 
 		// Nothing to grant is refused here, before the token and the hour's limit
@@ -214,7 +259,6 @@ export const actions: Actions = {
 
 		// Everything but who: the same for every address of a bulk invitation.
 		const shared = {
-			company: parsed.data.company,
 			locale,
 			documentIds,
 			tiers,
@@ -235,7 +279,7 @@ export const actions: Actions = {
 		// Not a redirect: the per-address result is the page's whole answer, and
 		// nothing else records which of the pasted addresses now hold access.
 		if (bulk) {
-			const invited = await inviteRequesters(db, addresses, shared, skipped);
+			const invited = await inviteRequesters(db, people, shared, skipped);
 			const tried = invited.filter((outcome) => !skipped.has(outcome.email));
 			await giveBack(tried.filter((outcome) => outcome.status !== 'invited').length);
 			return { invited };
@@ -250,8 +294,7 @@ export const actions: Actions = {
 		try {
 			await inviteRequester(db, {
 				...shared,
-				email: addresses[0]!,
-				name: parsed.data.name,
+				...people[0]!,
 				// The checkbox only posts when it is ticked, and it carries the id of
 				// the rule the warning named — so an operator confirming a block they
 				// read cannot clear one written since.

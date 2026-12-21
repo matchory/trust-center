@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { domainCounts, parseInviteAddresses } from '../../src/lib/admin/invite-addresses';
+import { z } from 'zod';
+import {
+	domainCounts,
+	isInviteAddress,
+	parseInviteAddresses
+} from '../../src/lib/admin/invite-addresses';
 
 describe('parseInviteAddresses', () => {
 	it('splits what a mail client or a spreadsheet column pastes', () => {
@@ -40,5 +45,26 @@ describe('domainCounts', () => {
 			{ domain: 'other.example', count: 1 },
 			{ domain: '', count: 1 }
 		]);
+	});
+});
+
+describe('isInviteAddress', () => {
+	// The field decides in the browser what the action decides on the server;
+	// the two must never disagree, so it is held to the schema the action used.
+	const schema = z.string().email().max(254);
+	const long = `someone@${Array.from({ length: 120 }, () => 'a').join('.')}.example`;
+
+	it.each([
+		'jane@acme.example',
+		'jane.doe+trust@sub.acme.example',
+		'not-an-address',
+		'jane@',
+		'@acme.example',
+		'jane@acme',
+		'jane doe@acme.example',
+		long,
+		long.padStart(255, 'x')
+	])('agrees with zod about %s', (address) => {
+		expect(isInviteAddress(address)).toBe(schema.safeParse(address).success);
 	});
 });

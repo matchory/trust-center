@@ -28,8 +28,7 @@ import { countGrantDocuments, countGrantScope, createGrant, grantIsLive } from '
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
-import { z } from 'zod';
-import { MAX_BULK_INVITES } from '../../admin/invite-addresses';
+import { isInviteAddress, MAX_BULK_INVITES } from '../../admin/invite-addresses';
 import { OPEN_REQUEST_STATUSES } from '../../access-types';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { RequestSegment } from '../../admin-types';
@@ -664,6 +663,17 @@ async function invitationSkip(tx: Db, requesterId: string): Promise<InviteSkip |
 	return request ? 'open_request' : null;
 }
 
+/**
+ * One person an invitation goes to. Name and company are what the operator
+ * typed for that address, empty when they typed none, and only ever written for
+ * an address nobody holds yet (`findOrCreateInvitedRequester`).
+ */
+export interface Invitee {
+	email: string;
+	name: string;
+	company: string;
+}
+
 export interface InviteInput {
 	/** The address the operator asserts. Nobody has proven control of it yet. */
 	email: string;
@@ -1012,13 +1022,14 @@ export type InviteOutcome =
  * A `deny` rule refuses the address rather than asking. Confirming past a
  * colleague's block is a decision about one address, and a checkbox covering
  * a whole paste would be a confirmation nobody read; the result names the rule,
- * and the single form is where the block can be confirmed. No name is applied:
- * a name belongs to one person.
+ * and the single form is where the block can be confirmed. Each invitee carries
+ * their own name and company: a name belongs to one person, and a company to
+ * the address it was typed for, so neither is shared across the list.
  */
 export async function inviteRequesters(
 	db: Db,
-	emails: readonly string[],
-	shared: Omit<InviteInput, 'email' | 'name' | 'confirmedDenyRuleId'>,
+	invitees: readonly Invitee[],
+	shared: Omit<InviteInput, keyof Invitee | 'confirmedDenyRuleId'>,
 	/**
 	 * What the route already found skipped (`skippedInvitations`) and so did not
 	 * count against the hourly limit: reported as skipped without being tried,
@@ -1026,15 +1037,15 @@ export async function inviteRequesters(
 	 */
 	skipped: ReadonlyMap<string, InviteSkip> = new Map()
 ): Promise<InviteOutcome[]> {
-	if (emails.length > MAX_BULK_INVITES) {
+	if (invitees.length > MAX_BULK_INVITES) {
 		throw new InviteRejected(`too many addresses: at most ${MAX_BULK_INVITES} at a time`);
 	}
 
 	const outcomes: InviteOutcome[] = [];
 
-	for (const email of emails) {
-		// 254 is the longest address a mailbox can have, as on the single form.
-		if (!z.string().email().max(254).safeParse(email).success) {
+	for (const invitee of invitees) {
+		const { email } = invitee;
+		if (!isInviteAddress(email)) {
 			outcomes.push({ email, status: 'refused', reason: 'invalid' });
 			continue;
 		}
@@ -1046,7 +1057,7 @@ export async function inviteRequesters(
 		}
 
 		try {
-			await inviteRequester(db, { ...shared, email, name: '', confirmedDenyRuleId: null });
+			await inviteRequester(db, { ...shared, ...invitee, confirmedDenyRuleId: null });
 			outcomes.push({ email, status: 'invited', mailQueued: true });
 		} catch (cause) {
 			if (cause instanceof InviteSkipped) {

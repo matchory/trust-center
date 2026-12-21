@@ -4,6 +4,7 @@ import { inArray } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, requester } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import type { Page } from '@playwright/test';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -22,6 +23,30 @@ test.afterAll(async () => {
 });
 
 /**
+ * Types the addresses into the address field, each ended by a comma, so each
+ * becomes a chip. `fill` inserts text without a key per character, which is
+ * what a phone's keyboard does too: the field reads the commas from what
+ * arrived rather than from keys.
+ */
+async function addAddresses(page: Page, addresses: readonly string[]) {
+	await page.getByTestId('invite-email').fill(`${addresses.join(', ')}, `);
+}
+
+/** A paste into the address field, as the clipboard hands it over. */
+async function paste(page: Page, text: string) {
+	await page.getByTestId('invite-email').evaluate((input, pasted) => {
+		const data = new DataTransfer();
+		data.setData('text/plain', pasted);
+		input.dispatchEvent(
+			new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })
+		);
+	}, text);
+}
+
+const chip = (page: Page, address: string) =>
+	page.locator(`[data-testid="invite-email-chip"][data-address="${address}"]`);
+
+/**
  * `INVITE-BULK`. The invitation form takes several addresses; each is invited
  * or refused on its own, and the page answers with a line per address. The
  * backlog's warning was one paste mailing a document set to the wrong company,
@@ -38,7 +63,18 @@ test('several addresses are invited one by one, and the page says what happened 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants/new');
 
-	await page.getByTestId('invite-email').fill(`${first}\n${second}, not-an-address`);
+	// One typed and ended with Enter, one pasted beside something that is not
+	// an address: that stays as text, with the reason, and holds the send back.
+	const field = page.getByTestId('invite-email');
+	await field.pressSequentially(first);
+	await field.press('Enter');
+	await paste(page, `${second}, not-an-address`);
+	await expect(chip(page, first)).toBeVisible();
+	await expect(chip(page, second)).toBeVisible();
+	await expect(field).toHaveValue('not-an-address');
+	await expect(page.getByTestId('invite-email-problem')).toHaveText(
+		'not-an-address is not a valid email address.'
+	);
 	// Before anything is sent: which companies this paste reaches.
 	await expect(page.getByTestId('invite-preview')).toHaveText(
 		`Recipients by domain: first-${stamp}.example (1), second-${stamp}.example (1)`
@@ -46,17 +82,37 @@ test('several addresses are invited one by one, and the page says what happened 
 
 	await page.getByTestId('invite-tier-request').check();
 	await page.getByTestId('invite-send').click();
+	await expect(page.getByTestId('invite-results')).toHaveCount(0);
+	await expect(field).toBeFocused();
+
+	// A name for the first, typed in the chip's own editor.
+	await field.fill('');
+	await page.locator(`[data-chip="${first}"]`).click();
+	await page.getByTestId('invite-name').fill('Fiona First');
+	await page.getByTestId('invite-email-details-done').click();
+	await expect(chip(page, first)).toContainText('Fiona First');
+
+	await page.getByTestId('invite-send').click();
 
 	const results = page.getByTestId('invite-results');
 	await expect(results).toBeVisible();
-	await expect(results).toContainText('2 invited, 1 not invited');
+	await expect(results).toContainText('2 invited, 0 not invited');
 	await expect(page.getByTestId('invite-results-domains')).toHaveText(
 		`Invited by domain: first-${stamp}.example (1), second-${stamp}.example (1)`
 	);
 	await expect(page.locator('[data-testid="invite-result"][data-status="invited"]')).toHaveCount(2);
-	await expect(page.locator('[data-testid="invite-result"][data-status="refused"]')).toHaveText(
-		/not-an-address\s*Not a valid email address\./
-	);
+	// The send emptied the field for the next invitation.
+	await expect(page.getByTestId('invite-email-chip')).toHaveCount(0);
+
+	// Each with their own name: the one typed for the first, none for the second.
+	const named = await db
+		.select({ email: requester.email, name: requester.name })
+		.from(requester)
+		.where(inArray(requester.email, [first, second]));
+	expect(Object.fromEntries(named.map((row) => [row.email, row.name]))).toEqual({
+		[first]: 'Fiona First',
+		[second]: ''
+	});
 
 	// One grant each, as two single invitations would have made.
 	const people = await db
@@ -97,7 +153,7 @@ test('the send button says it is busy while an invitation is being sent', async 
 		await route.continue();
 	});
 
-	await page.getByTestId('invite-email').fill(addresses.join('\n'));
+	await addAddresses(page, addresses);
 	await page.getByTestId('invite-tier-request').check();
 	const send = page.getByTestId('invite-send');
 	await send.click();
@@ -128,7 +184,7 @@ test('the send button says it is busy while an invitation is being sent', async 
 	).toHaveLength(2);
 });
 
-test('more addresses than one form may send are refused before any is invited', async ({
+test('more addresses than one form may send stay out of the list, and nothing is sent', async ({
 	page
 }) => {
 	const stamp = randomUUID().slice(0, 8);
@@ -137,34 +193,71 @@ test('more addresses than one form may send are refused before any is invited', 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants/new');
 
-	await page.getByTestId('invite-email').fill(many.join('\n'));
+	await paste(page, many.join('\n'));
+	await expect(page.getByTestId('invite-email-chip')).toHaveCount(50);
+	await expect(page.getByTestId('invite-email')).toHaveValue(many[50]!);
+	await expect(page.getByTestId('invite-email-problem')).toHaveText(
+		'At most 50 addresses at a time.'
+	);
+
+	// The fifty-first is still in the field, so the form is not sent.
 	await page.getByTestId('invite-tier-request').check();
 	await page.getByTestId('invite-send').click();
-
-	await expect(page.getByTestId('invite-error')).toHaveText('At most 50 addresses at a time.');
+	await expect(page.getByTestId('invite-email')).toBeFocused();
 	expect(
 		await db.select({ id: requester.id }).from(requester).where(inArray(requester.email, many))
 	).toHaveLength(0);
 });
 
-test('a name with several addresses is refused rather than given to all of them', async ({
+test('a known address is picked from the suggestions by keyboard, and its domain fills in the company', async ({
 	page
 }) => {
 	const stamp = randomUUID().slice(0, 8);
+	const domain = `known-${stamp}.example`;
+	const known = `kim-${stamp}@${domain}`;
+	const colleague = `lou-${stamp}@${domain}`;
+	await db.insert(requester).values({
+		email: known,
+		name: 'Kim Known',
+		company: `Known ${stamp} GmbH`,
+		companyDomain: domain,
+		locale: 'en'
+	});
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants/new');
 
-	await page
-		.getByTestId('invite-email')
-		.fill(`one-${stamp}@names-${stamp}.example\ntwo-${stamp}@names-${stamp}.example`);
-	await page.getByTestId('invite-name').fill('Ingrid Invitee');
-	await page.getByTestId('invite-tier-request').check();
-	await page.getByTestId('invite-send').click();
+	const field = page.getByTestId('invite-email');
+	await field.pressSequentially(`kim-${stamp}`);
+	await expect(field).toHaveAttribute('aria-expanded', 'true');
+	const option = page.getByRole('option', { name: new RegExp(known) });
+	await expect(option).toBeVisible();
+	await field.press('ArrowDown');
+	await expect(option).toHaveAttribute('aria-selected', 'true');
+	await expect(field).toHaveAttribute('aria-activedescendant', (await option.getAttribute('id'))!);
+	await field.press('Enter');
 
-	await expect(page.getByTestId('invite-error')).toHaveText(
-		'A name can only be given when you invite one person. Leave it empty to invite several.'
-	);
+	await expect(chip(page, known)).toContainText('Kim Known');
+	await expect(field).toHaveValue('');
+	await expect(field).toBeFocused();
+
+	// A new address at the same domain: the company is the one known there.
+	await field.pressSequentially(colleague);
+	await field.press('Enter');
+	await page.locator(`[data-chip="${colleague}"]`).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByTestId('invite-company')).toHaveValue(`Known ${stamp} GmbH`);
+	await expect(page.getByTestId('invite-name')).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(page.locator(`[data-chip="${colleague}"]`)).toBeFocused();
+
+	// Backspace in the empty field marks the last chip, and a second removes it.
+	await field.focus();
+	await field.press('Backspace');
+	await expect(chip(page, colleague)).toBeVisible();
+	await field.press('Backspace');
+	await expect(chip(page, colleague)).toHaveCount(0);
+	await expect(chip(page, known)).toBeVisible();
 });
 
 test('one address is still the single invitation, and lands on the grants list', async ({
@@ -173,7 +266,7 @@ test('one address is still the single invitation, and lands on the grants list',
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants/new');
 
-	await page.getByTestId('invite-email').fill(`single-${randomUUID().slice(0, 8)}@single.example`);
+	await addAddresses(page, [`single-${randomUUID().slice(0, 8)}@single.example`]);
 	await page.getByTestId('invite-tier-request').check();
 	await page.getByTestId('invite-send').click();
 
@@ -187,13 +280,13 @@ test('an address that already holds access is skipped, and says so', async ({ pa
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants/new');
-	await page.getByTestId('invite-email').fill(held);
+	await addAddresses(page, [held]);
 	await page.getByTestId('invite-tier-request').check();
 	await page.getByTestId('invite-send').click();
 	await expect(page).toHaveURL(/\/en\/admin\/grants$/);
 
 	await gotoAdmin(page, '/en/admin/grants/new');
-	await page.getByTestId('invite-email').fill(`${held}\n${fresh}`);
+	await addAddresses(page, [held, fresh]);
 	await page.getByTestId('invite-tier-request').check();
 	await page.getByTestId('invite-send').click();
 
@@ -233,7 +326,7 @@ test('the same form posted twice without JavaScript sends once', async ({ page }
 	// framework answers an action with its JSON envelope instead of the page.
 	const post = () =>
 		page.request.post('/en/admin/grants/new', {
-			form: { email: addresses.join('\n'), tiers: 'request', termDays: '30', token },
+			form: { addresses: addresses.join(', '), tiers: 'request', termDays: '30', token },
 			headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
 			maxRedirects: 0
 		});
@@ -261,4 +354,31 @@ test('the same form posted twice without JavaScript sends once', async ({ page }
 				)
 			)
 	).toHaveLength(2);
+});
+
+test.describe('without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('the plain field invites comma-separated addresses', async ({ page }) => {
+		const stamp = randomUUID().slice(0, 8);
+		const addresses = [
+			`plain-a-${stamp}@plain-${stamp}.example`,
+			`plain-b-${stamp}@plain-${stamp}.example`
+		];
+
+		await signInAsAdmin(page);
+		await page.goto('/en/admin/grants/new');
+
+		await page.getByLabel('Email addresses').fill(addresses.join(', '));
+		await page.getByTestId('invite-tier-request').check();
+		await page.getByTestId('invite-send').click();
+
+		await expect(page.getByTestId('invite-results')).toContainText('2 invited, 0 not invited');
+		expect(
+			await db
+				.select({ id: requester.id })
+				.from(requester)
+				.where(inArray(requester.email, addresses))
+		).toHaveLength(2);
+	});
 });
