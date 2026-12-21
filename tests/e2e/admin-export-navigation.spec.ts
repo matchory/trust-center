@@ -46,6 +46,14 @@ for (const [download, page] of DOWNLOADS) {
 			expect(refused.headers()['location'], site).toBe(page);
 		}
 
+		// A browser that sends no `Sec-Fetch-Site` is judged by where it came from.
+		const referred = await browser.request.get(download, {
+			headers: { referer: 'https://elsewhere.example/page' },
+			maxRedirects: 0
+		});
+		expect(referred.status(), 'referer').toBe(303);
+		expect(referred.headers()['location'], 'referer').toBe(page);
+
 		const answered = await browser.request.get(download, {
 			headers: { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate' },
 			maxRedirects: 0

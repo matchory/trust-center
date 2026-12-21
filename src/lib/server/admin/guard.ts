@@ -25,13 +25,26 @@ export function requireAdminRole(locals: App.Locals, message: string): { id: str
  * a top-level navigation from anywhere, and these downloads write an audit
  * event: a link on another site would record an export in the person's name
  * that they never asked for. `page` is the console path, unprefixed.
+ *
+ * A browser too old to send `Sec-Fetch-Site` is judged by `Referer` instead.
+ * With neither the request is answered: a referrer policy of `no-referrer` is
+ * a person's to choose, and a download typed or bookmarked sends neither.
  */
 export function redirectForeignNavigation(
-	event: Pick<RequestEvent, 'request' | 'locals'>,
+	event: Pick<RequestEvent, 'request' | 'locals' | 'url'>,
 	page: string
 ): void {
-	const site = event.request.headers.get('sec-fetch-site');
-	if (site === 'cross-site' || site === 'same-site') {
-		redirect(303, localizePath(page, event.locals.locale));
+	if (foreign(event)) redirect(303, localizePath(page, event.locals.locale));
+}
+
+function foreign({ request, url }: Pick<RequestEvent, 'request' | 'url'>): boolean {
+	const site = request.headers.get('sec-fetch-site');
+	if (site !== null) return site === 'cross-site' || site === 'same-site';
+	const referer = request.headers.get('referer');
+	if (referer === null) return false;
+	try {
+		return new URL(referer).origin !== url.origin;
+	} catch {
+		return true;
 	}
 }
