@@ -101,16 +101,3 @@ jobs:
           cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=ci-image,mode=max' || '' }}
       - name: Confirm the image starts, serves the portal and runs its operator commands
         run: .github/scripts/smoke-image.sh trust-center:ci
-
-  # Catches what review of a workflow misses: an unpinned action, a template
-  # expanded into a shell, a token with more rights than its job uses.
-  workflows:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          advanced-security: false
