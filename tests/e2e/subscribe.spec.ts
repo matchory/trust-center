@@ -4,6 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { subscription } from '../../src/lib/server/db/schema';
 import { lastMailUrl } from '../helpers/db';
+import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { awaitHydration } from '../helpers/hydration';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -11,13 +12,22 @@ if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example'
 
 let db: Db;
 let closeDb: () => Promise<void>;
+let seed: PortalSeed | undefined;
 
-test.beforeAll(() => {
+// A topic is offered only while the portal shows what it is about, so every
+// case here needs a document, a subprocessor, a certification and an update
+// published. Its own, with fresh slugs: what other files publish is theirs.
+test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	seed = await seedPortal(db);
 });
 
 test.afterAll(async () => {
-	await closeDb();
+	try {
+		if (seed) await cleanupPortal(db, seed);
+	} finally {
+		await closeDb();
+	}
 });
 
 // Every case below waits for hydration before touching the subscribe form:
@@ -93,6 +103,8 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 
 	await page.getByTestId('manage-topic-document').check();
 	await page.getByTestId('manage-save').click();
+	// The save says it took, rather than redrawing the same page in silence.
+	await expect(page.getByTestId('manage-saved')).toHaveText('Ihre Änderungen sind gespeichert.');
 	await expect(page.getByTestId('manage-topic-document')).toBeChecked();
 
 	// The same rule as the subscribe form: a save with no topics is refused
@@ -112,6 +124,22 @@ test('subscribe, confirm, manage, unsubscribe', async ({ page }) => {
 	await expect(page.getByTestId('manage-gone')).toBeVisible();
 	const remaining = await db.select().from(subscription).where(eq(subscription.email, email));
 	expect(remaining).toHaveLength(0);
+	// Leaving took one click, so the way back is right there.
+	await expect(page.getByTestId('manage-subscribe-again')).toHaveAttribute('href', '/de/subscribe');
+
+	// The old link from a mail: said for what it is, still a 404, and the same
+	// answer a token that never existed gets.
+	for (const url of [manageUrl, '/de/subscribe/manage?token=no-such-token']) {
+		const response = await page.goto(url);
+		expect(response?.status(), url).toBe(404);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+			'Dieser Link funktioniert nicht mehr'
+		);
+		await expect(page.getByTestId('manage-subscribe-again')).toHaveAttribute(
+			'href',
+			'/de/subscribe'
+		);
+	}
 });
 
 test('the form names its two groups, preselects every topic and says what happens', async ({
@@ -129,7 +157,9 @@ test('the form names its two groups, preselects every topic and says what happen
 	for (const topic of TOPICS) {
 		await expect(page.getByTestId(`subscribe-topic-${topic}`)).toBeChecked();
 	}
-	await expect(topics).toContainText('Document');
+	// Plural, as topics: one subscribes to documents, not to "Document".
+	await expect(topics).toContainText('Documents');
+	await expect(topics).toContainText('Security advisories');
 	await expect(topics).toContainText('New documents and new versions.');
 	await expect(topics).toContainText('Subprocessors added, replaced or removed.');
 	await expect(topics).toContainText('When something may require action on your side.');

@@ -1,8 +1,10 @@
 import { hasRequestableDocument } from '#lib/server/access/requests.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { hasPublicCertification } from '#lib/server/content/certifications.ts';
 import { presentSections } from '#lib/server/content/presence.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
+import { offeredTopics } from '#lib/portal/update-kinds.ts';
 import type { LayoutServerLoad } from './$types';
 
 // No `setHeaders` here, deliberately: this load runs for every portal page,
@@ -12,14 +14,19 @@ import type { LayoutServerLoad } from './$types';
 // and the same for every visitor, so it changes neither answer.
 export const load: LayoutServerLoad = async ({ locals }) => {
 	const db = getDb();
-	const [present, canRequest] = await Promise.all([
+	const [present, canRequest, hasCertification] = await Promise.all([
 		presentSections(db, { locale: locals.locale, defaultLocale: getConfig().defaultLocale }),
-		hasRequestableDocument(db)
+		hasRequestableDocument(db),
+		hasPublicCertification(db)
 	]);
 	// An array in display order rather than the Set, so layout data serialises
 	// and every consumer iterates in the same order.
+	const sections = PORTAL_SECTIONS.map((section) => section.key).filter((key) => present.has(key));
 	return {
-		sections: PORTAL_SECTIONS.map((section) => section.key).filter((key) => present.has(key)),
+		sections,
+		// The subscription topics worth offering; none, and nothing links the
+		// subscribe page.
+		topics: offeredTopics(sections, hasCertification),
 		// No `SMTP_URL` is a supported deployment: mail is queued and never sent.
 		// Every page that promises a link by email says so instead of promising.
 		mailOff: !getConfig().mail.smtpUrl,

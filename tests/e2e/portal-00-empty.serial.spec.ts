@@ -104,3 +104,14 @@ test('with nothing gated published, nothing offers a request that could ask for 
 	await expect(page.getByTestId('request-submit')).toHaveCount(0);
 	await expect(page.getByTestId('request-steps')).toHaveCount(0);
 });
+
+test('with nothing to announce, the subscribe page offers no topic and nothing links it', async ({
+	page
+}) => {
+	await page.goto('/en/subscribe');
+	await expect(page.getByTestId('subscribe-nothing')).toHaveText(
+		'There are no topics to subscribe to yet.'
+	);
+	await expect(page.getByTestId('subscribe-submit')).toHaveCount(0);
+	await expect(page.getByTestId('footer-subscribe')).toHaveCount(0);
+});

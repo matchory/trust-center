@@ -10,6 +10,16 @@ export function publishedCertification() {
 	return eq(certification.published, true);
 }
 
+/** Whether the portal shows any certification: the one subscription topic with no section. */
+export async function hasPublicCertification(db: Db): Promise<boolean> {
+	const [row] = await db
+		.select({ id: certification.id })
+		.from(certification)
+		.where(publishedCertification())
+		.limit(1);
+	return row !== undefined;
+}
+
 export async function listPublicCertifications(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }

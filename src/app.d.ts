@@ -11,6 +11,9 @@ declare global {
 			 */
 			code?:
 				| 'search-throttled'
+				// A manage link whose subscription no longer exists, worded for the
+				// subscriber holding an old mail rather than as a mistyped address.
+				| 'subscription-link'
 				| 'sign-in-failed'
 				// A console refusal the error pages word for what the person can do:
 				// a role that does not include the page, a consent form issued to

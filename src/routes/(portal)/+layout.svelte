@@ -69,6 +69,6 @@
 		securityContactEmail={data.branding.securityContactEmail}
 		vulnerabilityPolicyUrl={data.branding.vulnerabilityPolicyUrl}
 		statusPageUrl={data.branding.statusPageUrl}
-		subscribe={!data.mailOff}
+		subscribe={!data.mailOff && data.topics.length > 0}
 	/>
 </div>
