@@ -17,5 +17,7 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 	if (!sections.includes('subprocessors')) error(404, 'Not found');
 
 	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
-	return { current, former };
+	// The moment the list was split into current and former, so "since" and
+	// "from" are decided by the same clock, and the hydrated page agrees.
+	return { current, former, renderedAt: Date.now() };
 };

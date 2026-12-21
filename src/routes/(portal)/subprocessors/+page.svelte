@@ -3,6 +3,7 @@
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
+	import VendorLogo from '#lib/components/VendorLogo.svelte';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -43,11 +44,14 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_subprocessors()}</h1>
-	<p class="p-noprint mt-3">
-		<a href={localizePath('/subscribe', data.locale)} class="p-link">
-			{m.portal_subprocessors_subscribe_link()}
-		</a>
-	</p>
+	<!-- Only where mail is sent: without it the subscribe page can only say so. -->
+	{#if !data.mailOff}
+		<p class="p-noprint mt-3">
+			<a href={localizePath('/subscribe', data.locale)} class="p-link">
+				{m.portal_subprocessors_subscribe_link()}
+			</a>
+		</p>
+	{/if}
 </header>
 
 {#if data.current.length === 0 && data.former.length === 0}
@@ -96,15 +100,22 @@
 			{#each rows as row (row.id)}
 				<tr id="subprocessor-{row.slug}" data-testid="subprocessor-{row.slug}">
 					<td class="align-top">
-						<span class="block font-medium">{row.name}</span>
+						<span class="flex items-center gap-3">
+							<VendorLogo url={row.logoUrl} name={row.name} size="sm" />
+							<span class="font-medium">{row.name}</span>
+						</span>
 						{#if row.isPurposeFallback}<FallbackNotice locale={row.purposeLocale} />{/if}
 						<!-- Only when it adds something: most are registered under the name they trade as. -->
 						{#if row.legalEntity !== row.name}
 							<span class="block p-small text-ink-muted">{row.legalEntity}</span>
 						{/if}
 						{#if row.startedAt}
+							<!-- A start still ahead is the announcement itself: "since" a day
+							     that has not come would be untrue. -->
 							<span class="block p-small text-ink-muted">
-								{m.subprocessors_since({ date: formatDay(row.startedAt, data.locale) })}
+								{(row.startedAt.getTime() > data.renderedAt
+									? m.subprocessors_from
+									: m.subprocessors_since)({ date: formatDay(row.startedAt, data.locale) })}
 							</span>
 						{/if}
 						{#if row.endedAt}
