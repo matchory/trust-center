@@ -1064,6 +1064,7 @@
 	"audit_sentence_purged": "{actor} löschte {subject} unwiderruflich",
 	"audit_sentence_reallowed": "{actor} erlaubte {subject} wieder",
 	"audit_sentence_recorded": "{actor} erfasste {subject}",
+	"audit_sentence_reordered": "{actor} ordnete {subject} neu",
 	"audit_sentence_refresh_reissued": "{actor} stellte für {subject} einen zweiten Token-Satz zu einem bereits verwendeten Refresh-Token aus",
 	"audit_sentence_refresh_refused": "{actor} verweigerte die Erneuerung der Tokens für {subject}",
 	"audit_sentence_rejected": "{actor} lehnte {subject} ab",

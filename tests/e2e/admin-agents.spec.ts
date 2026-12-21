@@ -107,7 +107,6 @@ async function pendingPublish(grantId: string) {
 			slug: row!.slug,
 			groupId,
 			status: row!.status,
-			position: row!.position,
 			published: true,
 			evidence: []
 		},

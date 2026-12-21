@@ -129,6 +129,7 @@ export const AUDIT_VERB_SENTENCE = {
 	purged: m.audit_sentence_purged,
 	reallowed: m.audit_sentence_reallowed,
 	recorded: m.audit_sentence_recorded,
+	reordered: m.audit_sentence_reordered,
 	refresh_reissued: m.audit_sentence_refresh_reissued,
 	refresh_refused: m.audit_sentence_refresh_refused,
 	rejected: m.audit_sentence_rejected,
@@ -679,6 +680,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control.deleted': { kind: 'control', name: nameOnly },
 	'control_group.created': { kind: 'control_group', name: named },
 	'control_group.updated': { kind: 'control_group', name: nameOnly },
+	// A control action about the group: the order is the group's list, not any one control.
+	'control.reordered': { kind: 'control_group', name: nameOnly },
 	'control_group.deleted': { kind: 'control_group', name: nameOnly },
 
 	// --- Posture statements --------------------------------------------------

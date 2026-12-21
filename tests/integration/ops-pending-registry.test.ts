@@ -86,7 +86,6 @@ it('confirms a real controls.update with only ops/pending loaded', async () => {
 			slug: row!.slug,
 			groupId,
 			status: row!.status,
-			position: row!.position,
 			published: true,
 			evidence: []
 		},

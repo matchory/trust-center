@@ -124,7 +124,6 @@ test('a secret client gets a token, creates a control and publishes it', async (
 			slug: row.slug,
 			groupId,
 			status: row.status,
-			position: row.position,
 			published: true,
 			evidence: []
 		}

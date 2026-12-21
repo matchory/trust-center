@@ -167,7 +167,6 @@ function updateInput(current: AdminControl, overrides: Record<string, unknown> =
 		slug: current.slug,
 		groupId,
 		status: 'implemented',
-		position: 3,
 		published: false,
 		evidence: [],
 		...overrides
@@ -188,12 +187,13 @@ describe('control operations', () => {
 		const id = await person();
 		const created = await newControl(inConsole(id));
 
-		const updated = (await run('controls.update', inConsole(id), updateInput(created))) as {
-			position: number;
-			updatedAt: string;
-		};
+		const updated = (await run(
+			'controls.update',
+			inConsole(id),
+			updateInput(created, { status: 'planned' })
+		)) as { status: string; updatedAt: string };
 
-		expect(updated.position).toBe(3);
+		expect(updated.status).toBe('planned');
 		expect(updated.updatedAt).not.toBe(created.updatedAt);
 		const [event] = await events('control.updated', created.id);
 		expect(event).toMatchObject({
@@ -201,8 +201,7 @@ describe('control operations', () => {
 			meta: {
 				slug: created.slug,
 				groupId,
-				status: 'implemented',
-				position: 3,
+				status: 'planned',
 				published: false,
 				evidenceIds: []
 			}
@@ -212,17 +211,19 @@ describe('control operations', () => {
 	it('a stale update is a conflict with reason stale', async () => {
 		const id = await person();
 		const created = await newControl(inConsole(id));
-		await run('controls.update', inConsole(id), updateInput(created, { position: 1 }));
+		await run('controls.update', inConsole(id), updateInput(created, { status: 'planned' }));
 
 		// The agent still holds the first copy.
 		expect(
-			await caught(run('controls.update', inConsole(id), updateInput(created, { position: 9 })))
+			await caught(
+				run('controls.update', inConsole(id), updateInput(created, { status: 'not_applicable' }))
+			)
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt', reason: 'stale' });
 		expect(await events('control.updated', created.id)).toHaveLength(1);
 		const current = (await run('controls.get', inConsole(id), { id: created.id })) as {
-			position: number;
+			status: string;
 		};
-		expect(current.position).toBe(1);
+		expect(current.status).toBe('planned');
 	});
 
 	// Agents send ids they made up; one that names nothing is the caller's
@@ -258,15 +259,10 @@ describe('control operations', () => {
 
 	// What Postgres would refuse is refused before it is asked: a database
 	// error is a fault, and its message is no answer to give an agent.
-	it('a position outside the column and a NUL in text are invalid, not faults', async () => {
+	it('a NUL in text is invalid, not a fault', async () => {
 		const id = await person();
 		const created = await newControl(inConsole(id));
 
-		expect(
-			await caught(
-				run('controls.update', inConsole(id), updateInput(created, { position: 3_000_000_000 }))
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
 		expect(
 			await caught(
 				run('controls.set_translations', inConsole(id), {
@@ -335,7 +331,6 @@ describe('control operations', () => {
 					agent,
 					updateInput(created, {
 						published: true,
-						position: 0,
 						expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
 					})
 				)
@@ -358,9 +353,7 @@ describe('control operations', () => {
 		const created = await newControl(agent);
 
 		expect(
-			await caught(
-				run('controls.update', agent, updateInput(created, { published: true, position: 0 }))
-			)
+			await caught(run('controls.update', agent, updateInput(created, { published: true })))
 		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
 		const current = (await run('controls.get', agent, { id: created.id })) as AdminControl;
 		expect(current.published).toBe(false);
@@ -376,7 +369,11 @@ describe('control operations', () => {
 
 		expect(
 			await caught(
-				run('controls.update', agent, updateInput(created, { published: true, position: 9 }))
+				run(
+					'controls.update',
+					agent,
+					updateInput(created, { published: true, slug: `${created.slug}-x` })
+				)
 			)
 		).toMatchObject({ code: 'invalid' });
 		const waiting = await db
@@ -498,7 +495,11 @@ describe('control operations', () => {
 				run(
 					'controls.update',
 					agent,
-					updateInput(published, { published: true, status: 'not_applicable', position: 9 })
+					updateInput(published, {
+						published: true,
+						status: 'not_applicable',
+						slug: `${created.slug}-x`
+					})
 				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'status' });
@@ -543,13 +544,9 @@ describe('control operations', () => {
 		const id = await person();
 		const agent = await agentOf(id);
 		const created = await newControl(inConsole(id));
-		// The newly created control's position is 0 and its status implemented;
-		// the console publishes it, changing nothing else.
-		await run(
-			'controls.update',
-			inConsole(id),
-			updateInput(created, { published: true, position: 0 })
-		);
+		// The newly created control's status is implemented; the console
+		// publishes it, changing nothing else.
+		await run('controls.update', inConsole(id), updateInput(created, { published: true }));
 
 		const refusal = (await caught(run('controls.delete', agent, { id: created.id }))) as {
 			code: string;
@@ -678,7 +675,7 @@ describe('control operations', () => {
 		const agent = await agentOf(id);
 		const created = await newControl(agent);
 
-		await run('controls.update', agent, updateInput(created, { position: 5 }));
+		await run('controls.update', agent, updateInput(created, { status: 'planned' }));
 
 		const [event] = await events('control.updated', created.id);
 		expect(event).toMatchObject({
@@ -838,7 +835,7 @@ describe('a control is named by its title', () => {
 		controls.push(created.id);
 
 		const refusal = (await caught(
-			run('controls.update', agent, updateInput(created, { published: true, position: 0 }))
+			run('controls.update', agent, updateInput(created, { published: true }))
 		)) as { pendingActionId: string };
 		const { db, schema } = await modules();
 		const [pending] = await db
@@ -861,5 +858,138 @@ describe('a control is named by its title', () => {
 		await run('controls.delete', inConsole(id), { id: created.id });
 		const [event] = await events('control.deleted', created.id);
 		expect(event?.meta).toEqual({ name });
+	});
+});
+
+// Order is the list's, not the control's (console editor spec): one call
+// writes a group's whole order, and no control's version moves with it.
+describe('controls.reorder', () => {
+	type Row = { id: string; slug: string; position: number; updatedAt: string };
+
+	async function groupOf(actor: Actor, titles: string[]) {
+		const group = (await run('control_groups.create', actor, {
+			slug: `ops-reorder-${randomUUID().slice(0, 8)}`,
+			translations: { en: { name: 'Access' } }
+		})) as { id: string };
+		groups.push(group.id);
+		const rows: Row[] = [];
+		for (const [index, title] of titles.entries()) {
+			const created = (await run('controls.create', actor, {
+				slug: `ops-reorder-${index}-${randomUUID().slice(0, 8)}`,
+				groupId: group.id,
+				status: 'implemented',
+				translations: { en: { title } }
+			})) as Row;
+			controls.push(created.id);
+			rows.push(created);
+		}
+		return { groupId: group.id, rows };
+	}
+
+	async function read(actor: Actor, ids: string[]) {
+		return Promise.all(ids.map((id) => run('controls.get', actor, { id }) as Promise<Row>));
+	}
+
+	it('reorder writes the order and leaves every version alone', async () => {
+		const id = await person();
+		const { groupId: group, rows } = await groupOf(inConsole(id), ['A', 'B', 'C']);
+		const [a, b, c] = await read(
+			inConsole(id),
+			rows.map((row) => row.id)
+		);
+
+		await run('controls.reorder', inConsole(id), { groupId: group, ids: [c!.id, a!.id, b!.id] });
+
+		const [a2, b2, c2] = await read(inConsole(id), [a!.id, b!.id, c!.id]);
+		expect([c2!.position, a2!.position, b2!.position]).toEqual([0, 1, 2]);
+		expect([a2!.updatedAt, b2!.updatedAt, c2!.updatedAt]).toEqual([
+			a!.updatedAt,
+			b!.updatedAt,
+			c!.updatedAt
+		]);
+		const [event] = await events('control.reordered', group);
+		expect(event).toMatchObject({
+			actorId: id,
+			subjectType: 'control_group',
+			meta: { ids: [c!.id, a!.id, b!.id] }
+		});
+	});
+
+	it('reorder refuses a list that is not exactly the group controls', async () => {
+		const id = await person();
+		const { groupId: group, rows } = await groupOf(inConsole(id), ['A', 'B', 'C']);
+		const { rows: others } = await groupOf(inConsole(id), ['X']);
+		const [a, b, c] = rows.map((row) => row.id);
+		const before = (await read(inConsole(id), [a!, b!, c!])).map((row) => row.position);
+
+		for (const ids of [
+			[c, a],
+			[c, a, b, others[0]!.id],
+			[c, a, a, b]
+		]) {
+			expect(
+				await caught(run('controls.reorder', inConsole(id), { groupId: group, ids })),
+				JSON.stringify(ids)
+			).toMatchObject({ code: 'precondition', field: 'ids' });
+		}
+		expect((await read(inConsole(id), [a!, b!, c!])).map((row) => row.position)).toEqual(before);
+		expect(await events('control.reordered', group)).toEqual([]);
+	});
+
+	it('an agent reorder is allowed, and waits when controls are under review and a published control moves', async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		const { groupId: group, rows } = await groupOf(inConsole(id), ['A', 'B', 'C']);
+		const [a, b, c] = rows.map((row) => row.id);
+
+		// Review off: the agent reorders at once.
+		await run('controls.reorder', agent, { groupId: group, ids: [b, a, c] });
+		expect(await events('control.reordered', group)).toHaveLength(1);
+
+		const [current] = await read(inConsole(id), [a!]);
+		await run('controls.update', inConsole(id), {
+			id: a,
+			expectedUpdatedAt: current!.updatedAt,
+			slug: rows[0]!.slug,
+			groupId: group,
+			status: 'implemented',
+			published: true,
+			evidence: []
+		});
+
+		await setReviewedTypes(db, ['controls']);
+		try {
+			const refusal = (await caught(
+				run('controls.reorder', agent, { groupId: group, ids: [c, b, a] })
+			)) as { code: string; pendingActionId: string };
+			expect(refusal).toMatchObject({ code: 'confirmation_required' });
+			const [waiting] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.description).toBe(
+				'Reorder the controls of group \u201cAccess\u201d: \u201cC\u201d, \u201cB\u201d, \u201cA\u201d'
+			);
+			expect(await events('control.reordered', group)).toHaveLength(1);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	// zod strips what a schema does not name, so an old client that still
+	// sends a position is not broken: it just stops moving rows.
+	it('update ignores a position it is sent', async () => {
+		const id = await person();
+		const created = await newControl(inConsole(id));
+
+		const updated = (await run(
+			'controls.update',
+			inConsole(id),
+			updateInput(created, { status: 'planned', position: 9 })
+		)) as { position: number; status: string };
+
+		expect(updated).toMatchObject({ status: 'planned', position: 0 });
 	});
 });

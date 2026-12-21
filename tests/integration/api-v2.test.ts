@@ -217,7 +217,6 @@ const controlBody = (slug: string, change: Record<string, unknown> = {}) => ({
 	slug,
 	groupId,
 	status: 'planned',
-	position: 0,
 	published: false,
 	evidence: [],
 	...change
@@ -278,7 +277,7 @@ describe('/api/v2', () => {
 		const response = await rest('PUT', `/controls/${created.id}`, {
 			token: agent.token,
 			ifMatch: read.headers.get('etag')!,
-			body: controlBody(created.slug, { status: 'implemented', position: 1 })
+			body: controlBody(created.slug, { status: 'implemented' })
 		});
 		expect(response.status).toBe(200);
 		expect(response.headers.get('cache-control')).toBe('no-store');
@@ -310,17 +309,17 @@ describe('/api/v2', () => {
 		const first = await rest('PUT', `/controls/${created.id}`, {
 			token,
 			ifMatch: `"${created.updatedAt}"`,
-			body: controlBody(created.slug, { position: 1 })
+			body: controlBody(created.slug, { status: 'implemented' })
 		});
 		expect(first.status).toBe(200);
 
 		const second = await rest('PUT', `/controls/${created.id}`, {
 			token,
 			ifMatch: first.headers.get('etag')!,
-			body: controlBody(created.slug, { position: 2 })
+			body: controlBody(created.slug, { status: 'in_progress' })
 		});
 		expect(second.status).toBe(200);
-		expect(second.body).toMatchObject({ position: 2 });
+		expect(second.body).toMatchObject({ status: 'in_progress' });
 	});
 
 	it('PUT without If-Match is 428', async () => {

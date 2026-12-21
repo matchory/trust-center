@@ -407,7 +407,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'groupId',
 		'status',
-		'position',
 		'published',
 		'evidenceIds',
 		'confirmedVia',
@@ -419,7 +418,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'groupId',
 		'status',
-		'position',
 		'published',
 		'evidenceIds',
 		'confirmedVia',
@@ -430,6 +428,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'control.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.created': ['name', 'slug'],
 	'control_group.updated': ['name'],
+	// The subject is the group; `ids` is its controls in the order written, and
+	// `confirmedVia` is set when a person confirmed an agent's order under review.
+	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
 
 	// --- Subprocessors -------------------------------------------------------

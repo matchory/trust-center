@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { CONTROL_STATUSES, SHOWN_CONTROL_STATUSES } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
@@ -8,12 +8,19 @@ import {
 	deleteControl,
 	getControlForAdmin,
 	listControlsForAdmin,
+	reorderControls,
 	setControlEvidence,
 	setControlTranslation,
 	updateControl
 } from '../../content/controls';
 import type { Db } from '../../db';
-import { control, controlEvidence, controlTranslation } from '../../db/schema';
+import {
+	control,
+	controlEvidence,
+	controlGroup,
+	controlGroupTranslation,
+	controlTranslation
+} from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -29,7 +36,6 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
-	positionField,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -83,7 +89,6 @@ const REVIEWED = {
 	slug: 'web address',
 	groupId: 'group',
 	status: 'status',
-	position: 'position',
 	evidence: 'evidence'
 } as const;
 const REVIEWED_IDS = ['groupId', 'evidence'] as const;
@@ -179,7 +184,7 @@ export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	title: 'Update control',
 	summary:
-		"Change a control's slug, group, status, position, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one waits.",
+		"Change a control's slug, group, status, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -194,7 +199,6 @@ export const updateControlOp = defineOperation({
 		slug: slugField,
 		groupId: z.string().uuid(),
 		status: z.enum(CONTROL_STATUSES),
-		position: positionField,
 		published: z.boolean(),
 		evidence: idListField
 	}),
@@ -212,7 +216,6 @@ export const updateControlOp = defineOperation({
 				slug: control.slug,
 				groupId: control.groupId,
 				status: control.status,
-				position: control.position,
 				published: control.published,
 				updatedAt: control.updatedAt
 			})
@@ -240,7 +243,6 @@ export const updateControlOp = defineOperation({
 			input.slug === current.slug &&
 			input.groupId === current.groupId &&
 			(!publishing || input.status === current.status) &&
-			input.position === current.position &&
 			sameEvidence;
 		if (!nothingElse) {
 			throw new OpError('invalid', {
@@ -281,7 +283,6 @@ export const updateControlOp = defineOperation({
 			slug: input.slug,
 			groupId: input.groupId,
 			status: input.status,
-			position: input.position,
 			published: input.published
 		};
 		await updateControl(ctx.db, id, meta);
@@ -386,11 +387,139 @@ export const deleteControlOp = defineOperation({
 	}
 });
 
+/** Exactly the group's controls, each once: what a reorder must name. */
+const sameMembers = (ids: readonly string[], order: readonly string[]) =>
+	ids.length === order.length && sameSet(ids, order);
+
+export const reorderControlsOp = defineOperation({
+	name: 'controls.reorder',
+	title: 'Reorder controls',
+	summary:
+		"Set the order of a group's controls: ids is every control of the group, each once, in the new order. When an admin has put controls under review, an order that moves a published control waits for your person.",
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	// Order changes no control's text, status or visibility, so it is the
+	// agent's to set; only under review does moving a published one wait.
+	agent: 'allowed',
+	input: z.object({ groupId: z.string().uuid(), ids: idListField }),
+	output: z.array(controlAdmin),
+	current: async (ctx, input) => {
+		const [group] = await ctx.db
+			.select({ slug: controlGroup.slug })
+			.from(controlGroup)
+			.where(eq(controlGroup.id, input.groupId));
+		if (!group) return null;
+		// The order the console and the portal show: position, then slug.
+		const rows = await ctx.db
+			.select({ id: control.id, slug: control.slug, published: control.published })
+			.from(control)
+			.where(eq(control.groupId, input.groupId))
+			.orderBy(asc(control.position), asc(control.slug));
+		const ids = rows.map((row) => row.id);
+		const titles =
+			ids.length === 0
+				? []
+				: await ctx.db
+						.select({
+							id: controlTranslation.controlId,
+							locale: controlTranslation.locale,
+							title: controlTranslation.title
+						})
+						.from(controlTranslation)
+						.where(inArray(controlTranslation.controlId, ids));
+		const names = await namesOf(
+			ctx.db,
+			controlGroupTranslation.groupId,
+			controlGroupTranslation.name,
+			input.groupId
+		);
+		return {
+			order: ids,
+			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
+			label: named(names, ctx.locale, group.slug),
+			labels: new Map(
+				rows.map((row) => [
+					row.id,
+					named(
+						Object.fromEntries(
+							titles.filter((title) => title.id === row.id).map((t) => [t.locale, t.title])
+						),
+						ctx.locale,
+						row.slug
+					)
+				])
+			)
+		};
+	},
+	// A list that does not name the group's controls is refused by `run`, not
+	// queued for a person to confirm something that cannot apply.
+	review: {
+		type: 'controls',
+		when: (input, current) =>
+			!!current &&
+			sameMembers(input.ids, current.order) &&
+			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
+	},
+	describe: (input, current) =>
+		`Reorder the controls of group ${current?.label ?? input.groupId}: ${input.ids
+			.map((id) => current?.labels.get(id) ?? id)
+			.join(', ')}`,
+	// The order is the whole change and carries no version: confirming applies
+	// it as long as it still names exactly the group's controls.
+	pin: (input) => input,
+	run: async (ctx, input) => {
+		const [group] = await ctx.db
+			.select({ id: controlGroup.id })
+			.from(controlGroup)
+			.where(eq(controlGroup.id, input.groupId));
+		if (!group) throw new OpError('not_found');
+		// Locked, so none of them moves to another group or is deleted between
+		// the check and the write.
+		const members = await ctx.db
+			.select({ id: control.id })
+			.from(control)
+			.where(eq(control.groupId, input.groupId))
+			.for('update');
+		if (
+			!sameMembers(
+				input.ids,
+				members.map((row) => row.id)
+			)
+		) {
+			throw new OpError('precondition', {
+				field: 'ids',
+				detail: 'ids must name every control of the group, each once'
+			});
+		}
+		await reorderControls(ctx.db, input.groupId, input.ids);
+		const names = await namesOf(
+			ctx.db,
+			controlGroupTranslation.groupId,
+			controlGroupTranslation.name,
+			input.groupId
+		);
+		await recordEvent(ctx.db, {
+			action: 'control.reordered',
+			actor: actorToAudit(ctx.actor),
+			subjectType: 'control_group',
+			subjectId: input.groupId,
+			ip: ctx.ip,
+			ua: ctx.ua,
+			meta: { name: auditName(names), ids: input.ids, ...ctx.confirmation }
+		});
+		return (await listControlsForAdmin(ctx.db))
+			.filter((row) => row.groupId === input.groupId)
+			.map(withIsoUpdatedAt);
+	}
+});
+
 export const CONTROL_OPERATIONS = [
 	listControls,
 	getControl,
 	createControlOp,
 	updateControlOp,
+	reorderControlsOp,
 	setControlTranslations,
 	deleteControlOp
 ];

@@ -185,7 +185,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: 'meta',
-		keys: ['slug', 'groupId', 'status', 'position', 'published'],
+		keys: ['slug', 'groupId', 'status', 'published'],
 		note: 'controls.update spreads its parsed input minus id, expectedUpdatedAt and evidence.'
 	},
 	{

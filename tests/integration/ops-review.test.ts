@@ -250,7 +250,7 @@ const CASES: Case[] = [
 			track('control', row.id);
 			if (!publish) return row;
 			return run('controls.update', inConsole(), {
-				...pick(row, ['id', 'slug', 'groupId', 'status', 'position']),
+				...pick(row, ['id', 'slug', 'groupId', 'status']),
 				expectedUpdatedAt: row.updatedAt,
 				evidence: [],
 				published: true
@@ -261,7 +261,7 @@ const CASES: Case[] = [
 				? {
 						op: 'controls.update',
 						input: {
-							...pick(item, ['id', 'slug', 'groupId', 'position', 'published']),
+							...pick(item, ['id', 'slug', 'groupId', 'published']),
 							expectedUpdatedAt: item.updatedAt,
 							evidence: [],
 							status: 'planned'
@@ -301,7 +301,7 @@ const CASES: Case[] = [
 			track('control', control.id);
 			if (publish) {
 				await run('controls.update', inConsole(), {
-					...pick(control, ['id', 'slug', 'groupId', 'status', 'position']),
+					...pick(control, ['id', 'slug', 'groupId', 'status']),
 					expectedUpdatedAt: control.updatedAt,
 					evidence: [],
 					published: true

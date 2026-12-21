@@ -1064,6 +1064,7 @@
 	"audit_sentence_purged": "{actor} erased {subject}",
 	"audit_sentence_reallowed": "{actor} allowed {subject} to connect again",
 	"audit_sentence_recorded": "{actor} recorded {subject}",
+	"audit_sentence_reordered": "{actor} reordered {subject}",
 	"audit_sentence_refresh_reissued": "{actor} issued a second token set to {subject} for a refresh token already used",
 	"audit_sentence_refresh_refused": "{actor} refused to renew the tokens for {subject}",
 	"audit_sentence_rejected": "{actor} rejected {subject}",

@@ -41,7 +41,6 @@ export const actions: Actions = {
 			slug: form.get('slug'),
 			groupId: form.get('groupId'),
 			status: form.get('status'),
-			position: Number(form.get('position') ?? 0),
 			published: form.get('published') === 'on',
 			// The complete set every time, so an empty selection clears it.
 			evidence: form.getAll('evidence').map(String)

@@ -384,7 +384,6 @@ describe('/mcp', () => {
 				slug: created.slug,
 				groupId,
 				status: 'implemented',
-				position: 1,
 				published: false,
 				evidence: []
 			}
@@ -429,7 +428,6 @@ describe('/mcp', () => {
 				groupId,
 				// The control as created, published: a publish asks for nothing else.
 				status: 'planned',
-				position: 0,
 				published: true,
 				evidence: []
 			}
@@ -746,7 +744,6 @@ describe('/mcp', () => {
 						slug: created.slug,
 						groupId,
 						status: 'planned',
-						position: 0,
 						published: true,
 						evidence: []
 					}

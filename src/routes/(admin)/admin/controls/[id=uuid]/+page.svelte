@@ -113,10 +113,6 @@
 				</Select>
 			</Field>
 
-			<Field label={m.admin_position()}>
-				<Input name="position" type="number" value={data.control.position} />
-			</Field>
-
 			<Button variant="primary" data-testid="control-save-meta" class="justify-self-start">
 				{m.admin_save()}
 			</Button>

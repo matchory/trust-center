@@ -33,20 +33,20 @@ test('saving a control that changed since the page loaded says so and writes not
 		// Somebody else saves first.
 		await db
 			.update(control)
-			.set({ position: 7, updatedAt: new Date(Date.now() + 60_000) })
+			.set({ status: 'in_progress', updatedAt: new Date(Date.now() + 60_000) })
 			.where(eq(control.id, controlId));
 
-		await page.locator('input[name="position"]').fill('3');
+		await page.locator('select[name="status"]').selectOption('implemented');
 		await page.getByTestId('control-save-meta').click();
 
 		await expect(page.getByTestId('stale-edit')).toHaveText(
 			'This was changed after you opened it, so your changes were not saved. Reload to see the current version.'
 		);
 		const [row] = await db
-			.select({ position: control.position })
+			.select({ status: control.status })
 			.from(control)
 			.where(eq(control.id, controlId));
-		expect(row?.position).toBe(7);
+		expect(row?.status).toBe('in_progress');
 	} finally {
 		await db.delete(control).where(eq(control.id, controlId));
 		await db.delete(controlGroup).where(eq(controlGroup.id, groupId));

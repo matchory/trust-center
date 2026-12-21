@@ -276,7 +276,6 @@ export async function updateControl(
 		groupId: string;
 		status: ControlStatus;
 		published: boolean;
-		position: number;
 	}>
 ): Promise<boolean> {
 	const changed = await db
@@ -285,6 +284,24 @@ export async function updateControl(
 		.where(eq(control.id, id))
 		.returning({ id: control.id });
 	return changed.length > 0;
+}
+
+/**
+ * Writes `position = index` for each id, within the group. It does not touch
+ * `updatedAt`: order is the list's, not part of a control's editable version,
+ * so reordering never turns an open editor's save into a stale conflict.
+ */
+export async function reorderControls(
+	db: Db,
+	groupId: string,
+	ids: readonly string[]
+): Promise<void> {
+	for (const [position, id] of ids.entries()) {
+		await db
+			.update(control)
+			.set({ position })
+			.where(and(eq(control.id, id), eq(control.groupId, groupId)));
+	}
 }
 
 export async function deleteControl(db: Db, id: string): Promise<boolean> {

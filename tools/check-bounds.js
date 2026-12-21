@@ -339,7 +339,10 @@ export const NOT_STORED = [
 		within: 'answers.set_translations:translations.*.*'
 	},
 	// How many rows one call carries: each is its own answer, none a list.
-	{ fields: ['answers.import:rows'] }
+	{ fields: ['answers.import:rows'] },
+	// A group's whole order, which must name every control of the group: it
+	// becomes each control's position, and no list is kept.
+	{ fields: ['controls.reorder:ids'] }
 ];
 
 /**
