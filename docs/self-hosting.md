@@ -557,6 +557,13 @@ last. A `position` an older client sends is ignored. The order is
 tools `control_groups_reorder`, `document_categories_reorder`,
 `answer_categories_reorder`), each taking every id once, in the new order.
 
+**Upgrading to the version where labels have names** (migration `0062`): each
+label gets a display name, which every list and picker in the console shows;
+the key stays what an API client sends and what the audit log records, and it
+cannot be changed. The migration names every existing label by its key, so
+nothing reads differently until you rename them under **Labels**. A new
+label's key is made from its name unless you type one.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 

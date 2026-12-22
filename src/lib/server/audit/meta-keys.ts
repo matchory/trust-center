@@ -144,7 +144,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 
 	// --- Labels and CRM facts ------------------------------------------------
-	'label.created': ['key'],
+	'label.created': ['key', 'name'],
+	// The key travels with the name: it is what the label is known by outside.
+	'label.updated': ['key', 'name'],
 	'label.deleted': [],
 	'api.fact.asserted': ['pattern', 'label'],
 	'api.fact.retracted': ['pattern', 'label'],

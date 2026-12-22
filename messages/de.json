@@ -863,6 +863,33 @@
 	"admin_label_key": "Schlüssel",
 	"admin_label_new": "Neues Merkmal",
 	"admin_label_key_hint": "Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche. Externe Systeme senden den Schlüssel genau so.",
+	"admin_label_delete_sentence": [
+		{
+			"declarations": ["input count", "input name", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "„{name}“ wird gelöscht, mit der {count} Angabe, die API-Clients dazu gemeldet haben. Das lässt sich nicht rückgängig machen.",
+				"countPlural=other": "„{name}“ wird gelöscht, mit den {count} Angaben, die API-Clients dazu gemeldet haben. Das lässt sich nicht rückgängig machen."
+			}
+		}
+	],
+	"admin_label_delete_confirm": "Endgültig löschen",
+	"admin_label_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Zugangsregel verlangt dieses Merkmal. Solange eine Regel es verlangt, lässt es sich nicht löschen.",
+				"countPlural=other": "{count} Zugangsregeln verlangen dieses Merkmal. Solange eine Regel es verlangt, lässt es sich nicht löschen."
+			}
+		}
+	],
+	"admin_label_name_required": "Bitte geben Sie dem Merkmal einen Namen.",
+	"admin_label_key_derived_hint": "Leer lassen, dann wird er aus dem Namen gebildet. Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche; externe Systeme senden ihn genau so, und er lässt sich später nicht ändern.",
+	"admin_label_key_taken": "Diesen Schlüssel hat schon ein anderes Merkmal. Bitte geben Sie einen anderen an.",
+	"admin_label_key_fixed": "Externe Systeme senden diesen Schlüssel, deshalb lässt er sich nicht ändern.",
+	"admin_placeholder_label_name": "Key Account",
+	"admin_fact_label": "Merkmal",
 	"admin_labels_intro": "Externe Systeme melden Merkmale zu einer Domain, und eine Zugangsregel kann ein Merkmal voraussetzen. Gemeldet werden können nur Merkmale, die hier angelegt sind.",
 	"admin_last_saved": "Zuletzt gespeichert am {at}",
 	"admin_library_search_label": "Nach Frage suchen",

@@ -56,7 +56,7 @@ afterAll(async () => {
 });
 
 async function seedLabel(key = `k-${randomUUID().slice(0, 8)}`): Promise<string> {
-	const [row] = await db.insert(label).values({ key }).returning({ id: label.id });
+	const [row] = await db.insert(label).values({ key, name: key }).returning({ id: label.id });
 	createdLabelIds.push(row!.id);
 	return row!.id;
 }
@@ -103,7 +103,7 @@ describe('label schema', () => {
 		const key = `dup-${randomUUID().slice(0, 8)}`;
 		await seedLabel(key);
 
-		const cause = await rejectionCause(db.insert(label).values({ key }));
+		const cause = await rejectionCause(db.insert(label).values({ key, name: key }));
 		expect(cause).toContain('violates unique constraint');
 		expect(cause).toContain('label_key_unique');
 	});

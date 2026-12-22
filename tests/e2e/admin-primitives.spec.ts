@@ -122,6 +122,7 @@ test('a filter matching nothing keeps the header and says so', async ({ page }) 
 	// A key, lowercase with no dots (`^[a-z0-9][a-z0-9_-]*$`), unique per run:
 	// worker processes share one database.
 	const key = `empty-${randomUUID().slice(0, 8)}`;
+	await page.getByTestId('label-name').fill(key);
 	await page.getByTestId('label-key').fill(key);
 	await submitAndWait(page, 'label-create', '?/create');
 

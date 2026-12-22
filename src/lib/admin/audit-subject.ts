@@ -561,6 +561,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// is the whole honest sentence. The facts carry the domain they are about in
 	// `pattern`, which is the clause, not the name.
 	'label.created': { kind: 'label', name: meta('key') },
+	'label.updated': { kind: 'label', name: meta('name') },
 	'label.deleted': { kind: 'label', name: none },
 	'api.fact.asserted': { kind: 'label', name: meta('label'), detail: 'pattern' },
 	'api.fact.retracted': { kind: 'label', name: meta('label'), detail: 'pattern' },

@@ -6,6 +6,7 @@ import {
 	deleteLabel,
 	labelSchema,
 	LabelInUse,
+	labelUsage,
 	listLabels
 } from '#lib/server/access/labels.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
@@ -24,7 +25,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	// The create form opens on "New" (`?new`), a link rather than a script, so
 	// it opens without JavaScript too.
-	return { labels: await listLabels(getDb()), creating: url.searchParams.has('new') };
+	const db = getDb();
+	const [labels, usage] = await Promise.all([listLabels(db), labelUsage(db)]);
+	return {
+		labels: labels.map((label) => ({
+			...label,
+			rules: usage.rules.get(label.id) ?? 0,
+			facts: usage.facts.get(label.id) ?? 0
+		})),
+		creating: url.searchParams.has('new')
+	};
 };
 
 export const actions: Actions = {
@@ -33,7 +43,8 @@ export const actions: Actions = {
 
 		const form = await event.request.formData();
 		const parsed = labelSchema.safeParse({
-			key: form.get('key'),
+			name: form.get('name') ?? '',
+			key: form.get('key') ?? '',
 			description: form.get('description') ?? ''
 		});
 
@@ -62,7 +73,7 @@ export const actions: Actions = {
 			subjectType: 'label',
 			subjectId: id,
 			ip: clientIp(event) ?? undefined,
-			meta: { key: parsed.data.key }
+			meta: { key: parsed.data.key, name: parsed.data.name }
 		});
 
 		// The list without `?new`: the form closes and the new label is in it.

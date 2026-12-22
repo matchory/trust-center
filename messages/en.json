@@ -863,6 +863,33 @@
 	"admin_label_key": "Key",
 	"admin_label_new": "New label",
 	"admin_label_key_hint": "Lowercase letters, digits, hyphens and underscores. External systems send this key exactly as written.",
+	"admin_label_delete_sentence": [
+		{
+			"declarations": ["input count", "input name", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "“{name}” is deleted, with the {count} fact API clients reported for it. This cannot be undone.",
+				"countPlural=other": "“{name}” is deleted, with the {count} facts API clients reported for it. This cannot be undone."
+			}
+		}
+	],
+	"admin_label_delete_confirm": "Delete for good",
+	"admin_label_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} access rule requires this label. While a rule requires it, it cannot be deleted.",
+				"countPlural=other": "{count} access rules require this label. While a rule requires it, it cannot be deleted."
+			}
+		}
+	],
+	"admin_label_name_required": "Please give the label a name.",
+	"admin_label_key_derived_hint": "Leave it empty to make it from the name. Lowercase letters, digits, hyphens and underscores; external systems send it exactly like this, and it cannot be changed later.",
+	"admin_label_key_taken": "Another label already has this key. Please give a different one.",
+	"admin_label_key_fixed": "External systems send this key, so it cannot be changed.",
+	"admin_placeholder_label_name": "Key account",
+	"admin_fact_label": "Label",
 	"admin_labels_intro": "External systems report labels for a domain, and an access rule can require one. Systems can report only the labels listed here.",
 	"admin_last_saved": "Last saved {at}",
 	"admin_library_search_label": "Search by question",

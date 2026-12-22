@@ -18,7 +18,7 @@
 		coverage: Record<Scope, string>;
 		selected?: readonly Scope[];
 		/** What `facts:write` can be limited to. */
-		labels: readonly { id: string; key: string }[];
+		labels: readonly { id: string; key: string; name: string }[];
 		selectedLabels?: readonly string[];
 		error?: string | null;
 	} = $props();
@@ -64,7 +64,8 @@
 					checked={selectedLabels.includes(label.id)}
 					data-testid="api-client-label-{label.key}"
 				/>
-				<span class="font-mono text-sm">{label.key}</span>
+				<span>{label.name}</span>
+				<span class="font-mono text-sm text-ink-muted">{label.key}</span>
 			</label>
 		{:else}
 			<p class="text-sm text-ink-muted">{m.admin_api_client_labels_empty()}</p>

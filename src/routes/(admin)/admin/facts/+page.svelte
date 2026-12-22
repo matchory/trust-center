@@ -15,7 +15,7 @@
 
 	let columns = $derived([
 		{ key: 'pattern', header: m.admin_rule_pattern() },
-		{ key: 'label', header: m.admin_label_key() },
+		{ key: 'label', header: m.admin_fact_label() },
 		{ key: 'assertedBy', header: m.admin_fact_asserted_by() },
 		{ key: 'assertedAt', header: m.admin_fact_asserted_at() },
 		{ key: 'delete', header: '' }
@@ -29,7 +29,8 @@
 		data.facts.map((fact) => ({
 			id: fact.id,
 			pattern: fact.pattern,
-			label: fact.labelKey,
+			label: fact.labelName,
+			labelKey: fact.labelKey,
 			clientName: fact.clientName,
 			assertedAt: fact.assertedAt,
 			satisfiesNoRule: fact.satisfiesNoRule
@@ -60,7 +61,7 @@
 		{rows}
 		{columns}
 		testIdPrefix="fact-row"
-		searchText={(row) => [row.pattern, row.label, row.clientName].join(' ')}
+		searchText={(row) => [row.pattern, row.label, row.labelKey, row.clientName].join(' ')}
 	>
 		{#snippet cell(row, key)}
 			{#if key === 'pattern'}
@@ -71,7 +72,10 @@
 					</Badge>
 				{/if}
 			{:else if key === 'label'}
-				<span class="font-mono text-sm">{row.label}</span>
+				<span class="grid">
+					<span>{row.label}</span>
+					<span class="font-mono text-sm text-ink-muted">{row.labelKey}</span>
+				</span>
 			{:else if key === 'assertedBy'}
 				{row.clientName}
 			{:else if key === 'assertedAt'}

@@ -83,7 +83,7 @@
 					</option>
 					{#each data.labels as label (label.id)}
 						<option value={label.id} selected={label.id === data.rule.requiredLabelId}>
-							{label.key}
+							{label.name}
 						</option>
 					{/each}
 				</Select>

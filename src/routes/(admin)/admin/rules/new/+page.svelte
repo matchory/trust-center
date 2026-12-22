@@ -70,7 +70,7 @@
 				<Select data-testid="rule-required-label" name="requiredLabelId">
 					<option value="">{m.admin_rule_label_none()}</option>
 					{#each data.labels as label (label.id)}
-						<option value={label.id}>{label.key}</option>
+						<option value={label.id}>{label.name}</option>
 					{/each}
 				</Select>
 				<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>

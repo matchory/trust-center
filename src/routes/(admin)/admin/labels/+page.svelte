@@ -18,9 +18,10 @@
 	let listHref = $derived(localizePath('/admin/labels', data.locale));
 	// A refused create keeps its form open: the answer may come back at the
 	// action's own address (without JavaScript), which has no `?new`.
-	let creating = $derived(data.creating || form?.field === 'key');
+	let creating = $derived(data.creating || form?.field === 'key' || form?.field === 'name');
 
 	let columns = $derived([
+		{ key: 'name', header: m.admin_name() },
 		{ key: 'key', header: m.admin_label_key() },
 		{ key: 'description', header: m.admin_label_description() },
 		{ key: 'created', header: m.admin_token_created() },
@@ -36,7 +37,10 @@
 			id: label.key,
 			recordId: label.id,
 			key: label.key,
+			name: label.name,
 			description: label.description,
+			rules: label.rules,
+			facts: label.facts,
 			createdAt: label.createdAt
 		}))
 	);
@@ -56,11 +60,26 @@
 	<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 		<Panel title={m.admin_label_new()}>
 			<div class="grid gap-3">
-				<Field label={m.admin_label_key()} hint={m.admin_label_key_hint()}>
+				<Field
+					label={m.admin_name()}
+					error={form?.field === 'name' ? m.admin_label_name_required() : null}
+					errorTestId="error-name"
+				>
+					<Input
+						data-testid="label-name"
+						name="name"
+						required
+						maxlength={200}
+						placeholder={m.admin_placeholder_label_name()}
+						invalid={form?.field === 'name'}
+					/>
+				</Field>
+
+				<Field label={m.admin_label_key()} hint={m.admin_label_key_derived_hint()}>
 					<Input
 						data-testid="label-key"
 						name="key"
-						required
+						maxlength={50}
 						placeholder={m.admin_placeholder_label_key()}
 						class="font-mono"
 						invalid={form?.field === 'key'}
@@ -72,7 +91,9 @@
 				</Field>
 
 				{#if form?.field === 'key'}
-					<p data-testid="error-key" class="text-sm text-danger">{m.admin_label_key_hint()}</p>
+					<p data-testid="error-key" class="text-sm text-danger">
+						{form?.message === 'duplicate' ? m.admin_label_key_taken() : m.admin_label_key_hint()}
+					</p>
 				{/if}
 
 				<div class="flex flex-wrap items-center gap-2">
@@ -108,22 +129,57 @@
 		{rows}
 		{columns}
 		testIdPrefix="label-row"
-		searchText={(row) => [row.key, row.description ?? ''].join(' ')}
+		searchText={(row) => [row.name, row.key, row.description ?? ''].join(' ')}
 	>
 		{#snippet cell(row, key)}
-			{#if key === 'key'}
-				<span class="font-mono text-sm">{row.key}</span>
+			{#if key === 'name'}
+				<a
+					href={localizePath(`/admin/labels/${row.recordId}`, data.locale)}
+					class="font-medium underline underline-offset-4"
+				>
+					{row.name}
+				</a>
+			{:else if key === 'key'}
+				<span class="font-mono text-sm text-ink-muted">{row.key}</span>
 			{:else if key === 'description'}
 				{row.description ?? '—'}
 			{:else if key === 'created'}
 				{formatDay(row.createdAt, data.locale)}
 			{:else if key === 'delete'}
-				<form method="POST" action="?/delete" use:enhance={guardSubmit}>
-					<input type="hidden" name="id" value={row.recordId} />
-					<Button size="sm" data-testid="label-delete-{row.key}">
-						{m.admin_delete()}
-					</Button>
-				</form>
+				{#if row.rules > 0}
+					<!-- An access rule requires it (RESTRICT): no button that can only be refused. -->
+					<p class="max-w-xs text-sm text-ink-muted" data-testid="label-delete-blocked-{row.key}">
+						{m.admin_label_delete_blocked({ count: row.rules })}
+					</p>
+				{:else}
+					<!-- A confirmation that works without JavaScript: the submit that
+					     deletes is inside, behind the summary, beside what is lost. -->
+					<details class="grid gap-2">
+						<summary
+							data-testid="label-delete-{row.key}"
+							class="inline-flex min-h-8 cursor-pointer list-none items-center rounded-lg border border-line-strong bg-panel px-3 text-sm font-medium text-ink hover:bg-panel-muted [&::-webkit-details-marker]:hidden"
+						>
+							{m.admin_delete()}
+						</summary>
+						<form
+							method="POST"
+							action="?/delete"
+							use:enhance={guardSubmit}
+							class="mt-2 grid max-w-xs gap-2 rounded-lg border border-line bg-panel-muted p-3 text-sm"
+						>
+							<input type="hidden" name="id" value={row.recordId} />
+							<p>{m.admin_label_delete_sentence({ name: row.name, count: row.facts })}</p>
+							<Button
+								size="sm"
+								variant="danger"
+								class="justify-self-start"
+								data-testid="label-delete-{row.key}-confirm"
+							>
+								{m.admin_label_delete_confirm()}
+							</Button>
+						</form>
+					</details>
+				{/if}
 			{/if}
 		{/snippet}
 	</DataTable>

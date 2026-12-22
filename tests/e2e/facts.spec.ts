@@ -32,6 +32,7 @@ test.afterAll(async () => {
  */
 async function createLabelViaAdmin(page: Page, key: string): Promise<void> {
 	await gotoAdmin(page, '/de/admin/labels?new');
+	await page.getByTestId('label-name').fill(key);
 	await page.getByTestId('label-key').fill(key);
 	await submitAndWait(page, 'label-create', '?/create');
 }
