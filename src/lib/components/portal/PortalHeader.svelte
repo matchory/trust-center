@@ -1,9 +1,12 @@
 <script lang="ts">
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { Menu, X } from '@lucide/svelte';
+	import { onMount, tick } from 'svelte';
+	import Drawer from '#lib/components/Drawer.svelte';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import LocaleSwitcher from '#lib/components/portal/LocaleSwitcher.svelte';
-	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
-	import { DEFAULT_ORGANIZATION_NAME } from '#lib/content-types.ts';
+	import PortalWordmark from '#lib/components/portal/PortalWordmark.svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -13,113 +16,133 @@
 		locale,
 		locales,
 		sections,
+		hasGatedDocuments,
 		organizationName,
-		hasLogo,
-		hasDarkLogo,
+		logoUrl,
+		darkLogoUrl,
 		requesterEmail
 	}: {
 		locale: string;
 		locales: readonly string[];
 		sections: readonly PortalSectionKey[];
+		hasGatedDocuments: boolean;
 		organizationName: string;
-		hasLogo: boolean;
-		hasDarkLogo: boolean;
-		/**
-		 * Inside `/access` only, from that subtree's own layout data: the portal's
-		 * layout load reads nothing about a visitor, and a public page never has a
-		 * requester, because the cookie is scoped to `/{locale}/access`.
-		 */
+		logoUrl: string | null;
+		darkLogoUrl: string | null;
 		requesterEmail: string | null;
 	} = $props();
 
-	// Locale-free, because reroute strips the prefix and `/de/documents` is not
-	// a route id. The overview matches only exactly, or it would be current on
-	// every page.
 	let path = $derived(stripLocale(page.url.pathname, COMPILED_LOCALES).path);
 	const isCurrent = (target: string) =>
 		target === '/' ? path === '/' : path === target || path.startsWith(`${target}/`);
 
+	let yourDocumentsCurrent = $derived(path === '/access');
+
+	let inRequestFlow = $derived(path === '/request' || path === '/access/verify');
+
+	let offersRequest = $derived(!requesterEmail && !inRequestFlow && hasGatedDocuments);
+
+	let entries = $derived([
+		{ key: 'overview', path: '/', label: m.nav_overview() },
+		...presentPortalSections(sections).map((section) => ({
+			key: section.key,
+			path: section.path,
+			label: section.label()
+		}))
+	]);
+
 	const NAV_LINK =
 		'block border-b-2 border-transparent py-1 text-ink-muted hover:text-ink aria-[current=page]:border-accent aria-[current=page]:font-medium aria-[current=page]:text-ink';
+	const SECTION_LINK = `${NAV_LINK} min-[900px]:pt-1 min-[900px]:pb-3`;
+	const DRAWER_LINK =
+		'block rounded-[var(--ui-radius)] px-3 py-2.5 text-ink hover:bg-panel-muted aria-[current=page]:bg-accent-surface aria-[current=page]:font-medium aria-[current=page]:text-accent';
+	const MENU_BUTTON =
+		'-mr-2.5 grid size-11 shrink-0 place-items-center rounded-[var(--ui-radius)] text-ink hover:bg-panel-muted';
+
+	/** Until hydration the menu button links to `#portal-menu`, and `:target` unfolds it. */
+	let drawer = $state<Drawer>();
+	let drawerOpen = $state(false);
+	let hydrated = $state(false);
+	const closeDrawer = () => drawer?.close();
+
+	onMount(() => {
+		hydrated = true;
+		// Left by the pre-hydration menu link; a reload would unfold the links again.
+		if (page.url.hash === '#portal-menu') {
+			void tick().then(() =>
+				// eslint-disable-next-line svelte/no-navigation-without-resolve
+				replaceState(`${page.url.pathname}${page.url.search}`, page.state)
+			);
+		}
+	});
 </script>
+
+{#snippet menuIcon()}<Menu size={20} aria-hidden="true" />{/snippet}
 
 <header class="border-b border-line bg-canvas">
 	<div
-		class="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-7 gap-y-3 px-8 py-[18px] p-small"
+		class="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-4 gap-y-3 px-8 py-3 p-small
+			min-[900px]:gap-x-7 min-[900px]:gap-y-2 min-[900px]:pt-[18px] min-[900px]:pb-0"
 	>
-		<!-- `min-w-0` and `wrap-anywhere` below: an organisation name is the
-		     operator's free text, and one long word must wrap rather than widen the
-		     page at 390px. -->
-		<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
-			{#if hasLogo}
-				<PortalLogo
-					name={organizationName}
-					{hasLogo}
-					{hasDarkLogo}
-					ground="page"
-					class="h-5 w-auto"
-					testid="header-logo"
-				/>
-				<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>
-			{:else}
-				<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>
-				<!-- An unnamed portal's stored name is the title; once is enough. -->
-				{#if organizationName !== DEFAULT_ORGANIZATION_NAME}
-					<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>
-				{/if}
-			{/if}
+		<a
+			href={localizePath('/', locale)}
+			class="flex min-w-0 flex-1 items-center gap-3 text-ink min-[900px]:flex-none"
+		>
+			<PortalWordmark {organizationName} {logoUrl} {darkLogoUrl} />
 		</a>
 
-		<!-- Below 900px one strip that scrolls sideways, as the console's navigation
-		     does (console spec §7.4), rather than wrapping into two or three rows
-		     above the page title; no menu button (spec §6.1). Every entry is a
-		     link, so Tab reaches each and the browser scrolls it into view. The
-		     strip is padded and pulled out by the same 4px so the focus ring
-		     (2px, offset 2px) is not clipped by the scroll box, with the text
-		     still aligned to the name above it. Chromium does not scroll a
-		     focused link that is partly in view, so Tab could land on a link
-		     with a sliver showing: the focus handler brings it fully in. -->
-		<nav
-			aria-label={m.portal_nav_label()}
-			onfocusin={(event) =>
-				(event.target as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' })}
-			class="portal-nav p-noprint -mx-1 w-[calc(100%+0.5rem)] overflow-x-auto p-1
-				min-[900px]:mx-0 min-[900px]:w-auto min-[900px]:overflow-visible min-[900px]:p-0"
+		<!-- `hydrated` too: `:target` does not follow `replaceState` clearing the hash. -->
+		<div
+			id="portal-menu"
+			class="p-noprint order-last hidden w-full flex-col gap-3
+				{hydrated ? '' : 'max-[899px]:target:flex'}
+				min-[900px]:order-none min-[900px]:contents"
 		>
-			<ul class="flex gap-x-[22px] gap-y-1 whitespace-nowrap min-[900px]:flex-wrap">
-				<li>
+			<nav aria-label={m.portal_nav_label()} class="min-[900px]:order-last min-[900px]:w-full">
+				<ul
+					class="flex flex-col gap-1 min-[900px]:flex-row min-[900px]:flex-wrap min-[900px]:gap-x-[22px]"
+				>
+					{#each entries as entry (entry.key)}
+						<li>
+							<a
+								href={localizePath(entry.path, locale)}
+								data-testid="nav-{entry.key}"
+								aria-current={isCurrent(entry.path) ? 'page' : undefined}
+								class={SECTION_LINK}
+							>
+								{entry.label}
+							</a>
+						</li>
+					{/each}
+				</ul>
+			</nav>
+
+			<div
+				class="flex flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:ml-auto min-[900px]:min-h-11"
+			>
+				<LocaleSwitcher {locales} current={locale} />
+				{#if hasGatedDocuments}
 					<a
-						href={localizePath('/', locale)}
-						data-testid="nav-overview"
-						aria-current={isCurrent('/') ? 'page' : undefined}
+						href={localizePath('/access', locale)}
+						data-testid="header-your-documents"
+						aria-current={yourDocumentsCurrent ? 'page' : undefined}
 						class={NAV_LINK}
 					>
-						{m.nav_overview()}
+						{m.portal_access_title()}
 					</a>
-				</li>
-				{#each presentPortalSections(sections) as section (section.key)}
-					<li>
-						<a
-							href={localizePath(section.path, locale)}
-							data-testid="nav-{section.key}"
-							aria-current={isCurrent(section.path) ? 'page' : undefined}
-							class={NAV_LINK}
-						>
-							{section.label()}
-						</a>
-					</li>
-				{/each}
-			</ul>
-		</nav>
+				{/if}
+			</div>
+		</div>
 
-		<div class="p-noprint flex flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:ml-auto">
-			<LocaleSwitcher {locales} current={locale} />
+		<div
+			class="p-noprint flex items-center gap-x-4
+				{requesterEmail || offersRequest ? '' : 'min-[900px]:hidden'}"
+		>
 			{#if requesterEmail}
-				<!-- Who is signed in, and the way out, where the main button would be:
-				     somebody holding documents is past asking for access (P4). A plain
-				     POST to an endpoint, so signing out works without script and after
-				     the session it ends has already lapsed. -->
-				<span data-testid="access-identity" class="min-w-0 break-all text-ink-muted">
+				<span
+					data-testid="access-identity"
+					class="min-w-0 break-all text-ink-muted max-[899px]:hidden"
+				>
 					<span class="sr-only">{m.portal_access_signed_in_as()}</span>
 					{requesterEmail}
 				</span>
@@ -132,17 +155,99 @@
 						{m.access_sign_out()}
 					</button>
 				</form>
-			{:else if path !== '/request'}
-				<!-- Not on the request page itself, where it would link to where the
-				     visitor already is. -->
+			{:else if offersRequest}
 				<ActionLink
 					href={localizePath('/request', locale)}
 					variant="action"
+					class="whitespace-nowrap"
 					data-testid="header-request-access"
 				>
 					{m.documents_request_access()}
 				</ActionLink>
 			{/if}
+
+			{#if hydrated}
+				<button
+					type="button"
+					data-testid="portal-menu"
+					aria-label={m.portal_menu()}
+					aria-haspopup="dialog"
+					aria-expanded={drawerOpen}
+					class="{MENU_BUTTON} min-[900px]:hidden"
+					onclick={() => drawer?.show()}
+				>
+					{@render menuIcon()}
+				</button>
+			{:else}
+				<a
+					href="#portal-menu"
+					data-testid="portal-menu"
+					aria-label={m.portal_menu()}
+					class="{MENU_BUTTON} min-[900px]:hidden"
+				>
+					{@render menuIcon()}
+				</a>
+			{/if}
 		</div>
 	</div>
 </header>
+
+<Drawer
+	bind:this={drawer}
+	bind:open={drawerOpen}
+	wide="(width >= 900px)"
+	lockScroll
+	label={m.portal_menu()}
+	data-testid="portal-drawer"
+	class="my-0 mr-0 ml-auto w-80"
+>
+	<div class="flex h-full flex-col gap-4 overflow-y-auto px-5 py-3">
+		<div class="flex justify-end">
+			<button
+				type="button"
+				aria-label={m.portal_menu_close()}
+				class={MENU_BUTTON}
+				onclick={closeDrawer}
+			>
+				<X size={20} aria-hidden="true" />
+			</button>
+		</div>
+		<nav aria-label={m.portal_nav_label()}>
+			<ul class="flex flex-col gap-0.5">
+				{#each entries as entry (entry.key)}
+					<li>
+						<a
+							href={localizePath(entry.path, locale)}
+							aria-current={isCurrent(entry.path) ? 'page' : undefined}
+							onclick={closeDrawer}
+							class={DRAWER_LINK}
+						>
+							{entry.label}
+						</a>
+					</li>
+				{/each}
+				{#if hasGatedDocuments}
+					<li class="mt-2 border-t border-line pt-2">
+						<a
+							href={localizePath('/access', locale)}
+							aria-current={yourDocumentsCurrent ? 'page' : undefined}
+							onclick={closeDrawer}
+							class={DRAWER_LINK}
+						>
+							{m.portal_access_title()}
+						</a>
+					</li>
+				{/if}
+			</ul>
+		</nav>
+		{#if requesterEmail}
+			<p class="px-3 p-small break-all text-ink-muted">
+				{m.portal_access_signed_in_as()}
+				{requesterEmail}
+			</p>
+		{/if}
+		<div class="mt-auto border-t border-line px-3 pt-4 pb-2">
+			<LocaleSwitcher {locales} current={locale} testids={false} onnavigate={closeDrawer} />
+		</div>
+	</div>
+</Drawer>

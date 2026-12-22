@@ -6,27 +6,19 @@ import type { ConfirmedVia } from '../db/schema';
 import type { Scope } from '../../scopes';
 import { OpError } from './errors';
 import type { ReviewType } from './review';
+import type { Locale } from './sentences';
 
 export type Role = StaffRole;
 export type AgentMode = 'allowed' | 'confirm' | 'never';
 
-/**
- * A person acting, and how (operations spec §Operations). The role is not part
- * of it: the runner reads it from `staff_user` on every call, so a demotion
- * or a disabling takes effect on the next call whatever the caller holds.
- */
+/** Carries no role: the runner reads it on every call, so a demotion applies at once. */
 export type StaffActor = {
 	kind: 'staff';
 	staffId: string;
 	via: { kind: 'console' } | { kind: 'oauth'; grantId: string; clientHost: string };
 };
 
-/**
- * A service principal acting on its own account (S1b). `tokenScopes` is what
- * its token was issued for; the runner reads the principal's own scopes fresh
- * on every call and acts on the intersection, so a scope removed while a token
- * is live is gone on the next call.
- */
+/** The runner intersects `tokenScopes` with the principal's current scopes. */
 export type ServiceActor = {
 	kind: 'service';
 	principalId: string;
@@ -36,10 +28,6 @@ export type ServiceActor = {
 
 export type Actor = StaffActor | ServiceActor;
 
-/**
- * What a confirmed pending action adds to the operation's audit event.
- * `confirmedBy` need not be the event's actor: an admin may confirm anyone's.
- */
 export type Confirmation = {
 	confirmedVia: ConfirmedVia;
 	confirmedBy: string;
@@ -47,81 +35,46 @@ export type Confirmation = {
 };
 
 export interface OpContext {
-	/** The transaction the operation runs in. */
 	db: Db;
 	actor: (StaffActor & { role: Role }) | (ServiceActor & { scopes: readonly Scope[] });
 	now: Date;
 	locale: string;
-	/** Set when a person confirmed an agent's pending action, for the audit meta. */
 	confirmation?: Confirmation;
-	/**
-	 * The calling transport's address and user agent, for the audit event: the
-	 * browser's in the console, the agent's client's through OAuth (spec §Audit
-	 * attribution).
-	 */
 	ip?: string;
 	ua?: string;
-	/**
-	 * Hands over the storage keys of rows the operation removed. Their objects
-	 * are deleted once the outermost transaction has committed, never inside
-	 * it: a failure after an object is gone would leave its row naming nothing.
-	 */
+	/** Deletes the objects once the outermost transaction commits, never inside it. */
 	discard: (keys: readonly string[]) => void;
 }
 
 export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C> {
-	/** `<type>.<verb>`; the MCP tool is the name with `_` for `.`. Permanent. */
+	/** Permanent: transports derive public names from it. */
 	name: string;
-	/**
-	 * The label a person reads in an agent's client and in the API reference:
-	 * sentence case, a verb first, the object singular where the operation acts
-	 * on one row ("Create document category"). Clients fall back to the name
-	 * without one, which reads as "Document categories create".
-	 */
 	title: string;
-	/** One sentence; it is the tool description an agent reads. */
 	summary: string;
-	/** The minimum role, matching the console exactly (spec §Operations). */
 	role: Role;
-	/**
-	 * The scope a service principal needs to call it; `null` means none may
-	 * (a person's judgement: marking reviewed, approving auto-send).
-	 */
+	/** `null` for a person's judgement, which no service principal may make. */
 	scope: Scope | null;
-	/**
-	 * The scope a call needs when `agent` evaluates to `confirm`. A service
-	 * principal has no person to ask, so what would wait for one needs the
-	 * stronger scope instead.
-	 */
+	/** Needed instead of `scope` where an agent's call would wait for its person. */
 	strongScope?: Scope;
 	readOnly?: boolean;
 	destructive?: boolean;
-	/** What an agent may do: run it, ask its person first, or never. */
 	agent: AgentMode | ((input: z.infer<I>, current: C) => AgentMode);
-	/** With `type` under review, an agent's allowed call for which `when` holds waits instead. */
 	review?: { type: ReviewType; when: (input: z.infer<I>, current: C) => boolean };
-	/** The state `agent` and `describe` need, read before the mode is decided. */
+	/** Must lock the row it reads: the mode is decided from it before `run` writes. */
 	current?: (ctx: OpContext, input: z.infer<I>) => Promise<C>;
-	/** The pending action's description, as the person will read it. */
-	describe?: (input: z.infer<I>, current: C) => string;
-	/**
-	 * The input a pending action stores, when the server adds to what the
-	 * agent sent: the version of the row `describe` read, so that confirming a
-	 * description the row no longer matches fails as stale. It must parse with
-	 * `input`, because confirming runs it through the same schema.
-	 */
+	describe?: (input: z.infer<I>, current: C, locale: Locale) => string;
+	/** Must carry the version of the row `describe` read, so a stale confirmation fails. */
 	pin?: (input: z.infer<I>, current: C) => z.infer<I>;
-	/** The input field a unique violation is reported on, as a `conflict`. */
 	uniqueField?: string;
-	/**
-	 * The input field a missing foreign-key target (23503) is reported on, by
-	 * the constraint's name as the migration wrote it, so the console marks the
-	 * field that named the missing row rather than the form's fallback.
-	 */
+	/** Keyed by the constraint's name in the migration. */
 	foreignKeyFields?: Record<string, string>;
 	input: I;
+	/**
+	 * Refused before parsing: the schema drops an unknown key, and the call would report success. Not
+	 * `never()` in `input`: it publishes `{ not: {} }`, which some clients reject.
+	 */
+	replaced?: Record<string, string>;
 	output: O;
-	/** The business logic. It writes its own audit event, with `actorToAudit`. */
 	run: (ctx: OpContext, input: z.infer<I>) => Promise<z.infer<O>>;
 }
 
@@ -131,18 +84,10 @@ export type Operation<
 	C = unknown
 > = OperationDefinition<I, O, C>;
 
-/**
- * Any operation, for the registry and the runner, which hold operations of
- * every input type. `any` rather than `unknown` because `agent`, `current`,
- * `describe` and `run` take the input as a parameter, and a function of a
- * specific input is not a function of `unknown`: the runner parses the input
- * with the operation's own schema before handing it to any of them, which is
- * what makes the widening safe.
- */
+/** `any`, not `unknown`: these functions take the input as a parameter. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyOperation = OperationDefinition<any, any, any>;
 
-/** `<type>.<verb>`, lower case and underscores: a tool name and a route segment both. */
 const NAME = /^[a-z_]+\.[a-z_]+$/;
 
 export function defineOperation<I extends z.ZodType, O extends z.ZodType, C = unknown>(
@@ -151,18 +96,12 @@ export function defineOperation<I extends z.ZodType, O extends z.ZodType, C = un
 	if (!NAME.test(def.name)) {
 		throw new Error(`operation name ${JSON.stringify(def.name)} must match ${NAME}`);
 	}
-	// A waiting call is confirmed from its sentence, and a stale confirmation must fail.
 	if (def.review && !(def.describe && def.pin)) {
 		throw new Error(`operation ${def.name} has a review setting without describe and pin`);
 	}
 	return def;
 }
 
-/**
- * The audit actor for an operation's event: the person, with the agent beside
- * them when one acted (spec §Audit attribution), or the service principal with
- * the credential its token came from.
- */
 export function actorToAudit(actor: Actor): AuditActor {
 	if (actor.kind === 'service') {
 		return { type: 'service', id: actor.principalId, credentialId: actor.credentialId };
@@ -176,7 +115,6 @@ export function actorToAudit(actor: Actor): AuditActor {
 		: { type: 'staff', id: actor.staffId };
 }
 
-/** The who-did-it columns a row an operation writes carries: one or the other. */
 export function actorColumns(actor: Actor): {
 	staffId: string | null;
 	servicePrincipalId: string | null;
@@ -186,12 +124,6 @@ export function actorColumns(actor: Actor): {
 		: { staffId: actor.staffId, servicePrincipalId: null };
 }
 
-/**
- * The person, for a write that records a person's judgement (a review, an
- * approval to send). Such operations have no scope, so the runner never lets a
- * principal reach them; this keeps a principal's id out of a staff column even
- * if one did.
- */
 export function requireStaffId(actor: Actor): string {
 	if (actor.kind !== 'staff') throw new OpError('forbidden');
 	return actor.staffId;

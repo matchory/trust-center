@@ -14,33 +14,23 @@
 		'data-testid': testid,
 		children
 	}: {
-		/** The address the visitor typed, as the action returned it. Never looked up. */
 		address: string;
 		lifetime: string;
-		/** The sentence naming both; they are drawn in the text's own weight. */
 		body: (values: { address: string; lifetime: string }) => string;
 		helpTestid: string;
-		/**
-		 * No `SMTP_URL`: the link was queued and will never be sent, so the panel
-		 * says that instead of "check your inbox" and offers no "Nothing arrived?".
-		 */
 		mailOff?: boolean;
 		contactEmail?: string | null;
 		'data-testid': string;
-		/** The items of "Nothing arrived?". */
 		children: Snippet;
 	} = $props();
 
-	// Markers no address can contain, so the translated sentence is split where
-	// its two values sit, in whichever order the language puts them.
+	// Characters no address contains, to split the translated sentence at its two values.
 	const ADDRESS = '\u0001';
 	const LIFETIME = '\u0002';
 	let parts = $derived(body({ address: ADDRESS, lifetime: LIFETIME }).split(/([\u0001\u0002])/));
 
 	let heading: HTMLHeadingElement;
 
-	// After an enhanced submit the button that had focus is gone and the page is
-	// scrolled to where the form ended; take the visitor to the answer instead.
 	onMount(() => {
 		heading.focus({ preventScroll: true });
 		window.scrollTo({ top: 0 });

@@ -11,26 +11,9 @@ import { inflateWithinBounds, ZipRefused, ZipTooLarge } from '../../zip-bounds';
 const toMdast = unified().use(rehypeParse, { fragment: true }).use(rehypeRemark);
 const serializer = unified().use(remarkStringify, { bullet: '-', rule: '-' });
 
-/**
- * mammoth builds a node per element and attribute, so its memory follows the markup, not the
- * bytes. The markup bound is about two and a half times a large real contract's.
- */
+/** mammoth builds a node per element and attribute, so memory follows the markup, not the bytes. */
 const DOCX_BOUNDS = { maxEntries: 1000, maxBytes: 20 * 1024 * 1024, maxMarkup: 200_000 };
 
-/**
- * DOCX → semantic HTML → mdast → the subset → Markdown.
- *
- * The middle two steps are the unified family `remark-parse` already belongs
- * to, rather than a string-based converter such as turndown: §13 chose a shared
- * AST so the validator, the renderer, the PDF layout and the editor agree
- * rather than approximately agree, and that argument covers the import path too
- * (P3.23).
- *
- * `dropped` names what the downgrade removed, so the author is told at the
- * moment they can still fix it — a real contract carries links and tables, and
- * refusing the document for containing one would make this useless on exactly
- * the input it exists for.
- */
 export async function docxToMarkdown(
 	bytes: Uint8Array
 ): Promise<{ markdown: string; dropped: string[] }> {

@@ -10,6 +10,7 @@ import {
 	accessRequest,
 	accessRequestDocument,
 	document,
+	documentFile,
 	documentGroup,
 	requester,
 	setting
@@ -18,6 +19,7 @@ import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom, proposeRequirements } from '../nda/requirements';
 import { acceptanceScope, defaultTemplateId } from '../nda/settings';
+import { signableAgreements } from '../nda/templates';
 import {
 	grantGroups,
 	grantTiers,
@@ -32,31 +34,12 @@ import type { GrantState } from '../../nda-types';
 import type { Db } from '../db';
 import { publishedDocument } from '../content/documents';
 
-/**
- * `locales` decides which version of an agreement is the effective one, and so
- * whether an acceptance of it is still valid (§6.2). An argument rather than a
- * `getConfig()` call, as everything below the route layer is.
- */
 export interface DeliveryOptions {
 	locales: readonly string[];
 }
 
 export type { GrantState };
 
-/**
- * `expiresAt` is required rather than defaulted from config, for the same
- * reason `drainOutbox` takes its settings as arguments: a module that calls
- * `getConfig()` cannot run without a fully configured environment, which makes
- * it untestable and tells it more than it needs to know. The caller owns the
- * lookup.
- *
- * A null `expiresAt` mints an **inert** grant — one waiting on an acceptance —
- * and then `acceptanceDueAt` must say when that wait ends; the pairing is
- * `access_grant_inert_check`. Both are stated by the caller rather than
- * inferred here: which one applies follows from the requirements the approver
- * confirmed, and inferring it would re-derive their decision from this
- * function's own arguments.
- */
 export async function createGrant(
 	db: Db,
 	input: {
@@ -99,12 +82,6 @@ export async function createGrant(
 	});
 }
 
-/**
- * Whether a grant row covers a document row. Named once because it is the
- * definition of scope: three parallel sources, none implying any other. An
- * explicit document, a whole tier, or a whole group — the latter two both
- * meaning "including documents that join later".
- */
 function grantCoversDocument() {
 	return or(
 		sql`EXISTS (
@@ -127,25 +104,7 @@ function grantCoversDocument() {
 	)!;
 }
 
-/**
- * §4's **live**: a grant that still confers access, or still could.
- *
- * Not revoked, and either still running or still inside the window to accept —
- * `grantState`'s two live readings (`active` and `pending_acceptance`),
- * expressed as SQL.
- *
- * Named here because §4 says what happens otherwise: *if a fourth surface
- * reads this and filters liveness itself, the two will disagree in the
- * direction that is cheaper to compute.* Phase 4 wrote it inline in
- * `blockedGrants`; phase 5's take-down count is the second caller, and two
- * copies of a liveness rule is one copy that stops being maintained.
- *
- * Deliberately **not** `grantConfersDocument()` below, which is stricter: that
- * one requires `expires_at > now()` and so excludes an inert grant waiting on
- * an acceptance. Right for "can this be downloaded right now", wrong for "who
- * would lose access", because an inert grant's holder is precisely somebody
- * who would.
- */
+/** Includes a grant waiting on an acceptance, which `grantConfersDocument` excludes. */
 export function grantIsLive(now: Date): SQL {
 	return and(
 		isNull(accessGrant.revokedAt),
@@ -156,23 +115,20 @@ export function grantIsLive(now: Date): SQL {
 	)!;
 }
 
-/**
- * How many live grants would lose this document if it went away — the number
- * A6 puts next to the take-down confirmation (spec §9.5).
- *
- * Coverage is `grantCoversDocument()`, so an explicit document, a granted tier
- * and a granted group all count: an operator asking "who is relying on this"
- * does not care which of the three routes conferred it, and a count that only
- * saw explicit rows would read zero for a document every tier-scoped grant
- * covers.
- *
- * Liveness is `grantIsLive()` and not `grantConfersDocument()`'s stricter
- * reading: an inert grant confers nothing *yet*, but its holder was invited to
- * this document and would lose it, which is exactly what the warning is about.
- *
- * Counted in Postgres. The alternative is shipping one row per grant to count
- * them here, on a page load, for a number that goes in one sentence.
- */
+export function grantIsWaiting(): SQL {
+	return and(
+		isNull(accessGrant.expiresAt),
+		isNull(accessGrant.revokedAt),
+		isNull(accessGrant.closedAt)
+	)!;
+}
+
+/** Publishing asks for no file, and a document's last one can be deleted. */
+const hasFile = sql<boolean>`EXISTS (
+	SELECT 1 FROM ${documentFile}
+	WHERE ${documentFile.documentId} = ${document.id} AND ${documentFile.isCurrent}
+)`;
+
 export async function documentGrantCount(
 	db: Db,
 	documentId: string,
@@ -184,25 +140,10 @@ export async function documentGrantCount(
 		.innerJoin(document, eq(document.id, documentId))
 		.where(and(grantIsLive(now), grantCoversDocument()));
 
-	// `::int` in the projection, not a bare `count(*)`: `int8` arrives as a
-	// string otherwise, and this is typed `number`.
 	return row?.count ?? 0;
 }
 
-/**
- * Whether a grant confers a document *right now*: it covers it, the grant is
- * live, and the document is one this phase will hand over. Every caller adds
- * only which grants it is asking about.
- *
- * This is the whole definition, named once. Splitting it — coverage here,
- * liveness pasted into each caller — is what let `countGrantDocuments` ship
- * without the expiry and revocation predicates: it was safe only because its
- * single caller pre-filtered.
- *
- * The tier and status filters are applied here rather than at grant time on
- * purpose. A document unpublished, or moved out of a granted tier, must stop
- * being downloadable immediately, without anybody revisiting existing grants.
- */
+/** Tier and status are read now, so an unpublished document stops being downloadable at once. */
 function grantConfersDocument() {
 	return and(
 		isNull(accessGrant.revokedAt),
@@ -213,29 +154,17 @@ function grantConfersDocument() {
 	)!;
 }
 
-/** One (grant, document) pair the scope query conferred, before the live re-check. */
 interface ConferredRow {
 	grantId: string;
 	requesterId: string;
 	documentId: string;
 	expiresAt: Date | null;
 	tier: string;
-	/** One entry per group the document belongs to; `null` where that group carries no agreement. */
+	hasFile: boolean;
 	groupTemplateIds: (string | null)[];
 }
 
-/**
- * The select both callers run. The two left joins are what make the delivery
- * re-check free in the common case: `narrowByAgreements` used to ask
- * `requirementsByDocument` before it could know the answer was "nothing is
- * gated", so every gated download and every portal list paid a round trip to
- * learn the state a deployment is in until an operator configures an agreement.
- *
- * The joins multiply a document by its group memberships, which is why the rows
- * fold back into one entry per (grant, document) — the same shape
- * `scopedDocuments` folds into, for the same reason.
- */
-function conferredSelect(db: Db, where: SQL | undefined) {
+function conferredSelect(db: Db, where: SQL | undefined, covers: SQL = grantConfersDocument()) {
 	return db
 		.select({
 			grantId: accessGrant.id,
@@ -243,16 +172,16 @@ function conferredSelect(db: Db, where: SQL | undefined) {
 			documentId: document.id,
 			expiresAt: accessGrant.expiresAt,
 			tier: document.tier,
+			hasFile,
 			groupTemplateId: accessGroup.ndaTemplateId
 		})
 		.from(accessGrant)
-		.innerJoin(document, grantConfersDocument())
+		.innerJoin(document, covers)
 		.leftJoin(documentGroup, eq(documentGroup.documentId, document.id))
 		.leftJoin(accessGroup, eq(accessGroup.id, documentGroup.groupId))
 		.where(where);
 }
 
-/** One row of `conferredSelect`, before a document's group memberships fold together. */
 interface ConferredSelectRow extends Omit<ConferredRow, 'groupTemplateIds'> {
 	groupTemplateId: string | null;
 }
@@ -261,7 +190,6 @@ function foldConferred(rows: readonly ConferredSelectRow[]): ConferredRow[] {
 	const byPair = groupByKey(rows, (row) => `${row.grantId}:${row.documentId}`);
 
 	return [...byPair.values()].map((bucket) => {
-		// `groupByKey` never yields an empty bucket.
 		const row = bucket[0]!;
 
 		return {
@@ -270,77 +198,37 @@ function foldConferred(rows: readonly ConferredSelectRow[]): ConferredRow[] {
 			documentId: row.documentId,
 			expiresAt: row.expiresAt,
 			tier: row.tier,
+			hasFile: row.hasFile,
 			groupTemplateIds: bucket.map((entry) => entry.groupTemplateId)
 		};
 	});
 }
 
+function rowsAreGated(rows: readonly ConferredRow[]): boolean {
+	return rows.some((row) => row.tier === 'nda' || row.groupTemplateIds.some((id) => id !== null));
+}
+
 /**
- * §7.3's second layer. A document is deliverable only if every agreement it
- * *currently* requires is either waived on that grant or satisfied by a valid
- * acceptance.
- *
- * **This may only remove rows, never add one.** It is a filter over what the
- * scope query already conferred, which is what makes live evaluation consistent
- * with the domain-drift rule: that rule forbids recomputation which *widens* a
- * past decision, and narrowing-only is already the established pattern — it is
- * exactly what the tier filter in `grantConfersDocument` does. The invariant is
- * a test in `nda-delivery.test.ts`.
- *
- * The requirement lookup is one query over the conferred documents, and in the
- * overwhelmingly common case — no document in the set carries an agreement — it
- * is the only extra work a download pays for. Only when something is actually
- * required does this go on to read waivers and acceptances.
- *
- * "Currently requires" is `proposeFrom`, the same rule the approver's proposal
- * used, rather than a second expression of it here; "a valid acceptance" is
- * `validAcceptance`, which owns the person-versus-domain scope and the
- * `auto_approve` bound §6.3 needs. Restating either one in SQL would be a
- * second implementation of a rule that gates access, and the two would drift.
+ * The current mapping, not the rows frozen at the decision. An `nda` document with no default
+ * agreement is `unresolvable`: never deliverable.
  */
-async function narrowByAgreements(
+async function currentRequirements(
 	db: Db,
-	rows: readonly ConferredRow[],
-	options: DeliveryOptions
-): Promise<ConferredRow[]> {
-	if (rows.length === 0) return [];
-
-	// Free: the join already told us. Nothing at the `nda` tier and no group
-	// carrying an agreement means nothing here is gated, which is every
-	// deployment until an operator configures one. This used to cost five
-	// queries to discover.
-	const gated = rows.some(
-		(row) => row.tier === 'nda' || row.groupTemplateIds.some((id) => id !== null)
-	);
-	if (!gated) return [...rows];
-
-	// These four are independent of each other, and this is the gated download
-	// path — they go together rather than one round trip at a time.
-	const [defaultTemplate, waivers, scope, people] = await Promise.all([
+	rows: readonly ConferredRow[]
+): Promise<{ required: Map<string, string[]>; unresolvable: Set<string>; waived: Set<string> }> {
+	const [defaultTemplate, waivers] = await Promise.all([
 		defaultTemplateId(db),
 		db
 			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
 			.from(accessGrantNda)
 			.where(
 				and(
-					inArray(
-						accessGrantNda.grantId,
-						rows.map((row) => row.grantId)
-					),
+					inArray(accessGrantNda.grantId, [...new Set(rows.map((row) => row.grantId))]),
 					eq(accessGrantNda.disposition, 'waived')
 				)
-			),
-		acceptanceScope(db),
-		db
-			.select({ id: requester.id, companyDomain: requester.companyDomain })
-			.from(requester)
-			.where(inArray(requester.id, [...new Set(rows.map((row) => row.requesterId))]))
+			)
 	]);
 
-	// `proposeFrom` rather than `requirementsByDocument`: the read that helper
-	// performs is now the join above, and the rule itself is the one the
-	// approver's proposal used. Restating it here would be the second
-	// implementation `domainIsRuleMatched`'s comment warns about.
 	const required = new Map<string, string[]>();
 	const unresolvable = new Set<string>();
 
@@ -356,24 +244,117 @@ async function narrowByAgreements(
 				)
 			);
 		} catch (cause) {
-			// §4.4 fails closed: an `nda`-tier document with no default agreement
-			// is undeliverable, not ungated.
 			if (!(cause instanceof DefaultTemplateMissing)) throw cause;
 			unresolvable.add(row.documentId);
 		}
 	}
 
-	// One flat set rather than a map of sets: the question asked below is always
-	// about a (grant, template) pair, never about a grant's waivers as a group.
-	const waived = new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`));
+	return {
+		required,
+		unresolvable,
+		waived: new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`))
+	};
+}
+
+export interface GrantObligation {
+	requesterId: string;
+	owed: string[];
+	/** Documents that can be downloaded once what it owes is accepted. */
+	deliverable: number;
+	owedByDocument: string[][];
+	unresolvable: number;
+}
+
+/** Ignores the clock: a waiting grant owes too. One that covers nothing published is absent. */
+export async function owedAgreements(
+	db: Db,
+	where: SQL | undefined
+): Promise<Map<string, GrantObligation>> {
+	const rows = await coveredRows(db, where);
+	const obligations = new Map<string, GrantObligation>();
+	if (rows.length === 0) return obligations;
+
+	const { required, unresolvable, waived } = rowsAreGated(rows)
+		? await currentRequirements(db, rows)
+		: { required: new Map<string, string[]>(), unresolvable: new Set(), waived: new Set() };
+
+	for (const row of rows) {
+		const obligation = obligations.get(row.grantId) ?? {
+			requesterId: row.requesterId,
+			owed: [],
+			deliverable: 0,
+			owedByDocument: [],
+			unresolvable: 0
+		};
+		obligations.set(row.grantId, obligation);
+
+		if (unresolvable.has(row.documentId)) {
+			obligation.unresolvable++;
+			continue;
+		}
+
+		const asks = (required.get(row.documentId) ?? []).filter(
+			(templateId) => !waived.has(`${row.grantId}:${templateId}`)
+		);
+		for (const templateId of asks) {
+			if (!obligation.owed.includes(templateId)) obligation.owed.push(templateId);
+		}
+
+		if (!row.hasFile) continue;
+		obligation.deliverable++;
+		obligation.owedByDocument.push(asks);
+	}
+
+	for (const obligation of obligations.values()) obligation.owed.sort();
+	return obligations;
+}
+
+async function coveredRows(db: Db, where: SQL | undefined): Promise<ConferredRow[]> {
+	return foldConferred(
+		await conferredSelect(
+			db,
+			where,
+			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())!
+		)
+	);
+}
+
+/** May only remove rows: re-evaluating agreements must never widen a past decision. */
+async function narrowByAgreements(
+	db: Db,
+	rows: readonly ConferredRow[],
+	options: DeliveryOptions
+): Promise<ConferredRow[]> {
+	return (await applyGate(db, rows, options)).delivered;
+}
+
+type HeldRow = ConferredRow & { outstanding: string[] };
+
+/** An unresolvable document is in neither list: no agreement would open it. */
+async function applyGate(
+	db: Db,
+	rows: readonly ConferredRow[],
+	options: DeliveryOptions
+): Promise<{ delivered: ConferredRow[]; held: HeldRow[] }> {
+	if (rows.length === 0) return { delivered: [], held: [] };
+
+	if (!rowsAreGated(rows)) return { delivered: [...rows], held: [] };
+
+	const [{ required, unresolvable, waived }, scope, people] = await Promise.all([
+		currentRequirements(db, rows),
+		acceptanceScope(db),
+		db
+			.select({ id: requester.id, companyDomain: requester.companyDomain })
+			.from(requester)
+			.where(inArray(requester.id, [...new Set(rows.map((row) => row.requesterId))]))
+	]);
+
 	const domains = new Map(people.map((row) => [row.id, row.companyDomain]));
 
-	// One lookup per (person, agreement), not per row: a requester's grants
-	// routinely confer many documents behind the same agreement.
-	const held = new Map<string, boolean>();
+	const known = new Map<string, boolean>();
 	const holds = async (requesterId: string, templateId: string): Promise<boolean> => {
 		const cacheKey = `${requesterId}:${templateId}`;
-		const cached = held.get(cacheKey);
+		const cached = known.get(cacheKey);
 		if (cached !== undefined) return cached;
 
 		const companyDomain = domains.get(requesterId);
@@ -387,52 +368,39 @@ async function narrowByAgreements(
 				locales: options.locales
 			})) !== null;
 
-		held.set(cacheKey, valid);
+		known.set(cacheKey, valid);
 		return valid;
 	};
 
 	const delivered: ConferredRow[] = [];
+	const held: HeldRow[] = [];
 
 	for (const row of rows) {
 		if (unresolvable.has(row.documentId)) continue;
 
-		let satisfied = true;
+		const outstanding: string[] = [];
 		for (const templateId of required.get(row.documentId) ?? []) {
 			if (waived.has(`${row.grantId}:${templateId}`)) continue;
 			if (await holds(row.requesterId, templateId)) continue;
-			satisfied = false;
-			break;
+			outstanding.push(templateId);
 		}
 
-		if (satisfied) delivered.push(row);
+		if (outstanding.length === 0) delivered.push(row);
+		else held.push({ ...row, outstanding });
 	}
 
-	return delivered;
+	return { delivered, held };
 }
 
-/**
- * How many documents one grant covers right now. Used by the expiry reminder,
- * which speaks about a single grant's scope — a requester holding two grants
- * must not be told the wrong number about the one that is ending — and by the
- * approval mail, which tells a requester what they just received.
- */
 export async function countGrantDocuments(
 	db: Db,
 	grantId: string,
 	options: DeliveryOptions
 ): Promise<number> {
-	// One row, always. Until 3b this was a plain `count(*)`; 3b had to ship the
-	// rows themselves so `narrowByAgreements` could filter them, which for a
-	// tier-wide grant means the whole catalogue over the wire to produce an
-	// integer — once per due grant, in a six-hourly job.
-	//
-	// The two flags are what make the aggregate safe again: when nothing the
-	// grant confers is at the `nda` tier and no group it touches carries an
-	// agreement, narrowing provably cannot remove a row, so there is nothing to
-	// narrow and the count is the answer.
+	// Nothing gated means nothing to narrow, so the aggregate answers without loading the rows.
 	const [summary] = await db
 		.select({
-			total: sql<number>`count(DISTINCT ${document.id})::int`,
+			total: sql<number>`(count(DISTINCT ${document.id}) FILTER (WHERE ${hasFile}))::int`,
 			gated: sql<
 				boolean | null
 			>`bool_or(${document.tier} = 'nda' OR ${accessGroup.ndaTemplateId} IS NOT NULL)`
@@ -443,46 +411,33 @@ export async function countGrantDocuments(
 		.leftJoin(accessGroup, eq(accessGroup.id, documentGroup.groupId))
 		.where(eq(accessGrant.id, grantId));
 
-	// `bool_or` over no rows is null, and so is a grant conferring nothing —
-	// both mean "nothing to narrow", and `total` is 0 there anyway.
 	if (!summary) return 0;
 	if (!summary.gated) return summary.total;
 
 	const rows = foldConferred(await conferredSelect(db, eq(accessGrant.id, grantId)));
 
-	return (await narrowByAgreements(db, rows, options)).length;
+	return (await narrowByAgreements(db, rows, options)).filter((row) => row.hasFile).length;
 }
 
-/**
- * How many documents one grant's scope names, whether or not its clock has
- * started. `countGrantDocuments` answers 0 for a grant still waiting on an
- * agreement, which is right for "what can they download" and wrong for the
- * invitation, which has to say what is on offer. Coverage and the document
- * filters are the same ones the live count applies; only liveness is left out.
- */
+/** Unlike `countGrantDocuments`, counts for a grant whose clock has not started. */
 export async function countGrantScope(db: Db, grantId: string): Promise<number> {
 	const [row] = await db
 		.select({ total: sql<number>`count(DISTINCT ${document.id})::int` })
 		.from(accessGrant)
 		.innerJoin(
 			document,
-			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
+			and(
+				publishedDocument(),
+				hasFile,
+				inArray(document.tier, [...PHASE_TIERS]),
+				grantCoversDocument()
+			)
 		)
 		.where(eq(accessGrant.id, grantId));
 
 	return row?.total ?? 0;
 }
 
-/**
- * Every document a requester may currently download. One query, because scope
- * is a join rather than an opaque column: three sources — explicit documents,
- * whole tiers, whole groups — unioned, and filtered to live grants and
- * documents this phase honours.
- *
- * `documentId` narrows the same question to one document, so `mayDownload` asks
- * Postgres about the row it cares about instead of fetching the whole catalogue
- * and filtering in JS.
- */
 export async function grantedDocuments(
 	db: Db,
 	requesterId: string,
@@ -500,12 +455,6 @@ export async function grantedDocuments(
 
 	const rows = await narrowByAgreements(db, conferred, options);
 
-	// `grantConfersDocument` requires `expires_at > now()`, so every row here has
-	// one — the `!` states what the join already guarantees, not a fresh
-	// assumption.
-	// Two live grants can cover the same document, and one grant can cover it
-	// from more than one source. The portal shows a document once, with the date
-	// access actually ends, so the latest expiry wins.
 	const latest = new Map<string, Date>();
 	for (const row of rows) {
 		const expiresAt = row.expiresAt!;
@@ -517,103 +466,68 @@ export async function grantedDocuments(
 }
 
 /**
- * Documents a requester's grants will confer once they accept an agreement:
- * covered by a live grant that is still inert — approved, waiting on an
- * acceptance, its clock not started. What the portal lists as "Waiting for
- * your NDA" (spec §6.9), so they can see what the agreement unlocks.
- *
- * A display read and nothing more: it confers nothing, and `mayDownload` never
- * asks it. Only inert grants count, because theirs are the agreements
- * `outstandingAgreements` lists for signing; a document an active grant cannot
- * deliver for some other reason has no agreement the requester could sign, and
- * listing it as waiting on one would be untrue. The caller removes what is
- * already downloadable through another grant.
+ * `waiting` opens on acceptance; `unavailable` needs an agreement nobody can accept, or a file. For
+ * display only: `mayDownload` never asks it.
  */
-export async function documentsAwaitingAcceptance(
+export async function heldBackDocuments(
 	db: Db,
 	requesterId: string,
+	options: DeliveryOptions,
 	now = new Date()
-): Promise<string[]> {
-	const rows = await db
-		.selectDistinct({ documentId: document.id })
-		.from(accessGrant)
-		.innerJoin(
-			document,
-			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
-		)
-		.where(
-			and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt), grantIsLive(now))
-		);
+): Promise<{ waiting: string[]; unavailable: string[] }> {
+	const rows = await coveredRows(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
+	);
+	const { delivered, held } = await applyGate(db, rows, options);
+	const signable = await signableAgreements(
+		db,
+		held.flatMap((row) => row.outstanding),
+		options.locales
+	);
+	const outstandingByGrant = new Map(
+		[...groupByKey(held, (row) => row.grantId)].map(([grantId, bucket]) => [
+			grantId,
+			bucket.flatMap((row) => row.outstanding)
+		])
+	);
 
-	return rows.map((row) => row.documentId);
+	const waiting = new Set<string>();
+	const unavailable = new Set<string>();
+	for (const row of [...held, ...delivered.map((row) => ({ ...row, outstanding: [] }))]) {
+		const blockers =
+			row.expiresAt === null ? (outstandingByGrant.get(row.grantId) ?? []) : row.outstanding;
+		if (blockers.length === 0) {
+			// A running grant lists its documents itself, with or without a file.
+			if (row.expiresAt === null && !row.hasFile) unavailable.add(row.documentId);
+			continue;
+		}
+		const list = blockers.every((templateId) => signable.has(templateId)) ? waiting : unavailable;
+		list.add(row.documentId);
+	}
+
+	return {
+		waiting: [...waiting],
+		unavailable: [...unavailable].filter((id) => !waiting.has(id))
+	};
 }
 
-/**
- * Whether a live grant or an open request of this requester requires this agreement, so the
- * agreement step is asked of a person rather than self-service (red-team F-02).
- */
 export async function agreementOwed(
 	db: Db,
 	requesterId: string,
 	templateId: string,
+	options: DeliveryOptions,
 	now = new Date()
 ): Promise<boolean> {
-	const [frozen] = await db
-		.select({ grantId: accessGrantNda.grantId })
-		.from(accessGrantNda)
-		.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
-		.where(
-			and(
-				eq(accessGrant.requesterId, requesterId),
-				eq(accessGrantNda.ndaTemplateId, templateId),
-				eq(accessGrantNda.disposition, 'required'),
-				grantIsLive(now)
-			)
-		)
-		.limit(1);
-	if (frozen) return true;
+	if ((await signableAgreements(db, [templateId], options.locales)).size === 0) return false;
+
+	const owed = await owedAgreements(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
+	);
+	if ([...owed.values()].some((grant) => grant.owed.includes(templateId))) return true;
 
 	const defaultTemplate = await defaultTemplateId(db);
-	const requires = (scoped: Parameters<typeof proposeFrom>[0]): boolean => {
-		try {
-			return proposeFrom(scoped, { defaultTemplateId: defaultTemplate }).includes(templateId);
-		} catch (cause) {
-			// Nobody can be asked to sign an agreement that is not configured.
-			if (cause instanceof DefaultTemplateMissing) return false;
-			throw cause;
-		}
-	};
-
-	const conferred = foldConferred(
-		await conferredSelect(db, eq(accessGrant.requesterId, requesterId))
-	);
-	if (conferred.length > 0) {
-		const waived = new Set(
-			(
-				await db
-					.select({ grantId: accessGrantNda.grantId })
-					.from(accessGrantNda)
-					.where(
-						and(
-							inArray(
-								accessGrantNda.grantId,
-								conferred.map((row) => row.grantId)
-							),
-							eq(accessGrantNda.ndaTemplateId, templateId),
-							eq(accessGrantNda.disposition, 'waived')
-						)
-					)
-			).map((row) => row.grantId)
-		);
-
-		const owed = conferred.some(
-			(row) =>
-				!waived.has(row.grantId) &&
-				requires([{ id: row.documentId, tier: row.tier, groupTemplateIds: row.groupTemplateIds }])
-		);
-		if (owed) return true;
-	}
-
 	const open = await db
 		.select({ id: accessRequest.id })
 		.from(accessRequest)
@@ -648,7 +562,6 @@ export async function agreementOwed(
 	return false;
 }
 
-/** True when this requester may download this specific document. */
 export async function mayDownload(
 	db: Db,
 	requesterId: string,
@@ -658,17 +571,20 @@ export async function mayDownload(
 	return (await grantedDocuments(db, requesterId, { ...options, documentId })).length > 0;
 }
 
-/**
- * Answers whether this call revoked the grant, so a caller records the event
- * only then: a second submit, or an id naming no grant, revokes nothing.
- */
+/** Whether this call revoked it, so a second submit records no event. */
 export async function revokeGrant(db: Db, grantId: string, staffUserId: string): Promise<boolean> {
-	// The `revoked_at IS NULL` predicate keeps a second revocation from moving
-	// the timestamp — the first one is when access actually ended.
+	// The predicates keep a second submit or a stale form from rewriting how a grant ended.
 	const revoked = await db
 		.update(accessGrant)
 		.set({ revokedAt: new Date(), revokedByStaffId: staffUserId })
-		.where(and(eq(accessGrant.id, grantId), isNull(accessGrant.revokedAt)))
+		.where(
+			and(
+				eq(accessGrant.id, grantId),
+				isNull(accessGrant.revokedAt),
+				isNull(accessGrant.closedAt),
+				or(isNull(accessGrant.expiresAt), gt(accessGrant.expiresAt, sql`now()`))
+			)
+		)
 		.returning({ id: accessGrant.id });
 
 	return revoked.length > 0;
@@ -690,16 +606,6 @@ export interface AdminGrantRow {
 	state: GrantState;
 }
 
-/**
- * State is derived rather than stored: a grant that lapses does so by the clock
- * passing its expiry, and a column would have to be written by something to
- * stay true.
- *
- * The order of the branches is the priority order, and it is not arbitrary.
- * Revocation wins because a person ended it. `expires_at IS NULL` then means
- * exactly one thing — waiting on an acceptance — and the deadline separates the
- * two ways that can end.
- */
 export function grantState(
 	row: { revokedAt: Date | null; expiresAt: Date | null; acceptanceDueAt: Date | null },
 	now: Date
@@ -707,8 +613,7 @@ export function grantState(
 	if (row.revokedAt) return 'revoked';
 
 	if (row.expiresAt === null) {
-		// The CHECK guarantees a deadline exists here; the `??` is for the type
-		// checker, not for a row the database admits.
+		// `access_grant_inert_check` guarantees a deadline; the `??` is for the type checker.
 		return (row.acceptanceDueAt ?? now) <= now ? 'unaccepted' : 'pending_acceptance';
 	}
 
@@ -734,14 +639,9 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 
 	if (rows.length === 0) return [];
 
-	// Three batched queries, not three per row: the grants page lists every
-	// grant there has ever been, and a per-row query would be one round trip
-	// per grant for the same answer.
 	const ids = rows.map((row) => row.id);
 
 	const [counts, tierRows, groupRows] = await Promise.all([
-		// Counted in Postgres rather than by shipping one row per membership and
-		// counting them here: this page lists every grant there has ever been.
 		db
 			.select({ grantId: accessGrantDocument.grantId, count: sql<number>`count(*)::int` })
 			.from(accessGrantDocument)
@@ -772,24 +672,11 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 }
 
 export interface AdminGrantDetail extends AdminGrantRow {
-	/** For the link to the company page, which is where a domain's whole history is. */
 	companyDomain: string;
-	/** The term the approver chose, which is not derivable from the dates once
-	 *  an inert grant's clock has not started. */
 	termDays: number;
-	/** Null for a staff-initiated invite: there was no request. */
 	requestId: string | null;
 }
 
-/**
- * One grant, for the detail route A9's column shedding needs (spec §7.4,
- * `GRANT-DETAIL-MISSING`).
- *
- * The scope comes from `grantTiers` and `grantGroups` rather than from a fourth
- * copy of the list's batched reads: this is one row, so a per-row query *is*
- * the batched query, and the two readers cannot come to disagree about what a
- * grant's scope is.
- */
 export async function getGrantForAdmin(
 	db: Db,
 	id: string,
@@ -839,20 +726,6 @@ export const GRANT_DEFAULT_DAYS_SETTING_KEY = 'access.grant_default_days';
 
 const grantDays = z.number().int().positive().max(3650);
 
-/**
- * How long a grant lasts when nobody names an expiry. The stored setting wins
- * over the environment's `ACCESS_GRANT_DEFAULT_DAYS`, so an operator can change
- * the term without a redeploy.
- *
- * `fallback` is an argument rather than a `getConfig()` call, for the same
- * reason `createGrant` requires `expiresAt`: a module that needs a fully
- * configured environment to answer a question about a row is untestable, and
- * the routes already own the lookup.
- *
- * A stored value that fails validation falls back rather than throwing. It is
- * reachable only by editing the table by hand, and a malformed one must not
- * take the decision page down with it.
- */
 export async function defaultGrantDays(db: Db, fallback: number): Promise<number> {
 	const [row] = await db
 		.select()

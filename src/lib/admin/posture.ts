@@ -9,11 +9,9 @@ export const postureStatusLabel = (status: PostureStatus): string =>
 		on_request: m.admin_posture_status_on_request()
 	})[status];
 
-/** The section's name as the portal's own navigation shows it, which is what a statement links a visitor to. */
 export const postureSectionLabel = (section: PortalSectionKey): string =>
 	PORTAL_SECTIONS.find((entry) => entry.key === section)!.label();
 
-/** One cell's worth: what kind of link, and where it points. */
 export function postureLinkSummary(
 	item: {
 		linkKind: PostureLinkKind;

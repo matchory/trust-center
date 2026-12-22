@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { waitForDatabase } from '../../src/lib/server/db/wait';
 
-/** Drizzle's shape: the driver's coded error sits under a wrapper with none. */
+/** Drizzle wraps the driver's coded error in one without a code. */
 function driverError(code: string): Error {
 	return new Error('Failed query: select 1', {
 		cause: Object.assign(new Error('postgres://tc:secret@db/tc refused'), { code })
 	});
 }
 
-/** A clock that only moves when the code under test sleeps. */
 function fakeTime() {
 	let now = 0;
 	const sleeps: number[] = [];
@@ -22,7 +21,6 @@ function fakeTime() {
 	};
 }
 
-/** Fails with each code in turn, then succeeds; counts the calls. */
 function probeFailing(...codes: string[]) {
 	let calls = 0;
 	return {
@@ -65,7 +63,6 @@ describe('waitForDatabase', () => {
 		await expect(
 			waitForDatabase(probe, { ...time, timeoutMs: 10_000, log: () => {} })
 		).rejects.toThrow('Database not reachable after 10s: ECONNREFUSED');
-		// 500 + 1000 + 2000 + 4000 = 7500; the next, capped at 5000, would pass the deadline.
 		expect(time.sleeps).toEqual([500, 1000, 2000, 4000]);
 	});
 

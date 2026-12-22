@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** What a parser did with one file; `result` is absent when the child was killed. */
 export interface BoundedRun {
 	result?: { outcome: 'accepted' | 'refused'; name?: string; detail: string };
 	exitCode: number | null;
@@ -14,12 +13,10 @@ export interface BoundedRun {
 	stderrTail: string;
 }
 
-/** Old-space cap of the child, in MB: well under the container a deployment runs in. */
 export const CHILD_HEAP_MB = 512;
 
 const ENTRY = fileURLToPath(new URL('./bounded-parse.ts', import.meta.url));
 
-/** Runs one upload parser in a child with a capped heap and a time limit, so a bomb kills it. */
 export async function boundedParse(
 	kind: 'xlsx' | 'pdf',
 	bytes: Uint8Array,

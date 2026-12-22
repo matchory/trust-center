@@ -14,36 +14,21 @@ import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
-/**
- * The public pack: every public document's file for the locale in one archive.
- * Public, so not under `/access` and with no session; locale-prefixed like the
- * documents page it sits under, because which file a document offers depends
- * on the locale. The archive is built for this response and recorded per file,
- * so `fileResponse` marks it `no-store`: a cache that answered for us would
- * hand out downloads the log never saw.
- *
- * Asked for by POST, from the home page's form: a scanner, a link preview or a
- * prefetch follows links, and each of those would build an archive and record
- * every file as downloaded by nobody. The form carries no token, so the page
- * stays the same for everyone; the hook's cross-site check holds a forged
- * one, and the route has no ambient authority to forge.
- */
+/** POST only: scanners and link previews follow links, and each would be logged as downloads. */
 export const POST: RequestHandler = async (event) => {
 	const { locals, request } = event;
 	const db = getDb();
 	const ip = clientIp(event);
 	const fileIds = await packFileIds(event, ip);
 
-	// As for "Download all": claimed last, and a busy server sends the visitor
-	// back to the page that offered the button, which says what to do instead.
-	// From the public pack's own pool, so anonymous traffic never takes a slot a
-	// requester's bundle needs.
 	const release = claimPublicPackSlot();
-	if (!release) redirect(303, `${localizePath('/', locals.locale)}?pack=busy`);
+	if (!release) {
+		// A named page, never a path from the form: that would be an open redirect.
+		const from = (await request.formData().catch(() => null))?.get('from');
+		const back = from === 'documents' ? '/documents' : '/';
+		redirect(303, `${localizePath(back, locals.locale)}?pack=busy`);
+	}
 
-	// The slot goes back here only when there is no archive to send. One that
-	// was built keeps it until the response has been read or given up, inside
-	// `heldBody`: anyone can ask for the pack and not read the answer.
 	let bundle;
 	try {
 		bundle = await bundlePublicDocuments(db, {
@@ -62,34 +47,14 @@ export const POST: RequestHandler = async (event) => {
 	);
 };
 
-/**
- * GET and HEAD build nothing, record nothing and spend no allowance. Both are
- * named rather than left out, so the refusal is this file's and does not rest
- * on what the framework does with a method a route leaves out (it answers
- * HEAD with GET).
- */
 const notAllowed: RequestHandler = () =>
 	new Response(null, { status: 405, headers: { allow: 'POST' } });
 
 export const GET = notAllowed;
 export const HEAD = notAllowed;
 
-/**
- * The path, the limit, then the files.
- *
- * The root layout redirects an unprefixed page to its locale, but a layout
- * load never runs for an endpoint, and the hooks hand an unprefixed path a
- * negotiated locale. So `/documents/pack` is refused here: served, it would
- * sit outside the path `robots.txt` disallows and vary by `Accept-Language`
- * without saying so.
- *
- * Reachable by anyone, and one request reads every public file into memory,
- * so it is limited per address before any work, in its own bucket: the single
- * download's allowance is not spent on it, and every file in it is still
- * audited. A missing address shares a bucket rather than skipping the check,
- * and an IPv6 address is counted by its /64: keyed on the exact address, one
- * subscriber has as many allowances as addresses.
- */
+// No layout load runs for an endpoint, so an unprefixed path is refused here: served, it would vary
+// by `Accept-Language`.
 async function packFileIds(event: RequestEvent, ip: string | null): Promise<string[]> {
 	if (event.locals.pathLocale === null) error(404, 'Not found');
 

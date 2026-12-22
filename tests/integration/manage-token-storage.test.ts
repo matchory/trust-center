@@ -10,8 +10,6 @@ import {
 	subscriptionByManageToken
 } from '../../src/lib/server/subscriptions';
 
-/** F-21: reading the database yields no working manage link. */
-
 let db: Db;
 let close: () => Promise<void>;
 const email = `subscriber-${randomUUID()}@acme.example`;
@@ -39,7 +37,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** Every row a dump would show for this subscription, as text. */
 async function dumped(): Promise<string> {
 	const rows = await db.execute(sql`
 		SELECT row_to_json(s)::text AS row FROM subscription s WHERE s.id = ${subscriptionId}

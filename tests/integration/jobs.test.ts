@@ -63,8 +63,6 @@ describe('runJob', () => {
 	});
 
 	it('lets only one of two concurrent runs of the same job proceed on two replicas', async () => {
-		// The advisory lock is what stops two replicas both sending the same
-		// expiry reminder.
 		const name = `test-${randomUUID()}`;
 		let running = 0;
 		let maxConcurrent = 0;
@@ -111,7 +109,6 @@ describe('runJob', () => {
 	});
 
 	it('lets two different jobs run at the same time', async () => {
-		// The lock is per job name, not global — a slow sweep must not block mail.
 		const results = await Promise.all([
 			runJob(locks, `test-a-${randomUUID()}`, async () => {}),
 			runJob(locks, `test-b-${randomUUID()}`, async () => {})
@@ -129,8 +126,7 @@ describe('runJob', () => {
 			})
 		).rejects.toThrow('job failed');
 
-		// A lock leaked on failure would wedge this job forever, on every
-		// replica but this one.
+		// A lock leaked on failure would wedge the job, on every replica but this one.
 		expect((await runJob(replica, name, async () => {})).ran).toBe(true);
 	});
 });
@@ -239,7 +235,6 @@ describe('sweepUnverifiedRequests', () => {
 		expect(
 			await db.select().from(accessRequest).where(eq(accessRequest.id, fresh!.id))
 		).toHaveLength(1);
-		// An old *verified* request is a record of a decision, not junk.
 		expect(
 			await db.select().from(accessRequest).where(eq(accessRequest.id, verified!.id))
 		).toHaveLength(1);
@@ -322,8 +317,7 @@ describe('runJob telemetry', () => {
 		expect(finished[0]?.attributes['job.lock_acquired']).toBe(true);
 	});
 
-	// A job that throws must still end its span, or the active context leaks
-	// into the next tick and the failure surfaces somewhere unrelated.
+	// An unended span leaks its context into the next tick.
 	it('ends the span and marks it an error when the job throws', async () => {
 		await expect(
 			runJob(locks, 'telemetry-error-probe', async () => {

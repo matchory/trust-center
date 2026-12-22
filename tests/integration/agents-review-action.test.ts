@@ -17,6 +17,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		// The page answers 404 while both agent switches are off.
+		MCP_ENABLED: 'true',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'agents-review-action-'))
 	});
 });
@@ -111,7 +113,7 @@ async function load(as: { id: string; role: string }) {
 
 async function eventsBy(actorId: string) {
 	const { db, schema } = await modules();
-	// Ordered, or Postgres may return them in any order; CI once did.
+	// Without an order Postgres may return the events in any.
 	return db
 		.select({ meta: schema.auditEvent.meta })
 		.from(schema.auditEvent)

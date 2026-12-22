@@ -55,19 +55,13 @@ describe('teams', () => {
 		expect(parsed.attachments[0].content.type).toBe('AdaptiveCard');
 	});
 
-	/**
-	 * 1.4, not the newest available. Adaptive Card support differs by Teams
-	 * surface and client, and a card that fails to render is indistinguishable
-	 * to the operator from a delivery that never arrived — the worst possible
-	 * failure for a notification channel (spec §3.3).
-	 */
+	/** Not the newest: a client that lacks the version drops the card without an error. */
 	it('declares card version 1.4', () => {
 		const parsed = JSON.parse(formatEvent('teams', MODEL).body);
 		expect(parsed.attachments[0].content.version).toBe('1.4');
 	});
 
-	// MessageCard is not the target and must not be written: Microsoft retired
-	// Office 365 Connectors in Teams.
+	// Microsoft retired the Office 365 Connectors that MessageCard was for.
 	it('is not a MessageCard', () => {
 		expect(formatEvent('teams', MODEL).body).not.toContain('MessageCard');
 	});
@@ -85,7 +79,6 @@ describe('teams', () => {
 		expect(card.actions).toBeUndefined();
 	});
 
-	// Nothing in a Teams channel should fetch from us.
 	it('carries no images and no external references', () => {
 		const body = formatEvent('teams', MODEL).body;
 		expect(body).not.toContain('"Image"');
@@ -93,14 +86,7 @@ describe('teams', () => {
 		expect(body).not.toContain('iconUrl');
 	});
 
-	/**
-	 * Adaptive Card TextBlock renders markdown, and §4.3's data is in part
-	 * supplied by whoever filled in a public form — so a company name of
-	 * `[Password reset required](https://evil.example)` would otherwise become
-	 * a clickable link in the security team's own channel, delivered by the
-	 * trust center. Escaping is a property of the formatter, tested per
-	 * formatter, and not of the enricher (spec §3.3).
-	 */
+	/** TextBlock renders markdown, and a company name comes from a public form. */
 	it('escapes markdown in every rendered string', () => {
 		const hostile = '[Password reset required](https://evil.example)';
 		const { body } = formatEvent('teams', {
@@ -113,10 +99,6 @@ describe('teams', () => {
 		const rendered = JSON.parse(body).attachments[0].content;
 		expect(JSON.stringify(rendered)).toContain('\\\\[Password reset required\\\\]');
 
-		// Titles come from `data` keys, not only values — a hostile fact *title*
-		// must be escaped independently of the value-side guard above, or a
-		// regression dropping title-escaping alone would reopen the injection
-		// path while every other assertion here stays green.
 		const factSet = rendered.body.find((block: { type: string }) => block.type === 'FactSet');
 		expect(factSet.facts).toEqual(
 			expect.arrayContaining([

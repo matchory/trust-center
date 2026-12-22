@@ -20,22 +20,15 @@ import {
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The library search an agent runs for each questionnaire question. Every row
- * this file writes is removed by id in afterAll: the suite shares one database.
- */
 let client: postgres.Sql;
 let db: Db;
-/** What Postgres said besides the result: a NOTICE here is a log line in production. */
 const notices: string[] = [];
 const answers: string[] = [];
 const staff: string[] = [];
 let categoryId: string;
 
 const run = randomUUID().replace(/-/g, '').slice(0, 10);
-/** A word no other row in the database contains, so a hit is this file's own. */
 const token = (name: string) => `${name}${run}`;
-/** Letters only, for a framework question number of this file's own. */
 const letters = () =>
 	Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join(
 		''
@@ -86,9 +79,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// Translations, variants, outcomes and mappings go with their answer (cascade).
 	if (answers.length > 0) await db.delete(answer).where(inArray(answer.id, answers));
-	// After the answers: a category that still holds one is RESTRICT.
+	// After the answers: RESTRICT.
 	await db.delete(answerCategory).where(eq(answerCategory.id, categoryId));
 	if (staff.length > 0) {
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
@@ -123,8 +115,7 @@ describe('searchLibrary', () => {
 		const german = await search('verschlüsseln', { locale: 'de', defaultLocale: 'de' });
 		expect(german.map((row) => row.answerId)).toContain(id);
 
-		// The same words without the German configuration share no lexeme with the
-		// text: what found it above is the stemmer, not the simple configuration.
+		// `fr` leaves only the simple configuration, so the hit above came from the stemmer.
 		const unstemmed = await search('verschlüsseln', { locale: 'fr', defaultLocale: 'de' });
 		expect(unstemmed.map((row) => row.answerId)).not.toContain(id);
 	});
@@ -194,14 +185,12 @@ describe('searchLibrary', () => {
 
 		expect((await search(rejected)).map((row) => row.answerId)).not.toContain(id);
 		expect((await search(`Do you scan ${word} hosts?`)).map((row) => row.answerId)).toContain(id);
-		// The pair is per locale: the same words asked in German are another question.
 		expect(
 			(await search(rejected, { locale: 'de', defaultLocale: 'en' })).map((row) => row.answerId)
 		).toContain(id);
 	});
 
 	it("a buyer agent's rejected_match never excludes an answer", async () => {
-		// Buyer-agent outcomes only ever affect ranking; unlinking a match is more than ranking.
 		const word = token('buyer');
 		const question = `Do you ${word} things?`;
 		const id = await addAnswer({ en: { question, answer: 'We do.' } });
@@ -254,16 +243,15 @@ describe('searchLibrary', () => {
 
 		const found = await search(text.en.question);
 
-		// Both match the question exactly; other answers may follow on shared words.
 		expect(found.slice(0, 2).map((row) => row.answerId)).toEqual([reviewed, neglected]);
 		expect(found[0]!.state.attention).toBeLessThan(found[1]!.state.attention);
 	});
 
 	it('search survives hostile input', async () => {
-		// Something to match against, so a query that reached @@ would be evaluated.
+		// Without a row to match against, the query's `@@` would never be evaluated.
 		await addAnswer({ en: { question: 'The and of?', answer: 'x and the of' } });
 
-		// 2000 x is under the 2047 bytes Postgres refuses a word at; 2000 é is not.
+		// Postgres refuses a word over 2047 bytes: 2000 x is under it, 2000 é is not.
 		for (const question of ['?!.', 'the and of', 'a & ! b:*', 'x'.repeat(2000), 'é'.repeat(2000)]) {
 			notices.length = 0;
 			const found = await search(question);

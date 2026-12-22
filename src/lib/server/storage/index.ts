@@ -5,33 +5,21 @@ import { createS3Storage } from './s3';
 export interface StoredObject {
 	key: string;
 	size: number;
-	/** Lowercase hex. Used as the download ETag and as tamper evidence. */
 	sha256: string;
 }
 
-/** An object as a listing reports it: its key and when it was written, nothing else. */
 export interface ListedObject {
 	key: string;
 	modifiedAt: Date;
 }
 
-/**
- * The storage boundary (spec §6.4). Keys are opaque and generated; no method
- * accepts a caller-supplied filename, and no implementation may expose a
- * publicly reachable URL to an object (spec §6.5) — reads happen through the
- * audited download endpoint and nowhere else.
- */
+/** No implementation may expose a public URL: every read goes through the audited endpoints. */
 export interface StorageAdapter {
 	put(key: string, data: Uint8Array): Promise<StoredObject>;
 	stream(key: string): Promise<ReadableStream<Uint8Array>>;
 	stat(key: string): Promise<{ size: number } | null>;
 	delete(key: string): Promise<void>;
-	/**
-	 * Every object of this store, read lazily a page at a time, so a large
-	 * bucket is never held in memory. Only keys of `newStorageKey`'s shape are
-	 * reported: anything else under the directory or the prefix is not this
-	 * store's, and so never the storage sweep's to delete.
-	 */
+	/** Other keys are not ours, so never the sweep's to delete. */
 	list(): AsyncIterable<ListedObject>;
 }
 
@@ -42,18 +30,11 @@ export class StorageObjectNotFound extends Error {
 	}
 }
 
-/**
- * A backend failure other than a missing object. It carries the operation and
- * the HTTP status (or how the request failed), plus a connection failure's
- * system code, and nothing else: a provider's response body can name buckets,
- * accounts and request ids, and an error message travels into logs that
- * outlive every erasure path.
- */
+/** Never the provider's response body, which can name buckets and accounts. */
 export class StorageError extends Error {
 	constructor(
 		readonly operation: 'put' | 'stream' | 'stat' | 'delete' | 'list',
 		readonly status: number | 'timeout' | 'network',
-		/** For `network`: the system error code, such as `ENOTFOUND`, when there is one. */
 		readonly code?: string
 	) {
 		super(`Storage ${operation} failed: ${status}${code ? ` (${code})` : ''}`);
@@ -63,22 +44,13 @@ export class StorageError extends Error {
 
 let cached: StorageAdapter | undefined;
 
-/** Lazy, like getConfig() and getDb(): importing this must not require config. */
 export function getStorage(): StorageAdapter {
 	const { storageS3, storageDir } = getConfig();
 	return (cached ??= storageS3 ? createS3Storage(storageS3) : createLocalStorage(storageDir));
 }
 
-/**
- * Writes one byte under a fresh key and deletes it again, so a wrong bucket,
- * region or key stops a deploy instead of waiting to be found at the first
- * upload. A write rather than a `HEAD`: a bucket `HEAD` needs `s3:ListBucket`,
- * and without that permission a `HEAD` on a missing object answers 403, the
- * same as bad credentials. The request path needs only get, put and delete
- * on objects, and this check asks for no more. `storage:sweep` also lists
- * (`s3:ListBucket`); that is not probed here, because a key without it serves
- * every request correctly and only the daily sweep fails, which logs why.
- */
+// A write, not a `HEAD`: without `s3:ListBucket` a missing object answers 403, like bad
+// credentials.
 export async function verifyStorage(storage: StorageAdapter, bucket: string): Promise<void> {
 	try {
 		const { key } = await storage.put(newStorageKey(), new Uint8Array([0]));
@@ -89,12 +61,7 @@ export async function verifyStorage(storage: StorageAdapter, bucket: string): Pr
 	}
 }
 
-/**
- * Deletes objects whose rows a committed transaction removed. Never throws:
- * the rows are gone, so the deletion happened whatever the store answers,
- * and an object left behind is one no row names, which the `storage:sweep`
- * job collects. Logged by key alone, which is opaque.
- */
+/** Never throws: the rows are already gone, and `storage:sweep` collects what is left behind. */
 export async function discardObjects(
 	storage: StorageAdapter,
 	keys: readonly string[]

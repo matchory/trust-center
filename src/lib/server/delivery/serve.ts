@@ -17,63 +17,22 @@ import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { localizePath } from '../../i18n/locale';
-import type { DocumentTier } from '../../content-types';
+import { GATED_TIERS, type DocumentTier } from '../../content-types';
 import { isUuid } from '../../uuid';
 import type { Db } from '../db';
 import { publishedDocument } from '../content/documents';
 
-/**
- * The tiers the gated routes declare — the single download and "Download all"
- * alike, named once so the two cannot drift. Both gated tiers, explicitly,
- * rather than "everything that is not public": adding a tier here is a
- * decision about what a requester session may reach, not a refactor.
- */
-export const GATED_TIERS = ['request', 'nda'] as const satisfies readonly DocumentTier[];
+export { GATED_TIERS };
 
 /**
- * How many watermarked single downloads one process reads, stamps and sends at
- * once. Each buffers the stored file and builds a stamped copy beside it, which
- * for a large PDF is seconds of CPU and hundreds of megabytes (`MAX_PDF_PAGES`
- * in docs/self-hosting.md), and the hourly rate limit bounds how many a person
- * asks for, not how many arrive together.
- * Per process for `BUNDLE_CONCURRENCY`'s reason: memory is per process. Past
- * it the answer is 503 with a short Retry-After, as stamping takes seconds.
- *
- * Held for the read and the stamp only, unlike a bundle's slot: the slots are
- * shared by every requester, and one held until the body was read let a single
- * person keep all four with downloads they never read. The send deadline of
- * `heldBody` is what bounds a reader that stalls.
+ * Per process, because memory is. Held while reading and stamping only: a slot held until the body
+ * was read would let one person keep all of them.
  */
 export const STAMP_CONCURRENCY = 4;
 const STAMP_RETRY_AFTER_SECONDS = 10;
 export const claimStampSlot = slotPool(STAMP_CONCURRENCY);
 
-/**
- * The single mediated path out of storage (spec §6.5). Everything a caller can
- * influence is a file id; the storage key never appears in a URL, a response
- * header, or the HTML.
- *
- * One implementation, two routes, because the two tiers must live at different
- * *paths* — not merely take different branches:
- *
- *   public   — `/api/documents/{fileId}`, streamed untouched, no session
- *   request  — `/{locale}/access/documents/{fileId}`, buffered and watermarked
- *              per recipient, requires a live grant
- *
- * The gated route sits inside `/{locale}/access` because that is the path the
- * requester cookie is scoped to. A gated download served from `/api/...` could
- * never be authorized: the browser would not send the cookie, so every request
- * would arrive anonymous. Widening the cookie to `Path=/` is the alternative,
- * and it would cost the portal its "public pages set no cookies" guarantee and
- * make every public response vary by cookie.
- *
- * `tiers` is the caller's declaration of which files this route serves, applied
- * as a membership test in the query — a file of any other tier is simply not
- * found, because adding a tier must not widen access by omission. `gated` is
- * the caller's declaration of the *policy*, stated rather than inferred from
- * that list: a mode derived from which tiers happen to be named is one a future
- * caller can change by accident.
- */
+/** The gated route lives under `/{locale}/access` because the requester cookie is scoped there. */
 export async function serveDocumentFile(
 	event: RequestEvent<{ fileId: string }>,
 	route: { tiers: readonly DocumentTier[]; gated: boolean }
@@ -81,13 +40,9 @@ export async function serveDocumentFile(
 	const { tiers, gated } = route;
 	const { params, request, locals } = event;
 
-	// `params.fileId` is a uuid: both routes are declared `[fileId=uuid]`, so a
-	// malformed id never reaches here and answers 404 like an unknown one.
 	const db = getDb();
 	const ip = clientIp(event);
 
-	// A missing client address falls back to a shared bucket rather than
-	// skipping the check.
 	const limited = await consumeRateLimit(db, {
 		key: rateLimitKey('download:ip', limiterAddress(ip)),
 		limit: 120,
@@ -101,12 +56,9 @@ export async function serveDocumentFile(
 	const requester = locals.requester;
 
 	if (gated) {
-		// A 404 rather than a 403: an unauthorized caller learns nothing about
-		// whether this file id exists.
+		// 404, not 403: the caller must not learn whether this file exists.
 		if (!requester) error(404, 'Not found');
 
-		// Claimed before the file is read: the read buffers the whole object and
-		// the stamp builds a second copy, which is the peak the slot bounds.
 		const release = claimStampSlot();
 		if (!release) {
 			event.setHeaders({ 'retry-after': String(STAMP_RETRY_AFTER_SECONDS) });
@@ -134,10 +86,9 @@ export async function serveDocumentFile(
 		});
 
 		return fileResponse(file, {
-			// Through `heldBody` for its send deadline, with no slot left to free.
+			// For its send deadline: the slot is already free.
 			body: heldBody(file.bytes, () => {}),
-			// The *stamped* length. Sending the stored size would truncate
-			// every watermarked download at the byte the original ended.
+			// The stamped length: the stored one would truncate the download.
 			contentLength: file.bytes.byteLength
 		});
 	}
@@ -148,9 +99,6 @@ export async function serveDocumentFile(
 	let body: BodyInit;
 
 	try {
-		// Spec §7.2's delivery span; see `deliverGatedFile` for why it wraps
-		// the storage read. The public tier streams, so here the read is all
-		// there is.
 		body = await withSpan(
 			'document deliver',
 			{
@@ -161,7 +109,6 @@ export async function serveDocumentFile(
 			async (): Promise<BodyInit> => getStorage().stream(row.storageKey)
 		);
 	} catch (cause) {
-		// A row without its object is an operator problem, not a visitor one.
 		if (cause instanceof StorageObjectNotFound) error(404, 'Not found');
 		throw cause;
 	}
@@ -175,7 +122,6 @@ export async function serveDocumentFile(
 				locale: row.locale,
 				version: row.version,
 				sha256: row.sha256,
-				// The column is text; the query admitted only a member of `tiers`.
 				tier: row.tier as DocumentTier
 			}
 		},
@@ -190,19 +136,12 @@ export async function serveDocumentFile(
 	return fileResponse(row, { body, contentLength: row.sizeBytes });
 }
 
-/**
- * The download routes' answer to HEAD. The framework would otherwise run GET,
- * which records a download that never happened (red-team F-15).
- */
+/** The framework would otherwise answer HEAD by running GET, which records a download. */
 export function headRefused(): Response {
 	return new Response(null, { status: 405, headers: { allow: 'GET' } });
 }
 
-/**
- * A gated download another site navigated to is sent to `/access` instead: the
- * requester cookie is `SameSite=Lax`, so it would log a download in their name
- * (red-team F-15).
- */
+/** The cookie is `SameSite=Lax`, so another site's link would log a download in the requester's name. */
 export function refuseForeignNavigation(event: RequestEvent): void {
 	const site = event.request.headers.get('sec-fetch-site');
 	if (site === 'cross-site' || site === 'same-site') {
@@ -210,7 +149,6 @@ export function refuseForeignNavigation(event: RequestEvent): void {
 	}
 }
 
-/** The one header set a download leaves with, single file or bundle. */
 export function fileResponse(
 	file: { contentType: string; filename: string },
 	payload: { body: BodyInit; contentLength: number }
@@ -219,11 +157,8 @@ export function fileResponse(
 		headers: {
 			'content-type': file.contentType,
 			'content-length': String(payload.contentLength),
-			// `filename*` in RFC 5987 form so non-ASCII titles survive.
 			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
-			// Every download is an audited occurrence, so no cache may satisfy
-			// one on our behalf. This costs bandwidth and buys the audit trail
-			// the product exists to provide.
+			// Every download is audited, so no cache may answer one.
 			'cache-control': 'no-store',
 			'x-content-type-options': 'nosniff',
 			'content-security-policy': STORED_BYTES_CSP
@@ -231,10 +166,6 @@ export function fileResponse(
 	});
 }
 
-/**
- * The current file of a published document at one of the declared tiers, or
- * nothing. A replaced file was withdrawn, so its old id answers as unknown.
- */
 async function findFile(db: Db, fileId: string, tiers: readonly DocumentTier[]) {
 	const [row] = await db
 		.select({
@@ -264,17 +195,12 @@ async function findFile(db: Db, fileId: string, tiers: readonly DocumentTier[]) 
 	return row ?? null;
 }
 
-/** One gated file, read and stamped for its recipient, not yet recorded. */
 export interface DeliveredFile {
 	fileId: string;
 	documentId: string;
 	filename: string;
 	contentType: string;
 	bytes: Uint8Array;
-	/**
-	 * What `recordDownload` writes to `meta`: the file's own locale, not the reader's. `deliveryId`
-	 * is the random id a stamped copy carries, so a leaked copy leads back to this event.
-	 */
 	audit: {
 		locale: string;
 		version: number;
@@ -284,22 +210,6 @@ export interface DeliveredFile {
 	};
 }
 
-/**
- * Every check a gated download makes, and the watermark, without the audit
- * event. Split from `recordDownload` so "Download all" (spec §6.9) can deliver
- * every file before recording any: a bundle that fails part-way must leave no
- * event for a file nobody received.
- *
- * `null` wherever the gated route answers 404 — a malformed or unknown id, a
- * file that is not published at one of `tiers`, a document this requester's
- * grants do not confer right now, a row whose object is gone. The four are
- * deliberately one answer, as they are on the route.
- *
- * `tiers` is the caller's declaration, as it is for `serveDocumentFile`:
- * applied as a membership test, so a new tier is not served by omission.
- * `locale` is the reader's, and decides the language of the printed notice.
- * `at` is the time stamped on every page; a bundle passes one for all of them.
- */
 export async function deliverGatedFile(
 	db: Db,
 	input: {
@@ -324,15 +234,6 @@ export async function deliverGatedFile(
 	const deliveryId = randomBytes(16).toString('hex');
 
 	try {
-		// Spec §7.2's delivery span. It wraps the storage read as well as the
-		// stamping, because on the gated path the read buffers the whole object
-		// before `stampPdf` sees a byte — so a span around the stamp alone
-		// reports a fast watermark inside a slow request and leaves the gap
-		// unexplained. `stampPdf` opens its own span inside this one, and the
-		// difference between the two is exactly the buffering.
-		//
-		// `document.size_bytes` is the stored size, which is what makes a slow
-		// read legible; `recipient` is not represented here at all, per §8.
 		bytes = await withSpan(
 			'document deliver',
 			{
@@ -341,13 +242,9 @@ export async function deliverGatedFile(
 				'document.size_bytes': row.sizeBytes
 			},
 			async (): Promise<Uint8Array> => {
-				// Buffered, because watermarking is not streamable. The bound is
-				// MAX_UPLOAD_MB, the same ceiling that admitted the file. Document
-				// uploads are PDF-only, so the stamper always applies.
 				const stream = await getStorage().stream(row.storageKey);
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
-				// The upload's bound again, for files stored before uploads were bounded; the error
-				// names the file so an operator knows which to replace.
+				// Checked again for files stored before uploads were bounded.
 				try {
 					const document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
 					return await stampPdf(
@@ -376,7 +273,6 @@ export async function deliverGatedFile(
 			}
 		);
 	} catch (cause) {
-		// A row without its object is an operator problem, not a visitor one.
 		if (cause instanceof StorageObjectNotFound) return null;
 		throw cause;
 	}
@@ -391,20 +287,12 @@ export async function deliverGatedFile(
 			locale: row.locale,
 			version: row.version,
 			sha256: row.sha256,
-			// The column is text; the query admitted only a member of `tiers`.
 			tier: row.tier as DocumentTier,
 			deliveryId
 		}
 	};
 }
 
-/**
- * One published public-tier file, read whole and untouched, not yet recorded:
- * the public pack's counterpart of `deliverGatedFile`. The tier is fixed here
- * rather than taken from the caller, because there is exactly one tier a
- * request without a session may be handed. `null` wherever the public route
- * answers 404.
- */
 export async function deliverPublicFile(db: Db, fileId: string): Promise<DeliveredFile | null> {
 	if (!isUuid(fileId)) return null;
 
@@ -414,8 +302,6 @@ export async function deliverPublicFile(db: Db, fileId: string): Promise<Deliver
 	let bytes: Uint8Array;
 
 	try {
-		// The same span as the single public download, buffered here because a
-		// file has to be whole before it goes into the archive.
 		bytes = await withSpan(
 			'document deliver',
 			{
@@ -446,11 +332,7 @@ export async function deliverPublicFile(db: Db, fileId: string): Promise<Deliver
 	};
 }
 
-/**
- * The `document.downloaded` event for one delivered file. Written before the
- * body is returned so a download cannot complete unrecorded. `meta` carries no
- * personal data: spec §10 confines that to ip, ua, and actor_id.
- */
+/** Call before returning the body, so no download goes unrecorded. */
 export async function recordDownload(
 	db: Db,
 	file: Pick<DeliveredFile, 'fileId' | 'documentId' | 'audit'>,

@@ -12,19 +12,10 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 
-/**
- * Both sinks are declared here although B1 implements only S3: adding the
- * syslog adapter in B2 must be an adapter, not a migration (spec §19).
- */
 export const SINK_NAMES = ['s3', 'syslog'] as const;
 export type SinkName = (typeof SINK_NAMES)[number];
 
-/**
- * The closed set `last_error` may hold, assigned by the first matching rule in
- * spec §5.4. Never a provider message: the mail queue stores raw SMTP text and
- * it survives both a purge and the retention window (issue #11), which is the
- * failure this set exists to avoid.
- */
+/** A closed set, never a provider's message: that could hold personal data no erasure reaches. */
 export const SHIPMENT_ERROR_REASONS = [
 	'config',
 	'tls',
@@ -37,20 +28,7 @@ export const SHIPMENT_ERROR_REASONS = [
 ] as const;
 export type ShipmentErrorReason = (typeof SHIPMENT_ERROR_REASONS)[number];
 
-/**
- * A batch of audit events, and the reader's cursor: the position is the
- * greatest `(cursor_xmin, cursor_seq)` in this table, so a crash between
- * "batch written" and "batch shipped" cannot leave the cursor ahead of any
- * batch (spec §2.1).
- *
- * `prev_cursor_*` is stored rather than derived because the rebuild on retry
- * needs the batch's exact range, and deriving it from "the previous row by
- * cursor order" would silently produce a different range after any anomaly
- * (spec §4.3).
- *
- * No `body` column, deliberately: persisting it would put ip, ua and actor_id
- * at rest in a second place purgeRequester does not clear (spec §2.3).
- */
+/** Also the reader's cursor. No body column: it would escape erasure. */
 export const auditBatch = pgTable(
 	'audit_batch',
 	{
@@ -72,8 +50,6 @@ export const auditBatch = pgTable(
 	]
 );
 
-/** One row per (batch, sink). Pending until `shipped_at` is set — there is no
- * terminal failure state, because B may not give up (spec §2.2). */
 export const auditBatchShipment = pgTable(
 	'audit_batch_shipment',
 	{
@@ -91,16 +67,10 @@ export const auditBatchShipment = pgTable(
 	},
 	(table) => [
 		primaryKey({ columns: [table.batchId, table.sink] }),
-		// The claim predicate, partial for the reason outbound_email_claim_idx is:
-		// the index stays small as shipped rows accumulate forever (spec §12).
 		index('audit_batch_shipment_claim_idx')
 			.on(table.sink, table.nextAttemptAt)
 			.where(sql`${table.shippedAt} IS NULL`),
-		// A literal kept in sync with SINK_NAMES by hand, the same discipline
-		// audit_event_actor_type_check uses (schema/audit.ts, drizzle/0004):
-		// without it, a stale or misspelled sink name from job wiring creates a
-		// pending shipment row no adapter ever claims — in a table that forbids
-		// DELETE and is excluded from retention (spec §12), a permanent backlog.
+		// Kept in sync with SINK_NAMES by hand.
 		check('audit_batch_shipment_sink_check', sql`${table.sink} IN ('s3', 'syslog')`)
 	]
 );

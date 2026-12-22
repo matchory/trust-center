@@ -8,11 +8,6 @@ async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> 
 	return Buffer.concat(chunks);
 }
 
-/**
- * What every storage backend promises its callers. The download routes, the
- * purge and the mail queue rely on these behaviours without knowing which
- * backend is configured, so each backend runs the same cases.
- */
 export function storageContract(name: string, make: () => StorageAdapter): void {
 	describe(name, () => {
 		it('round-trips bytes and reports size and digest', async () => {
@@ -31,7 +26,6 @@ export function storageContract(name: string, make: () => StorageAdapter): void 
 
 		it('computes the sha256 of the bytes it stored', async () => {
 			const stored = await make().put(newStorageKey(), new TextEncoder().encode('abc'));
-			// The published SHA-256 test vector for "abc" (FIPS 180-2, appendix B.1).
 			expect(stored.sha256).toBe(
 				'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 			);
@@ -57,8 +51,6 @@ export function storageContract(name: string, make: () => StorageAdapter): void 
 		});
 
 		it('refuses a key that did not come from newStorageKey', async () => {
-			// Traversal is impossible by construction rather than by sanitising:
-			// the shape check runs before any path is joined or URL is built.
 			const storage = make();
 			for (const key of [
 				'../../etc/passwd',
@@ -85,8 +77,7 @@ export function storageContract(name: string, make: () => StorageAdapter): void 
 			}
 
 			expect(found).toBeDefined();
-			// Seconds, not milliseconds: S3 reports whole seconds, a filesystem
-			// its own granularity.
+			// S3 reports whole seconds.
 			expect(Math.abs(found!.modifiedAt.getTime() - before)).toBeLessThan(60_000);
 		});
 

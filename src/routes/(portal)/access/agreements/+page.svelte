@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { PAGE_HEADER } from '#lib/components/portal/styles.ts';
+	import { ArrowLeft } from '@lucide/svelte';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -21,11 +22,17 @@
 />
 
 <header class={PAGE_HEADER}>
+	<a
+		href={localizePath('/access', data.locale)}
+		data-testid="agreement-back"
+		class="mb-3 inline-flex items-center gap-1 p-small p-link"
+	>
+		<ArrowLeft size={16} aria-hidden="true" />{m.portal_access_title()}
+	</a>
 	<h1 class="p-title">{m.portal_agreement_list_title()}</h1>
 </header>
 
 {#if data.agreements.length === 0}
-	<!-- Also where accepting the last one lands, so the way on is right here. -->
 	<div data-testid="agreements-none" class="max-w-[62ch]">
 		<p class="p-lead text-ink-muted">{m.portal_agreement_none()}</p>
 		<p class="mt-5">
@@ -40,13 +47,11 @@
 				class="p-card flex flex-wrap items-center gap-x-5 gap-y-3 bg-panel px-6 py-5"
 			>
 				<div class="min-w-[min(260px,100%)] flex-1">
-					<h2 class="p-group">{agreement.name ?? agreement.slug}</h2>
+					<h2 class="p-group">{agreement.name}</h2>
 					{#if agreement.description}
 						<p class="mt-1 p-small text-ink-muted">{agreement.description}</p>
 					{/if}
 				</div>
-				<!-- The page's one main action when there is one agreement; beside
-				     others each is an equal choice, so none is the main button. -->
 				<ActionLink
 					href={localizePath(`/access/agreements/${agreement.templateId}`, data.locale)}
 					variant={data.agreements.length === 1 ? 'action' : 'outline'}

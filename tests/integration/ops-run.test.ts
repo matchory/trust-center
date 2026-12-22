@@ -7,12 +7,6 @@ import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The runner every transport calls (operations spec §Operations): the person
- * is re-read per call, the role checked, the input parsed, the agent mode
- * applied, and the work done in one transaction. Test-only operations,
- * registered here under a `test_ops.` prefix.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -43,8 +37,7 @@ const settingKeys: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Referencing rows first: pending actions and tokens point at grants, grants
-	// at clients and staff.
+	// Pending actions and tokens point at grants, grants at clients and staff.
 	if (grants.length > 0) {
 		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
 		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
@@ -69,7 +62,6 @@ async function person(role: 'admin' | 'approver' = 'approver'): Promise<string> 
 	return id;
 }
 
-/** An agent connected by `staffId`, so a pending action has a grant to name. */
 async function agentOf(staffId: string) {
 	const { db, schema } = await modules();
 	const [client] = await db
@@ -217,7 +209,6 @@ describe('runOperation', () => {
 			description: 'Publish x',
 			decidedAt: null
 		});
-		// 24 hours to decide (operations spec §Agent modes).
 		const hours = (pending!.expiresAt.getTime() - pending!.createdAt.getTime()) / 3_600_000;
 		expect(Math.round(hours)).toBe(24);
 	});

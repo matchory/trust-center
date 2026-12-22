@@ -43,8 +43,6 @@ describe('sweepRateLimits', () => {
 	});
 
 	it('keeps a counter still inside the retention window', async () => {
-		// Deleting a live counter would forgive a flood mid-window, which is the
-		// one direction this sweep must never move in.
 		const key = `fresh-${randomUUID()}`;
 		await db.insert(rateLimit).values({ key, windowStart: hoursAgo(1), count: 5 });
 
@@ -94,8 +92,6 @@ describe('sweepSettledMail', () => {
 	});
 
 	it('never touches a pending notification, however old', async () => {
-		// A pending row has not been delivered; deleting it would drop the mail
-		// without a trace rather than retire it.
 		const to = await seed({ status: 'pending', ageDays: 365 });
 
 		await sweepSettledMail(db, { retentionDays: 90 });
@@ -132,8 +128,6 @@ describe('expireUnsentQuestions', () => {
 
 		await expireUnsentQuestions(db);
 
-		// As a decision withdraws one: failed, so the drain never sends it, and
-		// the question's only copy gone.
 		const withdrawn = await row(id);
 		expect(withdrawn.status).toBe('failed');
 		expect(withdrawn.payload).toEqual({});
@@ -180,7 +174,6 @@ describe('expireUnsentQuestions', () => {
 				.where(eq(accessRequest.id, requestId));
 			expect(request?.status).toBe('info_requested');
 		} finally {
-			// The requester cascades to the request.
 			await db.delete(requester).where(eq(requester.id, requesterId));
 		}
 	});

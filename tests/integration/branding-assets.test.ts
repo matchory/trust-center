@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, desc, eq } from 'drizzle-orm';
@@ -6,11 +6,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The font and dark-logo routes and the branding action that feeds them. The
- * suite shares one database, so the `branding` setting row is put back exactly
- * as found (or removed, if there was none) after the file.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -21,6 +16,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		// Otherwise the settings page's load asks Google for its font list.
+		GOOGLE_FONTS_ENABLED: 'false',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'branding-assets-'))
 	});
 });
@@ -58,8 +55,17 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-const WOFF2 = new Uint8Array([0x77, 0x4f, 0x46, 0x32, 1, 2, 3, 4]);
-const TTF = new Uint8Array([0x00, 0x01, 0x00, 0x00, 1, 2, 3, 4]);
+// Real fonts: the action reads each file's weight, so a signature alone is refused.
+const fixture = async (name: string) =>
+	new Uint8Array(await readFile(new URL(`../fixtures/theme/${name}`, import.meta.url)));
+const SERIF_400_TTF = await fixture('fixture-serif-400.ttf');
+const SERIF_400 = await fixture('fixture-serif-400.woff2');
+const SERIF_700 = await fixture('fixture-serif-700.woff2');
+const SERIF_700_WOFF = await fixture('fixture-serif-700.woff');
+const SANS_VARIABLE = await fixture('fixture-sans-variable-normal.woff2');
+const SANS_VARIABLE_ITALIC = await fixture('fixture-sans-variable-italic.woff2');
+/** A TrueType signature and an empty table directory: a font with no weight to read. */
+const NO_TABLES = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 async function setBrandingTo(patch: Record<string, unknown>) {
@@ -72,50 +78,76 @@ async function storedExists(key: string): Promise<boolean> {
 	return (await getStorage().stat(key)) !== null;
 }
 
-async function callFont(weight: string): Promise<unknown> {
-	const { GET } = await import('../../src/routes/api/branding/font/[weight]/+server');
+async function callFont(face: string, query = ''): Promise<unknown> {
+	const { GET } = await import('../../src/routes/api/branding/font/[face]/+server');
 	try {
-		return await GET(fakeRequestEvent({ params: { weight } }) as never);
+		return await GET(
+			fakeRequestEvent({
+				params: { face },
+				url: `https://trust.example.com/api/branding/font/${face}${query}`
+			}) as never
+		);
 	} catch (cause) {
 		return cause;
 	}
 }
 
-describe('GET /api/branding/font/{weight}', () => {
-	it('serves a stored weight with the immutable header and its content type', async () => {
-		const { getStorage, newStorageKey } = await modules();
-		const key = newStorageKey();
-		const stored = await getStorage().put(key, WOFF2);
-		await setBrandingTo({
-			fonts: { '400': { storageKey: key, contentType: 'font/woff2', sha256: stored.sha256 } }
-		});
+async function storedFace(
+	bytes: Uint8Array,
+	weight: [number, number],
+	style: 'normal' | 'italic' = 'normal'
+) {
+	const { getStorage, newStorageKey } = await modules();
+	const key = newStorageKey();
+	const stored = await getStorage().put(key, bytes);
+	return {
+		storageKey: key,
+		contentType: 'font/woff2',
+		sha256: stored.sha256,
+		weight: { min: weight[0], max: weight[1] },
+		style
+	};
+}
 
-		const response = (await callFont('400')) as Response;
+describe('GET /api/branding/font/{face}', () => {
+	it('serves a stored face by its key, for good at its version and briefly at any other', async () => {
+		const face = await storedFace(SANS_VARIABLE_ITALIC, [200, 800], 'italic');
+		await setBrandingTo({ fontFaces: [await storedFace(SERIF_400, [400, 400]), face] });
+		const version = `?v=${face.sha256.slice(0, 12)}`;
+
+		const response = (await callFont('200-800-italic', version)) as Response;
 
 		expect(response.status).toBe(200);
 		expect(response.headers.get('content-type')).toBe('font/woff2');
 		expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
 		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-		expect(new Uint8Array(await response.arrayBuffer())).toEqual(WOFF2);
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(SANS_VARIABLE_ITALIC);
+
+		for (const query of ['', '?v=000000000000']) {
+			const other = (await callFont('200-800-italic', query)) as Response;
+			expect(other.headers.get('cache-control')).toBe('public, max-age=60');
+		}
 	});
 
-	it('answers 404 for a weight that is not one of the five', async () => {
-		expect(await callFont('450')).toMatchObject({ status: 404 });
+	it('serves a record stored one file per weight at the address its stylesheet named', async () => {
+		const { storageKey, sha256 } = await storedFace(SERIF_400, [400, 400]);
+		await setBrandingTo({ fonts: { '400': { storageKey, contentType: 'font/woff2', sha256 } } });
+
+		expect(((await callFont('400')) as Response).status).toBe(200);
 	});
 
-	it('answers 404 for a weight nobody uploaded', async () => {
-		await setBrandingTo({});
+	it('answers 404 for a face nobody stored, and for a key that names none', async () => {
+		await setBrandingTo({ fontFaces: [await storedFace(SERIF_400, [400, 400])] });
 		expect(await callFont('700')).toMatchObject({ status: 404 });
+		expect(await callFont('400-italic')).toMatchObject({ status: 404 });
+		expect(await callFont('../400')).toMatchObject({ status: 404 });
 	});
 
 	it('answers 404, not 500, when the stored object is gone', async () => {
-		const { getStorage, newStorageKey } = await modules();
-		const key = newStorageKey();
-		const stored = await getStorage().put(key, WOFF2);
-		await getStorage().delete(key);
-		await setBrandingTo({
-			fonts: { '400': { storageKey: key, contentType: 'font/woff2', sha256: stored.sha256 } }
-		});
+		const face = await storedFace(SERIF_400, [400, 400]);
+		const { getStorage } = await modules();
+		await getStorage().delete(face.storageKey);
+		await setBrandingTo({ fontFaces: [face] });
 
 		expect(await callFont('400')).toMatchObject({ status: 404 });
 	});
@@ -146,6 +178,27 @@ describe('GET /api/branding/logo-dark', () => {
 		expect(response.headers.get('content-type')).toBe('image/png');
 	});
 
+	it('is kept for good at its current version and briefly at any other address', async () => {
+		const { getStorage, newStorageKey, branding } = await modules();
+		const key = newStorageKey();
+		await getStorage().put(key, PNG);
+		await setBrandingTo({ darkLogoStorageKey: key, darkLogoContentType: 'image/png' });
+		const { GET } = await import('../../src/routes/api/branding/logo-dark/+server');
+		const cacheAt = async (url: string) =>
+			((await GET(fakeRequestEvent({ params: {}, url }) as never)) as Response).headers.get(
+				'cache-control'
+			);
+
+		const current = `https://trust.example.com/api/branding/logo-dark?v=${branding.logoVersion(key)}`;
+		expect(await cacheAt(current)).toBe('public, max-age=31536000, immutable');
+		expect(await cacheAt('https://trust.example.com/api/branding/logo-dark?v=000000000000')).toBe(
+			'public, max-age=60'
+		);
+		expect(await cacheAt('https://trust.example.com/api/branding/logo-dark')).toBe(
+			'public, max-age=60'
+		);
+	});
+
 	it('answers 404, not 500, when the stored object is gone', async () => {
 		const { getStorage, newStorageKey } = await modules();
 		const key = newStorageKey();
@@ -160,8 +213,6 @@ describe('GET /api/branding/logo-dark', () => {
 	});
 });
 
-// Browsers ask for /favicon.ico by themselves on every page that names no icon,
-// which every console page and error page is.
 describe('GET /favicon.ico', () => {
 	it('answers 404 when no logo is set', async () => {
 		await setBrandingTo({});
@@ -197,8 +248,7 @@ describe('branding settings load', () => {
 	}
 
 	it('warns about a stored theme that breaks a rule written after it was saved', async () => {
-		// setBranding stores what the schema takes; the theme's own rules are the
-		// action's, so this is the state an older deployment can be in.
+		// `setBranding` skips the theme rules, as a row saved by an older version would.
 		await setBrandingTo({ inkColor: '#707070' });
 
 		const data = await load();
@@ -221,74 +271,76 @@ describe('branding settings load', () => {
 });
 
 describe('branding action: fonts and dark logo', () => {
-	/** `null` leaves a field out of the submission altogether. */
-	async function submit(fields: Record<string, string | File | null>) {
+	async function currentVersion(): Promise<string> {
+		const { db, schema } = await modules();
+		const [row] = await db
+			.select({ updatedAt: schema.setting.updatedAt })
+			.from(schema.setting)
+			.where(eq(schema.setting.key, 'branding'));
+		return row?.updatedAt.toISOString() ?? '';
+	}
+
+	/** `null` leaves a field out; an array posts it once per value. */
+	async function submit(fields: Record<string, string | File | File[] | null>) {
 		const { actions } =
 			await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
 		const form = new FormData();
+		form.set('version', await currentVersion());
 		form.set('organizationName', 'Acme');
 		form.set('primaryColor', '#1c6b80');
 		form.set('surfaceColor', '#ffffff');
 		form.set('inkColor', '#14181f');
 		for (const [name, value] of Object.entries(fields)) {
-			if (value === null) form.delete(name);
-			else form.set(name, value);
+			form.delete(name);
+			if (Array.isArray(value)) for (const item of value) form.append(name, item);
+			else if (value !== null) form.set(name, value);
 		}
 
 		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
 		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
-		// The action reads only `request`, `locals` and the client address.
-		return (actions.default as (event: unknown) => Promise<unknown>)({ ...event, request });
+		return (actions.save as (event: unknown) => Promise<unknown>)({ ...event, request });
+	}
+
+	async function removeLogo(variant: string, version?: string | null) {
+		const { actions } =
+			await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
+		const form = new FormData();
+		form.set('variant', variant);
+		if (version !== null) form.set('version', version ?? (await currentVersion()));
+		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
+		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+		return (actions.removeLogo as (event: unknown) => Promise<unknown>)({ ...event, request });
+	}
+
+	async function removeFont(face: string, version?: string | null) {
+		const { actions } =
+			await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
+		const form = new FormData();
+		form.set('face', face);
+		if (version !== null) form.set('version', version ?? (await currentVersion()));
+		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
+		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+		return (actions.removeFont as (event: unknown) => Promise<unknown>)({ ...event, request });
+	}
+
+	async function lastBrandingEvent() {
+		const { db, schema } = await modules();
+		const [event] = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'settings.branding.updated'),
+					eq(schema.auditEvent.actorId, staffId)
+				)
+			)
+			.orderBy(desc(schema.auditEvent.seq))
+			.limit(1);
+		return event;
 	}
 
 	const file = (bytes: Uint8Array, name = 'face.woff2', type = 'font/woff2') =>
 		new File([bytes as BlobPart], name, { type });
-
-	it('stores an upload by its magic bytes, not by the name or declared type it arrived with', async () => {
-		await setBrandingTo({});
-		const result = await submit({ font400: file(TTF, 'lying.woff2', 'font/woff2') });
-		const { db, branding } = await modules();
-		const saved = await branding.getBranding(db);
-
-		expect(result).toEqual({ saved: true });
-		expect(saved.fonts['400']?.contentType).toBe('font/ttf');
-		expect(saved.fonts['400']?.sha256).toMatch(/^[0-9a-f]{64}$/);
-		expect(await storedExists(saved.fonts['400']!.storageKey)).toBe(true);
-	});
-
-	it('keeps stored fonts and the dark logo when a submission touches neither', async () => {
-		const { getStorage, newStorageKey } = await modules();
-		const key = newStorageKey();
-		const stored = await getStorage().put(key, WOFF2);
-		await setBrandingTo({
-			fonts: { '400': { storageKey: key, contentType: 'font/woff2', sha256: stored.sha256 } },
-			darkLogoStorageKey: 'aa/bb/aabbccdd-0000-0000-0000-000000000000',
-			darkLogoContentType: 'image/png'
-		});
-
-		await submit({});
-		const { db, branding } = await modules();
-		const saved = await branding.getBranding(db);
-
-		expect(saved.fonts['400']?.storageKey).toBe(key);
-		expect(saved.darkLogoStorageKey).toBe('aa/bb/aabbccdd-0000-0000-0000-000000000000');
-	});
-
-	it('refuses a file that is not a font, and a font over 1 MB, naming the field', async () => {
-		await setBrandingTo({});
-
-		const notFont = (await submit({ font400: file(PNG) })) as { status: number; data: unknown };
-		expect(notFont.status).toBe(400);
-		expect(notFont.data).toMatchObject({ field: 'font400' });
-
-		const big = new Uint8Array(1_048_577);
-		big.set(WOFF2);
-		const tooBig = (await submit({ font400: file(big) })) as { status: number; data: unknown };
-		expect(tooBig.status).toBe(400);
-		expect(tooBig.data).toMatchObject({ field: 'font400' });
-	});
-
-	/** The keys `put` was asked to store while `run` ran: what a refused request must not leave behind. */
 	async function keysWritten(run: () => Promise<unknown>): Promise<string[]> {
 		const { getStorage } = await modules();
 		const spy = vi.spyOn(getStorage(), 'put');
@@ -300,31 +352,180 @@ describe('branding action: fonts and dark logo', () => {
 		}
 	}
 
-	it('requires a 400 weight when any weight is present, and stores nothing new', async () => {
+	const faceKeys = async () => {
+		const { db, branding } = await modules();
+		const { fontFaceKey } = await import('../../src/lib/font-faces');
+		return (await branding.getBranding(db)).fontFaces.map(fontFaceKey);
+	};
+
+	it('reads an upload by its bytes, not its name or declared type, and stores it as WOFF2', async () => {
+		await setBrandingTo({});
+		const result = await submit({
+			fontFiles: file(SERIF_400_TTF, 'lying.woff2', 'font/woff2')
+		});
+		const { db, branding } = await modules();
+		const [face] = (await branding.getBranding(db)).fontFaces;
+
+		expect(result).toEqual({ saved: true });
+		expect(face).toMatchObject({
+			contentType: 'font/woff2',
+			weight: { min: 400, max: 400 },
+			style: 'normal',
+			fileName: 'lying.woff2'
+		});
+		expect(face!.sha256).toMatch(/^[0-9a-f]{64}$/);
+		const { getStorage } = await modules();
+		const stored = await new Response(await getStorage().stream(face!.storageKey)).arrayBuffer();
+		expect(new TextDecoder().decode(new Uint8Array(stored).subarray(0, 4))).toBe('wOF2');
+		expect(stored.byteLength).toBeLessThan(SERIF_400_TTF.length);
+	});
+
+	it('maps every file of one upload by the weight and style it reads from it', async () => {
+		await setBrandingTo({});
+		const result = await submit({
+			fontFiles: [
+				file(SANS_VARIABLE, 'Sans[wght].woff2'),
+				file(SANS_VARIABLE_ITALIC, 'Sans-Italic[wght].woff2'),
+				file(SERIF_700_WOFF, 'Serif-Bold.woff', 'font/woff')
+			]
+		});
+
+		expect(result).toMatchObject({ status: 400, data: { message: 'font-duplicate' } });
+
+		expect(
+			await submit({
+				fontFiles: [
+					file(SANS_VARIABLE, 'Sans[wght].woff2'),
+					file(SANS_VARIABLE_ITALIC, 'Sans-Italic[wght].woff2')
+				]
+			})
+		).toEqual({ saved: true });
+		expect(await faceKeys()).toEqual(['200-800', '200-800-italic']);
+	});
+
+	it('adds uploaded files to the uploaded faces already stored', async () => {
+		await setBrandingTo({});
+		await submit({ fontFiles: file(SERIF_400, 'Serif-Regular.woff2') });
+		await submit({ fontFiles: file(SERIF_700, 'Serif-Bold.woff2') });
+
+		expect(await faceKeys()).toEqual(['400', '700']);
+	});
+
+	it('keeps stored fonts and the dark logo when a submission touches neither', async () => {
+		const face = await storedFace(SERIF_400, [400, 400]);
+		await setBrandingTo({
+			fontFaces: [face],
+			darkLogoStorageKey: 'aa/bb/aabbccdd-0000-0000-0000-000000000000',
+			darkLogoContentType: 'image/png'
+		});
+
+		await submit({});
+		const { db, branding } = await modules();
+		const saved = await branding.getBranding(db);
+
+		expect(saved.fontFaces[0]?.storageKey).toBe(face.storageKey);
+		expect(saved.darkLogoStorageKey).toBe('aa/bb/aabbccdd-0000-0000-0000-000000000000');
+	});
+
+	it('refuses a file that is not a font, one too large as uploaded or as served, and one whose weight cannot be read, naming the file', async () => {
+		await setBrandingTo({});
+
+		expect(await submit({ fontFiles: file(PNG, 'logo.woff2') })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-not-font', file: 'logo.woff2' }
+		});
+
+		// Past the limit as served: a WOFF2 is served as it is.
+		const big = new Uint8Array(1_048_577);
+		big.set(SERIF_400);
+		expect(await submit({ fontFiles: file(big, 'big.woff2') })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-file-too-large', file: 'big.woff2' }
+		});
+		// Past the limit as uploaded.
+		const huge = new Uint8Array(4 * 1_048_576 + 1);
+		huge.set(SERIF_400_TTF);
+		expect(await submit({ fontFiles: file(huge, 'huge.ttf') })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-file-too-large', file: 'huge.ttf' }
+		});
+
+		expect(await submit({ fontFiles: file(NO_TABLES, 'empty.ttf') })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-unreadable', file: 'empty.ttf' }
+		});
+	});
+
+	it('refuses files that are together past what one request may carry, unread', async () => {
+		const files = Array.from(
+			{ length: 8 },
+			(_, index) => new File([new Uint8Array(4_000_000)], `face-${index}.ttf`)
+		);
+		expect(await submit({ fontFiles: files })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-total-too-large' }
+		});
+	});
+
+	it('refuses more files than a typeface holds before it reads any', async () => {
+		await setBrandingTo({});
+		const thirteen = [file(PNG, 'first.woff2'), ...Array(12).fill(file(SERIF_400))];
+		expect(await submit({ fontFiles: thirteen })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-too-many' }
+		});
+
+		await submit({ fontFiles: file(SERIF_400) });
+		const twelve = [file(PNG, 'first.woff2'), ...Array(11).fill(file(SERIF_400))];
+		expect(await submit({ fontFiles: twelve })).toMatchObject({
+			data: { message: 'font-too-many' }
+		});
+	});
+
+	it('refuses two files of one weight and style, naming both, and stores neither', async () => {
+		await setBrandingTo({});
+		let result: unknown;
+		const written = await keysWritten(async () => {
+			result = await submit({
+				fontFiles: [file(SERIF_400, 'a.woff2'), file(SERIF_400_TTF, 'b.ttf')]
+			});
+		});
+
+		expect(result).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-duplicate', file: 'b.ttf', other: 'a.woff2' }
+		});
+		expect(written).toEqual([]);
+
+		await submit({ fontFiles: file(SERIF_400, 'a.woff2') });
+		expect(await submit({ fontFiles: file(SANS_VARIABLE, 'sans.woff2') })).toMatchObject({
+			data: { message: 'font-duplicate', file: 'sans.woff2', other: 'a.woff2' }
+		});
+	});
+
+	it('requires an upright face covering 400, and stores nothing', async () => {
 		await setBrandingTo({});
 		let result: { status: number; data: unknown } | undefined;
 		const written = await keysWritten(async () => {
-			result = (await submit({ font700: file(WOFF2) })) as typeof result;
+			result = (await submit({
+				fontFiles: [file(SERIF_700), file(SANS_VARIABLE_ITALIC)]
+			})) as typeof result;
 		});
 		const { db, branding } = await modules();
 
 		expect(result!.status).toBe(400);
-		expect(result!.data).toMatchObject({ field: 'font400' });
-		expect((await branding.getBranding(db)).fonts).toEqual({});
-		// The 700 file was written before the missing 400 was noticed; refusing
-		// has to take it back out, or every refusal leaks an object.
-		expect(written).toHaveLength(1);
-		expect(await storedExists(written[0]!)).toBe(false);
+		expect(result!.data).toMatchObject({ field: 'fontFiles', message: 'font-regular' });
+		expect((await branding.getBranding(db)).fontFaces).toEqual([]);
+		expect(written).toEqual([]);
 	});
 
 	it('discards every object a refused request wrote, whichever refusal it was', async () => {
 		await setBrandingTo({});
 		const logo = new File([PNG as BlobPart], 'dark.png', { type: 'image/png' });
 		let result: { status: number; data: unknown } | undefined;
-		// A valid font and logo are stored, then the theme is refused for its ink.
 		const written = await keysWritten(async () => {
 			result = (await submit({
-				font400: file(WOFF2),
+				fontFiles: file(SERIF_400),
 				logoDark: logo,
 				inkColor: '#cccccc'
 			})) as typeof result;
@@ -336,7 +537,7 @@ describe('branding action: fonts and dark logo', () => {
 		expect(written).toHaveLength(2);
 		for (const key of written) expect(await storedExists(key)).toBe(false);
 		const saved = await branding.getBranding(db);
-		expect(saved.fonts).toEqual({});
+		expect(saved.fontFaces).toEqual([]);
 		expect(saved.darkLogoStorageKey).toBeNull();
 	});
 
@@ -369,8 +570,6 @@ describe('branding action: fonts and dark logo', () => {
 		await setBrandingTo(theme);
 		const { db, branding } = await modules();
 
-		// Saved twice, from a form that posts none of the theme fields: the carried
-		// value is the stored one, not the schema default.
 		await submit({ inkColor: '#00162e' });
 		const first = await branding.getBranding(db);
 		await submit({ inkColor: '#00162e' });
@@ -403,7 +602,6 @@ describe('branding action: fonts and dark logo', () => {
 		const { db, branding } = await modules();
 		const logo = () => new File([PNG as BlobPart], 'logo.png', { type: 'image/png' });
 
-		// Refused: the setting still points at the old logo, which must still exist.
 		let written: string[] = [];
 		written = await keysWritten(() => submit({ logo: logo(), inkColor: '#cccccc' }));
 		expect((await branding.getBranding(db)).logoStorageKey).toBe(oldKey);
@@ -411,7 +609,6 @@ describe('branding action: fonts and dark logo', () => {
 		expect(written).toHaveLength(1);
 		expect(await storedExists(written[0]!)).toBe(false);
 
-		// Accepted: the new object is stored and the replaced one is gone.
 		const result = await submit({ logo: logo() });
 		const saved = await branding.getBranding(db);
 		expect(result).toEqual({ saved: true });
@@ -420,36 +617,62 @@ describe('branding action: fonts and dark logo', () => {
 		expect(await storedExists(oldKey)).toBe(false);
 	});
 
-	it('deletes a replaced and a removed object after saving', async () => {
-		await setBrandingTo({});
-		await submit({ font400: file(WOFF2), font700: file(WOFF2) });
+	it('removes one face on its own, deletes its file, and records it', async () => {
+		await setBrandingTo({ contactEmail: 'kept@acme.example' });
+		await submit({ fontFiles: [file(SERIF_400), file(SERIF_700)] });
 		const { db, branding } = await modules();
-		const first = await branding.getBranding(db);
-		const old400 = first.fonts['400']!.storageKey;
-		const old700 = first.fonts['700']!.storageKey;
+		const bold = (await branding.getBranding(db)).fontFaces[1]!;
 
-		await submit({ font400: file(TTF), removeFont700: 'on' });
-		const second = await branding.getBranding(db);
+		const answer = (await removeFont('700')) as { removedFace: string; updatedAt: Date };
 
-		expect(second.fonts['700']).toBeUndefined();
-		expect(second.fonts['400']?.storageKey).not.toBe(old400);
-		expect(await storedExists(old400)).toBe(false);
-		expect(await storedExists(old700)).toBe(false);
-		expect(await storedExists(second.fonts['400']!.storageKey)).toBe(true);
+		expect(answer.removedFace).toBe('700');
+		expect(answer.updatedAt).toBeInstanceOf(Date);
+		expect(await faceKeys()).toEqual(['400']);
+		expect(await storedExists(bold.storageKey)).toBe(false);
+		expect((await branding.getBranding(db)).contactEmail).toBe('kept@acme.example');
+		const meta = (await lastBrandingEvent())!.meta as { changed: string[] };
+		expect(meta.changed).toEqual(['fontFaces']);
 	});
 
-	it('removing the 400 weight while others remain is refused and deletes nothing', async () => {
+	it('removes every face at once, and records nothing for a face already gone', async () => {
 		await setBrandingTo({});
-		await submit({ font400: file(WOFF2), font700: file(WOFF2) });
+		await submit({ fontFiles: [file(SERIF_400), file(SERIF_700)] });
+		const { db, branding } = await modules();
+		const keys = (await branding.getBranding(db)).fontFaces.map((face) => face.storageKey);
+
+		await removeFont('all');
+
+		expect(await faceKeys()).toEqual([]);
+		for (const key of keys) expect(await storedExists(key)).toBe(false);
+
+		const before = (await lastBrandingEvent())!.seq;
+		expect(await removeFont('700')).toEqual({ removedFace: '700' });
+		expect((await lastBrandingEvent())!.seq).toBe(before);
+	});
+
+	it('refuses removing the regular face while others remain, and deletes nothing', async () => {
+		await setBrandingTo({});
+		await submit({ fontFiles: [file(SERIF_400), file(SERIF_700)] });
 		const { db, branding } = await modules();
 		const before = await branding.getBranding(db);
 
-		const result = (await submit({ removeFont400: 'on' })) as { status: number; data: unknown };
+		expect(await removeFont('400')).toMatchObject({
+			status: 400,
+			data: { field: 'fontFaces', message: 'font-regular' }
+		});
+		expect(await storedExists(before.fontFaces[0]!.storageKey)).toBe(true);
+		expect(await faceKeys()).toEqual(['400', '700']);
+	});
 
-		expect(result.status).toBe(400);
-		expect(result.data).toMatchObject({ field: 'font400' });
-		expect(await storedExists(before.fonts['400']!.storageKey)).toBe(true);
-		expect((await branding.getBranding(db)).fonts['400']).toBeDefined();
+	it('refuses a face removal from a stale page, and one without a version', async () => {
+		await setBrandingTo({});
+		await submit({ fontFiles: [file(SERIF_400), file(SERIF_700)] });
+		const loaded = await currentVersion();
+		await submit({ contactEmail: 'other@acme.example' });
+
+		expect(await removeFont('700', loaded)).toMatchObject({ status: 409 });
+		expect(await removeFont('700', null)).toMatchObject({ status: 409 });
+		expect(await faceKeys()).toEqual(['400', '700']);
 	});
 
 	it('stores, replaces and removes the dark logo', async () => {
@@ -462,12 +685,119 @@ describe('branding action: fonts and dark logo', () => {
 		const oldKey = first.darkLogoStorageKey!;
 		expect(await storedExists(oldKey)).toBe(true);
 
-		await submit({ removeLogoDark: 'on' });
+		expect(await removeLogo('logoDark')).toMatchObject({ removed: 'logoDark' });
 		const second = await branding.getBranding(db);
 
 		expect(second.darkLogoStorageKey).toBeNull();
 		expect(second.darkLogoContentType).toBeNull();
 		expect(await storedExists(oldKey)).toBe(false);
+	});
+
+	it('removes the logo on its own, keeps the rest, and records which fields it cleared', async () => {
+		await setBrandingTo({ contactEmail: 'kept@acme.example' });
+		await submit({ logo: new File([PNG as BlobPart], 'logo.png', { type: 'image/png' }) });
+		const { db, branding } = await modules();
+		const oldKey = (await branding.getBranding(db)).logoStorageKey!;
+
+		const answer = (await removeLogo('logo')) as { removed: string; updatedAt: Date };
+		expect(answer.removed).toBe('logo');
+		expect(answer.updatedAt).toBeInstanceOf(Date);
+
+		const after = await branding.getBranding(db);
+		expect(after).toMatchObject({
+			logoStorageKey: null,
+			logoContentType: null,
+			contactEmail: 'kept@acme.example'
+		});
+		expect(await storedExists(oldKey)).toBe(false);
+		const meta = (await lastBrandingEvent())!.meta as { changed: string[]; logoReplaced: boolean };
+		expect([...meta.changed].sort()).toEqual(['logoContentType', 'logoStorageKey']);
+		expect(meta.logoReplaced).toBe(true);
+	});
+
+	it('does not renew security.txt: only a save of the page does', async () => {
+		await setBrandingTo({});
+		await submit({ logo: new File([PNG as BlobPart], 'logo.png', { type: 'image/png' }) });
+		const { db, branding } = await modules();
+		const savedAt = (await branding.getBranding(db)).savedAt;
+
+		await removeLogo('logo');
+
+		expect((await branding.getBranding(db)).savedAt).toBe(savedAt);
+	});
+
+	it('refuses a save or a removal from a page loaded before another write, changing nothing', async () => {
+		await setBrandingTo({});
+		await submit({ logo: new File([PNG as BlobPart], 'logo.png', { type: 'image/png' }) });
+		const { db, branding, schema } = await modules();
+		const [row] = await db
+			.select({ updatedAt: schema.setting.updatedAt })
+			.from(schema.setting)
+			.where(eq(schema.setting.key, 'branding'));
+		const loaded = row!.updatedAt.toISOString();
+		const logoKey = (await branding.getBranding(db)).logoStorageKey!;
+
+		await submit({ contactEmail: 'other@acme.example' });
+
+		expect(await removeLogo('logo', loaded)).toMatchObject({
+			status: 409,
+			data: { message: 'stale' }
+		});
+		expect((await branding.getBranding(db)).logoStorageKey).toBe(logoKey);
+		expect(await storedExists(logoKey)).toBe(true);
+
+		expect(await submit({ contactEmail: 'stale@acme.example', version: loaded })).toMatchObject({
+			status: 409,
+			data: { message: 'stale' }
+		});
+		expect((await branding.getBranding(db)).contactEmail).toBe('other@acme.example');
+		expect(await submit({ version: '' })).toMatchObject({ status: 409 });
+	});
+
+	it('refuses a submission without a version, or with one that is not a date, as stale', async () => {
+		await setBrandingTo({ contactEmail: 'kept@acme.example' });
+		await submit({ logo: new File([PNG as BlobPart], 'logo.png', { type: 'image/png' }) });
+		const { db, branding } = await modules();
+		const before = await branding.getBranding(db);
+
+		for (const version of [null, 'not a date']) {
+			expect(await submit({ contactEmail: 'script@acme.example', version })).toMatchObject({
+				status: 409,
+				data: { message: 'stale' }
+			});
+			expect(await removeLogo('logo', version)).toMatchObject({ status: 409 });
+		}
+		expect(await branding.getBranding(db)).toMatchObject({
+			contactEmail: 'kept@acme.example',
+			logoStorageKey: before.logoStorageKey
+		});
+	});
+
+	it('accepts a save at the version it was loaded with, and the next one at the new version', async () => {
+		await setBrandingTo({});
+		const { db, schema } = await modules();
+		const version = async () =>
+			(
+				await db
+					.select({ updatedAt: schema.setting.updatedAt })
+					.from(schema.setting)
+					.where(eq(schema.setting.key, 'branding'))
+			)[0]!.updatedAt.toISOString();
+
+		expect(await submit({ version: await version() })).toEqual({ saved: true });
+		expect(await submit({ version: await version() })).toEqual({ saved: true });
+	});
+
+	it('records nothing when the logo is already gone', async () => {
+		await setBrandingTo({});
+		const before = (await lastBrandingEvent())?.seq ?? null;
+
+		expect(await removeLogo('logo')).toEqual({ removed: 'logo' });
+		expect((await lastBrandingEvent())?.seq ?? null).toEqual(before);
+	});
+
+	it('refuses a variant that is not a logo', async () => {
+		expect(await removeLogo('font400')).toMatchObject({ status: 400 });
 	});
 
 	it('keeps the stored name and colours when a submission omits them', async () => {
@@ -495,7 +825,7 @@ describe('branding action: fonts and dark logo', () => {
 		});
 	});
 
-	it('discards the weights already stored when storage fails part-way through the fonts', async () => {
+	it('discards the faces already stored when storage fails part-way through the files', async () => {
 		await setBrandingTo({});
 		const { getStorage } = await modules();
 		const storage = getStorage();
@@ -508,7 +838,7 @@ describe('branding action: fonts and dark logo', () => {
 		});
 
 		try {
-			await expect(submit({ font400: file(WOFF2), font700: file(WOFF2) })).rejects.toThrow(
+			await expect(submit({ fontFiles: [file(SERIF_400), file(SERIF_700)] })).rejects.toThrow(
 				'storage unavailable'
 			);
 		} finally {
@@ -521,9 +851,10 @@ describe('branding action: fonts and dark logo', () => {
 
 	it('saves even when deleting a replaced object fails', async () => {
 		await setBrandingTo({});
-		await submit({ font400: file(WOFF2) });
+		const png = () => new File([PNG as BlobPart], 'logo.png', { type: 'image/png' });
+		await submit({ logo: png() });
 		const { db, branding, getStorage } = await modules();
-		const old400 = (await branding.getBranding(db)).fonts['400']!.storageKey;
+		const oldLogo = (await branding.getBranding(db)).logoStorageKey!;
 
 		const spy = vi
 			.spyOn(getStorage(), 'delete')
@@ -531,22 +862,17 @@ describe('branding action: fonts and dark logo', () => {
 		let result: unknown;
 		let deleted: string[] = [];
 		try {
-			result = await submit({ font400: file(TTF) });
+			result = await submit({ logo: png() });
 			deleted = spy.mock.calls.map(([key]) => key);
 		} finally {
 			spy.mockRestore();
 		}
 
 		expect(result).toEqual({ saved: true });
-		expect(deleted).toEqual([old400]);
-		const saved = await branding.getBranding(db);
-		expect(saved.fonts['400']?.storageKey).not.toBe(old400);
-		expect(saved.fonts['400']?.contentType).toBe('font/ttf');
+		expect(deleted).toEqual([oldLogo]);
+		expect((await branding.getBranding(db)).logoStorageKey).not.toBe(oldLogo);
 	});
 
-	// The home page's title and lead (PORTAL-HOME-COPY): per enabled locale, an
-	// emptied field removes the entry so the portal falls back to its own text,
-	// and a form that omits the fields leaves them as they were.
 	it('saves the home title and lead per locale, and an emptied field falls back', async () => {
 		await setBrandingTo({ homeTitle: { en: 'Old title' }, homeLead: { de: 'Alter Absatz' } });
 		const { db, branding, schema } = await modules();
@@ -654,7 +980,7 @@ describe('GET /api/branding/logo', () => {
 });
 
 describe('branding in page data', () => {
-	it('carries no storage key, only whether a logo or a weight is there', async () => {
+	it('carries no storage key, only the logos’ and the faces’ versioned addresses', async () => {
 		const keys = {
 			logo: 'aa/aa/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
 			dark: 'bb/bb/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -665,7 +991,16 @@ describe('branding in page data', () => {
 			logoContentType: 'image/png',
 			darkLogoStorageKey: keys.dark,
 			darkLogoContentType: 'image/png',
-			fonts: { '400': { storageKey: keys.font, contentType: 'font/woff2', sha256: 'e'.repeat(64) } }
+			fontFaces: [
+				{
+					storageKey: keys.font,
+					contentType: 'font/woff2',
+					sha256: 'e'.repeat(64),
+					weight: { min: 400, max: 400 },
+					style: 'normal',
+					fileName: 'Acme-Sans_order-48213.woff2'
+				}
+			]
 		});
 		const root = await import('../../src/routes/+layout.server');
 		const settings = await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
@@ -686,7 +1021,12 @@ describe('branding in page data', () => {
 			for (const key of Object.values(keys)) {
 				expect.soft(serialised.includes(key) ? key : null, name).toBeNull();
 			}
-			expect.soft(serialised, name).toContain('"hasLogo":true');
+			expect.soft(serialised, name).toMatch(/"logoUrl":"\/api\/branding\/logo\?v=[0-9a-f]{12}"/);
 		}
+		expect(JSON.stringify(pages.root)).not.toContain('order-48213');
+		expect(JSON.stringify(pages.settings)).toContain('order-48213');
+		expect(JSON.stringify(pages.settings)).toContain(
+			'"url":"/api/branding/font/400?v=eeeeeeeeeeee"'
+		);
 	});
 });

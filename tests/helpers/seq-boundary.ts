@@ -2,16 +2,8 @@ import { sql } from 'drizzle-orm';
 import type { Db } from '../../src/lib/server/db';
 
 /**
- * Writes `count` events in ONE transaction whose `seq` values cross a power of
- * ten — 990…1009, or 9990…10009 on a ledger already past a thousand.
- *
- * That is the shape that exposed the readers' text ordering: one transaction
- * means one `xmin`, so the keyset falls through to `seq`, and a `seq` read back
- * as text sorts '1000' before '990'. The sequence is moved forward, never back:
- * the suite shares one ledger and `seq` is unique, so it jumps to just below
- * the next power of ten above everything already written.
- *
- * Returns the `seq` values written, as strings, in numeric order.
+ * One transaction means one `xmin`, so a keyset falls through to `seq`, and '1000' sorts before
+ * '990' as text. Only move the sequence forward: the ledger is shared and `seq` is unique.
  */
 export async function writeAcrossDigitBoundary(
 	db: Db,

@@ -46,12 +46,7 @@ beforeAll(async () => {
 	actor = { secretId: created.id };
 });
 
-/**
- * Scoped to what this file created. The secret goes before the staff row it
- * names as `created_by`; `scim_user` sets its link to null on its own, and
- * `staff_session` cascades. Audit rows stay — the log forbids DELETE — and
- * every assertion below is scoped to a subject id this file created.
- */
+/** The secret before the staff row it names as `created_by`. */
 afterAll(async () => {
 	if (scimIds.length > 0) await db.delete(scimUser).where(inArray(scimUser.id, scimIds));
 	// A grant names its person and its client, neither with a cascade.
@@ -62,7 +57,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** A staff member who has signed in, with the sign-in name SCIM will use. */
 async function staff(username?: string) {
 	const sub = `scim-${randomUUID()}`;
 	const user = await upsertStaffUser(db, {
@@ -108,7 +102,6 @@ async function eventsFor(staffId: string) {
 
 const uniqueName = () => `${randomUUID()}@acme.example`;
 
-/** An agent the staff member connected. */
 async function connectAgent(staffId: string): Promise<string> {
 	const [client] = await db
 		.insert(oauthClient)
@@ -159,11 +152,6 @@ describe('deactivation', () => {
 		]);
 	});
 
-	/**
-	 * The case the username half of `governedStaff` exists for: a person who
-	 * signed in before their SCIM record was created was never linked to it,
-	 * and deactivating them must still reach the row.
-	 */
 	it('reaches a staff member who signed in before the record existed', async () => {
 		const name = uniqueName();
 		const member = await staff(name);
@@ -201,8 +189,6 @@ describe('deactivation', () => {
 		expect((await eventsFor(member.id)).map((event) => event.action)).toEqual(['staff.disabled']);
 	});
 
-	// `disabled_at` already stops the agent's next call; the grant ends too, so
-	// that letting the person back in does not bring their agents back with them.
 	it('ends the staff member’s agent connections, and a reactivation revives none', async () => {
 		const name = uniqueName();
 		const record = await provision(name);
@@ -213,8 +199,6 @@ describe('deactivation', () => {
 
 		const ended = await grantState(grantId);
 		expect(ended.revokedAt).not.toBeNull();
-		// The token that deactivated the person ended their agents, as it is the
-		// actor of the `staff.disabled` event beside it.
 		expect(ended.events).toEqual([
 			{
 				actorType: 'scim',
@@ -236,7 +220,6 @@ describe('deactivation', () => {
 		const name = uniqueName();
 		const other = await provision(uniqueName());
 		const member = await staff(name);
-		// Linked to `other`, as a rename since the last login would leave it.
 		await db.update(scimUser).set({ staffUserId: member.id }).where(eq(scimUser.id, other.id));
 		const record = await provision(name);
 
@@ -257,20 +240,12 @@ describe('reactivation', () => {
 
 		const [row] = await db.select().from(staffUser).where(eq(staffUser.id, member.id));
 		expect(row?.disabledAt).toBeNull();
-		// Revoked, not merely refused while disabled: a session must not come back
-		// to life because the person was let back in.
 		expect(await validateStaffSession(db, member.token)).toBeNull();
 		expect((await eventsFor(member.id)).map((event) => event.action)).toEqual([
 			'staff.disabled',
 			'staff.enabled'
 		]);
 	});
-	/**
-	 * A sign-in that passed `reconcileLogin` just before a deactivation
-	 * committed mints its session after that deactivation's revoke. Refused
-	 * while the row is disabled, it must not validate again once the record is
-	 * reactivated.
-	 */
 	it('revokes a session minted in a race with the deactivation', async () => {
 		const name = uniqueName();
 		const record = await provision(name);
@@ -332,10 +307,6 @@ describe('reconcileLogin', () => {
 		expect(await reconcileLogin(db, member.id, name)).toBe('scim_inactive');
 	});
 
-	/**
-	 * Fail closed: once SCIM is in use, a login carrying no sign-in name could
-	 * never be reached by a deactivation. This file always has records by now.
-	 */
 	it('refuses a login without a sign-in name once any record exists', async () => {
 		await provision(uniqueName());
 		const member = await staff();

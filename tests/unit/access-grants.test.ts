@@ -25,16 +25,12 @@ describe('grantState', () => {
 	});
 
 	it('is unaccepted once the deadline passes', () => {
-		// Distinct from `expired` on purpose: "approved but never accepted" is a
-		// different fact from "used and lapsed", and Phase 5 counts them apart.
 		expect(grantState({ revokedAt: null, expiresAt: null, acceptanceDueAt: past }, now)).toBe(
 			'unaccepted'
 		);
 	});
 
 	it('reports revoked over everything else', () => {
-		// A person ended it, and that is what an auditor asks about — including
-		// for a grant that was still inert when they did.
 		expect(grantState({ revokedAt: past, expiresAt: null, acceptanceDueAt: future }, now)).toBe(
 			'revoked'
 		);

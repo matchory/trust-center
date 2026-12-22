@@ -6,14 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * Confirming an agent's request is the first thing the console's agents page
- * does with the operations, and that page imports nothing else that would
- * register them. This file imports only `ops/pending` — no `ops/index`, which
- * every other operations test loads — so a confirmation that depended on
- * somebody else having registered the operations fails here. It did, in the
- * built server, before `pending.ts` took its lookup from the index.
- */
+/** Must not import `ops/index`: the agents page does not, so `ops/pending` has to. */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -86,7 +79,6 @@ it('confirms a real controls.update with only ops/pending loaded', async () => {
 			slug: row!.slug,
 			groupId,
 			status: row!.status,
-			position: row!.position,
 			published: true,
 			evidence: []
 		},

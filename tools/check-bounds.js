@@ -1,31 +1,17 @@
 #!/usr/bin/env node
-// Run before deploying a version whose operations bound text and lists
-// (docs/self-hosting.md §7): lists every stored value longer than an operation
-// now accepts for its field. Such a row still shows, but an edit from the
-// console or an agent that sends the value back is refused until it is
-// shortened. Read-only.
-// Needs DATABASE_URL and nothing else, like tools/migrate.js, so it runs in
-// the distroless image. Prints table, row id, column, length and bound: never
-// a value. Exits 1 when it finds something, 0 when it finds nothing.
 import { pathToFileURL } from 'node:url';
 import postgres from 'postgres';
 
-// The bounds, as src/lib/server/ops/content/shared.ts and src/lib/server/slug.ts
-// declare them. tests/unit/check-bounds.test.ts reads the operations' schemas
-// and fails when a bounded field is missing below or checked under another bound.
-/** `TRANSLATION_MAX`: every translated field. */
+// Copied, since the distroless image carries no application source; tests/unit/check-bounds.test.ts
+// holds them to the operations' own bounds.
 const TRANSLATION_MAX = 20_000;
-/** `AGREEMENT_BODY_MAX`: a version's text, which outgrows a translated field. */
 const AGREEMENT_BODY_MAX = 200_000;
-/** `SHORT_TEXT_MAX`: a label a list prints on one line. */
 const SHORT_TEXT_MAX = 200;
-/** `slugField`'s `.max(200)`. */
 const SLUG_MAX = 200;
-/** `URL_MAX`: a link. */
 const URL_MAX = 2_000;
-/** `ID_LIST_MAX`: a complete set of ids, as an editor submits its checkboxes. */
 const ID_LIST_MAX = 200;
-/** `documents.upload_file`'s `textField(255)` for the filename. */
+/** `DOMAIN_MAX`: a hostname, as DNS bounds it. */
+const DOMAIN_MAX = 253;
 const FILENAME_MAX = 255;
 
 /**
@@ -39,10 +25,8 @@ const FILENAME_MAX = 255;
  *   count?: boolean;
  * }} Check
  *
- * `column` is measured against `bound`, the row named by `id` (default `id`).
- * `locale` adds the translation's locale to the row. `count` counts the rows
- * per `column` instead, for a list. `fields` are the operation inputs the
- * bound comes from, as `<operation>:<path>`.
+ * `fields` are the operation inputs the bound comes from, for the unit test. `count` bounds the
+ * number of rows per `column` instead of a length.
  */
 
 /** @param {string} type @param {string} id @param {string[]} columns @returns {Check[]} */
@@ -60,7 +44,6 @@ const translations = (type, id, columns) =>
 
 /** @type {Check[]} */
 export const CHECKS = [
-	// --- Slugs (slugField) ---------------------------------------------------
 	{
 		table: 'answer',
 		column: 'slug',
@@ -122,7 +105,6 @@ export const CHECKS = [
 		fields: ['agreements.create:slug', 'agreements.update:slug']
 	},
 
-	// --- Short text (SHORT_TEXT_MAX) -----------------------------------------
 	{
 		table: 'certification',
 		column: 'framework',
@@ -160,7 +142,13 @@ export const CHECKS = [
 		fields: ['subprocessors.update:hostingProvider']
 	},
 
-	// --- Links (URL_MAX) -----------------------------------------------------
+	{
+		table: 'subprocessor',
+		column: 'domain',
+		bound: DOMAIN_MAX,
+		fields: ['subprocessors.create:domain', 'subprocessors.update:domain']
+	},
+
 	{
 		table: 'subprocessor',
 		column: 'dpa_url',
@@ -174,7 +162,6 @@ export const CHECKS = [
 		fields: ['posture.update:linkUrl']
 	},
 
-	// --- A file's name (documents.upload_file) -------------------------------
 	{
 		table: 'document_file',
 		column: 'filename',
@@ -182,7 +169,6 @@ export const CHECKS = [
 		fields: ['documents.upload_file:filename']
 	},
 
-	// --- Answer library: a variant's question, and the lists an answer cites ----
 	{
 		table: 'answer_variant',
 		column: 'question',
@@ -216,7 +202,6 @@ export const CHECKS = [
 		fields: ['answers.set_framework_refs:refs']
 	},
 
-	// --- Lists of ids (ID_LIST_MAX) ------------------------------------------
 	{
 		table: 'control_evidence',
 		column: 'control_id',
@@ -236,10 +221,9 @@ export const CHECKS = [
 		column: 'post_id',
 		bound: ID_LIST_MAX,
 		count: true,
-		fields: ['updates.update:subprocessorIds']
+		fields: ['updates.update:subprocessors']
 	},
 
-	// --- Translations (TRANSLATION_MAX) --------------------------------------
 	...translations('answer', 'answer_id', ['question', 'answer']),
 	...translations('certification', 'certification_id', ['scope']),
 	...translations('control', 'control_id', ['title', 'description']),
@@ -290,8 +274,6 @@ export const CHECKS = [
 	...translations('document', 'document_id', ['title', 'summary']),
 	...translations('posture_statement', 'statement_id', ['label', 'statement']),
 	...translations('subprocessor', 'subprocessor_id', ['purpose', 'data_categories']),
-	// Not through `translations()`: the table is `update_post` while the
-	// operations read `updates.*`.
 	...['title', 'body'].map((column) => ({
 		table: 'update_post_translation',
 		column,
@@ -300,7 +282,6 @@ export const CHECKS = [
 		locale: true,
 		fields: ['updates.set_translations:translations.*.*', 'updates.create:translations.*.*']
 	})),
-	// The table is `nda_template` while the operations read `agreements.*`.
 	...['name', 'description'].map((column) => ({
 		table: 'nda_template_translation',
 		column,
@@ -309,8 +290,6 @@ export const CHECKS = [
 		locale: true,
 		fields: ['agreements.set_translations:translations.*.*', 'agreements.create:translations.*.*']
 	})),
-	// A version's text, one row per locale, as `agreements.set_body` writes it,
-	// under its own bound.
 	{
 		table: 'nda_template_body',
 		column: 'body_md',
@@ -324,22 +303,44 @@ export const CHECKS = [
 /**
  * @typedef {{ fields: string[]; within?: string }} NotStored
  *
- * Bounded inputs that no stored value is measured against, because they are
- * not stored as they arrive. `within` names the field, as `<operation>:<path>`,
- * whose check covers what the input becomes; tests/unit/check-bounds.test.ts
- * holds the input's bound to at most that field's, so a stored value cannot
- * outgrow it. An input with no `within` becomes nothing that is kept as it is.
+ * Inputs not stored as they arrive. `within` is the field whose check covers what they become.
  */
 
 /** @type {NotStored[]} */
 export const NOT_STORED = [
-	// A row becomes an answer translation, kept under `set_translations`' bound.
 	{
 		fields: ['answers.import:rows[].question', 'answers.import:rows[].answer'],
 		within: 'answers.set_translations:translations.*.*'
 	},
-	// How many rows one call carries: each is its own answer, none a list.
-	{ fields: ['answers.import:rows'] }
+	{ fields: ['answers.import:rows'] },
+	// A reorder's ids become positions and its last-read order is only compared: no list is kept.
+	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
+	{ fields: ['answers.reorder:ids', 'answers.reorder:expectedOrder'] },
+	{ fields: ['documents.reorder:ids', 'documents.reorder:expectedOrder'] },
+	{
+		fields: [
+			'documents.pin:pinned',
+			'documents.pin:expectedOrder',
+			'documents.pin:expectedVersions'
+		]
+	},
+	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
+	{ fields: ['subprocessors.reorder:ids', 'subprocessors.reorder:expectedOrder'] },
+	{ fields: ['control_groups.reorder:ids', 'control_groups.reorder:expectedOrder'] },
+	{ fields: ['document_categories.reorder:ids', 'document_categories.reorder:expectedOrder'] },
+	{ fields: ['answer_categories.reorder:ids', 'answer_categories.reorder:expectedOrder'] },
+	// Stored as an object, never in a column.
+	{ fields: ['subprocessors.set_logo:logo.contentBase64'] },
+	// Positions and a published flag: no list is kept.
+	{
+		fields: [
+			'posture.reorder:shown',
+			'posture.reorder:hidden',
+			'posture.reorder:expectedOrder.shown',
+			'posture.reorder:expectedOrder.hidden',
+			'posture.reorder:expectedVersions'
+		]
+	}
 ];
 
 /**
@@ -347,9 +348,8 @@ export const NOT_STORED = [
  */
 
 /**
- * Every stored value over its bound. Lengths are counted as the operations
- * count them, in UTF-16 code units, so a value is read only when Postgres's
- * count of code points already puts it past half its bound, and measured here.
+ * Operations count UTF-16 code units and Postgres code points, so Postgres only preselects, at half
+ * the bound, and the length is measured here.
  *
  * @param {import('postgres').Sql} sql
  * @returns {Promise<Finding[]>}

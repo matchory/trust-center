@@ -2,16 +2,9 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/**
- * The consent page's own load, called as SvelteKit calls it: beside the admin
- * layout's, not after it. The layout's redirect to the sign-in therefore does
- * not stop this load from running, and what it runs is a DNS lookup, a fetch
- * and a write for whoever names a client_id.
- */
+/** SvelteKit runs this load beside the layout's, whose redirect therefore does not stop it. */
 const BASE = 'https://trust.example.com';
 
-// Counted rather than stubbed: the real function runs, and the file says
-// whether the load reached it.
 vi.mock('../../src/lib/server/oauth/clients', async (original) => {
 	const actual = await original<typeof import('../../src/lib/server/oauth/clients')>();
 	return { ...actual, resolveClient: vi.fn(actual.resolveClient) };
@@ -96,8 +89,6 @@ describe('the consent page load', () => {
 			role: 'admin'
 		});
 
-		// The client as its document declares it, and where approving sends the
-		// person, in full: the redirect and the client's own address.
 		expect(data).toMatchObject({
 			clientHost: new URL(clientIdUrl).host,
 			clientName: 'An Agent',
@@ -113,7 +104,6 @@ describe('the consent page load', () => {
 
 	it('sends a caller with no session to the sign-in, and resolves nothing for them', async () => {
 		const { db, schema, resolveClient } = await modules();
-		// Not cached, so resolving it would be a lookup, a fetch and a row.
 		const stranger = `https://stranger-${randomUUID().slice(0, 8)}.example/client.json`;
 		const search = query.replace(encodeURIComponent(clientIdUrl), encodeURIComponent(stranger));
 
@@ -167,8 +157,6 @@ describe('the consent page load', () => {
 		});
 	});
 
-	// The grant records the role the form named; a form that named another is
-	// not the consent this person is giving now.
 	it('refuses a form shown before the person’s role changed', async () => {
 		const { actions } = await import('../../src/routes/(admin)/admin/oauth/consent/+page.server');
 		const token = createHmac('sha256', 'a-session')
@@ -203,9 +191,7 @@ describe('the consent page load', () => {
 		expect(thrown).toMatchObject({ status: 403 });
 	});
 
-	// An action runs before any load, the layout's included, and the form's
-	// token is keyed by a cookie the caller chooses: without a session of its
-	// own to check, the action resolves the client for anyone.
+	// An action runs before any load, so the layout's session check does not cover it.
 	it.each(['approve', 'deny'] as const)('refuses %s the same way', async (name) => {
 		const { resolveClient } = await modules();
 		const { actions } = await import('../../src/routes/(admin)/admin/oauth/consent/+page.server');

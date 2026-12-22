@@ -4,11 +4,6 @@ import { join } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-/**
- * Groups, categories and certifications carry the version an update is checked
- * against (operations spec §Operations, concurrency), and a certification need
- * not name an issuer.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -41,7 +36,7 @@ const tag = Math.random().toString(36).slice(2, 8);
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Versions reference their template under RESTRICT, so they go first.
+	// Versions reference their template under RESTRICT.
 	if (templateIds.length) {
 		await db
 			.delete(schema.ndaTemplateVersion)

@@ -124,9 +124,7 @@ describe('issuerKeySet', () => {
 		const h = harness(answers);
 		await issuerKeySet(ISS, { ...h.opts, now });
 		delete answers[JWKS_URI];
-		// The issuer stays unreachable: one failed attempt opens the window ...
 		await refusal(issuerKeySet(ISS, { ...h.opts, now: later(2 * 3_600_000 - 30_000) }));
-		// ... and inside it, two-hour-old keys are refused rather than served.
 		await refusal(issuerKeySet(ISS, { ...h.opts, now: later(2 * 3_600_000) }));
 	});
 

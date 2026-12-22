@@ -36,17 +36,11 @@ function batch(): SinkBatch {
 }
 
 function ok() {
-	// The signature is declared rather than taken from the implementation, so
-	// mock.calls is a typed tuple without the implementation naming arguments
-	// it does not use.
 	return vi.fn<(input: URL | RequestInfo, init?: RequestInit) => Promise<Response>>(
 		async () => new Response(null, { status: 200 })
 	);
 }
 
-/** The adapter always signs before fetching, so every call carries a Request.
- * Asserted rather than cast, so a future adapter that passes a bare URL fails
- * here instead of silently losing the signature checks below. */
 function requestOf(call: [URL | RequestInfo, (RequestInit | undefined)?]): Request {
 	expect(call[0]).toBeInstanceOf(Request);
 
@@ -68,9 +62,6 @@ describe('objectKeys', () => {
 	});
 
 	it('dates the key in UTC, not in the host timezone', () => {
-		// 2026-09-04T23:30Z is already the 5th in Sydney and still the 4th in
-		// New York. A key that moved with the host would put one batch under a
-		// date no other replica agrees on.
 		expect(objectKeys('batch-1', new Date('2026-09-04T23:30:00Z')).body).toContain('2026/09/04');
 	});
 });
@@ -113,10 +104,7 @@ describe('createS3Adapter', () => {
 	});
 
 	it('sends no object-lock headers, leaving retention to the bucket', async () => {
-		// Verified 2026-09-04 (specs/2026-09-04-audit-sink-spike.md): the
-		// bucket default applies to a plain PUT. Sending retention per object
-		// would need s3:PutObjectRetention, widening the write-only policy
-		// §5.2 depends on.
+		// Retention per object would need s3:PutObjectRetention, widening the write-only policy.
 		const fetchMock = ok();
 		await createS3Adapter({ ...config, fetch: fetchMock }).ship(batch());
 
@@ -205,16 +193,12 @@ describe('createS3Adapter', () => {
 			fetch: async () => new Response('alice@example.com', { status: 500 })
 		});
 
-		// Spec §5.4 / issue #11: a receiver echoing input must not put a
-		// requester's address into a column no purge reaches.
 		const error = await adapter.ship(batch()).catch((cause: SinkError) => cause);
 		expect(JSON.stringify(error)).not.toContain('alice@example.com');
 		expect(String(error)).not.toContain('alice@example.com');
 	});
 
 	it('does not PUT the manifest when the body PUT failed', async () => {
-		// The manifest is the claim that the body exists. Writing it after a
-		// failed body would publish a digest for bytes no one can read.
 		const fetchMock = vi.fn(async () => new Response('boom', { status: 500 }));
 		const adapter = createS3Adapter({ ...config, fetch: fetchMock });
 
@@ -255,8 +239,6 @@ describe('the object-lock probe', () => {
 	});
 
 	it('reports none for a bucket with lock enabled but no default rule', async () => {
-		// Honest rather than reassuring: the adapter sends no per-object
-		// retention, so nothing it writes is retained.
 		const enabledOnly =
 			'<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled>' +
 			'</ObjectLockConfiguration>';
@@ -275,8 +257,6 @@ describe('the object-lock probe', () => {
 	});
 
 	it('reports unknown when the write-only policy forbids reading it', async () => {
-		// Spec §5.2: we cannot prove the bucket is locked, and being loud about
-		// what we could not see is the point.
 		await expect(
 			createS3Adapter({
 				...config,

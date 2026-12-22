@@ -2,17 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { deleteApiClients } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The agreement operations (operations phase 2 spec): the agreement editor's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check every update carries and the agent modes. What
- * requesters are asked to sign waits for the person: publishing, retiring, and
- * the text of a published version.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -32,20 +26,29 @@ async function modules() {
 	const schema = await import('../../src/lib/server/db/schema');
 	const { getOperation } = await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+	const { confirmPendingAction, createPendingAction } =
+		await import('../../src/lib/server/ops/pending');
 	const templates = await import('../../src/lib/server/nda/templates');
-	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction, templates };
+	return {
+		db: getDb(),
+		schema,
+		getOperation,
+		runOperation,
+		confirmPendingAction,
+		createPendingAction,
+		templates
+	};
 }
 
 const staff: string[] = [];
 const templates: string[] = [];
 const grants: string[] = [];
 const clients: string[] = [];
+const principals: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Versions first: they reference their template under RESTRICT. Bodies
-	// cascade from their version, translations from their template.
+	// Versions first: they reference their template under RESTRICT.
 	if (templates.length > 0) {
 		await db
 			.delete(schema.ndaTemplateVersion)
@@ -59,11 +62,11 @@ afterAll(async () => {
 	if (clients.length > 0) {
 		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
 	}
+	await deleteApiClients(db, principals);
 	if (staff.length > 0)
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-// `seedStaff` makes an approver; agreements are an admin's.
 async function person(role: 'admin' | 'approver' = 'admin'): Promise<string> {
 	const { db, schema } = await modules();
 	const id = await seedStaff(db);
@@ -108,7 +111,47 @@ const inConsole = (staffId: string) => ({
 	staffId,
 	via: { kind: 'console' as const }
 });
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
+
+async function clientOf(staffId: string) {
+	const { db } = await modules();
+	const store = await import('../../src/lib/server/service-principals/store');
+	const { id: principalId } = await store.createPrincipal(db, {
+		name: `Agreements ${randomUUID()}`,
+		description: '',
+		scopes: ['content:read', 'content:write', 'content:publish'],
+		labelIds: [],
+		byStaffId: staffId
+	});
+	principals.push(principalId);
+	const added = await store.addSecretCredential(db, {
+		principalId,
+		expiresAt: null,
+		byStaffId: staffId
+	});
+	if (typeof added !== 'object' || added === null) throw new Error('no credential');
+	return {
+		kind: 'service' as const,
+		principalId,
+		credentialId: added.credentialId,
+		tokenScopes: ['content:read' as const, 'content:write' as const, 'content:publish' as const]
+	};
+}
+
+type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf | typeof clientOf>>;
+
+async function untilBlocked(count: number): Promise<void> {
+	const { db } = await modules();
+	const deadline = Date.now() + 10_000;
+	for (;;) {
+		const [row] = await db.execute<{ waiting: number }>(
+			sql`SELECT count(*)::int AS waiting FROM pg_stat_activity
+				WHERE wait_event_type = 'Lock' AND query LIKE '%nda_template_version%'`
+		);
+		if (row!.waiting >= count) return;
+		if (Date.now() > deadline) throw new Error(`never saw ${count} statements waiting for a lock`);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+}
 
 async function run(name: string, actor: Actor, input: unknown) {
 	const { getOperation, runOperation } = await modules();
@@ -164,7 +207,6 @@ type Version = {
 	bodies: Record<string, { bodyMd: string }>;
 };
 
-/** A template with one draft version, read back as `agreements.get` shows it. */
 async function newDraft(actor: Actor): Promise<{ template: AdminTemplate; version: Version }> {
 	const template = await newTemplate(actor);
 	const { versionId } = (await run('agreements.create_version', actor, {
@@ -182,8 +224,9 @@ async function versionOf(templateId: string, versionId: string): Promise<Version
 
 const BODIES = { en: '# Mutual NDA\n\nKeep it secret.', de: '# NDA\n\nGeheim halten.' };
 
-/** A template whose one version is published in every enabled locale. */
-async function newPublished(actor: Actor): Promise<{ template: AdminTemplate; version: Version }> {
+async function newPublished(actor: {
+	staffId: string;
+}): Promise<{ template: AdminTemplate; version: Version }> {
 	const { template, version } = await newDraft(inConsole(actor.staffId));
 	const written = (await run('agreements.set_body', inConsole(actor.staffId), {
 		versionId: version.id,
@@ -317,7 +360,6 @@ describe('agreement operations', () => {
 		expect(event).toMatchObject({
 			actorId: id,
 			subjectType: 'nda_template',
-			// The name in the default locale (de), as it read after the write.
 			meta: { name: 'NDA', locales: ['de', 'en'] }
 		});
 	});
@@ -346,6 +388,125 @@ describe('agreement operations', () => {
 		expect(
 			await caught(run('agreements.create_version', inConsole(id), { templateId: randomUUID() }))
 		).toMatchObject({ code: 'not_found' });
+	});
+
+	it('create_version copies the text of a version of the same agreement, and says so', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const { template, version } = await newPublished(inConsole(id));
+
+		const copy = (await run('agreements.create_version', inConsole(id), {
+			templateId: template.id,
+			copyFrom: version.id
+		})) as { versionId: string; version: number };
+		expect(copy.version).toBe(2);
+		const copied = await versionOf(template.id, copy.versionId);
+		expect(copied.bodies).toEqual({ en: { bodyMd: BODIES.en }, de: { bodyMd: BODIES.de } });
+		expect(copied.effectiveFrom).toBeNull();
+		const [event] = await events('nda_template_version.created', copy.versionId);
+		expect(event).toMatchObject({ meta: { version: 2, copiedFrom: 1 } });
+
+		const other = await newPublished(inConsole(id));
+		expect(
+			await caught(
+				run('agreements.create_version', inConsole(id), {
+					templateId: template.id,
+					copyFrom: other.version.id
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'copyFrom' });
+		const versions = await db
+			.select({ id: schema.ndaTemplateVersion.id })
+			.from(schema.ndaTemplateVersion)
+			.where(eq(schema.ndaTemplateVersion.templateId, template.id));
+		expect(versions).toHaveLength(2);
+	});
+
+	it('the console names the version in force that effectiveVersion serves, publish order deciding', async () => {
+		const { db, templates: nda } = await modules();
+		const id = await person();
+		const { template } = await newDraft(inConsole(id));
+		const draft = async () => {
+			const { versionId } = (await run('agreements.create_version', inConsole(id), {
+				templateId: template.id
+			})) as { versionId: string };
+			const version = await versionOf(template.id, versionId);
+			return (await run('agreements.set_body', inConsole(id), {
+				versionId,
+				expectedUpdatedAt: version.updatedAt,
+				bodies: BODIES
+			})) as Version;
+		};
+		const two = await draft();
+		const three = await draft();
+		const publish = (version: Version) =>
+			run('agreements.publish_version', inConsole(id), {
+				versionId: version.id,
+				expectedUpdatedAt: version.updatedAt
+			});
+		await publish(three);
+		await publish(two);
+
+		const served = await nda.effectiveVersion(db, template.id, ['de', 'en']);
+		const listed = await nda.getTemplate(db, template.id, ['de', 'en']);
+		expect(served?.version).toBe(2);
+		expect(listed?.effectiveVersionNumber).toBe(served?.version);
+	});
+
+	it.each([
+		['the console', async (id: string) => inConsole(id)],
+		['an agent', agentOf]
+	])('set_body from %s refuses a stored text sent empty, and writes nothing', async (_who, as) => {
+		const id = await person();
+		const actor = await as(id);
+		const { template, version } = await newDraft(inConsole(id));
+		const written = (await run('agreements.set_body', inConsole(id), {
+			versionId: version.id,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: { en: '# NDA' }
+		})) as Version;
+
+		expect(
+			await caught(
+				run('agreements.set_body', actor, {
+					versionId: version.id,
+					expectedUpdatedAt: written.updatedAt,
+					bodies: { de: '# Neu', en: ' ' }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'body', locale: 'en', reason: 'not_removable' });
+		expect(
+			await caught(
+				run('agreements.set_body', actor, {
+					versionId: version.id,
+					expectedUpdatedAt: version.updatedAt,
+					bodies: { en: ' ' }
+				})
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt', reason: 'stale' });
+		const kept = await versionOf(template.id, version.id);
+		expect(kept.bodies).toEqual({ en: { bodyMd: '# NDA' } });
+		expect(kept.updatedAt).toBe(written.updatedAt);
+
+		const added = (await run('agreements.set_body', actor, {
+			versionId: version.id,
+			expectedUpdatedAt: written.updatedAt,
+			bodies: { de: '# Neu' }
+		})) as Version;
+		expect(added.bodies).toEqual({ de: { bodyMd: '# Neu' }, en: { bodyMd: '# NDA' } });
+	});
+
+	it('set_body with languages never filled and still empty changes and records nothing', async () => {
+		const id = await person();
+		const { version } = await newDraft(inConsole(id));
+
+		const result = (await run('agreements.set_body', inConsole(id), {
+			versionId: version.id,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: { de: '', en: '  ' }
+		})) as Version;
+		expect(result.updatedAt).toBe(version.updatedAt);
+		expect(await events('nda_template_version.updated', version.id)).toEqual([]);
 	});
 
 	it("get returns each version's bodies", async () => {
@@ -384,7 +545,6 @@ describe('agreement operations', () => {
 		const written = (await run('agreements.set_body', agent, {
 			versionId: version.id,
 			expectedUpdatedAt: version.updatedAt,
-			// An empty locale is skipped, as the console skips an empty textarea.
 			bodies: { en: `  ${BODIES.en}  `, de: ' ' }
 		})) as Version;
 		expect(written.bodies).toEqual({ en: { bodyMd: BODIES.en } });
@@ -399,7 +559,6 @@ describe('agreement operations', () => {
 			meta: { locales: ['en'] }
 		});
 
-		// The text a caller last read is the one it overwrites.
 		expect(
 			await caught(
 				run('agreements.set_body', agent, {
@@ -420,164 +579,112 @@ describe('agreement operations', () => {
 		).toMatchObject({ code: 'invalid', locale: 'fr' });
 	});
 
-	it('set_body on a published version through an agent needs confirmation', async () => {
-		const { db, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
-		const { template, version } = await newPublished(inConsole(id));
-		const changed = '# Mutual NDA\n\nKeep it very secret.';
-
-		const refusal = (await caught(
-			run('agreements.set_body', agent, {
-				versionId: version.id,
-				expectedUpdatedAt: version.updatedAt,
-				bodies: { en: changed }
-			})
-		)) as { code: string; pendingActionId: string };
-		expect(refusal).toMatchObject({ code: 'confirmation_required' });
-		const asked = await pending(refusal.pendingActionId);
-		expect(asked.description).toBe(
-			`Change the text of version 1 of the agreement ${template.slug}, which requesters are, or may again be, asked to sign`
-		);
-		expect(asked.input).toMatchObject({ expectedUpdatedAt: version.updatedAt });
-		expect((await versionOf(template.id, version.id)).bodies.en).toEqual({ bodyMd: BODIES.en });
-
-		expect(
-			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
-		).toEqual({ outcome: 'confirmed' });
-		expect((await versionOf(template.id, version.id)).bodies.en).toEqual({ bodyMd: changed });
-		const recorded = await events('nda_template_version.updated', version.id);
-		expect(recorded.at(-1)).toMatchObject({
-			actorId: id,
-			actorGrantId: agent.via.grantId,
-			meta: { locales: ['en'], confirmedVia: 'console' }
-		});
-	});
-
-	it('a stale set_body on a published version is a conflict, not a request', async () => {
+	it.each([
+		['the console', async (id: string) => inConsole(id)],
+		['an agent', agentOf],
+		['an API client with every content scope', clientOf]
+	])('the text of a published version is refused to %s, whatever is sent', async (_who, as) => {
 		const { db, schema } = await modules();
 		const id = await person();
-		const agent = await agentOf(id);
+		const actor = await as(id);
 		const { template, version } = await newPublished(inConsole(id));
-		// A person's edit lands after the agent read the version.
-		const edited = (await run('agreements.set_body', inConsole(id), {
-			versionId: version.id,
-			expectedUpdatedAt: version.updatedAt,
-			bodies: { en: '# Mutual NDA\n\nThe person’s text.' }
-		})) as Version;
+		const before = await db.$count(schema.pendingAction);
 
-		// Queued, the stale request would carry the server's newer version and,
-		// confirmed, overwrite the person's edit with text written before it.
-		for (const stale of [version.updatedAt, '2999-01-01T00:00:00.000Z']) {
+		for (const [expectedUpdatedAt, bodies] of [
+			[version.updatedAt, { en: '# Changed' }],
+			['2020-01-01T00:00:00.000Z', { en: '# Changed' }],
+			[version.updatedAt, { en: '<script>alert(1)</script>' }],
+			[version.updatedAt, { en: ' ' }],
+			[version.updatedAt, {}]
+		] as const) {
 			expect(
 				await caught(
-					run('agreements.set_body', agent, {
-						versionId: version.id,
-						expectedUpdatedAt: stale,
-						bodies: { en: '# Mutual NDA\n\nThe agent’s text.' }
-					})
+					run('agreements.set_body', actor, { versionId: version.id, expectedUpdatedAt, bodies })
 				)
-			).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
+			).toMatchObject({ code: 'precondition', field: 'body', detail: 'published' });
 		}
-		expect(
-			await db
-				.select()
-				.from(schema.pendingAction)
-				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
-		).toEqual([]);
-		expect((await versionOf(template.id, version.id)).bodies.en).toEqual(edited.bodies.en);
+
+		const after = await versionOf(template.id, version.id);
+		expect(after.bodies).toEqual({ en: { bodyMd: BODIES.en }, de: { bodyMd: BODIES.de } });
+		expect(after.updatedAt).toBe(version.updatedAt);
+		expect(await db.$count(schema.pendingAction)).toBe(before);
+		// Only the setup's own write.
+		expect(await events('nda_template_version.updated', version.id)).toHaveLength(1);
 	});
 
-	it('a body outside the subset on a published version is invalid before anything is queued', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
-		const { version } = await newPublished(inConsole(id));
-
-		expect(
-			await caught(
-				run('agreements.set_body', agent, {
-					versionId: version.id,
-					expectedUpdatedAt: version.updatedAt,
-					bodies: { de: BODIES.de, en: '# NDA\n\n<script>alert(1)</script>' }
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'body', locale: 'en', detail: 'html' });
-		expect(
-			await db
-				.select()
-				.from(schema.pendingAction)
-				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
-		).toEqual([]);
-	});
-
-	it('an empty set_body on a published version through an agent changes no text and is allowed', async () => {
+	it('a text change of a published version left waiting by an earlier release fails when confirmed', async () => {
+		const { db, confirmPendingAction, createPendingAction } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
-
-		// What the console's save with every textarea blank does: no text, and
-		// the event it has always written.
-		const result = (await run('agreements.set_body', agent, {
-			versionId: version.id,
-			expectedUpdatedAt: version.updatedAt,
-			bodies: { en: ' ', de: '' }
-		})) as Version;
-		expect(result.bodies).toEqual((await versionOf(template.id, version.id)).bodies);
-		expect(result.bodies.en).toEqual({ bodyMd: BODIES.en });
-		const recorded = await events('nda_template_version.updated', version.id);
-		expect(recorded.at(-1)).toMatchObject({
-			actorGrantId: agent.via.grantId,
-			meta: { locales: [] }
-		});
-	});
-
-	it('a pending set_body confirmed after the version was accepted is refused', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
-		const { template, version } = await newPublished(inConsole(id));
-
-		const refusal = (await caught(
-			run('agreements.set_body', agent, {
+		const pendingId = await createPendingAction(db, {
+			grantId: agent.via.grantId,
+			operation: 'agreements.set_body',
+			input: {
 				versionId: version.id,
 				expectedUpdatedAt: version.updatedAt,
-				bodies: { en: '# Changed\n\nAfter the fact.' }
-			})
-		)) as { code: string; pendingActionId: string };
-		expect(refusal).toMatchObject({ code: 'confirmation_required' });
-
-		// What `recordAcceptance` writes on a version's first acceptance. It does
-		// not move `updated_at`, so the pinned version still matches: the refusal
-		// is the immutability of what somebody signed, not a stale read.
-		await db
-			.update(schema.ndaTemplateVersion)
-			.set({ firstAcceptedAt: new Date() })
-			.where(eq(schema.ndaTemplateVersion.id, version.id));
-		const before = await events('nda_template_version.updated', version.id);
+				bodies: { en: '# Changed' }
+			},
+			description: 'Change the text of version 1'
+		});
 
 		expect(
-			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+			await confirmPendingAction(db, { id: pendingId, staffId: id, via: 'console' })
 		).toMatchObject({
 			outcome: 'failed',
-			error: { code: 'precondition', field: 'body', detail: 'immutable' }
+			error: { code: 'precondition', field: 'body', detail: 'published' }
 		});
-		expect((await versionOf(template.id, version.id)).bodies).toEqual({
-			en: { bodyMd: BODIES.en },
-			de: { bodyMd: BODIES.de }
-		});
-		expect(await events('nda_template_version.updated', version.id)).toHaveLength(before.length);
+		expect((await versionOf(template.id, version.id)).bodies.en).toEqual({ bodyMd: BODIES.en });
+		expect(await events('nda_template_version.updated', version.id)).toHaveLength(1);
+	});
 
-		// Asked again, it is refused at once: nothing a person could confirm.
-		expect(
-			await caught(
-				run('agreements.set_body', agent, {
-					versionId: version.id,
-					expectedUpdatedAt: version.updatedAt,
-					bodies: { en: '# Changed\n\nAfter the fact.' }
-				})
-			)
-		).toMatchObject({ code: 'precondition', field: 'body', detail: 'immutable' });
+	it.each([
+		['a publish', 'a text change', 'agreements.publish_version', 'agreements.set_body'],
+		['a text change', 'a publish', 'agreements.set_body', 'agreements.publish_version']
+	])('%s ahead of %s: what is published is what was asked for', async (_a, _b, first, second) => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const { template, version } = await newDraft(inConsole(id));
+		const written = (await run('agreements.set_body', inConsole(id), {
+			versionId: version.id,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: BODIES
+		})) as Version;
+		const start = (name: string) =>
+			run(name, inConsole(id), {
+				versionId: version.id,
+				expectedUpdatedAt: written.updatedAt,
+				...(name === 'agreements.set_body' && { bodies: { en: '# Changed' } })
+			});
+
+		const running: Promise<unknown>[] = [];
+		await db.transaction(async (tx) => {
+			await tx
+				.select({ id: schema.ndaTemplateVersion.id })
+				.from(schema.ndaTemplateVersion)
+				.where(eq(schema.ndaTemplateVersion.id, version.id))
+				.for('update');
+			for (const [index, name] of [first, second].entries()) {
+				const write = start(name);
+				write.catch(() => {});
+				running.push(write);
+				await untilBlocked(index + 1);
+			}
+		});
+		const [won, lost] = await Promise.allSettled(running);
+
+		expect(won!.status).toBe('fulfilled');
+		expect(lost).toMatchObject({
+			status: 'rejected',
+			reason:
+				first === 'agreements.publish_version'
+					? { code: 'precondition', field: 'body', detail: 'published' }
+					: { code: 'conflict', field: 'expectedUpdatedAt' }
+		});
+		const after = await versionOf(template.id, version.id);
+		const published = first === 'agreements.publish_version';
+		expect(after.effectiveFrom !== null).toBe(published);
+		expect(after.bodies.en).toEqual({ bodyMd: published ? BODIES.en : '# Changed' });
 	});
 
 	it('a body outside the subset writes no locale', async () => {
@@ -589,7 +696,6 @@ describe('agreement operations', () => {
 				run('agreements.set_body', inConsole(id), {
 					versionId: version.id,
 					expectedUpdatedAt: version.updatedAt,
-					// `de` first in the enabled order, and valid; `en` is not.
 					bodies: { de: BODIES.de, en: '# NDA\n\n<script>alert(1)</script>' }
 				})
 			)
@@ -615,7 +721,7 @@ describe('agreement operations', () => {
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const asked = await pending(refusal.pendingActionId);
 		expect(asked.description).toBe(
-			`Publish version 1 of the agreement ${template.slug}: requesters are asked to sign it from now on`
+			`Publish version 1 of the agreement ${template.slug}: requesters are asked to sign it from now on, and whoever signed another version has to sign again, unless the agreement was waived for them or a colleague’s signature covers them`
 		);
 		expect(asked.input).toMatchObject({ expectedUpdatedAt: written.updatedAt });
 		expect((await versionOf(template.id, version.id)).effectiveFrom).toBeNull();
@@ -632,7 +738,6 @@ describe('agreement operations', () => {
 			meta: { confirmedVia: 'console' }
 		});
 
-		// From the console, the event's meta stays the console's `{}`.
 		const other = await newPublished(inConsole(id));
 		const [fromConsole] = await events('nda_template_version.published', other.version.id);
 		expect(fromConsole).toMatchObject({ actorId: id, actorGrantId: null, meta: {} });
@@ -649,8 +754,6 @@ describe('agreement operations', () => {
 			bodies: { en: BODIES.en }
 		});
 
-		// Refused for the agent as for the console, not put to a person who
-		// could only confirm a refusal.
 		for (const actor of [inConsole(id), agent]) {
 			expect(
 				await caught(run('agreements.publish_version', actor, { versionId: version.id }))
@@ -683,7 +786,6 @@ describe('agreement operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 
-		// The person confirms a publish of the text they read, not of this one.
 		const changed = '# Mutual NDA\n\nKeep it secret, mostly.';
 		await run('agreements.set_body', inConsole(id), {
 			versionId: version.id,
@@ -726,7 +828,7 @@ describe('agreement operations', () => {
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const asked = await pending(refusal.pendingActionId);
 		expect(asked.description).toBe(
-			`Retire version 1 of the agreement ${template.slug}: requesters are no longer asked to sign it`
+			`Retire version 1 of the agreement ${template.slug}: requesters are no longer asked to sign this version; if it is in force, the latest other published version that is complete in every language takes its place, and without one the documents that need this agreement stay closed to everyone it was not waived for`
 		);
 		expect(asked.input).toMatchObject({ expectedUpdatedAt: version.updatedAt });
 		expect((await versionOf(template.id, version.id)).retiredAt).toBeNull();
@@ -743,8 +845,6 @@ describe('agreement operations', () => {
 			meta: { version: 1, confirmedVia: 'console' }
 		});
 
-		// A double submit, or a form from a stale tab: the version is returned
-		// as it is and the append-only log gains nothing.
 		for (const actor of [inConsole(id), agent]) {
 			expect(
 				await run('agreements.retire_version', actor, { versionId: version.id })
@@ -752,7 +852,6 @@ describe('agreement operations', () => {
 		}
 		expect(await events('nda_template_version.retired', version.id)).toHaveLength(1);
 
-		// A draft was never in force, so there is nothing to retire.
 		const draft = await newDraft(inConsole(id));
 		expect(
 			await caught(run('agreements.retire_version', inConsole(id), { versionId: draft.version.id }))
@@ -782,8 +881,6 @@ describe('an approver and agreements', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): an agreement
-// is created from its name, and every sentence about it quotes the name.
 describe('an agreement is named by its name', () => {
 	const title = () => `Mutual NDA ${randomUUID().slice(0, 8)}`;
 
@@ -860,9 +957,8 @@ describe('an agreement is named by its name', () => {
 		const refusal = (await caught(run('agreements.publish_version', agent, { versionId }))) as {
 			pendingActionId: string;
 		};
-		// The caller's locale is `en` (see `run`).
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Publish version 1 of the agreement “${name}”: requesters are asked to sign it from now on`
+			`Publish version 1 of the agreement “${name}”: requesters are asked to sign it from now on, and whoever signed another version has to sign again, unless the agreement was waived for them or a colleague’s signature covers them`
 		);
 	});
 

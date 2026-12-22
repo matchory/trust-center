@@ -36,9 +36,6 @@
 {#if data.posts.length === 0}
 	<p data-testid="updates-empty" class="text-ink-muted">{m.portal_updates_empty()}</p>
 {:else}
-	<!-- The home page's timeline, from the same two class strings. role="list"
-	     because preflight removes the list style and Safari then drops the
-	     semantics that carry the order. -->
 	<ol role="list" class="mb-12 {TIMELINE_LIST}">
 		{#each data.posts as post (post.id)}
 			<li class="{TIMELINE_ITEM} pb-10 last:pb-0">
@@ -54,7 +51,6 @@
 					</div>
 
 					<h2 class="mt-2 p-group">{post.title}</h2>
-					<!-- Plain text, for the same reason as the Questions page. -->
 					<p class="mt-1 max-w-[62ch] whitespace-pre-line">{post.body}</p>
 				</article>
 			</li>

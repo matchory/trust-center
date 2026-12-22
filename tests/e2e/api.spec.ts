@@ -26,12 +26,10 @@ test('serves activity to a token, sets no cookie and is never cached', async ({
 
 	expect(response.status()).toBe(200);
 	expect(response.headers()['cache-control']).toBe('no-store');
-	// The permanent invariant: no route outside /access sets a cookie.
 	expect(response.headers()['set-cookie']).toBeUndefined();
 
 	const body = await response.json();
 	expect(Array.isArray(body.events)).toBe(true);
-	// The mint itself was audited, so the log is never empty here.
 	expect(body.events.length).toBeGreaterThan(0);
 	for (const event of body.events) {
 		expect(event).not.toHaveProperty('ip');
@@ -63,7 +61,6 @@ test('refuses a well-formed cursor the server never issued', async ({ page, requ
 		(await request.get(`/api/v2/activity?cursor=${issued}`, { headers: authorization })).status()
 	).toBe(200);
 
-	// Forged: the issued position moved past every event, and the legacy `1:0`.
 	const parts = Buffer.from(issued, 'base64url').toString('utf8').split(':');
 	const seq = BigInt(parts.at(-1)!) + (1n << 40n);
 	const forged = [
@@ -81,11 +78,7 @@ test('refuses a well-formed cursor the server never issued', async ({ page, requ
 test('a token whose expiry is today still authenticates today', async ({ page, request }) => {
 	await signInAsAdmin(page);
 
-	// `<input type="date">` submits `YYYY-MM-DD`, and a credential must not be
-	// past its expiry. Read as midnight UTC, an expiry of today mints a
-	// credential the page displays once and that never authenticates at all —
-	// the failure this test exists for. The UTC date, because the instant the
-	// form stores is the UTC end of the day the admin named.
+	// The UTC date: an expiry lasts to the end of that day in UTC.
 	const today = new Date().toISOString().slice(0, 10);
 	const { token } = await createApiClientViaAdmin(page, ['activity:read'], {
 		expiresAt: today
@@ -108,7 +101,6 @@ test('refuses a client without the scope', async ({ page, request }) => {
 	expect(response.status()).toBe(403);
 });
 
-/** The budget is spent until refused, not counted, since the window may roll over mid-loop. */
 test('a rate-limited call names its wait in Retry-After', async ({ page, request }) => {
 	await signInAsAdmin(page);
 	const { token } = await createApiClientViaAdmin(page, ['activity:read']);
@@ -133,10 +125,10 @@ test('an admin revokes a secret and the API stops accepting it', async ({ page, 
 	expect((await request.get('/api/v2/activity', { headers: authorization })).status()).toBe(200);
 
 	await gotoAdmin(page, path);
-	await page.locator('[data-testid^="credential-revoke-"]').click();
+	await page.locator('summary[data-testid^="credential-revoke-"]').click();
+	await page.locator('[data-testid^="credential-revoke-"][data-testid$="-confirm"]').click();
 	await expect(page.locator('[data-testid^="credential-state-"]')).toHaveText('Widerrufen');
 
-	// Revocation is what the API reads, not a cached decision.
 	expect((await request.get('/api/v2/activity', { headers: authorization })).status()).toBe(401);
 });
 

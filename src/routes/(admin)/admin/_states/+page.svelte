@@ -31,14 +31,6 @@
 	import StepsPanel from '#lib/components/portal/StepsPanel.svelte';
 	import { PORTAL_INPUT_CLASS } from '#lib/components/portal/styles.ts';
 
-	// Plain English, not paraglide: this page is dev-only, and twenty
-	// untranslated keys in both catalogs would be noise in the files an
-	// operator's translator reads.
-
-	// A10's empty-state row needs a populated table to demonstrate the
-	// filtered-empty state against — `DataTable`'s `query` is private `$state`
-	// with no prop to set it, so the reader types the non-matching query
-	// themselves rather than the page forcing one.
 	const demoRows = [
 		{ id: '1', name: 'NDA template', kind: 'nda', updated: '2026-09-01', problem: null },
 		{ id: '2', name: 'Security overview', kind: 'public', updated: '2026-08-14', problem: null },
@@ -51,11 +43,6 @@
 		}
 	];
 
-	// `hideBelow` on the third column, and a `problem` on one row: both props are
-	// otherwise unrendered anywhere in the app, so the measured claim in
-	// `DataTable` about a colspan that counts hidden columns has nothing to be
-	// checked against. Narrow the window past `md` and the row above this one
-	// loses a cell while the problem row stays flush.
 	const demoColumns: AdminColumn[] = [
 		{ key: 'name', header: 'Name' },
 		{ key: 'kind', header: 'Kind' },
@@ -76,7 +63,6 @@
 		fr: { missing: 4, total: 4 }
 	};
 
-	/** The portal's column, which a portal page's `main` provides and this sheet does not. */
 	const COLUMN = 'mx-auto w-full max-w-[1120px] px-8';
 </script>
 
@@ -89,10 +75,6 @@
 		</div>
 	</section>
 {/snippet}
-
-<!-- No console page sets a title yet; this one does because axe reads the whole
-     page when it checks the portal section below. -->
-<svelte:head><title>States sheet</title></svelte:head>
 
 <h1 class="text-2xl text-ink">States sheet</h1>
 <p class="mb-4 text-base text-ink-muted">
@@ -127,9 +109,13 @@
 		{#each ACCESS_REQUEST_STATUSES as status (status)}
 			<RequestStateBadge {status} decidedByStaffId="staff-1" />
 		{/each}
-		<!-- The two derived readings: a rule decided it, and it has aged. -->
 		<RequestStateBadge status="approved" decidedByStaffId={null} />
-		<RequestStateBadge status="pending" decidedByStaffId={null} waitingHours={52} />
+		<RequestStateBadge status="denied" decidedByStaffId="staff-1" closedByErasure />
+		<RequestStateBadge
+			status="pending"
+			decidedByStaffId={null}
+			waitingSince={new Date(Date.now() - 52 * 3_600_000)}
+		/>
 	</div>
 	<div class="flex flex-wrap items-center gap-2">
 		<ContentStateBadge state="draft" />
@@ -287,14 +273,8 @@
 	people
 )}
 
-<!-- The portal's primitives under the portal's own shell, so they render in the
-     portal's face, scale and corner style rather than the console's. Sample
-     content from the reference figures, in plain English like the rest of the
-     sheet. -->
 <section data-testid="states-portal" class="grid gap-6 border-b border-line py-6">
 	<h2 class="text-sm font-medium text-ink-muted">Portal</h2>
-	<!-- `overflow-hidden` bounds the tinted band, whose tint a real portal page
-	     paints past the band's box to the window's edges. -->
 	<div class="portal-shell grid gap-8 overflow-hidden bg-panel py-8 text-ink">
 		<div class="mx-auto grid w-full max-w-[1120px] gap-8 px-8">
 			<div class="grid gap-3">
@@ -323,7 +303,6 @@
 			</div>
 		</div>
 
-		<!-- A band takes the column it is placed in; here that is its own. -->
 		<Band tinted labelledby="states-portal-documents" class={COLUMN}>
 			<div class="grid gap-6">
 				<h3 id="states-portal-documents" class="p-section">Documents, in a tinted band</h3>

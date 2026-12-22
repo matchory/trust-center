@@ -10,7 +10,6 @@ import { authenticateClient } from '#lib/server/service-principals/client-auth.t
 import { grantedScopes, issuePrincipalToken } from '#lib/server/service-principals/tokens.ts';
 import type { RequestHandler } from './$types';
 
-/** RFC 6749 §5.1: token responses are never cached. */
 const NO_STORE = { 'cache-control': 'no-store', pragma: 'no-cache' };
 
 function oauthError(code: string, description: string): Response {
@@ -22,16 +21,9 @@ function oauthError(code: string, description: string): Response {
 
 const CLIENT_CREDENTIALS = 'client_credentials';
 
-/**
- * Tokens one service principal may be issued an hour. Each issuance writes a
- * token row and an audit event, and a token lasts fifteen minutes, so an
- * integration that reuses its token needs four an hour; one that fetches a
- * token per call would fill the log, and is told to reuse it instead.
- */
 const ISSUE_LIMIT = 60;
 const ISSUE_WINDOW_S = 3600;
 
-/** Names only the grants offered, so a client is never pointed at one it will be refused. */
 function unsupportedGrant(offered: { assertion: boolean; clientCredentials: boolean }): Response {
 	const grants = [
 		'authorization_code',
@@ -45,12 +37,7 @@ function unsupportedGrant(offered: { assertion: boolean; clientCredentials: bool
 	);
 }
 
-/**
- * RFC 6749 §5.2: a failed client authentication is a 401, and one that came
- * by Basic is challenged for it. No description: an unknown client, a wrong
- * secret, a bad signature and a throttled attempt read the same, so the answer
- * says nothing about which client ids exist.
- */
+/** RFC 6749 §5.2. No description, so the answer never says which client ids exist. */
 function invalidClient(usedBasic: boolean): Response {
 	return Response.json(
 		{ error: 'invalid_client' },
@@ -64,20 +51,6 @@ function invalidClient(usedBasic: boolean): Response {
 	);
 }
 
-/**
- * The token endpoint: an authorization code with its PKCE verifier, a
- * refresh token, or (only when an issuer is trusted) a Claude-issued identity
- * assertion, for a public client (no secret: PKCE and the code's binding
- * to the client are the proof). And, only while the JSON API is on, client
- * credentials for a service principal, which authenticates with a secret or a
- * `private_key_jwt` assertion and is issued an access token for `/api/v2`. A client need not repeat the resource here:
- * the code and the grant each name the one they were issued for, and a
- * default of either resource would refuse every client of the other.
- *
- * The assertion and client-credentials grants leave `presented` null:
- * `recordTokenRefusal` is for a code or refresh token that names a grant, and
- * neither presents one.
- */
 export const POST: RequestHandler = async (event) => {
 	const { request } = event;
 	let form: FormData;
@@ -91,16 +64,11 @@ export const POST: RequestHandler = async (event) => {
 		return typeof value === 'string' && value !== '' ? value : null;
 	};
 	const clientIdUrl = field('client_id');
-	// One resource or none (RFC 8707 §2.2). Two would be answered for the
-	// first and say nothing of the second, where the authorization endpoint
-	// refuses the same request.
 	if (form.getAll('resource').length > 1) {
 		return oauthError('invalid_target', 'at most one resource may be named');
 	}
 	const resource = field('resource') ?? undefined;
-	// A client authentication field given twice is refused rather than read
-	// for its first value: which secret or assertion was checked would then
-	// depend on how a proxy or a library ordered the body.
+	// Otherwise the secret checked would depend on how a proxy ordered the body.
 	if (
 		['client_secret', 'client_assertion', 'client_assertion_type'].some(
 			(name) => form.getAll(name).length > 1
@@ -112,7 +80,6 @@ export const POST: RequestHandler = async (event) => {
 		ip: clientIp(event) ?? undefined,
 		ua: request.headers.get('user-agent') ?? undefined
 	};
-	// What was presented, for the event of a refusal (`recordTokenRefusal`).
 	const assertionOffered = assertionGrantOffered();
 	const { api, baseUrl } = getConfig();
 	const authorization = request.headers.get('authorization');
@@ -151,14 +118,12 @@ export const POST: RequestHandler = async (event) => {
 				return Response.json(tokens, { headers: NO_STORE });
 			}
 			case ASSERTION_GRANT: {
-				// Not offered without a trusted issuer: answered as any unknown grant.
 				if (!assertionOffered) break;
 				const assertion = field('assertion');
 				if (!assertion || !clientIdUrl) {
 					return oauthError('invalid_request', 'assertion and client_id are required');
 				}
-				// Before anything decodes it: the endpoint is open to anyone, and a
-				// large body of nested JSON costs gigabytes to parse.
+				// Before anything decodes it: nested JSON is costly to parse, and anyone may post.
 				if (assertion.length > MAX_ASSERTION_LENGTH) {
 					return oauthError('invalid_request', 'assertion is too long');
 				}
@@ -171,10 +136,7 @@ export const POST: RequestHandler = async (event) => {
 				return Response.json(tokens, { headers: NO_STORE });
 			}
 			case CLIENT_CREDENTIALS: {
-				// Not offered with the API off: answered as any unknown grant.
 				if (!api.enabled) break;
-				// The one resource a principal's token is for. Checked before the
-				// client is, as it needs nothing the client proves.
 				if (resource !== `${baseUrl}/api/v2`) {
 					return oauthError('invalid_target', `resource must be ${baseUrl}/api/v2`);
 				}
@@ -191,8 +153,7 @@ export const POST: RequestHandler = async (event) => {
 					},
 					{ issuer: baseUrl }
 				);
-				// After authentication, so only the principal's own requests spend
-				// its allowance, and before the insert, so a refusal writes nothing.
+				// After authentication, so nobody else can spend the principal's allowance.
 				const issue = await consumeRateLimit(db, {
 					key: rateLimitKey('sp-issue:principal', client.principalId),
 					limit: ISSUE_LIMIT,
@@ -228,8 +189,7 @@ export const POST: RequestHandler = async (event) => {
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		if (presented) await recordTokenRefusal(getDb(), { ...presented, cause, caller });
-		// The bare 401 is client credentials' alone: the other grants' clients
-		// are public, so their reason gives nothing away and is the only clue.
+		// The other grants' clients are public, so their reason gives nothing away.
 		if (cause.code === 'invalid_client' && field('grant_type') === CLIENT_CREDENTIALS) {
 			return invalidClient(authorization !== null && /^basic /i.test(authorization));
 		}

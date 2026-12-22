@@ -1,13 +1,7 @@
-<!-- src/lib/components/AgreementBody.svelte -->
 <script lang="ts">
 	import type { Root, RootContent } from 'mdast';
 
-	// The click-through and the preview are the same renderer pointed at
-	// different rows. A second implementation is how the thing an operator
-	// approved and the thing a requester signs come to differ.
-	//
-	// This emits only nodes the subset admits, so there is no HTML
-	// sanitisation step: there is no untrusted HTML to sanitise.
+	// Renders only the subset's nodes and never raw HTML, so there is nothing to sanitise.
 	let { root }: { root: Root } = $props();
 
 	function children(node: RootContent): RootContent[] {

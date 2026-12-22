@@ -4,18 +4,7 @@ import { ASSERTION_GRANT } from '#lib/server/oauth/assertion.ts';
 import { assertionGrantOffered } from '#lib/server/oauth/enterprise.ts';
 import type { RequestHandler } from './$types';
 
-/**
- * RFC 8414 metadata (operations spec §Identity and OAuth). No
- * `registration_endpoint`: a client identifies itself with a Client ID
- * Metadata Document, and `client_id_metadata_document_supported` with `none`
- * as the only auth method is what tells an MCP client to use one.
- *
- * `jwt-bearer` is listed only when an issuer is trusted: advertising a grant
- * the token endpoint answers `unsupported_grant_type` would mislead a client.
- * Client credentials, the client authentication methods a service principal
- * uses and the scopes it can hold are listed only while the JSON API is on,
- * for the same reason.
- */
+/** Lists only what the token endpoint accepts under this configuration. */
 export const GET: RequestHandler = () => {
 	const { baseUrl, api } = getConfig();
 	return Response.json(

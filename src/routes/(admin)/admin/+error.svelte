@@ -1,0 +1,54 @@
+<script lang="ts">
+	import { page } from '$app/state';
+	import Button from '#lib/components/ui/Button.svelte';
+	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
+	import { documentTitle } from '#lib/document-title.ts';
+	import { consoleRefusal } from '#lib/admin/refusal.ts';
+	import { ADMIN_SECTIONS } from '#lib/admin/sections.ts';
+	import { errorKind } from '#lib/error-kind.ts';
+	import { m } from '#lib/paraglide/messages.js';
+
+	let kind = $derived(errorKind(page.status));
+	let section = $derived(ADMIN_SECTIONS.find((entry) => entry.path === page.error?.section));
+	let refusal = $derived(consoleRefusal(page.error, section?.label()));
+	let title = $derived(
+		kind === 'not-found'
+			? m.admin_error_not_found_title()
+			: kind === 'forbidden'
+				? refusal.title
+				: m.admin_error_fault_title()
+	);
+	let body = $derived(
+		kind === 'not-found'
+			? m.admin_error_not_found_body()
+			: kind === 'forbidden'
+				? refusal.body
+				: kind === 'refused' && page.error?.message
+					? page.error.message
+					: m.admin_error_fault_body()
+	);
+	let reference = $derived(kind === 'fault' ? page.error?.id : undefined);
+</script>
+
+<svelte:head>
+	<title>{documentTitle(title, page.data.branding?.organizationName)}</title>
+</svelte:head>
+
+<div data-testid="admin-error">
+	<PageHeader {title} description={body} />
+
+	{#if reference}
+		<p data-testid="error-reference" class="-mt-4 mb-8 text-sm text-ink-muted wrap-anywhere">
+			{m.error_reference({ id: reference })}
+		</p>
+	{/if}
+
+	<Button
+		href={localizePath('/admin', page.data.locale)}
+		variant="primary"
+		data-testid="admin-error-back"
+	>
+		{m.error_back_to_console()}
+	</Button>
+</div>

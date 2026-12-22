@@ -2,17 +2,6 @@ const TIMEOUT_MS = 60_000;
 const FIRST_DELAY_MS = 500;
 const MAX_DELAY_MS = 5_000;
 
-/**
- * What a database that is not reachable *yet* answers: nothing listening, a
- * name that does not resolve yet, a route that is not up yet, or Postgres
- * itself still starting (57P03). A container's network can come up after the
- * process does — on a tailnet every restart is a new node, and its DNS and
- * routes arrive a few seconds late — and Compose starts the app beside a
- * Postgres that is still initialising.
- *
- * Everything else is an answer, and waiting would only delay the same
- * failure: a wrong password (28P01) or a missing database (3D000) fails at once.
- */
 const NOT_YET = new Set([
 	'ECONNREFUSED',
 	'ECONNRESET',
@@ -27,21 +16,12 @@ const NOT_YET = new Set([
 
 export interface WaitOptions {
 	timeoutMs?: number;
-	/** Injected in tests only. */
 	now?: () => number;
 	sleep?: (ms: number) => Promise<void>;
 	log?: (line: string) => void;
 }
 
-/**
- * Runs `probe` until it succeeds, retrying only while the database is not
- * reachable yet, for up to a minute. Before this the first failure exited the
- * process, and the orchestrator's restart started the same race again — on a
- * tailnet as a new node each time.
- *
- * Logs and errors carry the code alone (`ECONNREFUSED`, `28P01`): a driver's
- * message can quote the connection string.
- */
+/** Logs and errors carry the code alone: a driver's message can quote the connection string. */
 export async function waitForDatabase(
 	probe: () => Promise<unknown>,
 	options: WaitOptions = {}
@@ -77,7 +57,6 @@ export async function waitForDatabase(
 	}
 }
 
-/** Drizzle wraps the driver's error, so the code is one or more `cause`s down. */
 function errorCode(error: unknown): string | undefined {
 	let current = error;
 	for (let depth = 0; current instanceof Error && depth < 4; depth++) {

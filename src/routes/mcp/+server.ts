@@ -24,11 +24,6 @@ import type { RequestHandler } from './$types';
 
 const NO_STORE = { 'cache-control': 'no-store' };
 
-/**
- * A 401 that tells the client where to start (RFC 9728 §5.1, and MCP's
- * authorization flow): the protected-resource metadata names this server as
- * the one that issues tokens for `/mcp`.
- */
 function unauthorized(error?: string): Response {
 	const { baseUrl } = getConfig();
 	const challenge = [`resource_metadata="${baseUrl}/.well-known/oauth-protected-resource/mcp"`];
@@ -43,7 +38,6 @@ function unauthorized(error?: string): Response {
 	});
 }
 
-/** A refusal in the transport's own shape, for a body it is never handed. */
 function rpcError(status: number, code: number, message: string): Response {
 	return new Response(JSON.stringify({ jsonrpc: '2.0', error: { code, message }, id: null }), {
 		status,
@@ -51,13 +45,7 @@ function rpcError(status: number, code: number, message: string): Response {
 	});
 }
 
-/**
- * MCP over Streamable HTTP, stateless (operations spec §Transports): every
- * request carries its token, is checked on its own, and is answered by a
- * server built for it. No session id, so any replica can answer any request.
- * Without a session there is no channel for a server-initiated elicitation,
- * so a publish an agent asks for is confirmed in the console.
- */
+// Stateless: with no session there is no elicitation, so confirmations happen in the console.
 export const POST: RequestHandler = async (event) => {
 	const { request } = event;
 	const config = getConfig();
@@ -74,9 +62,7 @@ export const POST: RequestHandler = async (event) => {
 	let who: GrantCaller;
 	try {
 		const verified = await verifyAccessToken(db, bearer, `${config.baseUrl}/mcp`);
-		// A principal's resource is only ever `/api/v2`, so its token already fails
-		// the resource check in `verifyAccessToken`: this is the second of two locks, so that no
-		// later change to either alone lets a principal act through MCP.
+		// A second lock beside the resource check, so no change to one lets principals act through MCP.
 		if (verified.kind !== 'grant') return unauthorized('invalid_token');
 		who = verified;
 	} catch (cause) {
@@ -85,10 +71,7 @@ export const POST: RequestHandler = async (event) => {
 		return unauthorized('invalid_token');
 	}
 
-	// Read here, once, and handed to the transport parsed: it answers a batch of
-	// up to a hundred messages in one request, and the limit is on calls, so each
-	// message has to be counted before any of them runs. The transport's own
-	// answers for a body it would not have taken are kept.
+	// The transport accepts a batch, and each message must count before any runs.
 	const body = await readRequestBody(request, mcpMaxBodyBytes(config.maxUploadBytes));
 	if (body.tooLarge) return rpcError(413, -32000, 'Payload Too Large');
 	let message: unknown;
@@ -117,8 +100,6 @@ export const POST: RequestHandler = async (event) => {
 	}
 	if (malformed) return rpcError(400, -32700, 'Parse error: Invalid JSON');
 
-	// The role for the tool list, capped by the consent as `runOperation` caps
-	// it again on every call.
 	const [person] = await db
 		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
 		.from(staffUser)
@@ -148,12 +129,7 @@ export const POST: RequestHandler = async (event) => {
 	return response;
 };
 
-/**
- * A 2025-era message (no per-request protocol envelope): the stateless
- * transport, answering in JSON, as before 2026-07-28 existed. The SDK's own
- * fallback for this era would answer over SSE, which these clients were never
- * sent.
- */
+/** The SDK's own fallback would answer over SSE, which these older clients do not expect. */
 async function legacy(
 	server: ReturnType<typeof buildMcpServer>,
 	request: Request,
@@ -163,26 +139,14 @@ async function legacy(
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true,
-		// An upload is base64 in the body; see mcpMaxBodyBytes.
 		maxRequestBodySize: mcpMaxBodyBytes(maxUploadBytes)
 	});
 	await server.connect(transport);
 	return transport.handleRequest(request, { parsedBody: message });
 }
 
-/**
- * A 2026-07-28 message, which carries its protocol version, client and
- * capabilities with it and needs no `initialize`. The SDK's per-request
- * handler serves it from the same server and makes the transport's
- * content-type check; the body was read above, under the same limit, and the
- * handler applies none to a body it is handed.
- *
- * Always JSON, as the legacy transport is. Left to switch to SSE when a
- * handler sends anything before its result, `fetch` would return with the
- * stream open and the call still running, and closing the handler would end
- * the stream under a write that then commits with no answer to the agent.
- * In JSON mode the answer is whole when `fetch` returns, so closing is safe.
- */
+// Always JSON: over SSE, `fetch` returns while the call still runs, and closing the handler would
+// cut off the answer to a write that then commits.
 async function modern(
 	server: ReturnType<typeof buildMcpServer>,
 	request: Request,
@@ -192,7 +156,6 @@ async function modern(
 		legacy: 'reject',
 		responseMode: 'json',
 		logger: QUIET_JSON_MODE,
-		// Where the legacy transport reports what it refused.
 		onerror: (error) => server.onerror?.(error)
 	});
 	try {
@@ -202,11 +165,7 @@ async function modern(
 	}
 }
 
-/**
- * The handler warns on every construction that JSON mode drops what a call
- * sends before its result. Built once per request, that is a line per call
- * for a choice made once, here; every other diagnostic still reaches the log.
- */
+/** Built per request, the handler would log this warning on every call. */
 const QUIET_JSON_MODE = {
 	debug: () => {},
 	warn: (...args: unknown[]) => {
@@ -215,7 +174,6 @@ const QUIET_JSON_MODE = {
 	}
 };
 
-/** No server-initiated stream without a session: GET and DELETE are not offered. */
 export const GET: RequestHandler = () =>
 	new Response(null, { status: 405, headers: { ...NO_STORE, allow: 'POST' } });
 export const DELETE = GET;

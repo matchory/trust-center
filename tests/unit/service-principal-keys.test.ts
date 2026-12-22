@@ -28,9 +28,7 @@ describe('parsePublicJwk', () => {
 	});
 
 	it('refuses a short RSA key, another curve, a private key, an oct key and bad JSON', async () => {
-		// One bit under the floor, made by rewriting a 2048-bit modulus's top byte
-		// to 01xxxxxx rather than by generating a weak key: the parser measures
-		// the modulus and nothing else, and the boundary is what is under test.
+		// One bit under the floor: a 2048-bit modulus whose top byte is rewritten to 01xxxxxx.
 		const jwk = await publicJwk('RS256', { modulusLength: 2048 });
 		const n = Buffer.from(jwk.n!, 'base64url');
 		n[0] = (n[0]! & 0x3f) | 0x40;

@@ -17,7 +17,6 @@
 		locale
 	}: {
 		certifications: PublicCertification[];
-		/** Section links already narrowed to sections that exist, by the page load. */
 		posture: PublicPostureStatement[];
 		statusPageUrl: string | null;
 		lastUpdated: Date | null;
@@ -44,13 +43,6 @@
 		return { href: link.url, text: m.portal_home_stand_learn_more(), external: true };
 	}
 
-	// Several rows can offer the same link text, so each link's name carries its
-	// row's label; the visible words come first in it, as WCAG 2.5.3 asks. A
-	// visually hidden span would do the same with a stray space in Chromium's
-	// computed name ("Certificate , ISO …"), since it is positioned out of flow.
-	//
-	// A standalone link on the small step is under 24px tall at its line height;
-	// the explicit line box keeps it a full-size target (spec §8).
 	const LINK = 'p-link p-small inline-block leading-6';
 	const ROW =
 		'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 border-t border-line px-[22px] py-3.5';
@@ -58,9 +50,7 @@
 	const END = 'col-start-2 row-span-2 row-start-1 flex flex-col items-end gap-1 self-center';
 </script>
 
-<!-- The accent rule across the top is a pseudo-element rather than a border:
-     `.p-card` swaps its shadow for a 1px border in dark mode and on paper,
-     which would replace a border-top along with it. -->
+<!-- A pseudo-element: `.p-card` replaces the border in dark mode and on paper. -->
 <section
 	data-testid="stand-panel"
 	aria-labelledby="{id}-title"
@@ -68,15 +58,18 @@
 >
 	<h2 id="{id}-title" class="p-group px-[22px] pt-4 pb-3">{m.portal_home_stand_title()}</h2>
 
-	<!-- A description list, so a screen reader hears each label with its
-	     statement as a pair; the labels are not headings (spec §8). -->
 	<dl data-testid="certifications">
 		{#each certifications as item (item.id)}
 			{@const validity = VALIDITY_PILL[fileValidity(item)]}
-			<div data-testid="certification-{item.slug}" class={ROW}>
+			<!-- The console links to these ids. -->
+			<div id="certification-{item.slug}" data-testid="certification-{item.slug}" class={ROW}>
 				<dt class="font-medium">{item.framework}</dt>
 				<dd class={SENTENCE}>
-					<!-- No issuer, no auditor to name: "Audited by ." would be false. -->
+					<span class="block" data-testid="certification-scope-{item.slug}">
+						{m.portal_home_stand_scope()}
+						<span lang={item.isScopeFallback ? item.scopeLocale : undefined}>{item.scope}</span>
+						{#if item.isScopeFallback}<FallbackNotice locale={item.scopeLocale} />{/if}
+					</span>
 					{#if item.issuer}
 						{m.portal_home_stand_audited({ issuer: item.issuer })}
 					{/if}
@@ -102,7 +95,7 @@
 
 		{#each posture as item (item.id)}
 			{@const link = postureLink(item.link)}
-			<div data-testid="posture-{item.slug}" class={ROW}>
+			<div id="posture-{item.slug}" data-testid="posture-{item.slug}" class={ROW}>
 				<dt class="font-medium">
 					{item.label}
 					{#if item.isTranslationFallback}<FallbackNotice locale={item.translationLocale} />{/if}
@@ -143,8 +136,6 @@
 	</dl>
 
 	{#if lastUpdated}
-		<!-- The date of the latest published change, not of a review: nothing
-		     records a review, so the page does not claim one (spec §6.2). -->
 		<p
 			data-testid="stand-last-updated"
 			class="border-t border-line px-[22px] pt-3 pb-4 p-small text-ink-muted"

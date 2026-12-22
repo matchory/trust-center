@@ -28,8 +28,6 @@ export const POST: RequestHandler = async (event) => {
 		}
 	}
 
-	// Every attribute must match how it was set, or the browser rejects the
-	// deletion and the stale cookie survives — see STAFF_COOKIE_OPTIONS.
 	cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 	redirect(303, localizePath('/', locals.locale));
 };

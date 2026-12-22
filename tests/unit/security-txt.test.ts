@@ -65,13 +65,11 @@ describe('securityTxt', () => {
 		expect(securityTxt({ ...input(), now: new Date(expiry.getTime() - 1) })).not.toBeNull();
 	});
 
-	// U+0085 (NEL) is a C1 control some readers break a line on; U+2028 is the
-	// Unicode line separator. Written as escapes: a literal one is invisible.
+	// U+0085 is a C1 control some readers break a line on, U+2028 the Unicode line separator.
 	it.each(['\n', '\r', '\u0000', '\u0007', '\u0085', '\u2028'])(
 		'refuses a contact or policy holding a control character (%j)',
 		(control) => {
-			// Built directly: the schema would reject these, and the function must
-			// not depend on it, because a second line here is a forged field.
+			// Built past the schema, which would refuse these: a second line here is a forged field.
 			const forged = `security@acme.example${control}Expires: 2099-01-01T00:00:00Z`;
 			expect(
 				securityTxt({ ...input(), branding: { ...branding(), securityContactEmail: forged } })
@@ -86,7 +84,6 @@ describe('securityTxt', () => {
 	it.each(['\n', '\u0085', '\u2028'])(
 		'refuses a base URL or locale holding a control character (%j)',
 		(control) => {
-			// Both are validated config; the function still does not lean on it.
 			expect(
 				securityTxt({ ...input(), baseUrl: `https://trust.acme.example${control}Expires: x` })
 			).toBeNull();
@@ -115,8 +112,7 @@ describe('securityTxtExpiry', () => {
 	});
 
 	it('moves a leap day to 1 March, which is what setUTCFullYear yields', () => {
-		// 2029 has no 29 February. The settings page and the file share this
-		// function, so whatever it yields is what both show.
+		// 2029 has no 29 February.
 		expect(securityTxtExpiry('2028-02-29T10:00:00Z')?.toISOString()).toBe(
 			'2029-03-01T10:00:00.000Z'
 		);

@@ -7,13 +7,6 @@ import { insertAnswerCategory } from '../helpers/answers';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * Saving a translation stamps its record's `updated_at` (PORTAL-REVIEW-REMAINDER,
- * decided 2026-12-09). Translation tables have no timestamp of their own, so
- * before this a corrected sentence moved neither the home page's "Last updated"
- * nor the row's date on its list. Two of the six editors that pass `touch`, so a
- * call site that drops it is caught for the two the portal dates most visibly.
- */
 const LOCALES = ['de', 'en'];
 const PAST = new Date(Date.UTC(2026, 0, 1));
 
@@ -52,15 +45,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Translations cascade from their record; documents before the categories
-	// they reference.
+	// Documents before the categories they reference.
 	for (const id of created.documents)
 		await db.delete(schema.document).where(eq(schema.document.id, id));
 	for (const id of created.categories) {
 		await db.delete(schema.documentCategory).where(eq(schema.documentCategory.id, id));
 	}
 	for (const id of created.answers) await db.delete(schema.answer).where(eq(schema.answer.id, id));
-	// After the answers: a category that still holds one is RESTRICT.
+	// After the answers: a category that holds one is RESTRICT.
 	for (const id of created.answerCategories) {
 		await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, id));
 	}
@@ -72,7 +64,7 @@ const EDITORS = {
 	faq: () => import('../../src/routes/(admin)/admin/faq/[id=uuid]/+page.server')
 };
 
-/** Posts `fields` to an editor's `?/saveTranslations`, as the form would. */
+/** As the save bar posts it: `_changed` names each changed field. */
 async function saveTranslations(
 	editor: keyof typeof EDITORS,
 	id: string,
@@ -82,12 +74,15 @@ async function saveTranslations(
 		actions: Record<string, (event: unknown) => Promise<unknown>>;
 	};
 	const form = new FormData();
-	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+	for (const [name, value] of Object.entries(fields)) {
+		form.set(name, value);
+		if (name !== 'expectedUpdatedAt') form.append('_changed', name);
+	}
 	const event = {
 		...fakeRequestEvent({ params: { id }, locals: { staff: { id: staffId } } as never }),
 		request: new Request('https://trust.example.com/', { method: 'POST', body: form })
 	};
-	return actions.saveTranslations!(event);
+	return actions.save!(event);
 }
 
 it('moves a document’s date when only its translation changed', async () => {
@@ -112,7 +107,6 @@ it('moves a document’s date when only its translation changed', async () => {
 
 	expect(
 		await saveTranslations('documents', row!.id, {
-			// The document editor runs on operations: the version it loaded travels with it.
 			expectedUpdatedAt: PAST.toISOString(),
 			'title.de': 'Sicherheitskonzept'
 		})
@@ -145,7 +139,6 @@ it('moves an answer’s date when only its translation changed', async () => {
 
 	expect(
 		await saveTranslations('faq', row!.id, {
-			// The FAQ editor runs on operations: the version it loaded travels with it.
 			expectedUpdatedAt: PAST.toISOString(),
 			'question.de': 'Wo liegen die Daten?',
 			'answer.de': 'In Deutschland.'

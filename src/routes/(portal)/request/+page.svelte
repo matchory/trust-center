@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ContactSentence from '#lib/components/portal/ContactSentence.svelte';
 	import MailOffNotice from '#lib/components/portal/MailOffNotice.svelte';
 	import RequestForm from '#lib/components/portal/RequestForm.svelte';
 	import RequestSubmitted from '#lib/components/portal/RequestSubmitted.svelte';
@@ -6,6 +7,7 @@
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StepsPanel from '#lib/components/portal/StepsPanel.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { linkLifetime } from '#lib/portal/lifetime.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -13,24 +15,16 @@
 
 	let requestPath = $derived(localizePath('/request', data.locale));
 
-	// Whole hours read as hours; anything else stays in minutes rather than
-	// being rounded into a promise the link does not keep.
-	let lifetime = $derived(
-		data.linkTtlMinutes >= 60 && data.linkTtlMinutes % 60 === 0
-			? m.portal_request_hours({ count: data.linkTtlMinutes / 60 })
-			: m.portal_request_minutes({ count: data.linkTtlMinutes })
-	);
+	let lifetime = $derived(linkLifetime(data.linkTtlMinutes));
 
-	// Kit types `form` as every action's result with the others' keys optional,
-	// so the refusal is told apart by its own key having a value.
-	// The link sits inside the sentence, wherever the language puts it.
 	let retry = $derived(m.portal_request_help_retry({ link: '\u0001' }).split('\u0001'));
 
+	// The list on screen can be older than the refusal: the page is cached.
+	let noneLeft = $derived(form?.field === 'none');
+	let offered = $derived(data.groups.length > 0 && !noneLeft);
 	let refused = $derived(form?.field !== undefined ? form : null);
 	let resumeRefused = $derived(form?.resumeField ?? null);
 
-	// Spec §6.9: every duration here is a configured value, and the review step
-	// names a time only when the operator has set one.
 	function steps(sent: boolean) {
 		return [
 			{
@@ -44,8 +38,7 @@
 			},
 			{
 				title: m.portal_request_step_review(),
-				// No time set, no line: "we email you when it is decided" would be false
-				// for a request a rule declines at verification, which mails nobody.
+				// Promise nothing: a request that a rule declines is never emailed a decision.
 				detail:
 					data.responseDays === null
 						? undefined
@@ -61,9 +54,6 @@
 		];
 	}
 
-	// The form and the panel side by side from 900px, the panel level with the
-	// top of the page's own content (P2). Narrower, the panel follows the form:
-	// the form is the task.
 	const LAYOUT =
 		'grid items-start gap-12 pt-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,360px)] min-[900px]:gap-[72px]';
 </script>
@@ -88,8 +78,6 @@
 {#if form?.submitted}
 	<div class={LAYOUT}>
 		<div>
-			<!-- "If … can receive mail" is deliberate: this page must not say
-			     whether the address is known (spec §6.9). -->
 			<RequestSubmitted
 				data-testid="request-submitted"
 				helpTestid="request-help"
@@ -100,8 +88,6 @@
 				contactEmail={data.branding.contactEmail}
 			>
 				{@render spamHelp()}
-				<!-- Sending again, not the resume form: that form helps only an address
-				     confirmed before, and a first request has confirmed nothing. -->
 				<li>
 					{retry[0]}<a href={requestPath} class="p-link">
 						{m.portal_request_help_retry_link()}
@@ -116,8 +102,6 @@
 		/>
 	</div>
 {:else if form?.resumed}
-	<!-- No steps panel: a returning visitor is signing back in, not starting
-	     the request the panel walks through. -->
 	<RequestSubmitted
 		data-testid="resume-submitted"
 		helpTestid="resume-help"
@@ -134,32 +118,27 @@
 		</li>
 	</RequestSubmitted>
 {:else if data.mailOff}
-	<!-- No mail server: every step after the form is a link by email, and an
-	     unconfirmed request never reaches the console. A form that cannot lead
-	     anywhere is not offered; the notice says why and whom to write to. -->
 	<header class="max-w-[620px]">
 		<h1 class="max-w-[18ch] p-title text-balance">{m.portal_request_title()}</h1>
 		<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
 	</header>
 {:else}
+	{#if data.resume}
+		<div class="mb-14 grid gap-8 border-b border-line pt-4 pb-14">
+			<header>
+				<h1 class="max-w-[26ch] p-title text-balance">{m.resume_notice_title()}</h1>
+				<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
+					{m.resume_notice_body()}
+					{#if offered}{m.resume_notice_otherwise()}{/if}
+				</p>
+			</header>
+			<ResumeForm refusedField={resumeRefused} introduced />
+		</div>
+	{/if}
 	<div class={LAYOUT}>
 		<div class="grid gap-14">
 			{#if data.resume}
-				<!--
-					Arrived here from the /access redirect, so lead with the account of
-					what happened and with the form that fixes it. Filing a second
-					request is the answer to a different question, and it is still below.
-				-->
-				<div class="grid gap-8">
-					<header>
-						<h1 class="max-w-[18ch] p-title text-balance">{m.resume_notice_title()}</h1>
-						<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
-							{m.resume_notice_body()}
-						</p>
-					</header>
-					<ResumeForm refusedField={resumeRefused} />
-				</div>
-				<header class="-mb-2 border-t border-line pt-10">
+				<header class="-mb-2">
 					<h2 class="p-section">{m.portal_request_title()}</h2>
 				</header>
 			{:else}
@@ -168,34 +147,51 @@
 				</header>
 			{/if}
 
-			<RequestForm
-				documents={data.documents}
-				preselected={data.preselected}
-				{refused}
-				refusesPersonalEmail={data.refusesPersonalEmail}
-				privacyUrl={data.branding.privacyUrl}
-			/>
-		</div>
-
-		<div class="grid gap-5">
-			<StepsPanel
-				data-testid="request-steps"
-				title={m.portal_request_steps_title()}
-				steps={steps(false)}
-			/>
-			{#if !data.resume}
-				<p class="px-1 p-small text-ink-muted">
-					{m.portal_request_again()}
-					<a href="#resume" class="p-link">{m.portal_request_again_link()}</a>
-				</p>
+			{#if offered}
+				<RequestForm
+					groups={data.groups}
+					preselected={data.preselected}
+					{refused}
+					refusesPersonalEmail={data.refusesPersonalEmail}
+					privacyUrl={data.branding.privacyUrl}
+				/>
+			{:else}
+				<div
+					data-testid="request-none"
+					tabindex="-1"
+					class="grid gap-3"
+					{@attach (node) => {
+						if (noneLeft) node.focus();
+					}}
+				>
+					<p class="max-w-[56ch] p-lead text-ink-muted">{m.portal_request_none_body()}</p>
+					{#if data.branding.contactEmail}
+						<p class="p-small text-ink-muted">
+							<ContactSentence email={data.branding.contactEmail} />
+						</p>
+					{/if}
+				</div>
 			{/if}
 		</div>
+
+		{#if offered}
+			<div class="grid gap-5">
+				<StepsPanel
+					data-testid="request-steps"
+					title={m.portal_request_steps_title()}
+					steps={steps(false)}
+				/>
+				{#if !data.resume}
+					<p class="px-1 p-small text-ink-muted">
+						{m.portal_request_again()}
+						<a href="#resume" class="p-link">{m.portal_request_again_link()}</a>
+					</p>
+				{/if}
+			</div>
+		{/if}
 	</div>
 
 	{#if !data.resume}
-		<!-- After the panel, not inside the form's column: narrow, the order is
-		     the form, what happens next, then this. Wide, the same grid keeps it
-		     under the form. -->
 		<div class={LAYOUT}>
 			<ResumeForm refusedField={resumeRefused} class="mt-14 border-t border-line pt-8" />
 		</div>

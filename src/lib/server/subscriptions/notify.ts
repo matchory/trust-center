@@ -16,13 +16,11 @@ export interface NoticeSubscription {
 	email: string;
 	locale: string;
 	manageToken: string;
-	/** Already filtered by cursor and topics by the query; ordered oldest first. */
 	posts: readonly NoticePost[];
 }
 
 export interface NoticePlan {
 	subscriptionId: string;
-	/** Always the maximum `publishedAt` included, never `now()` (P4.7). */
 	cursor: Date;
 	mail: {
 		to: string;
@@ -31,15 +29,7 @@ export interface NoticePlan {
 	} | null;
 }
 
-/**
- * Every decision a notice involves, with no database in the way: which posts
- * survive the translation rules, what the cursor becomes, which locale is used,
- * and whether there is anything left to send.
- *
- * A subscription with posts always yields a plan, even when the mail is null —
- * the cursor must advance either way, or unsendable posts would be reconsidered
- * every fifteen minutes forever (§6.4).
- */
+// A plan even with no mail: the cursor must advance, or unsendable posts return on every tick.
 export function planNotices(
 	subscriptions: readonly NoticeSubscription[],
 	options: {
@@ -59,8 +49,6 @@ export function planNotices(
 		let cursor = item.posts[0]!.publishedAt;
 
 		for (const post of item.posts) {
-			// Per subscription, not per tick: two subscribers with different topic
-			// sets legitimately end the same tick at different cursors.
 			if (post.publishedAt > cursor) cursor = post.publishedAt;
 
 			const title = pickTranslation(
@@ -73,12 +61,11 @@ export function planNotices(
 				locale,
 				options.defaultLocale
 			);
-			// The same two rules the portal applies, for the same reason.
 			if (!title || !body) continue;
 
 			items.push({
 				title: title.value,
-				url: `${options.baseUrl}${localizePath('/updates', locale)}#${post.slug}`,
+				url: `${options.baseUrl}${localizePath('/updates', locale)}#update-${post.slug}`,
 				isFallback: title.isFallback,
 				fallbackLocale: title.isFallback ? title.locale : undefined
 			});
@@ -104,26 +91,14 @@ export function planNotices(
 	return plans;
 }
 
-/** The tick's bound. `drainOutbox` is bounded for the same reason: `runJob`
- * holds a transaction-scoped advisory lock for the whole run, so an unbounded
- * tick holds it for an unbounded time. */
+/** Bounded, because `runJob` holds its advisory lock for the whole run. */
 const DEFAULT_LIMIT = 500;
 
-/** The grouping builder's view of a post, before it is handed to planNotices
- * as readonly. */
 type MutablePost = Omit<NoticePost, 'translations'> & {
 	translations: { locale: string; title: string; body: string }[];
 };
 
-/**
- * One select, rendering in memory, then one transaction of two statements
- * (P4.19). Not one transaction per subscriber — that is the N+1 the select was
- * shaped to avoid, reintroduced on the write side.
- *
- * The transaction makes queueing and advancing atomic, which makes the job
- * at-least-once rather than at-most-once: a crash before the commit re-sends
- * rather than skips.
- */
+/** Queueing and advancing commit together, so a crash re-sends rather than skips. */
 export async function notifySubscribers(
 	db: Db,
 	options: {
@@ -135,11 +110,6 @@ export async function notifySubscribers(
 ): Promise<{ queued: number; advanced: number }> {
 	const limit = options.limit ?? DEFAULT_LIMIT;
 
-	// One query, joining subscription → subscription_topic → update_post →
-	// update_post_translation. The subscriptions are bounded and ordered by
-	// last_notified_at ascending so the most overdue go first; the posts and
-	// translations ride along, so the tick costs one round trip regardless of
-	// how many subscribers it serves.
 	const rows = (await db.execute(sql`
 		WITH due AS (
 			SELECT s.id, s.email, s.locale, s.last_notified_at
@@ -188,9 +158,6 @@ export async function notifySubscribers(
 
 	if (rows.length === 0) return { queued: 0, advanced: 0 };
 
-	// Group the flat result back into the shape planNotices takes. Built in
-	// mutable locals rather than casting the readonly arrays away: the readonly
-	// on the interface is for planNotices' callers, and the builder is not one.
 	type Building = Omit<NoticeSubscription, 'posts'> & { posts: MutablePost[] };
 	const bySubscription = new Map<string, Building>();
 	const byPost = new Map<string, MutablePost>();
@@ -202,7 +169,6 @@ export async function notifySubscribers(
 				id: row.subscription_id,
 				email: row.email,
 				locale: row.locale,
-				// Fresh per mail: only digests are stored, so an earlier link cannot be reproduced.
 				manageToken: newToken(),
 				posts: []
 			};
@@ -221,8 +187,7 @@ export async function notifySubscribers(
 			item.posts.push(post);
 		}
 
-		// LEFT JOIN, so a post with no translation at all arrives with nulls and
-		// is skipped by planNotices rather than vanishing from the cursor.
+		// A post with no translation arrives with nulls and must still move the cursor.
 		if (row.translation_locale && row.title !== null && row.body !== null) {
 			post.translations.push({
 				locale: row.translation_locale,
@@ -239,7 +204,7 @@ export async function notifySubscribers(
 
 	await db.transaction(async (tx) => {
 		if (mails.length > 0) {
-			// A concurrent unsubscribe fails this tick on the foreign key: nobody gone is mailed.
+			// A concurrent unsubscribe fails this tick on the foreign key, so nobody gone is mailed.
 			await tx.insert(subscriptionManageToken).values(
 				mails.map((plan) => ({
 					tokenHash: hashToken(bySubscription.get(plan.subscriptionId)!.manageToken),
@@ -256,25 +221,13 @@ export async function notifySubscribers(
 			);
 		}
 
-		// One UPDATE … FROM (VALUES …) for every cursor, including the ones whose
-		// mail came back empty: those posts were considered and found unsendable,
-		// and reconsidering them every fifteen minutes forever would be a slow
-		// loop that never terminates (§6.4).
 		const values = sql.join(
 			plans.map(
 				(plan) => sql`(${plan.subscriptionId}::uuid, ${plan.cursor.toISOString()}::timestamptz)`
 			),
 			sql`, `
 		);
-		// The select above ran outside this transaction, so a `saveSubscription`
-		// committing in that window would otherwise be rolled backwards here —
-		// losing the cursor push P4.18 exists to perform, and delivering the back
-		// catalogue that save was meant to suppress. Monotonic rather than
-		// `= v.previous`: a row whose cursor a save already pushed past `v.cursor`
-		// simply does not match, so no per-row reconciliation with the insert is
-		// needed. The notice this tick queued is still sent, which is the
-		// at-least-once direction the single transaction was chosen to fail in;
-		// the next tick finds nothing older than the save, so it is not repeated.
+		// Only forward: a concurrent `saveSubscription` may already have pushed the cursor further.
 		await tx.execute(sql`
 			UPDATE subscription
 			SET last_notified_at = v.cursor

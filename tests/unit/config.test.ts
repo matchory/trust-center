@@ -124,8 +124,7 @@ describe('parseConfig', () => {
 
 describe('optional variables left blank', () => {
 	it('treats an empty value as unset rather than invalid', () => {
-		// A .env conventionally spells "unset" as `KEY=`. Copying .env.example
-		// verbatim must not produce a deployment that refuses to boot.
+		// `.env.example` spells "unset" as `KEY=`.
 		const config = parseConfig(
 			{
 				...valid,
@@ -189,17 +188,12 @@ describe('telemetry configuration', () => {
 		).toThrow();
 	});
 
-	// `{'': 'v'}` is not a header the exporter can send, and this variable is
-	// where the collector credential lives — so it refuses to boot rather than
-	// authenticating with a nameless one.
 	it('refuses a header entry with an empty key', () => {
 		expect(() =>
 			parseConfig({ ...valid, OTEL_EXPORTER_OTLP_HEADERS: '=secret' }, COMPILED)
 		).toThrow();
 	});
 
-	// The parser skips a trailing comma; the validator used to reject it, so the
-	// two disagreed about the same string. They now read it the same way.
 	it('accepts a trailing comma, which the parser skips', () => {
 		const config = parseConfig(
 			{ ...valid, OTEL_EXPORTER_OTLP_HEADERS: 'authorization=Bearer t,' },
@@ -208,14 +202,10 @@ describe('telemetry configuration', () => {
 		expect(config.telemetry.headers).toEqual({ authorization: 'Bearer t' });
 	});
 
-	// A value that parses to no headers at all is a typo, not a configuration.
 	it('refuses a header string that yields no pairs', () => {
 		expect(() => parseConfig({ ...valid, OTEL_EXPORTER_OTLP_HEADERS: ',' }, COMPILED)).toThrow();
 	});
 
-	// The exporters concatenate `/v1/traces` onto this, and a trailing slash is
-	// the commonest form of the typo — the standard SDK tolerates it, so an
-	// operator has no reason to expect a double slash and the 404 it earns.
 	it('strips a trailing slash from the endpoint', () => {
 		const config = parseConfig(
 			{ ...valid, OTEL_EXPORTER_OTLP_ENDPOINT: 'https://otel.internal:4318/' },
@@ -241,9 +231,6 @@ describe('telemetry configuration', () => {
 });
 
 describe('inbound API rate limit', () => {
-	// 120/minute/token is the budget docs/self-hosting.md §14 publishes and the
-	// inbound API spec §3.6 measures. It stays the default so an operator who
-	// sets nothing gets the documented number.
 	it('defaults to the published 120 per minute', () => {
 		expect(parseConfig(valid, COMPILED).apiRateLimitPerMinute).toBe(120);
 	});
@@ -254,18 +241,13 @@ describe('inbound API rate limit', () => {
 		).toBe(600);
 	});
 
-	// A blank value is how a .env spells "unset" — the same reason
-	// OTEL_TRACES_SAMPLER_ARG reads a blank as its documented default rather
-	// than as 0, which here would be a deployment whose API refuses every call.
 	it('treats a blank value as the default rather than as zero', () => {
 		expect(
 			parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: '' }, COMPILED).apiRateLimitPerMinute
 		).toBe(120);
 	});
 
-	// Zero is not "unlimited" and not "off": it is an API that answers 429 to
-	// every authenticated call, which no operator means. There is deliberately
-	// no way to disable the limiter.
+	// Zero is neither "unlimited" nor "off": every call would answer 429.
 	it('refuses zero and negatives', () => {
 		for (const value of ['0', '-1']) {
 			expect(() =>
@@ -282,10 +264,7 @@ describe('inbound API rate limit', () => {
 		}
 	});
 
-	// The ceiling is 1,000/s per token, at the top of the 350–1,550/s one
-	// contended `rate_limit` row sustained under measurement (spec §3.6) — past
-	// that the row is the queue rather than the setting, so a larger value is a
-	// typo rather than a policy.
+	// Past 1,000 per second the contended `rate_limit` row is the limit, not the setting.
 	it('refuses a budget above the ceiling the limiter can serve', () => {
 		expect(parseConfig({ ...valid, API_RATE_LIMIT_PER_MINUTE: '60000' }, COMPILED)).toBeTruthy();
 		expect(() =>
@@ -319,27 +298,18 @@ describe('egress configuration', () => {
 		]);
 	});
 
-	// The reason the list is parsed here rather than per caller: a malformed
-	// entry used to boot clean, then throw inside every delivery tick and 500 the
-	// admin page an operator would go to in order to fix it.
 	it('refuses to boot on a malformed allowlist entry', () => {
 		expect(() => parseConfig({ ...valid, EVENT_EGRESS_ALLOW: '10.1.0.0/40' }, COMPILED)).toThrow(
 			/EVENT_EGRESS_ALLOW/
 		);
 	});
 
-	// A blank value is how a .env spells "unset" (blankAsUndefined's reason).
 	it('treats a blank switch as off rather than refusing to boot', () => {
 		expect(parseConfig({ ...valid, EVENT_EGRESS_ENABLED: '' }, COMPILED).egress.enabled).toBe(
 			false
 		);
 	});
 
-	/**
-	 * A typo in the one switch that answers "does this deployment call out at
-	 * all" must refuse to boot rather than silently reading as off — the same
-	 * discipline the OTEL variables get, and for the same reason.
-	 */
 	it('refuses a switch that is neither true nor false', () => {
 		expect(() => parseConfig({ ...valid, EVENT_EGRESS_ENABLED: '1' }, COMPILED)).toThrowError(
 			/EVENT_EGRESS_ENABLED/
@@ -359,16 +329,12 @@ describe('audit sink configuration', () => {
 	});
 
 	it('refuses to boot when the sink is enabled with no destination', () => {
-		// Spec §11: it would otherwise accumulate batches nothing ships, and mean
-		// the operator believes something is running that is not.
 		expect(() => parseConfig({ ...valid, AUDIT_SINK_ENABLED: 'true' }, COMPILED)).toThrow(
 			/no sink is configured/i
 		);
 	});
 
 	it('refuses partial S3 configuration', () => {
-		// b67569e's lesson from A: a malformed setting must fail at boot, not inside
-		// every tick.
 		expect(() =>
 			parseConfig({ ...valid, AUDIT_SINK_ENABLED: 'true', AUDIT_SINK_S3_BUCKET: 'audit' }, COMPILED)
 		).toThrow(/AUDIT_SINK_S3/);
@@ -464,7 +430,6 @@ describe('S3 storage', () => {
 });
 
 describe('settings read from files', () => {
-	/** A file system of one directory, `/run/secrets`; any other path is missing. */
 	const files: Record<string, string> = {
 		'/run/secrets/oidc': 'from-a-file\n',
 		'/run/secrets/db': 'postgres://tc:from-a-file@db:5432/tc'
@@ -511,7 +476,24 @@ describe('settings read from files', () => {
 	});
 
 	it('ignores a _FILE variable for a name it does not read', () => {
-		// A base image's SSL_CERT_FILE must not be able to stop the app booting.
 		expect(() => parseConfig({ ...valid, SSL_CERT_FILE: '/nope' }, COMPILED, read)).not.toThrow();
+	});
+});
+
+describe('GOOGLE_FONTS_ENABLED', () => {
+	it('is on unless set, unlike the switches that serve paths', () => {
+		expect(parseConfig(valid, COMPILED).googleFonts.enabled).toBe(true);
+		expect(parseConfig({ ...valid, GOOGLE_FONTS_ENABLED: '' }, COMPILED).googleFonts.enabled).toBe(
+			true
+		);
+	});
+
+	it('turns the picker off with false and refuses anything but true or false', () => {
+		expect(
+			parseConfig({ ...valid, GOOGLE_FONTS_ENABLED: 'false' }, COMPILED).googleFonts.enabled
+		).toBe(false);
+		expect(() => parseConfig({ ...valid, GOOGLE_FONTS_ENABLED: 'no' }, COMPILED)).toThrow(
+			/GOOGLE_FONTS_ENABLED/
+		);
 	});
 });

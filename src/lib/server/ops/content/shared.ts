@@ -1,7 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { m } from '#lib/paraglide/messages.js';
+import type { DocumentTier } from '../../../content-types';
+import type { Locale, Word } from '../sentences';
+import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '../../../bounds';
+import { eq, inArray } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { pickTranslations } from '../../admin/actions';
+import { groupByKey } from '../../collections';
 import { getConfig } from '../../config';
 import type { Db } from '../../db';
 import {
@@ -22,7 +27,6 @@ import { freeSlug, slugFrom } from '../../slug';
 import { nameOf } from '#lib/admin/names.ts';
 import { OpError } from '../errors';
 
-/** The content tables whose rows an operation updates under `expectedUpdatedAt`. */
 type Versioned =
 	| typeof control
 	| typeof answer
@@ -37,26 +41,15 @@ type Versioned =
 	| typeof ndaTemplate
 	| typeof ndaTemplateVersion;
 
-/**
- * The `updated_at` the caller last saw, as the admin shape returns it. Every
- * update takes one (operations spec §Operations, concurrency), so an agent
- * holding an older copy cannot overwrite a person's edit without an error.
- */
 export const expectedUpdatedAt = z.iso.datetime({ offset: true });
 
-/**
- * Locks the row and checks the caller saw its current version. Compared to
- * the millisecond, the precision the admin shape reports: `updated_at` holds
- * microseconds when the database's clock wrote it, and the driver drops them.
- */
+/** Compared to the millisecond: the column holds microseconds, which the driver drops. */
 export async function lockCurrent<T extends Versioned>(
 	db: Db,
 	table: T,
 	id: string,
 	expected: string
 ): Promise<T['$inferSelect']> {
-	// The row is returned so a caller that decides on it reads what it locked
-	// rather than reading it a second time.
 	const [row] = (await db
 		.select()
 		.from(table as Versioned)
@@ -69,28 +62,14 @@ export async function lockCurrent<T extends Versioned>(
 	return row;
 }
 
-/**
- * A delete's input. The version is optional because the console's delete form
- * sends none; a delete that waits for confirmation always carries one, the
- * server's own (`pinUpdatedAt`).
- */
 export const deleteInput = z.object({
 	id: z.string().uuid(),
 	expectedUpdatedAt: expectedUpdatedAt.optional()
 });
 
 /**
- * An operation's `pin` for a row under `expectedUpdatedAt`: the version read
- * with the state the description was written from. A pending delete names the
- * row by a slug read when it was asked for, so without it an agent could
- * rename a row for the asking, rename it back, and have its person confirm
- * deleting something they never saw named.
- *
- * A version the agent sent must be that one. It may not supply the version
- * it is about to produce, and one it read before somebody else's edit is a
- * conflict, not a request: replaced by the server's, the stale change would
- * wait for a person and, confirmed, overwrite the edit it never saw. Only a
- * call that sends none (a delete) has the server's pinned.
+ * Refuses a stale version instead of replacing it with the server's: once confirmed, the change
+ * would overwrite an edit the agent never saw.
  */
 export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 	input: I,
@@ -106,88 +85,53 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 	return { ...input, expectedUpdatedAt: current.updatedAt.toISOString() };
 }
 
-/**
- * A `position` as its `integer` column holds it. An integer beyond int4 is a
- * valid JSON number and a Postgres error (22003), which would reach the caller
- * as a fault rather than as the field at fault.
- */
-export const positionField = z.int32();
-
-/**
- * The sizes an operation accepts. The console's forms and the `text` columns
- * behind them set none, and a person pasting into a form is bounded by
- * patience; an agent is not, and what it writes is rendered on a public page
- * and read back by every `list`. A translated field is the long one (an FAQ
- * answer, a control's description); a short one is a label a list prints on
- * one line.
- */
-export const TRANSLATION_MAX = 20_000;
-/**
- * A version's text per locale. A whole agreement runs past `TRANSLATION_MAX`,
- * and the console has always accepted any length here, so the bound is set
- * where no real agreement reaches it while an agent's text stays bounded.
- */
+export { TRANSLATION_MAX, SHORT_TEXT_MAX };
 export const AGREEMENT_BODY_MAX = 200_000;
-export const SHORT_TEXT_MAX = 200;
 export const ID_LIST_MAX = 200;
-/** A link, which outgrows a label: 2,000 is what browsers and servers agree to carry. */
+/** No smaller than `IMPORT_ROWS_MAX`: one import may put that many answers into a category. */
+export const ORDER_LIST_MAX = 2_000;
 export const URL_MAX = 2_000;
 
-/**
- * A questionnaire's question, as search, an outcome, a gap and an import take
- * it, and as the new-answer form is pre-filled with it.
- */
 export const QUESTION_MAX = 2_000;
-/**
- * The longest variant `answers.add_variant` takes; a longer question is still
- * recorded as an outcome but is not worth keeping as a phrasing.
- */
 export const VARIANT_QUESTION_MAX = 500;
-/**
- * The most variants one answer holds. Search folds an answer's variants into
- * one tsvector, and past Postgres' 1 MB limit for one every search fails, not
- * just this answer's; 200 of at most 500 characters stays well under it.
- * Counted, not locked: two adds at once can pass it by one, which the bound in
- * `searchLibrary` absorbs.
- */
+/** Search folds the variants into one tsvector, and past Postgres' 1 MB limit every search fails. */
 export const VARIANTS_MAX = 200;
-/** The most controls, documents and certifications one answer cites. */
 export const ANSWER_REFERENCES_MAX = 20;
-/** The most framework questions one answer is mapped to. */
 export const FRAMEWORK_REFS_MAX = 50;
 
-/**
- * Free text for a `text` column, up to `max` characters. No NUL, which the
- * column cannot hold (22021): the same reasoning as `positionField`.
- */
+/** No NUL: a `text` column cannot hold one. */
 export const textField = (max: number) =>
 	z
 		.string()
 		.max(max)
-		// The reason, not the message, is what a page tells a length refusal by.
 		.refine((value) => !value.includes('\u0000'), {
 			message: 'must not contain a NUL character',
 			params: { reason: 'nul' }
 		});
 
-/** A complete set of ids, as an editor submits its checkboxes. */
 export const idListField = z.array(z.string().uuid()).max(ID_LIST_MAX);
 
-/** `{ locale: { field: value } }`, the JSON counterpart of the console's `field.locale` inputs. */
+export const orderListField = z.array(z.string().uuid()).max(ORDER_LIST_MAX);
+
 export const translationsInput = z.record(
 	z.string(),
 	z.record(z.string(), textField(TRANSLATION_MAX))
 );
 
-/**
- * The console's translation rules over an operation's input: an empty locale
- * skipped, a half-filled one refused naming the field and the locale, an
- * optional field left empty stored as null. A locale this deployment does not
- * enable is refused rather than silently dropped.
- */
+export const EMPTIED = {
+	detail: 'a translation cannot be removed by emptying it',
+	reason: 'not_removable'
+} as const;
+
+export async function storedLocales(db: Db, owner: PgColumn, id: string): Promise<string[]> {
+	const { locale } = owner.table as PgTable & { locale: PgColumn };
+	return Object.keys(await namesOf(db, owner, locale, id));
+}
+
 export function readTranslationInput(
 	translations: Record<string, Record<string, string>>,
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): Map<string, Record<string, string | null>> {
 	const { locales } = getConfig();
 	const unknown = Object.keys(translations).find((locale) => !locales.includes(locale));
@@ -196,39 +140,61 @@ export function readTranslationInput(
 	}
 
 	const result = pickTranslations(
-		(locale, field) => String(translations[locale]?.[field] ?? '').trim(),
+		(locale, field) => translations[locale]?.[field] ?? null,
 		locales,
-		opts
+		opts,
+		stored
 	);
 	if ('missing' in result) {
+		const { field, locale, message } = result.missing;
 		throw new OpError('invalid', {
-			field: result.missing.field,
-			locale: result.missing.locale,
-			detail: 'required'
+			field,
+			locale,
+			...(message === 'not-removable' ? EMPTIED : { detail: 'required' })
 		});
 	}
 	return result.values;
 }
 
-/** The admin shapes carry `updatedAt` as a Date; an operation's output is JSON. */
+export interface TranslatedFields {
+	table: Versioned;
+	owner: PgColumn;
+	required: readonly string[];
+	optional?: readonly string[];
+}
+
+/**
+ * Also for `current`, so no person is asked to confirm what `run` refuses. The version comes first:
+ * a stale caller must hear that, not that it cannot remove a text it never saw.
+ */
+export async function readTranslationChange(
+	db: Db,
+	input: {
+		id: string;
+		expectedUpdatedAt: string;
+		translations: Record<string, Record<string, string>>;
+	},
+	fields: TranslatedFields
+): Promise<Map<string, Record<string, string | null>>> {
+	const { id, translations } = input;
+	await lockCurrent(db, fields.table, id, input.expectedUpdatedAt);
+	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
+}
+
+export const NOT_REMOVABLE =
+	'A translation cannot be removed: one that exists is refused when sent with its required texts empty.';
+
 export function withIsoUpdatedAt<T extends { updatedAt: Date }>(
 	row: T
 ): Omit<T, 'updatedAt'> & { updatedAt: string } {
 	return { ...row, updatedAt: row.updatedAt.toISOString() };
 }
 
-/** A date the record may lack: `YYYY-MM-DD`, or null for none. */
 export const optionalDate = z.iso.date().nullable();
 
-/** A text the record may lack. An empty string is not "none": the console's adapter maps it to null. */
 export const optionalText = (max: number) => textField(max).trim().min(1).nullable();
 
-/**
- * A link the portal renders as an `href`, or null. Only `https:` and `http:`:
- * an agent edits a published row's link without a person confirming, and a
- * `javascript:` or `data:` address there runs on the public page. `http:` stays
- * because the console's `type="url"` field has always accepted it.
- */
+/** Only http(s): an agent edits this unconfirmed, and a `javascript:` link would run on the portal. */
 export const webAddress = optionalText(URL_MAX).refine(
 	(value) => {
 		if (value === null) return true;
@@ -241,30 +207,85 @@ export const webAddress = optionalText(URL_MAX).refine(
 	{ message: 'an http or https address' }
 );
 
-/**
- * Set equality over a list: order and repeats are no change. Length-plus-includes
- * is not that: `[a, a]` against `[a, b]` passes it, and a writer that dedupes
- * (`setDocumentGroups`) then drops `b` under a confirmation that never named it.
- */
+/** Sets, not length plus includes: `[a, a]` against `[a, b]` would pass that. */
 export function sameSet(a: readonly unknown[], b: readonly unknown[]): boolean {
 	const left = new Set(a);
 	const right = new Set(b);
 	return left.size === right.size && [...left].every((item) => right.has(item));
 }
 
+export const sameMembers = (ids: readonly string[], order: readonly string[]) =>
+	ids.length === order.length && sameSet(ids, order);
+
+export const sameOrder = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((id, index) => b[index] === id);
+
+/** For `pin` as well as `run`: a list that can never apply must not wait for a person. */
+export function requireEvery(
+	ids: readonly string[],
+	order: readonly string[],
+	field: string,
+	detail: string
+): void {
+	if (!sameMembers(ids, order)) throw new OpError('precondition', { field, detail });
+}
+
+export const orderInput = { ids: orderListField, expectedOrder: orderListField.optional() };
+
+interface OrderInput {
+	ids: string[];
+	expectedOrder?: string[];
+}
+
+export function requireOrder(input: OrderInput, order: readonly string[], detail: string): void {
+	if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
+		throw new OpError('conflict', { field: 'expectedOrder' });
+	}
+	requireEvery(input.ids, order, 'ids', detail);
+}
+
+export const pinOrder =
+	(detail: string) =>
+	<I extends OrderInput>(input: I, current: { order: string[] } | null): I => {
+		if (!current) return input;
+		requireOrder(input, current.order, detail);
+		return { ...input, expectedOrder: current.order };
+	};
+
+/** The `updatedAt` a caller last read of some rows of a list. */
+export const versionsField = (max: number) =>
+	z
+		.array(z.object({ id: z.uuid(), updatedAt: expectedUpdatedAt }))
+		.max(max)
+		.optional();
+
+export function requireVersions(
+	expected: readonly { id: string; updatedAt: string }[] | undefined,
+	rows: readonly { id: string; updatedAt: Date }[]
+): void {
+	const versions = new Map(rows.map((row) => [row.id, row.updatedAt.getTime()]));
+	if (expected?.some((row) => versions.get(row.id) !== Date.parse(row.updatedAt))) {
+		throw new OpError('conflict', { field: 'expectedVersions', reason: 'stale' });
+	}
+}
+
+export const versionsOf = (rows: readonly { id: string; updatedAt: Date }[]) =>
+	rows.map(({ id, updatedAt }) => ({ id, updatedAt: updatedAt.toISOString() }));
+
+export const movesPublished = (
+	input: OrderInput,
+	current: { order: string[]; published: ReadonlySet<string> } | null
+): boolean =>
+	!!current &&
+	sameMembers(input.ids, current.order) &&
+	input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id);
+
 function sameValue(a: unknown, b: unknown): boolean {
 	if (Array.isArray(a) && Array.isArray(b)) return sameSet(a, b);
 	return a === b;
 }
 
-/**
- * The agent mode for a record whose published flag is a person's decision
- * (operations spec §Agent modes): `allowed` when the flag is unchanged,
- * `confirm` when only the flag changes. What the person confirms must be
- * exactly what the description says, so a flag change that also rewrites
- * another field in `compare` is refused, and the agent makes its other
- * changes first (they need nobody) and asks for the publish alone.
- */
+/** A flag change must travel alone: the person confirms only what the description says. */
 export function publishOnly<I extends object, C extends object>(
 	input: I,
 	current: C | null,
@@ -285,43 +306,71 @@ export function publishOnly<I extends object, C extends object>(
 	return 'confirm';
 }
 
-/**
- * Every field the call moves, so what the person confirms is the whole call. An
- * id means nothing to a person, so one in `ids` is named without its value.
- */
 export function changesOf<I extends object, C extends object>(
 	input: I,
 	current: C,
-	fields: Partial<Record<keyof I & keyof C, string>>,
-	ids: readonly (keyof I & keyof C)[] = []
+	fields: Partial<Record<keyof I & keyof C, Word>>,
+	ids: readonly (keyof I & keyof C)[] = [],
+	locale: Locale = 'en',
+	words: Partial<Record<keyof I & keyof C, Record<string, Word>>> = {}
 ): string[] {
-	return (Object.entries(fields) as [keyof I & keyof C, string][])
-		.filter(([key]) => !sameValue(input[key], current[key]))
-		.map(([key, word]) =>
-			ids.includes(key)
-				? `${word} changed`
-				: `${word} from ${shownValue(current[key])} to ${shownValue(input[key])}`
+	const shown = (key: keyof I & keyof C, value: unknown) =>
+		shownValue(
+			typeof value === 'string' ? (words[key]?.[value]?.({}, { locale }) ?? value) : value,
+			locale
 		);
+	return (Object.entries(fields) as [keyof I & keyof C, Word][])
+		.filter(([key]) => !sameValue(input[key], current[key]))
+		.map(([key, word]) => {
+			const field = word({}, { locale });
+			return ids.includes(key)
+				? m.pending_change_unnamed({ field }, { locale })
+				: m.pending_change_value(
+						{
+							field,
+							from: shown(key, current[key]),
+							to: shown(key, input[key])
+						},
+						{ locale }
+					);
+		});
 }
 
-/** A value in a pending action's sentence; a string may be the agent's, so it is `quoted`. */
-function shownValue(value: unknown): string {
-	if (value === null || value === undefined || value === '') return 'none';
-	return typeof value === 'string' ? quoted(value, 'none') : String(value);
+function shownValue(value: unknown, locale: Locale): string {
+	const none = m.pending_none({}, { locale });
+	if (value === null || value === undefined || value === '') return none;
+	return typeof value === 'string' ? quoted(value, none) : String(value);
 }
 
-export const reviewedChange = (item: string, changes: readonly string[]) =>
-	`Change the ${item}: ${changes.join('; ')}`;
+export const reviewedChange = (item: string, changes: readonly string[], locale: Locale) =>
+	m.pending_change({ item, changes: changes.join('; ') }, { locale });
 
-/** The text is too long for a sentence, so the Agents page shows it beside this. */
-export const reviewedText = (item: string, locales: Iterable<string>) =>
-	`Change the text of the ${item} in ${[...locales].join(', ')}`;
+export const reviewedText = (item: string, locales: Iterable<string>, locale: Locale) =>
+	m.pending_change_text({ item, locales: [...locales].join(', ') }, { locale });
 
-/**
- * An item's name per locale, from its translation table: what a person reads
- * an item by, which the slug is not (the console names things, it does not
- * slug them). The table is the owner column's own.
- */
+const TIER_WORD: Record<DocumentTier, Word> = {
+	public: m.pending_tier_public,
+	request: m.pending_tier_request,
+	nda: m.pending_tier_nda
+};
+
+export function tierChange(item: string, from: string, to: DocumentTier, locale: Locale): string {
+	if (to === 'public') return m.pending_tier_make_public({ item }, { locale });
+	const tier = TIER_WORD[to]({}, { locale });
+	return from === 'public'
+		? m.pending_tier_leave_public({ item, tier }, { locale })
+		: m.pending_tier_move(
+				{ item, from: TIER_WORD[from as DocumentTier]({}, { locale }), tier },
+				{ locale }
+			);
+}
+
+export const listed = (
+	ids: readonly string[],
+	labels: ReadonlyMap<string, string> | undefined,
+	locale: Locale
+) => ids.map((id) => labels?.get(id) ?? m.pending_unknown({}, { locale })).join(', ');
+
 export async function namesOf(
 	db: Db,
 	owner: PgColumn,
@@ -336,7 +385,34 @@ export async function namesOf(
 	return Object.fromEntries(rows.map((row) => [row.locale as string, row.name as string]));
 }
 
-/** `{ locale: field }` from a create's or `set_translations`' parsed input. */
+/** Every row's name as a pending sentence quotes it, by id. */
+export async function namedRows(
+	db: Db,
+	owner: PgColumn,
+	field: PgColumn,
+	rows: readonly { id: string; slug: string }[],
+	locale: string
+): Promise<Map<string, string>> {
+	if (rows.length === 0) return new Map();
+	const table = owner.table as PgTable & { locale: PgColumn };
+	const texts = await db
+		.select({ id: owner, locale: table.locale, name: field })
+		.from(table)
+		.where(
+			inArray(
+				owner,
+				rows.map((row) => row.id)
+			)
+		);
+	const byRow = groupByKey(texts, (text) => text.id as string);
+	return new Map(
+		rows.map(({ id, slug }) => {
+			const names = (byRow.get(id) ?? []).map((text) => [text.locale, text.name]);
+			return [id, named(Object.fromEntries(names), locale, slug)];
+		})
+	);
+}
+
 export function namesFromInput(
 	values: Map<string, Record<string, string | null>>,
 	field: string
@@ -344,30 +420,19 @@ export function namesFromInput(
 	return Object.fromEntries([...values].map(([locale, entry]) => [locale, entry[field] ?? '']));
 }
 
-/** The name for `locale` by the console's one rule (`nameOf`). */
 export function nameFor(names: Record<string, string>, locale: string): string | null {
 	return nameOf(names, locale, getConfig().defaultLocale);
 }
 
-/**
- * An item as a pending action's sentence names it: its name in quotes, or its
- * slug when it has none yet. The sentence is fixed when the agent asks, so the
- * name is read in the caller's locale and stays in that one.
- */
 export function named(names: Record<string, string>, locale: string, slug: string): string {
 	return quoted(nameFor(names, locale), slug);
 }
 
-/** How much of a name a pending action's sentence quotes. */
 const QUOTED_MAX = 80;
 
 /**
- * `named` for a type whose name is one untranslated column (a framework, a company).
- *
- * The agent asking may have written the name itself, freely, and the sentence
- * is what the person confirms. So the name is one line, bounded, stripped of
- * bidi controls that would reorder the sentence around it, and cannot close
- * its own quotes: otherwise a title could carry a second sentence of its own.
+ * An agent may have written the name: bidi controls, line breaks and quotes in it could forge the
+ * sentence the person confirms.
  */
 export function quoted(name: string | null, slug: string): string {
 	if (!name) return slug;
@@ -382,22 +447,12 @@ export function quoted(name: string | null, slug: string): string {
 	return shown ? `\u201c${shown}\u201d` : slug;
 }
 
-/**
- * The name an audit event records beside the slug: the default locale's, as
- * it read on the day, bounded like any short text. Staff-written content,
- * never a requester's data, so the meta invariant holds. The cut never leaves
- * half a surrogate pair: `meta` is jsonb, and Postgres refuses a lone one.
- */
+/** Never half a surrogate pair, which jsonb refuses. */
 export function auditName(names: Record<string, string>): string | undefined {
 	const name = nameFor(names, getConfig().defaultLocale);
 	return name === null ? undefined : name.slice(0, SHORT_TEXT_MAX).replace(/[\ud800-\udbff]$/, '');
 }
 
-/**
- * The slug a create writes: the one given, or one made from the name in the
- * default locale. Refused on `slug` when there is neither, or when nothing in
- * the name can be part of an address.
- */
 export async function createSlug(
 	db: Db,
 	column: PgColumn,

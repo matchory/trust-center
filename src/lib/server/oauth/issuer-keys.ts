@@ -7,43 +7,24 @@ export interface IssuerKeyOptions extends GuardedFetchOptions {
 	forceRefresh?: boolean;
 }
 
-/** How long an issuer's keys are trusted without asking again. */
 const KEY_TTL_MS = 60 * 60_000;
 
-/**
- * The shortest gap between two forced refetches. An assertion with an unknown
- * `kid` triggers one, and anyone can send such an assertion, so without a floor
- * every bad token would be a request to the issuer.
- */
+/** Anyone can send an unknown `kid`; without a floor each would be a request to the issuer. */
 const FORCE_REFRESH_MIN_MS = 60_000;
 
 const cache = new Map<string, { keys: JSONWebKeySet; fetchedAt: Date }>();
 
-/**
- * When a fetch was last started, whatever came of it. The floor above is
- * measured from here and not from `fetchedAt`: an issuer that is down never
- * updates `fetchedAt`, and every assertion with an unknown `kid` would
- * otherwise start a fresh pair of fetches.
- */
+// The floor is measured from here, not `fetchedAt`, which an issuer that is down never updates.
 const lastAttempt = new Map<string, Date>();
 
-/** Fetches in progress, so a burst of callers shares one. */
 const inFlight = new Map<string, Promise<JSONWebKeySet>>();
 
-/** For tests. */
 export function clearIssuerKeyCache(): void {
 	cache.clear();
 	lastAttempt.clear();
 	inFlight.clear();
 }
 
-/**
- * The signing keys of a trusted assertion issuer, found through its OpenID
- * discovery document. Both documents are fetched through the same guard as a
- * client's metadata document, since the issuer string is the only thing about
- * the request this server did not choose. Every failure is one refusal; what
- * went wrong goes to the log.
- */
 export async function issuerKeySet(
 	issuer: string,
 	opts: IssuerKeyOptions = {}
@@ -58,11 +39,8 @@ export async function issuerKeySet(
 	const pending = inFlight.get(issuer);
 	if (pending) return pending;
 
-	// Inside the window after any attempt, failed or not: serve what is held,
-	// or refuse, without asking the issuer again.
-	// Held keys only while they are at most one floor past their TTL: an issuer
-	// that stays down would otherwise have its last keys served for as long as
-	// assertions keep arriving, each one reopening the window, a revoked key included.
+	// Held keys lapse one floor past their TTL, or a revoked key would be served while the issuer is
+	// down.
 	const attempted = lastAttempt.get(issuer);
 	if (attempted && now.getTime() - attempted.getTime() <= FORCE_REFRESH_MIN_MS) {
 		if (cached && now.getTime() - cached.fetchedAt.getTime() <= KEY_TTL_MS + FORCE_REFRESH_MIN_MS) {

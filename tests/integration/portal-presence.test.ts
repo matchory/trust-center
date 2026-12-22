@@ -3,6 +3,8 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
 	answerTranslation,
+	certification,
+	certificationTranslation,
 	control,
 	controlGroup,
 	controlGroupTranslation,
@@ -15,6 +17,7 @@ import {
 	updatePost,
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
+import { hasPublicCertification } from '../../src/lib/server/content/certifications';
 import { presentSections } from '../../src/lib/server/content/presence';
 import { insertAnswerCategory } from '../helpers/answers';
 
@@ -33,12 +36,7 @@ afterAll(async () => {
 
 class Rollback extends Error {}
 
-/**
- * `presentSections` answers about the whole database, and the integration files
- * share one. Rather than sweep other files' rows away, each case withdraws every
- * published row inside a transaction it then rolls back, so it sees an empty
- * portal and leaves nothing behind either way.
- */
+/** The database is shared, so each case empties the portal in a transaction it rolls back. */
 async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 	await db
 		.transaction(async (tx) => {
@@ -47,8 +45,6 @@ async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 			await tx.update(subprocessor).set({ published: false });
 			await tx.update(answer).set({ published: false });
 			await tx.update(updatePost).set({ publishedAt: null });
-			// A transaction is a database for every query presentSections makes; the
-			// types differ only in the pool handle it never touches.
 			await body(tx as unknown as Db);
 			throw new Rollback();
 		})
@@ -57,7 +53,6 @@ async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 		});
 }
 
-/** Translated by default, as a list needs it; `named: false` leaves both names out. */
 async function insertDocument(tx: Db, status: 'draft' | 'published', named = true) {
 	const [category] = await tx
 		.insert(documentCategory)
@@ -83,7 +78,6 @@ async function insertDocument(tx: Db, status: 'draft' | 'published', named = tru
 	return { documentId: row!.id, categoryId: category!.id };
 }
 
-/** A German visitor on a portal whose default is English, so both locales count. */
 const LOCALES = { locale: 'de', defaultLocale: 'en' };
 const present = (tx: Db) => presentSections(tx, LOCALES);
 
@@ -128,7 +122,6 @@ describe('presentSections', () => {
 					.values({ controlId: row!.id, locale: 'en', title: 'Backups' });
 			};
 
-			// The controls page draws no row for this one, so it must not be a section.
 			await add('not_applicable');
 			expect(await present(tx)).toEqual(new Set());
 
@@ -151,7 +144,6 @@ describe('presentSections', () => {
 			await tx
 				.insert(answerTranslation)
 				.values({ answerId: question!.id, locale: 'en', question: 'Why?', answer: 'Because.' });
-			// Scheduled is not live: a future date must not reveal the section early.
 			await tx.insert(updatePost).values({
 				slug: `presence-future-${crypto.randomUUID()}`,
 				kind: 'advisory',
@@ -175,13 +167,10 @@ describe('presentSections', () => {
 	});
 
 	it('has no section for a record the page could not draw a row for', async () => {
-		// Published, but named in no language: every list drops it, so its section
-		// in the navigation would open an empty page.
 		await inEmptyPortal(async (tx) => {
 			const { documentId, categoryId } = await insertDocument(tx, 'published', false);
 			expect(await present(tx)).toEqual(new Set());
 
-			// The document alone is not enough: the list also needs its category's name.
 			await tx.insert(documentTranslation).values({ documentId, locale: 'en', title: 'A policy' });
 			expect(await present(tx)).toEqual(new Set());
 
@@ -202,12 +191,36 @@ describe('presentSections', () => {
 				.insert(documentCategoryTranslation)
 				.values({ categoryId, locale: 'de', name: 'Richtlinien' });
 
-			// German only: a page for the German reader, none for an English one,
-			// who would be shown neither their own language nor the default.
 			expect(await presentSections(tx, { locale: 'de', defaultLocale: 'en' })).toEqual(
 				new Set(['documents'])
 			);
 			expect(await presentSections(tx, { locale: 'en', defaultLocale: 'en' })).toEqual(new Set());
+		});
+	});
+});
+
+describe('hasPublicCertification', () => {
+	it('counts a published certification only with a scope the page can show', async () => {
+		await inEmptyPortal(async (tx) => {
+			await tx.update(certification).set({ published: false });
+			const [row] = await tx
+				.insert(certification)
+				.values({
+					slug: `presence-${crypto.randomUUID()}`,
+					framework: 'ISO 27001',
+					published: true
+				})
+				.returning({ id: certification.id });
+			const scope = (locale: string) =>
+				tx
+					.insert(certificationTranslation)
+					.values({ certificationId: row!.id, locale, scope: 'Everything' });
+
+			expect(await hasPublicCertification(tx, LOCALES)).toBe(false);
+			await scope('fr');
+			expect(await hasPublicCertification(tx, LOCALES)).toBe(false);
+			await scope('en');
+			expect(await hasPublicCertification(tx, LOCALES)).toBe(true);
 		});
 	});
 });

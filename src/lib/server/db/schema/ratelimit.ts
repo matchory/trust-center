@@ -1,14 +1,6 @@
 import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 
-/**
- * A fixed window per key. Not a sliding window: the extra precision buys
- * nothing here, and a single upsert with no read-then-write is worth more than
- * exactness at the window boundary.
- *
- * Keys are hashed by the caller — see rateLimitKey(). A raw email address in
- * this table would be requester personal data in a place spec §10 never
- * anticipated, retained for as long as the window.
- */
+/** Keys are hashed by the caller: a raw address here would escape erasure. */
 export const rateLimit = pgTable(
 	'rate_limit',
 	{

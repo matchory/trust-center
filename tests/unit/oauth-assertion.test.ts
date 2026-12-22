@@ -129,7 +129,7 @@ describe('verifyAssertion', () => {
 		]) {
 			const opts = input();
 			const error = await refusedAs('invalid_grant', verifyAssertion(await valid({ iss }), opts));
-			// The same sentence as a bad signature, so trust cannot be probed.
+			// The same sentence as for a bad signature, so trust cannot be probed.
 			expect(error.description).toBe('assertion signature or claims are not valid');
 			expect(opts.keys).not.toHaveBeenCalled();
 		}

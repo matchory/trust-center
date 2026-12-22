@@ -27,14 +27,8 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-/**
- * The two strings a layout meets that it cannot break at a space: an operator's
- * name at the schema's 120-character limit, and a German compound noun. Each is
- * one word, so only a deliberate `overflow-wrap` keeps it inside 390px.
- */
 const LONG_NAME = 'Nordwindlogistikundlagerhaltungsgesellschaft'.padEnd(120, 'x');
 const LONG_TITLE = 'Auftragsverarbeitungsvereinbarungsergänzungsdokumentation 2026';
-/** The operator's own home title at its limit, as one word, and a lead with one in it. */
 const LONG_HOME_TITLE = 'Informationssicherheitsmanagementsystemdokumentation'.padEnd(
 	HOME_TITLE_MAX,
 	'x'
@@ -57,15 +51,11 @@ const RUN = randomUUID().slice(0, 8);
 let issued = 0;
 const address = (kind: string) => `overflow-${RUN}-${kind}-${issued++}@acme.example`;
 
-// The organisation name is global branding, so this file is serial and puts
-// back exactly the stored row (or its absence) in afterAll.
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
 	seed = await seedPortal(db);
-	// The gated document is the one that appears on the most pages: the home
-	// band, the documents register, the request page's choices and search.
 	await db
 		.update(documentTranslation)
 		.set({ title: LONG_TITLE })
@@ -111,7 +101,6 @@ test.afterAll(async () => {
 				await db.delete(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
 			}
 		} finally {
-			// Whatever the restore did, the rows this file wrote still go.
 			await db.delete(subscription).where(like(subscription.email, `overflow-${RUN}-%`));
 			await db.delete(accessRequest).where(like(accessRequest.submittedEmail, `overflow-${RUN}-%`));
 			await db.delete(outboundEmail).where(like(outboundEmail.to, `overflow-${RUN}-%`));
@@ -130,10 +119,6 @@ test.afterAll(async () => {
 	}
 });
 
-/**
- * The brief's own expression, with the offenders named on failure: "overflows"
- * cannot be acted on, the element that is wider than the window can.
- */
 async function expectNoOverflow(page: Page) {
 	const fits = await page.evaluate(
 		() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
@@ -144,7 +129,7 @@ async function expectNoOverflow(page: Page) {
 			const limit = document.documentElement.clientWidth;
 			return [...document.querySelectorAll('body *')]
 				.filter((el) => {
-					// A box past the edge, or text spilling out of a box that is not.
+					// Text can spill out of a box that itself fits.
 					const spills =
 						el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible';
 					if (el.getBoundingClientRect().right <= limit + 0.5 && !spills) return false;
@@ -171,7 +156,6 @@ interface Visit {
 	locale: Locale;
 }
 
-/** Each row brings a route into its state and proves the long strings are on it. */
 const ROUTES: {
 	name: string;
 	locales?: readonly Locale[];
@@ -190,8 +174,6 @@ const ROUTES: {
 		}
 	},
 	{
-		// The operator's title and lead replace the product's (PORTAL-HOME-COPY),
-		// and either can be one long word at its limit.
 		name: 'home, with the operator’s title and lead',
 		locales: ['en', 'de'],
 		narrowest: true,
@@ -415,7 +397,6 @@ const ROUTES: {
 		}
 	},
 	{
-		// The root error page: an address no route matches, outside the portal layout.
 		name: 'an address that matches nothing',
 		visit: async ({ page }) => {
 			const response = await page.goto('/en/this-page-does-not-exist');
@@ -425,7 +406,6 @@ const ROUTES: {
 		}
 	},
 	{
-		// An empty section answers with the portal's error page (spec §6.1).
 		name: 'not found',
 		visit: async ({ page }) => {
 			const ids = seed!.answers.publicIds;
@@ -449,7 +429,7 @@ const ROUTES: {
 
 const VIEWPORTS = [
 	{ width: 390, height: 844, label: '390' },
-	// WCAG 1.4.10: 320 CSS pixels is the width reflow is defined at.
+	// WCAG 1.4.10 defines reflow at 320 CSS pixels.
 	{ width: 320, height: 568, label: '320' }
 ] as const;
 
