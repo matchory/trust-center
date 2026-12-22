@@ -437,6 +437,16 @@ describe('agreement operations', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid', field: 'body', locale: 'en', reason: 'not_removable' });
+		// With the version from before the text was written, it is stale first.
+		expect(
+			await caught(
+				run('agreements.set_body', actor, {
+					versionId: version.id,
+					expectedUpdatedAt: version.updatedAt,
+					bodies: { en: ' ' }
+				})
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt', reason: 'stale' });
 		const kept = await versionOf(template.id, version.id);
 		expect(kept.bodies).toEqual({ en: { bodyMd: '# NDA' } });
 		expect(kept.updatedAt).toBe(written.updatedAt);
@@ -644,6 +654,18 @@ describe('agreement operations', () => {
 		expect(
 			await db.$count(schema.pendingAction, eq(schema.pendingAction.grantId, agent.via.grantId))
 		).toBe(0);
+
+		// Out of date as well, it is that first: the caller has to read again.
+		const stale = new Date(Date.parse(version.updatedAt) - 60_000).toISOString();
+		expect(
+			await caught(
+				run('agreements.set_body', agent, {
+					versionId: version.id,
+					expectedUpdatedAt: stale,
+					bodies: { en: ' ' }
+				})
+			)
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt', reason: 'stale' });
 
 		// A call that names no language changes none, and waits for nobody.
 		const result = (await run('agreements.set_body', agent, {

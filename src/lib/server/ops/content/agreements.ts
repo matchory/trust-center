@@ -124,6 +124,7 @@ const namesOfTemplate = (db: Db, id: string) =>
 	namesOf(db, ndaTemplateTranslation.templateId, ndaTemplateTranslation.name, id);
 
 const TRANSLATED = {
+	table: ndaTemplate,
 	owner: ndaTemplateTranslation.templateId,
 	required: ['name'],
 	optional: ['description']
@@ -281,7 +282,7 @@ export const setAgreementTranslations = defineOperation({
 	output: templateAdmin,
 	current: async (ctx, input) => {
 		const row = await templateCurrent(ctx, input.id);
-		if (row) await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		if (row) await readTranslationChange(ctx.db, input, TRANSLATED);
 		return row;
 	},
 	review: { type: 'agreements', when: (_input, current) => !!current?.published },
@@ -292,8 +293,7 @@ export const setAgreementTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -483,9 +483,15 @@ function submittedBodies(bodies: Record<string, string>) {
 /**
  * A text the version already has cannot be sent empty: skipped, the save would
  * say it was done with the text still there. Asked in `current` as well as in
- * `run`, so an agent is refused at once and its person never asked.
+ * `run`, so an agent is refused at once and its person never asked. The
+ * caller's version is checked first, as `readTranslationChange` does.
  */
-async function refuseEmptied(db: Db, versionId: string, bodies: Record<string, string>) {
+async function refuseEmptied(
+	db: Db,
+	input: { versionId: string; expectedUpdatedAt: string; bodies: Record<string, string> }
+) {
+	const { versionId, bodies } = input;
+	await lockCurrent(db, ndaTemplateVersion, versionId, input.expectedUpdatedAt);
 	const stored = await storedLocales(db, ndaTemplateBody.versionId, versionId);
 	const locale = getConfig().locales.find(
 		(code) => stored.includes(code) && bodies[code]?.trim() === ''
@@ -515,15 +521,15 @@ export const setAgreementBody = defineOperation({
 	current: async (ctx, input) => {
 		const row = await labelledVersion(ctx, input.versionId);
 		// An accepted version is refused by `run`, whatever the call carries.
-		if (row && !row.firstAcceptedAt) await refuseEmptied(ctx.db, input.versionId, input.bodies);
+		if (row && !row.firstAcceptedAt) await refuseEmptied(ctx.db, input);
 		return row;
 	},
 	// The next requester signs whatever a published version says, retired or
 	// not (spec §The table): the owner's decision is that its text waits for
 	// the person. A draft is shown to nobody, and a call with no text changes
-	// none. An accepted version is refused for
-	// everyone by `run`, so it is not put to a person who could only confirm a
-	// refusal; a missing one is `run`'s not-found for the same reason.
+	// none. An accepted version is refused for everyone by `run`, so it is not
+	// put to a person who could only confirm a refusal; a missing one is `run`'s
+	// not-found for the same reason.
 	agent: (input, current: LockedVersion) => {
 		const submitted = submittedBodies(input.bodies);
 		return current?.effectiveFrom && !current.firstAcceptedAt && submitted.length > 0
@@ -545,7 +551,7 @@ export const setAgreementBody = defineOperation({
 		if (row.firstAcceptedAt) {
 			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
 		}
-		await refuseEmptied(ctx.db, input.versionId, input.bodies);
+		await refuseEmptied(ctx.db, input);
 		// No text in the call changes nothing, so the append-only log records
 		// nothing either: an empty save is not an edit.
 		if (submitted.length === 0) return versionShape(ctx.db, row.templateId, input.versionId);

@@ -154,6 +154,7 @@ const questionsOf = (db: Db, id: string) =>
 	namesOf(db, answerTranslation.answerId, answerTranslation.question, id);
 
 const TRANSLATED = {
+	table: answer,
 	owner: answerTranslation.answerId,
 	required: ['question', 'answer']
 } as const;
@@ -1060,7 +1061,7 @@ export const setAnswerTranslations = defineOperation({
 			.from(answer)
 			.where(eq(answer.id, input.id));
 		if (!row) return null;
-		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'answers', when: (_input, current) => !!current?.published },
@@ -1071,8 +1072,7 @@ export const setAnswerTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeAnswerTranslations(ctx.db, input.id, answerTexts(values));
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {

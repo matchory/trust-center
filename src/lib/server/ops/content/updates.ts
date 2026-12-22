@@ -98,6 +98,7 @@ const titlesOf = (db: Db, id: string) =>
 	namesOf(db, updatePostTranslation.postId, updatePostTranslation.title, id);
 
 const TRANSLATED = {
+	table: updatePost,
 	owner: updatePostTranslation.postId,
 	required: ['title', 'body']
 } as const;
@@ -418,7 +419,7 @@ export const setUpdateTranslations = defineOperation({
 			.from(updatePost)
 			.where(eq(updatePost.id, input.id));
 		if (!row) return null;
-		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	// A dated update is published, or will be by itself with nobody asked again.
@@ -430,8 +431,7 @@ export const setUpdateTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateUpdate(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);

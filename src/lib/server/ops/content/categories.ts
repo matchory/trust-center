@@ -14,7 +14,6 @@ import {
 	auditName,
 	createSlug,
 	expectedUpdatedAt,
-	lockCurrent,
 	named,
 	namesFromInput,
 	namesOf,
@@ -73,6 +72,7 @@ export interface CategoryKind {
 export function categoryOperations(kind: CategoryKind) {
 	const { store } = kind;
 	const translated = {
+		table: store.table,
 		owner: store.key,
 		required: ['name'],
 		...(kind.description && { optional: ['description'] })
@@ -199,7 +199,7 @@ export function categoryOperations(kind: CategoryKind) {
 				.from(table)
 				.where(eq(store.table.id, input.id));
 			if (!row) return null;
-			await readTranslationChange(ctx.db, input.id, input.translations, translated);
+			await readTranslationChange(ctx.db, input, translated);
 			const [held] = await ctx.db
 				.select({ id: kind.holds.column })
 				.from(kind.holds.column.table)
@@ -222,8 +222,7 @@ export function categoryOperations(kind: CategoryKind) {
 		},
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
-			await lockCurrent(ctx.db, store.table, input.id, input.expectedUpdatedAt);
-			const values = await readTranslationChange(ctx.db, input.id, input.translations, translated);
+			const values = await readTranslationChange(ctx.db, input, translated);
 			// Moves the version even when no locale has a name to write: an update
 			// is recorded, so the version a caller holds is stale after it.
 			await store.update(ctx.db, input.id, {});

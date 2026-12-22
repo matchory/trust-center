@@ -229,8 +229,9 @@ export function readTranslationInput(
 	return result.values;
 }
 
-/** A type's translated fields, and its translation table's column naming the item. */
+/** A type's table, its translated fields, and its translation table's column naming the item. */
 export interface TranslatedFields {
+	table: Versioned;
 	owner: PgColumn;
 	required: readonly string[];
 	optional?: readonly string[];
@@ -239,16 +240,25 @@ export interface TranslatedFields {
 /**
  * `readTranslationInput` over an item's own row: a locale it already has a
  * translation in cannot be sent empty. Every write of an existing item's
- * translations reads its input through here, under the row's lock in `run` and
- * once more in `current`, so what `run` would refuse is refused when an agent
- * asks and never put to its person.
+ * translations reads its input through here, in `run` and once more in
+ * `current`, so what `run` would refuse is refused when an agent asks and never
+ * put to its person.
+ *
+ * The row is locked and the caller's version checked here, not by each caller:
+ * a call from before the translation was added is out of date, and told
+ * instead that it cannot remove a text it never saw, it would not read again.
  */
 export async function readTranslationChange(
 	db: Db,
-	id: string,
-	translations: Record<string, Record<string, string>>,
+	input: {
+		id: string;
+		expectedUpdatedAt: string;
+		translations: Record<string, Record<string, string>>;
+	},
 	fields: TranslatedFields
 ): Promise<Map<string, Record<string, string | null>>> {
+	const { id, translations } = input;
+	await lockCurrent(db, fields.table, id, input.expectedUpdatedAt);
 	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
 }
 

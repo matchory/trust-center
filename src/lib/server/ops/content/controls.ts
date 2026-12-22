@@ -89,6 +89,7 @@ const titlesOf = (db: Db, id: string) =>
 	namesOf(db, controlTranslation.controlId, controlTranslation.title, id);
 
 const TRANSLATED = {
+	table: control,
 	owner: controlTranslation.controlId,
 	required: ['title'],
 	optional: ['description']
@@ -328,7 +329,7 @@ export const setControlTranslations = defineOperation({
 			.from(control)
 			.where(eq(control.id, input.id));
 		if (!row) return null;
-		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'controls', when: (_input, current) => !!current?.published },
@@ -339,8 +340,7 @@ export const setControlTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateControl(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);

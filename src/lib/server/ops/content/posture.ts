@@ -83,6 +83,7 @@ const labelsOf = (db: Db, id: string) =>
 	namesOf(db, postureStatementTranslation.statementId, postureStatementTranslation.label, id);
 
 const TRANSLATED = {
+	table: postureStatement,
 	owner: postureStatementTranslation.statementId,
 	required: ['label', 'statement']
 } as const;
@@ -431,7 +432,7 @@ export const setPostureTranslations = defineOperation({
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
-		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'posture', when: (_input, current) => !!current?.published },
@@ -442,8 +443,7 @@ export const setPostureTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updatePosture(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {

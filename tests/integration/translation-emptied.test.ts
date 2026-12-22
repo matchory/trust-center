@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { deleteApiClients } from '../helpers/api-client';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
@@ -88,6 +89,7 @@ afterAll(async () => {
 	await db.delete(schema.pendingAction).where(eq(schema.pendingAction.grantId, grantId));
 	await db.delete(schema.oauthGrant).where(eq(schema.oauthGrant.id, grantId));
 	await db.delete(schema.oauthClient).where(eq(schema.oauthClient.id, clientId));
+	await deleteApiClients(db, [principalId]);
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -98,8 +100,36 @@ const agent = () => ({
 	via: { kind: 'oauth' as const, grantId, clientHost: 'agent.example' }
 });
 
+let principalId: string;
+let credentialId: string;
+const principal = () => ({
+	kind: 'service' as const,
+	principalId,
+	credentialId,
+	tokenScopes: ['content:read' as const, 'content:write' as const]
+});
+
+beforeAll(async () => {
+	const { db } = await modules();
+	const store = await import('../../src/lib/server/service-principals/store');
+	({ id: principalId } = await store.createPrincipal(db, {
+		name: 'Emptied test',
+		description: '',
+		scopes: ['content:read', 'content:write'],
+		labelIds: [],
+		byStaffId: staffId
+	}));
+	const added = await store.addSecretCredential(db, {
+		principalId,
+		expiresAt: null,
+		byStaffId: staffId
+	});
+	if (typeof added !== 'object' || added === null) throw new Error('no credential');
+	credentialId = added.credentialId;
+});
+
 type Row = Record<string, unknown> & { id: string; updatedAt: string };
-type Actor = ReturnType<typeof inConsole> | ReturnType<typeof agent>;
+type Actor = ReturnType<typeof inConsole | typeof agent | typeof principal>;
 
 async function run(name: string, actor: Actor, input: unknown) {
 	const { getOperation, runOperation } = await modules();
@@ -269,6 +299,30 @@ describe.each(KINDS)('$plural $write', (kind) => {
 		expect(error).not.toMatchObject({ reason: 'not_removable' });
 	});
 
+	// The caller never saw the translation it would be told it cannot remove:
+	// what is wrong with the call is that it is out of date.
+	it.each([
+		['the console', inConsole, false],
+		['an agent', agent, false],
+		['an agent under review', agent, true],
+		['an API client', principal, false],
+		['an API client under review', principal, true]
+	])('answers %s with an old version as stale, not as emptied', async (_who, actor, reviewed) => {
+		const { db, review } = await modules();
+		const old = await make(kind.plural, ['de']);
+		const added = await run(`${kind.plural}.${kind.write}`, inConsole(), {
+			id: old.id,
+			expectedUpdatedAt: old.updatedAt,
+			translations: { de: kind.required, en: kind.required }
+		});
+		expect(added.updatedAt).not.toBe(old.updatedAt);
+		if (reviewed) await review.setReviewedTypes(db, review.REVIEW_TYPES);
+
+		expect(
+			await refusal(kind, old, actor(), { de: kind.required, en: blank(kind.required) })
+		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt', reason: 'stale' });
+	});
+
 	it('takes a locale never filled and still empty, and one left out', async () => {
 		const germanOnly = await make(kind.plural, ['de']);
 		await run(`${kind.plural}.${kind.write}`, agent(), {
@@ -303,6 +357,11 @@ it('under review it is refused at once, never put to the person', async () => {
 	expect(await refusal(kind, published, agent(), { en: { title: '' } })).toMatchObject({
 		code: 'invalid',
 		reason: 'not_removable'
+	});
+	// `item` is as it was before it was published.
+	expect(await refusal(kind, item, agent(), { en: { title: '' } })).toMatchObject({
+		code: 'conflict',
+		reason: 'stale'
 	});
 	expect(await db.$count(schema.pendingAction, eq(schema.pendingAction.grantId, grantId))).toBe(0);
 });

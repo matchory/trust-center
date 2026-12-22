@@ -137,6 +137,7 @@ const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
 
 const TRANSLATED = {
+	table: document,
 	owner: documentTranslation.documentId,
 	required: ['title'],
 	optional: ['summary']
@@ -381,7 +382,7 @@ export const setDocumentTranslations = defineOperation({
 			.from(document)
 			.where(eq(document.id, input.id));
 		if (!row) return null;
-		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'documents', when: (_input, current) => current?.status === 'published' },
@@ -392,8 +393,7 @@ export const setDocumentTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateDocument(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);

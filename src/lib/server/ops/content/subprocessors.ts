@@ -109,6 +109,7 @@ async function nameOf(db: Db, id: string) {
 }
 
 const TRANSLATED = {
+	table: subprocessor,
 	owner: subprocessorTranslation.subprocessorId,
 	required: ['purpose', 'dataCategories']
 } as const;
@@ -397,7 +398,7 @@ export const setSubprocessorTranslations = defineOperation({
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
 		if (!row) return null;
-		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: quoted(row.name, row.slug) };
 	},
 	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
@@ -408,8 +409,7 @@ export const setSubprocessorTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateSubprocessor(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {

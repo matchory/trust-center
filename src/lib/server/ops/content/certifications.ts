@@ -89,6 +89,7 @@ async function frameworkOf(db: Db, id: string) {
 }
 
 const TRANSLATED = {
+	table: certification,
 	owner: certificationTranslation.certificationId,
 	required: ['scope']
 } as const;
@@ -306,7 +307,7 @@ export const setCertificationTranslations = defineOperation({
 			.from(certification)
 			.where(eq(certification.id, input.id));
 		if (!row) return null;
-		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: quoted(row.framework, row.slug) };
 	},
 	review: { type: 'certifications', when: (_input, current) => !!current?.published },
@@ -317,8 +318,7 @@ export const setCertificationTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
-		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateCertification(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
