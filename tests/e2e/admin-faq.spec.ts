@@ -403,6 +403,8 @@ test.describe('faq editor', () => {
 			await page.getByTestId('answer-mark-reviewed').click();
 			await submitAndWait(page, 'answer-mark-reviewed-confirm', '?/markReviewed');
 			await expect(page.getByTestId('answer-state')).toContainText('geprüft am');
+			// Done, so it no longer asks.
+			await expect(page.getByTestId('answer-mark-reviewed-confirm')).toBeHidden();
 			expect(await eventsOf(fx.db, answerId)).toEqual(['answer.reviewed']);
 		} finally {
 			await fx.close();
