@@ -22,6 +22,7 @@ import {
 	document,
 	ndaAcceptance,
 	ndaTemplateTranslation,
+	ndaTemplateVersion,
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
@@ -216,7 +217,7 @@ test('a requester whose request is still pending sees no documents', async ({ pa
 		'Ihre E-Mail-Adresse ist bestätigt.'
 	);
 	await expect(page.getByTestId('access-empty')).toHaveText(
-		'Sobald Dokumente für Sie freigegeben werden, erscheinen sie hier.'
+		'Sobald ein Dokument für Sie verfügbar ist, erscheint es hier.'
 	);
 	// Said once: the marker leaves the address, so a reload does not repeat it.
 	await expect(page).toHaveURL(/\/de\/access$/);
@@ -376,6 +377,30 @@ test.describe('your documents (P4)', () => {
 		await page.goto('/en/access');
 		await expect(page.getByTestId(`access-download-${gated!.slug}`)).toBeVisible();
 		await expect(page.getByTestId(`access-waiting-${gated!.slug}`)).toHaveCount(0);
+	});
+
+	test('an agreement with no version in force gives nothing to do, and the document says so', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		await db
+			.update(ndaTemplateVersion)
+			.set({ retiredAt: new Date() })
+			.where(eq(ndaTemplateVersion.templateId, seed.templateId!));
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		const row = page.getByTestId(`access-unavailable-${seed.waiting[0]!.slug}`);
+		await expect(row).toContainText('Not available right now');
+		await expect(row.getByRole('link')).toHaveCount(0);
+		await expect(page.getByTestId('grant-pending-acceptance')).toHaveCount(0);
+		await expect(page.getByTestId('access-nothing')).toHaveCount(0);
+
+		await page.goto(`/en/access/agreements/${seed.templateId}`);
+		await expect(page).toHaveURL(/\/en\/access\/agreements$/);
+		await expect(page.getByTestId('agreements-none')).toBeVisible();
 	});
 
 	test('losing the only document to an agreement is not "nothing shared"', async ({
@@ -539,7 +564,7 @@ test.describe('your documents (P4)', () => {
 
 		const nothing = page.getByTestId('access-nothing');
 		await expect(nothing).toBeVisible();
-		await expect(nothing).toContainText('Keine Dokumente für Sie freigegeben');
+		await expect(nothing).toContainText('Derzeit sind keine Dokumente für Sie verfügbar');
 
 		const text = (await page.locator('main').innerText()).toLowerCase();
 		for (const word of [
@@ -574,7 +599,7 @@ test.describe('your documents (P4)', () => {
 		const declined = await nothingText(async () => {
 			await signIn(page, DENY_DOMAIN, 'en');
 		});
-		expect(declined).toContain('No documents shared with you');
+		expect(declined).toContain('No documents available to you right now');
 
 		const pending = await nothingText(async () => {
 			// No rule matches, so the request waits for a person.

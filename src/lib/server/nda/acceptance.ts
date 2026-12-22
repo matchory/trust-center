@@ -11,7 +11,7 @@ import {
 } from '../db/schema';
 import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
-import { effectiveVersion } from './templates';
+import { effectiveVersion, signableAgreements } from './templates';
 import { agreementTitles } from './names';
 import { acceptanceScope } from './settings';
 import { grantIsLive, owedAgreements } from '../access/grants';
@@ -329,17 +329,17 @@ export async function grantAgreements(
 	const domains = new Map(people.map((row) => [row.id, row.companyDomain]));
 
 	// Grants routinely share an agreement, so each question is asked once.
-	const signable = new Map<string, boolean>();
+	const signable = await signableAgreements(
+		db,
+		[...obligations.values()].flatMap((grant) => grant.owed),
+		options.locales
+	);
 	const accepted = new Map<string, boolean>();
 	const result = new Map<string, GrantAgreements>();
 
 	for (const [grantId, grant] of obligations) {
 		const owed: GrantAgreements['owed'] = [];
 		for (const templateId of grant.owed) {
-			if (!signable.has(templateId)) {
-				const version = await effectiveVersion(db, templateId, options.locales);
-				signable.set(templateId, version !== null);
-			}
 			const key = `${grant.requesterId}:${templateId}`;
 			if (!accepted.has(key)) {
 				const held = await validAcceptance(db, {
@@ -354,7 +354,7 @@ export async function grantAgreements(
 			owed.push({
 				templateId,
 				accepted: accepted.get(key)!,
-				signable: signable.get(templateId)!
+				signable: signable.has(templateId)
 			});
 		}
 		result.set(grantId, {
@@ -382,6 +382,8 @@ export interface OutstandingAgreement {
  *
  * A waived agreement is not owed, exactly as the download gate does not ask
  * for it — which is why §7.3 needs the waiver recorded rather than omitted.
+ * One with no version in force is not listed: there is nothing to read and
+ * nothing to accept, and the documents behind it show as unavailable instead.
  */
 export async function outstandingAgreements(
 	db: Db,
@@ -411,7 +413,13 @@ export async function outstandingAgreements(
 		db,
 		and(eq(accessGrant.requesterId, requesterId), grantIsLive(options.now ?? new Date()))
 	);
-	const required = [...new Set([...owed.values()].flatMap((grant) => grant.owed))]
+	const required = [
+		...(await signableAgreements(
+			db,
+			[...owed.values()].flatMap((grant) => grant.owed),
+			options.locales
+		))
+	]
 		.sort()
 		.map((templateId) => ({
 			templateId

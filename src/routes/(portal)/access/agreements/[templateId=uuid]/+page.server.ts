@@ -39,7 +39,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// Not a 404 with a reason: which agreements exist is not this reader's
 	// business, and an id that names nothing looks the same as one they were
 	// never asked for — which is also what one they were never asked for gets.
-	if (!template || !(await agreementOwed(db, requester.id, template.id))) {
+	if (!template || !(await agreementOwed(db, requester.id, template.id, config))) {
 		redirect(303, localizePath('/access/agreements', locals.locale));
 	}
 
@@ -88,7 +88,7 @@ export const actions: Actions = {
 		if (!limited.allowed) return fail<AcceptFailure>(429, { failed: true });
 
 		// Only an agreement a grant or an open request of theirs asks for (red-team F-02).
-		if (!(await agreementOwed(db, requester.id, event.params.templateId))) {
+		if (!(await agreementOwed(db, requester.id, event.params.templateId, config))) {
 			return fail<AcceptFailure>(403, { failed: true });
 		}
 

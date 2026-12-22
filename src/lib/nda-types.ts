@@ -45,6 +45,11 @@ export type GrantState = (typeof GRANT_STATES)[number];
  * refuses a decision whose agreement cannot render, so no row is ever written
  * in this state. It is a reading of two tables, and widening the stored enum
  * would invite a writer.
+ *
+ * `undeliverable` and `ready` are the same kind of reading, of a grant whose term
+ * has not started and whose holder has nothing to accept: no document could be
+ * downloaded, or nothing stands in the way any more and the term starts with the
+ * next `grants:remind` run or the holder's next visit.
  */
-export const GRANT_DISPLAY_STATES = [...GRANT_STATES, 'blocked'] as const;
+export const GRANT_DISPLAY_STATES = [...GRANT_STATES, 'blocked', 'undeliverable', 'ready'] as const;
 export type GrantDisplayState = (typeof GRANT_DISPLAY_STATES)[number];

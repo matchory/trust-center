@@ -18,6 +18,7 @@ import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom, proposeRequirements } from '../nda/requirements';
 import { acceptanceScope, defaultTemplateId } from '../nda/settings';
+import { signableAgreements } from '../nda/templates';
 import {
 	grantGroups,
 	grantTiers,
@@ -450,6 +451,9 @@ async function narrowByAgreements(
 	return (await applyGate(db, rows, options)).delivered;
 }
 
+/** A row the gate holds back, and the owed agreements with no acceptance. */
+type HeldRow = ConferredRow & { outstanding: string[] };
+
 /**
  * The gate's verdict on every row: delivered, or held back because an agreement
  * it owes has no valid acceptance. An unresolvable document is in neither
@@ -459,7 +463,7 @@ async function applyGate(
 	db: Db,
 	rows: readonly ConferredRow[],
 	options: DeliveryOptions
-): Promise<{ delivered: ConferredRow[]; held: ConferredRow[] }> {
+): Promise<{ delivered: ConferredRow[]; held: HeldRow[] }> {
 	if (rows.length === 0) return { delivered: [], held: [] };
 
 	// Free: the join already told us. Nothing at the `nda` tier and no group
@@ -505,20 +509,20 @@ async function applyGate(
 	};
 
 	const delivered: ConferredRow[] = [];
-	const held: ConferredRow[] = [];
+	const held: HeldRow[] = [];
 
 	for (const row of rows) {
 		if (unresolvable.has(row.documentId)) continue;
 
-		let satisfied = true;
+		const outstanding: string[] = [];
 		for (const templateId of required.get(row.documentId) ?? []) {
 			if (waived.has(`${row.grantId}:${templateId}`)) continue;
 			if (await holds(row.requesterId, templateId)) continue;
-			satisfied = false;
-			break;
+			outstanding.push(templateId);
 		}
 
-		(satisfied ? delivered : held).push(row);
+		if (outstanding.length === 0) delivered.push(row);
+		else held.push({ ...row, outstanding });
 	}
 
 	return { delivered, held };
@@ -631,51 +635,79 @@ export async function grantedDocuments(
 }
 
 /**
- * Documents that open once the requester accepts an agreement: what the portal
- * lists as waiting (spec §6.9), so they can see what the agreement unlocks.
+ * Documents the gate holds back, for the portal to list (spec §6.9): `waiting`
+ * ones open once their holder accepts what is asked, `unavailable` ones do not,
+ * because an agreement they need has no version anybody could accept.
  *
  * The gate's own verdict (`applyGate`) over every live grant, active ones
  * included: a document whose group gained an agreement mid-term is held back
  * the same way, and leaving it out would tell its holder nothing was shared
- * with them. On an inert grant the whole grant waits, so while any of its
- * documents is held back, the ones asking for nothing wait with it.
+ * with them. A grant whose term has not started is held back whole, so its
+ * documents share one answer: until everything it owes is accepted, not even
+ * the ones asking for nothing open.
  *
  * A display read and nothing more: it confers nothing, and `mayDownload` never
- * asks it. An unresolvable document is left out, because no agreement the
- * requester could sign would open it. The caller removes what is already
- * downloadable through another grant.
+ * asks it. A document at the `nda` tier with no default agreement is in neither
+ * list; the console says what is wrong with it. The caller removes what is
+ * already downloadable through another grant.
  */
-export async function documentsAwaitingAcceptance(
+export async function heldBackDocuments(
 	db: Db,
 	requesterId: string,
 	options: DeliveryOptions,
 	now = new Date()
-): Promise<string[]> {
+): Promise<{ waiting: string[]; unavailable: string[] }> {
 	const rows = await coveredRows(
 		db,
 		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
 	);
 	const { delivered, held } = await applyGate(db, rows, options);
+	if (held.length === 0) return { waiting: [], unavailable: [] };
 
-	const waitingGrants = new Set(held.map((row) => row.grantId));
-	const alongside = delivered.filter(
-		(row) => row.expiresAt === null && waitingGrants.has(row.grantId)
+	const signable = await signableAgreements(
+		db,
+		held.flatMap((row) => row.outstanding),
+		options.locales
+	);
+	const outstandingByGrant = new Map(
+		[...groupByKey(held, (row) => row.grantId)].map(([grantId, bucket]) => [
+			grantId,
+			bucket.flatMap((row) => row.outstanding)
+		])
 	);
 
-	return [...new Set([...held, ...alongside].map((row) => row.documentId))];
+	const waiting = new Set<string>();
+	const unavailable = new Set<string>();
+	for (const row of [...held, ...delivered.map((row) => ({ ...row, outstanding: [] }))]) {
+		const blockers =
+			row.expiresAt === null ? (outstandingByGrant.get(row.grantId) ?? []) : row.outstanding;
+		if (blockers.length === 0) continue;
+		const list = blockers.every((templateId) => signable.has(templateId)) ? waiting : unavailable;
+		list.add(row.documentId);
+	}
+
+	// One grant may wait on something its holder can do while another does not.
+	return {
+		waiting: [...waiting],
+		unavailable: [...unavailable].filter((id) => !waiting.has(id))
+	};
 }
 
 /**
  * Whether a live grant or an open request of this requester requires this agreement, so the
  * agreement step is asked of a person rather than self-service (red-team F-02). A grant's part
- * is `owedAgreements`: the current mapping, as the gate reads it.
+ * is `owedAgreements`: the current mapping, as the gate reads it. An agreement nobody can accept
+ * right now is owed by nobody, as in `outstandingAgreements`.
  */
 export async function agreementOwed(
 	db: Db,
 	requesterId: string,
 	templateId: string,
+	options: DeliveryOptions,
 	now = new Date()
 ): Promise<boolean> {
+	if ((await signableAgreements(db, [templateId], options.locales)).size === 0) return false;
+
 	// What the requester's live grants owe under the current mapping, the same
 	// answer their list and the download gate give: an agreement a grant was
 	// decided under but its documents no longer ask for is not owed, and one

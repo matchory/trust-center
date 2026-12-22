@@ -84,17 +84,17 @@ afterAll(async () => {
 });
 
 it('owes nothing to a requester nothing asks it of', async () => {
-	expect(await agreementOwed(db, await person(), templateId)).toBe(false);
+	expect(await agreementOwed(db, await person(), templateId, { locales: LOCALES })).toBe(false);
 });
 
 it('owes what a live grant’s documents require now, and not once the grant is revoked', async () => {
 	const requesterId = await person();
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
 	await db.insert(accessGrantDocument).values({ grantId, documentId });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(true);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(true);
 
 	await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
 });
 
 it('does not owe what a grant recorded but no document it covers asks for any more', async () => {
@@ -102,7 +102,7 @@ it('does not owe what a grant recorded but no document it covers asks for any mo
 	// record of the decision; it no longer decides what is owed.
 	const requesterId = await person();
 	await seedInertGrant(db, { requesterId, requires: [templateId] });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
 });
 
 it('owes what a document a live grant confers requires now, unless that grant waived it', async () => {
@@ -111,23 +111,23 @@ it('owes what a document a live grant confers requires now, unless that grant wa
 	const requesterId = await person();
 	const grantId = await seedGrant(db, { requesterId });
 	await db.insert(accessGrantDocument).values({ grantId, documentId });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(true);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(true);
 
 	await db
 		.insert(accessGrantNda)
 		.values({ grantId, ndaTemplateId: templateId, disposition: 'waived', reason: 'on paper' });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
 });
 
 it('owes what an open request would require, and not once it is decided', async () => {
 	const requesterId = await person();
 	const requestId = await seedRequest(db, { requesterId });
 	await db.insert(accessRequestDocument).values({ requestId, documentId });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(true);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(true);
 
 	await db
 		.update(accessRequest)
 		.set({ status: 'denied', decidedAt: new Date() })
 		.where(eq(accessRequest.id, requestId));
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
 });

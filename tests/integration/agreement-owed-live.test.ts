@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { grantDisplayStates } from '../../src/lib/server/access/display-state';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { createGroup, setDocumentGroups, updateGroup } from '../../src/lib/server/access/groups';
 import {
 	agreementOwed,
-	documentsAwaitingAcceptance,
+	grantState,
+	heldBackDocuments,
 	mayDownload
 } from '../../src/lib/server/access/grants';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -36,6 +38,7 @@ import {
 	seedDocument,
 	seedGrant,
 	seedInertGrant,
+	seedRequest,
 	seedRequester,
 	seedStaff
 } from '../setup/fixtures';
@@ -203,8 +206,8 @@ describe('a group’s agreement changes after the grant was decided', () => {
 		// recorded `required` row for the first agreement no longer decides anything.
 		expect(await mayDownload(db, requesterId, documentId, options)).toBe(false);
 		expect(await owed(requesterId)).toEqual([second.templateId]);
-		expect(await agreementOwed(db, requesterId, second.templateId)).toBe(true);
-		expect(await agreementOwed(db, requesterId, first.templateId)).toBe(false);
+		expect(await agreementOwed(db, requesterId, second.templateId, options)).toBe(true);
+		expect(await agreementOwed(db, requesterId, first.templateId, options)).toBe(false);
 
 		await accept(requesterId, second);
 		expect(await mayDownload(db, requesterId, documentId, options)).toBe(true);
@@ -257,7 +260,7 @@ describe('a waiver', () => {
 		});
 
 		expect(await owed(requesterId)).toEqual([]);
-		expect(await agreementOwed(db, requesterId, waivedAgreement.templateId)).toBe(false);
+		expect(await agreementOwed(db, requesterId, waivedAgreement.templateId, options)).toBe(false);
 		expect(
 			(await activateGrants(db, requesterId, { scope: 'person', locales: LOCALES })).activated
 		).toEqual([grantId]);
@@ -354,7 +357,7 @@ describe('a term starts only when something can be downloaded', () => {
 			expect((await activate(requesterId)).activated).toEqual([]);
 			expect(await owed(requesterId)).toEqual([]);
 			// No agreement would open it, so it is not listed as waiting on one.
-			expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([]);
+			expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([]);
 
 			// One document that can be opened is enough.
 			const free = await seedDocument(db, { slug: `live-free-${short()}`, tier: 'request' });
@@ -380,15 +383,15 @@ describe('what the portal lists as waiting', () => {
 		const open = await seedDocument(db, { slug: `live-open-${short()}`, tier: 'request' });
 		created.documents.push(open);
 		await db.insert(accessGrantDocument).values({ grantId, documentId: open });
-		expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([]);
+		expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([]);
 
 		const newer = await agreement();
 		await moveGroup(groupId, newer.templateId);
-		expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([documentId]);
+		expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([documentId]);
 		expect(await mayDownload(db, requesterId, open, options)).toBe(true);
 
 		await accept(requesterId, newer);
-		expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([]);
+		expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([]);
 	});
 
 	it('lists every document of a grant whose term has not started', async () => {
@@ -398,7 +401,7 @@ describe('what the portal lists as waiting', () => {
 		created.documents.push(free);
 		await db.insert(accessGrantDocument).values({ grantId, documentId: free });
 
-		expect((await documentsAwaitingAcceptance(db, requesterId, options)).sort()).toEqual(
+		expect((await heldBackDocuments(db, requesterId, options)).waiting.sort()).toEqual(
 			[documentId, free].sort()
 		);
 	});
@@ -445,7 +448,15 @@ describe('the activation event', () => {
 
 describe('the job, around the acceptance deadline', () => {
 	const DAY = 86_400_000;
-	const settle = () => settleWaitingGrants(db, { reminderDays: 3, dueDays: 14, locales: LOCALES });
+	const settle = (overrides: { dueDays?: number } = {}) =>
+		settleWaitingGrants(db, {
+			reminderDays: 3,
+			dueDays: 14,
+			locales: LOCALES,
+			baseUrl: 'https://trust.example',
+			linkTtlMinutes: 30,
+			...overrides
+		});
 	const direct = async () => {
 		await sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES });
 		await closeUnacceptedGrants(db, { locales: LOCALES });
@@ -483,9 +494,22 @@ describe('the job, around the acceptance deadline', () => {
 			expect((await grantRow(grantId)).closedAt).toBeNull();
 
 			await settle();
-			expect((await grantRow(grantId)).expiresAt).not.toBeNull();
-			expect(await mails(requesterId)).toEqual([]);
+			const started = await grantRow(grantId);
+			expect(started.expiresAt).not.toBeNull();
 			expect(await events(grantId)).toHaveLength(1);
+			// Told once: their last mail may have said the documents stay closed.
+			await settle();
+			expect(await mails(requesterId)).toMatchObject([
+				{
+					template: 'invite',
+					locale: 'de',
+					payload: {
+						documentCount: 1,
+						linkTtlMinutes: 30,
+						url: expect.stringMatching(/^https:\/\/trust\.example\/de\/access\/verify\?token=.+/)
+					}
+				}
+			]);
 		});
 
 		it(`keeps an approval that can deliver nothing, its deadline ${when}`, async () => {
@@ -553,5 +577,162 @@ describe('the job, around the acceptance deadline', () => {
 		await due(grantId, -0.1);
 		await settle();
 		expect((await grantRow(grantId)).closedAt).not.toBeNull();
+	});
+
+	it('closes a lapsed grant whose agreement was accepted only afterwards, through another', async () => {
+		const seededAgreement = await agreement();
+		const {
+			requesterId,
+			documentId,
+			grantId: lapsed
+		} = await world(seededAgreement.templateId, {
+			inert: true
+		});
+		const later = await seedInertGrant(db, { requesterId, requires: [] });
+		created.grants.push(later);
+		await db.insert(accessGrantDocument).values({ grantId: later, documentId });
+		await due(lapsed, -0.1);
+
+		await accept(requesterId, seededAgreement);
+		expect((await activate(requesterId)).activated).toEqual([later]);
+
+		await settle();
+		await settle();
+		expect(await grantRow(lapsed)).toMatchObject({ expiresAt: null });
+		expect((await grantRow(lapsed)).closedAt).not.toBeNull();
+		expect(await events(lapsed)).toEqual([]);
+	});
+
+	it('leaves the holder the reminder window even when the acceptance window is shorter', async () => {
+		const { templateId } = await agreement();
+		const { documentId, grantId } = await world(templateId, { inert: true });
+		await setPublished(documentId, false);
+		await due(grantId, 1);
+
+		await settle({ dueDays: 2 });
+		const moved = await grantRow(grantId);
+		expect(moved.acceptanceDueAt!.getTime()).toBeGreaterThan(Date.now() + 3 * DAY);
+		// Out of the window again, so the next run has nothing to rewrite.
+		await settle({ dueDays: 2 });
+		expect(await grantRow(grantId)).toEqual(moved);
+	});
+
+	it('goes on with everybody else when one requester’s grant cannot be started', async () => {
+		const free = await agreement();
+		const stuck = await world(free.templateId, { inert: true, disposition: 'waived' });
+		const fine = await world(free.templateId, { inert: true, disposition: 'waived' });
+		const asked = await world(free.templateId, { inert: true });
+		// A term no date can hold: starting it throws.
+		await db
+			.update(accessGrant)
+			.set({ termDays: 2_000_000_000 })
+			.where(eq(accessGrant.id, stuck.grantId));
+		await due(asked.grantId, 1);
+
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			await settle();
+			expect(logged.mock.calls.flat().join(' ')).toContain(stuck.requesterId);
+		} finally {
+			logged.mockRestore();
+		}
+		expect((await grantRow(stuck.grantId)).expiresAt).toBeNull();
+		expect((await grantRow(fine.grantId)).expiresAt).not.toBeNull();
+		expect((await mails(asked.requesterId)).map((mail) => mail.template)).toEqual([
+			'acceptance_expiring'
+		]);
+	});
+
+	it('writes the approval mail when the grant answered a request', async () => {
+		const { templateId } = await agreement();
+		const { requesterId, grantId } = await world(templateId, {
+			inert: true,
+			disposition: 'waived'
+		});
+		const requestId = await seedRequest(db, { requesterId });
+		await db.update(accessGrant).set({ requestId }).where(eq(accessGrant.id, grantId));
+
+		await settle();
+		const { expiresAt } = await grantRow(grantId);
+		expect(await mails(requesterId)).toMatchObject([
+			{
+				template: 'request_approved',
+				payload: { documentCount: 1, expiresAt: expiresAt!.toISOString().slice(0, 10) }
+			}
+		]);
+	});
+});
+
+describe('an agreement with no version in force', () => {
+	for (const inert of [false, true]) {
+		it(`asks nobody for anything, on ${inert ? 'a waiting' : 'an active'} grant`, async () => {
+			const broken = await agreement();
+			const { requesterId, documentId, grantId } = await world(broken.templateId, { inert });
+			const free = await seedDocument(db, { slug: `live-free-${short()}`, tier: 'request' });
+			created.documents.push(free);
+			await db.insert(accessGrantDocument).values({ grantId, documentId: free });
+			await retireVersion(db, broken.templateId, broken.versionId);
+
+			expect(await owed(requesterId)).toEqual([]);
+			expect(await agreementOwed(db, requesterId, broken.templateId, options)).toBe(false);
+			const held = await heldBackDocuments(db, requesterId, options);
+			expect(held.waiting).toEqual([]);
+			// A waiting grant is held back whole; an active one still delivers the rest.
+			expect(held.unavailable.sort()).toEqual((inert ? [documentId, free] : [documentId]).sort());
+			expect(await mayDownload(db, requesterId, free, options)).toBe(!inert);
+		});
+	}
+
+	it('keeps a document unavailable while one of its two agreements cannot be accepted', async () => {
+		const good = await agreement();
+		const broken = await agreement();
+		const { requesterId, documentId, groupId } = await world(good.templateId);
+		const second = await createGroup(db, {
+			slug: `live-${short()}`,
+			position: 0,
+			ndaTemplateId: broken.templateId
+		});
+		created.groups.push(second);
+		await setDocumentGroups(db, documentId, [groupId, second]);
+		await retireVersion(db, broken.templateId, broken.versionId);
+
+		// The first is still asked for; accepting it would not open the document.
+		expect(await owed(requesterId)).toEqual([good.templateId]);
+		expect(await heldBackDocuments(db, requesterId, options)).toEqual({
+			waiting: [],
+			unavailable: [documentId]
+		});
+	});
+});
+
+describe('what the console says about a grant', () => {
+	const shown = async (grantId: string) =>
+		(
+			await grantDisplayStates(
+				db,
+				[{ id: grantId, state: grantState(await grantRow(grantId), new Date()) }],
+				LOCALES
+			)
+		).get(grantId);
+
+	it('says "waiting for agreement" only of a grant its holder can sign for', async () => {
+		const seededAgreement = await agreement();
+		const { requesterId, documentId, groupId, grantId } = await world(seededAgreement.templateId, {
+			inert: true
+		});
+		expect(await shown(grantId)).toBe('pending_acceptance');
+
+		await setPublished(documentId, false);
+		expect(await shown(grantId)).toBe('undeliverable');
+		await setPublished(documentId, true);
+
+		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		expect(await shown(grantId)).toBe('ready');
+		await activate(requesterId);
+		expect(await shown(grantId)).toBe('active');
+
+		await moveGroup(groupId, seededAgreement.templateId);
+		await retireVersion(db, seededAgreement.templateId, seededAgreement.versionId);
+		expect(await shown(grantId)).toBe('blocked');
 	});
 });

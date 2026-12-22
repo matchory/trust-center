@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { matchesGrantSegment, parseGrantSegment } from '#lib/admin-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
+import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { listGrantsForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
@@ -30,16 +31,17 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		blockedGrants(db, config.locales)
 	]);
 
+	const states = await grantDisplayStates(db, grants, config.locales, blocked);
+
 	const rows = grants.map((grant) => {
-		const problems = blocked.get(grant.id) ?? [];
 		return {
 			...grant,
-			blocked: problems,
+			blocked: blocked.get(grant.id) ?? [],
 			// The badge's state, not the column's. `blockedGrants` reports live
 			// grants only (spec §4), so a revoked or lapsed grant keeps its own
 			// state — "Blocked" over a revocation date would be a screen arguing
 			// with itself.
-			displayState: problems.length > 0 ? ('blocked' as const) : grant.state
+			displayState: states.get(grant.id)!
 		};
 	});
 

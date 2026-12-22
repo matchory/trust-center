@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
 import { accessGrant, accessGrantAcceptance, requester } from '../db/schema';
 import { owedAgreements } from '../access/grants';
 import { recordEvent } from '../audit';
@@ -88,7 +88,9 @@ export async function activateGrants(
 			acceptanceDueAt: accessGrant.acceptanceDueAt
 		})
 		.from(accessGrant)
-		.where(and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt)));
+		.where(and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt)))
+		// The order the grants are updated in, below and in the job's sweeps.
+		.orderBy(asc(accessGrant.id));
 
 	if (grants.length === 0) return { activated: [] };
 
@@ -201,10 +203,19 @@ export async function activateGrants(
  * `activateGrants` for everybody with a grant still waiting: the job's call,
  * so a grant that stopped owing anything starts without its holder having to
  * look. A purged requester is nobody to start access for.
+ *
+ * `onStarted` runs in the transaction that started the grant, so what it queues
+ * and the start stand or fall together. One requester whose grants cannot be
+ * started is logged and passed over: the reminders and closures that follow are
+ * other people's.
  */
 export async function activateWaitingGrants(
 	db: Db,
-	options: { locales: readonly string[]; now?: Date }
+	options: {
+		locales: readonly string[];
+		onStarted: (tx: Db, grantId: string) => Promise<void>;
+		now?: Date;
+	}
 ): Promise<{ activated: string[] }> {
 	const now = options.now ?? new Date();
 	const waiting = await db
@@ -219,15 +230,37 @@ export async function activateWaitingGrants(
 				gt(accessGrant.acceptanceDueAt, now),
 				isNull(requester.purgedAt)
 			)
-		);
+		)
+		.orderBy(asc(accessGrant.requesterId));
 	if (waiting.length === 0) return { activated: [] };
 
 	const scope = await acceptanceScope(db);
 	const activated: string[] = [];
 	for (const { requesterId } of waiting) {
-		activated.push(
-			...(await activateGrants(db, requesterId, { scope, locales: options.locales, now })).activated
-		);
+		try {
+			const started = await db.transaction(async (tx) => {
+				const result = await activateGrants(tx, requesterId, {
+					scope,
+					locales: options.locales,
+					now
+				});
+				for (const grantId of result.activated) await options.onStarted(tx, grantId);
+				return result.activated;
+			});
+			activated.push(...started);
+		} catch (cause) {
+			// The id and the error's kind, not its message: a failed query's
+			// message carries its parameters, and this one may name a person.
+			console.error(
+				JSON.stringify({
+					level: 'error',
+					scope: 'grants:remind',
+					message: 'could not start the waiting grants of a requester',
+					requesterId,
+					cause: cause instanceof Error ? cause.name : 'unknown'
+				})
+			);
+		}
 	}
 	return { activated };
 }

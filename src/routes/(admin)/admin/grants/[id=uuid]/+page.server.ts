@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
+import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { getGrantForAdmin } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -38,8 +39,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const byId = new Map(templates.map((template) => [template.id, template]));
 	const now = agreements.get(grant.id) ?? { deliverable: 0, unresolvable: 0, owed: [] };
 
+	const states = await grantDisplayStates(db, [grant], config.locales, blocked);
+
 	return {
 		grant,
+		displayState: states.get(grant.id)!,
 		// The same string the <h1> shows (spec §7.3).
 		breadcrumb: grant.email,
 		blocked: blocked.get(grant.id) ?? [],

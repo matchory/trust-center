@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { grantedDocumentList, waitingDocumentList } from '#lib/server/access/your-documents.ts';
+import { grantedDocumentList, heldBackDocumentList } from '#lib/server/access/your-documents.ts';
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
@@ -72,7 +72,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		name: titles.get(row.templateId)!
 	}));
 
-	const waiting = await waitingDocumentList(db, requester.id, {
+	const { waiting, unavailable } = await heldBackDocumentList(db, requester.id, {
 		locale: locals.locale,
 		locales: config.locales,
 		granted: granted.documents
@@ -84,13 +84,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	return {
 		expiresAt: granted.expiresAt,
-		// A waiting document's access has not started, so it does not end on the
-		// granted ones' date: with any listed, the date is when *some* end.
-		endsTogether: granted.endsTogether && waiting.length === 0,
+		// A document held back does not end on the granted ones' date: with any
+		// listed, the date is when *some* end.
+		endsTogether: granted.endsTogether && waiting.length === 0 && unavailable.length === 0,
 		outstanding,
 		records: acceptanceRecords,
 		documents: granted.documents,
 		waiting,
+		unavailable,
 		readyCount: ready.length,
 		// The route refuses past the ceiling on the stamped sizes; the stored ones
 		// are known here without stamping anything, and a link that answers 404

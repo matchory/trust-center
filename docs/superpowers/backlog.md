@@ -204,7 +204,11 @@ derivation.
   default agreement) owes nothing either, and is told apart: its term does not start, and
   `grants:remind` sends no mail about it, does not close it and moves its deadline on
   (`postponeUnaskedDeadlines`). The job also starts the grants that stopped owing anything. Each
-  start is an `access_grant.activated` event.
+  start is an `access_grant.activated` event, and one the job makes is mailed.
+- An agreement with no version in force is asked of nobody: no to-do, no link, no reminder. The
+  documents behind it show as not available right now, and the console says "Blocked".
+- A deadline that passed while the holder could have signed stays passed, whatever is accepted
+  afterwards.
 
 ### Closed 2026-12-20
 

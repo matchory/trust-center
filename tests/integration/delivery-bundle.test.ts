@@ -651,7 +651,7 @@ describe('entryNames', () => {
 
 describe('the ready set', () => {
 	it('leaves out a document waiting on an unaccepted agreement', async () => {
-		const { grantedDocumentList, readyFileIds, waitingDocumentList } =
+		const { grantedDocumentList, readyFileIds, heldBackDocumentList } =
 			await import('../../src/lib/server/access/your-documents');
 		const { accessGrantDocument } = await import('../../src/lib/server/db/schema');
 		const handle = await db();
@@ -688,12 +688,12 @@ describe('the ready set', () => {
 		expect(readyFileIds(granted.documents)).toEqual([ready.fileId]);
 		expect(
 			(
-				await waitingDocumentList(handle, holder.id, {
+				await heldBackDocumentList(handle, holder.id, {
 					locale: 'de',
 					locales: ['de', 'en'],
 					granted: granted.documents
 				})
-			).map((row) => row.documentId)
+			).waiting.map((row) => row.documentId)
 		).toEqual([waiting.documentId]);
 	});
 });

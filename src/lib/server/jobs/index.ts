@@ -4,6 +4,7 @@ import { hasRequestableDocument } from '../access/requests';
 import { getBranding } from '../content/branding';
 import { getDb } from '../db/instance';
 import {
+	announceStartedGrant,
 	closeUnacceptedGrants,
 	postponeUnaskedDeadlines,
 	sendAcceptanceReminders,
@@ -112,10 +113,19 @@ export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): P
  */
 export async function settleWaitingGrants(
 	db: Db,
-	options: { reminderDays: number; dueDays: number; locales: readonly string[] }
+	options: {
+		reminderDays: number;
+		dueDays: number;
+		locales: readonly string[];
+		baseUrl: string;
+		linkTtlMinutes: number;
+	}
 ): Promise<void> {
 	await postponeUnaskedDeadlines(db, options);
-	await activateWaitingGrants(db, options);
+	await activateWaitingGrants(db, {
+		locales: options.locales,
+		onStarted: (tx, grantId) => announceStartedGrant(tx, grantId, options)
+	});
 	await sendAcceptanceReminders(db, options);
 	await closeUnacceptedGrants(db, options);
 }
@@ -239,7 +249,9 @@ export const JOBS: readonly Job[] = [
 			await settleWaitingGrants(db, {
 				reminderDays: config.accessGrantReminderDays,
 				dueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
-				locales: config.locales
+				locales: config.locales,
+				baseUrl: config.baseUrl,
+				linkTtlMinutes: config.magicLinkTtlMinutes
 			});
 		}
 	},

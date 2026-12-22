@@ -152,6 +152,32 @@ describe('opening "Your documents"', () => {
 	});
 });
 
+describe('an agreement nobody can accept', () => {
+	for (const active of [true, false]) {
+		it(`leaves nothing to do on "Your documents", ${active ? 'mid-term' : 'before the term'}`, async () => {
+			const { db } = await modules();
+			const { retireVersion } = await import('../../src/lib/server/nda/templates');
+			const { schema } = await modules();
+			const { requesterId, groupId, templateId } = await world();
+			if (active) {
+				await ask(groupId, null);
+				await openDocuments(requesterId);
+				await ask(groupId, templateId);
+			}
+			const [version] = await db
+				.select({ id: schema.ndaTemplateVersion.id })
+				.from(schema.ndaTemplateVersion)
+				.where(eq(schema.ndaTemplateVersion.templateId, templateId));
+			await retireVersion(db, templateId, version!.id);
+
+			const data = await openDocuments(requesterId);
+			expect(data.outstanding).toEqual([]);
+			expect(data.waiting).toEqual([]);
+			expect(data.unavailable).toHaveLength(1);
+		});
+	}
+});
+
 describe('the console’s view of a grant', () => {
 	it('shows what it asks for now beside what was decided', async () => {
 		const { grantId, groupId, templateId } = await world();

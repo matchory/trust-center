@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedStaff } from '../setup/fixtures';
+import { seedAgreement, seedDocument, seedStaff, SeededRows } from '../setup/fixtures';
 
 /**
  * The request detail page's decision actions, called as the route calls them.
@@ -36,6 +36,7 @@ const STAFF_EMAIL = 'asker@matchory.example';
 let staffId: string;
 /** Every requester this file created; the request cascades from it. */
 const emails: string[] = [];
+const seeded = new SeededRows();
 
 beforeAll(async () => {
 	const { db } = await modules();
@@ -49,6 +50,7 @@ afterAll(async () => {
 		await db.delete(schema.outboundEmail).where(inArray(schema.outboundEmail.to, emails));
 		await db.delete(schema.requester).where(inArray(schema.requester.email, emails));
 	}
+	await seeded.cleanUp(db);
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -307,5 +309,60 @@ describe('deciding a request', () => {
 		// Somebody else's open request keeps its question.
 		const [kept] = await questionMails(other.email);
 		expect(kept).toMatchObject({ status: 'pending', payload: { question: 'Which entity?' } });
+	});
+});
+
+describe('approving somebody who already accepted the agreement', () => {
+	it('records the approval before the term it starts', async () => {
+		const { db, schema } = await modules();
+		const { recordAcceptance } = await import('../../src/lib/server/nda/acceptance');
+		const suffix = randomUUID().slice(0, 8);
+		const agreement = await seedAgreement(db, {
+			slug: `decided-${suffix}`,
+			locales: ['de', 'en']
+		});
+		seeded.templates.push(agreement.templateId);
+		const documentId = await seedDocument(db, { slug: `decided-${suffix}`, tier: 'request' });
+		seeded.documents.push(documentId);
+		const [group] = await db
+			.insert(schema.accessGroup)
+			.values({ slug: `decided-${suffix}`, ndaTemplateId: agreement.templateId })
+			.returning({ id: schema.accessGroup.id });
+		seeded.groups.push(group!.id);
+		await db.insert(schema.documentGroup).values({ documentId, groupId: group!.id });
+
+		const { requestId } = await pendingRequest();
+		const { requesterId } = (await requestRow(requestId))!;
+		await recordAcceptance(db, {
+			requesterId: requesterId!,
+			versionId: agreement.versionId,
+			typedName: 'Asked Person',
+			sha256: agreement.sha256,
+			ip: null,
+			ua: null,
+			locales: ['de', 'en']
+		});
+
+		await submit('approve', requestId, { documentIds: documentId, termDays: '30' });
+		const [grant] = await db
+			.select()
+			.from(schema.accessGrant)
+			.where(eq(schema.accessGrant.requestId, requestId));
+		expect(grant!.expiresAt).not.toBeNull();
+
+		const log = await db
+			.select({ action: schema.auditEvent.action })
+			.from(schema.auditEvent)
+			.where(inArray(schema.auditEvent.subjectId, [requestId, grant!.id]))
+			.orderBy(schema.auditEvent.seq);
+		expect(log.map((event) => event.action).slice(-2)).toEqual([
+			'access_request.approved',
+			'access_grant.activated'
+		]);
+
+		await db
+			.delete(schema.accessGrantAcceptance)
+			.where(eq(schema.accessGrantAcceptance.grantId, grant!.id));
+		await db.delete(schema.ndaAcceptance).where(eq(schema.ndaAcceptance.requesterId, requesterId!));
 	});
 });

@@ -13,10 +13,13 @@
 
 	let { data }: PageProps = $props();
 
-	// The badge's state, not the column's: `blockedGrants` reports live grants
-	// only (spec §4), so a revoked or lapsed grant keeps its own state and a live
-	// one that cannot render its agreement says so.
-	let state = $derived(data.blocked.length > 0 ? ('blocked' as const) : data.grant.state);
+	// The deadline is the holder's while they can still accept something, and
+	// history once it passed unused. On a grant that waits for anything else the
+	// date asks nobody for anything, and the job moves it on.
+	let showsDeadline = $derived(
+		data.grant.state === 'unaccepted' ||
+			(data.current?.owed.some((row) => row.signable && !row.accepted) ?? false)
+	);
 </script>
 
 <PageHeader title={data.grant.email} description={`${data.grant.name} · ${data.grant.company}`} />
@@ -40,7 +43,7 @@
 <div class="mb-8">
 	<DescriptionList>
 		<dt>{m.admin_status()}</dt>
-		<dd><GrantStateBadge {state} data-testid="grant-state-{data.grant.id}" /></dd>
+		<dd><GrantStateBadge state={data.displayState} data-testid="grant-state-{data.grant.id}" /></dd>
 
 		<dt>{m.admin_company()}</dt>
 		<dd data-testid="grant-detail-company">
@@ -60,9 +63,9 @@
 			{data.grant.expiresAt ? formatDay(data.grant.expiresAt, data.locale) : '—'}
 		</dd>
 
-		{#if data.grant.acceptanceDueAt}
+		{#if data.grant.acceptanceDueAt && showsDeadline}
 			<dt>{m.admin_grant_acceptance_due()}</dt>
-			<dd>{formatDay(data.grant.acceptanceDueAt, data.locale)}</dd>
+			<dd data-testid="grant-detail-due">{formatDay(data.grant.acceptanceDueAt, data.locale)}</dd>
 		{/if}
 
 		{#if data.grant.revokedAt}

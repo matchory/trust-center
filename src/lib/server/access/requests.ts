@@ -237,6 +237,19 @@ export interface DecideRequestInput {
 	 * still holds this value.
 	 */
 	questionAskedAt?: Date | null;
+	/**
+	 * Writes the decision's audit event, in its transaction. Called before an
+	 * approval starts a term, so the log holds the cause before the effect.
+	 */
+	record?: (tx: Db, decided: DecidedRequest) => Promise<void>;
+}
+
+/** What a decision settled, as its event tells it. */
+export interface DecidedRequest {
+	status: Extract<AccessRequestStatus, 'approved' | 'denied' | 'info_requested'>;
+	grantId: string | null;
+	/** What was frozen onto the grant, for the decision's event. Empty unless approved. */
+	requirements: RequirementChoice[];
 }
 
 /**
@@ -251,14 +264,12 @@ export interface DecideRequestInput {
 export async function decideRequest(
 	db: Db,
 	input: DecideRequestInput
-): Promise<{
-	status: AccessRequestStatus;
-	grantId: string | null;
-	/** Whether the grant opened at once — the return-visit fast path below. */
-	active: boolean;
-	/** What was frozen onto the grant, for the decision's event. Empty unless approved. */
-	requirements: RequirementChoice[];
-}> {
+): Promise<
+	DecidedRequest & {
+		/** Whether the grant opened at once — the return-visit fast path below. */
+		active: boolean;
+	}
+> {
 	return db.transaction(async (tx) => {
 		const [request] = await tx
 			.select()
@@ -310,7 +321,9 @@ export async function decideRequest(
 
 			if (asked.length === 0) throw new QuestionNotCurrent();
 
-			return { status: 'info_requested', grantId: null, active: false, requirements: [] };
+			const decided: DecidedRequest = { status: 'info_requested', grantId: null, requirements: [] };
+			await input.record?.(tx, decided);
+			return { ...decided, active: false };
 		}
 
 		await withdrawPendingQuestions(tx, request.id);
@@ -326,7 +339,9 @@ export async function decideRequest(
 				})
 				.where(eq(accessRequest.id, request.id));
 
-			return { status: 'denied', grantId: null, active: false, requirements: [] };
+			const decided: DecidedRequest = { status: 'denied', grantId: null, requirements: [] };
+			await input.record?.(tx, decided);
+			return { ...decided, active: false };
 		}
 
 		const documentIds = [...new Set(input.documentIds)];
@@ -386,16 +401,6 @@ export async function decideRequest(
 			locales: input.locales
 		});
 
-		// §9.9's return-visit fast path, and it is this call rather than a path of
-		// its own: a requester who already holds a valid acceptance has every
-		// requirement satisfied the moment they are recorded, so the grant
-		// activates here with no second click-through. For everyone else this is
-		// a no-op — `isActivatable` finds a requirement outstanding.
-		const { activated } = await activateGrants(tx, request.requesterId, {
-			scope: input.acceptanceScope,
-			locales: input.locales
-		});
-
 		await tx
 			.update(accessRequest)
 			.set({
@@ -406,12 +411,20 @@ export async function decideRequest(
 			})
 			.where(eq(accessRequest.id, request.id));
 
-		return {
-			status: 'approved',
-			grantId,
-			active: !inert || activated.includes(grantId),
-			requirements
-		};
+		const decided: DecidedRequest = { status: 'approved', grantId, requirements };
+		await input.record?.(tx, decided);
+
+		// §9.9's return-visit fast path, and it is this call rather than a path of
+		// its own: a requester who already holds a valid acceptance has every
+		// requirement satisfied the moment they are recorded, so the grant
+		// activates here with no second click-through. For everyone else this is
+		// a no-op — `isActivatable` finds a requirement outstanding.
+		const { activated } = await activateGrants(tx, request.requesterId, {
+			scope: input.acceptanceScope,
+			locales: input.locales
+		});
+
+		return { ...decided, active: !inert || activated.includes(grantId) };
 	});
 }
 
@@ -888,15 +901,6 @@ export async function inviteRequester(
 			locales: input.locales
 		});
 
-		// §9.9's fast path, reached from this side too: an invitee who already
-		// holds a valid acceptance has every requirement satisfied the moment it
-		// is recorded, and their grant starts here rather than after a second
-		// click-through. A no-op for everybody else.
-		await activateGrants(tx, person.id, {
-			scope: input.acceptanceScope,
-			locales: input.locales
-		});
-
 		const { token } = await issueMagicLink(tx, {
 			purpose: 'sign_in',
 			requesterId: person.id,
@@ -934,6 +938,16 @@ export async function inviteRequester(
 				// out of every column erasure cannot reach.
 				...(deniedBy ? { confirmedDenyRuleId: deniedBy.id } : {})
 			}
+		});
+
+		// §9.9's fast path, reached from this side too: an invitee who already
+		// holds a valid acceptance has every requirement satisfied the moment it
+		// is recorded, and their grant starts here rather than after a second
+		// click-through. A no-op for everybody else. After the event above, which
+		// is why the term starts.
+		await activateGrants(tx, person.id, {
+			scope: input.acceptanceScope,
+			locales: input.locales
 		});
 
 		return {

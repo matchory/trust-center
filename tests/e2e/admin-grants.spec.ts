@@ -67,6 +67,7 @@ test('a grant has a detail view, and it holds what the narrow table sheds', asyn
 	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Erforderlich');
 	// And what it asks for now, from its documents rather than from that record.
 	await expect(page.getByTestId('grant-detail-current')).toContainText('Noch nicht zugestimmt');
+	await expect(page.getByTestId('grant-detail-due')).toBeVisible();
 
 	await db
 		.update(accessGroup)
@@ -74,7 +75,12 @@ test('a grant has a detail view, and it holds what the narrow table sheds', asyn
 		.where(eq(accessGroup.ndaTemplateId, templateId));
 	await gotoAdmin(page, `/en/admin/grants/${grantId}`);
 	await expect(page.getByTestId('grant-detail-current')).toHaveText('No agreement is needed.');
+	// Nobody has anything to agree to, so neither the badge nor a date says so.
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Ready to start');
+	await expect(page.getByTestId('grant-detail-due')).toHaveCount(0);
 	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Required');
+	await gotoAdmin(page, '/en/admin/grants');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Ready to start');
 });
 
 test('a grant id that is not a uuid is a 404, not a 500', async ({ page }) => {
