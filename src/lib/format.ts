@@ -44,19 +44,22 @@ export function formatDay(date: Date, locale: string): string {
 	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
-export function formatDateTime(date: Date, locale: string): string {
-	return new Intl.DateTimeFormat(locale, {
-		year: 'numeric',
-		month: 'short',
-		day: 'numeric',
-		hour: '2-digit',
-		minute: '2-digit',
-		second: '2-digit',
-		hourCycle: 'h23',
-		timeZone: 'UTC',
-		timeZoneName: 'short'
-	}).format(date);
-}
+const TO_THE_MINUTE = {
+	year: 'numeric',
+	month: 'short',
+	day: 'numeric',
+	hour: '2-digit',
+	minute: '2-digit',
+	hourCycle: 'h23',
+	timeZone: 'UTC',
+	timeZoneName: 'short'
+} as const satisfies Intl.DateTimeFormatOptions;
+
+export const formatMinute = (date: Date, locale: string) =>
+	new Intl.DateTimeFormat(locale, TO_THE_MINUTE).format(date);
+
+export const formatDateTime = (date: Date, locale: string) =>
+	new Intl.DateTimeFormat(locale, { ...TO_THE_MINUTE, second: '2-digit' }).format(date);
 
 export function elapsedParts(
 	since: Date,

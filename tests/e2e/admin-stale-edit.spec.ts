@@ -67,8 +67,9 @@ test('saving an update that changed since the page loaded says so and writes not
 			.set({ kind: 'document', updatedAt: new Date(Date.now() + 60_000) })
 			.where(eq(updatePost.id, postId));
 
+		await page.getByTestId('address-edit').click();
 		await page.locator('input[name="slug"]').fill(`${slug}-mine`);
-		await page.getByTestId('update-save-meta').click();
+		await page.getByTestId('save-bar-save').click();
 
 		await expect(page.getByTestId('stale-edit')).toHaveText(
 			'This was changed after you opened it, so your changes were not saved. Reload to see the current version.'

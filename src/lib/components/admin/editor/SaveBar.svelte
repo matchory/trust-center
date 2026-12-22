@@ -22,6 +22,7 @@
 		version = null,
 		fieldLabels,
 		saveLabel,
+		question = null,
 		ondiscard,
 		focusHeading,
 		dirty = $bindable(false)
@@ -30,6 +31,8 @@
 		version?: Date | null;
 		fieldLabels: Record<string, string>;
 		saveLabel: string;
+		/** Asked before a save. */
+		question?: string | null;
 		ondiscard: () => void;
 		focusHeading: () => void;
 		dirty?: boolean;
@@ -97,7 +100,9 @@
 		return lost.length > 0;
 	}
 
-	export const submit = guarded(({ formData, formElement: form }) => {
+	export const submit = guarded(({ formData, formElement: form, cancel }) => {
+		if (question && !confirm(question)) return cancel();
+
 		const posted = snapshotOf(formData);
 		const at = postingSave();
 		typed = sent = posted;

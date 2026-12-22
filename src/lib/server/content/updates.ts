@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, lte } from 'drizzle-orm';
-import type { UpdateKind } from '../../content-types';
+import type { AnnouncedChange, UpdateKind } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
+import { dedupeBy } from '../collections';
 import type { Db } from '../db';
 import { updatePost, updatePostSubprocessor, updatePostTranslation } from '../db/schema';
 import { hasTranslation } from './translated';
@@ -94,14 +95,23 @@ export interface AdminUpdate {
 	publishedAt: Date | null;
 	translations: { locale: string; title: string; body: string }[];
 	titles: Record<string, string>;
-	subprocessorIds: string[];
+	subprocessors: AnnouncedSubprocessor[];
 	updatedAt: Date;
 }
 
-export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
+export interface AnnouncedSubprocessor {
+	id: string;
+	direction: AnnouncedChange;
+}
+
+export async function listUpdatesForAdmin(
+	db: Db,
+	only: { id?: string } = {}
+): Promise<AdminUpdate[]> {
 	const rows = await db
 		.select()
 		.from(updatePost)
+		.where(only.id ? eq(updatePost.id, only.id) : undefined)
 		.orderBy(desc(updatePost.publishedAt), asc(updatePost.slug));
 	if (rows.length === 0) return [];
 
@@ -138,16 +148,19 @@ export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
 				body: item.body
 			})),
 			titles: Object.fromEntries(mine.map((item) => [item.locale, item.title])),
-			subprocessorIds: links
+			subprocessors: links
 				.filter((item) => item.postId === row.id)
-				.map((item) => item.subprocessorId),
+				.map((item) => ({
+					id: item.subprocessorId,
+					direction: item.direction as AnnouncedChange
+				})),
 			updatedAt: row.updatedAt
 		};
 	});
 }
 
 export async function getUpdateForAdmin(db: Db, id: string): Promise<AdminUpdate | null> {
-	return (await listUpdatesForAdmin(db)).find((row) => row.id === id) ?? null;
+	return (await listUpdatesForAdmin(db, { id }))[0] ?? null;
 }
 
 export async function createUpdate(
@@ -202,16 +215,20 @@ export async function setUpdateTranslation(
 export async function setUpdateSubprocessors(
 	db: Db,
 	postId: string,
-	subprocessorIds: readonly string[]
+	subprocessors: readonly AnnouncedSubprocessor[]
 ): Promise<void> {
 	// A repeated id would violate the join table's primary key.
-	const unique = [...new Set(subprocessorIds)];
+	const unique = dedupeBy(subprocessors, (item) => item.id);
 	await db.transaction(async (tx) => {
 		await tx.delete(updatePostSubprocessor).where(eq(updatePostSubprocessor.postId, postId));
 		if (unique.length > 0) {
-			await tx
-				.insert(updatePostSubprocessor)
-				.values(unique.map((subprocessorId) => ({ postId, subprocessorId })));
+			await tx.insert(updatePostSubprocessor).values(
+				unique.map((item) => ({
+					postId,
+					subprocessorId: item.id,
+					direction: item.direction
+				}))
+			);
 		}
 	});
 }

@@ -363,13 +363,21 @@ describe('update post subprocessor links', () => {
 			endedAt: null
 		});
 
-		await setUpdateSubprocessors(db, postId, [first, second]);
-		expect((await getUpdateForAdmin(db, postId))?.subprocessorIds.sort()).toEqual(
-			[first, second].sort()
+		await setUpdateSubprocessors(db, postId, [
+			{ id: first, direction: 'added' },
+			{ id: second, direction: 'removed' }
+		]);
+		expect(
+			(await getUpdateForAdmin(db, postId))?.subprocessors.sort((a, b) => a.id.localeCompare(b.id))
+		).toEqual(
+			[
+				{ id: first, direction: 'added' },
+				{ id: second, direction: 'removed' }
+			].sort((a, b) => a.id.localeCompare(b.id))
 		);
 
 		await setUpdateSubprocessors(db, postId, []);
-		expect((await getUpdateForAdmin(db, postId))?.subprocessorIds).toEqual([]);
+		expect((await getUpdateForAdmin(db, postId))?.subprocessors).toEqual([]);
 
 		await deleteUpdate(db, postId);
 		await deleteSubprocessor(db, first);
@@ -390,7 +398,7 @@ describe('update post subprocessor links', () => {
 			startedAt: null,
 			endedAt: null
 		});
-		await setUpdateSubprocessors(db, postId, [subId]);
+		await setUpdateSubprocessors(db, postId, [{ id: subId, direction: 'added' }]);
 
 		await deleteUpdate(db, postId);
 
@@ -421,7 +429,7 @@ describe('notice coverage', () => {
 		await updateSubprocessor(db, subId, { published: true });
 
 		const postId = await createUpdate(db, { slug: `link-${stamp}`, kind: 'subprocessor' });
-		await setUpdateSubprocessors(db, postId, [subId]);
+		await setUpdateSubprocessors(db, postId, [{ id: subId, direction: 'added' }]);
 
 		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBe('addition-unannounced');
 
@@ -430,6 +438,39 @@ describe('notice coverage', () => {
 
 		await updateUpdate(db, postId, { publishedAt: new Date('2026-02-01T00:00:00Z') });
 		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBeNull();
+
+		await deleteUpdate(db, postId);
+		await deleteSubprocessor(db, subId);
+	});
+
+	it('counts a live post for the change it records, wherever its date falls', async () => {
+		const stamp = `${Date.now()}-direction`;
+		const subId = await createSubprocessor(db, {
+			slug: `sub-${stamp}`,
+			name: 'E',
+			legalEntity: 'E GmbH',
+			country: 'DE',
+			region: 'EU',
+			hostingProvider: null,
+			dpaUrl: null,
+			startedAt: new Date('2026-06-01T00:00:00Z'),
+			endedAt: null
+		});
+		await updateSubprocessor(db, subId, { published: true });
+
+		const postId = await createUpdate(db, {
+			slug: `link-${stamp}`,
+			kind: 'subprocessor',
+			publishedAt: new Date('2026-05-01T00:00:00Z')
+		});
+		await setUpdateSubprocessors(db, postId, [{ id: subId, direction: 'removed' }]);
+		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBe('addition-unannounced');
+
+		await setUpdateSubprocessors(db, postId, [{ id: subId, direction: 'added' }]);
+		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBeNull();
+
+		await updateSubprocessor(db, subId, { endedAt: new Date('2026-07-01T00:00:00Z') });
+		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBe('removal-unannounced');
 
 		await deleteUpdate(db, postId);
 		await deleteSubprocessor(db, subId);

@@ -220,6 +220,34 @@ describe('a field this version added, left out by an older client', () => {
 			code: 'confirmation_required'
 		});
 	});
+
+	it('updates.update keeps the announced subprocessors, and refuses the field it replaced', async () => {
+		const sub = await newSubprocessor();
+		const post = await run('updates.create', { slug: slug(), kind: 'advisory' });
+		const base = (row: Row) => ({
+			id: row.id,
+			expectedUpdatedAt: row.updatedAt,
+			slug: row.slug,
+			kind: 'advisory',
+			publishedAt: null
+		});
+		const links = [{ id: sub.id, direction: 'removed' }];
+		const linked = await run('updates.update', { ...base(post), subprocessors: links });
+		const kept = await run('updates.update', base(linked));
+		expect(kept.subprocessors).toEqual(links);
+
+		expect(
+			await caught(run('updates.update', { ...base(kept), subprocessorIds: [sub.id] }))
+		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
+		expect(
+			await caught(run('updates.update', { ...base(kept), subprocessorIds: [sub.id] }, agent()))
+		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
+
+		const dated = { ...base(kept), publishedAt: '2030-01-01T00:00:00Z' };
+		expect(await caught(run('updates.update', dated, agent()))).toMatchObject({
+			code: 'confirmation_required'
+		});
+	});
 });
 
 describe('a request an agent left waiting before the upgrade', () => {
@@ -259,6 +287,28 @@ describe('a request an agent left waiting before the upgrade', () => {
 		expect(await run('controls.get', { id: control.id })).toMatchObject({ published: false });
 		expect(await eventCount('pending_action.confirmed', id)).toBe(0);
 		expect(await eventCount('control.published', control.id)).toBe(0);
+	});
+
+	it('is refused as outdated when it carries the replaced subprocessorIds', async () => {
+		const { db, schema } = await modules();
+		const post = await run('updates.create', { slug: slug(), kind: 'advisory' });
+		const input = {
+			id: post.id,
+			expectedUpdatedAt: post.updatedAt,
+			slug: post.slug,
+			kind: 'advisory',
+			publishedAt: '2030-01-01T00:00:00Z'
+		};
+		const { pendingActionId } = await caught(run('updates.update', input, agent()));
+		await db
+			.update(schema.pendingAction)
+			.set({ input: { ...input, subprocessorIds: [randomUUID()] } })
+			.where(eq(schema.pendingAction.id, pendingActionId!));
+		const { pending } = await modules();
+		expect(
+			await pending.confirmPendingAction(db, { id: pendingActionId!, staffId, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'precondition', reason: 'outdated' } });
+		expect(await eventCount('pending_action.confirmed', pendingActionId!)).toBe(0);
 	});
 
 	it('goes through when nothing in it changed', async () => {

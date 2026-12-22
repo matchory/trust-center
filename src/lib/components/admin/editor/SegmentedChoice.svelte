@@ -1,6 +1,7 @@
 <script lang="ts">
 	let {
 		legend,
+		legendHidden = false,
 		name,
 		options,
 		value,
@@ -9,6 +10,7 @@
 		onpick
 	}: {
 		legend: string;
+		legendHidden?: boolean;
 		name: string;
 		options: readonly { value: string; label: string }[];
 		value: string;
@@ -23,7 +25,7 @@
 </script>
 
 <fieldset class="grid gap-1.5">
-	<legend class="mb-1.5 text-sm font-medium text-ink">{legend}</legend>
+	<legend class={legendHidden ? 'sr-only' : 'mb-1.5 text-sm font-medium text-ink'}>{legend}</legend>
 	<div class="flex w-fit flex-wrap gap-1 rounded-lg border border-line-strong p-1">
 		{#each options as option (option.value)}
 			<label

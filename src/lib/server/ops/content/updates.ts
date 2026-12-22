@@ -1,8 +1,13 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { Word } from '../sentences';
-import { eq } from 'drizzle-orm';
+import type { Locale, Word } from '../sentences';
+import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { UPDATE_KINDS, type UpdateKind } from '../../../content-types';
+import {
+	ANNOUNCED_CHANGES,
+	UPDATE_KINDS,
+	type AnnouncedChange,
+	type UpdateKind
+} from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -16,22 +21,30 @@ import {
 	type AdminUpdate
 } from '../../content/updates';
 import type { Db } from '../../db';
-import { updatePost, updatePostSubprocessor, updatePostTranslation } from '../../db/schema';
+import {
+	subprocessor,
+	updatePost,
+	updatePostSubprocessor,
+	updatePostTranslation
+} from '../../db/schema';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	changesOf,
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
-	idListField,
+	ID_LIST_MAX,
 	lockCurrent,
 	named,
+	quoted,
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -47,9 +60,19 @@ const updateAdmin = z.object({
 	publishedAt: z.string().nullable(),
 	translations: z.array(z.object({ locale: z.string(), title: z.string(), body: z.string() })),
 	titles: z.record(z.string(), z.string()),
-	subprocessorIds: z.array(z.string()),
+	subprocessors: z.array(z.object({ id: z.string(), direction: z.enum(ANNOUNCED_CHANGES) })),
 	updatedAt: z.string()
 });
+
+const announcedField = z
+	.array(z.object({ id: z.string().uuid(), direction: z.enum(ANNOUNCED_CHANGES) }))
+	.max(ID_LIST_MAX)
+	.refine((items) => new Set(items.map((item) => item.id)).size === items.length, {
+		message: 'a subprocessor is named once, with one direction'
+	});
+
+const announcedKeys = (items: readonly { id: string; direction: string }[]) =>
+	items.map((item) => `${item.id}:${item.direction}`);
 
 const byId = z.object({ id: z.string().uuid() });
 
@@ -67,12 +90,13 @@ async function adminShape(db: Db, id: string) {
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, updatePostTranslation.postId, updatePostTranslation.title, id);
 
-const TRANSLATED = { required: ['title', 'body'] } as const;
-
-const REVIEWED = {
-	slug: m.pending_field_slug,
-	subprocessorIds: m.pending_field_announced
+const TRANSLATED = {
+	table: updatePost,
+	owner: updatePostTranslation.postId,
+	required: ['title', 'body']
 } as const;
+
+const REVIEWED = { slug: m.pending_field_slug, subprocessors: m.pending_field_announced } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -92,6 +116,50 @@ const audited = (ctx: OpContext, id: string) => ({
 	ip: ctx.ip,
 	ua: ctx.ua
 });
+
+const comparable = <I extends { subprocessors?: { id: string; direction: string }[] }>(
+	input: I,
+	current: { subprocessors: string[] }
+) => ({
+	...input,
+	subprocessors: input.subprocessors ? announcedKeys(input.subprocessors) : current.subprocessors
+});
+
+const ANNOUNCES = {
+	added: {
+		now: m.pending_announce_added,
+		instead: m.pending_announce_added_instead,
+		dropped: m.pending_announce_added_dropped
+	},
+	removed: {
+		now: m.pending_announce_removed,
+		instead: m.pending_announce_removed_instead,
+		dropped: m.pending_announce_removed_dropped
+	}
+} as const;
+
+function linkChanges(
+	next: readonly { id: string; direction: AnnouncedChange }[],
+	now: readonly { id: string; direction: string }[],
+	names: Record<string, string>,
+	locale: Locale
+): string[] {
+	const name = (id: string) => quoted(names[id] ?? null, id);
+	const before = new Map(now.map((link) => [link.id, link.direction as AnnouncedChange]));
+	const after = new Map(next.map((link) => [link.id, link.direction]));
+	const changes: string[] = [];
+	for (const [id, direction] of after) {
+		const was = before.get(id);
+		if (was === direction) continue;
+		changes.push(ANNOUNCES[direction][was ? 'instead' : 'now']({ name: name(id) }, { locale }));
+	}
+	for (const [id, was] of before) {
+		if (!after.has(id)) {
+			changes.push(ANNOUNCES[was].dropped({ name: name(id) }, { locale }));
+		}
+	}
+	return changes;
+}
 
 const sameInstant = (a: string | null, b: string | null) =>
 	a === null || b === null ? a === b : Date.parse(a) === Date.parse(b);
@@ -169,13 +237,13 @@ export const updateUpdateOp = defineOperation({
 	name: 'updates.update',
 	title: 'Edit update',
 	summary:
-		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors (the complete set of ids). Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change. When an admin has put updates under review, any change to a dated one waits.",
+		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors: the complete set, each with the change the update announces (added or removed), which is what the subprocessor list's notice warnings read; left out, they are unchanged. Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change. When an admin has put updates under review, any change to a dated one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
-		update_post_subprocessor_subprocessor_id_subprocessor_id_fk: 'subprocessorIds'
+		update_post_subprocessor_subprocessor_id_subprocessor_id_fk: 'subprocessors'
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -183,8 +251,10 @@ export const updateUpdateOp = defineOperation({
 		slug: slugField,
 		kind: z.enum(UPDATE_KINDS),
 		publishedAt: z.iso.datetime({ offset: true }).nullable(),
-		subprocessorIds: idListField
+		// Optional: older clients do not send it, and their links must stay.
+		subprocessors: announcedField.optional()
 	}),
+	replaced: { subprocessorIds: 'replaced by subprocessors, a list of { id, direction }' },
 	output: updateAdmin,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
@@ -199,13 +269,31 @@ export const updateUpdateOp = defineOperation({
 			.for('update');
 		if (!row) return null;
 		const links = await ctx.db
-			.select({ subprocessorId: updatePostSubprocessor.subprocessorId })
+			.select({
+				id: updatePostSubprocessor.subprocessorId,
+				direction: updatePostSubprocessor.direction
+			})
 			.from(updatePostSubprocessor)
 			.where(eq(updatePostSubprocessor.postId, input.id));
+		const ids = [
+			...new Set([
+				...links.map((link) => link.id),
+				...(input.subprocessors ?? []).map((item) => item.id)
+			])
+		];
+		const names =
+			ids.length === 0
+				? []
+				: await ctx.db
+						.select({ id: subprocessor.id, name: subprocessor.name })
+						.from(subprocessor)
+						.where(inArray(subprocessor.id, ids));
 		return {
 			...row,
 			publishedAt: row.publishedAt?.toISOString() ?? null,
-			subprocessorIds: links.map((link) => link.subprocessorId),
+			subprocessors: announcedKeys(links),
+			links,
+			subprocessorNames: Object.fromEntries(names.map((item) => [item.id, item.name])),
 			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
 		};
 	},
@@ -218,7 +306,7 @@ export const updateUpdateOp = defineOperation({
 		const nothingElse =
 			input.slug === current.slug &&
 			(!dating || input.kind === current.kind) &&
-			sameSet(input.subprocessorIds, current.subprocessorIds);
+			sameSet(comparable(input, current).subprocessors, current.subprocessors);
 		if (!nothingElse) {
 			throw new OpError('invalid', {
 				field: dating ? 'publishedAt' : 'kind',
@@ -229,10 +317,12 @@ export const updateUpdateOp = defineOperation({
 		}
 		return 'confirm';
 	},
+	// The announced subprocessors feed only the console's warnings, so an agent may set them.
 	review: {
 		type: 'updates',
 		when: (input, current) =>
-			current?.publishedAt != null && changesOf(input, current, REVIEWED).length > 0
+			current?.publishedAt != null &&
+			changesOf(comparable(input, current), current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
@@ -242,7 +332,12 @@ export const updateUpdateOp = defineOperation({
 			if (input.kind === current.kind) {
 				return reviewedChange(
 					m.pending_item_update_dated({ label }, { locale }),
-					changesOf(input, current, REVIEWED, ['subprocessorIds'], locale),
+					[
+						...changesOf(input, current, { slug: REVIEWED.slug }, [], locale),
+						...(input.subprocessors
+							? linkChanges(input.subprocessors, current.links, current.subprocessorNames, locale)
+							: [])
+					],
 					locale
 				);
 			}
@@ -262,14 +357,20 @@ export const updateUpdateOp = defineOperation({
 		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
 		const publishedAt = input.publishedAt === null ? null : new Date(input.publishedAt);
 		await updateUpdate(ctx.db, input.id, { slug: input.slug, kind: input.kind, publishedAt });
-		await setUpdateSubprocessors(ctx.db, input.id, input.subprocessorIds);
+		if (input.subprocessors) {
+			await setUpdateSubprocessors(ctx.db, input.id, input.subprocessors);
+		}
+		const shape = await adminShape(ctx.db, input.id);
+		// `subprocessorIds` names every one, removals included: its meaning in the log is permanent.
 		const meta = {
 			slug: input.slug,
 			kind: input.kind,
 			publishedAt: publishedAt?.toISOString() ?? null,
-			subprocessorIds: input.subprocessorIds
+			subprocessorIds: shape.subprocessors.map((item) => item.id),
+			removedSubprocessorIds: shape.subprocessors
+				.filter((item) => item.direction === 'removed')
+				.map((item) => item.id)
 		};
-		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction(
 				'update',
@@ -290,8 +391,7 @@ export const updateUpdateOp = defineOperation({
 export const setUpdateTranslations = defineOperation({
 	name: 'updates.set_translations',
 	title: 'Set update translations',
-	summary:
-		"Write an update's title and body (both required) per locale. A locale left out is unchanged. When an admin has put updates under review, a change to a dated one waits for your person.",
+	summary: `Write an update's title and body (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put updates under review, a change to a dated one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -307,6 +407,7 @@ export const setUpdateTranslations = defineOperation({
 			.from(updatePost)
 			.where(eq(updatePost.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'updates', when: (_input, current) => current?.publishedAt != null },
@@ -318,8 +419,7 @@ export const setUpdateTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateUpdate(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);

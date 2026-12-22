@@ -183,6 +183,13 @@ const KINDS: Kind[] = [
 		required: { label: 'MFA', statement: 'Everywhere' }
 	},
 	{
+		plural: 'updates',
+		write: 'set_translations',
+		table: 'updatePost',
+		required: { title: 'Notice', body: 'Text' },
+		extra: async () => ({ kind: 'advisory' })
+	},
+	{
 		plural: 'control_groups',
 		write: 'update',
 		table: 'controlGroup',

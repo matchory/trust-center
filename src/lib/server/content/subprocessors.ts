@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import type { AnnouncedChange } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { lastPosition, writeOrder } from './positions';
 import { hasTranslation } from './translated';
@@ -161,22 +162,13 @@ export type NoticeCoverage = 'addition-unannounced' | 'removal-unannounced' | nu
 /** Callers must pass live posts only: a draft or scheduled post has told nobody anything. */
 export function noticeCoverage(input: {
 	published: boolean;
-	startedAt: Date | null;
 	endedAt: Date | null;
-	coveringPublishedAt: readonly Date[];
+	announced: readonly AnnouncedChange[];
 }): NoticeCoverage {
 	if (!input.published) return null;
 
-	// The upper bound keeps a removal's announcement from covering an unannounced addition.
-	const covers = (lower: Date | null, upper: Date | null): boolean =>
-		input.coveringPublishedAt.some(
-			(at) =>
-				(lower === null || at.getTime() >= lower.getTime()) &&
-				(upper === null || at.getTime() < upper.getTime())
-		);
-
-	if (input.endedAt && !covers(input.endedAt, null)) return 'removal-unannounced';
-	if (!covers(input.startedAt, input.endedAt)) return 'addition-unannounced';
+	if (input.endedAt && !input.announced.includes('removed')) return 'removal-unannounced';
+	if (!input.announced.includes('added')) return 'addition-unannounced';
 	return null;
 }
 
@@ -200,7 +192,7 @@ export async function listSubprocessorsForAdmin(
 		db
 			.select({
 				subprocessorId: updatePostSubprocessor.subprocessorId,
-				publishedAt: updatePost.publishedAt
+				direction: updatePostSubprocessor.direction
 			})
 			.from(updatePostSubprocessor)
 			.innerJoin(updatePost, eq(updatePost.id, updatePostSubprocessor.postId))
@@ -232,21 +224,24 @@ export async function listSubprocessorsForAdmin(
 			})),
 		coverage: noticeCoverage({
 			published: row.published,
-			startedAt: row.startedAt,
 			endedAt: row.endedAt,
-			coveringPublishedAt: covering
+			announced: covering
 				.filter((item) => item.subprocessorId === row.id)
-				.map((item) => item.publishedAt)
-				.filter((publishedAt): publishedAt is Date => publishedAt !== null)
+				.map((item) => item.direction as AnnouncedChange)
 		})
 	}));
 }
 
 export async function listSubprocessorOptions(
 	db: Db
-): Promise<{ id: string; slug: string; name: string }[]> {
+): Promise<{ id: string; slug: string; name: string; endedAt: Date | null }[]> {
 	return db
-		.select({ id: subprocessor.id, slug: subprocessor.slug, name: subprocessor.name })
+		.select({
+			id: subprocessor.id,
+			slug: subprocessor.slug,
+			name: subprocessor.name,
+			endedAt: subprocessor.endedAt
+		})
 		.from(subprocessor)
 		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
 }

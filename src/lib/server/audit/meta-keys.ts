@@ -362,6 +362,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'kind',
 		'publishedAt',
 		'subprocessorIds',
+		'removedSubprocessorIds',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -372,6 +373,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'kind',
 		'publishedAt',
 		'subprocessorIds',
+		'removedSubprocessorIds',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'

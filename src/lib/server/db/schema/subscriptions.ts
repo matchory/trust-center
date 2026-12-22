@@ -77,7 +77,14 @@ export const updatePostSubprocessor = pgTable(
 			.references(() => updatePost.id, { onDelete: 'cascade' }),
 		subprocessorId: uuid('subprocessor_id')
 			.notNull()
-			.references(() => subprocessor.id, { onDelete: 'cascade' })
+			.references(() => subprocessor.id, { onDelete: 'cascade' }),
+		direction: text('direction').notNull()
 	},
-	(table) => [primaryKey({ columns: [table.postId, table.subprocessorId] })]
+	(table) => [
+		primaryKey({ columns: [table.postId, table.subprocessorId] }),
+		check(
+			'update_post_subprocessor_direction_check',
+			sql`${table.direction} IN ('added', 'removed')`
+		)
+	]
 );
