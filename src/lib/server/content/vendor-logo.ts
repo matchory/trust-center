@@ -64,14 +64,24 @@ interface Icon {
 
 const ATTRIBUTE = /([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
 
-/** `&amp;` and its siblings, as an `href` in HTML may spell them. */
+const ENTITY: Record<string, string> = {
+	'&amp;': '&',
+	'&quot;': '"',
+	'&#39;': "'",
+	'&apos;': "'",
+	'&lt;': '<',
+	'&gt;': '>'
+};
+
+/**
+ * `&amp;` and its siblings, as an `href` in HTML may spell them. In one pass:
+ * one after another, the `&` of an unescaped `&amp;lt;` would start a second.
+ */
 function unescapeHtml(value: string): string {
-	return value
-		.replace(/&amp;/gi, '&')
-		.replace(/&quot;/gi, '"')
-		.replace(/&#39;|&apos;/gi, "'")
-		.replace(/&lt;/gi, '<')
-		.replace(/&gt;/gi, '>');
+	return value.replace(
+		/&(?:amp|quot|#39|apos|lt|gt);/gi,
+		(entity) => ENTITY[entity.toLowerCase()]!
+	);
 }
 
 /**

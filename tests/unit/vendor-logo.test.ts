@@ -183,6 +183,11 @@ describe('declaredIcons', () => {
 			'https://www.acme.example/x.ico?a=1&b=2'
 		]);
 	});
+
+	it('unescapes an address once', () => {
+		const html = '<link rel="icon" href="/x.ico?q=&amp;lt;">';
+		expect(declaredIcons(html, base, 'acme.example').map((url) => url.search)).toEqual(['?q=&lt;']);
+	});
 });
 
 describe('fetchVendorLogo', () => {

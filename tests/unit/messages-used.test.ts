@@ -11,7 +11,7 @@ import { catalog } from '../helpers/messages';
  */
 const code = (text: string) =>
 	text
-		.replace(/<!--[\s\S]*?-->/g, '')
+		.replace(/<!--[\s\S]*?-->/g, ' ')
 		.replace(/(^|[\s({])\/\*[\s\S]*?\*\//g, '$1')
 		.replace(/(^|\s)\/\/.*$/gm, '$1');
 

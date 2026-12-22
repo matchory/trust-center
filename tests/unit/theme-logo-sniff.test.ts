@@ -28,5 +28,15 @@ describe('sniffLogoType', () => {
 		expect(sniffLogoType(bytes('<html><svg></svg></html>'))).toBeNull();
 		expect(sniffLogoType(bytes('<svgfoo>'))).toBeNull();
 		expect(sniffLogoType(new Uint8Array([]))).toBeNull();
+		expect(sniffLogoType(bytes('<!-- never closed <svg>'))).toBeNull();
+	});
+
+	// One pattern over the whole prologue tried every way to split the comments
+	// between its repetitions, and doubled its time with each one.
+	it('answers at once for a file of nothing but comments', () => {
+		const started = performance.now();
+		expect(sniffLogoType(bytes('<!---->'.repeat(26) + 'x'))).toBeNull();
+		expect(sniffLogoType(bytes('<!---->'.repeat(26) + '<svg>'))).toBe('image/svg+xml');
+		expect(performance.now() - started).toBeLessThan(100);
 	});
 });

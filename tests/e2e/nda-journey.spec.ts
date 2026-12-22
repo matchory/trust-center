@@ -193,8 +193,8 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	const recordName = `${agreementName} v1 (Zustimmungsnachweis).pdf`;
 	expect(record.headers()['content-disposition']).toBe(
 		`attachment; filename="${recordName}"; filename*=UTF-8''${encodeURIComponent(recordName)
-			.replace('(', '%28')
-			.replace(')', '%29')}`
+			.replaceAll('(', '%28')
+			.replaceAll(')', '%29')}`
 	);
 	expect(await drawnText(await record.body())).toContain('Šimon Čech');
 });

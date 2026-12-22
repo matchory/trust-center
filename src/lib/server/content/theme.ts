@@ -276,7 +276,28 @@ export function sniffLogoType(
 	const head = new TextDecoder('utf-8', { fatal: false })
 		.decode(bytes.subarray(0, 4096))
 		.replace(/^\ufeff/, '');
-	return SVG_START.test(head) ? 'image/svg+xml' : null;
+	return startsAsSvg(head) ? 'image/svg+xml' : null;
 }
 
-const SVG_START = /^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s>]/i;
+/**
+ * Step by step rather than one pattern: a repeated group around a comment can
+ * split a run of comments in exponentially many ways, so 4 KB of them would
+ * have held the process.
+ */
+function startsAsSvg(head: string): boolean {
+	let rest = head
+		.trimStart()
+		.replace(/^<\?xml[^>]*>/i, '')
+		.trimStart();
+	for (;;) {
+		if (rest.startsWith('<!--')) {
+			const end = rest.indexOf('-->', 4);
+			if (end === -1) return false;
+			rest = rest.slice(end + 3).trimStart();
+			continue;
+		}
+		const doctype = /^<!DOCTYPE[^>]*>/i.exec(rest);
+		if (!doctype) return /^<svg[\s>]/i.test(rest);
+		rest = rest.slice(doctype[0].length).trimStart();
+	}
+}
