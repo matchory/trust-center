@@ -30,6 +30,10 @@
 	// `setMarkdown`, which the page calls when an import returns.
 	// svelte-ignore state_referenced_locally
 	let markdown = $state(value);
+	/** An editor stands over the field, which until then is the way to write. */
+	let ready = $state(false);
+	/** The editor could not be built, so the field is no longer kept back for it. */
+	let failed = $state(false);
 	let host: HTMLDivElement | undefined = $state();
 	let field: HTMLTextAreaElement | undefined = $state();
 	let editor: Editor | null = null;
@@ -44,6 +48,13 @@
 	 * §5.1 puts the control at the server, not at the editor's schema.
 	 */
 	let writtenFromOutside = false;
+	/**
+	 * The text the editor was built from, and how the editor writes that same
+	 * document. The two differ in a closing line break or a list's marker, so a
+	 * text changed and put back would otherwise read as an edit nobody made.
+	 */
+	let original: { text: string; written: string } | null = null;
+	const written = (text: string) => (text === original?.written ? original.text : text);
 
 	/**
 	 * The editor's document reached the field: tell the page, then let the save
@@ -76,9 +87,29 @@
 
 	function remount(): Promise<void> {
 		building = building.then(async () => {
-			await editor?.destroy();
-			editor = null;
-			if (!gone) await mount();
+			readMarkdown = null;
+			original = null;
+			try {
+				await editor?.destroy();
+				editor = null;
+				if (gone) return;
+				await mount();
+				ready = editor !== null;
+				failed = false;
+			} catch (cause) {
+				// Said and not thrown: a rejected chain would refuse every later
+				// build too. The field takes over, holding the text as it is.
+				console.error('The text editor could not be started', cause);
+				editor = null;
+				readMarkdown = null;
+				original = null;
+				// What a half-built editor left behind: this element is the editor's,
+				// and Svelte puts nothing in it.
+				// eslint-disable-next-line svelte/no-dom-manipulating
+				host?.replaceChildren();
+				ready = false;
+				failed = true;
+			}
 		});
 		return building;
 	}
@@ -100,6 +131,7 @@
 		]);
 
 		const root = host;
+		const text = markdown;
 
 		editor = await Editor.make()
 			.config((ctx) => {
@@ -108,9 +140,9 @@
 					...options,
 					attributes: { 'aria-label': label }
 				}));
-				ctx.set(defaultValueCtx, markdown);
+				ctx.set(defaultValueCtx, text);
 				ctx.get(listenerCtx).markdownUpdated((_, next) => {
-					markdown = next;
+					markdown = written(next);
 					writtenFromOutside = false;
 					changed();
 				});
@@ -121,6 +153,7 @@
 
 		readMarkdown = () =>
 			editor?.action((ctx) => ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)) ?? markdown;
+		original = { text, written: readMarkdown() };
 	}
 
 	type Preset = typeof import('@milkdown/preset-commonmark');
@@ -183,7 +216,7 @@
 		if (!field || event.target !== field.form || !readMarkdown) return;
 		if (writtenFromOutside) return;
 
-		markdown = readMarkdown();
+		markdown = written(readMarkdown());
 		field.value = markdown;
 	}
 
@@ -210,13 +243,22 @@
 {:else}
 	<div bind:this={host} data-testid="{testId}-editor"></div>
 	<!-- Hidden, not absent: this is the field the form posts, and the editor is
-	     a view over it. -->
+	     a view over it. Shown while there is no editor, which without a script is
+	     always; with one it is held back a moment, so it does not flash up before
+	     the editor (app.css). The default follows the text, because a save resets
+	     its form and would otherwise leave the field empty. -->
 	<textarea
 		bind:this={field}
 		data-testid={testId}
 		{name}
-		hidden
+		hidden={ready}
+		aria-label={label}
+		rows="12"
+		class="w-full rounded-lg border border-line-strong bg-panel px-3 py-2 font-mono text-base text-ink {failed
+			? ''
+			: 'script-waiting'}"
 		bind:value={markdown}
+		defaultValue={markdown}
 		oninput={(event) => {
 			writtenFromOutside = true;
 			onchange?.(event.currentTarget.value);

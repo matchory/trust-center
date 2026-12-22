@@ -133,13 +133,13 @@
 <p class="sr-only" aria-live="polite">{mounted && changed.length > 0 ? summary : ''}</p>
 
 <!-- Always there without JavaScript, where nothing can tell whether anything
-     changed; hidden with it until something has. `save-bar-waiting` (app.css)
+     changed; hidden with it until something has. `script-waiting` (app.css)
      keeps the server's copy from flashing up while the page starts. -->
 {#if !mounted || changed.length > 0}
 	<div
 		data-testid="save-bar"
 		class="sticky bottom-0 z-10 mt-6 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-5 py-3 shadow-lg
-			{mounted ? '' : 'save-bar-waiting'}"
+			{mounted ? '' : 'script-waiting'}"
 	>
 		{#if mounted}
 			<span class="size-2 shrink-0 rounded-full bg-warn" aria-hidden="true"></span>

@@ -560,17 +560,29 @@
    drawing it at once made it flash on every load. Held back rather than left
    out: a page whose script is slow or never arrives still needs its save, so
    the bar appears after three seconds unless the script has taken over. A
-   browser without scripting, or without this media feature, shows it at once. */
+   browser without scripting, or without this media feature, shows it at once.
+   The same for the plain field an agreement's text editor replaces. */
 @media (scripting: enabled) {
-	.save-bar-waiting {
-		animation: save-bar-waiting 0s 3s backwards;
+	.script-waiting {
+		animation: script-waiting 0s 3s backwards;
 	}
 }
 
-@keyframes save-bar-waiting {
+@keyframes script-waiting {
 	from,
 	to {
 		visibility: hidden;
+	}
+}
+
+/* A language's fields are behind its tab, which only a script opens. In `base`,
+   because the reset's `[hidden]` is `!important` there and an important rule
+   in an earlier layer beats one outside it. */
+@layer base {
+	@media (scripting: none) {
+		.locale-pane[hidden] {
+			display: block !important;
+		}
 	}
 }
 

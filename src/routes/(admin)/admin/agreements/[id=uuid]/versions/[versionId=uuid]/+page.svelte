@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { untrack } from 'svelte';
+	import { browser } from '$app/env';
+	import { onMount, untrack } from 'svelte';
 	import { markdownElements, versionStanding } from '#lib/admin/agreements.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
@@ -48,7 +49,16 @@
 	// What is in each editor now, for the live preview and the tab's state.
 	// Seeded from the saved text; the editor reports every change after that.
 	// svelte-ignore state_referenced_locally
-	let texts = $state<Record<string, string>>({ ...data.bodies });
+	let texts = $state<Record<string, string>>({ ...data.bodies, ...importedText() });
+
+	/**
+	 * An import answered without a script, or before the page started: the server
+	 * draws it into the field and the preview.
+	 */
+	function importedText(): Record<string, string> {
+		const answer = form && 'imported' in form ? form.imported : null;
+		return answer ? { [answer.locale]: answer.markdown } : {};
+	}
 
 	// One handle per locale so an import result can be pushed into the right
 	// editor. `bind:this` on a keyed each is how a parent reaches a child
@@ -68,6 +78,12 @@
 		untrack(() => editors[imported.locale]?.setMarkdown(imported.markdown));
 	});
 
+	// Until the page has started, nothing can compare the import with what is
+	// saved, so it counts as unsaved: publishing would publish the saved text.
+	let started = $state(false);
+	onMount(() => (started = true));
+	const unsaved = $derived(dirty || (!started && imported !== null));
+
 	// The import whose text was since saved or discarded: what it left out is
 	// about a text no longer waiting in the editor.
 	let settled = $state.raw<object | null>(null);
@@ -75,8 +91,10 @@
 	// After a save or a discard the editors hold the saved text again.
 	let wasDirty = false;
 	$effect(() => {
-		if (!dirty) texts = { ...data.bodies };
-		if (wasDirty && !dirty) settled = untrack(() => imported);
+		if (wasDirty && !dirty) {
+			texts = { ...data.bodies };
+			settled = untrack(() => imported);
+		}
 		wasDirty = dirty;
 	});
 
@@ -285,12 +303,17 @@
 									: null}
 								errorTestId="body-error-{locale}"
 							>
+								<!-- The import is the server's to draw. In the browser the field starts
+								     from the saved text and the effect above applies it, or the save
+								     bar would take the import for what is saved. -->
 								<MarkdownEditor
 									bind:this={editors[locale]}
 									name="body.{locale}"
 									testId="body-{locale}"
 									label="{m.admin_agreement_body()} ({endonym(locale)})"
-									value={data.bodies[locale] ?? ''}
+									value={(browser ? undefined : importedText()[locale]) ??
+										data.bodies[locale] ??
+										''}
 									onchange={(markdown) => (texts[locale] = markdown)}
 								/>
 							</Field>
@@ -342,7 +365,7 @@
 								version: version.version,
 								sentence: publishSentence
 							})}
-							disabled={dirty || !!publishBlocked}
+							disabled={unsaved || !!publishBlocked}
 							describedBy={publishHintId}
 						>
 							{#snippet fields()}
@@ -357,7 +380,7 @@
 							<p id={publishHintId} data-testid="version-incomplete" class="text-ink-muted">
 								{publishBlocked}
 							</p>
-						{:else if dirty}
+						{:else if unsaved}
 							<p id={publishHintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
 						{/if}
 					</div>
@@ -398,28 +421,21 @@
 				<!-- A new draft starting from this version's text, posted to the
 				     agreement's own action; not while this text has unsaved edits,
 				     which the new draft would not carry. -->
-				<form
-					method="POST"
+				<ConfirmAction
 					action={`${localizePath(`/admin/agreements/${data.template.id}`, data.locale)}?/createVersion`}
-					use:enhance={guardSubmit}
-					class="grid gap-2"
+					testId="version-copy"
+					tone="neutral"
+					label={m.admin_agreement_new_version_from_this()}
+					sentence={m.admin_agreement_new_version_copy_confirm({
+						version: nextVersion,
+						from: version.version
+					})}
+					disabled={unsaved}
 				>
-					<input type="hidden" name="copyFrom" value={version.id} />
-					<Button
-						data-testid="version-copy"
-						class="justify-self-start"
-						disabled={dirty}
-						onclick={(event) => {
-							const question = m.admin_agreement_new_version_copy_confirm({
-								version: nextVersion,
-								from: version.version
-							});
-							if (!confirm(question)) event.preventDefault();
-						}}
-					>
-						{m.admin_agreement_new_version_from_this()}
-					</Button>
-				</form>
+					{#snippet fields()}
+						<input type="hidden" name="copyFrom" value={version.id} />
+					{/snippet}
+				</ConfirmAction>
 
 				{#if form?.field === 'retire' && form.message === 'not-published'}
 					<p data-testid="version-retire-not-published" class="text-danger">

@@ -138,10 +138,15 @@
 	<div
 		id="locale-pane-{locale}"
 		hidden={layout === 'tabs' && locale !== active}
-		class={layout === 'stacked' && state.missing > 0
+		class="locale-pane {layout === 'stacked' && state.missing > 0
 			? 'rounded-md border border-warn/30 bg-warn-surface p-3'
-			: ''}
+			: ''}"
 	>
+		{#if layout === 'tabs'}
+			<!-- The tabs need a script. Without one every pane is shown (app.css),
+			     so each says which language it is. -->
+			<noscript><p class="mt-4 mb-2 font-medium" lang={locale}>{endonym(locale)}</p></noscript>
+		{/if}
 		{#if layout === 'stacked'}
 			<p class="mb-2 text-xs {state.missing > 0 ? 'text-warn' : 'text-ink-muted'}">
 				<!-- A colon, not a middle dot: the console uses none in a label. -->

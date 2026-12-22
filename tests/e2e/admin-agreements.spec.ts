@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
 	createVersion,
@@ -104,14 +105,10 @@ test('a new version is started from the rail only once confirmed', async ({ page
 	await awaitHydration(page);
 	const agreement = page.url();
 
-	// Dismissed, nothing is posted and the agreement still has no version.
-	let question = '';
-	page.once('dialog', (dialog) => {
-		question = dialog.message();
-		void dialog.dismiss();
-	});
-	await page.getByTestId('agreement-new-version').click();
-	await expect.poll(() => question).toContain('Fassung 1 als leeren Entwurf anlegen?');
+	// Asked and left there, nothing is posted and the agreement still has no version.
+	expect(await openConfirm(page, 'agreement-new-version')).toContain(
+		'Fassung 1 als leeren Entwurf anlegen?'
+	);
 	await gotoAdmin(page, agreement);
 	await expect(page.getByTestId('agreement-versions-empty')).toBeVisible();
 
@@ -372,6 +369,144 @@ test('imports arriving while the editor is still starting leave one editor', asy
 	await expect(page.getByTestId('body-de')).toHaveValue(/Zweiter Import/);
 });
 
+// The save resets its form, and the field behind the editor has to come out of
+// that holding the saved text: it is what the next change is measured against.
+test('after a save, clearing a text is a change and restoring it is none', async ({ page }) => {
+	await gotoAdmin(page, await draftVersion(page));
+	for (const locale of ['de', 'en']) await fillBody(page, locale, `Gespeichert ${locale}.`);
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await gotoAdmin(page, page.url().replace(/\?.*$/, ''));
+
+	const surface = page.getByTestId('body-de-editor').locator('.ProseMirror');
+	const publish = page.getByTestId('version-publish');
+	await surface.click();
+	await page.keyboard.press('ControlOrMeta+End');
+	await page.keyboard.type(' Mehr.');
+	await expect(page.getByTestId('body-de')).toHaveValue(/Mehr/);
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+	await expect(page.getByTestId('body-de')).toHaveValue(/^Gespeichert de\. Mehr\.\s*$/);
+	await expect(publish).toBeEnabled();
+
+	// Changed and put back: nothing to save.
+	await surface.click();
+	await page.keyboard.press('ControlOrMeta+End');
+	await page.keyboard.type('x');
+	await expect(page.getByTestId('save-bar')).toBeVisible();
+	await expect(publish).toBeDisabled();
+	await page.keyboard.press('Backspace');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+	await expect(publish).toBeEnabled();
+
+	// Cleared: the saved text is not what the page shows.
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Delete');
+	await expect(surface).toHaveText('');
+	await expect(page.getByTestId('save-bar')).toBeVisible();
+	await expect(publish).toBeDisabled();
+});
+
+// The server trims what it stores and the editor writes a closing line break,
+// so the loaded text and the restored one differ by it.
+test('a loaded text changed and put back leaves nothing to save', async ({ page }) => {
+	await gotoAdmin(page, await draftVersion(page));
+	for (const locale of ['de', 'en']) await fillBody(page, locale, `* ${locale}`);
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await gotoAdmin(page, page.url().replace(/\?.*$/, ''));
+
+	await page.getByTestId('body-de-editor').locator('.ProseMirror').click();
+	await page.keyboard.press('ControlOrMeta+End');
+	await page.keyboard.type('x');
+	await expect(page.getByTestId('save-bar')).toBeVisible();
+	await page.keyboard.press('Backspace');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+});
+
+test('an editor that could not be built is built again by the next import', async ({ page }) => {
+	const url = await draftVersion(page);
+	await page.addInitScript(() => {
+		let failed = 0;
+		const observe = MutationObserver.prototype.observe;
+		MutationObserver.prototype.observe = function (target, options) {
+			// Both languages' editors, once each.
+			if (target instanceof Element && target.classList.contains('ProseMirror') && failed < 2) {
+				failed += 1;
+				throw new Error('No editor this time');
+			}
+			return observe.call(this, target, options);
+		};
+	});
+	await page.goto(url);
+	// The field itself, until there is an editor over it.
+	await expect(page.getByTestId('body-de')).toBeVisible();
+
+	await importBody(page, 'de', {
+		name: 'nda.docx',
+		mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+		buffer: Buffer.from(docxWith([{ text: 'Importierter Text.' }]))
+	});
+	const surface = page.getByTestId('body-de-editor').locator('.ProseMirror');
+	await expect(surface).toHaveCount(1);
+	await expect(surface).toHaveText('Importierter Text.');
+	await expect(page.getByTestId('body-de')).toBeHidden();
+	await expect(page.getByTestId('save-bar')).toBeVisible();
+});
+
+test.describe('an agreement version without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	/** A draft, made over the forms alone. */
+	async function draftWithoutScript(page: Page) {
+		await signInAsAdmin(page);
+		await page.goto('/de/admin/agreements/new');
+		await page.getByTestId('agreement-name').fill(`noscript-${Date.now()}`);
+		await page.getByTestId('save-bar-save').click();
+		await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
+		await openConfirm(page, 'agreement-new-version');
+		await page.getByTestId('agreement-new-version-confirm').click();
+		await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
+		return page.url();
+	}
+
+	test('its text is written and saved in every language', async ({ page }) => {
+		const url = await draftWithoutScript(page);
+		for (const locale of ['de', 'en']) {
+			const field = page.getByTestId(`body-${locale}`);
+			await expect(field).toBeVisible({ timeout: 1000 });
+			await field.fill(`Text ${locale}.`);
+		}
+		await page.getByTestId('save-bar-save').click();
+		await page.goto(url);
+		await expect(page.getByTestId('body-de')).toHaveValue('Text de.');
+		await expect(page.getByTestId('body-en')).toHaveValue('Text en.');
+	});
+
+	test('an import lands in the field, unsaved, and publishing waits', async ({ page }) => {
+		const url = await draftWithoutScript(page);
+		for (const locale of ['de', 'en']) {
+			await page.getByTestId(`body-${locale}`).fill(`Gespeichert ${locale}.`);
+		}
+		await page.getByTestId('save-bar-save').click();
+		await page.goto(url);
+		await expect(page.getByTestId('version-publish')).toBeVisible();
+
+		await page.getByTestId('import-file-de').setInputFiles({
+			name: 'nda.docx',
+			mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+			buffer: Buffer.from(docxWith([{ text: 'Importierter Text.' }]))
+		});
+		await page.getByTestId('import-submit-de').click();
+		await expect(page.getByTestId('body-de')).toHaveValue(/Importierter Text\./);
+		await expect(page.getByTestId('preview-de')).toContainText('Importierter Text.');
+		await expect(page.getByTestId('body-en')).toHaveValue('Gespeichert en.');
+		await expect(page.getByTestId('version-publish')).toBeDisabled();
+
+		await page.getByTestId('save-bar-save').click();
+		await page.goto(url);
+		await expect(page.getByTestId('body-de')).toHaveValue(/^Importierter Text\.$/);
+	});
+});
+
 test('a refused import says why in words', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 	// With JavaScript the file imports when chosen; the button is no-JS only.
@@ -497,12 +632,8 @@ test('a new version starts from the text in force, or from the version it is mad
 
 	// From the agreement: the text in force, said in the confirmation.
 	await gotoAdmin(page, agreement);
-	let question = '';
-	page.once('dialog', (dialog) => {
-		question = dialog.message();
-		void dialog.accept();
-	});
-	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
+	const question = await openConfirm(page, 'agreement-new-version');
+	await submitAndWait(page, 'agreement-new-version-confirm', '?/createVersion');
 	expect(question).toContain('mit dem Text von Fassung 1');
 	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
 	await awaitHydration(page);
@@ -513,8 +644,8 @@ test('a new version starts from the text in force, or from the version it is mad
 
 	// From a version's own page: that version's text.
 	await gotoAdmin(page, first);
-	page.once('dialog', (dialog) => dialog.accept());
-	await submitAndWait(page, 'version-copy', '?/createVersion');
+	await openConfirm(page, 'version-copy');
+	await submitAndWait(page, 'version-copy-confirm', '?/createVersion');
 	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
 	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Fassung 3');
 	await expect(page.getByTestId('preview-de')).toContainText('Erste Fassung.');
