@@ -237,7 +237,8 @@ export async function existingDocumentIds(db: Db, ids: readonly string[]): Promi
  * Writes `position = index` for each id, if `ids` is every group, each once,
  * and `expected` (the order the page loaded, when given) is the order as it
  * stands; otherwise writes nothing and says why: `stale` when somebody
- * reordered meanwhile, `mismatch` when a group was added or deleted.
+ * reordered meanwhile, `mismatch` when a group was added or deleted, and
+ * `unchanged` when it is the order that stands, so nothing is recorded for it.
  *
  * Every group row is locked first, in id order, which no write changes, so
  * two reorders queue on the same first row, and the order is read and
@@ -251,7 +252,7 @@ export async function reorderGroups(
 	db: Db,
 	ids: readonly string[],
 	expected?: readonly string[]
-): Promise<'done' | 'stale' | 'mismatch'> {
+): Promise<'done' | 'unchanged' | 'stale' | 'mismatch'> {
 	await db
 		.select({ id: accessGroup.id })
 		.from(accessGroup)
@@ -269,6 +270,7 @@ export async function reorderGroups(
 	const every = new Set(order);
 	if (ids.length !== every.size || new Set(ids).size !== ids.length) return 'mismatch';
 	if (!ids.every((id) => every.has(id))) return 'mismatch';
+	if (ids.every((id, i) => order[i] === id)) return 'unchanged';
 	for (const [position, id] of ids.entries()) {
 		await db.update(accessGroup).set({ position }).where(eq(accessGroup.id, id));
 	}
@@ -301,10 +303,17 @@ export async function groupGrantCount(db: Db, id: string): Promise<number> {
  * what NO ACTION raises. Both are the same fact — a row still references this
  * one — so both are matched, and neither reading depends on remembering which
  * clause a future column is declared with.
+ *
+ * Answers whether this call deleted it, so a caller records the deletion only
+ * then: of two at once, the second waits for the first and finds nothing.
  */
-export async function deleteGroup(db: Db, id: string): Promise<void> {
+export async function deleteGroup(db: Db, id: string): Promise<boolean> {
 	try {
-		await db.delete(accessGroup).where(eq(accessGroup.id, id));
+		const deleted = await db
+			.delete(accessGroup)
+			.where(eq(accessGroup.id, id))
+			.returning({ id: accessGroup.id });
+		return deleted.length > 0;
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {

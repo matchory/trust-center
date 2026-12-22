@@ -218,7 +218,9 @@
 			     the agreement and not anything on this screen. Admin only. -->
 			<Notice
 				tone="danger"
-				title={m.admin_grant_state_blocked()}
+				title={row.displayState === 'blocked'
+					? m.admin_grant_state_blocked()
+					: m.admin_grant_partly_blocked()}
 				action={data.staff.role === 'admin'
 					? {
 							href: localizePath(`/admin/agreements/${blocked.id}`, data.locale),

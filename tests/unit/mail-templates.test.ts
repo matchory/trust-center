@@ -64,6 +64,22 @@ describe('renderTemplate', () => {
 		expect(rendered.text).toContain('https://trust.example/en/access');
 	});
 
+	it('never offers documents where there are none, nor an agreement', () => {
+		for (const locale of ['de', 'en'] as const) {
+			const approved = 'request_approved_unavailable' as const;
+			const waiting = render(approved, locale, { ...SAMPLE, documentCount: 0, expiresAt: '' });
+			const running = render(approved, locale, { ...SAMPLE, documentCount: 0 });
+			const invited = render('invite', locale, { ...SAMPLE, documentCount: 0 });
+			for (const { text } of [waiting, running, invited]) {
+				expect(text).toContain(SAMPLE.url);
+				expect(text).not.toMatch(/\b0\b/);
+			}
+			// A term that has not begun has no end to name.
+			expect(running.text).toMatch(/2026/);
+			expect(waiting.text).not.toMatch(/2026|  /);
+		}
+	});
+
 	it('renders the two locales differently for every template', () => {
 		for (const id of MAIL_TEMPLATES) {
 			const de = render(id, 'de', SAMPLE);
@@ -220,6 +236,7 @@ describe('the sender and the links a reader acts on', () => {
 			'sign_in',
 			'request_approved',
 			'request_acceptance_required',
+			'request_approved_unavailable',
 			'subscription_confirm',
 			'invite',
 			'access_started'

@@ -142,6 +142,20 @@ async function claim(db: Db, id: string, now: Date) {
 }
 
 /**
+ * Whether `parsed` lacks a key `stored` has, at any depth. A schema drops a key
+ * it does not know without a word, so a request to move a row, stored while its
+ * update still took a position, would run, change nothing and be recorded as
+ * confirmed.
+ */
+function dropsAny(stored: unknown, parsed: unknown): boolean {
+	if (typeof stored !== 'object' || stored === null) return false;
+	if (typeof parsed !== 'object' || parsed === null) return true;
+	return Object.entries(stored).some(
+		([key, value]) => !(key in parsed) || dropsAny(value, (parsed as Record<string, unknown>)[key])
+	);
+}
+
+/**
  * Runs what the agent asked for, as the grant's person (spec §Agent modes):
  * the operation's own audit event names the person with the agent beside them
  * and the `confirmation`; `pending_action.confirmed` names whoever decided.
@@ -187,6 +201,15 @@ export async function confirmPendingAction(
 
 		try {
 			if (!op) throw new OpError('not_found', { detail: `no operation ${row.operation}` });
+			// What was stored had been parsed, so it parses to itself unless an
+			// upgrade changed the operation's input in between.
+			const parsed = op.input.safeParse(row.input);
+			if (!parsed.success || dropsAny(row.input, parsed.data)) {
+				throw new OpError('precondition', {
+					reason: 'outdated',
+					detail: 'asked for under an earlier version, which this one no longer understands'
+				});
+			}
 			await runOperation(op, actor, row.input, {
 				db: tx,
 				skipAgentMode: true,

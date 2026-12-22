@@ -77,7 +77,7 @@ export async function assertFacts(
 
 	// One transaction: a partially applied sync is a label set no caller asked
 	// for, and the next PUT would report it as current state.
-	const changes = await db.transaction(async (tx) => {
+	await db.transaction(async (tx) => {
 		const existing = await tx
 			.select({ labelId: domainLabel.labelId, key: label.key })
 			.from(domainLabel)
@@ -142,42 +142,35 @@ export async function assertFacts(
 						.returning({ labelId: domainLabel.labelId })
 				: [];
 
-		return {
-			added: added.map((row) => row.labelId),
-			removed: deleted.map((row) => row.labelId),
-			keyOf
-		};
+		// One event per transition, in the transaction that made it.
+		// `subjectType`/`subjectId` name the *label*, not the `domain_label` row:
+		// `deleteFact` below acts on a row per pattern, but these two describe "this label was asserted/retracted", and the pattern
+		// it concerns is company data that belongs in `meta`, not the subject — one
+		// shape for all three fact events keeps `queryEvents` able to show one
+		// label's whole history instead of splitting it by action (controller
+		// ruling on this task; the brief's own draft used `domain_label` here,
+		// which would have fractured it). Nothing personal reaches `meta` either
+		// way (spec §8.1).
+		for (const { labelId } of added) {
+			await recordEvent(tx, {
+				action: 'api.fact.asserted',
+				actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
+				subjectType: 'label',
+				subjectId: labelId,
+				meta: { pattern: input.pattern, label: keyOf.get(labelId) }
+			});
+		}
+
+		for (const { labelId } of deleted) {
+			await recordEvent(tx, {
+				action: 'api.fact.retracted',
+				actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
+				subjectType: 'label',
+				subjectId: labelId,
+				meta: { pattern: input.pattern, label: keyOf.get(labelId) }
+			});
+		}
 	});
-
-	// One event per transition, outside the transaction in the shape
-	// `admin/actions.ts` uses. `subjectType`/`subjectId` name the *label*, not
-	// the `domain_label` row: `deleteFact` below acts on a row per pattern, but
-	// these two describe "this label was asserted/retracted", and the pattern
-	// it concerns is company data that belongs in `meta`, not the subject — one
-	// shape for all three fact events keeps `queryEvents` able to show one
-	// label's whole history instead of splitting it by action (controller
-	// ruling on this task; the brief's own draft used `domain_label` here,
-	// which would have fractured it). Nothing personal reaches `meta` either
-	// way (spec §8.1).
-	for (const labelId of changes.added) {
-		await recordEvent(db, {
-			action: 'api.fact.asserted',
-			actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
-			subjectType: 'label',
-			subjectId: labelId,
-			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }
-		});
-	}
-
-	for (const labelId of changes.removed) {
-		await recordEvent(db, {
-			action: 'api.fact.retracted',
-			actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
-			subjectType: 'label',
-			subjectId: labelId,
-			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }
-		});
-	}
 
 	return readFacts(db, input.pattern);
 }
@@ -193,26 +186,28 @@ export async function assertFacts(
  * permanent.
  */
 export async function deleteFact(db: Db, input: { id: string; staffId: string }): Promise<boolean> {
-	const deleted = await db
-		.delete(domainLabel)
-		.where(eq(domainLabel.id, input.id))
-		.returning({ pattern: domainLabel.pattern, labelId: domainLabel.labelId });
+	return db.transaction(async (tx) => {
+		const deleted = await tx
+			.delete(domainLabel)
+			.where(eq(domainLabel.id, input.id))
+			.returning({ pattern: domainLabel.pattern, labelId: domainLabel.labelId });
 
-	const row = deleted[0];
-	if (!row) return false;
+		const row = deleted[0];
+		if (!row) return false;
 
-	// `subjectId` is the label, matching the two events above (controller
-	// ruling): the brief's own draft used `domain_label.id` here, which would
-	// have split a label's history across two subject shapes for three actions
-	// describing the same concept — `queryEvents` filters on
-	// `(subjectType, subjectId)`, so that split would be silent.
-	await recordEvent(db, {
-		action: 'api.fact.deleted',
-		actor: { type: 'staff', id: input.staffId },
-		subjectType: 'label',
-		subjectId: row.labelId,
-		meta: { pattern: row.pattern }
+		// `subjectId` is the label, matching the two events above (controller
+		// ruling): the brief's own draft used `domain_label.id` here, which would
+		// have split a label's history across two subject shapes for three actions
+		// describing the same concept — `queryEvents` filters on
+		// `(subjectType, subjectId)`, so that split would be silent.
+		await recordEvent(tx, {
+			action: 'api.fact.deleted',
+			actor: { type: 'staff', id: input.staffId },
+			subjectType: 'label',
+			subjectId: row.labelId,
+			meta: { pattern: row.pattern }
+		});
+
+		return true;
 	});
-
-	return true;
 }

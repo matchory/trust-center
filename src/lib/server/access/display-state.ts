@@ -12,8 +12,13 @@ import type { Db } from '../db';
  * `grantState` reads the grant's own columns, and those cannot tell why a term
  * has not started: "waiting for agreement" is true only while the holder has
  * one to accept. The rest is read from what the grant owes now, by the rule
- * the job ends or starts it by (`waitingVerdict`), so the badge never names a person for something
- * the operator has to do.
+ * the job ends or starts it by (`waitingVerdict`), so the badge never names a
+ * person for something the operator has to do.
+ *
+ * An agreement nobody can accept blocks a grant that has not begun outright: its
+ * term starts with all it owes accepted. One that runs is only as blocked as
+ * its documents, so a broad grant with one of them held up is still active, and
+ * the notice that names the agreement (`blockedGrants`) says what is wrong.
  */
 export async function grantDisplayStates(
 	db: Db,
@@ -44,25 +49,25 @@ export async function grantDisplayStates(
 							isNull(accessGrant.closedAt)
 						)
 					);
-	const [blocked, agreements] = await Promise.all([
-		known ?? blockedGrants(db, locales),
-		open.length === 0
+	const blocked = known ?? (await blockedGrants(db, locales));
+	const asked = [
+		...open.map((grant) => grant.id),
+		...grants
+			.filter((grant) => grant.state === 'active' && blocked.has(grant.id))
+			.map(({ id }) => id)
+	];
+	const agreements =
+		asked.length === 0
 			? new Map<string, GrantAgreements>()
-			: grantAgreements(
-					db,
-					inArray(
-						accessGrant.id,
-						open.map((grant) => grant.id)
-					),
-					{ locales }
-				)
-	]);
+			: await grantAgreements(db, inArray(accessGrant.id, asked), { locales });
 	const deadlines = new Map(open.map((grant) => [grant.id, grant.acceptanceDueAt!]));
 	const now = new Date();
 
 	return new Map(
 		grants.map(({ id, state }) => {
-			if (blocked.has(id)) return [id, 'blocked'];
+			if (blocked.has(id)) {
+				return [id, state === 'active' && agreements.get(id)?.reachable ? state : 'blocked'];
+			}
 			const acceptanceDueAt = deadlines.get(id);
 			if (!acceptanceDueAt) return [id, state];
 

@@ -98,7 +98,8 @@ const DERIVED_KEY_ATTEMPTS = 5;
  * insert. The person never typed it, so rather than being told it is taken,
  * they get the next one, read again now that the winner has committed.
  *
- * Not for a caller's transaction: a refused insert would have ended it.
+ * Each try has a transaction of its own, which inside a caller's is a
+ * savepoint: a refused insert ends that one and leaves the caller's usable.
  */
 export async function createLabelFromName(
 	db: Db,
@@ -109,7 +110,7 @@ export async function createLabelFromName(
 	for (let attempt = 1; ; attempt++) {
 		const key = await freeSlug(db, label.key, base);
 		try {
-			return { id: await createLabel(db, { ...input, key }), key };
+			return { id: await db.transaction((tx) => createLabel(tx, { ...input, key })), key };
 		} catch (cause) {
 			if (pgErrorCode(cause) !== '23505' || attempt === DERIVED_KEY_ATTEMPTS) throw cause;
 		}
@@ -145,18 +146,40 @@ export async function getLabel(db: Db, id: string): Promise<LabelRow | null> {
 	return row ?? null;
 }
 
-/** Whether the label existed. */
+/** A text as a form posts it back: line breaks become CRLF on the way. */
+const asPosted = (value: string | null) => (value ?? '').replace(/\r\n/g, '\n');
+
+/**
+ * Saves a label over the values its editor loaded, and answers the row, or why
+ * not. A label has no version column, so what the page showed is the
+ * condition: a save that would undo somebody else's is refused, and one that
+ * finds the same values again undoes nothing and is `unchanged`. Read under
+ * the row's lock; the caller's transaction holds it until the event is written.
+ */
 export async function updateLabel(
 	db: Db,
 	id: string,
-	input: z.output<typeof labelUpdateSchema>
-): Promise<boolean> {
-	const changed = await db
-		.update(label)
-		.set(input)
-		.where(eq(label.id, id))
-		.returning({ id: label.id });
-	return changed.length > 0;
+	input: z.output<typeof labelUpdateSchema>,
+	loaded: { name: string; description: string | null }
+): Promise<LabelRow | 'missing' | 'stale' | 'unchanged'> {
+	const [row] = await db.select().from(label).where(eq(label.id, id)).for('update');
+	if (!row) return 'missing';
+	if (
+		asPosted(row.name) !== asPosted(loaded.name) ||
+		asPosted(row.description) !== asPosted(loaded.description)
+	) {
+		return 'stale';
+	}
+	// Nothing differs: no write, and the caller records nothing, since the log
+	// is append-only and a `label.updated` for no update cannot be taken back.
+	if (
+		asPosted(row.name) === asPosted(input.name) &&
+		asPosted(row.description) === asPosted(input.description)
+	) {
+		return 'unchanged';
+	}
+	await db.update(label).set(input).where(eq(label.id, id));
+	return { ...row, ...input };
 }
 
 /**

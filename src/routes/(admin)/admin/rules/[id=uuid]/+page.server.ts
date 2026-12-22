@@ -46,21 +46,23 @@ export const actions: Actions = {
 
 	remove: async (event) => {
 		const db = getDb();
-		// Read before the delete: the audit row is the only place a deleted rule
-		// survives, and "what did that rule say" is the question asked afterwards.
-		const rule = await getRule(db, event.params.id);
-		if (!rule) error(404, 'Rule not found');
+		const deleted = await db.transaction(async (tx) => {
+			// Read before the delete: the audit row is the only place a deleted rule
+			// survives, and "what did that rule say" is the question asked afterwards.
+			const rule = await getRule(tx, event.params.id);
+			if (!rule || !(await deleteRule(tx, event.params.id))) return false;
 
-		await deleteRule(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'access_rule.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_rule',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: ruleAuditMeta(rule)
+			await recordEvent(tx, {
+				action: 'access_rule.deleted',
+				actor: { type: 'staff', id: event.locals.staff!.id },
+				subjectType: 'access_rule',
+				subjectId: event.params.id,
+				ip: clientIp(event) ?? undefined,
+				meta: ruleAuditMeta(rule)
+			});
+			return true;
 		});
+		if (!deleted) error(404, 'Rule not found');
 
 		redirect(303, localizePath('/admin/rules', event.locals.locale));
 	}

@@ -550,20 +550,23 @@ export const reorderAnswersOp = defineOperation({
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
 		requireEvery(input.ids, order, 'ids', EVERY_ANSWER);
-		await reorderAnswers(ctx.db, input.categoryId, input.ids);
-		await recordEvent(ctx.db, {
-			action: 'answer.reordered',
-			actor: actorToAudit(ctx.actor),
-			subjectType: 'answer_category',
-			subjectId: input.categoryId,
-			ip: ctx.ip,
-			ua: ctx.ua,
-			meta: {
-				name: auditName(await categoryNames(ctx.db, input.categoryId)),
-				ids: input.ids,
-				...ctx.confirmation
-			}
-		});
+		// The order that stands: nothing is written, and above all no event.
+		if (!sameOrder(input.ids, order)) {
+			await reorderAnswers(ctx.db, input.categoryId, input.ids);
+			await recordEvent(ctx.db, {
+				action: 'answer.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'answer_category',
+				subjectId: input.categoryId,
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: {
+					name: auditName(await categoryNames(ctx.db, input.categoryId)),
+					ids: input.ids,
+					...ctx.confirmation
+				}
+			});
+		}
 		return (await listAnswersForAdmin(ctx.db, new Date(), ctx.locale))
 			.filter((row) => row.categoryId === input.categoryId)
 			.map(jsonShape);

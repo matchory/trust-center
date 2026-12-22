@@ -38,6 +38,12 @@ describe('the OpenAPI document', () => {
 		expect(description).not.toContain('contentBase64');
 	});
 
+	it('publishes neither a replaced field nor `not` in any schema', () => {
+		const text = JSON.stringify(document.paths);
+		expect(text).not.toContain('subprocessorIds');
+		expect(text).not.toContain('"not"');
+	});
+
 	it('every binding appears once, under its method and path', () => {
 		expect(document.openapi).toBe('3.1.0');
 		expect(document.servers).toEqual([{ url: `${BASE}/api/v2` }]);

@@ -351,6 +351,8 @@ export interface GrantObligation {
 	owed: string[];
 	/** Published documents the grant could deliver once what it owes is accepted. */
 	deliverable: number;
+	/** What each of those asks for by itself, less the waived: empty for one that opens at once. */
+	owedByDocument: string[][];
 	/** Published documents nobody can open: at the `nda` tier with no default agreement (§4.4). */
 	unresolvable: number;
 }
@@ -389,6 +391,7 @@ export async function owedAgreements(
 			requesterId: row.requesterId,
 			owed: [],
 			deliverable: 0,
+			owedByDocument: [],
 			unresolvable: 0
 		};
 		obligations.set(row.grantId, obligation);
@@ -399,8 +402,11 @@ export async function owedAgreements(
 		}
 
 		obligation.deliverable++;
-		for (const templateId of required.get(row.documentId) ?? []) {
-			if (waived.has(`${row.grantId}:${templateId}`)) continue;
+		const asks = (required.get(row.documentId) ?? []).filter(
+			(templateId) => !waived.has(`${row.grantId}:${templateId}`)
+		);
+		obligation.owedByDocument.push(asks);
+		for (const templateId of asks) {
 			if (!obligation.owed.includes(templateId)) obligation.owed.push(templateId);
 		}
 	}

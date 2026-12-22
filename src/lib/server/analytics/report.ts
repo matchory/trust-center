@@ -95,7 +95,11 @@ function grantWording(
 		case 'expired':
 			return `expired ${formatAt(grant.expiresAt!)}`;
 		case 'active':
-			return `expires ${formatAt(grant.expiresAt!)}`;
+			// As the console's badge says: a running grant none of whose documents can
+			// be delivered is not one that gives access today.
+			return shown === 'blocked'
+				? `in force until ${formatAt(grant.expiresAt!)}, but conferring no access at the time of this report — a required agreement has no version that can be accepted`
+				: `expires ${formatAt(grant.expiresAt!)}`;
 		case 'pending_acceptance':
 			return (
 				'not yet in force — it confers no access until the agreement is accepted' +

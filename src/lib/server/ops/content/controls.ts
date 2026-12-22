@@ -195,7 +195,7 @@ export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	title: 'Update control',
 	summary:
-		"Change a control's slug, group, status, published flag and evidence (the complete set of document ids). Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one waits.",
+		"Change a control's slug, group, status, published flag and evidence (the complete set of document ids). One moved to another group goes last there; the order is controls.reorder's. Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -522,22 +522,25 @@ export const reorderControlsOp = defineOperation({
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
 		requireEvery(input.ids, order, 'ids', EVERY_CONTROL);
-		await reorderControls(ctx.db, input.groupId, input.ids);
-		const names = await namesOf(
-			ctx.db,
-			controlGroupTranslation.groupId,
-			controlGroupTranslation.name,
-			input.groupId
-		);
-		await recordEvent(ctx.db, {
-			action: 'control.reordered',
-			actor: actorToAudit(ctx.actor),
-			subjectType: 'control_group',
-			subjectId: input.groupId,
-			ip: ctx.ip,
-			ua: ctx.ua,
-			meta: { name: auditName(names), ids: input.ids, ...ctx.confirmation }
-		});
+		// The order that stands: nothing is written, and above all no event.
+		if (!sameOrder(input.ids, order)) {
+			await reorderControls(ctx.db, input.groupId, input.ids);
+			const names = await namesOf(
+				ctx.db,
+				controlGroupTranslation.groupId,
+				controlGroupTranslation.name,
+				input.groupId
+			);
+			await recordEvent(ctx.db, {
+				action: 'control.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'control_group',
+				subjectId: input.groupId,
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: { name: auditName(names), ids: input.ids, ...ctx.confirmation }
+			});
+		}
 		return (await listControlsForAdmin(ctx.db))
 			.filter((row) => row.groupId === input.groupId)
 			.map(withIsoUpdatedAt);

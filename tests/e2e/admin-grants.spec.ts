@@ -104,31 +104,40 @@ test('a blocked grant says so in its badge and in a row of its own', async ({ pa
 		.set({ retiredAt: new Date() })
 		.where(eq(ndaTemplateVersion.templateId, templateId));
 
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/de/admin/grants');
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/de/admin/grants');
 
-	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Blockiert');
-	// The sub-row's id is the row's plus `-problem`: `DataTable` composes row ids
-	// with no `-row-` segment, so reusing the row's own would make every
-	// existing row assertion a strict-mode violation.
-	await expect(page.getByTestId(`grant-${grantId}-problem`)).toBeVisible();
-	// The blocked sentence kept its id when it moved out of the cell (spec §10).
-	await expect(page.getByTestId(`grant-blocked-${grantId}`)).toBeVisible();
+		await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Blockiert');
+		// The sub-row's id is the row's plus `-problem`: `DataTable` composes row ids
+		// with no `-row-` segment, so reusing the row's own would make every
+		// existing row assertion a strict-mode violation.
+		await expect(page.getByTestId(`grant-${grantId}-problem`)).toBeVisible();
+		// The blocked sentence kept its id when it moved out of the cell (spec §10).
+		await expect(page.getByTestId(`grant-blocked-${grantId}`)).toBeVisible();
 
-	// A blocked grant is live, so it rests under *Active* — which is where an
-	// operator meets it, and where its badge and sub-row say what is wrong.
-	//
-	// There is no Blocked pill any more. A4 draws none (phase 6), and the filter
-	// was a fourth way of saying what the badge, the sub-row and the Overview's
-	// own tile already say.
-	await expect(page.getByTestId(`grant-${grantId}`)).toBeVisible();
+		// A blocked grant is live, so it rests under *Active* — which is where an
+		// operator meets it, and where its badge and sub-row say what is wrong.
+		//
+		// There is no Blocked pill any more. A4 draws none (phase 6), and the filter
+		// was a fourth way of saying what the badge, the sub-row and the Overview's
+		// own tile already say.
+		await expect(page.getByTestId(`grant-${grantId}`)).toBeVisible();
 
-	// The segments still carry their state in the query string, and it still
-	// survives a reload — §11 asks for that assertion, on whichever pills exist.
-	await page.getByTestId('grant-segment-ended').click();
-	await expect(page).toHaveURL(/\?segment=ended$/);
-	await page.reload();
-	await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
+		// The segments still carry their state in the query string, and it still
+		// survives a reload — §11 asks for that assertion, on whichever pills exist.
+		await page.getByTestId('grant-segment-ended').click();
+		await expect(page).toHaveURL(/\?segment=ended$/);
+		await page.reload();
+		await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
+	} finally {
+		// Left behind the agreement nobody can accept, the document refuses every
+		// invitation to its whole tier, which other specs send in parallel.
+		await db
+			.update(accessGroup)
+			.set({ ndaTemplateId: null })
+			.where(eq(accessGroup.ndaTemplateId, templateId));
+	}
 });
 
 test('a revoked grant stays visible, struck through, with the date it ended', async ({ page }) => {

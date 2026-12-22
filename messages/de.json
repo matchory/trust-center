@@ -39,6 +39,7 @@
 	"admin_agents_pending_empty_message": "Änderungen, die ein Agent nicht allein vornehmen darf, warten hier auf Sie.",
 	"admin_agents_pending_field": "Vorgeschlagen: {field} ({locale})",
 	"admin_agents_pending_failed": "Die Änderung ließ sich nicht durchführen ({reason}). Bitten Sie den Agenten, es erneut zu versuchen.",
+	"admin_agents_pending_outdated": "Diese Anfrage stammt aus der Zeit vor einer Aktualisierung des Trust Centers und lässt sich nicht mehr so ausführen, wie sie gestellt wurde. Es wurde nichts geändert. Bitten Sie den Agenten, sie neu zu stellen.",
 	"admin_agents_pending_from": "Angefragt von {host} am {date}",
 	"admin_agents_pending_none": "Nichts zu bestätigen",
 	"admin_agents_reallow": "Wieder erlauben",
@@ -753,6 +754,7 @@
 	"admin_grant_revoked_on": "Widerrufen am {date}",
 	"admin_grant_state_active": "Aktiv",
 	"admin_grant_state_blocked": "Blockiert",
+	"admin_grant_partly_blocked": "Einige Dokumente blockiert",
 	"admin_grant_state_expired": "Abgelaufen",
 	"admin_grant_state_pending_acceptance": "Zustimmung ausstehend",
 	"admin_grant_state_revoked": "Widerrufen",
@@ -982,7 +984,7 @@
 	"admin_overview_attention_empty": "Im Moment ist nichts zu erledigen.",
 	"admin_overview_attention_more": "{count} weitere",
 	"admin_overview_attention_open": "Öffnen",
-	"admin_overview_blocked": "Blockierte Freigaben",
+	"admin_overview_blocked": "Freigaben mit Problem",
 	"admin_overview_blocked_detail": "Eine nötige Vereinbarung lässt sich nicht anzeigen",
 	"admin_overview_delivery": "Audit-Log-Archiv",
 	"admin_overview_delivery_behind": "Im Rückstand seit {date}",
@@ -1890,6 +1892,7 @@
 			}
 		}
 	],
+	"mail_invite_body_unavailable": "{organization} hat Ihnen Zugang zu Dokumenten im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet. Die Dokumente sind im Moment nicht verfügbar. Sobald sie es sind, finden Sie sie auf Ihrer Zugangsseite.\n\nIhre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts.",
 	"mail_invite_subject": "{organization} hat Ihnen Zugang zum Trust Center gegeben",
 	"mail_nda_record_body": "Im Anhang finden Sie den Nachweis der Zustimmung zu {agreement}: den Text in der Fassung, der zugestimmt wurde, und die Angaben zur Zustimmung.\n\nBewahren Sie ihn für Ihre Unterlagen auf.",
 	"mail_nda_record_subject": "Nachweis der Zustimmung: {agreement}",
@@ -1926,6 +1929,9 @@
 		}
 	],
 	"mail_request_approved_subject": "Ihre Dokumente stehen bereit",
+	"mail_request_approved_unavailable_subject": "Ihre Anfrage wurde angenommen",
+	"mail_request_approved_unavailable_body": "Ihre Anfrage wurde angenommen. Die Dokumente sind im Moment nicht verfügbar. Ihr Zugang beginnt, sobald sie es sind. Gilt für sie dann eine Vereinbarung, beginnt er, wenn Sie ihr zugestimmt haben.\n\nIhre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
+	"mail_request_approved_unavailable_body_running": "Ihre Anfrage wurde angenommen, und Ihr Zugang läuft bis zum {expiresAt}. Die Dokumente sind im Moment nicht verfügbar. Sobald sie es sind, finden Sie sie auf Ihrer Zugangsseite.\n\nIhre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
 	"mail_request_denied_body": "Ihre Anfrage können wir leider nicht annehmen.\n\n{reason}",
 	"mail_request_denied_body_no_reason": "Ihre Anfrage können wir leider nicht annehmen.",
 	"mail_request_denied_subject": "Zu Ihrer Dokumentenanfrage",

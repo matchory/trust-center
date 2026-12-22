@@ -75,7 +75,9 @@
 	<Panel title={m.admin_agents_pending()}>
 		{#if form?.message}
 			<p role="alert" class="mb-3 text-sm text-danger" data-testid="pending-failed">
-				{m.admin_agents_pending_failed({ reason: form.message })}
+				{form.message === 'outdated'
+					? m.admin_agents_pending_outdated()
+					: m.admin_agents_pending_failed({ reason: form.message })}
 			</p>
 		{/if}
 		{#if data.pending.length === 0}

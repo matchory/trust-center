@@ -599,42 +599,45 @@ export const reorderPostureOp = defineOperation({
 			'shown',
 			EVERY_STATEMENT
 		);
-		const before = new Set(read.shown);
-		const published = input.shown.filter((id) => !before.has(id));
-		const withdrawn = input.hidden.filter((id) => before.has(id));
-		await reorderPosture(
-			ctx.db,
-			input.shown,
-			input.hidden,
-			new Set([...published, ...withdrawn]),
-			!sameOrder(input.shown, read.shown)
-		);
+		// The order that stands: nothing is written, and above all no event.
+		if (!sameSections(input, read)) {
+			const before = new Set(read.shown);
+			const published = input.shown.filter((id) => !before.has(id));
+			const withdrawn = input.hidden.filter((id) => before.has(id));
+			await reorderPosture(
+				ctx.db,
+				input.shown,
+				input.hidden,
+				new Set([...published, ...withdrawn]),
+				!sameOrder(input.shown, read.shown)
+			);
 
-		// Each statement whose flag moved gets the event its own publish or
-		// withdrawal has always written, so its history says so; the
-		// arrangement itself is about the list, with no subject id.
-		const slugs = new Map(rows.map((row) => [row.id, row.slug]));
-		for (const id of [...published, ...withdrawn]) {
-			const isPublished = published.includes(id);
+			// Each statement whose flag moved gets the event its own publish or
+			// withdrawal has always written, so its history says so; the
+			// arrangement itself is about the list, with no subject id.
+			const slugs = new Map(rows.map((row) => [row.id, row.slug]));
+			for (const id of [...published, ...withdrawn]) {
+				const isPublished = published.includes(id);
+				await recordEvent(ctx.db, {
+					action: isPublished ? 'posture.published' : 'posture.updated',
+					...audited(ctx, id),
+					meta: {
+						slug: slugs.get(id),
+						published: isPublished,
+						name: auditName(await labelsOf(ctx.db, id)),
+						...ctx.confirmation
+					}
+				});
+			}
 			await recordEvent(ctx.db, {
-				action: isPublished ? 'posture.published' : 'posture.updated',
-				...audited(ctx, id),
-				meta: {
-					slug: slugs.get(id),
-					published: isPublished,
-					name: auditName(await labelsOf(ctx.db, id)),
-					...ctx.confirmation
-				}
+				action: 'posture.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'posture_statement',
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: { shown: input.shown, hidden: input.hidden, ...ctx.confirmation }
 			});
 		}
-		await recordEvent(ctx.db, {
-			action: 'posture.reordered',
-			actor: actorToAudit(ctx.actor),
-			subjectType: 'posture_statement',
-			ip: ctx.ip,
-			ua: ctx.ua,
-			meta: { shown: input.shown, hidden: input.hidden, ...ctx.confirmation }
-		});
 		return (await listPostureForAdmin(ctx.db)).map(withIsoUpdatedAt);
 	}
 });

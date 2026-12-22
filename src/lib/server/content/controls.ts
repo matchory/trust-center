@@ -251,10 +251,15 @@ export async function getControlForAdmin(db: Db, id: string): Promise<AdminContr
 }
 
 /**
- * A new control goes last in its group unless told otherwise: at position 0 it
- * would sort among the first rows by slug, a place nobody chose. Two creates
- * at once can share a position, which the slug then orders.
+ * The position after every control of the group: a new control, or one moved
+ * into the group, goes last rather than at 0, where it would sort among the
+ * first by slug, a place nobody chose. Two at once can share a position, which
+ * the slug then orders.
  */
+const lastIn = (groupId: string) =>
+	sql<number>`(SELECT coalesce(max(${control.position}) + 1, 0) FROM ${control} WHERE ${control.groupId} = ${groupId})`;
+
+/** A new control goes last in its group unless told otherwise. */
 export async function createControl(
 	db: Db,
 	input: { slug: string; groupId: string; status?: ControlStatus; position?: number }
@@ -265,9 +270,7 @@ export async function createControl(
 			slug: input.slug,
 			groupId: input.groupId,
 			status: input.status ?? 'planned',
-			position:
-				input.position ??
-				sql`(SELECT coalesce(max(${control.position}) + 1, 0) FROM ${control} WHERE ${control.groupId} = ${input.groupId})`
+			position: input.position ?? lastIn(input.groupId)
 		})
 		.returning({ id: control.id });
 
@@ -287,7 +290,15 @@ export async function updateControl(
 ): Promise<boolean> {
 	const changed = await db
 		.update(control)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...input,
+			updatedAt: new Date(),
+			// Moved into another group, it goes last there; its old place would
+			// sort it among that group's controls by a number from another list.
+			...(input.groupId !== undefined && {
+				position: sql`CASE WHEN ${control.groupId} IS DISTINCT FROM ${sql.param(input.groupId, control.groupId)} THEN ${lastIn(input.groupId)} ELSE ${control.position} END`
+			})
+		})
 		.where(eq(control.id, id))
 		.returning({ id: control.id });
 	return changed.length > 0;

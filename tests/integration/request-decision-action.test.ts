@@ -366,3 +366,99 @@ describe('approving somebody who already accepted the agreement', () => {
 		await db.delete(schema.ndaAcceptance).where(eq(schema.ndaAcceptance.requesterId, requesterId!));
 	});
 });
+
+describe('what the approval mail tells the requester to do', () => {
+	/** A document in a group of its own carrying a new agreement. */
+	async function gated(published: boolean) {
+		const { db, schema } = await modules();
+		const suffix = randomUUID().slice(0, 8);
+		const { templateId } = await seedAgreement(db, {
+			slug: `mail-${suffix}`,
+			locales: ['de', 'en']
+		});
+		seeded.templates.push(templateId);
+		const documentId = await seedDocument(db, { slug: `mail-${suffix}`, tier: 'request' });
+		seeded.documents.push(documentId);
+		if (!published) {
+			await db
+				.update(schema.document)
+				.set({ status: 'draft' })
+				.where(eq(schema.document.id, documentId));
+		}
+		const [group] = await db
+			.insert(schema.accessGroup)
+			.values({ slug: `mail-${suffix}`, ndaTemplateId: templateId })
+			.returning({ id: schema.accessGroup.id });
+		seeded.groups.push(group!.id);
+		await db.insert(schema.documentGroup).values({ documentId, groupId: group!.id });
+		return { templateId, groupId: group!.id };
+	}
+
+	/** Approves the groups and answers the one mail that went out for it. */
+	async function approvalMail(groupIds: string[], fields: Record<string, string> = {}) {
+		const { db, schema } = await modules();
+		const { actions } =
+			await import('../../src/routes/(admin)/admin/requests/[id=uuid]/+page.server');
+		const { requestId, email } = await pendingRequest();
+		const form = new FormData();
+		form.set('termDays', '30');
+		for (const id of groupIds) form.append('groupIds', id);
+		for (const [name, value] of Object.entries(fields)) form.append(name, value);
+		const event = fakeRequestEvent({
+			params: { id: requestId },
+			locals: { locale: 'en', staff: { id: staffId, email: STAFF_EMAIL } } as never
+		});
+		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+		await (actions.approve as (event: unknown) => Promise<unknown>)({ ...event, request });
+
+		const [grant] = await db
+			.select()
+			.from(schema.accessGrant)
+			.where(eq(schema.accessGrant.requestId, requestId));
+		const mails = await db
+			.select()
+			.from(schema.outboundEmail)
+			.where(
+				and(
+					eq(schema.outboundEmail.to, email),
+					sql`${schema.outboundEmail.template} LIKE 'request_a%'`
+				)
+			);
+		expect(mails).toHaveLength(1);
+		// Requirements refer to the template, which the clean-up removes.
+		await db.delete(schema.accessGrantNda).where(eq(schema.accessGrantNda.grantId, grant!.id));
+		return { grant: grant!, template: mails[0]!.template, payload: mails[0]!.payload };
+	}
+
+	it('counts the agreements they can accept now, not those of drafts', async () => {
+		const shown = await gated(true);
+		const draft = await gated(false);
+		expect(await approvalMail([shown.groupId, draft.groupId])).toMatchObject({
+			template: 'request_acceptance_required',
+			payload: { agreementCount: 1 }
+		});
+	});
+
+	it('asks for no agreement when only drafts carry one', async () => {
+		const draft = await gated(false);
+		const mail = await approvalMail([draft.groupId]);
+		expect(mail.grant.expiresAt).toBeNull();
+		expect(mail).toMatchObject({
+			template: 'request_approved_unavailable',
+			payload: { expiresAt: '' }
+		});
+	});
+
+	it('does not call no documents ready when the term has begun', async () => {
+		const draft = await gated(false);
+		const mail = await approvalMail([draft.groupId], {
+			requirements: draft.templateId,
+			waived: draft.templateId
+		});
+		expect(mail.grant.expiresAt).not.toBeNull();
+		expect(mail).toMatchObject({
+			template: 'request_approved_unavailable',
+			payload: { expiresAt: mail.grant.expiresAt!.toISOString().slice(0, 10) }
+		});
+	});
+});

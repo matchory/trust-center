@@ -39,6 +39,7 @@
 	"admin_agents_pending_empty_message": "Changes an agent may not make on its own wait here for you.",
 	"admin_agents_pending_field": "Proposed {field} ({locale})",
 	"admin_agents_pending_failed": "This change could not be made ({reason}). Ask the agent to try again.",
+	"admin_agents_pending_outdated": "This request was made before the Trust Center was updated and can no longer be carried out as it was asked. Nothing was changed. Ask the agent to make it again.",
 	"admin_agents_pending_from": "Asked by {host} on {date}",
 	"admin_agents_pending_none": "Nothing to confirm",
 	"admin_agents_reallow": "Allow again",
@@ -753,6 +754,7 @@
 	"admin_grant_revoked_on": "Revoked {date}",
 	"admin_grant_state_active": "Active",
 	"admin_grant_state_blocked": "Blocked",
+	"admin_grant_partly_blocked": "Some documents blocked",
 	"admin_grant_state_expired": "Expired",
 	"admin_grant_state_pending_acceptance": "Waiting for agreement",
 	"admin_grant_state_revoked": "Revoked",
@@ -982,7 +984,7 @@
 	"admin_overview_attention_empty": "Nothing needs your attention.",
 	"admin_overview_attention_more": "{count} more",
 	"admin_overview_attention_open": "Open",
-	"admin_overview_blocked": "Blocked grants",
+	"admin_overview_blocked": "Grants with a problem",
 	"admin_overview_blocked_detail": "A required agreement cannot be shown",
 	"admin_overview_delivery": "Audit-log archive",
 	"admin_overview_delivery_behind": "Behind since {date}",
@@ -1890,6 +1892,7 @@
 			}
 		}
 	],
+	"mail_invite_body_unavailable": "{organization} has given you access to documents in its Trust Center. Somebody at {organization} set this up for you. The documents are not available at the moment. Once they are, you will find them on your access page.\n\nYour access page:\n{url}\n\nThe link works once and is valid for {lifetime}. If an agreement covers these documents, you will be asked to read and accept it before anything can be downloaded. If you were not expecting this message, ignore it — nothing happens until the link is used.",
 	"mail_invite_subject": "{organization} has given you access to its Trust Center",
 	"mail_nda_record_body": "Attached is the record of the agreement to {agreement}: the text as it stood when it was accepted, and the details of the acceptance.\n\nKeep it for your files.",
 	"mail_nda_record_subject": "Record of agreement: {agreement}",
@@ -1926,6 +1929,9 @@
 		}
 	],
 	"mail_request_approved_subject": "Your documents are ready",
+	"mail_request_approved_unavailable_subject": "Your request is approved",
+	"mail_request_approved_unavailable_body": "Your request has been approved. The documents are not available at the moment. Your access begins once they are. If an agreement covers them by then, it begins when you have accepted it.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}.",
+	"mail_request_approved_unavailable_body_running": "Your request has been approved, and your access runs until {expiresAt}. The documents are not available at the moment. Once they are, you will find them on your access page.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}.",
 	"mail_request_denied_body": "We cannot approve your request.\n\n{reason}",
 	"mail_request_denied_body_no_reason": "We cannot approve your request.",
 	"mail_request_denied_subject": "About your document request",

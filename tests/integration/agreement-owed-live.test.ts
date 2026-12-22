@@ -184,6 +184,8 @@ async function world(
 	return { requesterId, documentId, groupId, grantId };
 }
 
+type World = Awaited<ReturnType<typeof world>>;
+
 async function moveGroup(groupId: string, ndaTemplateId: string | null) {
 	await db.update(accessGroup).set({ ndaTemplateId }).where(eq(accessGroup.id, groupId));
 }
@@ -259,6 +261,62 @@ describe('a group’s agreement changes after the grant was decided', () => {
 		expect((await blockedGrants(db, LOCALES)).get(grantId)?.map((row) => row.id)).toEqual([
 			broken.templateId
 		]);
+	});
+});
+
+describe('the badge of a running grant one of whose agreements cannot be shown', () => {
+	const shown = async (grantId: string) =>
+		(await grantDisplayStates(db, [{ id: grantId, state: 'active' }], LOCALES)).get(grantId);
+
+	/** Another published document in the grant's scope, behind `templateId` or nothing. */
+	async function alsoCovers(grantId: string, templateId: string | null) {
+		const documentId = await seedDocument(db, { slug: `more-${short()}`, tier: 'request' });
+		created.documents.push(documentId);
+		const groupId = await createGroup(db, { slug: `more-${short()}`, ndaTemplateId: templateId });
+		created.groups.push(groupId);
+		await setDocumentGroups(db, documentId, [groupId]);
+		await db.insert(accessGrantDocument).values({ grantId, documentId });
+		return documentId;
+	}
+
+	it('is blocked only while none of its documents can be delivered', async () => {
+		const broken = await agreement();
+		const { requesterId, grantId } = await world(broken.templateId);
+		await retireVersion(db, broken.templateId, broken.versionId);
+		expect(await shown(grantId)).toBe('blocked');
+
+		// One that asks for nothing: the holder downloads it, so the grant works.
+		const open = await alsoCovers(grantId, null);
+		expect(await mayDownload(db, requesterId, open, options)).toBe(true);
+		expect(await shown(grantId)).toBe('active');
+		// The problem is still named, for the notice and the Overview.
+		expect((await blockedGrants(db, LOCALES)).get(grantId)?.map((row) => row.id)).toEqual([
+			broken.templateId
+		]);
+
+		await setPublished(open, false);
+		expect(await shown(grantId)).toBe('blocked');
+	});
+
+	it('is not blocked while the holder can still accept their way to a document', async () => {
+		const broken = await agreement();
+		const { grantId } = await world(broken.templateId);
+		await retireVersion(db, broken.templateId, broken.versionId);
+		await alsoCovers(grantId, (await agreement()).templateId);
+		expect(await shown(grantId)).toBe('active');
+	});
+
+	it('stays blocked on a grant that has not begun, whatever else it covers', async () => {
+		const broken = await agreement();
+		const { grantId } = await world(broken.templateId, { inert: true });
+		await retireVersion(db, broken.templateId, broken.versionId);
+		await alsoCovers(grantId, null);
+		const states = await grantDisplayStates(
+			db,
+			[{ id: grantId, state: 'pending_acceptance' }],
+			LOCALES
+		);
+		expect(states.get(grantId)).toBe('blocked');
 	});
 });
 
@@ -561,6 +619,35 @@ describe('the job, around the acceptance deadline', () => {
 
 		await settle();
 		expect(await grantRow(grantId)).toEqual(before);
+	});
+
+	// Nobody will ever take it up, so its deadline ends it, whether it could
+	// have started, had nothing to deliver, or was waiting on them.
+	it.each([
+		['could have started', async (w: World) => moveGroup(w.groupId, null)],
+		['could deliver nothing', async (w: World) => setPublished(w.documentId, false)],
+		['was waiting on them', async () => {}]
+	])('closes a passed approval of somebody erased that %s', async (_what, arrange) => {
+		const { templateId } = await agreement();
+		const waiting = await world(templateId, { inert: true });
+		await arrange(waiting);
+		await due(waiting.grantId, -0.1);
+		await db
+			.update(requester)
+			.set({ purgedAt: new Date() })
+			.where(eq(requester.id, waiting.requesterId));
+
+		await settle();
+		expect(await grantRow(waiting.grantId)).toMatchObject({
+			expiresAt: null,
+			closedAt: expect.any(Date)
+		});
+		const shown = await grantDisplayStates(
+			db,
+			[{ id: waiting.grantId, state: 'unaccepted' }],
+			LOCALES
+		);
+		expect(shown.get(waiting.grantId)).toBe('unaccepted');
 	});
 
 	/** Erases somebody after the job has read its list, and before it reaches them. */

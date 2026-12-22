@@ -129,12 +129,16 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-/** The input with its links as `announcedKeys`, to compare with `current`. */
-const comparable = <I extends { subprocessors: { id: string; direction: string }[] }>(
-	input: I
+/**
+ * The input with its links as `announcedKeys`, to compare with `current`; left
+ * out, they are the ones that stand, so an omission is no change.
+ */
+const comparable = <I extends { subprocessors?: { id: string; direction: string }[] }>(
+	input: I,
+	current: { subprocessors: string[] }
 ) => ({
 	...input,
-	subprocessors: announcedKeys(input.subprocessors)
+	subprocessors: input.subprocessors ? announcedKeys(input.subprocessors) : current.subprocessors
 });
 
 const CHANGE_WORD = { added: 'addition', removed: 'removal' } as const;
@@ -241,7 +245,7 @@ export const updateUpdateOp = defineOperation({
 	name: 'updates.update',
 	title: 'Edit update',
 	summary:
-		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors: the complete set, each with the change the update announces (added or removed), which is what the subprocessor list's notice warnings read. Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change. When an admin has put updates under review, any change to a dated one waits.",
+		"Change an update's slug, kind, publication date (ISO 8601 with offset, null for a draft) and announced subprocessors: the complete set, each with the change the update announces (added or removed), which is what the subprocessor list's notice warnings read; left out, they are unchanged. Setting, moving or clearing the publication date, and changing the kind of a dated update, each wait for your person and must be the only change. When an admin has put updates under review, any change to a dated one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -255,8 +259,13 @@ export const updateUpdateOp = defineOperation({
 		slug: slugField,
 		kind: z.enum(UPDATE_KINDS),
 		publishedAt: z.iso.datetime({ offset: true }).nullable(),
-		subprocessors: announcedField
+		// Left out, the links stay: a client from before directions does not know
+		// the field.
+		subprocessors: announcedField.optional()
 	}),
+	// What `subprocessors` replaced. Refused rather than ignored: the call
+	// would be answered as done with the links it sets left as they were.
+	replaced: { subprocessorIds: 'replaced by subprocessors, a list of { id, direction }' },
 	output: updateAdmin,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
@@ -282,7 +291,10 @@ export const updateUpdateOp = defineOperation({
 		// The name of every subprocessor either side names, for the sentence a
 		// person confirms: an id means nothing to them.
 		const ids = [
-			...new Set([...links.map((link) => link.id), ...input.subprocessors.map((item) => item.id)])
+			...new Set([
+				...links.map((link) => link.id),
+				...(input.subprocessors ?? []).map((item) => item.id)
+			])
 		];
 		const names =
 			ids.length === 0
@@ -318,7 +330,7 @@ export const updateUpdateOp = defineOperation({
 		const nothingElse =
 			input.slug === current.slug &&
 			(!dating || input.kind === current.kind) &&
-			sameSet(announcedKeys(input.subprocessors), current.subprocessors);
+			sameSet(comparable(input, current).subprocessors, current.subprocessors);
 		if (!nothingElse) {
 			throw new OpError('invalid', {
 				field: dating ? 'publishedAt' : 'kind',
@@ -340,7 +352,8 @@ export const updateUpdateOp = defineOperation({
 	review: {
 		type: 'updates',
 		when: (input, current) =>
-			current?.publishedAt != null && changesOf(comparable(input), current, REVIEWED).length > 0
+			current?.publishedAt != null &&
+			changesOf(comparable(input, current), current, REVIEWED).length > 0
 	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
@@ -348,7 +361,9 @@ export const updateUpdateOp = defineOperation({
 			if (input.kind === current.kind) {
 				return reviewedChange(`dated update ${label}`, [
 					...changesOf(input, current, { slug: REVIEWED.slug }),
-					...linkChanges(input.subprocessors, current.links, current.subprocessorNames)
+					...(input.subprocessors
+						? linkChanges(input.subprocessors, current.links, current.subprocessorNames)
+						: [])
 				]);
 			}
 			return `Move the update ${label} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
@@ -367,7 +382,10 @@ export const updateUpdateOp = defineOperation({
 		const publishedAt = input.publishedAt === null ? null : new Date(input.publishedAt);
 		await updateUpdate(ctx.db, input.id, { slug: input.slug, kind: input.kind, publishedAt });
 		// The complete set every time, as the console submits it.
-		await setUpdateSubprocessors(ctx.db, input.id, input.subprocessors);
+		if (input.subprocessors) {
+			await setUpdateSubprocessors(ctx.db, input.id, input.subprocessors);
+		}
+		const shape = await adminShape(ctx.db, input.id);
 		// The id list, not a count (backlog META-ID-LISTS): which subprocessors a
 		// post named is what a customer asking about their own data wants.
 		// `subprocessorIds` keeps its meaning from before directions (every one
@@ -377,12 +395,11 @@ export const updateUpdateOp = defineOperation({
 			slug: input.slug,
 			kind: input.kind,
 			publishedAt: publishedAt?.toISOString() ?? null,
-			subprocessorIds: input.subprocessors.map((item) => item.id),
-			removedSubprocessorIds: input.subprocessors
+			subprocessorIds: shape.subprocessors.map((item) => item.id),
+			removedSubprocessorIds: shape.subprocessors
 				.filter((item) => item.direction === 'removed')
 				.map((item) => item.id)
 		};
-		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction(
 				'update',

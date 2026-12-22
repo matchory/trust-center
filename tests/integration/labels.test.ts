@@ -130,6 +130,54 @@ it('takes the next free key when another create wins the one made from the name'
 	expect(created.key).toBe(`${key}-2`);
 });
 
+// The same race inside a caller's transaction, which is how the console's
+// create runs it: the refused insert must end only its own savepoint, or the
+// caller's transaction would be aborted and nothing after it could commit.
+it('retries inside a caller’s transaction, which stays usable and commits', async () => {
+	const key = `race-${randomUUID().slice(0, 8)}`;
+	let commit!: () => void;
+	const released = new Promise<void>((resolve) => (commit = resolve));
+	let inserted!: () => void;
+	const isInserted = new Promise<void>((resolve) => (inserted = resolve));
+	const other = db.transaction(async (tx) => {
+		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }));
+		inserted();
+		await released;
+	});
+	await isInserted;
+
+	const alsoKey = `also-${randomUUID().slice(0, 8)}`;
+	const outer = db.transaction(async (tx) => {
+		const created = await createLabelFromName(tx, { key, name: 'Mine', description: null });
+		createdLabelIds.push(created.id);
+		// Fails with "current transaction is aborted" if the retry's failure
+		// had not been confined to its savepoint.
+		createdLabelIds.push(await createLabel(tx, { key: alsoKey, name: 'Also', description: null }));
+		return created;
+	});
+	try {
+		await expect
+			.poll(async () => {
+				const [row] = await db.execute<{ n: string }>(sql`
+						SELECT count(*)::text AS n FROM pg_stat_activity
+						WHERE wait_event_type = 'Lock' AND datname = current_database()`);
+				return Number(row!.n);
+			})
+			.toBeGreaterThan(0);
+	} finally {
+		commit();
+		await other;
+	}
+
+	const created = await outer;
+	expect(created.key).toBe(`${key}-2`);
+	const stored = await db
+		.select({ key: label.key })
+		.from(label)
+		.where(inArray(label.key, [`${key}-2`, alsoKey]));
+	expect(stored.map((row) => row.key).sort()).toEqual([alsoKey, `${key}-2`].sort());
+});
+
 describe('label schema', () => {
 	// `rejectionCause` returns the database's own message, not an error object:
 	// Drizzle wraps the driver error and `message` is only `Failed query: …`,

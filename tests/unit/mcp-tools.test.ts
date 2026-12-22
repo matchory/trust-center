@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { MCP_TOOLS, mcpTools } from '../../src/lib/server/mcp/tools';
 import { listOperations } from '../../src/lib/server/ops/index';
 
@@ -101,6 +102,19 @@ describe('MCP_TOOLS', () => {
 		const registered = new Set(listOperations().map((op) => op.name));
 		for (const name of Object.keys(MCP_TOOLS)) expect(registered.has(name), name).toBe(true);
 		expect(mcpTools(listOperations())).toHaveLength(Object.keys(MCP_TOOLS).length);
+	});
+
+	// `{ not: {} }` is what zod's `never()` publishes, and some clients and
+	// generators reject it, so a replaced field is named by the runner instead.
+	it('no published input schema names a replaced field or uses `not`', () => {
+		for (const { op } of mcpTools(listOperations())) {
+			const schema = JSON.stringify(z.toJSONSchema(op.input, { io: 'input' }));
+			expect(schema, op.name).not.toContain('"not"');
+		}
+		const update = listOperations().find((op) => op.name === 'updates.update')!;
+		expect(JSON.stringify(z.toJSONSchema(update.input, { io: 'input' }))).not.toContain(
+			'subprocessorIds'
+		);
 	});
 
 	it('pending_actions.get is not a tool', () => {

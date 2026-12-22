@@ -301,6 +301,8 @@ export const domainScopeWidens = domainIsRuleMatched;
 /** What a grant owes now, with where each agreement stands (`grantAgreements`). */
 export interface GrantAgreements {
 	deliverable: number;
+	/** Of those, the documents no agreement that cannot be accepted stands before. */
+	reachable: number;
 	unresolvable: number;
 	/** `acceptanceId` names the acceptance `acceptedAt` is the time of. */
 	owed: (OwedAgreement & { acceptanceId: string | null })[];
@@ -361,6 +363,7 @@ export async function grantAgreements(
 		}
 		result.set(grantId, {
 			deliverable: grant.deliverable,
+			reachable: grant.owedByDocument.filter((asks) => asks.every((id) => signable.has(id))).length,
 			unresolvable: grant.unresolvable,
 			owed
 		});
@@ -397,6 +400,8 @@ export async function outstandingAgreements(
 		locale: string;
 		scope: AcceptanceScope;
 		now?: Date;
+		/** Only what this one grant owes, for a mail that speaks of that grant. */
+		grantId?: string;
 	}
 ): Promise<OutstandingAgreement[]> {
 	const [person] = await db
@@ -413,7 +418,11 @@ export async function outstandingAgreements(
 	// `agreementOwed` reads it: the accept page refuses anything else.
 	const owed = await owedAgreements(
 		db,
-		and(eq(accessGrant.requesterId, requesterId), grantIsLive(options.now ?? new Date()))
+		and(
+			eq(accessGrant.requesterId, requesterId),
+			grantIsLive(options.now ?? new Date()),
+			options.grantId ? eq(accessGrant.id, options.grantId) : undefined
+		)
 	);
 	const required = [
 		...(await signableAgreements(

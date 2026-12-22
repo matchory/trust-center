@@ -30,7 +30,13 @@
 	<!-- A4: a problem that stops a grant working gets its own block, never a red
 	     sentence squeezed into a cell. -->
 	<div class="mb-6 max-w-prose">
-		<Notice tone="danger" title={m.admin_grant_state_blocked()} data-testid="grant-detail-blocked">
+		<Notice
+			tone="danger"
+			title={data.displayState === 'blocked'
+				? m.admin_grant_state_blocked()
+				: m.admin_grant_partly_blocked()}
+			data-testid="grant-detail-blocked"
+		>
 			{m.admin_grant_blocked({
 				name: nameOf(blocked.names, data.locale, data.defaultLocale) ?? blocked.slug,
 				locales:

@@ -333,16 +333,19 @@ export function categoryOperations(kind: CategoryKind) {
 				throw new OpError('conflict', { field: 'expectedOrder' });
 			}
 			requireEvery(input.ids, order, 'ids', EVERY);
-			await store.reorder(ctx.db, input.ids);
-			// About the list, not one category: no subject id, and no name.
-			await recordEvent(ctx.db, {
-				action: `${kind.type}.reordered`,
-				actor: actorToAudit(ctx.actor),
-				subjectType: kind.type,
-				ip: ctx.ip,
-				ua: ctx.ua,
-				meta: { ids: input.ids, ...ctx.confirmation }
-			});
+			// The order that stands: nothing is written, and above all no event.
+			if (!sameOrder(input.ids, order)) {
+				await store.reorder(ctx.db, input.ids);
+				// About the list, not one category: no subject id, and no name.
+				await recordEvent(ctx.db, {
+					action: `${kind.type}.reordered`,
+					actor: actorToAudit(ctx.actor),
+					subjectType: kind.type,
+					ip: ctx.ip,
+					ua: ctx.ua,
+					meta: { ids: input.ids, ...ctx.confirmation }
+				});
+			}
 			return (await store.list(ctx.db)).map(toShape);
 		}
 	});

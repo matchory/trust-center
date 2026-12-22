@@ -260,11 +260,17 @@ const REVIEWED = {
 	endedAt: 'end date'
 } as const;
 
+/** The call with what it leaves out as the row has it, so an omission is no change. */
+const completed = <I extends { domain?: string | null }>(
+	input: I,
+	current: { domain: string | null }
+) => ({ ...input, domain: input.domain === undefined ? current.domain : input.domain });
+
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	title: 'Update subprocessor',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example), hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
+		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example, null for none; left out, it is unchanged), hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -277,7 +283,9 @@ export const updateSubprocessorOp = defineOperation({
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
 		region: textField(SHORT_TEXT_MAX).trim().min(1),
-		domain: domainField,
+		// Added after this operation was released, so a client that does not know
+		// it leaves it out, and its whole-record update must not clear it.
+		domain: domainField.optional(),
 		published: z.boolean(),
 		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
@@ -324,7 +332,8 @@ export const updateSubprocessorOp = defineOperation({
 		const ending = current.published && input.endedAt !== current.endedAt;
 		if (!publishing && !ending) return 'allowed';
 		const others = UPDATE_COMPARED.filter((key) => publishing || key !== 'endedAt');
-		if (others.some((key) => input[key] !== current[key])) {
+		const next = completed(input, current);
+		if (others.some((key) => next[key] !== current[key])) {
 			throw new OpError('invalid', {
 				field: publishing ? 'published' : 'endedAt',
 				detail: publishing
@@ -336,7 +345,8 @@ export const updateSubprocessorOp = defineOperation({
 	},
 	review: {
 		type: 'subprocessors',
-		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+		when: (input, current) =>
+			!!current?.published && changesOf(completed(input, current), current, REVIEWED).length > 0
 	},
 	describe: (input, current) => {
 		const label = current?.label ?? input.slug;
@@ -344,7 +354,10 @@ export const updateSubprocessorOp = defineOperation({
 			return `${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${label}`;
 		}
 		if (input.endedAt === current.endedAt) {
-			return reviewedChange(`published subprocessor ${label}`, changesOf(input, current, REVIEWED));
+			return reviewedChange(
+				`published subprocessor ${label}`,
+				changesOf(completed(input, current), current, REVIEWED)
+			);
 		}
 		return input.endedAt
 			? `End the published subprocessor ${label} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
@@ -354,14 +367,14 @@ export const updateSubprocessorOp = defineOperation({
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		const meta = {
 			slug: input.slug,
 			name: input.name,
 			legalEntity: input.legalEntity,
 			country: input.country,
 			region: input.region,
-			domain: input.domain,
+			domain: completed(input, row).domain,
 			published: input.published,
 			hostingProvider: input.hostingProvider,
 			dpaUrl: input.dpaUrl,
@@ -440,7 +453,8 @@ export const setSubprocessorLogoOp = defineOperation({
 			.object({
 				contentBase64: z.base64().max(LOGO_BASE64_MAX),
 				// Whether a person chose the file or the console fetched it from the
-				// vendor's website; only the console fetches (spec "Subprocessor logos").
+				// vendor's website; only the console fetches (spec "Subprocessor logos"),
+				// so from anyone else it is stored as uploaded whatever it says.
 				source: z.enum(['uploaded', 'fetched']).default('uploaded')
 			})
 			.nullable()
@@ -488,6 +502,8 @@ export const setSubprocessorLogoOp = defineOperation({
 			return adminShape(ctx.db, input.id);
 		}
 
+		const fromConsole = ctx.actor.kind === 'staff' && ctx.actor.via.kind === 'console';
+		const source = fromConsole ? input.logo.source : 'uploaded';
 		const bytes = new Uint8Array(Buffer.from(input.logo.contentBase64, 'base64'));
 		// The stored type comes from the bytes, never from a declared one: it is
 		// served verbatim under `nosniff`.
@@ -513,7 +529,7 @@ export const setSubprocessorLogoOp = defineOperation({
 				storageKey: stored.key,
 				contentType,
 				sha256: stored.sha256,
-				source: input.logo.source
+				source
 			});
 			if (!changed) throw new OpError('not_found');
 			if (changed.replaced) ctx.discard([changed.replaced]);
@@ -524,7 +540,7 @@ export const setSubprocessorLogoOp = defineOperation({
 					name: await nameOf(ctx.db, input.id),
 					contentType,
 					sha256: stored.sha256,
-					source: input.logo.source,
+					source,
 					...ctx.confirmation
 				}
 			});
@@ -686,16 +702,19 @@ export const reorderSubprocessorsOp = defineOperation({
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
 		requireEvery(input.ids, order, 'ids', EVERY_SUBPROCESSOR);
-		await reorderSubprocessors(ctx.db, input.ids);
-		// About the list, not one subprocessor: no subject id, and no name.
-		await recordEvent(ctx.db, {
-			action: 'subprocessor.reordered',
-			actor: actorToAudit(ctx.actor),
-			subjectType: 'subprocessor',
-			ip: ctx.ip,
-			ua: ctx.ua,
-			meta: { ids: input.ids, ...ctx.confirmation }
-		});
+		// The order that stands: nothing is written, and above all no event.
+		if (!sameOrder(input.ids, order)) {
+			await reorderSubprocessors(ctx.db, input.ids);
+			// About the list, not one subprocessor: no subject id, and no name.
+			await recordEvent(ctx.db, {
+				action: 'subprocessor.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'subprocessor',
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: { ids: input.ids, ...ctx.confirmation }
+			});
+		}
 		return (await listSubprocessorsForAdmin(ctx.db)).map(withDays);
 	}
 });
