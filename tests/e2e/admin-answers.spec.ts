@@ -191,20 +191,24 @@ test('Enter after changing a setting previews again and imports nothing', async 
 		await settled(page);
 		await expect(page.getByTestId('import-created')).toHaveText('2 would be created');
 
-		// The preview Enter asks for says it is on its way, like any other.
+		await page.getByTestId('import-skip').fill('2');
+		await page.getByTestId('import-skip').press('Enter');
+		await settled(page);
+		await expect(page.getByTestId('import-created')).toHaveText('1 would be created');
+		expect(await db.select().from(answer).where(eq(answer.categoryId, categoryId))).toHaveLength(0);
+
+		// Enter with nothing changed presses the form's hidden default button, and
+		// that preview says it is on its way like any other.
 		let answerPreview = () => {};
 		const held = new Promise<void>((resolve) => (answerPreview = resolve));
 		await page.route('**/faq/import?/preview', async (route) => {
 			await held;
 			await route.continue();
 		});
-		await page.getByTestId('import-skip').fill('2');
 		await page.getByTestId('import-skip').press('Enter');
 		await expect(page.getByTestId('import-refreshing')).not.toBeEmpty();
 		answerPreview();
 		await settled(page);
-		await expect(page.getByTestId('import-created')).toHaveText('1 would be created');
-		expect(await db.select().from(answer).where(eq(answer.categoryId, categoryId))).toHaveLength(0);
 
 		// Changed with no event the page hears, then imported: refused with a
 		// fresh preview rather than importing rows nobody looked at.
