@@ -38,12 +38,11 @@
 		blockedSentence,
 		refusedSentence,
 		extra = null,
-		fieldLabels = {},
-		versioned = true
+		fieldLabels = {}
 	}: {
 		title: string;
 		item: {
-			updatedAt?: Date;
+			updatedAt: Date;
 			names: Record<string, string>;
 			descriptions: Record<string, string>;
 		};
@@ -73,11 +72,6 @@
 		/** More of the writing area, joined to the form by its id (a document group's agreement). */
 		extra?: Snippet<[string]> | null;
 		fieldLabels?: Record<string, string>;
-		/**
-		 * Whether the item has a version to check a save against. A document group
-		 * has none: its table has no `updated_at`.
-		 */
-		versioned?: boolean;
 	} = $props();
 
 	let formId = $derived(`${testId}-form`);
@@ -118,9 +112,7 @@
 		<form id={formId} method="POST" action="?/save" use:enhance={guardSubmit} class="grid gap-6">
 			<!-- The version this page loaded: saving over a newer one is refused
 			     rather than silently overwriting it (operations spec §Operations). -->
-			{#if versioned}
-				<input type="hidden" name="expectedUpdatedAt" value={item.updatedAt?.toISOString()} />
-			{/if}
+			<input type="hidden" name="expectedUpdatedAt" value={item.updatedAt.toISOString()} />
 
 			<LocaleTabs {locales} initial={locale} completeness={completenessFor}>
 				{#snippet children(code)}

@@ -1,14 +1,17 @@
 import { error, fail, redirect } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { nameOf } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import {
+	changeGroupMembers,
 	deleteGroup,
 	getGroup,
 	groupGrantCount,
-	setGroupTranslation
+	lockGroupVersion,
+	setGroupAgreement,
+	setGroupTranslation,
+	touchGroup
 } from '#lib/server/access/groups.ts';
 import { ScopeGroupInUse } from '#lib/server/access/scope.ts';
 import { type AdminActionFailure, readTranslations } from '#lib/server/admin/actions.ts';
@@ -18,9 +21,9 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { pgErrorCode } from '#lib/server/db/errors.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { accessGroup } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
+import { ORDER_LIST_MAX } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const LIST = '/admin/groups';
@@ -36,15 +39,17 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		groupGrantCount(db, params.id),
 		queryEvents(db, { subjectType: 'access_group', subjectId: params.id, limit: 5 })
 	]);
-	const members = new Set(group.documentIds);
 	const name = nameOf(group.names, locals.locale, defaultLocale) ?? group.slug;
 	return {
 		group,
 		name,
 		templates,
-		members: documents
-			.filter((doc) => members.has(doc.id))
-			.map((doc) => ({ id: doc.id, slug: doc.slug, titles: doc.titles })),
+		documents: documents.map((doc) => ({
+			id: doc.id,
+			slug: doc.slug,
+			tier: doc.tier,
+			titles: doc.titles
+		})),
 		grants,
 		// Projected by `auditHistory`, so no `ip` or `ua` reaches the browser.
 		history: await auditHistory(db, events),
@@ -53,14 +58,15 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 const agreementInput = z.string().uuid().nullable();
+const idsInput = z.array(z.string().uuid()).max(ORDER_LIST_MAX);
 
 // Document groups are access configuration, not a content type, so they are
 // not on the operations layer and these actions write and record themselves.
 export const actions: Actions = {
-	// The editor's one save: the agreement and the names, each only if the save
-	// bar says it changed, in one transaction, each with its own event as the
-	// two forms this replaces recorded. Without JavaScript the bar sends no
-	// `_changed` and nothing can tell what changed, so both run.
+	// The editor's one save: the agreement, the names and the members, each
+	// only if the save bar says it changed, in one transaction against the
+	// version the page loaded, each with its own event. Without JavaScript the
+	// bar sends no `_changed` and nothing can tell what changed, so all run.
 	save: async (event) => {
 		const form = await event.request.formData();
 		const changed = form.getAll('_changed').map(String);
@@ -68,6 +74,7 @@ export const actions: Actions = {
 		const agreementChanged = all || changed.includes('ndaTemplateId');
 		const namesChanged =
 			all || changed.some((name) => name.startsWith('name.') || name.startsWith('description.'));
+		const membersChanged = all || changed.includes('members');
 
 		const read = readTranslations(form, getConfig().locales, {
 			required: ['name'],
@@ -76,31 +83,37 @@ export const actions: Actions = {
 		if ('missing' in read) return fail<AdminActionFailure>(400, read.missing);
 		const agreement = agreementInput.safeParse(form.get('ndaTemplateId') || null);
 		if (!agreement.success) return fail<AdminActionFailure>(400, { field: 'ndaTemplateId' });
+		// The picker's chips, or without JavaScript its list; and what the page
+		// loaded, so only what this person changed moves (a document's own editor
+		// may have changed its groups meanwhile).
+		const members = idsInput.safeParse(
+			(form.has('_members_noscript')
+				? form.getAll('members_noscript')
+				: form.getAll('members')
+			).map(String)
+		);
+		const loaded = idsInput.safeParse(form.getAll('_membersLoaded').map(String));
+		if (!members.success || !loaded.success) {
+			return fail<AdminActionFailure>(400, { field: 'members' });
+		}
+		const expected = String(form.get('expectedUpdatedAt') ?? '');
 
 		const db = getDb();
 		const actor = { type: 'staff' as const, id: event.locals.staff!.id };
 		const ip = clientIp(event) ?? undefined;
+		const audited = { actor, subjectType: 'access_group', subjectId: event.params.id, ip };
 		try {
-			await db.transaction(async (tx) => {
-				const [row] = await tx
-					.select({ slug: accessGroup.slug, position: accessGroup.position })
-					.from(accessGroup)
-					.where(eq(accessGroup.id, event.params.id))
-					.for('no key update');
-				if (!row) error(404, 'Group not found');
+			const outcome = await db.transaction(async (tx) => {
+				const version = await lockGroupVersion(tx, event.params.id, expected);
+				if (version !== 'ok') return version;
+				const group = (await getGroup(tx, event.params.id))!;
 
-				if (agreementChanged) {
-					await tx
-						.update(accessGroup)
-						.set({ ndaTemplateId: agreement.data })
-						.where(eq(accessGroup.id, event.params.id));
+				if (agreementChanged && agreement.data !== group.ndaTemplateId) {
+					await setGroupAgreement(tx, event.params.id, agreement.data);
 					await recordEvent(tx, {
 						action: 'access_group.updated',
-						actor,
-						subjectType: 'access_group',
-						subjectId: event.params.id,
-						ip,
-						meta: { slug: row.slug, position: row.position, ndaTemplateId: agreement.data }
+						...audited,
+						meta: { slug: group.slug, position: group.position, ndaTemplateId: agreement.data }
 					});
 				}
 
@@ -111,16 +124,40 @@ export const actions: Actions = {
 							description: values.description ?? null
 						});
 					}
+					await touchGroup(tx, event.params.id);
 					await recordEvent(tx, {
 						action: 'access_group.translation.updated',
-						actor,
-						subjectType: 'access_group',
-						subjectId: event.params.id,
-						ip,
+						...audited,
 						meta: { locales: [...read.values.keys()] }
 					});
 				}
+
+				if (membersChanged) {
+					const now = new Set(members.data);
+					const before = new Set(loaded.data);
+					const { added, removed } = await changeGroupMembers(
+						tx,
+						event.params.id,
+						members.data.filter((id) => !before.has(id)),
+						loaded.data.filter((id) => !now.has(id))
+					);
+					if (added.length + removed.length > 0) {
+						await touchGroup(tx, event.params.id);
+						// Document ids, not names: a document's title is content, and the
+						// ledger names the group; the ids say which moved.
+						await recordEvent(tx, {
+							action: 'access_group.members.updated',
+							...audited,
+							meta: { slug: group.slug, added, removed }
+						});
+					}
+				}
+				return 'ok';
 			});
+			if (outcome === 'missing') error(404, 'Group not found');
+			if (outcome === 'stale') {
+				return fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });
+			}
 		} catch (cause) {
 			// The agreement was deleted after the page loaded.
 			if (pgErrorCode(cause) === '23503') {

@@ -25,12 +25,22 @@
 	let {
 		name,
 		options,
-		selected
+		selected,
+		label = m.admin_evidence(),
+		none = m.admin_evidence_none(),
+		add: addLabel = m.admin_evidence_add()
 	}: {
-		name: 'evidence';
+		/** Also the prefix of the picker's test ids. */
+		name: 'evidence' | 'members';
 		/** Every document that can be linked; `tier` is already the word a person reads. */
 		options: { id: string; title: string; tier: string }[];
 		selected: string[];
+		/** What the selection is, for the no-JavaScript list. */
+		label?: string;
+		/** Said while nothing is selected. */
+		none?: string;
+		/** The button that opens the search. */
+		add?: string;
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
@@ -105,7 +115,7 @@
 		<ul class="flex flex-wrap gap-2">
 			{#each chosen as doc (doc.id)}
 				<li
-					data-testid="evidence-chip-{doc.id}"
+					data-testid="{name}-chip-{doc.id}"
 					class="inline-flex items-center gap-2 rounded-full border border-line bg-panel-muted py-1 pr-1 pl-3 text-sm"
 				>
 					<FileText size={14} class="shrink-0 text-ink-muted" aria-hidden="true" />
@@ -125,7 +135,7 @@
 			{/each}
 		</ul>
 	{:else}
-		<p class="text-sm text-ink-muted">{m.admin_evidence_none()}</p>
+		<p class="text-sm text-ink-muted">{none}</p>
 	{/if}
 
 	<noscript>
@@ -134,7 +144,7 @@
 			name="{name}_noscript"
 			multiple
 			size={Math.min(Math.max(options.length, 2), 8)}
-			aria-label={m.admin_evidence()}
+			aria-label={label}
 			class="w-full rounded-lg border border-line-strong bg-panel px-2 py-1 text-base text-ink"
 		>
 			<!-- The linked ones first, so a long list shows what is linked without scrolling. -->
@@ -154,13 +164,13 @@
 			variant="ghost"
 			class="justify-self-start"
 			id="{uid}-add"
-			data-testid="evidence-add"
+			data-testid="{name}-add"
 			aria-expanded={open}
 			aria-controls="{uid}-panel"
 			onclick={toggle}
 		>
 			<Plus size={14} aria-hidden="true" />
-			{m.admin_evidence_add()}
+			{addLabel}
 		</Button>
 
 		<div id="{uid}-panel" hidden={!open} class="grid gap-2">
@@ -176,7 +186,7 @@
 					<li>
 						<button
 							type="button"
-							data-testid="evidence-option-{option.id}"
+							data-testid="{name}-option-{option.id}"
 							class="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-panel-muted"
 							onclick={() => add(option.id)}
 						>
@@ -185,7 +195,7 @@
 						</button>
 					</li>
 				{:else}
-					<li class="px-3 py-2 text-sm text-ink-muted" data-testid="evidence-none-left">
+					<li class="px-3 py-2 text-sm text-ink-muted" data-testid="{name}-none-left">
 						{query.trim()
 							? m.admin_no_matches({ query: query.trim() })
 							: m.admin_evidence_no_more()}

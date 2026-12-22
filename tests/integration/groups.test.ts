@@ -15,8 +15,10 @@ import {
 	getGroup,
 	listGroups,
 	setDocumentGroups,
-	setGroupTranslation,
-	updateGroup
+	changeGroupMembers,
+	lockGroupVersion,
+	setGroupAgreement,
+	setGroupTranslation
 } from '../../src/lib/server/access/groups';
 import { ScopeGroupInUse, setGrantGroups } from '../../src/lib/server/access/scope';
 import { createTemplate } from '../../src/lib/server/nda/templates';
@@ -149,23 +151,42 @@ describe('access groups', () => {
 		expect(rows.map((row) => row.slug)).toEqual(['first', 'alpha', 'zulu']);
 	});
 
-	it('renames a group without disturbing its membership', async () => {
-		const id = await createGroup(db, { slug: 'old', position: 0 });
-		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
-		await setDocumentGroups(db, documentId, [id]);
+	it('adds and removes members from the group, moving only those, and their version', async () => {
+		const id = await createGroup(db, { slug: 'members', position: 0 });
+		const kept = await seedDocument(db, { slug: 'kept', tier: 'request' });
+		const gone = await seedDocument(db, { slug: 'gone', tier: 'request' });
+		const joins = await seedDocument(db, { slug: 'joins', tier: 'request' });
+		await setDocumentGroups(db, kept, [id]);
+		await setDocumentGroups(db, gone, [id]);
+		const [before] = await db
+			.select({ updatedAt: document.updatedAt })
+			.from(document)
+			.where(eq(document.id, joins));
 
-		await updateGroup(db, id, { slug: 'new', position: 5 });
+		expect(await changeGroupMembers(db, id, [joins, kept], [gone])).toEqual({
+			added: [joins],
+			removed: [gone]
+		});
+		expect((await getGroup(db, id))?.documentIds.sort()).toEqual([kept, joins].sort());
+		const [after] = await db
+			.select({ updatedAt: document.updatedAt })
+			.from(document)
+			.where(eq(document.id, joins));
+		expect(after!.updatedAt.getTime()).toBeGreaterThan(before!.updatedAt.getTime());
+	});
 
-		const detail = await getGroup(db, id);
-		expect(detail?.slug).toBe('new');
-		expect(detail?.position).toBe(5);
-		expect(detail?.documentIds).toEqual([documentId]);
+	it('checks the version its editor loaded', async () => {
+		const id = await createGroup(db, { slug: 'versioned', position: 0 });
+		const loaded = (await getGroup(db, id))!.updatedAt.toISOString();
+		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('ok');
+		await setGroupAgreement(db, id, null);
+		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('stale');
 	});
 
 	it('refuses to delete a template a group still names', async () => {
 		const templateId = await createTemplate(db, { slug: 'partner' });
 		const groupId = await createGroup(db, { slug: 'partners', position: 0 });
-		await updateGroup(db, groupId, { slug: 'partners', position: 0, ndaTemplateId: templateId });
+		await setGroupAgreement(db, groupId, templateId);
 
 		// The same shape as ScopeGroupInUse: the database refuses, and the operator
 		// retires rather than deletes. drizzle wraps the driver error under
@@ -183,7 +204,7 @@ describe('access groups', () => {
 	it('carries the chosen agreement back out of the group', async () => {
 		const templateId = await createTemplate(db, { slug: 'reseller' });
 		const groupId = await createGroup(db, { slug: 'resellers', position: 0 });
-		await updateGroup(db, groupId, { slug: 'resellers', position: 0, ndaTemplateId: templateId });
+		await setGroupAgreement(db, groupId, templateId);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBe(templateId);
 	});
@@ -191,8 +212,8 @@ describe('access groups', () => {
 	it('lets an operator clear the agreement again', async () => {
 		const templateId = await createTemplate(db, { slug: 'temporary' });
 		const groupId = await createGroup(db, { slug: 'temp', position: 0 });
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: templateId });
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: null });
+		await setGroupAgreement(db, groupId, templateId);
+		await setGroupAgreement(db, groupId, null);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBeNull();
 	});

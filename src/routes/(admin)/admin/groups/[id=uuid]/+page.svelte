@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { nameOf } from '#lib/admin/names.ts';
 	import CategoryEditor from '#lib/components/admin/CategoryEditor.svelte';
+	import DocumentPicker from '#lib/components/admin/editor/DocumentPicker.svelte';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -11,6 +13,13 @@
 	let { data, form }: PageProps = $props();
 
 	let documents = $derived(data.group.documentCount);
+	let options = $derived(
+		data.documents.map((doc) => ({
+			id: doc.id,
+			title: nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug,
+			tier: tierLabel(doc.tier, 'list')
+		}))
+	);
 </script>
 
 {#snippet extra(formId: string)}
@@ -34,23 +43,22 @@
 
 	<Panel title={m.admin_group_members()} count={documents}>
 		<div class="grid gap-3 text-sm">
-			{#if data.members.length > 0}
-				<ul class="grid gap-1" data-testid="group-members">
-					{#each data.members as doc (doc.id)}
-						<li>
-							<a
-								href={localizePath(`/admin/documents/${doc.id}`, data.locale)}
-								class="underline underline-offset-4"
-							>
-								{nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug}
-							</a>
-						</li>
-					{/each}
-				</ul>
-			{:else}
-				<p class="text-ink-muted" data-testid="group-members-empty">
-					{m.admin_group_members_none()}
-				</p>
+			<!-- What the page loaded: the save moves only what was added or removed
+			     here, so a document's own editor changing its groups meanwhile is
+			     left as it is. `_`-prefixed, so the save bar never counts them. -->
+			{#each data.group.documentIds as id (id)}
+				<input type="hidden" name="_membersLoaded" value={id} />
+			{/each}
+			<DocumentPicker
+				name="members"
+				{options}
+				selected={data.group.documentIds}
+				label={m.admin_group_members()}
+				none={m.admin_group_members_none()}
+				add={m.admin_group_members_add()}
+			/>
+			{#if form?.field === 'members'}
+				<p class="text-danger">{m.admin_error_missing_document()}</p>
 			{/if}
 			<p class="text-ink-muted">{m.admin_group_members_hint()}</p>
 		</div>
@@ -59,8 +67,11 @@
 
 <CategoryEditor
 	title={data.name}
-	item={{ names: data.group.names, descriptions: data.group.descriptions }}
-	versioned={false}
+	item={{
+		names: data.group.names,
+		descriptions: data.group.descriptions,
+		updatedAt: data.group.updatedAt
+	}}
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
@@ -78,5 +89,5 @@
 	blockedSentence={m.admin_group_delete_blocked({ count: data.grants })}
 	refusedSentence={m.admin_group_in_use()}
 	{extra}
-	fieldLabels={{ ndaTemplateId: m.admin_group_agreement() }}
+	fieldLabels={{ ndaTemplateId: m.admin_group_agreement(), members: m.admin_group_members() }}
 />

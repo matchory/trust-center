@@ -1,8 +1,12 @@
-import { slugField } from '../slug';
-import { asc, count, eq, inArray, sql } from 'drizzle-orm';
-import { z } from 'zod';
+import { and, asc, count, eq, inArray, sql } from 'drizzle-orm';
 import { groupByKey } from '../collections';
-import { accessGrantGroup, accessGroup, accessGroupTranslation, documentGroup } from '../db/schema';
+import {
+	accessGrantGroup,
+	accessGroup,
+	accessGroupTranslation,
+	document,
+	documentGroup
+} from '../db/schema';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';
@@ -21,23 +25,9 @@ export interface AdminGroupRow {
 export interface AdminGroupDetail extends AdminGroupRow {
 	descriptions: Record<string, string>;
 	documentIds: string[];
+	/** The version its editor saves against. */
+	updatedAt: Date;
 }
-
-/**
- * The same slug shape every other content type uses. Rejected at the form
- * rather than discovered later, for the reason `RULE_PATTERN` is: a slug that
- * cannot be typed into a URL is a defect at entry, not at read time.
- */
-export const groupSchema = z.object({
-	slug: slugField,
-	position: z.coerce.number().int().min(-10_000).max(10_000),
-	// Optional: the create form never sends it, and omitting the key on an
-	// update leaves the column untouched rather than clearing it. Only the
-	// group's own form sends an explicit value, including `null` to clear it.
-	ndaTemplateId: z.string().uuid().nullable().optional()
-});
-
-export type GroupInput = z.output<typeof groupSchema>;
 
 /** Ordered the way the admin list and every picker shows them. */
 export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
@@ -108,7 +98,8 @@ export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | n
 			translations.filter((t) => t.description).map((t) => [t.locale, t.description!])
 		),
 		documentIds: members.map((member) => member.documentId),
-		documentCount: members.length
+		documentCount: members.length,
+		updatedAt: row.updatedAt
 	};
 }
 
@@ -130,40 +121,145 @@ export async function createGroup(
 	return row.id;
 }
 
-export async function updateGroup(db: Db, id: string, input: GroupInput): Promise<boolean> {
+/**
+ * Locks the group for its editor's save and checks the version the page
+ * loaded, compared to the millisecond as the editor renders it. `no key
+ * update`, as the writes after it take: a document joining the group, or a
+ * grant naming it, checks its foreign key with a key-share lock on the group,
+ * which this leaves free.
+ */
+export async function lockGroupVersion(
+	db: Db,
+	id: string,
+	expected: string
+): Promise<'ok' | 'missing' | 'stale'> {
+	const [row] = await db
+		.select({ updatedAt: accessGroup.updatedAt })
+		.from(accessGroup)
+		.where(eq(accessGroup.id, id))
+		.for('no key update');
+	if (!row) return 'missing';
+	return row.updatedAt.toISOString() === expected ? 'ok' : 'stale';
+}
+
+/** Moves the group's version: every write its editor makes does. */
+export async function touchGroup(db: Db, id: string): Promise<void> {
+	await db.update(accessGroup).set({ updatedAt: new Date() }).where(eq(accessGroup.id, id));
+}
+
+/** The agreement the group carries, or none. */
+export async function setGroupAgreement(
+	db: Db,
+	id: string,
+	ndaTemplateId: string | null
+): Promise<boolean> {
 	const changed = await db
 		.update(accessGroup)
-		.set(input)
+		.set({ ndaTemplateId, updatedAt: new Date() })
 		.where(eq(accessGroup.id, id))
 		.returning({ id: accessGroup.id });
 	return changed.length > 0;
 }
 
 /**
- * Writes `position = index` for each id, if `ids` is every group, each once;
- * otherwise writes nothing and answers false (a group added or deleted since
- * the list was read).
+ * Adds and removes documents from the group's side, and answers which really
+ * moved. Only the named documents change: membership set from a document's
+ * own editor meanwhile is left as it is.
+ *
+ * The documents are locked first, in id order, as a document's own editor
+ * locks its row before rewriting its groups, so the two queue on the document
+ * rather than each holding what the other waits for; and their version moves,
+ * so an editor open on one of them, which saves its whole group list, is
+ * refused as stale instead of undoing this.
+ */
+export async function changeGroupMembers(
+	db: Db,
+	groupId: string,
+	add: readonly string[],
+	remove: readonly string[]
+): Promise<{ added: string[]; removed: string[] }> {
+	const ids = [...new Set([...add, ...remove])];
+	if (ids.length === 0) return { added: [], removed: [] };
+	const locked = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(inArray(document.id, ids))
+		.orderBy(asc(document.id))
+		.for('update');
+	const exists = new Set(locked.map((row) => row.id));
+	const added =
+		add.length === 0
+			? []
+			: (
+					await db
+						.insert(documentGroup)
+						.values(
+							add.filter((id) => exists.has(id)).map((documentId) => ({ documentId, groupId }))
+						)
+						.onConflictDoNothing()
+						.returning({ id: documentGroup.documentId })
+				).map((row) => row.id);
+	const removed =
+		remove.length === 0
+			? []
+			: (
+					await db
+						.delete(documentGroup)
+						.where(
+							and(
+								eq(documentGroup.groupId, groupId),
+								inArray(documentGroup.documentId, [...remove])
+							)
+						)
+						.returning({ id: documentGroup.documentId })
+				).map((row) => row.id);
+	const moved = [...added, ...removed];
+	if (moved.length > 0) {
+		await db.update(document).set({ updatedAt: new Date() }).where(inArray(document.id, moved));
+	}
+	return { added, removed };
+}
+
+/**
+ * Writes `position = index` for each id, if `ids` is every group, each once,
+ * and `expected` (the order the page loaded, when given) is the order as it
+ * stands; otherwise writes nothing and says why: `stale` when somebody
+ * reordered meanwhile, `mismatch` when a group was added or deleted.
  *
  * Every group row is locked first, in id order, which no write changes, so
- * two reorders queue on the same first row. The lock is `no key update`, as
- * the position writes are: a document joining a group, or a grant naming one,
- * checks its foreign key with a key-share lock on the group, which this then
- * never holds up, so neither can wait on this while holding what this waits
- * for. (The category reorders take the same lock for the same reason.)
+ * two reorders queue on the same first row, and the order is read and
+ * compared under those locks. The lock is `no key update`, as the position
+ * writes are: a document joining a group, or a grant naming one, checks its
+ * foreign key with a key-share lock on the group, which this then never holds
+ * up, so neither can wait on this while holding what this waits for. (The
+ * category reorders take the same lock for the same reason.)
  */
-export async function reorderGroups(db: Db, ids: readonly string[]): Promise<boolean> {
-	const locked = await db
+export async function reorderGroups(
+	db: Db,
+	ids: readonly string[],
+	expected?: readonly string[]
+): Promise<'done' | 'stale' | 'mismatch'> {
+	await db
 		.select({ id: accessGroup.id })
 		.from(accessGroup)
 		.orderBy(asc(accessGroup.id))
 		.for('no key update');
-	const every = new Set(locked.map((row) => row.id));
-	if (ids.length !== every.size || new Set(ids).size !== ids.length) return false;
-	if (!ids.every((id) => every.has(id))) return false;
+	const order = (
+		await db
+			.select({ id: accessGroup.id })
+			.from(accessGroup)
+			.orderBy(asc(accessGroup.position), asc(accessGroup.slug))
+	).map((row) => row.id);
+	if (expected && (expected.length !== order.length || expected.some((id, i) => order[i] !== id))) {
+		return 'stale';
+	}
+	const every = new Set(order);
+	if (ids.length !== every.size || new Set(ids).size !== ids.length) return 'mismatch';
+	if (!ids.every((id) => every.has(id))) return 'mismatch';
 	for (const [position, id] of ids.entries()) {
 		await db.update(accessGroup).set({ position }).where(eq(accessGroup.id, id));
 	}
-	return true;
+	return 'done';
 }
 
 /**
