@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
+import { PNG_1PX } from '../helpers/images';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { SeededRows, seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
@@ -30,6 +31,7 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		GOOGLE_FONTS_ENABLED: 'false',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'config-events-'))
 	});
 });
@@ -41,7 +43,8 @@ async function modules() {
 	const groups = await import('../../src/lib/server/access/groups');
 	const rules = await import('../../src/lib/server/access/rules');
 	const facts = await import('../../src/lib/server/api/facts');
-	return { db: getDb(), schema, labels, groups, rules, facts };
+	const branding = await import('../../src/lib/server/content/branding');
+	return { db: getDb(), schema, labels, groups, rules, facts, branding };
 }
 
 const mark = randomUUID().slice(0, 8);
@@ -85,7 +88,7 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-type Fields = Record<string, string>;
+type Fields = Record<string, string | File>;
 
 async function post(actions: unknown, name: string, fields: Fields = {}, id?: string) {
 	const form = new FormData();
@@ -226,6 +229,36 @@ const WRITES: Write[] = [
 			};
 		}
 	},
+	...(['save', 'removeLogo', 'removeFont'] as const).map((action): Write => ({
+		name: `branding: ${action}`,
+		make: async () => {
+			const { db, schema, branding } = await modules();
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
+			const face = { storageKey: 'aa/bb/face', contentType: 'font/woff2', sha256: 'c'.repeat(64) };
+			const updatedAt = await branding.setBranding(
+				db,
+				branding.parseBranding({
+					organizationName: 'Acme',
+					logoStorageKey: 'aa/bb/logo',
+					logoContentType: 'image/png',
+					fontFaces: [
+						{ ...face, weight: { min: 400, max: 400 }, style: 'normal', fileName: 'a.woff2' }
+					]
+				})
+			);
+			const version = updatedAt!.toISOString();
+			const fields: Record<typeof action, Fields> = {
+				save: { version, organizationName: `Neu ${mark}`, logo: png() },
+				removeLogo: { version, variant: 'logo' },
+				removeFont: { version, face: 'all' }
+			};
+			return {
+				act: () => post(actions, action, fields[action]),
+				state: () => db.select().from(schema.setting).where(eq(schema.setting.key, 'branding'))
+			};
+		}
+	})),
 	...(['asserting', 'retracting', 'deleting'] as const).map((what): Write => ({
 		name: `${what} a fact`,
 		make: async () => {
@@ -254,6 +287,8 @@ const WRITES: Write[] = [
 		}
 	}))
 ];
+
+const png = () => new File([PNG_1PX as BlobPart], 'logo.png', { type: 'image/png' });
 
 describe.each(WRITES)('$name', ({ make }) => {
 	it('changes nothing when its event is not written, and goes through when it is', async () => {

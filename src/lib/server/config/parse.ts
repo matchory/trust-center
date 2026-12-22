@@ -112,6 +112,8 @@ export interface AppConfig {
 	apiRateLimitPerMinute: number;
 	api: { enabled: boolean };
 	scim: { enabled: boolean };
+	/** Off, this server makes no request to Google. */
+	googleFonts: { enabled: boolean };
 	mcp: {
 		enabled: boolean;
 		agentSignInMaxAgeDays: number;
@@ -314,6 +316,11 @@ function buildSchema(compiledLocales: readonly string[]) {
 			MCP_ENABLED: booleanFlag,
 			API_ENABLED: booleanFlag,
 			SCIM_ENABLED: booleanFlag,
+			// On by default, unlike the switches above: it opens no path.
+			GOOGLE_FONTS_ENABLED: z.preprocess(
+				(value) => (value === '' || value === undefined ? 'true' : value),
+				z.enum(['true', 'false']).transform((value) => value === 'true')
+			),
 			AGENT_SIGNIN_MAX_AGE_DAYS: blankAsUndefined(z.coerce.number().int().min(1).max(90)).default(
 				7
 			),
@@ -515,6 +522,7 @@ export function parseConfig(
 		apiRateLimitPerMinute: parsed.API_RATE_LIMIT_PER_MINUTE,
 		api: { enabled: parsed.API_ENABLED },
 		scim: { enabled: parsed.SCIM_ENABLED },
+		googleFonts: { enabled: parsed.GOOGLE_FONTS_ENABLED },
 		mcp: {
 			enabled: parsed.MCP_ENABLED,
 			agentSignInMaxAgeDays: parsed.AGENT_SIGNIN_MAX_AGE_DAYS,

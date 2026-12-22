@@ -45,7 +45,8 @@ export default defineConfig({
 					'default-src': ['self'],
 					'script-src': ['self'],
 					'style-src': ['self'],
-					'img-src': ['self', 'data:'],
+					// `blob:` for the logo preview. Only script of our own origin can create one.
+					'img-src': ['self', 'data:', 'blob:'],
 					'font-src': ['self'],
 					'connect-src': ['self'],
 					'form-action': ['self'],

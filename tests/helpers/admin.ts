@@ -228,3 +228,9 @@ export async function createApiClientViaAdmin(
 
 	return { token, name, path };
 }
+
+/** Returns what the question says; nothing has happened until `{testId}-confirm`. */
+export async function openConfirm(page: Page, testId: string): Promise<string> {
+	await page.getByTestId(testId).click();
+	return (await page.getByTestId(`${testId}-sentence`).innerText()).trim();
+}

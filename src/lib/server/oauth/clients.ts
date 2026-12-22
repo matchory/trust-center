@@ -1,10 +1,10 @@
-import { Resolver } from 'node:dns/promises';
-import { isIP } from 'node:net';
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant } from '../db/schema';
 import { OAuthError } from './errors';
-import { fetchPinned, isPublicAddress, type PinnedResponse } from './fetch-guard';
+import { guardedGet, type GuardedFetchOptions, type PinnedResponse } from './fetch-guard';
+
+export { guardedGet, resolveAll, type GuardedFetchOptions } from './fetch-guard';
 
 export type DocumentResponse = PinnedResponse;
 
@@ -17,73 +17,10 @@ export interface ResolvedClient {
 	redirectUris: string[];
 }
 
-export interface GuardedFetchOptions {
-	fetchDocument?: (url: URL, address: string) => Promise<DocumentResponse>;
-	resolveHost?: (host: string) => Promise<string[]>;
-}
-
 type ResolveOptions = GuardedFetchOptions & { now?: Date };
 
 const MIN_CACHE_MS = 5 * 60_000;
 const MAX_CACHE_MS = 24 * 60 * 60_000;
-
-const LOOKUP_TIMEOUT_MS = 3000;
-
-// Not `dns.lookup`: it runs on libuv's four threads uncancellably, so slow nameservers would stall
-// every file read.
-export async function resolveAll(
-	host: string,
-	opts: { servers?: string[]; timeoutMs?: number } = {}
-): Promise<string[]> {
-	// A resolver would look an address up as if it were a name.
-	if (isIP(host)) return [host];
-
-	const resolver = new Resolver({ timeout: 1000, tries: 2 });
-	if (opts.servers) resolver.setServers(opts.servers);
-	const deadline = setTimeout(() => resolver.cancel(), opts.timeoutMs ?? LOOKUP_TIMEOUT_MS);
-	// Any other failure refuses the host, as that family went unchecked.
-	const orNone = (cause: NodeJS.ErrnoException): string[] => {
-		if (cause.code === 'ENODATA') return [];
-		throw cause;
-	};
-	try {
-		const [v4, v6] = await Promise.all([
-			resolver.resolve4(host).catch(orNone),
-			resolver.resolve6(host).catch(orNone)
-		]);
-		return [...v4, ...v6];
-	} finally {
-		clearTimeout(deadline);
-		resolver.cancel();
-	}
-}
-
-export async function guardedGet(
-	url: URL,
-	opts: GuardedFetchOptions = {}
-): Promise<DocumentResponse> {
-	let addresses: string[];
-	try {
-		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
-	} catch (cause) {
-		throw new Error(`host could not be resolved: ${(cause as Error).message}`);
-	}
-	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
-		throw new Error(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
-	}
-
-	let response: DocumentResponse;
-	try {
-		response = await (opts.fetchDocument ?? ((target, address) => fetchPinned(target, address)))(
-			url,
-			addresses[0]!
-		);
-	} catch (cause) {
-		throw new Error(`document could not be fetched: ${(cause as Error).message}`);
-	}
-	if (response.status !== 200) throw new Error(`document answered ${response.status}`);
-	return response;
-}
 
 export async function resolveClient(
 	db: Db,

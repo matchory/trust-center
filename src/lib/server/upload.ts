@@ -10,7 +10,16 @@ export interface UploadedFile {
 	bytes: Uint8Array;
 }
 
-export class UploadRejected extends Error {}
+export type UploadReason = 'no-file' | 'too-large' | 'type' | 'pages' | 'unreadable';
+
+export class UploadRejected extends Error {
+	readonly reason: UploadReason;
+
+	constructor(message: string, reason: UploadReason = 'unreadable') {
+		super(message);
+		this.reason = reason;
+	}
+}
 
 export interface UploadLimits {
 	maxBytes: number;
@@ -24,7 +33,7 @@ export async function readUpload(
 ): Promise<UploadedFile> {
 	const value = form.get(field);
 
-	if (!(value instanceof File)) throw new UploadRejected('No file was uploaded.');
+	if (!(value instanceof File)) throw new UploadRejected('No file was uploaded.', 'no-file');
 
 	const file = {
 		filename: baseName(value.name),
@@ -41,18 +50,20 @@ export function baseName(name: string): string {
 
 export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void {
 	if (file.bytes.length === 0) {
-		throw new UploadRejected('No file was uploaded.');
+		throw new UploadRejected('No file was uploaded.', 'no-file');
 	}
 
 	if (file.bytes.length > limits.maxBytes) {
 		throw new UploadRejected(
-			`File is too large: ${file.bytes.length} bytes, limit ${limits.maxBytes} bytes.`
+			`File is too large: ${file.bytes.length} bytes, limit ${limits.maxBytes} bytes.`,
+			'too-large'
 		);
 	}
 
 	if (!limits.allowedTypes.includes(file.contentType)) {
 		throw new UploadRejected(
-			`Unsupported file type "${file.contentType}". Allowed: ${limits.allowedTypes.join(', ')}.`
+			`Unsupported file type "${file.contentType}". Allowed: ${limits.allowedTypes.join(', ')}.`,
+			'type'
 		);
 	}
 }
@@ -74,7 +85,7 @@ export async function readPdfPageCount(
 	}
 
 	if (pages > maxPages) {
-		throw new UploadRejected(`PDF has too many pages: ${pages}, limit ${maxPages}.`);
+		throw new UploadRejected(`PDF has too many pages: ${pages}, limit ${maxPages}.`, 'pages');
 	}
 
 	return pages;

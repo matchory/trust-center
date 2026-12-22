@@ -1,9 +1,10 @@
-import { FONT_WEIGHTS } from '#lib/content-types.ts';
-import { contrastRatio, WCAG_AA_TEXT } from '#lib/contrast.ts';
+import { coversRegular } from '#lib/font-faces.ts';
+import { contrastRatio, MIN_SURFACE_LUMINANCE, WCAG_AA_TEXT } from '#lib/contrast.ts';
 import {
 	accentRamp,
 	DARK_ACCENT_MAX_LUMINANCE,
 	DARK_ACCENT_MIN_LUMINANCE,
+	fontFaceUrl,
 	luminance,
 	parseHex,
 	toHex,
@@ -23,7 +24,6 @@ const PRODUCT_FONT_STACK =
 	"'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif";
 const DARK_ACTION_INK = '#0e1116';
 
-const MIN_SURFACE_LUMINANCE = 0.85;
 const MIN_INK_CONTRAST = 7;
 
 function lightHoverCandidates(action: string): string[] {
@@ -105,23 +105,22 @@ const FORMAT_HINT: Record<string, string> = {
 	'font/otf': 'opentype'
 };
 
-export function fontFaceCss(fonts: Branding['fonts']): string {
-	if (!fonts['400']) return '';
+export function fontFaceCss(faces: Branding['fontFaces']): string {
+	// Without the body face the others would style headings only, so none are declared.
+	if (!faces.some(coversRegular)) return '';
 
 	let css = '';
-
-	// The fixed list, not the stored keys: the weight goes into the CSS unescaped.
-	for (const weight of FONT_WEIGHTS) {
-		const file = fonts[weight];
-		if (!file) continue;
-		const format = FORMAT_HINT[file.contentType];
+	// Only numbers, literals and a hex digest: nothing an operator typed may reach this text.
+	for (const face of faces) {
+		const format = FORMAT_HINT[face.contentType];
+		const { min, max } = face.weight;
 		css +=
 			`\n@font-face {\n` +
 			`\tfont-family: 'Operator';\n` +
-			`\tfont-weight: ${weight};\n` +
-			`\tfont-style: normal;\n` +
+			`\tfont-weight: ${min === max ? min : `${min} ${max}`};\n` +
+			`\tfont-style: ${face.style === 'italic' ? 'italic' : 'normal'};\n` +
 			`\tfont-display: swap;\n` +
-			`\tsrc: url(/api/branding/font/${weight}?v=${file.sha256.slice(0, 12)})` +
+			`\tsrc: url(${fontFaceUrl(face)})` +
 			(format ? ` format('${format}');\n` : `;\n`) +
 			`}\n`;
 	}
@@ -166,9 +165,11 @@ export function brandingCss(branding: Branding): string {
 			: '') +
 		`\n\t--ui-radius: ${branding.cornerStyle === 'crisp' ? '4px' : '8px'};\n` +
 		`\t--ui-body-weight: ${branding.bodyWeight === 'light' ? 300 : 400};\n` +
-		(branding.fonts['400'] ? `\t--ui-font-portal: 'Operator', ${PRODUCT_FONT_STACK};\n` : '') +
+		(branding.fontFaces.some(coversRegular)
+			? `\t--ui-font-portal: 'Operator', ${PRODUCT_FONT_STACK};\n`
+			: '') +
 		`}\n` +
-		fontFaceCss(branding.fonts)
+		fontFaceCss(branding.fontFaces)
 	);
 }
 
@@ -189,4 +190,65 @@ export function sniffFontType(
 		}
 	}
 	return null;
+}
+
+/** An SVG is stored as it came: only the stored-bytes CSP's sandbox keeps its scripts inert. */
+export function sniffLogoType(
+	bytes: Uint8Array
+): 'image/png' | 'image/webp' | 'image/svg+xml' | null {
+	const at = (offset: number, signature: number[]) =>
+		bytes.length >= offset + signature.length &&
+		signature.every((byte, index) => bytes[offset + index] === byte);
+
+	if (at(0, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+	if (at(0, [0x52, 0x49, 0x46, 0x46]) && at(8, [0x57, 0x45, 0x42, 0x50])) return 'image/webp';
+
+	const head = new TextDecoder('utf-8', { fatal: false })
+		.decode(bytes.subarray(0, 4096))
+		.replace(/^\ufeff/, '');
+	return startsAsSvg(head) ? 'image/svg+xml' : null;
+}
+
+const SKIPPED = [
+	['<!--', '-->'],
+	['<?', '?>']
+] as const;
+
+/** Not one pattern: a repeated group around a comment backtracks exponentially. */
+function startsAsSvg(head: string): boolean {
+	let rest = head.trimStart();
+	for (;;) {
+		const skipped = SKIPPED.find(([open]) => rest.startsWith(open));
+		if (skipped) {
+			const [open, close] = skipped;
+			const end = rest.indexOf(close, open.length);
+			if (end === -1) return false;
+			rest = rest.slice(end + close.length).trimStart();
+			continue;
+		}
+		if (!/^<!DOCTYPE\s/i.test(rest)) return /^<svg[\s>]/i.test(rest);
+		const after = afterDoctype(rest);
+		if (after === null) return false;
+		rest = after.trimStart();
+	}
+}
+
+/**
+ * Of an internal subset, only what Illustrator writes is let through: entities that are plain text.
+ * One could otherwise read another file, hold markup, or expand without end.
+ */
+function afterDoctype(text: string): string | null {
+	const opening = /^<!DOCTYPE[^>[]*([>[])/i.exec(text);
+	if (!opening) return null;
+	let rest = text.slice(opening[0].length);
+	if (opening[1] === '>') return rest;
+	for (;;) {
+		const item = /^\s*(?:<!--[^]*?-->|<!ENTITY\s+[\w:.-]+\s+(?:"[^"<&%]*"|'[^'<&%]*')\s*>)/.exec(
+			rest
+		);
+		if (!item) break;
+		rest = rest.slice(item[0].length);
+	}
+	const closing = /^\s*\]\s*>/.exec(rest);
+	return closing && rest.slice(closing[0].length);
 }

@@ -121,10 +121,11 @@ refusal is recorded in the audit log.
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
 | `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
 | `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on. Off, its paths answer 404. Independent of the two switches above. See §15. |
+| `GOOGLE_FONTS_ENABLED` | no | `true` | Offers the Google Fonts picker on the branding page, for which this server fetches Google's family list and a chosen family's files. Off, the server never contacts Google and typefaces are uploaded only. Visitors' browsers never contact Google either way. See "Typeface". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
-| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
+| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. The branding page sends up to 30 MB of font files in one save, beside its logos; under a lower limit, a save past it is refused with a bare error. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
@@ -510,6 +511,14 @@ decided: erasing a person closes their open requests, and the next
 `access_request.closed`, in the activity feed and the audit sink; event
 endpoints do not get it. If you mirror the queue, take it as the end of the
 request. The request export says `closed` in `status` for such a request.
+
+**Before upgrading to the version that adds the Google Fonts picker:** the
+server now contacts Google when someone opens the branding page or saves a
+family (§9). If yours must not, set `GOOGLE_FONTS_ENABLED=false` before the
+upgrade. An uploaded typeface is kept. While the previous version still runs
+beside the new one, or after going back to it, do not save the branding page
+there: it does not know the new typeface record, shows the product's typeface
+instead, and a save would drop yours.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
@@ -897,17 +906,48 @@ it did. The settings screen shows the same messages as a warning ("This theme
 needs attention") until the colours are corrected; it does not change anything
 on its own.
 
-### Typeface files
+### Typeface
 
-Upload up to five files, one per weight: 300, 400, 500, 600 and 700. Each must be
-a `woff2`, `woff`, `ttf` or `otf` file of at most 1 MB; the type is read from
-the file's own bytes, not its name. **Weight 400 is required** once you upload
-any weight; a weight you leave out is drawn with the nearest one you uploaded.
+Choose a family from **Google Fonts**, or upload the font files yourself.
 
-The files are served from your own deployment (`/api/branding/font/{weight}`),
-cached long under an address that changes with each new upload, so no
-visitor's browser contacts a font service. **You need a licence for web use of every file you upload.** A
-desktop licence usually does not cover serving the file to browsers.
+**Google Fonts.** The picker lists Google's open-source families. When you
+save a choice, this server downloads the family's faces in the weights the
+portal uses (300 to 700 upright, 400 and 700 italic, as far as the family has
+them), checks them as it checks uploads, and stores them like uploaded files; the settings page then shows a sample from those copies. The
+family list is fetched once a day. If this server cannot reach Google, the
+picker offers the fifty most used families from a list bundled with the
+release, and a download that fails says so; upload the files instead. Families
+no web font can carry (Chinese, Japanese and Korean faces, and any whose file
+is several megabytes) are not offered: upload a subset with the scripts you
+need. Every face, downloaded or uploaded, is stored and served as WOFF2. The
+server's requests go to `fonts.google.com`, `fonts.googleapis.com` and
+`fonts.gstatic.com`, and only to addresses it has checked are public. The
+console and the portal themselves never contact Google. Set
+`GOOGLE_FONTS_ENABLED=false` for a server that must not reach out at all: the
+picker then disappears and upload is the only way.
+
+**Upload.** Drop any number of `woff2`, `woff`, `ttf` or `otf` files at once,
+each at most 4 MB as uploaded and 1 MB once re-wrapped as WOFF2 (a TrueType
+file shrinks to about a third), up to twelve per typeface and 30 MB in one
+save; more than that goes in two saves. Each file's weight and style are
+read from the file itself (`OS/2` and, for a variable font, its `wght` axis),
+so a variable font covers its whole weight range and an italic is used for
+italic text. A file whose weight cannot be read, or that covers a weight and
+style another file already covers, is refused with a sentence saying which.
+**One file must cover weight 400, upright**: the portal sets its text in it. A
+weight without a file of its own is drawn with the nearest one there is.
+Uploaded files join those already uploaded; they replace a Google Fonts family.
+
+Each face has its own remove button, and "Use the product's typeface" removes
+them all. The face that covers 400 can only go last.
+
+The files are served from your own deployment (`/api/branding/font/{face}`),
+cached long under an address that changes with each new file, so no visitor's
+browser contacts a font service. **You need a licence for web use of every file
+you upload.** A desktop licence usually does not cover serving the file to
+browsers. Google Fonts families are published under licences that allow it
+(the SIL Open Font License, the Apache License or the Ubuntu Font Licence), and
+the settings page names the one that applies.
 
 ### Security contact and `security.txt`
 
@@ -1074,7 +1114,9 @@ Postgres is down would restart every replica at once, which cures nothing.
   carry no personal data by design (§11).
 - **No third-party requests from the portal.** No CDN, no web fonts, no
   analytics. A Content-Security-Policy with every source at `'self'` and no
-  `unsafe-inline` makes the browser enforce it.
+  `unsafe-inline` makes the browser enforce it. A typeface chosen from Google
+  Fonts is downloaded by the server once, when it is saved, and served from
+  your deployment like an uploaded one (`GOOGLE_FONTS_ENABLED`).
 - **No cookies for public visitors.** The product sets exactly two session
   cookies, both after someone signs in and neither on a public page: the staff
   session, which the `__Host-` prefix requires be scoped to the whole site, and
@@ -1082,11 +1124,21 @@ Postgres is down would restart every replica at once, which cures nothing.
   progress also holds a few short-lived cookies. A visitor who never signs in
   is never given one.
 
+- **Google Fonts, from the server, unless you turn it off.** When someone opens
+  the branding settings page, this server fetches Google's list of font
+  families from `fonts.google.com/metadata/fonts`, about 3 MB of JSON, at most
+  once a day; while Google cannot be reached it asks again at most every ten
+  minutes, and only when that page is opened. Nothing else in the product asks
+  for it. Saving a family from the picker downloads that family's files from
+  `fonts.googleapis.com` and `fonts.gstatic.com` once. The requests carry
+  nothing about your deployment, your staff or your visitors beyond the server's
+  own address and the family's name. `GOOGLE_FONTS_ENABLED=false` stops all of
+  it: the picker disappears and typefaces are uploaded only.
 - **No outbound events unless you configure them.** `EVENT_EGRESS_ENABLED` is
   unset by default, and with it unset nothing is delivered to anywhere, no
   matter what endpoints exist in the database. If you turn it on and add an
   endpoint, this deployment POSTs events to **your** URL and nowhere else —
-  never to us (§12). The three bullets above are unchanged by that: egress is
+  never to us (§12). The first three bullets above are unchanged by that: egress is
   server-to-server, so the portal still makes no third-party request from a
   visitor's browser, still loads no foreign origin, and still sets no cookie
   for a public visitor.

@@ -6,7 +6,7 @@ import {
 	setBranding,
 	type Branding
 } from '../../src/lib/server/content/branding';
-import { sniffFontType } from '../../src/lib/server/content/theme';
+import { readFontMetadata } from '../../src/lib/server/content/font-metadata';
 import { setting } from '../../src/lib/server/db/schema';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import type { Db } from '../../src/lib/server/db';
@@ -54,17 +54,17 @@ export async function applyFixtureTheme(db: Db, opts: { darkLogo?: boolean } = {
 	const logo = await put('logo-light.svg');
 	const darkLogo = opts.darkLogo === false ? null : await put('logo-dark.svg');
 
-	const fontFile = (stored: typeof font400) => {
-		const contentType = sniffFontType(stored.bytes);
-		if (!contentType) throw new Error('fixture font is not a recognised font file');
-		return { storageKey: stored.key, contentType, sha256: stored.sha256 };
+	const fontFace = (stored: typeof font400) => {
+		const metadata = readFontMetadata(stored.bytes);
+		if (!metadata) throw new Error('fixture font is not a font whose weight can be read');
+		return { storageKey: stored.key, sha256: stored.sha256, ...metadata };
 	};
 
 	await setBranding(
 		db,
 		parseBranding({
 			...FIXTURE_THEME,
-			fonts: { '400': fontFile(font400), '700': fontFile(font700) },
+			fontFaces: [fontFace(font400), fontFace(font700)],
 			logoStorageKey: logo.key,
 			logoContentType: 'image/svg+xml',
 			darkLogoStorageKey: darkLogo?.key ?? null,
