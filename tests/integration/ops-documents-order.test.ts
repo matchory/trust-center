@@ -507,6 +507,44 @@ describe('documents.pin', () => {
 		expect(row!.updatedAt.getTime()).toBe(past.getTime());
 	});
 
+	it('dates only the documents whose pin or place changed', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const { rows } = await categoryOf(inConsole(id), ['A', 'B', 'C', 'D']);
+		const [a, b, c, d] = rows.map((row) => row.id) as [string, string, string, string];
+		const past = new Date('2020-01-01T00:00:00Z');
+		/** Pins, and answers which documents that dated. */
+		const datedBy = async (pinned: string[]) => {
+			await db
+				.update(schema.document)
+				.set({ homeChangedAt: past })
+				.where(inArray(schema.document.id, [a, b, c, d]));
+			await run('documents.pin', inConsole(id), { pinned });
+			const now = await db
+				.select({ id: schema.document.id, at: schema.document.homeChangedAt })
+				.from(schema.document)
+				.where(inArray(schema.document.id, [a, b, c, d]));
+			return now
+				.filter((row) => row.at!.getTime() !== past.getTime())
+				.map((row) => row.id)
+				.sort();
+		};
+
+		await run('documents.pin', inConsole(id), { pinned: [a, b, c] });
+		// One added last: the three before it stand where they stood.
+		expect(await datedBy([a, b, c, d])).toEqual([d]);
+		// The last two swapped.
+		expect(await datedBy([a, b, d, c])).toEqual([c, d].sort());
+		// One taken from the middle: it, and those that move up.
+		expect(await datedBy([a, d, c])).toEqual([b, c, d].sort());
+
+		// A deleted pin leaves a gap in the stored numbers; the next change closes
+		// it, which moves nobody's place.
+		await run('documents.delete', inConsole(id), { id: a });
+		expect(await datedBy([d, c, b])).toEqual([b]);
+		expect(await pinsNow()).toEqual([d, c, b]);
+	});
+
 	// The same rule the list says it with: published is not enough to be shown.
 	it("an agent's pin of a published document readable in no language says it is not shown", async () => {
 		const { db, schema } = await modules();

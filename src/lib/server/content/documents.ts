@@ -1,10 +1,9 @@
-import { and, asc, eq, inArray, isNotNull, notInArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { GATED_TIERS, type DocumentStatus, type DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
-import { documentCategories } from './categories';
 import {
 	certification,
 	document,
@@ -15,6 +14,7 @@ import {
 	postureStatement
 } from '../db/schema';
 import type { Confirmation } from '../ops/define';
+import { documentCategories } from './categories';
 
 export type { DocumentStatus, DocumentTier } from '../../content-types';
 
@@ -496,34 +496,37 @@ export async function reorderDocuments(
  * Makes `ids` the pinned documents, in that order, and unpins every other.
  * Like an order, a pin is the list's and not part of a document's version, so
  * `updatedAt` stays and no open editor goes stale. The home page changed, so
- * every document pinned before or after is dated (`homeChangedAt`), which the
- * portal's "last updated" reads: an unpinned one too, or taking the last pin
- * off would date nothing.
+ * each document that was pinned, was unpinned or changed its place is dated
+ * (`homeChangedAt`), which the portal's "last updated" reads: an unpinned one
+ * too, or taking the last pin off would date nothing.
+ *
+ * A place is where a document stands among the pins, not its stored number: a
+ * deleted pin leaves a gap in those, and closing it moves nobody.
  */
 export async function setDocumentPins(db: Db, ids: readonly string[]): Promise<void> {
-	const now = new Date();
-	await db
-		.update(document)
-		.set({ pinPosition: null, homeChangedAt: now })
-		.where(
-			ids.length === 0
-				? isNotNull(document.pinPosition)
-				: and(isNotNull(document.pinPosition), notInArray(document.id, [...ids]))
-		);
+	const pinned = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(isNotNull(document.pinPosition))
+		.orderBy(asc(document.pinPosition));
+	const before = pinned.map((row) => row.id);
+	const homeChangedAt = new Date();
+
+	const unpinned = before.filter((id) => !ids.includes(id));
+	if (unpinned.length > 0) {
+		await db
+			.update(document)
+			.set({ pinPosition: null, homeChangedAt })
+			.where(inArray(document.id, unpinned));
+	}
 	for (const [pinPosition, id] of ids.entries()) {
-		await db.update(document).set({ pinPosition, homeChangedAt: now }).where(eq(document.id, id));
+		await db
+			.update(document)
+			.set({ pinPosition, ...(before[pinPosition] !== id && { homeChangedAt }) })
+			.where(eq(document.id, id));
 	}
 }
 
-/**
- * Deletes a document with its files and records the event, inside the
- * caller's transaction, and returns the storage keys of the files. Their
- * objects are the caller's to delete once that transaction has committed:
- * deleted inside it, a rollback after the delete (a later statement, the
- * COMMIT, a confirmation around the operation) leaves rows naming objects
- * that are gone. Deleted after it, a store that fails leaves an object no row
- * names, which the storage sweep collects.
- */
 /**
  * Locks, in id order, every row the document's delete will change through a
  * `set null` foreign key: the posture statements and certifications that link
@@ -552,6 +555,15 @@ export async function lockDocumentLinks(db: Db, id: string): Promise<void> {
 		.for('update');
 }
 
+/**
+ * Deletes a document with its files and records the event, inside the
+ * caller's transaction, and returns the storage keys of the files. Their
+ * objects are the caller's to delete once that transaction has committed:
+ * deleted inside it, a rollback after the delete (a later statement, the
+ * COMMIT, a confirmation around the operation) leaves rows naming objects
+ * that are gone. Deleted after it, a store that fails leaves an object no row
+ * names, which the storage sweep collects.
+ */
 export async function deleteDocument(
 	db: Db,
 	input: {
