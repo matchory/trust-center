@@ -6,12 +6,20 @@ import { isScope, STRONG_SCOPES, type Scope } from '#lib/scopes.ts';
  * a scope that exists. Scopes and labels are read from repeated fields, one per
  * checked box.
  */
-export const principalSchema = z.object({
-	name: z.string().trim().min(1).max(100),
-	description: z.string().trim().max(500),
-	scopes: z.array(z.string().refine(isScope)).transform((scopes) => scopes as Scope[]),
-	labelIds: z.array(z.string().uuid())
-});
+export const principalSchema = z
+	.object({
+		name: z.string().trim().min(1).max(100),
+		description: z.string().trim().max(500),
+		scopes: z.array(z.string().refine(isScope)).transform((scopes) => scopes as Scope[]),
+		labelIds: z.array(z.string().uuid())
+	})
+	.transform((principal) => ({
+		...principal,
+		// The labels only mean something with `facts:write`: the page hides them
+		// without it, and a box still ticked under the hidden field must not be
+		// stored for a scope the client does not hold.
+		labelIds: principal.scopes.includes('facts:write') ? principal.labelIds : []
+	}));
 
 export function readPrincipalForm(form: FormData) {
 	return principalSchema.safeParse({

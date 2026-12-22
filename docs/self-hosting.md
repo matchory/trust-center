@@ -125,7 +125,7 @@ refusal is recorded in the audit log.
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
-| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
+| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. The branding page sends up to 30 MB of font files in one save, beside its logos; under a lower limit, a save past it is refused with a bare error. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
@@ -521,6 +521,73 @@ start clears when you deploy. `updates.update` takes `subprocessors`, a list of
 invalid. `updates.get`, `updates.list` and every other `updates.*` answer
 return `subprocessors` in the same shape. The audit events keep
 `subprocessorIds` (every subprocessor named) and add `removedSubprocessorIds`.
+
+**Upgrading to the version where the home page shows pinned documents**
+(migration `0060`): until now the home page showed the first five documents of
+the documents page, and from this version it shows the pinned documents that
+are published, in pin order, five at most. The migration pins the first five
+documents that are published in a listed tier, taken in the documents page's
+order (category order, then the order within the category), counting a
+document only if it has a title in some language and its category a name in
+some language. In every language where each of those five has a title, in that
+language or the default one, and its category a name, the home page does not
+change. In a language where one of them has none, the portal skipped it and a
+document after the fifth filled its place there; that document is no longer on
+the home page, and is still on the documents page. Pin documents and order them
+under **Documents**, in the "On the home page" section. Every pin takes one of
+the five places, whatever the document's status, and only a published one is
+shown; with no document pinned, the home page shows no documents.
+`documents.update` no longer takes `position`: the order within a
+category is `documents.reorder`
+(`PUT /api/v2/document-categories/{categoryId}/documents/order`, MCP tool
+`documents_reorder`), and the home page's documents are `documents.pin`
+(`PUT /api/v2/documents/pins`, MCP tool `documents_pin`). A document moved to
+another category goes last there. The migration writes no audit events: what
+it records is what the home page already showed. Pinning, unpinning and
+reordering the pins date the portal's "last updated" (migration `0061`).
+
+**Upgrading to the version where categories and groups are ordered by
+dragging** (no migration): `control_groups.update`,
+`document_categories.update` and `answer_categories.update` no longer take
+`position`, and their `create` no longer takes one either: a new one goes
+last. A `position` an older client sends is ignored. The order is
+`control_groups.reorder`, `document_categories.reorder` and
+`answer_categories.reorder` (`PUT /api/v2/control-groups/order`,
+`/api/v2/document-categories/order`, `/api/v2/answer-categories/order`; MCP
+tools `control_groups_reorder`, `document_categories_reorder`,
+`answer_categories_reorder`), each taking every id once, in the new order.
+
+**Upgrading to the version where labels have names** (migration `0062`): each
+label gets a display name, which every list and picker in the console shows;
+the key stays what an API client sends and what the audit log records, and it
+cannot be changed. The migration names every existing label by its key, so
+nothing reads differently until you rename them under **Labels**. A new
+label's key is made from its name unless you type one.
+
+**Upgrading to the version where document groups have an editor of their own**
+(migration `0063`): a document group's editor saves its names, agreement and
+documents in one save against the group's version, and adds or removes
+documents from the group's side. For consumers of the activity feed or the
+audit sink: `access_group.created` no longer carries `ndaTemplateId` (a group
+is created from its names; the agreement is set in its editor, which records
+`access_group.updated` as before), and three events are new:
+`access_group.reordered` (`ids`), `access_group.members.updated` (`slug`,
+`added`, `removed`, document ids) and `label.updated` (`key`, `name`).
+
+**Upgrading to the version where a translation cannot be emptied** (no
+migration): the console, MCP and the JSON API used to accept two things and
+store nothing. A language that has a translation, sent with its required texts
+empty, is now refused as `invalid` with the reason `not_removable`, on the
+first required field and that language: no translation can be removed yet. A
+language sent with only an optional text (a control's description without its
+title) is refused as `invalid` on the missing field. This holds for every
+`*.set_translations`, for `control_groups.update`,
+`document_categories.update` and `answer_categories.update`, and, for the
+optional text alone, for each type's `create`. `agreements.set_body` refuses a
+version's stored text sent empty in the same way, on the field `body`; it used
+to leave the text as it was. A client that sends every
+language on each call must leave out the ones it has no text for, or send what
+is stored. A language never filled and sent empty is still accepted.
 
 **Upgrading to the version where a grant follows its documents' current
 agreements:** which agreement a grant asks for is now read from its documents
@@ -941,7 +1008,8 @@ picker then disappears and upload is the only way.
 
 **Upload.** Drop any number of `woff2`, `woff`, `ttf` or `otf` files at once,
 each at most 4 MB as uploaded and 1 MB once re-wrapped as WOFF2 (a TrueType
-file shrinks to about a third), up to twelve per typeface. Each file's weight and style are
+file shrinks to about a third), up to twelve per typeface and 30 MB in one
+save; more than that goes in two saves. Each file's weight and style are
 read from the file itself (`OS/2` and, for a variable font, its `wght` axis),
 so a variable font covers its whole weight range and an italic is used for
 italic text. A file whose weight cannot be read, or that covers a weight and
@@ -2618,6 +2686,10 @@ library and report gaps, and no other tool is offered to it.
   - changing which posture statements the home page shows, or their order
     there (`posture.reorder`): published means shown, the home page has six
     places, and publishing a seventh is refused rather than queued;
+  - pinning or unpinning a document on the home page, or changing the order of
+    the pinned ones (`documents.pin`): the home page has five places, every pin
+    takes one whatever the document's status, and a sixth is refused rather
+    than queued;
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
@@ -2658,6 +2730,10 @@ library and report gaps, and no other tool is offered to it.
   holds for a change that waits as well: an agent that sends an out-of-date
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
+- **A translation can be changed, not removed.** A language left out of a call
+  is unchanged. One that has a translation and is sent with its required texts
+  empty is refused (reason `not_removable`), for agents, API clients and the
+  console alike.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
   through MCP, and `API_RATE_LIMIT_PER_MINUTE` through the JSON API; each message of an MCP batch sent in one
   request counts as one.

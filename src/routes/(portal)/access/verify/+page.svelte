@@ -40,7 +40,7 @@
 				</li>
 				<!-- A new request only while there is something to request; otherwise
 				     the one other way on is a person. -->
-				{#if data.canRequest}
+				{#if data.hasGatedDocuments}
 					<li>
 						<a href={requestHref} data-testid="verify-failed-new" class="p-link">
 							{m.portal_verify_failed_new()}

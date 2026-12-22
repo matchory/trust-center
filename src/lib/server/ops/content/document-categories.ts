@@ -20,11 +20,13 @@ const ops = categoryOperations({
 export const listDocumentCategoriesOp = ops.list;
 export const createDocumentCategoryOp = ops.create;
 export const updateDocumentCategoryOp = ops.update;
+export const reorderDocumentCategoriesOp = ops.reorder;
 export const deleteDocumentCategoryOp = ops.delete;
 
 export const DOCUMENT_CATEGORY_OPERATIONS = [
 	listDocumentCategoriesOp,
 	createDocumentCategoryOp,
 	updateDocumentCategoryOp,
+	reorderDocumentCategoriesOp,
 	deleteDocumentCategoryOp
 ];

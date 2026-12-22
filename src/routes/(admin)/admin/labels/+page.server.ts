@@ -1,15 +1,18 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import {
 	createLabel,
+	createLabelFromName,
 	deleteLabel,
 	labelSchema,
 	LabelInUse,
+	labelUsage,
 	listLabels
 } from '#lib/server/access/labels.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
-import { duplicateFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { duplicateFail, typedValues, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -18,10 +21,21 @@ import type { Actions, PageServerLoad } from './$types';
 // one edits the shape of the policy rather than working a queue.
 const MESSAGE = 'Labels are restricted to administrators.';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	requireAdminRole(locals, MESSAGE);
 
-	return { labels: await listLabels(getDb()) };
+	// The create form opens on "New" (`?new`), a link rather than a script, so
+	// it opens without JavaScript too.
+	const db = getDb();
+	const [labels, usage] = await Promise.all([listLabels(db), labelUsage(db)]);
+	return {
+		labels: labels.map((label) => ({
+			...label,
+			rules: usage.rules.get(label.id) ?? 0,
+			facts: usage.facts.get(label.id) ?? 0
+		})),
+		creating: url.searchParams.has('new')
+	};
 };
 
 export const actions: Actions = {
@@ -30,7 +44,8 @@ export const actions: Actions = {
 
 		const form = await event.request.formData();
 		const parsed = labelSchema.safeParse({
-			key: form.get('key'),
+			name: form.get('name') ?? '',
+			key: form.get('key') ?? '',
 			description: form.get('description') ?? ''
 		});
 
@@ -40,17 +55,27 @@ export const actions: Actions = {
 			// every action in the file, so an untyped literal here would drop the
 			// property from that union rather than leaving it optional.
 			return fail<AdminActionFailure>(400, {
-				field: String(parsed.error.issues[0]?.path[0] ?? 'key')
+				field: String(parsed.error.issues[0]?.path[0] ?? 'key'),
+				values: typedValues(form)
 			});
 		}
 
 		const db = getDb();
 
+		// A key made from the name takes the next free one, also when another
+		// create wins it first; a key typed is the operator's contract with a CRM
+		// and is refused when taken, never changed.
+		const typed = String(form.get('key') ?? '').trim() !== '';
+
 		let id: string;
+		let key = parsed.data.key;
 		try {
-			id = await createLabel(db, parsed.data);
+			if (typed) id = await createLabel(db, parsed.data);
+			else ({ id, key } = await createLabelFromName(db, parsed.data));
 		} catch (cause) {
-			return duplicateFail(cause, 'key');
+			const failure = duplicateFail(cause, 'key');
+			failure.data.values = typedValues(form);
+			return failure;
 		}
 
 		await recordEvent(db, {
@@ -59,10 +84,11 @@ export const actions: Actions = {
 			subjectType: 'label',
 			subjectId: id,
 			ip: clientIp(event) ?? undefined,
-			meta: { key: parsed.data.key }
+			meta: { key, name: parsed.data.name }
 		});
 
-		return { created: true };
+		// The list without `?new`: the form closes and the new label is in it.
+		redirect(303, localizePath('/admin/labels', event.locals.locale));
 	},
 
 	delete: async (event) => {

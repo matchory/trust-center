@@ -40,5 +40,10 @@
 		{/if}
 	</div>
 
-	{#if actions}<div class="ml-auto flex flex-wrap items-center gap-2">{@render actions()}</div>{/if}
+	<!-- On a phone the actions take a row of their own, starting where the title
+	     starts: pushed right with `ml-auto` they wrapped to the next line and sat
+	     indented under it, the first button flush with nothing. -->
+	{#if actions}<div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+			{@render actions()}
+		</div>{/if}
 </header>

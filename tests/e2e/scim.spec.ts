@@ -26,9 +26,13 @@ async function createSecretViaAdmin(page: Page): Promise<string> {
 
 async function revokeSecretsViaAdmin(page: Page): Promise<void> {
 	await gotoAdmin(page, '/de/admin/settings/sign-in');
-	const revoke = page.locator('[data-testid^="scim-secret-revoke-"]');
+	// Each revoke opens a confirmation first, which says what stops working.
+	const revoke = page.locator('summary[data-testid^="scim-secret-revoke-"]');
 	for (let left = await revoke.count(); left > 0; left--) {
+		const testId = (await revoke.first().getAttribute('data-testid'))!;
 		await revoke.first().click();
+		await expect(page.getByText('kann ab sofort keine Konten mehr anlegen')).toBeVisible();
+		await page.getByTestId(`${testId}-confirm`).click();
 		await expect(revoke).toHaveCount(left - 1);
 	}
 }
@@ -122,7 +126,7 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 	// both halves, ending on the refusal rather than on any admin page.
 	await leaverPage.goto('/de/admin');
 	await expect(leaverPage).toHaveURL(/\/auth\/sso\/failed\?reason=scim_inactive$/);
-	await expect(leaverPage.getByTestId('root-error-sign-in')).toBeVisible();
+	await expect(leaverPage.getByTestId('root-error-ask-admin')).toBeVisible();
 	await expect(leaverPage).not.toHaveURL(/\/admin$/);
 
 	// The record stays, deactivated, for the IdP's next sync to read back.

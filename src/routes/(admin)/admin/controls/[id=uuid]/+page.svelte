@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { nameOf } from '#lib/admin/names.ts';
+	import { textError } from '#lib/admin/form-failures.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import AddressPanel from '#lib/components/admin/editor/AddressPanel.svelte';
@@ -112,7 +114,12 @@
 			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
 
-			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+			<LocaleTabs
+				locales={data.locales}
+				initial={data.locale}
+				refused={form}
+				completeness={completenessFor}
+			>
 				{#snippet children(locale)}
 					<div class="grid gap-3">
 						<input
@@ -139,10 +146,13 @@
 								<p data-testid="translation-too-long-{locale}" class="text-sm text-danger">
 									{m.admin_translation_too_long({ locale: endonym(locale) })}
 								</p>
-							{:else if form?.message === 'nul'}
-								<p class="text-sm text-danger">{m.admin_error_nul()}</p>
-							{:else if form?.field === 'title'}
-								<p class="text-sm text-danger">{m.admin_error_required()}</p>
+							{:else}
+								<p data-testid="translation-error-{locale}" class="text-sm text-danger">
+									{textError(form, form.field, {
+										max: TRANSLATION_MAX,
+										required: form.field === 'title'
+									})}
+								</p>
 							{/if}
 						{/if}
 					</div>

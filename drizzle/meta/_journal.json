@@ -421,6 +421,34 @@
       "when": 1797887710299,
       "tag": "0059_update_subprocessor_direction",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797889841006,
+      "tag": "0060_document_pin",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797894318976,
+      "tag": "0061_document_home_changed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797897368908,
+      "tag": "0062_label_name",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797898185111,
+      "tag": "0063_access_group_updated_at",
+      "breakpoints": true
     }
   ]
 }

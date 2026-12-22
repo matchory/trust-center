@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { grantDisplayStates } from '../../src/lib/server/access/display-state';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
-import { createGroup, setDocumentGroups, updateGroup } from '../../src/lib/server/access/groups';
+import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import {
 	agreementOwed,
 	grantState,
@@ -168,12 +168,8 @@ async function world(
 	return { requesterId, documentId, groupId, grantId };
 }
 
-async function moveGroup(groupId: string, templateId: string) {
-	await updateGroup(db, groupId, {
-		slug: `live-${short()}`,
-		position: 0,
-		ndaTemplateId: templateId
-	});
+async function moveGroup(groupId: string, ndaTemplateId: string | null) {
+	await db.update(accessGroup).set({ ndaTemplateId }).where(eq(accessGroup.id, groupId));
 }
 
 async function accept(requesterId: string, seeded: { versionId: string; sha256: string }) {
@@ -339,7 +335,7 @@ describe('a term starts only when something can be downloaded', () => {
 		expect((await activate(requesterId)).activated).toEqual([]);
 
 		// Back, and asking for nothing: now there is something to open.
-		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		await moveGroup(groupId, null);
 		expect((await activate(requesterId)).activated).toEqual([grantId]);
 		expect(await mayDownload(db, requesterId, documentId, options)).toBe(true);
 	});
@@ -350,7 +346,7 @@ describe('a term starts only when something can be downloaded', () => {
 		const { requesterId, documentId, groupId, grantId } = await world(first.templateId, {
 			inert: true
 		});
-		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		await moveGroup(groupId, null);
 		await db.update(document).set({ tier: 'nda' }).where(eq(document.id, documentId));
 
 		await withDefaultAgreement(null, async () => {
@@ -481,11 +477,7 @@ describe('the job, around the acceptance deadline', () => {
 		it(`starts a grant that stopped asking for anything, its deadline ${when}`, async () => {
 			const { templateId } = await agreement();
 			const { requesterId, groupId, grantId } = await world(templateId, { inert: true });
-			await updateGroup(db, groupId, {
-				slug: `live-${short()}`,
-				position: 0,
-				ndaTemplateId: null
-			});
+			await moveGroup(groupId, null);
 			await due(grantId, inDays);
 
 			// Neither of the two acts on it by itself, whatever ran before them.
@@ -545,7 +537,7 @@ describe('the job, around the acceptance deadline', () => {
 	it('neither keeps nor starts access for somebody who was erased', async () => {
 		const { templateId } = await agreement();
 		const { requesterId, groupId, grantId } = await world(templateId, { inert: true });
-		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		await moveGroup(groupId, null);
 		await due(grantId, 1);
 		const before = await grantRow(grantId);
 		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, requesterId));
@@ -726,7 +718,7 @@ describe('what the console says about a grant', () => {
 		expect(await shown(grantId)).toBe('undeliverable');
 		await setPublished(documentId, true);
 
-		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		await moveGroup(groupId, null);
 		expect(await shown(grantId)).toBe('ready');
 		await activate(requesterId);
 		expect(await shown(grantId)).toBe('active');

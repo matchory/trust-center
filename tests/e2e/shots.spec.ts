@@ -181,7 +181,7 @@ async function revealSecret(page: Page, locale: string): Promise<void> {
 async function seedPlainDocument(page: Page): Promise<string> {
 	const stamp = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Berichte ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Reports ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');
@@ -189,12 +189,12 @@ async function seedPlainDocument(page: Page): Promise<string> {
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(`Pentest ${stamp}`);
 	await page.getByTestId('document-category').selectOption({ label: `Berichte ${stamp}` });
-	await page.getByTestId('document-tier').selectOption('request');
-	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await page.getByTestId('document-tier-request').click();
+	await submitAndWait(page, 'save-bar-save', '/admin/documents/new');
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 	const documentId = page.url().split('/').pop()!;
 
-	await submitAndWait(page, 'document-publish', '?/setStatus');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 	return documentId;
 }
 
@@ -314,12 +314,13 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		await gotoAdmin(page, '/de/admin/grants?segment=all');
 		const revoke = page
 			.locator('tr', { hasText: 'p.kowalski@jungheinrich.example' })
-			.locator('[data-testid^="grant-revoke-"]');
+			.locator('summary[data-testid^="grant-revoke-"]');
 		const revokeId = await revoke.getAttribute('data-testid');
 		if (!revokeId) throw new Error('no revoke control on the grant just approved');
 		// Revoke sits behind the row's `…` menu.
 		await page.getByTestId(revokeId.replace('grant-revoke-', 'grant-actions-')).click();
-		await submitAndWait(page, revokeId, '?/revoke');
+		await page.getByTestId(revokeId).click();
+		await submitAndWait(page, `${revokeId}-confirm`, '?/revoke');
 
 		// Block the NDA-backed grant, last. §4: a grant cannot be born blocked,
 		// it can only become blocked, and the first of its two drifts is the

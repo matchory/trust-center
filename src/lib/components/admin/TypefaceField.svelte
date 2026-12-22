@@ -7,7 +7,13 @@
 	import FieldControl from '#lib/components/ui/FieldControl.svelte';
 	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
-	import { coversRegular, FONT_FILE_ACCEPT, MAX_FONT_FACES } from '#lib/font-faces.ts';
+	import {
+		coversRegular,
+		FONT_FILE_ACCEPT,
+		fontFilesTooLarge,
+		MAX_FONT_FACES,
+		MAX_FONT_UPLOAD_BYTES
+	} from '#lib/font-faces.ts';
 	import { formatBytes } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -78,6 +84,7 @@
 	let active = $state(-1);
 	let showUpload = $state(false);
 	let chosenFiles = $state<string[]>([]);
+	let tooMuch = $state(false);
 	let fileInput = $state<HTMLInputElement>();
 
 	onMount(() => (enhanced = true));
@@ -86,7 +93,8 @@
 	let source = $derived(formatBytes(maxFontSourceBytes, locale));
 	// A refusal of the Google choice is said beside the picker and names it;
 	// any other beside the upload.
-	let pickerRefused = $derived(refusal?.field === 'googleFamily');
+	let pickerRefused = $derived(!tooMuch && refusal?.field === 'googleFamily');
+	let filesRefused = $derived(tooMuch || refusal?.field === 'fontFiles');
 
 	// Whether the list came from Google; until it arrives, assumed so.
 	let live = $state(true);
@@ -99,7 +107,7 @@
 	// Opened by the person, or because it is the way on: no picker, a list that
 	// could not be had, or a refusal about the files.
 	let uploadOpen = $derived(
-		!enhanced || showUpload || !googleFontsEnabled || !live || refusal?.field === 'fontFiles'
+		!enhanced || showUpload || !googleFontsEnabled || !live || filesRefused
 	);
 
 	const WEIGHT_NAMES: Record<number, () => string> = {
@@ -158,6 +166,7 @@
 		open = false;
 		active = -1;
 		// One or the other: the files would be refused beside a family.
+		tooMuch = false;
 		if (fileInput) {
 			fileInput.value = '';
 			chosenFiles = [];
@@ -194,6 +203,10 @@
 	}
 
 	function pickFiles(input: HTMLInputElement) {
+		// Refused here, before it is sent: past the server's own body limit no
+		// action runs, and the answer would be a bare error page.
+		tooMuch = fontFilesTooLarge([...(input.files ?? [])]);
+		if (tooMuch) input.value = '';
 		chosenFiles = [...(input.files ?? [])].map((file) => file.name);
 		if (chosenFiles.length > 0) clearChoice();
 	}
@@ -230,7 +243,11 @@
 	// server refuses it), so it offers no button of its own.
 	let kept = $derived(faces.length > 1 ? faces.filter(coversRegular) : []);
 
+	const totalTooLarge = () =>
+		m.admin_branding_font_refused_total({ total: formatBytes(MAX_FONT_UPLOAD_BYTES, locale) });
+
 	let refusalText = $derived.by(() => {
+		if (tooMuch) return totalTooLarge();
 		if (!refusal) return null;
 		const file = refusal.file ?? '';
 		switch (refusal.message) {
@@ -240,6 +257,8 @@
 				return m.admin_branding_font_refused_not_font({ file });
 			case 'font-file-too-large':
 				return m.admin_branding_font_refused_file_too_large({ file, source, limit });
+			case 'font-total-too-large':
+				return totalTooLarge();
 			case 'font-unreadable':
 				return m.admin_branding_font_refused_unreadable({ file });
 			case 'font-duplicate':
@@ -257,7 +276,7 @@
 			case 'font-unavailable':
 				return m.admin_branding_font_refused_unavailable({ file });
 			case 'font-too-large':
-				return m.admin_branding_font_refused_too_large({ file, limit });
+				return m.admin_branding_font_refused_too_large({ file, source, limit });
 			default:
 				return null;
 		}
@@ -389,8 +408,9 @@
 								autocomplete="off"
 								placeholder={m.admin_branding_font_google_placeholder()}
 								class="w-full"
-								bind:value={query}
-								oninput={() => {
+								value={query}
+								oninput={(event) => {
+									query = event.currentTarget.value;
 									open = true;
 									active = -1;
 									if (chosen !== null && query !== chosen) chosen = null;
@@ -497,10 +517,10 @@
 								name="fontFiles"
 								data-testid="branding-font-files"
 								accept={FONT_FILE_ACCEPT}
-								aria-describedby={[describedBy, refusal?.field === 'fontFiles' && ERROR_ID]
+								aria-describedby={[describedBy, filesRefused && ERROR_ID]
 									.filter(Boolean)
 									.join(' ') || undefined}
-								aria-invalid={refusal?.field === 'fontFiles' ? 'true' : undefined}
+								aria-invalid={filesRefused ? 'true' : undefined}
 								onchange={(event) => pickFiles(event.currentTarget)}
 								class="w-full min-w-0"
 							/>

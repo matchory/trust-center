@@ -14,6 +14,9 @@ test('an empty portal offers only the overview in its navigation', async ({ page
 	const nav = page.getByRole('navigation', { name: 'Sections' });
 	await expect(nav.getByTestId('nav-overview')).toHaveAttribute('aria-current', 'page');
 	await expect(nav.getByRole('link')).toHaveCount(1);
+	// Nothing gated is published, so nothing can ever be shared: no link to the
+	// requester's documents (the header has arrived, per the assertion above).
+	await expect(page.getByTestId('header-your-documents')).toHaveCount(0);
 });
 
 test('a section with nothing published answers 404 inside the portal shell', async ({ page }) => {

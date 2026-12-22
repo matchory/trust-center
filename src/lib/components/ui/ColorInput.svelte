@@ -68,7 +68,8 @@
 	<Input
 		{id}
 		{name}
-		bind:value
+		{value}
+		oninput={(event) => (value = event.currentTarget.value)}
 		defaultValue={value}
 		{disabled}
 		required

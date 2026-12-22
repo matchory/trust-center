@@ -2,7 +2,6 @@ import { error, fail } from '@sveltejs/kit';
 import type { ActionFailure, RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
 import { recordEvent } from '../audit';
-import { getConfig } from '../config';
 import { getDb } from '../db/instance';
 import { pgErrorCode } from '../db/errors';
 import { clientIp } from '../http/client-ip';
@@ -13,7 +12,28 @@ import type { Db } from '../db';
  * `message` carries a reason the form cannot derive from the field name — an
  * upload rejected for its type or size is the case that needs it.
  */
-export type AdminActionFailure = { field: string; locale?: string; message?: string };
+export type AdminActionFailure = {
+	field: string;
+	locale?: string;
+	message?: string;
+	/**
+	 * What a refused create form held, for the form to show again: without
+	 * JavaScript the page is rendered anew and its inputs would come back empty.
+	 */
+	values?: Record<string, string>;
+};
+
+/**
+ * A submitted form's typed values, by input name, to hand back with a refusal
+ * (`values`). Hidden bookkeeping (`_`-prefixed) and files are left out.
+ */
+export function typedValues(form: FormData): Record<string, string> {
+	return Object.fromEntries(
+		[...form.entries()].flatMap(([name, value]) =>
+			typeof value === 'string' && !name.startsWith('_') ? [[name, value]] : []
+		)
+	);
+}
 
 /**
  * Postgres reports a unique violation as 23505. No route under `src/` handled
@@ -159,28 +179,6 @@ export function saveMetaAction<S extends z.ZodType>(opts: SaveMetaOptions<S>) {
 	};
 }
 
-interface SaveTranslationsOptions {
-	type: string;
-	subjectType?: string;
-	/** Trimmed and required. Order defines which is reported first on failure. */
-	required: readonly string[];
-	/** Trimmed, and empty means `null` rather than a validation failure. */
-	optional?: readonly string[];
-	set: (
-		db: Db,
-		id: string,
-		locale: string,
-		values: Record<string, string | null>
-	) => Promise<unknown>;
-	/**
-	 * Stamps the record's own `updated_at`, for a type the portal dates. A
-	 * translation table has no timestamp of its own, so without this a corrected
-	 * German sentence moved neither the home page's "Last updated" nor the row's
-	 * date on its list.
-	 */
-	touch?: (db: Db, id: string) => Promise<unknown>;
-}
-
 /**
  * Reads `field.<locale>` out of a multi-locale form, for every enabled locale.
  *
@@ -190,17 +188,23 @@ interface SaveTranslationsOptions {
  * every language. A locale filled in halfway is refused, naming both the field
  * and the locale, because that one is a mistake rather than a state.
  *
- * Pure, and separate from the action, so it is testable without a database.
+ * Pure, and separate from the action, so it is testable without a database:
+ * `stored` is what the record already has, and is passed in.
  */
 export function readTranslations(
 	form: FormData,
 	locales: readonly string[],
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
 	return pickTranslations(
-		(locale, field) => String(form.get(`${field}.${locale}`) ?? '').trim(),
+		(locale, field) => {
+			const value = form.get(`${field}.${locale}`);
+			return value === null ? null : String(value);
+		},
 		locales,
-		opts
+		opts,
+		stored
 	);
 }
 
@@ -209,18 +213,36 @@ export function readTranslations(
  * console's form, or an operation's JSON input (operations spec §Operations:
  * `set_translations` keeps today's rules). One implementation, so the console
  * and an agent cannot disagree about what a half-filled locale is.
+ *
+ * A locale is skipped only where that loses nothing. One of the `stored`
+ * locales sent empty is somebody clearing a translation, and an optional text
+ * without the required ones is text nothing would keep: skipped, either would
+ * be answered "saved" with nothing changed. `source` answers null for a field
+ * that was not sent, so a stored locale left out stays as it is.
  */
 export function pickTranslations(
-	source: (locale: string, field: string) => string,
+	source: (locale: string, field: string) => string | null,
 	locales: readonly string[],
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
 	const values = new Map<string, Record<string, string | null>>();
 
 	for (const locale of locales) {
-		const read = (field: string): string => source(locale, field);
+		const read = (field: string): string => (source(locale, field) ?? '').trim();
+		const optional = opts.optional ?? [];
 
-		if (opts.required.every((field) => read(field).length === 0)) continue;
+		if (opts.required.every((field) => read(field).length === 0)) {
+			const sent = (field: string) => source(locale, field) !== null;
+			const field = opts.required[0]!;
+			if (stored.includes(locale) && opts.required.some(sent)) {
+				return { missing: { field, locale, message: 'not-removable' } };
+			}
+			if (optional.some(stored.includes(locale) ? sent : read)) {
+				return { missing: { field, locale } };
+			}
+			continue;
+		}
 
 		const entry: Record<string, string | null> = {};
 
@@ -230,62 +252,10 @@ export function pickTranslations(
 			entry[field] = value;
 		}
 
-		for (const field of opts.optional ?? []) entry[field] = read(field) || null;
+		for (const field of optional) entry[field] = read(field) || null;
 
 		values.set(locale, entry);
 	}
 
 	return { values };
-}
-
-/**
- * The plural counterpart to `saveMetaAction`, for editors whose form submits
- * every locale at once — which is every content type added since Phase 1.
- *
- * A singular counterpart writing one locale per POST used to sit beside this
- * one, and the six Phase 1 editors used it; §20 records why the two shapes
- * coexisted and why this one won. One audit event per save, carrying the
- * locales written, which is the shape the group and agreement editors already
- * record.
- */
-export function saveTranslationsAction(opts: SaveTranslationsOptions) {
-	return async (event: AdminEvent) => {
-		const form = await event.request.formData();
-		const read = readTranslations(form, getConfig().locales, opts);
-
-		if ('missing' in read) return fail<AdminActionFailure>(400, read.missing);
-
-		const db = getDb();
-
-		// One upsert per locale, on a different row each — independent, so they go
-		// together rather than one round trip at a time.
-		try {
-			await Promise.all(
-				[...read.values].map(([locale, values]) => opts.set(db, event.params.id, locale, values))
-			);
-		} catch (cause) {
-			// A translation references its record, so one for a record that is
-			// gone is refused by the foreign key (23503): the same stale tab
-			// `saveMetaAction` answers 404 for, and nothing was written.
-			if (pgErrorCode(cause) === '23503') error(404, 'Not found');
-			throw cause;
-		}
-
-		await opts.touch?.(db, event.params.id);
-
-		// Insertion order, which is `getConfig().locales` order — the same list the
-		// sequential write recorded.
-		const written = [...read.values.keys()];
-
-		await recordEvent(db, {
-			action: translationAction(opts.type),
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: opts.subjectType ?? opts.type,
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: { locales: written }
-		});
-
-		return { saved: true };
-	};
 }

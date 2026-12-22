@@ -24,11 +24,13 @@ const ops = categoryOperations({
 export const listControlGroupsOp = ops.list;
 export const createControlGroupOp = ops.create;
 export const updateControlGroupOp = ops.update;
+export const reorderControlGroupsOp = ops.reorder;
 export const deleteControlGroupOp = ops.delete;
 
 export const CONTROL_GROUP_OPERATIONS = [
 	listControlGroupsOp,
 	createControlGroupOp,
 	updateControlGroupOp,
+	reorderControlGroupsOp,
 	deleteControlGroupOp
 ];

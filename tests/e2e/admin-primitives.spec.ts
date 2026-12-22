@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
+import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { accessGrant, requester } from '../../src/lib/server/db/schema';
+import { seedGrant, seedRequester } from '../setup/fixtures';
 import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { expectAccessible } from '../helpers/a11y';
 
@@ -53,7 +56,11 @@ test.beforeAll(async () => {
 	waiting = { id: requestId, email };
 });
 
+/** Rows a case made, removed once the file is done with the database. */
+const cleanups: (() => Promise<unknown>)[] = [];
+
 test.afterAll(async () => {
+	for (const cleanup of cleanups) await cleanup();
 	await closeDb();
 });
 
@@ -110,11 +117,12 @@ test('a filter matching nothing keeps the header and says so', async ({ page }) 
 	// silent failure. `bind:value` happens to adopt a pre-hydration value, so
 	// this would mostly pass — "mostly" is the reason every admin spec goes
 	// through the helper rather than deciding case by case.
-	await gotoAdmin(page, '/en/admin/labels');
+	await gotoAdmin(page, '/en/admin/labels?new');
 
 	// A key, lowercase with no dots (`^[a-z0-9][a-z0-9_-]*$`), unique per run:
 	// worker processes share one database.
 	const key = `empty-${randomUUID().slice(0, 8)}`;
+	await page.getByTestId('label-name').fill(key);
 	await page.getByTestId('label-key').fill(key);
 	await submitAndWait(page, 'label-create', '?/create');
 
@@ -187,6 +195,15 @@ test('the Requests entry carries a count when something is waiting', async ({ pa
 });
 
 test('the grants table sheds two columns at a narrow viewport', async ({ page }) => {
+	// A grant of its own: with none the page is the empty state and draws no
+	// table, so the case passed only when another file had made one first.
+	const requesterId = await seedRequester(db);
+	const grantId = await seedGrant(db, { requesterId });
+	cleanups.push(async () => {
+		await db.delete(accessGrant).where(eq(accessGrant.id, grantId));
+		await db.delete(requester).where(eq(requester.id, requesterId));
+	});
+
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants');
 
@@ -258,7 +275,9 @@ test('a status badge stays on one line in German at 900px', async ({ page }) => 
 	// "Widerrufen" beside its dates, the fullest credential row the console draws.
 	const { path } = await createApiClientViaAdmin(page, ['activity:read']);
 	await gotoAdmin(page, path);
-	await page.locator('[data-testid^="credential-revoke-"]').click();
+	// Revoking confirms first: the summary opens it, the button inside revokes.
+	await page.locator('summary[data-testid^="credential-revoke-"]').click();
+	await page.locator('[data-testid^="credential-revoke-"][data-testid$="-confirm"]').click();
 
 	const badge = page.locator('[data-testid^="credential-state-"]').first();
 	await expect(badge).toHaveText('Widerrufen');

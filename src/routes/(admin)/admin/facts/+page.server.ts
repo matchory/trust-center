@@ -24,6 +24,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			pattern: domainLabel.pattern,
 			labelId: domainLabel.labelId,
 			labelKey: label.key,
+			labelName: label.name,
 			assertedAt: domainLabel.assertedAt,
 			clientName: servicePrincipal.name
 		})

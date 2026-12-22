@@ -17,7 +17,8 @@
 		disabled = false,
 		blocked = null,
 		expectedUpdatedAt = null,
-		label = null
+		label = null,
+		note = null
 	}: {
 		sentence: string;
 		action?: string;
@@ -42,6 +43,11 @@
 		 * one cancels a date rather than withdrawing anything shown.
 		 */
 		label?: string | null;
+		/**
+		 * What the action does beyond what its label says, read before the
+		 * click: taking a document down also ends what its grants open.
+		 */
+		note?: string | null;
 	} = $props();
 
 	const hintId = $props.id();
@@ -71,6 +77,8 @@
 				<p id={hintId} data-testid="publish-blocked" class="text-ink-muted">{blocked}</p>
 			{:else if disabled}
 				<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
+			{:else if note}
+				<p data-testid="publish-note" class="text-ink-muted">{note}</p>
 			{/if}
 		</form>
 	</div>

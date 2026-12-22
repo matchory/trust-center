@@ -4,7 +4,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { listPostureForAdmin } from '#lib/server/content/posture.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { formAction } from '#lib/server/ops/adapters/form.ts';
+import { formAction, staleOrder } from '#lib/server/ops/adapters/form.ts';
 import { reorderPostureOp } from '#lib/server/ops/content/posture.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -38,14 +38,24 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 };
 
 export const actions: Actions = {
-	// The console posts both sections as they stand and no `expectedOrder`: a
-	// statement added or deleted since the page loaded makes the ids disagree
-	// with the table, which the operation refuses as a precondition.
+	// The console posts both sections as they stand and as the page loaded
+	// them (`expectedOrder`): a move somebody else made since is refused as
+	// stale rather than overwritten.
 	reorder: formAction(reorderPostureOp, {
 		read: (form) => ({
 			shown: form.getAll('shown').map(String),
-			hidden: form.getAll('hidden').map(String)
+			hidden: form.getAll('hidden').map(String),
+			// Both sections as the page loaded them; absent only from a hand-made post.
+			...(form.has('expectedOrder.shown') || form.has('expectedOrder.hidden')
+				? {
+						expectedOrder: {
+							shown: form.getAll('expectedOrder.shown').map(String),
+							hidden: form.getAll('expectedOrder.hidden').map(String)
+						}
+					}
+				: {})
 		}),
+		onFailure: staleOrder('shown'),
 		fallbackField: 'shown'
 	})
 };

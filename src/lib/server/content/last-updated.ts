@@ -38,7 +38,9 @@ import { livePost } from './updates';
  * the reader's locale nor the default, so one with none in any enabled locale
  * is shown nowhere, and editing it changes nothing a visitor sees. A posture
  * statement also counts from `home_changed_at`, the last change to which
- * statements the home page shows or their order, which moves no version.
+ * statements the home page shows or their order, which moves no version; a
+ * document listed on the portal from its own `home_changed_at`, the last pin,
+ * unpin or reorder of the home page's documents that touched it.
  *
  * One statement, because the home page asks on every uncached request.
  * `greatest` skips nulls, so a type with nothing published simply drops out,
@@ -75,6 +77,10 @@ export async function portalLastUpdated(
 	const sources = [
 		db
 			.select({ at: max(document.updatedAt) })
+			.from(document)
+			.where(portalDocument()),
+		db
+			.select({ at: max(document.homeChangedAt) })
 			.from(document)
 			.where(portalDocument()),
 		db

@@ -5,6 +5,8 @@
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { apiScopeLabel } from '#lib/admin/words.ts';
+	import { isScope } from '#lib/scopes.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -55,7 +57,9 @@
 	</span>{/snippet}
 
 {#snippet scopesCell(row: Row)}
-	<span class="font-mono text-sm">{row.scopes.join(', ') || '—'}</span>
+	<span class="text-sm">
+		{row.scopes.map((scope) => (isScope(scope) ? apiScopeLabel(scope) : scope)).join(', ') || '—'}
+	</span>
 {/snippet}
 
 {#snippet credentialsCell(row: Row)}{row.liveCredentials}{/snippet}

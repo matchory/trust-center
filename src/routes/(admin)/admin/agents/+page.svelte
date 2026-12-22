@@ -2,11 +2,13 @@
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { staffRoleLabel } from '#lib/admin/words.ts';
 	import { formatDateTime } from '#lib/format.ts';
+	import { languageName } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -22,6 +24,36 @@
 		updates: m.nav_updates,
 		agreements: m.nav_agreements
 	};
+
+	/**
+	 * A proposed text's field by its name on the editor, not its key: the
+	 * person confirms what a reader would see change. A field this page does
+	 * not know yet reads as its key rather than as nothing.
+	 */
+	const FIELD_LABELS: Record<string, () => string> = {
+		title: m.admin_title,
+		body: m.admin_body,
+		description: m.admin_description,
+		summary: m.admin_summary,
+		question: m.admin_question,
+		answer: m.admin_answer,
+		scope: m.admin_scope,
+		label: m.admin_posture_label,
+		statement: m.admin_posture_statement,
+		purpose: m.subprocessors_purpose,
+		dataCategories: m.subprocessors_data
+	};
+	const fieldLabel = (field: string) => FIELD_LABELS[field]?.() ?? field;
+	const language = (locale: string) => languageName(locale, data.locale);
+
+	/**
+	 * Whether ending this grant blocks the agent until someone allows it again,
+	 * as `blocksConnection` (oauth/grants.ts) decides it: an issuer's grant, or
+	 * one ended by somebody other than its person, blocks; a person ending
+	 * their own consent can connect again at once.
+	 */
+	const blocksAfterRevoke = (grant: { issuer: string | null; staffUserId: string }) =>
+		grant.issuer !== null || grant.staffUserId !== data.staff.id;
 
 	/** The issuer's own id, the last segment of its URL, which tells two workspaces apart. */
 	const issuerId = (issuer: string) => issuer.slice(issuer.lastIndexOf('/') + 1);
@@ -84,7 +116,7 @@
 						{#each action.bodies ?? [] as entry (entry.locale)}
 							<div class="basis-full">
 								<span class="block text-xs font-medium text-ink-muted">
-									{m.admin_agents_pending_body({ locale: entry.locale })}
+									{m.admin_agents_pending_body({ locale: language(entry.locale) })}
 								</span>
 								<pre
 									data-testid="pending-body-{action.id}-{entry.locale}"
@@ -94,7 +126,10 @@
 						{#each action.translations ?? [] as entry (`${entry.locale}-${entry.field}`)}
 							<div class="basis-full">
 								<span class="block text-xs font-medium text-ink-muted">
-									{m.admin_agents_pending_field({ field: entry.field, locale: entry.locale })}
+									{m.admin_agents_pending_field({
+										field: fieldLabel(entry.field),
+										locale: language(entry.locale)
+									})}
 								</span>
 								<pre
 									data-testid="pending-text-{action.id}-{entry.locale}-{entry.field}"
@@ -131,12 +166,10 @@
 									{grant.resource.endsWith('/api/v2')
 										? m.admin_agents_resource_api()
 										: m.admin_agents_resource_mcp()}
-								</span>
-								·
+								</span>,
 								<span data-testid="agent-role-{grant.id}">
 									{m.admin_agents_acts_as({ role: staffRoleLabel(grant.role) })}
-								</span>
-								·
+								</span>,
 								{[
 									...(data.isAdmin ? [grant.staffName] : []),
 									m.admin_agents_since({ date: formatDateTime(grant.createdAt, data.locale) }),
@@ -145,7 +178,7 @@
 												date: formatDateTime(grant.lastUsedAt, data.locale)
 											})
 										: m.admin_agents_never_used()
-								].join(' · ')}
+								].join(', ')}
 							</span>
 							{#if grant.issuer}
 								<span class="block text-ink-muted" data-testid="agent-issuer-{grant.id}">
@@ -153,12 +186,19 @@
 								</span>
 							{/if}
 						</span>
-						<form method="POST" action="?/revoke" use:enhance={guardSubmit}>
-							<input type="hidden" name="grantId" value={grant.id} />
-							<Button size="sm" variant="danger" data-testid="agent-revoke-{grant.id}">
-								{m.admin_agents_revoke()}
-							</Button>
-						</form>
+						<ConfirmAction
+							action="?/revoke"
+							size="sm"
+							testId="agent-revoke-{grant.id}"
+							label={m.admin_agents_revoke()}
+							sentence={blocksAfterRevoke(grant)
+								? m.admin_agents_revoke_confirm({ host: grant.clientHost })
+								: m.admin_agents_revoke_confirm_own({ host: grant.clientHost })}
+						>
+							{#snippet fields()}
+								<input type="hidden" name="grantId" value={grant.id} />
+							{/snippet}
+						</ConfirmAction>
 					</li>
 				{/each}
 			</ul>
@@ -208,14 +248,13 @@
 							<span class="block text-ink-muted">
 								{grant.resource.endsWith('/api/v2')
 									? m.admin_agents_resource_api()
-									: m.admin_agents_resource_mcp()}
-								·
+									: m.admin_agents_resource_mcp()},
 								{[
 									...(data.isAdmin ? [grant.staffName] : []),
 									m.admin_agents_blocked_since({
 										date: formatDateTime(grant.revokedAt, data.locale)
 									})
-								].join(' · ')}
+								].join(', ')}
 							</span>
 						</span>
 						{#if grant.reallowable}

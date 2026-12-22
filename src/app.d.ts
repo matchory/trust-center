@@ -26,6 +26,12 @@ declare global {
 			 * section, as an `ADMIN_SECTIONS` path, so the page can name it.
 			 */
 			section?: string;
+			/**
+			 * With `code: 'sign-in-failed'`: whether another attempt can succeed. A
+			 * refusal only an administrator can lift (a disabled account, no group)
+			 * is not offered "Sign in again", which would only fail the same way.
+			 */
+			retry?: boolean;
 		}
 		interface Locals {
 			locale: string;

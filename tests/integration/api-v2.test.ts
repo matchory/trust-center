@@ -663,6 +663,24 @@ describe('a service principal', () => {
 		expect(response.body).toMatchObject({ published: true });
 	});
 
+	it('an old ETag is 412 even when the text it empties was added since', async () => {
+		const { token } = await principalToken(['content:read', 'content:write']);
+		const created = await createControl(token);
+		const put = (ifMatch: string, title: string) =>
+			rest('PUT', `/controls/${created.id}/translations`, {
+				token,
+				ifMatch,
+				body: { translations: { en: { title } } }
+			});
+		const added = await put(`"${created.updatedAt}"`, 'MFA');
+		expect(added.status).toBe(200);
+
+		expectProblem(await put(`"${created.updatedAt}"`, ''), 412, 'stale');
+		const emptied = await put(added.headers.get('etag')!, '');
+		expectProblem(emptied, 422, 'invalid');
+		expect(emptied.body).toMatchObject({ field: 'title', locale: 'en', reason: 'not_removable' });
+	});
+
 	it('403 without a scope on a pending action, which a principal has none of', async () => {
 		const { token } = await principalToken(['content:read', 'content:write', 'content:publish']);
 		const response = await rest('GET', `/pending-actions/${randomUUID()}`, { token });

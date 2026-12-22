@@ -120,3 +120,55 @@ test('with agents off, a request in the 2026-07-28 shape is a 404', async ({ req
 		expect(response.status(), path).toBe(404);
 	}
 });
+
+test('with agents off, the Agents page is the console 404 for a person and bare for anyone else', async ({
+	request
+}) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { createDb } = await import('../../src/lib/server/db');
+	const { createStaffSession, SESSION_COOKIE, upsertStaffUser } =
+		await import('../../src/lib/server/auth/session');
+	const { staffSession, staffUser } = await import('../../src/lib/server/db/schema');
+	const { eq } = await import('drizzle-orm');
+	const { randomUUID } = await import('node:crypto');
+
+	const { db, close } = createDb(databaseUrl);
+	const sub = `agents-off-${randomUUID()}`;
+	const user = await upsertStaffUser(db, {
+		oidcSub: sub,
+		email: `${sub}@example.test`,
+		name: 'Agents off',
+		role: 'admin'
+	});
+	try {
+		const { token } = await createStaffSession(db, { staffUserId: user.id, ttlHours: 1 });
+		const cookie = `${SESSION_COOKIE}=${token}`;
+
+		// Signed in, a read is answered by the page's own 404 inside the console,
+		// not by the bare English text every other agent path gives.
+		const page = await request.get('/de/admin/agents', { headers: { cookie }, maxRedirects: 0 });
+		expect(page.status()).toBe(404);
+		const html = await page.text();
+		expect(html).toContain('data-testid="admin-error"');
+		expect(html).toContain('data-testid="admin-error-back"');
+
+		// A write is refused before the route, session or not.
+		const write = await request.post('/de/admin/agents?/revoke', {
+			headers: { cookie, origin: 'http://localhost:4174' },
+			form: { grantId: randomUUID() },
+			maxRedirects: 0
+		});
+		expect(write.status()).toBe(404);
+		expect(await write.text()).toBe('Not found');
+
+		// Without a session, the same read is the bare 404, before any redirect.
+		const anonymous = await request.get('/de/admin/agents', { maxRedirects: 0 });
+		expect(anonymous.status()).toBe(404);
+		expect(await anonymous.text()).toBe('Not found');
+	} finally {
+		await db.delete(staffSession).where(eq(staffSession.staffUserId, user.id));
+		await db.delete(staffUser).where(eq(staffUser.id, user.id));
+		await close();
+	}
+});

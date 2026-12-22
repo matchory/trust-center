@@ -147,7 +147,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 
 	// --- Labels and CRM facts ------------------------------------------------
-	'label.created': ['key'],
+	'label.created': ['key', 'name'],
+	// The key travels with the name: it is what the label is known by outside.
+	'label.updated': ['key', 'name'],
 	'label.deleted': [],
 	'api.fact.asserted': ['pattern', 'label'],
 	'api.fact.retracted': ['pattern', 'label'],
@@ -226,10 +228,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'pending_action.rejected': ['operation', 'reason'],
 
 	// --- Access groups (schema: src/lib/server/access/groups.ts) -------------
-	'access_group.created': ['slug', 'position', 'ndaTemplateId'],
+	// A group is created from its names; the agreement is set in its editor.
+	'access_group.created': ['slug', 'position'],
 	'access_group.updated': ['slug', 'position', 'ndaTemplateId'],
 	'access_group.translation.updated': ['locales'],
 	'access_group.deleted': ['slug', 'documentCount'],
+	// Documents added to and removed from the group in its own editor, by id.
+	'access_group.members.updated': ['slug', 'added', 'removed'],
+	// About the whole list: `ids` is every group in the order written.
+	'access_group.reordered': ['ids'],
 
 	// --- Documents -----------------------------------------------------------
 	'document.created': ['name', 'slug', 'tier'],
@@ -240,7 +247,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'categoryId',
 		'tier',
-		'position',
 		'groupIds',
 		'confirmedVia',
 		'confirmedBy',
@@ -272,16 +278,30 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `confirmedVia` when a person confirmed an agent's deletion from a published
 	// document (operations spec §Agent modes).
 	'document_file.deleted': ['documentId', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// `documents.pin`: one event per document pinned or unpinned, and the
+	// resulting list as a whole (operations spec §Agent modes for the keys).
+	'document.pinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.unpinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.pins_set': ['pinned', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// The storage sweep's run: how many objects no row named, never which.
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],
 	'document_category.updated': ['name'],
 	'document_category.deleted': ['name'],
+	// About the whole list, so no subject id and no name; `ids` is every one in
+	// the order written, and `confirmedVia` is set when a person confirmed an
+	// agent's order under review.
+	'document_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- FAQ answers ---------------------------------------------------------
 	'answer_category.created': ['name', 'slug'],
 	'answer_category.updated': ['name'],
 	'answer_category.deleted': ['name'],
+	// About the whole list, so no subject id and no name; `ids` is every one in
+	// the order written, and `confirmedVia` is set when a person confirmed an
+	// agent's order under review.
+	'answer_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// `imported` when the answer came in through the import of a past
 	// questionnaire rather than being written.
 	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
@@ -444,6 +464,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `confirmedVia` is set when a person confirmed an agent's order under review.
 	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
+	// About the whole list, so no subject id and no name; `ids` is every one in
+	// the order written, and `confirmedVia` is set when a person confirmed an
+	// agent's order under review.
+	'control_group.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	// --- Subprocessors -------------------------------------------------------
 	'subprocessor.created': ['name', 'slug', 'country', 'domain'],
@@ -538,7 +562,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'nda_template.created': ['name', 'slug'],
 	'nda_template.updated': ['name', 'slug'],
 	'nda_template.translation.updated': ['name', 'locales'],
-	'nda_template_version.created': ['version'],
+	'nda_template_version.created': ['version', 'copiedFrom'],
 	'nda_template_version.updated': ['locales', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_template_version.published': ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_template_version.retired': ['version', 'confirmedVia', 'confirmedBy', 'pendingActionId'],

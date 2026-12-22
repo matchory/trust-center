@@ -3,7 +3,7 @@ import { parseContentSegment } from '#lib/admin-types.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listControlGroups, listControlsForAdmin } from '#lib/server/content/controls.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { formAction } from '#lib/server/ops/adapters/form.ts';
+import { formAction, expectedOrderFrom, staleOrder } from '#lib/server/ops/adapters/form.ts';
 import { reorderControlsOp } from '#lib/server/ops/content/controls.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -28,11 +28,17 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 };
 
 export const actions: Actions = {
-	// The console posts the order it shows and no `expectedOrder`: a control
-	// added to or moved out of the group since the page loaded makes the ids
-	// disagree with the group, which the operation refuses as a precondition.
+	// The console posts the order it shows and the order it loaded
+	// (`expectedOrder`): a move somebody else made since is refused as stale
+	// rather than overwritten, and a row added or deleted since makes the ids
+	// disagree with the list, which the operation refuses as a precondition.
 	reorder: formAction(reorderControlsOp, {
-		read: (form) => ({ groupId: form.get('groupId'), ids: form.getAll('id').map(String) }),
+		read: (form) => ({
+			groupId: form.get('groupId'),
+			ids: form.getAll('id').map(String),
+			expectedOrder: expectedOrderFrom(form)
+		}),
+		onFailure: staleOrder('ids'),
 		fallbackField: 'ids'
 	})
 };

@@ -165,7 +165,8 @@
 		<SegmentedFilter {segments} active={data.segment} testIdPrefix="faq-segment" />
 		<Input
 			data-testid="faq-search"
-			bind:value={query}
+			value={query}
+			oninput={(event) => (query = event.currentTarget.value)}
 			type="search"
 			placeholder={m.admin_search()}
 			aria-label={m.admin_search()}
@@ -178,6 +179,7 @@
 {/if}
 
 <OrderedTable
+	expectedField="expectedOrder"
 	{sections}
 	columns={[
 		{ key: 'question', header: m.admin_question(), cell: questionCell },

@@ -28,6 +28,16 @@ export const MAX_FONT_BYTES = 1_048_576;
  */
 export const MAX_FONT_SOURCE_BYTES = 4 * MAX_FONT_BYTES;
 
+/**
+ * All the files of one save together. Twelve files of the size above would
+ * pass `BODY_SIZE_LIMIT` (40M as shipped), where the server refuses the request
+ * before any page can say why; this leaves room for the logos beside them.
+ */
+export const MAX_FONT_UPLOAD_BYTES = 30_000_000;
+
+export const fontFilesTooLarge = (files: readonly { size: number }[]) =>
+	files.reduce((total, file) => total + file.size, 0) > MAX_FONT_UPLOAD_BYTES;
+
 /** Uploaded and downloaded alike; a face's weight is drawn from the nearest one there is. */
 export const MAX_FONT_FACES = 12;
 

@@ -1,11 +1,11 @@
 import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
-import type { AdminActionFailure } from '../../admin/actions';
+import { typedValues, type AdminActionFailure } from '../../admin/actions';
+import { getDb } from '../../db/instance';
 import { clientIp } from '../../http/client-ip';
+import { discardObjects, getStorage } from '../../storage';
 import type { AnyOperation, Operation } from '../define';
 import { OpError, type OpErrorReason } from '../errors';
-import { getDb } from '../../db/instance';
-import { discardObjects, getStorage } from '../../storage';
 import { runOperation } from '../run';
 
 /**
@@ -17,7 +17,8 @@ const CONSOLE_REASON: Partial<Record<OpErrorReason, string>> = {
 	too_long: 'too-long',
 	// A list past its bound: posture's home page past its six places.
 	too_many: 'too-many',
-	nul: 'nul'
+	nul: 'nul',
+	not_removable: 'not-removable'
 };
 
 /**
@@ -103,6 +104,13 @@ export function translationFailure(cause: OpError): ActionFailure<AdminActionFai
 	});
 }
 
+/** The person signed in to the console, as the actor of what a page runs. */
+const consoleActor = (event: Pick<RequestEvent, 'locals'>) => ({
+	kind: 'staff' as const,
+	staffId: event.locals.staff!.id,
+	via: { kind: 'console' as const }
+});
+
 type AdminEvent = Pick<RequestEvent, 'request' | 'locals' | 'getClientAddress' | 'params'>;
 
 /**
@@ -116,12 +124,10 @@ export async function runConsoleOperation<I extends z.ZodType, O extends z.ZodTy
 	op: Operation<I, O, C>,
 	input: unknown
 ): Promise<z.infer<O>> {
-	return (await runOperation(
-		op,
-		{ kind: 'staff', staffId: event.locals.staff!.id, via: { kind: 'console' } },
-		input,
-		{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
-	)) as z.infer<O>;
+	return (await runOperation(op, consoleActor(event), input, {
+		locale: event.locals.locale,
+		ip: clientIp(event) ?? undefined
+	})) as z.infer<O>;
 }
 
 interface FormActionOptions {
@@ -151,6 +157,8 @@ interface FormActionOptions {
 		event: AdminEvent,
 		input: unknown
 	) => ActionFailure<AdminActionFailure> | void;
+	/** Hands the typed values back with a refusal, for a create form to show again. */
+	echo?: boolean;
 	fallbackField: string;
 }
 
@@ -171,11 +179,11 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 				opts.onNotFound(event);
 				return { saved: true };
 			}
-			if (opts.onFailure && cause instanceof OpError) {
-				const failure = opts.onFailure(cause, event, input);
-				if (failure) return failure;
-			}
-			return formFailure(cause, opts.fallbackField);
+			let failure: ActionFailure<AdminActionFailure> | void = undefined;
+			if (opts.onFailure && cause instanceof OpError) failure = opts.onFailure(cause, event, input);
+			failure ??= formFailure(cause, opts.fallbackField);
+			if (opts.echo) failure.data.values = typedValues(form);
+			return failure;
 		}
 		opts.onSuccess?.(result, event);
 		return { saved: true };
@@ -204,11 +212,7 @@ export async function runConsoleOperations(
 ): Promise<unknown[]> {
 	if (steps.length === 0) return [];
 
-	const actor = {
-		kind: 'staff' as const,
-		staffId: event.locals.staff!.id,
-		via: { kind: 'console' as const }
-	};
+	const actor = consoleActor(event);
 	const discarded: string[] = [];
 	const results = await getDb().transaction(async (tx) => {
 		const outputs: unknown[] = [];
@@ -258,3 +262,27 @@ export function saveAction(opts: SaveActionOptions) {
 		return { saved: true as const };
 	};
 }
+
+/**
+ * The order a console list loaded, as its `OrderedTable` posts it
+ * (`expectedField`), for a reorder operation's `expectedOrder`: a tab that
+ * missed somebody else's move is refused as stale instead of overwriting it.
+ * Absent when nothing was posted, which only a hand-made request does.
+ */
+export function expectedOrderFrom(form: FormData, name = 'expectedOrder'): string[] | undefined {
+	const ids = form.getAll(name).map(String);
+	return ids.length > 0 ? ids : undefined;
+}
+
+/**
+ * A reorder refused because the order changed since the page loaded, answered
+ * as the list's own refusal (`field`, `precondition`): the list says the same
+ * for a row added or removed meanwhile, and reloads the order as it stands.
+ */
+export const staleOrder =
+	(field: string) =>
+	(cause: OpError): ActionFailure<AdminActionFailure> | void => {
+		if (cause.code === 'conflict' && cause.field === 'expectedOrder') {
+			return fail<AdminActionFailure>(409, { field, message: 'precondition' });
+		}
+	};

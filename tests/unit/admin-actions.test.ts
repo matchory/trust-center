@@ -120,4 +120,41 @@ describe('readTranslations', () => {
 
 		expect('values' in result && result.values.get('de')?.note).toBeNull();
 	});
+
+	it('refuses a locale with only an optional field, on its first required one', () => {
+		// Skipped, the text would be dropped while the page said it was saved.
+		const result = readTranslations(formOf({ 'question.de': '', 'note.de': 'N' }), ['de'], opts);
+
+		expect(result).toEqual({ missing: { field: 'question', locale: 'de' } });
+	});
+
+	it('refuses a stored translation sent with its required fields empty', () => {
+		const emptied = { 'question.en': ' ', 'answer.en': '' };
+		const refusal = { missing: { field: 'question', locale: 'en', message: 'not-removable' } };
+
+		expect(readTranslations(formOf(emptied), ['de', 'en'], opts, ['en'])).toEqual(refusal);
+		// The optional text left standing is the same mistake: the title was cleared.
+		expect(
+			readTranslations(formOf({ ...emptied, 'note.en': 'N' }), ['de', 'en'], opts, ['en'])
+		).toEqual(refusal);
+	});
+
+	it('leaves a stored translation the form does not send, and an empty one never stored', () => {
+		const result = readTranslations(
+			formOf({ 'question.en': '', 'answer.en': '' }),
+			['de', 'en'],
+			opts,
+			['de']
+		);
+
+		expect('values' in result && result.values.size).toBe(0);
+	});
+
+	it('refuses an empty optional field sent alone for a stored translation', () => {
+		// The required fields were not emptied but left out, so this is a
+		// half-filled locale, not an attempt to remove one.
+		expect(readTranslations(formOf({ 'note.de': '' }), ['de'], opts, ['de'])).toEqual({
+			missing: { field: 'question', locale: 'de' }
+		});
+	});
 });

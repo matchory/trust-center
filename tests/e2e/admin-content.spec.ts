@@ -84,13 +84,13 @@ test('a form for a record that is gone changes nothing and records nothing', asy
 test('an admin can publish a control and see it on the portal', async ({ page }) => {
 	await signInAsAdmin(page);
 
-	await gotoAdmin(page, '/de/admin/controls/groups');
+	await gotoAdmin(page, '/de/admin/controls/groups?new');
 	// The group's address is made from its German name; nobody types a slug.
 	await page.getByTestId('group-name-de').fill(`Zugriffskontrolle ${suffix}`);
 	await submitAndWait(page, 'group-create', '?/create');
-	await expect(
-		page.getByTestId(`group-row-zugriffskontrolle-${suffix}`).locator('input[name="name.de"]')
-	).toHaveValue(`Zugriffskontrolle ${suffix}`);
+	await expect(page.getByTestId(`group-row-zugriffskontrolle-${suffix}`)).toContainText(
+		`Zugriffskontrolle ${suffix}`
+	);
 
 	await gotoAdmin(page, '/de/admin/controls/new');
 	await page.getByTestId('control-title').fill(`ctl-${suffix}`);
@@ -395,7 +395,7 @@ test('an address another control already uses is refused beside the field, sayin
 	page
 }) => {
 	await signInAsAdmin(page);
-	await gotoAdmin(page, '/de/admin/controls/groups');
+	await gotoAdmin(page, '/de/admin/controls/groups?new');
 	await page.getByTestId('group-name-de').fill(`Adressen ${suffix}`);
 	await submitAndWait(page, 'group-create', '?/create');
 

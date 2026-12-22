@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	formAction,
 	formFailure,
+	saveAction,
 	translationsFromForm
 } from '../../src/lib/server/ops/adapters/form';
 import { OpError } from '../../src/lib/server/ops/errors';
@@ -11,9 +12,13 @@ import { OpError } from '../../src/lib/server/ops/errors';
 // The runner needs a database; the adapter's own mapping of what it throws does not.
 const refusal = vi.hoisted(() => ({ cause: undefined as unknown }));
 vi.mock('../../src/lib/server/ops/run', () => ({
-	runOperation: async () => {
-		throw refusal.cause;
+	runOperation: async (_op: unknown, _actor: unknown, input: unknown) => {
+		if (refusal.cause) throw refusal.cause;
+		return { ran: input };
 	}
+}));
+vi.mock('../../src/lib/server/db/instance', () => ({
+	getDb: () => ({ transaction: (run: (tx: unknown) => Promise<unknown>) => run({}) })
 }));
 
 function thrown(fn: () => unknown): unknown {
@@ -47,7 +52,8 @@ describe('formFailure maps each OpError code to the console’s failure shape', 
 		for (const [reason, message] of [
 			['too_long', 'too-long'],
 			['too_many', 'too-many'],
-			['nul', 'nul']
+			['nul', 'nul'],
+			['not_removable', 'not-removable']
 		] as const) {
 			expect(
 				formFailure(new OpError('invalid', { field: 'rows.3.question', reason }), 'file')
@@ -143,5 +149,60 @@ describe('formAction onFailure', () => {
 			status: 409,
 			data: { field: 'slug', message: 'duplicate' }
 		});
+	});
+});
+
+describe('saveAction', () => {
+	const event = () =>
+		({
+			request: new Request('http://localhost/', { method: 'POST', body: new FormData() }),
+			locals: { staff: { id: 'staff' }, locale: 'en' },
+			getClientAddress: () => '127.0.0.1',
+			params: {}
+		}) as never;
+	const step = (input: (previous: unknown) => unknown) => ({ op: {} as never, input });
+
+	it('answers saved, handing every step’s output to onSuccess and to the next step', async () => {
+		refusal.cause = undefined;
+		const onSuccess = vi.fn();
+		const action = saveAction({
+			steps: () => [step(() => 'first'), step((previous) => ({ after: previous }))],
+			onSuccess,
+			fallbackField: 'slug'
+		});
+		expect(await action(event())).toEqual({ saved: true });
+		expect(onSuccess.mock.calls[0]![0]).toEqual([
+			{ ran: 'first' },
+			{ ran: { after: { ran: 'first' } } }
+		]);
+	});
+
+	it('is saved with no steps: nothing changed is no failure', async () => {
+		refusal.cause = new OpError('forbidden');
+		expect(await saveAction({ steps: () => [], fallbackField: 'slug' })(event())).toEqual({
+			saved: true
+		});
+	});
+
+	it('fails as formAction does: the page’s own reading first, then the default', async () => {
+		const onSuccess = vi.fn();
+		const action = saveAction({
+			steps: () => [step(() => null)],
+			onSuccess,
+			onFailure: (cause) =>
+				cause.field === 'title' ? fail<AdminActionFailure>(400, { field: 'mine' }) : undefined,
+			fallbackField: 'slug'
+		});
+		refusal.cause = new OpError('invalid', { field: 'title' });
+		expect(await action(event())).toMatchObject({ status: 400, data: { field: 'mine' } });
+		refusal.cause = new OpError('invalid');
+		expect(await action(event())).toMatchObject({ status: 400, data: { field: 'slug' } });
+		expect(onSuccess).not.toHaveBeenCalled();
+	});
+
+	it('rethrows a fault, never answering it as a refusal', async () => {
+		refusal.cause = new Error('connection lost');
+		const action = saveAction({ steps: () => [step(() => null)], fallbackField: 'slug' });
+		await expect(action(event())).rejects.toThrow('connection lost');
 	});
 });

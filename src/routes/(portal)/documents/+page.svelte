@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import { Download } from '@lucide/svelte';
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import { DOCUMENT_TIERS, type DocumentTier } from '#lib/content-types.ts';
 	import { fileValidity, formatBytes, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -16,6 +18,11 @@
 	let { data }: PageProps = $props();
 
 	let documentsPath = $derived(localizePath('/documents', data.locale));
+	// The lead explains only what the page holds: how gated documents are
+	// reached when there are any, and the agreement step when one needs it.
+	let hasGated = $derived(data.tiers.some((item) => item.tier !== 'public'));
+	let hasPublic = $derived(data.tiers.some((item) => item.tier === 'public'));
+	let hasNda = $derived(data.tiers.some((item) => item.tier === 'nda'));
 
 	/** A tier link toggles that tier; the order stays the canonical one, so the URL is stable. */
 	function toggleHref(tier: DocumentTier): string {
@@ -60,6 +67,41 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_documents()}</h1>
+	{#if hasGated}
+		<p class={PAGE_LEAD} data-testid="documents-lead">
+			{#if hasPublic}
+				{m.portal_documents_lead_public()}
+				{m.portal_documents_lead_others()}
+			{:else}
+				{m.portal_documents_lead_gated()}
+			{/if}
+			{#if hasNda}{m.portal_documents_lead_nda()}{/if}
+		</p>
+	{/if}
+	{#if data.publicPack}
+		<!-- The home page's pack, here too, where a visitor looks for "download
+		     everything". A plain native POST, as there: the answer is the archive.
+		     `from` names this page, so a busy server sends the visitor back here. -->
+		<form
+			method="POST"
+			action={localizePath('/documents/pack', data.locale)}
+			class="p-noprint mt-6"
+		>
+			<input type="hidden" name="from" value="documents" />
+			<Button type="submit" variant="secondary" data-testid="documents-public-pack">
+				<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+			</Button>
+		</form>
+		{#if data.packBusy}
+			<p
+				role="status"
+				class="p-noprint mt-3 max-w-[46ch] p-small"
+				data-testid="documents-public-pack-busy"
+			>
+				{m.portal_home_public_pack_busy()}
+			</p>
+		{/if}
+	{/if}
 </header>
 
 {#if data.tiers.length > 1}

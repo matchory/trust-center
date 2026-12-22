@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
-	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
+	import PortalFooter from '#lib/components/portal/PortalFooter.svelte';
+	import PortalWordmark from '#lib/components/portal/PortalWordmark.svelte';
 	import StaffBar from '#lib/components/portal/StaffBar.svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
@@ -22,6 +23,11 @@
 			organizationName: string;
 			logoUrl: string | null;
 			darkLogoUrl: string | null;
+			imprintUrl: string | null;
+			privacyUrl: string | null;
+			securityContactEmail: string | null;
+			vulnerabilityPolicyUrl: string | null;
+			statusPageUrl: string | null;
 		};
 		staffEmail?: string | null;
 	};
@@ -48,9 +54,11 @@
 		staffEmail !== null &&
 			/^\/admin(\/|$)/.test(stripLocale(page.url.pathname, COMPILED_LOCALES).path)
 	);
-	// A sign-in that ended without a session (`/auth/sso/failed`). The way out is
-	// another attempt, so that is the first action offered.
+	// A sign-in that ended without a session (`/auth/sso/failed`). Where another
+	// attempt can succeed that is the first action offered; where only an
+	// administrator can help, the page says so instead.
 	let signInFailed = $derived(page.error?.code === 'sign-in-failed');
+	let canRetry = $derived(signInFailed && page.error?.retry === true);
 	let title = $derived.by(() => {
 		if (signInFailed) return m.auth_failed_title();
 		if (kind === 'not-found')
@@ -88,18 +96,7 @@
 	<header class="border-b border-line bg-canvas">
 		<div class="mx-auto flex max-w-[1120px] items-center px-8 py-[18px] p-small">
 			<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
-				{#if logoUrl}
-					<PortalLogo
-						name={organizationName}
-						{logoUrl}
-						{darkLogoUrl}
-						ground="page"
-						class="h-5 w-auto"
-						testid="header-logo"
-					/>
-				{:else}
-					<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>
-				{/if}
+				<PortalWordmark {organizationName} {logoUrl} {darkLogoUrl} />
 			</a>
 		</div>
 	</header>
@@ -110,13 +107,18 @@
 			<p class="mt-4 p-lead text-ink-muted">
 				{body}
 			</p>
+			{#if signInFailed && !canRetry}
+				<p data-testid="root-error-ask-admin" class="mt-3 p-lead text-ink-muted">
+					{m.auth_failed_ask_admin()}
+				</p>
+			{/if}
 			{#if reference}
 				<p data-testid="error-reference" class="mt-3 p-small text-ink-muted wrap-anywhere">
 					{m.error_reference({ id: reference })}
 				</p>
 			{/if}
-			<div class="mt-8 flex flex-wrap gap-3">
-				{#if signInFailed}
+			<div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+				{#if canRetry}
 					<!-- The login endpoint is unprefixed: its flow cookies are scoped to `/auth`. -->
 					<ActionLink
 						href="/auth/sso/login"
@@ -127,16 +129,44 @@
 						{m.auth_failed_again()}
 					</ActionLink>
 				{/if}
-				<!-- Staff go back to the console, wherever the error happened: the
-				     public pages have no link into it. -->
+				<!-- A console error goes back to the console. Elsewhere staff were
+				     browsing the portal, so the overview comes first and the console
+				     second, as the bar above also offers it. -->
 				<ActionLink
-					href={localizePath(staffEmail ? '/admin' : '/', locale)}
+					href={localizePath(inConsole ? '/admin' : '/', locale)}
 					variant="outline"
 					data-testid="root-error-back"
 				>
-					{staffEmail ? m.error_back_to_console() : m.portal_error_back()}
+					{inConsole ? m.error_back_to_console() : m.portal_error_back()}
 				</ActionLink>
+				{#if staffEmail && !inConsole}
+					<ActionLink
+						href={localizePath('/admin', locale)}
+						variant="text"
+						data-testid="root-error-console"
+					>
+						{m.error_back_to_console()}
+					</ActionLink>
+				{/if}
 			</div>
 		</div>
 	</main>
+
+	<!-- The footer's imprint and privacy links belong on every public page, an
+	     error included. No subscribe link: the root layout does not know whether
+	     mail is configured, and the error page is no place to start one. -->
+	{#if data.branding}
+		<PortalFooter
+			{locale}
+			{organizationName}
+			{logoUrl}
+			{darkLogoUrl}
+			imprintUrl={data.branding.imprintUrl}
+			privacyUrl={data.branding.privacyUrl}
+			securityContactEmail={data.branding.securityContactEmail}
+			vulnerabilityPolicyUrl={data.branding.vulnerabilityPolicyUrl}
+			statusPageUrl={data.branding.statusPageUrl}
+			subscribe={false}
+		/>
+	{/if}
 </div>

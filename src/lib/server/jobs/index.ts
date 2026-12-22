@@ -1,7 +1,7 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
-import { hasRequestableDocument } from '../access/requests';
 import { getBranding } from '../content/branding';
+import { hasGatedDocuments } from '../content/documents';
 import { getDb } from '../db/instance';
 import {
 	announceStartedGrant,
@@ -144,7 +144,7 @@ export async function drainMailQueue(db: Db): Promise<void> {
 				organization: (await getBranding(db)).organizationName,
 				baseUrl,
 				linkTtlMinutes: magicLinkTtlMinutes,
-				canRequest: await hasRequestableDocument(db)
+				canRequest: await hasGatedDocuments(db)
 			}
 		});
 	} catch (cause) {

@@ -13,7 +13,7 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { createPendingAction } from '../../src/lib/server/ops/pending';
-import { gotoAdmin, signInAs } from '../helpers/admin';
+import { gotoAdmin, signInAs, submitAndWait } from '../helpers/admin';
 
 /**
  * The console's page for a person's agents (operations spec §Identity and
@@ -132,7 +132,13 @@ test('a person sees their grants (host, since, last used) and revokes one', asyn
 	await expect(row).toContainText(grant.host);
 	await expect(row).toContainText('never used');
 
+	// The first press opens a confirmation that says what disconnecting ends.
 	await row.getByTestId(`agent-revoke-${grant.id}`).click();
+	// Their own consent, ended by themselves: they can connect it again at once.
+	await expect(row).toContainText(
+		`${grant.host} loses this connection at once. You can connect it again whenever you like`
+	);
+	await submitAndWait(page, `agent-revoke-${grant.id}-confirm`, '?/revoke');
 	await expect(page.getByTestId(`agent-grant-${grant.id}`)).toHaveCount(0);
 	const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, grant.id));
 	expect(after!.revokedAt).not.toBeNull();

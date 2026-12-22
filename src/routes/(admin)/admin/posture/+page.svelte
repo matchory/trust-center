@@ -191,7 +191,8 @@
 		<SegmentedFilter {segments} active={data.segment} testIdPrefix="posture-segment" />
 		<Input
 			data-testid="posture-search"
-			bind:value={query}
+			value={query}
+			oninput={(event) => (query = event.currentTarget.value)}
 			placeholder={m.admin_search()}
 			class="w-64"
 		/>
@@ -212,6 +213,7 @@
 {/if}
 
 <OrderedTable
+	expectedField="expectedOrder"
 	{sections}
 	columns={[
 		{ key: 'label', header: m.admin_posture_label(), cell: labelCell },

@@ -354,10 +354,19 @@ export const NOT_STORED = [
 	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
 	// The same for a category's FAQ answers.
 	{ fields: ['answers.reorder:ids', 'answers.reorder:expectedOrder'] },
+	// And for a category's documents.
+	{ fields: ['documents.reorder:ids', 'documents.reorder:expectedOrder'] },
+	// The home page's pinned documents: each becomes a pin position, and the
+	// list last read is compared.
+	{ fields: ['documents.pin:pinned', 'documents.pin:expectedOrder'] },
 	// The same for the whole list of certifications, which has no parent.
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
 	// And of the subprocessors, which have no parent either.
 	{ fields: ['subprocessors.reorder:ids', 'subprocessors.reorder:expectedOrder'] },
+	// And of each kind of category: control groups, document and FAQ categories.
+	{ fields: ['control_groups.reorder:ids', 'control_groups.reorder:expectedOrder'] },
+	{ fields: ['document_categories.reorder:ids', 'document_categories.reorder:expectedOrder'] },
+	{ fields: ['answer_categories.reorder:ids', 'answer_categories.reorder:expectedOrder'] },
 	// A logo's bytes: stored as an object, never in a column.
 	{ fields: ['subprocessors.set_logo:logo.contentBase64'] },
 	// The home page's statements and the rest: each becomes a position and a

@@ -13,7 +13,6 @@ import {
 } from '../../src/lib/server/db/schema';
 import {
 	cachedOpenRequestCount,
-	hasRequestableDocument,
 	listRequestsForAdmin,
 	openRequestCount,
 	openRequestSummary,
@@ -23,6 +22,7 @@ import {
 	statusesForSegment,
 	submitRequest
 } from '../../src/lib/server/access/requests';
+import { hasGatedDocuments } from '../../src/lib/server/content/documents';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { REQUEST_SEGMENTS } from '../../src/lib/admin-types';
 import type { Db } from '../../src/lib/server/db';
@@ -116,7 +116,7 @@ describe('requestableDocuments', () => {
 	// the request page may offer a request at all. Only the true side is
 	// testable here, on a database other files also publish into.
 	it('answers whether anything is requestable by the same predicate', async () => {
-		expect(await hasRequestableDocument(db)).toBe(true);
+		expect(await hasGatedDocuments(db)).toBe(true);
 		expect((await requestableDocuments(db, 'en')).length).toBeGreaterThan(0);
 	});
 });

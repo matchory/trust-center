@@ -25,6 +25,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	changesOf,
 	createSlug,
@@ -37,6 +38,7 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -86,7 +88,12 @@ const shownStatus = (status: string) =>
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, controlTranslation.controlId, controlTranslation.title, id);
 
-const TRANSLATED = { required: ['title'], optional: ['description'] } as const;
+const TRANSLATED = {
+	table: control,
+	owner: controlTranslation.controlId,
+	required: ['title'],
+	optional: ['description']
+} as const;
 
 /** What `controls.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
@@ -310,8 +317,7 @@ export const updateControlOp = defineOperation({
 export const setControlTranslations = defineOperation({
 	name: 'controls.set_translations',
 	title: 'Set control translations',
-	summary:
-		"Write a control's title (required) and description per locale. A locale left out is unchanged. When an admin has put controls under review, a change to a published one waits for your person.",
+	summary: `Write a control's title (required) and description per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put controls under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -323,6 +329,7 @@ export const setControlTranslations = defineOperation({
 			.from(control)
 			.where(eq(control.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'controls', when: (_input, current) => !!current?.published },
@@ -333,8 +340,7 @@ export const setControlTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateControl(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);
@@ -434,8 +440,9 @@ export const reorderControlsOp = defineOperation({
 		groupId: z.string().uuid(),
 		ids: orderListField,
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
-		// version. Optional for the console, whose list posts the order it
-		// shows; a pending reorder always carries the one it was described from.
+		// version. The console posts the order its list loaded, and a pending
+		// reorder carries the one it was described from; optional for a caller
+		// that means to set the order whatever it now is.
 		expectedOrder: orderListField.optional()
 	}),
 	output: z.array(controlAdmin),
@@ -508,6 +515,7 @@ export const reorderControlsOp = defineOperation({
 		return { ...input, expectedOrder: current.order };
 	},
 	run: async (ctx, input) => {
+		// Held to the commit, so two reorders of a group run one after the other.
 		if (!(await lockGroup(ctx.db, input.groupId))) throw new OpError('not_found');
 		const order = (await members(ctx.db, input.groupId)).map((row) => row.id);
 		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {

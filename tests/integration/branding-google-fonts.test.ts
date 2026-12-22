@@ -1,6 +1,7 @@
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PinnedResponse } from '../../src/lib/server/oauth/fetch-guard';
@@ -247,6 +248,25 @@ describe('the Google Fonts family list', () => {
 		expect(google.asked).toHaveLength(1);
 		await fonts.googleFontList(now + 11 * 60_000);
 		expect(google.asked).toHaveLength(2);
+	});
+
+	it('is read from a file only under the e2e flag, never from the path alone', async () => {
+		google.answer = reachableGoogle();
+		const { fonts } = await modules();
+		const path = fileURLToPath(new URL('../fixtures/google-fonts/list.json', import.meta.url));
+		vi.stubEnv('GOOGLE_FONTS_LIST_FIXTURE', path);
+		try {
+			await fonts.googleFontList();
+			expect(google.asked).toHaveLength(1);
+
+			fonts.forgetGoogleFontList();
+			vi.stubEnv('E2E_FIXTURES', 'true');
+			expect((await fonts.googleFontList()).live).toBe(true);
+			expect(google.asked).toHaveLength(1);
+		} finally {
+			vi.unstubAllEnvs();
+			fonts.forgetGoogleFontList();
+		}
 	});
 
 	it('is what the settings page streams, names and categories only', async () => {

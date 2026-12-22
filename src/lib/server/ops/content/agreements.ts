@@ -31,6 +31,8 @@ import {
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	EMPTIED,
+	NOT_REMOVABLE,
 	AGREEMENT_BODY_MAX,
 	auditName,
 	changesOf,
@@ -41,10 +43,12 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
 	textField,
+	storedLocales,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -119,26 +123,12 @@ async function adminShape(db: Db, id: string) {
 const namesOfTemplate = (db: Db, id: string) =>
 	namesOf(db, ndaTemplateTranslation.templateId, ndaTemplateTranslation.name, id);
 
-/**
- * The names and descriptions a call writes, per locale. With the name the
- * only required field, the shared rule reads a locale with only a description
- * as untranslated and skips it: the text would be dropped while the call
- * reported success. A filled locale is one with anything in it, and it needs
- * its name.
- */
-function readTranslations(translations: Record<string, Record<string, string>>) {
-	const values = readTranslationInput(translations, {
-		required: ['name'],
-		optional: ['description']
-	});
-	const nameless = getConfig().locales.find(
-		(locale) => !values.has(locale) && String(translations[locale]?.description ?? '').trim()
-	);
-	if (nameless) {
-		throw new OpError('invalid', { field: 'name', locale: nameless, detail: 'required' });
-	}
-	return values;
-}
+const TRANSLATED = {
+	table: ndaTemplate,
+	owner: ndaTemplateTranslation.templateId,
+	required: ['name'],
+	optional: ['description']
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -229,7 +219,7 @@ export const createAgreement = defineOperation({
 	}),
 	output: templateAdmin,
 	run: async (ctx, input) => {
-		const values = readTranslations(input.translations ?? {});
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
 		const names = namesFromInput(values, 'name');
 		const name = auditName(names);
 		const slug = await createSlug(ctx.db, ndaTemplate.slug, input.slug, name);
@@ -284,24 +274,26 @@ export const updateAgreement = defineOperation({
 export const setAgreementTranslations = defineOperation({
 	name: 'agreements.set_translations',
 	title: 'Set agreement translations',
-	summary:
-		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. When an admin has put agreements under review, a change to one with a published version waits for your person.",
+	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: templateAdmin,
-	current: (ctx, input) => templateCurrent(ctx, input.id),
+	current: async (ctx, input) => {
+		const row = await templateCurrent(ctx, input.id);
+		if (row) await readTranslationChange(ctx.db, input, TRANSLATED);
+		return row;
+	},
 	review: { type: 'agreements', when: (_input, current) => !!current?.published },
 	describe: (input, current) =>
 		reviewedText(
 			`published agreement ${current?.label ?? input.id}`,
-			readTranslations(input.translations).keys()
+			readTranslationInput(input.translations, TRANSLATED).keys()
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
-		const values = readTranslations(input.translations);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -322,12 +314,13 @@ export const createAgreementVersion = defineOperation({
 	name: 'agreements.create_version',
 	title: 'Create agreement version',
 	summary:
-		'Start the next version of an agreement template, numbered after the highest so far, as an empty draft.',
+		'Start the next version of an agreement template, numbered after the highest so far, as a draft: empty, or with the text of copyFrom, a version of the same agreement.',
 	role: 'admin',
 	scope: 'content:write',
-	// A draft is shown to nobody until it is published.
+	// A draft is shown to nobody until it is published, whatever text it
+	// starts with.
 	agent: 'allowed',
-	input: z.object({ templateId: z.string().uuid() }),
+	input: z.object({ templateId: z.string().uuid(), copyFrom: z.string().uuid().optional() }),
 	output: z.object({ versionId: z.string(), version: z.number() }),
 	run: async (ctx, input) => {
 		// `createVersion` locks the template row but does not ask whether it
@@ -338,11 +331,47 @@ export const createAgreementVersion = defineOperation({
 			.from(ndaTemplate)
 			.where(eq(ndaTemplate.id, input.templateId));
 		if (!template) throw new OpError('not_found');
+
+		// The version a draft starts from must be this agreement's: another's text
+		// copied in would read as this agreement's own history.
+		let source: { id: string; version: number } | undefined;
+		if (input.copyFrom) {
+			[source] = await ctx.db
+				.select({ id: ndaTemplateVersion.id, version: ndaTemplateVersion.version })
+				.from(ndaTemplateVersion)
+				.where(
+					and(
+						eq(ndaTemplateVersion.id, input.copyFrom),
+						eq(ndaTemplateVersion.templateId, input.templateId)
+					)
+				);
+			if (!source) {
+				throw new OpError('invalid', {
+					field: 'copyFrom',
+					detail: 'not a version of this agreement'
+				});
+			}
+		}
+
 		const created = await createVersion(ctx.db, input.templateId);
+		if (source) {
+			// Copied as stored, hash included: the bytes are the same bytes, and
+			// the subset check they passed is the one they would pass again.
+			const bodies = await ctx.db
+				.select()
+				.from(ndaTemplateBody)
+				.where(eq(ndaTemplateBody.versionId, source.id));
+			if (bodies.length > 0) {
+				await ctx.db
+					.insert(ndaTemplateBody)
+					.values(bodies.map((body) => ({ ...body, versionId: created.versionId })));
+			}
+		}
 		await recordEvent(ctx.db, {
 			action: 'nda_template_version.created',
 			...audited(ctx, 'nda_template_version', created.versionId),
-			meta: { version: created.version }
+			// The version number its text came from, null for an empty draft.
+			meta: { version: created.version, copiedFrom: source?.version ?? null }
 		});
 		return created;
 	}
@@ -416,7 +445,7 @@ async function versionFor(
 
 /**
  * The bodies a `set_body` writes: in the enabled locales' order, trimmed,
- * empty ones skipped as the console skips an empty textarea. Every one is
+ * empty ones skipped: `refuseEmptied` says which may be. Every one is
  * checked against the subset here, before any is written and before an
  * agent's mode is decided, so a bad second locale leaves no first one behind
  * and a body nobody could publish is never put to a person.
@@ -451,6 +480,25 @@ function submittedBodies(bodies: Record<string, string>) {
 	return submitted;
 }
 
+/**
+ * A text the version already has cannot be sent empty: skipped, the save would
+ * say it was done with the text still there. Asked in `current` as well as in
+ * `run`, so an agent is refused at once and its person never asked. The
+ * caller's version is checked first, as `readTranslationChange` does.
+ */
+async function refuseEmptied(
+	db: Db,
+	input: { versionId: string; expectedUpdatedAt: string; bodies: Record<string, string> }
+) {
+	const { versionId, bodies } = input;
+	await lockCurrent(db, ndaTemplateVersion, versionId, input.expectedUpdatedAt);
+	const stored = await storedLocales(db, ndaTemplateBody.versionId, versionId);
+	const locale = getConfig().locales.find(
+		(code) => stored.includes(code) && bodies[code]?.trim() === ''
+	);
+	if (locale) throw new OpError('invalid', { field: 'body', locale, ...EMPTIED });
+}
+
 const versionInput = z.object({
 	versionId: z.string().uuid(),
 	expectedUpdatedAt: expectedUpdatedAt.optional()
@@ -460,7 +508,7 @@ export const setAgreementBody = defineOperation({
 	name: 'agreements.set_body',
 	title: 'Set agreement version text',
 	summary:
-		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out or empty is unchanged. The text of a published version waits for your person; a version somebody has accepted cannot change.",
+		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out is unchanged, and one with no text yet may be sent empty. A text cannot be removed: one that exists is refused when sent empty. The text of a published version waits for your person; a version somebody has accepted cannot change.",
 	role: 'admin',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -470,13 +518,18 @@ export const setAgreementBody = defineOperation({
 		bodies: z.record(z.string(), textField(AGREEMENT_BODY_MAX))
 	}),
 	output: versionAdmin,
-	current: (ctx, input) => labelledVersion(ctx, input.versionId),
+	current: async (ctx, input) => {
+		const row = await labelledVersion(ctx, input.versionId);
+		// An accepted version is refused by `run`, whatever the call carries.
+		if (row && !row.firstAcceptedAt) await refuseEmptied(ctx.db, input);
+		return row;
+	},
 	// The next requester signs whatever a published version says, retired or
 	// not (spec §The table): the owner's decision is that its text waits for
 	// the person. A draft is shown to nobody, and a call with no text changes
-	// none, as the console's empty save. An accepted version is refused for
-	// everyone by `run`, so it is not put to a person who could only confirm a
-	// refusal; a missing one is `run`'s not-found for the same reason.
+	// none. An accepted version is refused for everyone by `run`, so it is not
+	// put to a person who could only confirm a refusal; a missing one is `run`'s
+	// not-found for the same reason.
 	agent: (input, current: LockedVersion) => {
 		const submitted = submittedBodies(input.bodies);
 		return current?.effectiveFrom && !current.firstAcceptedAt && submitted.length > 0
@@ -498,6 +551,10 @@ export const setAgreementBody = defineOperation({
 		if (row.firstAcceptedAt) {
 			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
 		}
+		await refuseEmptied(ctx.db, input);
+		// No text in the call changes nothing, so the append-only log records
+		// nothing either: an empty save is not an edit.
+		if (submitted.length === 0) return versionShape(ctx.db, row.templateId, input.versionId);
 
 		for (const entry of submitted) {
 			try {

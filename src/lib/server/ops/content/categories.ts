@@ -1,4 +1,4 @@
-import { and, eq, type SQL } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { recordEvent } from '../../audit';
@@ -10,23 +10,27 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import type { ReviewType } from '../review';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	createSlug,
 	expectedUpdatedAt,
-	lockCurrent,
 	named,
 	namesFromInput,
 	namesOf,
+	orderListField,
 	pinUpdatedAt,
-	positionField,
+	readTranslationChange,
 	readTranslationInput,
+	requireEvery,
 	reviewedChange,
+	sameMembers,
+	sameOrder,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
 
 /**
- * The list, create, update and delete operations of a kind of category (FAQ
+ * The list, create, update, reorder and delete operations of a kind of category (FAQ
  * categories, document categories, control groups), one to one with its
  * console page, so their audit events are the console's events. A category has
  * no published state, so every operation is open to an agent unless its type
@@ -67,7 +71,12 @@ export interface CategoryKind {
 
 export function categoryOperations(kind: CategoryKind) {
 	const { store } = kind;
-	const required = ['name'];
+	const translated = {
+		table: store.table,
+		owner: store.key,
+		required: ['name'],
+		...(kind.description && { optional: ['description'] })
+	};
 
 	const shape = z.object({
 		id: z.string(),
@@ -101,12 +110,9 @@ export function categoryOperations(kind: CategoryKind) {
 		ua: ctx.ua
 	});
 
-	/** A locale with an empty name is skipped; one with a name is written. */
+	/** What a call writes: a locale with nothing in it is skipped. */
 	const readNames = (translations: Record<string, Record<string, string>>) =>
-		readTranslationInput(translations, {
-			required,
-			...(kind.description && { optional: ['description'] })
-		});
+		readTranslationInput(translations, translated);
 
 	async function writeNames(db: Db, id: string, values: ReturnType<typeof readNames>) {
 		const { defaultLocale } = getConfig();
@@ -145,14 +151,14 @@ export function categoryOperations(kind: CategoryKind) {
 	const create = defineOperation({
 		name: `${kind.plural}.create`,
 		title: `Create ${kind.noun}`,
-		summary: `Create a ${kind.noun}. ${skipped}${kind.description ? '; a description needs a name' : ''}. Without a slug, one is made from the name in the default locale.`,
+		summary: `Create a ${kind.noun}, after every other. ${skipped}${kind.description ? '; a description needs a name' : ''}. Without a slug, one is made from the name in the default locale.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',
 		uniqueField: 'slug',
+		// No position: a new one goes last, and the order is `reorder`'s alone.
 		input: z.object({
 			slug: slugField.optional(),
-			position: positionField.default(0),
 			translations: translationsInput
 		}),
 		output: shape,
@@ -160,7 +166,7 @@ export function categoryOperations(kind: CategoryKind) {
 			const values = readNames(input.translations);
 			const name = auditName(namesFromInput(values, 'name'));
 			const slug = await createSlug(ctx.db, store.table.slug, input.slug, name);
-			const id = await store.create(ctx.db, { slug, position: input.position });
+			const id = await store.create(ctx.db, { slug });
 			await writeNames(ctx.db, id, values);
 			await recordEvent(ctx.db, {
 				action: `${kind.type}.created`,
@@ -174,29 +180,26 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s position and names. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
+		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. ${NOT_REMOVABLE} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',
+		// No position: one write path to the order (`reorder`), so one place for
+		// its agent rule. An old client's position is stripped and ignored.
 		input: z.object({
 			id: z.string().uuid(),
 			expectedUpdatedAt,
-			// Omitted is unchanged: the console's form has no position input.
-			position: positionField.optional(),
 			translations: translationsInput
 		}),
 		output: shape,
 		current: async (ctx, input) => {
 			const table = store.table as PgTable & typeof store.table;
 			const [row] = await ctx.db
-				.select({
-					slug: store.table.slug,
-					position: store.table.position,
-					updatedAt: store.table.updatedAt
-				})
+				.select({ slug: store.table.slug, updatedAt: store.table.updatedAt })
 				.from(table)
 				.where(eq(store.table.id, input.id));
 			if (!row) return null;
+			await readTranslationChange(ctx.db, input, translated);
 			const [held] = await ctx.db
 				.select({ id: kind.holds.column })
 				.from(kind.holds.column.table)
@@ -207,31 +210,23 @@ export function categoryOperations(kind: CategoryKind) {
 		},
 		review: {
 			type: kind.review.type,
-			when: (input, current) =>
-				!!current?.published &&
-				((input.position !== undefined && input.position !== current.position) ||
-					readNames(input.translations).size > 0)
+			when: (input, current) => !!current?.published && readNames(input.translations).size > 0
 		},
 		describe: (input, current) => {
 			const locales = [...readNames(input.translations).keys()];
 			const what = kind.description ? 'names and descriptions' : 'names';
 			return reviewedChange(
 				`${kind.noun} ${current!.label}, which holds published ${kind.holds.word}`,
-				[
-					...(locales.length > 0 ? [`${what} in ${locales.join(', ')}`] : []),
-					...(input.position !== undefined && input.position !== current!.position
-						? [`position from ${current!.position} to ${input.position}`]
-						: [])
-				]
+				locales.length > 0 ? [`${what} in ${locales.join(', ')}`] : []
 			);
 		},
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
-			await lockCurrent(ctx.db, store.table, input.id, input.expectedUpdatedAt);
-			await store.update(ctx.db, input.id, {
-				...(input.position !== undefined && { position: input.position })
-			});
-			await writeNames(ctx.db, input.id, readNames(input.translations));
+			const values = await readTranslationChange(ctx.db, input, translated);
+			// Moves the version even when no locale has a name to write: an update
+			// is recorded, so the version a caller holds is stale after it.
+			await store.update(ctx.db, input.id, {});
+			await writeNames(ctx.db, input.id, values);
 			const result = await adminShape(ctx.db, input.id);
 			await recordEvent(ctx.db, {
 				action: `${kind.type}.updated`,
@@ -239,6 +234,116 @@ export function categoryOperations(kind: CategoryKind) {
 				meta: { name: auditName(result.names) }
 			});
 			return result;
+		}
+	});
+
+	const EVERY = `ids must name every ${kind.noun}, each once`;
+
+	/**
+	 * Every row of the list, locked, in the order the console and the portal
+	 * show (position, then slug), with the ones holding published items.
+	 *
+	 * A list has no parent row whose lock could stand for it, so this locks
+	 * every row, in id order, which no write changes: two reorders queue on the
+	 * same first row, and every other write to a category holds one category
+	 * row at most. The lock is `no key update`, which is what the position
+	 * writes take anyway, and not `update`: a document, control or answer
+	 * created in a category or moved into one checks its foreign key with a
+	 * key-share lock on the category, and `update` would make that wait here.
+	 * It would close a cycle: `controls.reorder` and `answers.reorder` hold
+	 * their parent's row and wait on its members, and a member being moved into
+	 * a category this holds would wait on this while holding itself.
+	 * `documents.reorder` takes its documents before its category, so it holds
+	 * nothing this waits for once it waits here. `category-reorder-lock-order`
+	 * runs each of those against this.
+	 */
+	async function lockedOrder(db: Db) {
+		const table = store.table as PgTable & typeof store.table;
+		await db
+			.select({ id: store.table.id })
+			.from(table)
+			.orderBy(asc(store.table.id))
+			.for('no key update');
+		const rows = await store.list(db);
+		const held = await db
+			.selectDistinct({ id: kind.holds.column })
+			.from(kind.holds.column.table)
+			.where(and(isNotNull(kind.holds.column), kind.review.published));
+		return { rows, published: new Set(held.map((row) => row.id as string)) };
+	}
+
+	const reorder = defineOperation({
+		name: `${kind.plural}.reorder`,
+		title: `Reorder ${kind.nouns}`,
+		summary: `Set the order of the ${kind.nouns}: ids is every ${kind.noun}, each once, in the new order. expectedOrder, if sent, is the order you last read, and a call made after the order changed is a conflict. When an admin has put ${kind.review.type} under review, an order that moves a ${kind.short} holding published ${kind.holds.word} waits for your person.`,
+		role: 'approver',
+		// No strong scope, as `update` has none: an API client renames and orders
+		// with `content:write`, and review never applies to one.
+		scope: 'content:write',
+		// Order changes no text and no visibility, so it is the agent's to set;
+		// only under review does moving one that holds published items wait,
+		// as renaming it does.
+		agent: 'allowed',
+		input: z.object({
+			ids: orderListField,
+			// The order the caller last read, as `expectedUpdatedAt` is a row's
+			// version. The console posts the order its list loaded, and a pending
+			// reorder carries the one it was described from; optional for a caller
+			// that means to set the order whatever it now is.
+			expectedOrder: orderListField.optional()
+		}),
+		output: z.array(shape),
+		// The mode is decided from what this reads, so it reads under the locks
+		// `run` then holds in the same transaction.
+		current: async (ctx) => {
+			const { rows, published } = await lockedOrder(ctx.db);
+			return {
+				order: rows.map((row) => row.id),
+				published,
+				labels: new Map(rows.map((row) => [row.id, named(row.names, ctx.locale, row.slug)]))
+			};
+		},
+		// A list that does not name every row is refused by `pin`, not queued
+		// for a person to confirm something that cannot apply.
+		review: {
+			type: kind.review.type,
+			when: (input, current) =>
+				!!current &&
+				sameMembers(input.ids, current.order) &&
+				input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
+		},
+		// `pin` has refused any id the list does not hold, so every one has a name.
+		describe: (input, current) =>
+			`Reorder the ${kind.nouns}: ${input.ids.map((id) => current?.labels.get(id) ?? 'unknown').join(', ')}`,
+		// A waiting reorder is pinned to the order it was described from, so
+		// confirming it after somebody reordered the list fails rather than
+		// undoing their order. An order the agent sent must be that one: a stale
+		// one is a conflict at once, not a request that fails later.
+		pin: (input, current) => {
+			if (!current) return input;
+			if (input.expectedOrder && !sameOrder(input.expectedOrder, current.order)) {
+				throw new OpError('conflict', { field: 'expectedOrder' });
+			}
+			requireEvery(input.ids, current.order, 'ids', EVERY);
+			return { ...input, expectedOrder: current.order };
+		},
+		run: async (ctx, input) => {
+			const order = (await lockedOrder(ctx.db)).rows.map((row) => row.id);
+			if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
+				throw new OpError('conflict', { field: 'expectedOrder' });
+			}
+			requireEvery(input.ids, order, 'ids', EVERY);
+			await store.reorder(ctx.db, input.ids);
+			// About the list, not one category: no subject id, and no name.
+			await recordEvent(ctx.db, {
+				action: `${kind.type}.reordered`,
+				actor: actorToAudit(ctx.actor),
+				subjectType: kind.type,
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: { ids: input.ids, ...ctx.confirmation }
+			});
+			return (await store.list(ctx.db)).map(toShape);
 		}
 	});
 
@@ -291,5 +396,5 @@ export function categoryOperations(kind: CategoryKind) {
 		}
 	});
 
-	return { list, create, update, delete: remove };
+	return { list, create, update, reorder, delete: remove };
 }

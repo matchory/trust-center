@@ -16,18 +16,18 @@ import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { localizePath } from '../../i18n/locale';
-import type { DocumentTier } from '../../content-types';
+import { GATED_TIERS, type DocumentTier } from '../../content-types';
 import { isUuid } from '../../uuid';
 import type { Db } from '../db';
 import { publishedDocument } from '../content/documents';
 
 /**
  * The tiers the gated routes declare — the single download and "Download all"
- * alike, named once so the two cannot drift. Both gated tiers, explicitly,
- * rather than "everything that is not public": adding a tier here is a
- * decision about what a requester session may reach, not a refactor.
+ * alike, named once so the two cannot drift. Defined in content-types, which
+ * the portal's header check shares; re-exported for the routes that import it
+ * from here.
  */
-export const GATED_TIERS = ['request', 'nda'] as const satisfies readonly DocumentTier[];
+export { GATED_TIERS };
 
 /**
  * The single mediated path out of storage (spec §6.5). Everything a caller can

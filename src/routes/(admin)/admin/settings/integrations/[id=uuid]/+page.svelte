@@ -9,8 +9,9 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import { testSendFailure } from '#lib/admin/failure-reasons.ts';
-	import { endpointDisabledReason } from '#lib/admin/words.ts';
+	import { endpointDisabledReason, endpointFormatLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import EgressOffNotice from '../EgressOffNotice.svelte';
 	import EndpointFormError from '../EndpointFormError.svelte';
@@ -63,7 +64,9 @@
 			<Field label={m.admin_integrations_format()}>
 				<Select data-testid="endpoint-format" name="format">
 					{#each data.formats as format (format)}
-						<option value={format} selected={format === data.endpoint.format}>{format}</option>
+						<option value={format} selected={format === data.endpoint.format}>
+							{endpointFormatLabel(format)}
+						</option>
 					{/each}
 				</Select>
 			</Field>
@@ -94,7 +97,7 @@
 </form>
 
 <div class="mb-8 grid max-w-2xl gap-3">
-	<Panel>
+	<Panel title={m.admin_integrations_delivery()}>
 		<div class="grid gap-3">
 			{#if data.endpoint.enabled}
 				<form method="POST" action="?/disable" use:enhance={guardSubmit} class="grid gap-2">
@@ -136,56 +139,79 @@
 	</Panel>
 </div>
 
-<div class="mb-8 grid max-w-2xl gap-3">
-	<Panel>
-		<div class="grid gap-3">
-			<div class="flex flex-wrap gap-3">
-				<form method="POST" action="?/rotate" use:enhance={guardSubmit}>
-					<Button data-testid="endpoint-rotate">
-						{m.admin_integrations_rotate()}
-					</Button>
-				</form>
-				<form method="POST" action="?/reveal" use:enhance={guardSubmit}>
-					<Button data-testid="endpoint-reveal">
-						{m.admin_integrations_reveal()}
-					</Button>
-				</form>
-				<form method="POST" action="?/test" use:enhance={guardSubmit}>
-					<Button data-testid="endpoint-test">
-						{m.admin_integrations_test()}
-					</Button>
-				</form>
+<!-- Only what this deployment can do: with no signing key there is no secret
+     to rotate or reveal, and with egress off a test event would only be
+     refused, which the notice above already says. -->
+{#if data.signingKeyConfigured || data.egressEnabled}
+	<div class="mb-8 grid max-w-2xl gap-3">
+		<Panel
+			title={data.signingKeyConfigured && data.egressEnabled
+				? m.admin_integrations_secret_panel()
+				: data.signingKeyConfigured
+					? m.admin_integrations_signature_panel()
+					: m.admin_integrations_test_panel()}
+		>
+			<div class="grid gap-3">
+				<div class="flex flex-wrap items-start gap-3">
+					{#if data.signingKeyConfigured}
+						<form method="POST" action="?/reveal" use:enhance={guardSubmit}>
+							<Button data-testid="endpoint-reveal">
+								{m.admin_integrations_reveal()}
+							</Button>
+						</form>
+					{/if}
+					{#if data.egressEnabled}
+						<form method="POST" action="?/test" use:enhance={guardSubmit}>
+							<Button data-testid="endpoint-test">
+								{m.admin_integrations_test()}
+							</Button>
+						</form>
+					{/if}
+					{#if data.signingKeyConfigured}
+						<ConfirmAction
+							action="?/rotate"
+							testId="endpoint-rotate"
+							label={m.admin_integrations_rotate()}
+							sentence={m.admin_integrations_rotate_confirm()}
+						/>
+					{/if}
+				</div>
+
+				{#if form?.secretVersion}
+					<p data-testid="endpoint-secret-version" class="text-sm text-ok">
+						{m.admin_integrations_secret_version({ version: form.secretVersion })}
+					</p>
+				{/if}
+
+				{#if form?.secret}
+					<!-- Revealed by an action, never carried in the page's load payload. -->
+					<p data-testid="endpoint-secret" class="font-mono text-sm break-all">{form.secret}</p>
+				{/if}
+
+				{#if form?.test}
+					<Badge
+						tone={form.test.reason === null ? 'ok' : 'danger'}
+						data-testid="endpoint-test-result"
+					>
+						{form.test.reason === null
+							? m.admin_integrations_test_ok({ status: form.test.statusCode ?? 0 })
+							: testSendFailure(form.test.reason, form.test.statusCode)}
+					</Badge>
+				{/if}
 			</div>
+		</Panel>
+	</div>
+{/if}
 
-			{#if form?.secretVersion}
-				<p data-testid="endpoint-secret-version" class="text-sm text-ok">
-					{m.admin_integrations_secret_version({ version: form.secretVersion })}
-				</p>
-			{/if}
+{#if !data.signingKeyConfigured}
+	<p class="mb-8 max-w-2xl text-sm text-ink-muted" data-testid="endpoint-secret-missing">
+		{m.admin_integrations_secret_missing()}
+	</p>
+{/if}
 
-			{#if form?.secret}
-				<!-- Revealed by an action, never carried in the page's load payload. -->
-				<p data-testid="endpoint-secret" class="font-mono text-sm break-all">{form.secret}</p>
-			{:else if !data.signingKeyConfigured}
-				<p class="text-sm text-ink-muted">{m.admin_integrations_secret_missing()}</p>
-			{/if}
-
-			{#if form?.test}
-				<Badge
-					tone={form.test.reason === null ? 'ok' : 'danger'}
-					data-testid="endpoint-test-result"
-				>
-					{form.test.reason === null
-						? m.admin_integrations_test_ok({ status: form.test.statusCode ?? 0 })
-						: testSendFailure(form.test.reason, form.test.statusCode)}
-				</Badge>
-			{/if}
-		</div>
-	</Panel>
-</div>
-
-<form method="POST" action="?/delete" use:enhance={guardSubmit}>
-	<Button variant="danger" data-testid="endpoint-delete">
-		{m.admin_integrations_delete()}
-	</Button>
-</form>
+<ConfirmAction
+	action="?/delete"
+	testId="endpoint-delete"
+	label={m.admin_integrations_delete()}
+	sentence={m.admin_integrations_delete_confirm({ name: data.endpoint.name })}
+/>

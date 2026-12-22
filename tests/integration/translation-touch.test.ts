@@ -72,7 +72,10 @@ const EDITORS = {
 	faq: () => import('../../src/routes/(admin)/admin/faq/[id=uuid]/+page.server')
 };
 
-/** Posts `fields` to an editor's `?/saveTranslations`, as the form would. */
+/**
+ * Posts `fields` to an editor's one save (`?/save`), as its form would with
+ * only the texts changed: the save bar names each changed field in `_changed`.
+ */
 async function saveTranslations(
 	editor: keyof typeof EDITORS,
 	id: string,
@@ -82,12 +85,15 @@ async function saveTranslations(
 		actions: Record<string, (event: unknown) => Promise<unknown>>;
 	};
 	const form = new FormData();
-	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+	for (const [name, value] of Object.entries(fields)) {
+		form.set(name, value);
+		if (name !== 'expectedUpdatedAt') form.append('_changed', name);
+	}
 	const event = {
 		...fakeRequestEvent({ params: { id }, locals: { staff: { id: staffId } } as never }),
 		request: new Request('https://trust.example.com/', { method: 'POST', body: form })
 	};
-	return actions.saveTranslations!(event);
+	return actions.save!(event);
 }
 
 it('moves a document’s date when only its translation changed', async () => {

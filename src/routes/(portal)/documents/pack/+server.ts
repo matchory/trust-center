@@ -22,7 +22,7 @@ import type { RequestHandler } from './$types';
  * so `fileResponse` marks it `no-store`: a cache that answered for us would
  * hand out downloads the log never saw.
  *
- * Asked for by POST, from the home page's form: a scanner, a link preview or a
+ * Asked for by POST, from the home page's or the documents page's form: a scanner, a link preview or a
  * prefetch follows links, and each of those would build an archive and record
  * every file as downloaded by nobody. The form carries no token, so the page
  * stays the same for everyone; the hook's cross-site check holds a forged
@@ -39,7 +39,13 @@ export const POST: RequestHandler = async (event) => {
 	// From the public pack's own pool, so anonymous traffic never takes a slot a
 	// requester's bundle needs.
 	const release = claimPublicPackSlot();
-	if (!release) redirect(303, `${localizePath('/', locals.locale)}?pack=busy`);
+	if (!release) {
+		// Back to the page whose button was pressed. A named page, never a
+		// path from the form, so the answer cannot be sent anywhere else.
+		const from = (await request.formData().catch(() => null))?.get('from');
+		const back = from === 'documents' ? '/documents' : '/';
+		redirect(303, `${localizePath(back, locals.locale)}?pack=busy`);
+	}
 
 	// The slot goes back here only when there is no archive to send. One that
 	// was built keeps it until the response has been read or given up, inside

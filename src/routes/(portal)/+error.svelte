@@ -66,14 +66,24 @@
 			{m.error_reference({ id: reference })}
 		</p>
 	{/if}
-	<div class="mt-8">
-		<!-- Staff go back to the console: the public pages have no link into it. -->
+	<div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+		<!-- Back to the overview for everyone: the visitor was browsing the
+		     portal. Staff also get the console, which the bar above offers too. -->
 		<ActionLink
-			href={localizePath(staff ? '/admin' : '/', page.data.locale)}
+			href={localizePath('/', page.data.locale)}
 			variant="outline"
 			data-testid="portal-error-back"
 		>
-			{staff ? m.error_back_to_console() : m.portal_error_back()}
+			{m.portal_error_back()}
 		</ActionLink>
+		{#if staff}
+			<ActionLink
+				href={localizePath('/admin', page.data.locale)}
+				variant="text"
+				data-testid="portal-error-console"
+			>
+				{m.error_back_to_console()}
+			</ActionLink>
+		{/if}
 	</div>
 </div>

@@ -109,6 +109,20 @@
 		}
 	});
 
+	/**
+	 * The heading the portal shows in a locale while the field is empty, as the
+	 * portal home words it: the saved organisation name (a name typed and not
+	 * saved yet is not what a visitor reads), or the product's own title while
+	 * the name is still the default, where "Trust Center Trust Center" would be
+	 * the result of a placeholder.
+	 */
+	const defaultHomeTitle = (locale: string) => {
+		const options = { locale: locale as 'de' | 'en' };
+		return data.hasOrganizationName
+			? m.portal_home_title({ organisation: branding.organizationName }, options)
+			: m.portal_home_title_we(undefined, options);
+	};
+
 	const REMOVE_LOGO_FORM = 'branding-remove-logo';
 	const REMOVE_FONT_FORM = 'branding-remove-font';
 
@@ -321,7 +335,10 @@
 			<LocaleTabs locales={data.locales} initial={data.locale} completeness={homeCompleteness}>
 				{#snippet children(locale)}
 					<div class="grid gap-4">
-						<Field label={m.admin_branding_home_title()} hint={m.admin_branding_home_title_hint()}>
+						<Field
+							label={m.admin_branding_home_title()}
+							hint={m.admin_branding_home_title_hint({ title: defaultHomeTitle(locale) })}
+						>
 							<Input
 								data-testid="branding-home-title-{locale}"
 								name="homeTitle.{locale}"

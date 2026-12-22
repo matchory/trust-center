@@ -5,7 +5,6 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { refusesPersonalEmail, responseTimeDays } from '#lib/server/access/portal-settings.ts';
 import {
-	hasRequestableDocument,
 	RequestRejected,
 	requestableDocuments,
 	submitRequest
@@ -14,7 +13,7 @@ import { PHASE_TIERS } from '#lib/server/access/scope.ts';
 import { requestSignInLink } from '#lib/server/identity/requester.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { listPortalDocuments } from '#lib/server/content/documents.ts';
+import { hasGatedDocuments, listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
@@ -207,7 +206,7 @@ export const actions: Actions = {
 		// The page offers no form while nothing gated is published; a request
 		// posted anyway would be filed, confirmed and approved for nothing. After
 		// the limiters, so a client posting it in a loop still spends its budget.
-		if (!(await hasRequestableDocument(db))) {
+		if (!(await hasGatedDocuments(db))) {
 			return fail<RequestFailure>(409, { field: 'none', ...echo });
 		}
 

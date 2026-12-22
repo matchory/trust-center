@@ -173,35 +173,38 @@ export async function seedRequestForAgreement(
 	// 1. An agreement, named so the approver's requirement list is readable.
 	await gotoAdmin(page, '/de/admin/agreements/new');
 	await page.getByTestId('agreement-name').fill(`Vereinbarung ${stamp}`);
-	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
 	const agreementUrl = page.url();
+	await awaitHydration(page);
 
+	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('agreement-name-en').fill(`Agreement ${stamp}`);
-	await submitAndWait(page, 'agreement-save-translations', '?/saveTranslations');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
 
 	// 2. A version with a body in every enabled locale, published — nothing else
 	// makes it renderable, and an unrenderable agreement cannot be required.
-	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
-	await page.getByTestId('version-1').click();
+	await createVersion(page);
 	await fillBody(page, 'de', '# Vertrag\n\nGeheimhaltung.');
 	await fillBody(page, 'en', '# Agreement\n\nConfidentiality.');
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await submitAndWait(page, 'version-publish', '?/publish');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await publishVersion(page);
 	await gotoAdmin(page, agreementUrl);
-	await expect(page.getByTestId('agreement-effective-version')).toHaveText(/1/);
+	await expect(page.getByTestId('agreement-state-sentence')).toContainText('Fassung 1');
 
 	// 3. A group carrying it.
-	await gotoAdmin(page, '/de/admin/groups');
-	await page.getByTestId('group-slug').fill(groupSlug);
+	// Named, and its slug made from the name: `groupSlug` is a slug-shaped name.
+	await gotoAdmin(page, '/de/admin/groups?new');
+	await page.getByTestId('group-name-de').fill(groupSlug);
 	await submitAndWait(page, 'group-create', '?/create');
 	await page.getByTestId(`group-row-${groupSlug}`).getByRole('link').click();
 	await awaitHydration(page);
 	await page.getByTestId('group-agreement').selectOption({ label: `Vereinbarung ${stamp}` });
-	await submitAndWait(page, 'group-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
 	// 4. A published `request`-tier document filed into that group.
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');
@@ -209,15 +212,15 @@ export async function seedRequestForAgreement(
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(documentSlug);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${stamp}` });
-	await page.getByTestId('document-tier').selectOption('request');
-	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await page.getByTestId('document-tier-request').click();
+	await submitAndWait(page, 'save-bar-save', '/admin/documents/new');
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 	const documentId = page.url().split('/').pop()!;
 
 	// Membership is edited from the document, per Phase 3a.
 	await page.getByTestId(`document-group-${groupSlug}`).check();
-	await submitAndWait(page, 'document-save', '?/saveMeta');
-	await submitAndWait(page, 'document-publish', '?/setStatus');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	// 5. The prospect submits for that one document, on a domain no rule
 	// matches, so the request lands in the queue rather than auto-approving.
@@ -303,23 +306,59 @@ export async function draftVersion(page: Page): Promise<string> {
 
 	await gotoAdmin(page, '/admin/agreements/new');
 	await page.getByTestId('agreement-name').fill(`draft-${Date.now()}-${randomUUID().slice(0, 8)}`);
-	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
 
 	// `submitAndWait` only waits for the POST response, not the client-side
 	// redirect `use:enhance` follows after it — reading `page.url()` right after
 	// would race that navigation and capture the "new" page's URL.
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
-
-	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
-	await page.getByTestId('version-1').click();
-
-	// The click is a client-side navigation, and `networkidle` can be satisfied
-	// before the router has swapped the URL — reading `page.url()` then returns
-	// the agreement page and every caller loads the wrong page.
-	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
 	await awaitHydration(page);
 
+	await createVersion(page);
 	return page.url();
+}
+
+/**
+ * Starts the next version from the agreement's editor, accepting the
+ * confirmation the rail asks first, and waits on the new draft's own page,
+ * hydrated, which is where the create lands.
+ */
+export async function createVersion(page: Page) {
+	page.once('dialog', (dialog) => dialog.accept());
+	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
+	// The redirect is a client-side navigation, and the POST's response can
+	// land before the router has swapped the URL.
+	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
+	await awaitHydration(page);
+}
+
+/**
+ * Chooses a file for a draft's import, which imports it at once (the button
+ * is only drawn without JavaScript), and waits for the import's answer.
+ */
+export async function importBody(
+	page: Page,
+	locale: string,
+	file: { name: string; mimeType: string; buffer: Buffer }
+) {
+	await Promise.all([
+		page.waitForResponse(
+			(response) => response.request().method() === 'POST' && response.url().includes('?/import')
+		),
+		page.getByTestId(`import-file-${locale}`).setInputFiles(file)
+	]);
+	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
+}
+
+/**
+ * Publishes the version whose page is open, once a save has settled: the
+ * button waits for the saved text in every language, and asks first.
+ */
+export async function publishVersion(page: Page) {
+	await expect(page.getByTestId('version-publish')).toBeEnabled();
+	page.once('dialog', (dialog) => dialog.accept());
+	await submitAndWait(page, 'version-publish', '?/publish');
+	await expect(page.getByTestId('version-status')).toHaveText(/In Kraft|In force/);
 }
 
 /**

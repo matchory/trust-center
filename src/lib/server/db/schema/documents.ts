@@ -53,13 +53,24 @@ export const document = pgTable(
 		tier: text('tier').notNull().default('public'),
 		status: text('status').notNull().default('draft'),
 		position: integer('position').notNull().default(0),
+		// The document's place on the portal's home page, or null when it is not
+		// pinned (spec "Documents: an explicit pin"). One nullable column rather
+		// than a flag and an order, so "pinned without a place" and "a place but
+		// not pinned" cannot be written. Every pin counts against the home page's
+		// five, whatever the status; only `documents.pin` writes it.
+		pinPosition: integer('pin_position'),
+		// The last change to which documents the home page shows or their order
+		// (`documents.pin`), on each document that change pinned, unpinned or
+		// moved. The portal's "last updated" reads it; no version moves.
+		homeChangedAt: timestamp('home_changed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
 		index('document_category_idx').on(table.categoryId),
 		check('document_tier_check', sql`${table.tier} IN ('public', 'request', 'nda')`),
-		check('document_status_check', sql`${table.status} IN ('draft', 'published', 'archived')`)
+		check('document_status_check', sql`${table.status} IN ('draft', 'published', 'archived')`),
+		check('document_pin_position_check', sql`${table.pinPosition} >= 0`)
 	]
 );
 

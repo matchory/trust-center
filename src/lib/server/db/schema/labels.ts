@@ -11,6 +11,12 @@ import { servicePrincipal } from './service-principals';
 export const label = pgTable('label', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	key: text('key').notNull().unique(),
+	/**
+	 * What staff read: every list and picker names a label by this, and the key
+	 * stays the identifier a CRM sends and the audit log records. Existing
+	 * labels got their key as their name (migration 0062).
+	 */
+	name: text('name').notNull(),
 	description: text('description'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });

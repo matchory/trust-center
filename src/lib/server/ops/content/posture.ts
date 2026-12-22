@@ -24,6 +24,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	changesOf,
 	createSlug,
@@ -37,6 +38,7 @@ import {
 	orderListField,
 	pinUpdatedAt,
 	publishOnly,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -80,7 +82,11 @@ async function adminShape(db: Db, id: string) {
 const labelsOf = (db: Db, id: string) =>
 	namesOf(db, postureStatementTranslation.statementId, postureStatementTranslation.label, id);
 
-const TRANSLATED = { required: ['label', 'statement'] } as const;
+const TRANSLATED = {
+	table: postureStatement,
+	owner: postureStatementTranslation.statementId,
+	required: ['label', 'statement']
+} as const;
 
 /** What `posture.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
@@ -136,8 +142,8 @@ const isHttpsUrl = (raw: string) => {
  * locks every row. It takes them in id order, which no write changes: two
  * such writes queue on the same first row, every other posture write holds
  * one row at most, and a document's delete takes the statements linking it in
- * the same order (`lockDocumentLinks`), so nothing can close a cycle with them. What
- * row locks cannot hold back is a statement created meanwhile: created
+ * the same order (`lockDocumentLinks`), so nothing can close a cycle with
+ * them. What row locks cannot hold back is a statement created meanwhile: created
  * unpublished, it takes no place, and a reorder that does not name it is
  * refused as a precondition until the list is read again.
  */
@@ -195,7 +201,10 @@ async function flipsHome(db: Db, input: { id: string; published: boolean }) {
 	return !!row && row.published !== input.published;
 }
 
-/** Refused before anything is written: the home page shows six, and a seventh would be a place nobody sees. */
+/**
+ * Refused before anything is written: the home page shows six, and a seventh
+ * would be a place nobody sees.
+ */
 function refuseSeventh(publishedOthers: number) {
 	if (publishedOthers >= MAX_PUBLIC_POSTURE_STATEMENTS) {
 		throw new OpError('precondition', {
@@ -407,8 +416,7 @@ export const updatePostureOp = defineOperation({
 export const setPostureTranslations = defineOperation({
 	name: 'posture.set_translations',
 	title: 'Set posture statement translations',
-	summary:
-		"Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. When an admin has put posture statements under review, a change to a published one waits for your person.",
+	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put posture statements under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -424,6 +432,7 @@ export const setPostureTranslations = defineOperation({
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'posture', when: (_input, current) => !!current?.published },
@@ -434,8 +443,7 @@ export const setPostureTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updatePosture(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
@@ -521,8 +529,9 @@ export const reorderPostureOp = defineOperation({
 	strongScope: 'content:publish',
 	input: sectionsInput.extend({
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
-		// version. Optional for the console, whose list posts the order it
-		// shows; a pending reorder always carries the one it was described from.
+		// version. The console posts the order its list loaded, and a pending
+		// reorder carries the one it was described from; optional for a caller
+		// that means to set the order whatever it now is.
 		expectedOrder: sectionsInput.optional()
 	}),
 	output: z.array(postureAdmin),

@@ -6,6 +6,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { surfaceOpen } from '#lib/server/http/agent-surface.ts';
 import { pendingAction } from '#lib/server/db/schema/index.ts';
 import {
 	grantOwner,
@@ -31,6 +32,10 @@ import type { Actions, PageServerLoad } from './$types';
  * operations exposed to them: an agent cannot confirm its own request.
  */
 export const load: PageServerLoad = async ({ locals }) => {
+	// With both agent switches off the hook lets a signed-in person's read
+	// through to here, so the page answers with the console's own 404, in its
+	// shell, rather than the bare one every other agent path gives.
+	if (!surfaceOpen('either', getConfig())) error(404, 'Agents are not enabled on this deployment.');
 	const db = getDb();
 	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
 	const isAdmin = locals.staff!.role === 'admin';

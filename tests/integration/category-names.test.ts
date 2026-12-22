@@ -46,14 +46,28 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-async function submit(action: 'create' | 'update', fields: Record<string, string>) {
-	const { actions } =
-		await import('../../src/routes/(admin)/admin/documents/categories/+page.server');
+/** The list's create, or the category editor's save (`id` given). */
+async function submit(action: 'create' | 'save', fields: Record<string, string>, id?: string) {
+	const { actions } = id
+		? await import('../../src/routes/(admin)/admin/documents/categories/[id=uuid]/+page.server')
+		: await import('../../src/routes/(admin)/admin/documents/categories/+page.server');
 	const form = new FormData();
 	for (const [name, value] of Object.entries(fields)) form.set(name, value);
-	const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
+	const event = fakeRequestEvent({
+		params: id ? { id } : {},
+		locals: { staff: { id: staffId }, locale: 'de' } as never
+	});
 	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
-	return (actions[action] as (event: unknown) => Promise<unknown>)({ ...event, request });
+	try {
+		return await (actions as Record<string, (event: unknown) => Promise<unknown>>)[action]!({
+			...event,
+			request
+		});
+	} catch (thrown) {
+		// A successful create lands on the list: SvelteKit's redirect is thrown.
+		if (thrown && typeof thrown === 'object' && 'location' in thrown) return { redirected: true };
+		throw thrown;
+	}
 }
 
 async function categoryBySlug(slug: string) {
@@ -80,14 +94,14 @@ it('creates a category named in the default locale', async () => {
 	// The form asks for no slug: the address is made from the default-locale name.
 	const stamp = randomUUID().slice(0, 8);
 
-	expect(await submit('create', { 'name.de': `Berichte ${stamp}` })).toEqual({ saved: true });
+	expect(await submit('create', { 'name.de': `Berichte ${stamp}` })).toEqual({ redirected: true });
 
 	const row = await categoryBySlug(`berichte-${stamp}`);
 	expect(row).toBeDefined();
 	seeded.categories.push(row!.id);
 });
 
-it('refuses an update that leaves the default-locale name empty, naming the row', async () => {
+it('refuses a save in the editor that leaves the default-locale name empty', async () => {
 	const { db, schema, documents } = await modules();
 	const id = await documents.createCategory(db, { slug: `legacy-${randomUUID().slice(0, 8)}` });
 	seeded.categories.push(id);
@@ -98,14 +112,13 @@ it('refuses an update that leaves the default-locale name empty, naming the row'
 		.select({ updatedAt: schema.documentCategory.updatedAt })
 		.from(schema.documentCategory)
 		.where(eq(schema.documentCategory.id, id));
-	const result = await submit('update', {
-		id,
-		expectedUpdatedAt: category0!.updatedAt.toISOString(),
-		position: '0',
-		'name.en': 'Reports'
-	});
+	const result = await submit(
+		'save',
+		{ expectedUpdatedAt: category0!.updatedAt.toISOString(), 'name.en': 'Reports' },
+		id
+	);
 
-	expect(result).toMatchObject({ status: 400, data: { field: `name.${id}`, locale: 'de' } });
+	expect(result).toMatchObject({ status: 400, data: { field: 'name', locale: 'de' } });
 	const [category] = (await documents.listCategories(db)).filter((row) => row.id === id);
 	expect(category?.names).toEqual({});
 });

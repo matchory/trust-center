@@ -225,7 +225,8 @@
 						<Field label={m.admin_name()} hint={m.admin_invite_identity_hint()}>
 							<Input
 								data-testid="invite-name"
-								bind:value={invitee.name}
+								value={invitee.name}
+								oninput={(event) => (invitee.name = event.currentTarget.value)}
 								maxlength={200}
 								autocomplete="off"
 								placeholder={m.admin_placeholder_person_name()}
@@ -234,7 +235,8 @@
 						<Field label={m.admin_company()}>
 							<Input
 								data-testid="invite-company"
-								bind:value={invitee.company}
+								value={invitee.company}
+								oninput={(event) => (invitee.company = event.currentTarget.value)}
 								maxlength={200}
 								autocomplete="off"
 								placeholder={m.admin_placeholder_company()}
@@ -264,7 +266,18 @@
 
 				{#each data.tiers as tier (tier)}
 					<label class="flex items-center gap-2 text-sm">
-						<input type="checkbox" name="tiers" value={tier} data-testid="invite-tier-{tier}" />
+						<!-- No standard agreement, nothing NDA-bound can be released: the box
+						     is unavailable, with the reason and the way to fix it below. -->
+						<input
+							type="checkbox"
+							name="tiers"
+							value={tier}
+							data-testid="invite-tier-{tier}"
+							disabled={tier === 'nda' && data.noDefaultAgreement}
+							aria-describedby={tier === 'nda' && data.noDefaultAgreement
+								? 'invite-no-default'
+								: undefined}
+						/>
 						<span>{scopeTierLabel(tier)}</span>
 					</label>
 				{/each}
@@ -286,8 +299,14 @@
 				<span class="mt-1 text-sm text-ink-muted">{m.admin_invite_agreement_hint()}</span>
 
 				{#if data.noDefaultAgreement}
-					<span data-testid="invite-no-default" class="text-sm text-warn">
-						{m.admin_invite_no_default()}
+					<span id="invite-no-default" data-testid="invite-no-default" class="text-sm text-warn">
+						{m.admin_invite_no_default_reason()}
+						<a
+							href={localizePath('/admin/settings/access', data.locale)}
+							class="underline underline-offset-4"
+						>
+							{m.admin_invite_no_default_link()}
+						</a>
 					</span>
 				{/if}
 			</fieldset>

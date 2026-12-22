@@ -195,7 +195,6 @@ function updateInput(current: AdminDocument, overrides: Record<string, unknown> 
 		slug: current.slug,
 		categoryId: current.categoryId,
 		tier: current.tier,
-		position: current.position,
 		groupIds: current.groupIds,
 		...overrides
 	};
@@ -252,10 +251,10 @@ describe('document operations', () => {
 		const updated = (await run(
 			'documents.update',
 			inConsole(id),
-			updateInput(created, { position: 3, groupIds: [groupId] })
+			updateInput(created, { groupIds: [groupId] })
 		)) as AdminDocument;
 
-		expect(updated).toMatchObject({ position: 3, groupIds: [groupId] });
+		expect(updated).toMatchObject({ groupIds: [groupId] });
 		const [event] = await events('document.updated', created.id);
 		expect(event).toMatchObject({
 			actorId: id,
@@ -263,11 +262,12 @@ describe('document operations', () => {
 				slug: created.slug,
 				categoryId: created.categoryId,
 				tier: 'request',
-				position: 3,
 				groupIds: [groupId]
 			}
 		});
 		expect(event!.meta).not.toHaveProperty('confirmedVia');
+		// The order is `documents.reorder`'s, never an update's.
+		expect(event!.meta).not.toHaveProperty('position');
 	});
 
 	it('moving a published document to the public tier through an agent needs confirmation; the same change on a draft runs', async () => {
@@ -287,15 +287,19 @@ describe('document operations', () => {
 		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
 		expect(
 			await caught(
-				run('documents.update', agent, updateInput(live, { tier: 'public', position: 5 }))
+				run(
+					'documents.update',
+					agent,
+					updateInput(live, { tier: 'public', slug: `${live.slug}-x` })
+				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'tier' });
 		expect((await get(agent, published.id)).tier).toBe('request');
 
 		// A published document edited without crossing the public boundary runs.
-		expect(await run('documents.update', agent, updateInput(live, { position: 5 }))).toMatchObject({
-			position: 5
-		});
+		expect(
+			await run('documents.update', agent, updateInput(live, { slug: `${live.slug}-x` }))
+		).toMatchObject({ slug: `${live.slug}-x` });
 
 		expect(
 			await run('documents.update', agent, updateInput(draft, { tier: 'public' }))
@@ -360,7 +364,11 @@ describe('document operations', () => {
 		expect(pending!.description).toContain(bSlug!.slug);
 		expect(
 			await caught(
-				run('documents.update', agent, updateInput(live, { groupIds: [a, b], position: 7 }))
+				run(
+					'documents.update',
+					agent,
+					updateInput(live, { groupIds: [a, b], slug: `${live.slug}-x` })
+				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 		expect((await get(agent, created.id)).groupIds).toEqual([a]);
@@ -627,7 +635,11 @@ describe('document operations', () => {
 			})
 		)) as { pendingActionId: string };
 
-		await run('documents.update', inConsole(id), updateInput(created, { position: 2 }));
+		await run(
+			'documents.update',
+			inConsole(id),
+			updateInput(created, { slug: `${created.slug}-x` })
+		);
 
 		const result = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -643,7 +655,11 @@ describe('document operations', () => {
 	it('stale expectedUpdatedAt on set_translations is a conflict', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
-		await run('documents.update', inConsole(id), updateInput(created, { position: 1 }));
+		await run(
+			'documents.update',
+			inConsole(id),
+			updateInput(created, { slug: `${created.slug}-x` })
+		);
 
 		expect(
 			await caught(
@@ -659,14 +675,14 @@ describe('document operations', () => {
 
 	// The console's rule, with one required field: a locale without a title is
 	// skipped, so a summary alone is never stored; a blank summary is null.
-	it('set_translations stores a title with an optional summary, skips a locale without a title, and logs the locales', async () => {
+	it('set_translations stores a title with an optional summary, skips a locale with no text, and logs the locales', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
 
 		const result = (await run('documents.set_translations', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			translations: { de: { title: 'AVV', summary: '' }, en: { title: ' ', summary: 'orphan' } }
+			translations: { de: { title: 'AVV', summary: '' }, en: { title: ' ', summary: '' } }
 		})) as AdminDocument;
 		expect(result.translations).toEqual([{ locale: 'de', title: 'AVV', summary: null }]);
 		const [event] = await events('document.translation.updated', created.id);
@@ -727,15 +743,19 @@ describe('document operations', () => {
 
 	// What Postgres would refuse, or store without limit, is refused before it
 	// is asked (see controls.update).
-	it('a position and access groups beyond their bounds are invalid', async () => {
+	it("access groups beyond their bound are invalid; an old client's position is ignored", async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id), 'request');
 
+		// `position` left the input (documents.reorder owns the order): an old
+		// client's is stripped, and the document keeps its place.
 		expect(
-			await caught(
-				run('documents.update', inConsole(id), updateInput(created, { position: 3_000_000_000 }))
+			await run(
+				'documents.update',
+				inConsole(id),
+				updateInput(created, { position: 3_000_000_000 })
 			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
+		).toMatchObject({ position: created.position });
 		expect(
 			await caught(
 				run(
@@ -843,9 +863,13 @@ describe('a document is named by its title', () => {
 		const [translated] = await events('document.translation.updated', created.id);
 		expect(translated?.meta).toEqual({ name: `${name} v2`, locales: ['de'] });
 
-		await run('documents.update', inConsole(id), updateInput(renamed, { position: 4 }));
+		await run(
+			'documents.update',
+			inConsole(id),
+			updateInput(renamed, { slug: `${created.slug}-2` })
+		);
 		const [updated] = await events('document.updated', created.id);
-		expect(updated?.meta).toMatchObject({ slug: created.slug, name: `${name} v2`, position: 4 });
+		expect(updated?.meta).toMatchObject({ slug: `${created.slug}-2`, name: `${name} v2` });
 	});
 
 	it('the delete event names the document as it read, beside its file count', async () => {

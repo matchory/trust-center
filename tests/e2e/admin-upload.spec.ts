@@ -6,6 +6,7 @@ import { documentCategory, documentFile } from '../../src/lib/server/db/schema';
 import {
 	draftVersion,
 	gotoAdmin,
+	importBody,
 	signInAsAdmin,
 	submitAndWait,
 	uploadFile
@@ -38,7 +39,7 @@ test.afterAll(async () => {
 async function emptyDocument(page: import('@playwright/test').Page): Promise<string> {
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');
@@ -46,8 +47,8 @@ async function emptyDocument(page: import('@playwright/test').Page): Promise<str
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(`upload-doc-${stamp}`);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${stamp}` });
-	await page.getByTestId('document-tier').selectOption('request');
-	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await page.getByTestId('document-tier-request').click();
+	await submitAndWait(page, 'save-bar-save', '/admin/documents/new');
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 
 	return page.url().split('/').pop()!;
@@ -180,7 +181,7 @@ test('a name somebody already used gets the next free address rather than 500ing
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
 	for (const name of [`dupe-cat-${stamp}`, `dupe-cat-${stamp}`]) {
-		await gotoAdmin(page, '/de/admin/documents/categories');
+		await gotoAdmin(page, '/de/admin/documents/categories?new');
 		await page.getByTestId('category-name-de').fill(name);
 		await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 		await submitAndWait(page, 'category-create', '?/create');
@@ -202,25 +203,21 @@ test('the import route refuses a pdf over the page cap', async ({ page }) => {
 	// gap the documents route no longer has.
 	await gotoAdmin(page, await draftVersion(page));
 
-	await page.getByTestId('import-file-de').setInputFiles({
+	await importBody(page, 'de', {
 		name: 'huge.pdf',
 		mimeType: 'application/pdf',
 		buffer: Buffer.from(await blankPdf(MAX_PAGES + 1))
 	});
-
-	await submitAndWait(page, 'import-submit-de', '?/import');
 	await expect(page.getByTestId('import-error')).toBeVisible();
 });
 
 test('the import route refuses a scan', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 
-	await page.getByTestId('import-file-de').setInputFiles({
+	await importBody(page, 'de', {
 		name: 'scan.pdf',
 		mimeType: 'application/pdf',
 		buffer: Buffer.from(await blankPdf())
 	});
-
-	await submitAndWait(page, 'import-submit-de', '?/import');
 	await expect(page.getByTestId('import-error')).toBeVisible();
 });

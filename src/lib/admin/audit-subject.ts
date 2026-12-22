@@ -32,7 +32,9 @@
  * And a fourth non-source: **nothing**. A `label.deleted` declares no keys and
  * its row is gone, so `k.ito deleted a label` is the whole honest sentence.
  */
+import { languageName } from '#lib/i18n/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { endpointDisabledReason, scopeTierLabel, staffRoleLabel } from './words';
 import type { AuditVerb } from './audit-tone';
 
@@ -145,6 +147,9 @@ export const AUDIT_VERB_SENTENCE = {
 	references_set: m.audit_sentence_references_set,
 	framework_refs_set: m.audit_sentence_framework_refs_set,
 	logo_set: m.audit_sentence_logo_set,
+	pinned: m.audit_sentence_pinned,
+	unpinned: m.audit_sentence_unpinned,
+	pins_set: m.audit_sentence_pins_set,
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
@@ -306,7 +311,15 @@ export const DETAIL = {
 	locales: {
 		metaKey: 'locales',
 		render: (value: unknown, options?: MessageLocale) =>
-			m.audit_detail_locales({ locales: listOf(value) }, options)
+			// Language names in the reader's language, never the stored codes.
+			m.audit_detail_locales(
+				{
+					locales: (Array.isArray(value) ? value : [value])
+						.map((locale) => languageName(String(locale), options?.locale ?? getLocale()))
+						.join(', ')
+				},
+				options
+			)
 	},
 	objectCount: {
 		metaKey: 'objectCount',
@@ -560,6 +573,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// is the whole honest sentence. The facts carry the domain they are about in
 	// `pattern`, which is the clause, not the name.
 	'label.created': { kind: 'label', name: meta('key') },
+	'label.updated': { kind: 'label', name: meta('name') },
 	'label.deleted': { kind: 'label', name: none },
 	'api.fact.asserted': { kind: 'label', name: meta('label'), detail: 'pattern' },
 	'api.fact.retracted': { kind: 'label', name: meta('label'), detail: 'pattern' },
@@ -630,6 +644,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_group.updated': { kind: 'access_group', name: meta('slug') },
 	'access_group.translation.updated': { kind: 'access_group', name: none, detail: 'locales' },
 	'access_group.deleted': { kind: 'access_group', name: meta('slug'), detail: 'documentCount' },
+	'access_group.reordered': { kind: 'access_group', name: none },
+	'access_group.members.updated': { kind: 'access_group', name: meta('slug') },
 
 	// --- Documents -----------------------------------------------------------
 	// The one content family worth a probe: `document.downloaded` and
@@ -648,16 +664,23 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
+	'document.reordered': { kind: 'document_category', name: nameOnly },
+	'document.pinned': { kind: 'document', name: named },
+	'document.unpinned': { kind: 'document', name: named },
+	// About the home page's list, not one document.
+	'document.pins_set': { kind: 'document', name: none },
 	// The storage sweep: no row named the objects, so there is nothing to name.
 	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
 	'document_category.created': { kind: 'document_category', name: named },
 	'document_category.updated': { kind: 'document_category', name: nameOnly },
 	'document_category.deleted': { kind: 'document_category', name: nameOnly },
+	'document_category.reordered': { kind: 'document_category', name: none },
 
 	// --- FAQ answers ---------------------------------------------------------
 	'answer_category.created': { kind: 'answer_category', name: named },
 	'answer_category.updated': { kind: 'answer_category', name: nameOnly },
 	'answer_category.deleted': { kind: 'answer_category', name: nameOnly },
+	'answer_category.reordered': { kind: 'answer_category', name: none },
 	'answer.created': { kind: 'answer', name: named },
 	'answer.updated': { kind: 'answer', name: named },
 	'answer.published': { kind: 'answer', name: named },
@@ -691,6 +714,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// A control action about the group: the order is the group's list, not any one control.
 	'control.reordered': { kind: 'control_group', name: nameOnly },
 	'control_group.deleted': { kind: 'control_group', name: nameOnly },
+	'control_group.reordered': { kind: 'control_group', name: none },
 
 	// --- Posture statements --------------------------------------------------
 	'posture.created': { kind: 'posture_statement', name: named },
@@ -832,7 +856,16 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	// The same for the list of subprocessors.
 	'subprocessor.reordered': m.audit_sentence_action_subprocessor_reordered,
 	// About the home page's list: what it shows and in which order.
-	'posture.reordered': m.audit_sentence_action_posture_reordered
+	'posture.reordered': m.audit_sentence_action_posture_reordered,
+	// The subject is the category, but what moved is its documents.
+	'document.reordered': m.audit_sentence_action_document_reordered,
+	// About the lists themselves: the categories or groups moved among each other.
+	'control_group.reordered': m.audit_sentence_action_control_group_reordered,
+	'document_category.reordered': m.audit_sentence_action_document_category_reordered,
+	'answer_category.reordered': m.audit_sentence_action_answer_category_reordered,
+	'access_group.reordered': m.audit_sentence_action_access_group_reordered,
+	// What changed is which documents it holds, not the group itself.
+	'access_group.members.updated': m.audit_sentence_action_access_group_members_updated
 };
 
 /**

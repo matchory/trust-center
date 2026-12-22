@@ -12,6 +12,7 @@
 	} from '#lib/admin/table.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import RowMenu from '#lib/components/admin/RowMenu.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import SegmentedFilter from '#lib/components/ui/SegmentedFilter.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -265,6 +266,20 @@
 				<ArrowRight size={14} aria-hidden="true" />
 			</a>
 		{/if}
+	{:else if item.confirm}
+		<ConfirmAction
+			action={item.action}
+			size="sm"
+			testId={item.testId}
+			label={item.label}
+			sentence={item.confirm}
+		>
+			{#snippet fields()}
+				{#each Object.entries(item.fields) as [name, value] (name)}
+					<input type="hidden" {name} {value} />
+				{/each}
+			{/snippet}
+		</ConfirmAction>
 	{:else}
 		<form method="POST" action={item.action} use:enhance={guardSubmit} class="inline">
 			{#each Object.entries(item.fields) as [name, value] (name)}
@@ -287,6 +302,40 @@
 {#snippet menuItem(item: RowAction)}
 	{#if 'href' in item}
 		<a href={item.href} data-testid={item.testId} aria-label={named(item)}>{item.label}</a>
+	{:else if item.confirm}
+		<!-- A disclosure inside the popover: the first press opens the sentence
+		     and the confirming submit, so a stray click ends nothing. -->
+		<details class="max-w-72 !p-0">
+			<summary
+				data-testid={item.testId}
+				aria-label={named(item)}
+				class="cursor-pointer list-none px-3 py-2 [&::-webkit-details-marker]:hidden {item.tone ===
+				'danger'
+					? 'text-danger'
+					: ''}"
+			>
+				{item.label}
+			</summary>
+			<form
+				method="POST"
+				action={item.action}
+				use:enhance={guardSubmit}
+				class="grid gap-2 px-3 pb-2"
+			>
+				{#each Object.entries(item.fields) as [name, value] (name)}
+					<input type="hidden" {name} {value} />
+				{/each}
+				<p class="text-ink-muted">{item.confirm}</p>
+				<Button
+					size="sm"
+					variant="danger"
+					class="justify-self-start"
+					data-testid="{item.testId}-confirm"
+				>
+					{item.label}
+				</Button>
+			</form>
+		</details>
 	{:else}
 		<form method="POST" action={item.action} use:enhance={guardSubmit} class="!p-0">
 			{#each Object.entries(item.fields) as [name, value] (name)}
@@ -315,7 +364,8 @@
 		{#if searchText}
 			<Input
 				data-testid="{testIdPrefix}-search"
-				bind:value={query}
+				value={query}
+				oninput={(event) => (query = event.currentTarget.value)}
 				placeholder={m.admin_search()}
 				class="w-64"
 			/>

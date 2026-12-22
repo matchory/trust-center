@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createControl, createControlGroup } from '../../src/lib/server/content/controls';
-import { createCategory, createDocument } from '../../src/lib/server/content/documents';
+import {
+	createCategory,
+	createDocument,
+	setCategoryTranslation
+} from '../../src/lib/server/content/documents';
 import { createUpdate } from '../../src/lib/server/content/updates';
 import { createDb } from '../../src/lib/server/db';
 import {
@@ -104,40 +108,37 @@ test('a publish clicked while a save is still in flight waits for it, then publi
 	const { db, close } = createDb(databaseUrl);
 	const suffix = randomUUID().slice(0, 8);
 	const categoryId = await createCategory(db, { slug: `inflight-${suffix}` });
+	// Named, so the published document is listed and its chip reads "Published".
+	await setCategoryTranslation(db, categoryId, 'de', { name: `Im Flug ${suffix}` });
 	const documentId = await createDocument(db, { slug: `inflight-${suffix}`, categoryId });
 	try {
 		await signInAsAdmin(page);
 		await gotoAdmin(page, `/en/admin/documents/${documentId}`);
-		await expect(page.getByTestId('document-status')).toHaveText('Draft');
+		await expect(page.getByTestId('editor-state')).toHaveText('Draft');
 
 		// The save's request is held here, so the window is as wide as the test
 		// needs rather than as wide as this machine happens to make it.
 		let release!: () => void;
 		const held = new Promise<void>((resolve) => (release = resolve));
 		await page.route(
-			(url) => url.search.startsWith('?/saveTranslations'),
+			(url) => url.search.startsWith('?/save'),
 			async (route) => {
 				await held;
 				await route.continue();
 			}
 		);
 
+		// The English console opens on the English tab.
+		await page.getByTestId('locale-tab-de').click();
 		await page.getByTestId('translation-title-de').fill(`Im Flug ${suffix}`);
+		await page.getByTestId('locale-tab-en').click();
 		await page.getByTestId('translation-title-en').fill(`In flight ${suffix}`);
-		const save = page.getByTestId('translation-save');
-		await save.click();
+		await page.getByTestId('save-bar-save').click();
 
 		// What arrives: the publish button is unavailable while the save is out,
-		// said by `aria-disabled` rather than `disabled`, so its look does not
-		// change for a save that answers at once. Playwright 1.65 counts
-		// `aria-disabled="true"` as disabled, both for `toBeDisabled` and for the
-		// enabled check a click waits on. The save button itself is busy.
-		const publish = page.getByTestId('document-publish');
-		await expect(publish).toHaveAttribute('aria-disabled', 'true');
+		// since publishing would put the saved version live, not the one typed.
+		const publish = page.getByTestId('publish-toggle');
 		await expect(publish).toBeDisabled();
-		await expect(publish).not.toHaveAttribute('disabled');
-		await expect(save).toHaveAttribute('aria-busy', 'true');
-		await expect(save).not.toHaveAttribute('aria-disabled');
 
 		// Clicked now, not after the save. Playwright holds a click on a disabled
 		// button until it is enabled, which is the end of the save's reload: the
@@ -146,8 +147,8 @@ test('a publish clicked while a save is still in flight waits for it, then publi
 		release();
 		await clicked;
 
-		await expect(page.getByTestId('document-status')).toHaveText('Published');
-		await expect(publish).toBeEnabled();
+		await expect(page.getByTestId('editor-state')).toHaveText('Published');
+		await expect(page.getByTestId('translation-title-en')).toHaveValue(`In flight ${suffix}`);
 
 		const [row] = await db
 			.select({ status: document.status })

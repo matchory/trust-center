@@ -1,7 +1,8 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, count, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { domainLabel, label } from '../db/schema';
+import { accessRule, domainLabel, label } from '../db/schema';
 import { pgErrorCode } from '../db/errors';
+import { freeSlug, slugFrom } from '../slug';
 import { candidatePatterns, patternMatches } from './rules';
 import type { Db } from '../db';
 
@@ -15,14 +16,49 @@ export const LABEL_KEY = /^[a-z0-9][a-z0-9_-]*$/;
 /** Thrown when a label a rule depends on is deleted. Mirrors `ScopeGroupInUse`. */
 export class LabelInUse extends Error {}
 
-export const labelSchema = z.object({
-	key: z.string().trim().toLowerCase().max(50).regex(LABEL_KEY),
-	description: z
-		.string()
-		.trim()
-		.max(500)
-		.transform((value) => value || null)
-		.nullable()
+const LABEL_KEY_MAX = 50;
+
+const description = z
+	.string()
+	.trim()
+	.max(500)
+	.transform((value) => value || null)
+	.nullable();
+
+/**
+ * A label is created from its name, as everything staff name is. The key is
+ * made from the name when none is given, and is still the operator's to set:
+ * it is the contract a CRM sends, so an existing integration's key can be
+ * typed exactly.
+ */
+export const labelSchema = z
+	.object({
+		name: z.string().trim().min(1).max(200),
+		key: z
+			.string()
+			.trim()
+			.toLowerCase()
+			.max(LABEL_KEY_MAX)
+			.transform((value) => value || null)
+			.nullable(),
+		description
+	})
+	.transform((input) => ({
+		...input,
+		key: input.key ?? slugFrom(input.name).slice(0, LABEL_KEY_MAX).replace(/-+$/, '')
+	}))
+	.pipe(
+		z.object({
+			name: z.string(),
+			key: z.string().regex(LABEL_KEY),
+			description: z.string().nullable()
+		})
+	);
+
+/** A label's name and description; the key never changes once a CRM may send it. */
+export const labelUpdateSchema = z.object({
+	name: z.string().trim().min(1).max(200),
+	description
 });
 
 export type LabelInput = z.output<typeof labelSchema>;
@@ -30,19 +66,97 @@ export type LabelInput = z.output<typeof labelSchema>;
 export interface LabelRow {
 	id: string;
 	key: string;
+	name: string;
 	description: string | null;
 	createdAt: Date;
 }
 
 export async function listLabels(db: Db): Promise<LabelRow[]> {
-	return db.select().from(label).orderBy(asc(label.key));
+	return db.select().from(label).orderBy(asc(label.name), asc(label.key));
 }
 
-export async function createLabel(db: Db, input: LabelInput): Promise<string> {
-	const [row] = await db.insert(label).values(input).returning({ id: label.id });
+/** A label made outside the console (a fixture, a seed) without a name is named by its key. */
+export async function createLabel(
+	db: Db,
+	input: Omit<LabelInput, 'name'> & { name?: string }
+): Promise<string> {
+	const [row] = await db
+		.insert(label)
+		.values({ ...input, name: input.name ?? input.key })
+		.returning({ id: label.id });
 	if (!row) throw new Error('failed to create label');
 
 	return row.id;
+}
+
+/** How often a derived key is tried again after losing a race for it. */
+const DERIVED_KEY_ATTEMPTS = 5;
+
+/**
+ * Creates a label whose key was made from its name: the key, or the next free
+ * one (`-2`, `-3`). Another create can take that key between the read and the
+ * insert. The person never typed it, so rather than being told it is taken,
+ * they get the next one, read again now that the winner has committed.
+ *
+ * Not for a caller's transaction: a refused insert would have ended it.
+ */
+export async function createLabelFromName(
+	db: Db,
+	input: LabelInput
+): Promise<{ id: string; key: string }> {
+	// Room for a suffix within the key's bound.
+	const base = input.key.slice(0, LABEL_KEY_MAX - 3).replace(/-+$/, '');
+	for (let attempt = 1; ; attempt++) {
+		const key = await freeSlug(db, label.key, base);
+		try {
+			return { id: await createLabel(db, { ...input, key }), key };
+		} catch (cause) {
+			if (pgErrorCode(cause) !== '23505' || attempt === DERIVED_KEY_ATTEMPTS) throw cause;
+		}
+	}
+}
+
+/**
+ * Per label, how many access rules require it and how many facts carry it:
+ * what a delete is blocked by (a rule restricts it) and what it takes with it
+ * (facts cascade).
+ */
+export async function labelUsage(
+	db: Db
+): Promise<{ rules: Map<string, number>; facts: Map<string, number> }> {
+	const [rules, facts] = await Promise.all([
+		db
+			.select({ id: accessRule.requiredLabelId, n: count() })
+			.from(accessRule)
+			.groupBy(accessRule.requiredLabelId),
+		db
+			.select({ id: domainLabel.labelId, n: count() })
+			.from(domainLabel)
+			.groupBy(domainLabel.labelId)
+	]);
+	return {
+		rules: new Map(rules.flatMap((row) => (row.id ? [[row.id, row.n] as const] : []))),
+		facts: new Map(facts.map((row) => [row.id, row.n] as const))
+	};
+}
+
+export async function getLabel(db: Db, id: string): Promise<LabelRow | null> {
+	const [row] = await db.select().from(label).where(eq(label.id, id));
+	return row ?? null;
+}
+
+/** Whether the label existed. */
+export async function updateLabel(
+	db: Db,
+	id: string,
+	input: z.output<typeof labelUpdateSchema>
+): Promise<boolean> {
+	const changed = await db
+		.update(label)
+		.set(input)
+		.where(eq(label.id, id))
+		.returning({ id: label.id });
+	return changed.length > 0;
 }
 
 /**

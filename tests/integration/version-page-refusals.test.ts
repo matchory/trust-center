@@ -52,7 +52,7 @@ afterAll(async () => {
 });
 
 async function post(
-	action: 'publish' | 'retire' | 'saveBody',
+	action: 'publish' | 'retire' | 'save',
 	templateId: string,
 	versionId: string,
 	fields: Record<string, string>
@@ -144,11 +144,41 @@ it('a text past the bound is refused on the body, naming its locale, and writes 
 	const { templateId, versionId, updatedAt } = await seedVersion(false);
 
 	expect(
-		await post('saveBody', templateId, versionId, {
+		await post('save', templateId, versionId, {
 			expectedUpdatedAt: updatedAt.toISOString(),
 			'body.de': '# NDA\n\nNeu.',
 			'body.en': `# NDA\n\n${'x'.repeat(200_001)}`
 		})
 	).toMatchObject({ status: 400, data: { field: 'body', locale: 'en', message: 'too-long' } });
 	expect(await events('nda_template_version.updated', versionId)).toEqual([]);
+});
+
+it('a stored text emptied in the editor is refused in its language, and writes nothing', async () => {
+	const { db, schema } = await modules();
+	const { templateId, versionId, updatedAt } = await seedVersion(false);
+
+	expect(
+		await post('save', templateId, versionId, {
+			expectedUpdatedAt: updatedAt.toISOString(),
+			'body.de': '# NDA\n\nNeu.',
+			'body.en': ''
+		})
+	).toMatchObject({ status: 400, data: { field: 'body', locale: 'en', message: 'not-removable' } });
+	const bodies = await db
+		.select({ bodyMd: schema.ndaTemplateBody.bodyMd })
+		.from(schema.ndaTemplateBody)
+		.where(eq(schema.ndaTemplateBody.versionId, versionId));
+	expect(bodies.map((body) => body.bodyMd)).toEqual(['# NDA\n\nBody.', '# NDA\n\nBody.']);
+	expect(await events('nda_template_version.updated', versionId)).toEqual([]);
+});
+
+it('a language the form does not post keeps its text', async () => {
+	const { templateId, versionId, updatedAt } = await seedVersion(false);
+
+	expect(
+		await post('save', templateId, versionId, {
+			expectedUpdatedAt: updatedAt.toISOString(),
+			'body.de': '# NDA\n\nNeu.'
+		})
+	).toEqual({ saved: true });
 });

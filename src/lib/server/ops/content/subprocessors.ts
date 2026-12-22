@@ -17,12 +17,13 @@ import { sniffVendorLogoType } from '../../content/vendor-logo-sniff';
 import { DOMAIN_MAX, parseDomain } from '../../domain';
 import { getStorage, newStorageKey } from '../../storage';
 import type { Db } from '../../db';
-import { subprocessor } from '../../db/schema';
+import { subprocessor, subprocessorTranslation } from '../../db/schema';
 import { utcDay } from '../../../format';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -33,6 +34,7 @@ import {
 	orderListField,
 	pinUpdatedAt,
 	quoted,
+	readTranslationChange,
 	readTranslationInput,
 	requireEvery,
 	reviewedChange,
@@ -106,7 +108,11 @@ async function nameOf(db: Db, id: string) {
 	return row?.name ?? null;
 }
 
-const TRANSLATED = { required: ['purpose', 'dataCategories'] } as const;
+const TRANSLATED = {
+	table: subprocessor,
+	owner: subprocessorTranslation.subprocessorId,
+	required: ['purpose', 'dataCategories']
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -375,8 +381,7 @@ export const updateSubprocessorOp = defineOperation({
 export const setSubprocessorTranslations = defineOperation({
 	name: 'subprocessors.set_translations',
 	title: 'Set subprocessor translations',
-	summary:
-		"Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. When an admin has put subprocessors under review, a change to a published one waits for your person.",
+	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -392,7 +397,9 @@ export const setSubprocessorTranslations = defineOperation({
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
-		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
+		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
+		return { ...row, label: quoted(row.name, row.slug) };
 	},
 	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
 	describe: (input, current) =>
@@ -402,8 +409,7 @@ export const setSubprocessorTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateSubprocessor(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
@@ -634,8 +640,9 @@ export const reorderSubprocessorsOp = defineOperation({
 	input: z.object({
 		ids: orderListField,
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
-		// version. Optional for the console, whose list posts the order it
-		// shows; a pending reorder always carries the one it was described from.
+		// version. The console posts the order its list loaded, and a pending
+		// reorder carries the one it was described from; optional for a caller
+		// that means to set the order whatever it now is.
 		expectedOrder: orderListField.optional()
 	}),
 	output: z.array(subprocessorAdmin),

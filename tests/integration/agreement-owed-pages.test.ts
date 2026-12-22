@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,13 +56,11 @@ async function world() {
 }
 
 async function ask(groupId: string, ndaTemplateId: string | null) {
-	const { db } = await modules();
-	const { updateGroup } = await import('../../src/lib/server/access/groups');
-	await updateGroup(db, groupId, {
-		slug: `pages-${randomUUID().slice(0, 8)}`,
-		position: 0,
-		ndaTemplateId
-	});
+	const { db, schema } = await modules();
+	await db
+		.update(schema.accessGroup)
+		.set({ ndaTemplateId })
+		.where(eq(schema.accessGroup.id, groupId));
 }
 
 async function openDocuments(requesterId: string) {

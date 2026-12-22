@@ -1,6 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { readFontMetadata, sfntParts } from '../../src/lib/server/content/font-metadata';
+import {
+	readFontMetadata,
+	sfntParts,
+	woff2Tables
+} from '../../src/lib/server/content/font-metadata';
 import { toWoff2 } from '../../src/lib/server/content/woff2';
 
 const fixture = async (name: string) =>
@@ -27,7 +31,6 @@ describe('toWoff2', () => {
 		for (const name of ['fixture-serif-400.ttf', 'fixture-serif-700.woff']) {
 			const source = await fixture(name);
 			const woff2 = (await toWoff2(source))!;
-			const { woff2Tables } = await import('../../src/lib/server/content/font-metadata');
 			const tables = woff2Tables(woff2, null)!;
 			const original = sfntParts(source)!.tables;
 			expect([...tables.keys()]).toEqual([...original.keys()]);

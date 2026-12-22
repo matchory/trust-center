@@ -1,20 +1,52 @@
 <script lang="ts">
-	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import { enhance } from '$app/forms';
+	import { markdownElements, versionStanding } from '#lib/admin/agreements.ts';
+	import { nameOf } from '#lib/admin/names.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
-	import Badge from '#lib/components/ui/Badge.svelte';
-	import Field from '#lib/components/ui/Field.svelte';
-	import Button from '#lib/components/ui/Button.svelte';
-	import Panel from '#lib/components/ui/Panel.svelte';
-	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import AgreementVersionBadge from '#lib/components/admin/AgreementVersionBadge.svelte';
+	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import MarkdownEditor from '#lib/components/admin/MarkdownEditor.svelte';
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
+	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
+	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
+	import Field from '#lib/components/ui/Field.svelte';
+	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import { endonym, languageName, localizePath } from '#lib/i18n/locale.ts';
+	import { MarkdownNotInSubset, parseAgreementBody } from '#lib/markdown/subset.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	let immutable = $derived(data.version.firstAcceptedAt !== null);
+	const formId = 'version-form';
+	let dirty = $state(false);
+	const publishHintId = $props.id();
+
+	const version = $derived(data.version);
+	const standing = $derived(versionStanding(version, data.template.effectiveVersionNumber));
+	// Only a draft's text is written here (spec "What the save bar does not
+	// cover"): a published one is what requesters are, or were, asked to sign.
+	const editable = $derived(standing === 'draft');
+	// The header chip says the version's own standing, in its own words.
+	// Published but not in force, retired included, keeps the tone and glyph
+	// of a published item nobody is shown.
+	const shellState = $derived(
+		standing === 'in-force' ? 'published' : standing === 'draft' ? 'draft' : 'hidden'
+	);
+	const STANDING_LABEL = {
+		draft: () => m.admin_agreement_draft(),
+		'in-force': () => m.admin_agreement_in_force(),
+		superseded: () => m.admin_agreement_not_in_force(),
+		retired: () => m.admin_agreement_retired()
+	};
+
+	// What is in each editor now, for the live preview and the tab's state.
+	// Seeded from the saved text; the editor reports every change after that.
+	// svelte-ignore state_referenced_locally
+	let texts = $state<Record<string, string>>({ ...data.bodies });
 
 	// One handle per locale so an import result can be pushed into the right
 	// editor. `bind:this` on a keyed each is how a parent reaches a child
@@ -26,189 +58,383 @@
 		const imported = form && 'imported' in form ? form.imported : null;
 		if (imported) editors[imported.locale]?.setMarkdown(imported.markdown);
 	});
-</script>
 
-<PageHeader title={m.admin_agreement_version_heading({ version: data.version.version })} />
+	// After a save or a discard the editors hold the saved text again.
+	$effect(() => {
+		if (!dirty) texts = { ...data.bodies };
+	});
+
+	type Preview = { root: ReturnType<typeof parseAgreementBody> } | { refused: string | null };
+
+	/**
+	 * The text as a requester would get it, parsed by the same function the save
+	 * runs: an element the save would refuse is named here first.
+	 */
+	function preview(markdown: string): Preview | null {
+		if (!markdown.trim()) return null;
+		try {
+			return { root: parseAgreementBody(markdown) };
+		} catch (cause) {
+			if (cause instanceof MarkdownNotInSubset) {
+				return { refused: markdownElements([cause.nodeType], data.locale) };
+			}
+			throw cause;
+		}
+	}
+
+	const completenessFor = (locale: string) => ({
+		missing: (texts[locale] ?? '').trim() ? 0 : 1,
+		total: 1
+	});
+
+	// Publishing needs a saved text in every language (`publishVersion`).
+	const missingSaved = $derived(data.locales.filter((locale) => !data.bodies[locale]?.trim()));
+
+	const languages = (locales: readonly string[]) =>
+		new Intl.ListFormat(data.locale, { type: 'conjunction' }).format(
+			locales.map((locale) => languageName(locale, data.locale))
+		);
+
+	const effective = $derived(data.template.effectiveVersionNumber);
+	// Versions are numbered after the highest so far (`createVersion`).
+	const nextVersion = $derived(
+		Math.max(0, ...data.template.versions.map((entry) => entry.version)) + 1
+	);
+
+	const sentence = $derived.by(() => {
+		switch (standing) {
+			case 'draft':
+				return m.admin_agreement_version_draft_sentence();
+			case 'in-force':
+				return version.firstAcceptedAt
+					? m.admin_agreement_version_in_force_accepted()
+					: m.admin_agreement_version_in_force_sentence();
+			case 'superseded':
+				// Published and unretired but not in force: either a newer complete
+				// version is, or none is and this one lacks a language (a complete
+				// one would then be in force itself).
+				return effective !== null
+					? m.admin_agreement_version_superseded_sentence({ current: effective })
+					: m.admin_agreement_version_incomplete_sentence({
+							languages: languages(data.locales.filter((locale) => !data.bodies[locale]?.trim()))
+						});
+			case 'retired':
+				return m.admin_agreement_version_retired_sentence();
+		}
+	});
+
+	// The newest publication of a complete version is the one in force
+	// (`versionInForce`), so publishing always puts this one in force.
+	const publishSentence = $derived(
+		effective === null
+			? m.admin_agreement_publish_sentence_first()
+			: m.admin_agreement_publish_sentence_replaces({ current: effective })
+	);
+
+	const publishBlocked = $derived(
+		missingSaved.length > 0
+			? m.admin_agreement_publish_missing({ languages: languages(missingSaved) })
+			: null
+	);
+
+	const fieldLabels = $derived(
+		Object.fromEntries(
+			data.locales.map((locale) => [
+				`body.${locale}`,
+				`${m.admin_agreement_body()} (${endonym(locale)})`
+			])
+		)
+	);
+
+	const IMPORT_REASON: Record<string, () => string> = {
+		'no-file': () => m.admin_agreement_import_no_file(),
+		'too-large': () => m.admin_agreement_import_too_large({ mb: data.maxUploadMb }),
+		type: () => m.admin_agreement_import_type(),
+		pages: () => m.admin_agreement_import_pages({ pages: data.maxPdfPages }),
+		'no-text': () => m.admin_agreement_import_no_text(),
+		unreadable: () => m.admin_agreement_import_unreadable(),
+		published: () => m.admin_agreement_version_published_fixed()
+	};
+
+	const bodyError = $derived.by(() => {
+		// An emptied text is said on the text itself, below.
+		if (form?.field !== 'body' || form.message === 'not-removable') return null;
+		const language = form.locale ? languageName(form.locale, data.locale) : '';
+		switch (form.message) {
+			case 'immutable':
+				return m.admin_agreement_version_immutable();
+			case 'too-long':
+				return m.admin_agreement_body_too_long({ language });
+			default: {
+				const elements = markdownElements([form.message ?? ''], data.locale);
+				return elements
+					? m.admin_agreement_body_not_in_subset({ language, elements })
+					: m.admin_agreement_body_not_in_subset_unknown({ language });
+			}
+		}
+	});
+</script>
 
 <!-- Any of the page's forms refused because the version changed since this
      page loaded: a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
-<section class="mb-6">
-	<Panel>
-		<div class="text-sm">
-			{#if data.version.retiredAt}
-				<Badge tone="neutral" data-testid="version-status">{m.admin_agreement_retired()}</Badge>
-			{:else if data.version.effectiveFrom}
-				<Badge tone="ok" data-testid="version-status">
-					{m.admin_agreement_effective({ version: data.version.version })}
-				</Badge>
-			{:else}
-				<Badge tone="warn" data-testid="version-status">{m.admin_agreement_draft()}</Badge>
-			{/if}
-			{#if immutable}
-				<p class="mt-1 text-warn">{m.admin_agreement_version_immutable()}</p>
-			{/if}
-		</div>
-	</Panel>
-</section>
+<EditorShell
+	title={m.admin_agreement_version_heading({ version: version.version })}
+	state={shellState}
+	stateLabel={STANDING_LABEL[standing]()}
+	saving={editable}
+	meta={nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug}
+	portalHref={null}
+	{formId}
+	{fieldLabels}
+	saveLabel={m.admin_save()}
+	bind:dirty
+>
+	{#snippet main()}
+		<form id={formId} method="POST" action="?/save" use:enhance={guardSubmit} class="grid gap-6">
+			<input type="hidden" name="expectedUpdatedAt" value={version.updatedAt.toISOString()} />
 
-<form method="POST" action="?/saveBody" use:enhance={guardSubmit} class="mb-6 grid gap-6">
-	<input type="hidden" name="expectedUpdatedAt" value={data.version.updatedAt.toISOString()} />
-	<Panel>
-		<div class="grid gap-6">
-			{#each data.locales as locale (locale)}
-				<div>
-					<div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
-						<label for="import-{locale}">{m.admin_agreement_import()}</label>
-						<input
-							id="import-{locale}"
-							data-testid="import-file-{locale}"
-							form="import-form-{locale}"
-							type="file"
-							name="file"
-							accept=".pdf,.docx"
-							disabled={immutable}
-						/>
-						<Button
-							data-testid="import-submit-{locale}"
-							form="import-form-{locale}"
-							disabled={immutable}
+			{#if bodyError}
+				<p
+					data-testid={form?.message === 'too-long' ? 'body-too-long' : 'body-not-in-subset'}
+					class="text-sm text-danger"
+				>
+					{bodyError}
+				</p>
+			{/if}
+
+			<LocaleTabs
+				locales={data.locales}
+				initial={data.locale}
+				refused={form}
+				completeness={completenessFor}
+			>
+				{#snippet children(locale)}
+					{@const shown = preview(texts[locale] ?? '')}
+					<div class="grid gap-4">
+						{#if editable}
+							<FileDropzone>
+								<span class="font-medium text-ink">{m.admin_agreement_import()}</span>
+								<span class="text-ink-muted">{m.admin_agreement_import_hint()}</span>
+								<input
+									data-testid="import-file-{locale}"
+									form="import-form-{locale}"
+									type="file"
+									name="file"
+									accept=".pdf,.docx"
+									class="text-sm"
+									onchange={(event) => {
+										// With JavaScript a chosen or dropped file imports at once; the
+										// button below is the way without it.
+										if (event.currentTarget.files?.length) {
+											event.currentTarget.form?.requestSubmit();
+										}
+									}}
+								/>
+							</FileDropzone>
+							<!-- With JavaScript choosing the file imports it; the button is the
+							     way without. -->
+							<noscript>
+								<Button
+									data-testid="import-submit-{locale}"
+									form="import-form-{locale}"
+									class="justify-self-start"
+								>
+									{m.admin_agreement_import_submit()}
+								</Button>
+							</noscript>
+
+							{#if form?.field === 'import' && form?.locale === locale}
+								<p data-testid="import-error" class="text-sm text-danger">
+									{(IMPORT_REASON[form.message ?? ''] ?? IMPORT_REASON.unreadable!)()}
+								</p>
+							{/if}
+							{#if form && 'imported' in form && form.imported?.locale === locale && form.imported.dropped.length > 0}
+								<p data-testid="import-dropped-{locale}" class="text-sm text-warn">
+									{m.admin_agreement_import_dropped({
+										elements:
+											markdownElements(form.imported.dropped, data.locale) ??
+											m.admin_agreement_import_dropped_unknown()
+									})}
+								</p>
+							{/if}
+
+							<Field
+								label={m.admin_agreement_body()}
+								error={form?.field === 'body' &&
+								form.message === 'not-removable' &&
+								form.locale === locale
+									? m.admin_error_not_removable()
+									: null}
+								errorTestId="body-error-{locale}"
+							>
+								<MarkdownEditor
+									bind:this={editors[locale]}
+									name="body.{locale}"
+									testId="body-{locale}"
+									value={data.bodies[locale] ?? ''}
+									onchange={(markdown) => (texts[locale] = markdown)}
+								/>
+							</Field>
+						{/if}
+
+						<div
+							class="rounded border border-dashed border-line p-3"
+							data-testid="preview-{locale}"
 						>
-							{m.admin_agreement_import_submit()}
-						</Button>
-					</div>
-
-					<Field label={`${m.admin_agreement_body()} (${locale})`}>
-						<MarkdownEditor
-							bind:this={editors[locale]}
-							name="body.{locale}"
-							testId="body-{locale}"
-							value={data.bodies[locale]?.bodyMd ?? ''}
-							readonly={immutable}
-						/>
-					</Field>
-
-					{#if form && 'imported' in form && form.imported?.locale === locale && form.imported.dropped.length > 0}
-						<p data-testid="import-dropped-{locale}" class="mt-2 text-sm text-warn">
-							{m.admin_agreement_import_dropped({ types: form.imported.dropped.join(', ') })}
-						</p>
-					{/if}
-
-					{#if data.bodies[locale]}
-						<div class="mt-2 rounded border border-line border-dashed p-3">
-							<h3 class="text-sm font-medium text-ink-muted">
+							<h3 class="mb-2 text-sm font-medium text-ink-muted">
 								{m.admin_agreement_preview()}
 							</h3>
-							<AgreementBody root={data.bodies[locale].root} />
+							{#if shown === null}
+								<p class="text-sm text-ink-muted">{m.admin_agreement_preview_empty()}</p>
+							{:else if 'root' in shown}
+								<AgreementBody root={shown.root} />
+							{:else}
+								<p data-testid="preview-refused-{locale}" class="text-sm text-danger">
+									{shown.refused
+										? m.admin_agreement_preview_refused({ elements: shown.refused })
+										: m.admin_agreement_preview_refused_unknown()}
+								</p>
+							{/if}
 						</div>
+					</div>
+				{/snippet}
+			</LocaleTabs>
+		</form>
+	{/snippet}
+
+	{#snippet rail()}
+		<!-- In place of the publish panel: publishing and retiring are this
+		     version's own actions, each with its confirmation, because requesters
+		     sign the published text (spec "Agreement versions"). -->
+		<Panel title={m.admin_agreement_version_heading({ version: version.version })}>
+			<div class="grid gap-3 text-sm">
+				<AgreementVersionBadge {standing} data-testid="version-status" class="justify-self-start" />
+				<p data-testid="version-sentence">{sentence}</p>
+
+				{#if standing === 'draft'}
+					<form method="POST" action="?/publish" use:enhance={guardSubmit} class="grid gap-2">
+						<input type="hidden" name="expectedUpdatedAt" value={version.updatedAt.toISOString()} />
+						<p class="text-ink-muted">{publishSentence}</p>
+						<Button
+							variant={!dirty && !publishBlocked ? 'primary' : 'secondary'}
+							data-testid="version-publish"
+							class="justify-self-start"
+							disabled={dirty || !!publishBlocked}
+							aria-describedby={dirty || publishBlocked ? publishHintId : undefined}
+							onclick={(event) => {
+								const question = m.admin_agreement_publish_confirm({
+									version: version.version,
+									sentence: publishSentence
+								});
+								if (!confirm(question)) event.preventDefault();
+							}}
+						>
+							{m.admin_agreement_publish()}
+						</Button>
+						{#if publishBlocked}
+							<p id={publishHintId} data-testid="version-incomplete" class="text-ink-muted">
+								{publishBlocked}
+							</p>
+						{:else if dirty}
+							<p id={publishHintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
+						{/if}
+					</form>
+				{/if}
+
+				{#if form?.field === 'publish'}
+					{#if form.message === 'incomplete'}
+						<p data-testid="version-incomplete-refused" class="text-danger">
+							{m.admin_agreement_version_incomplete()}
+						</p>
+					{:else if form.message === 'already-published'}
+						<p data-testid="version-already-published" class="text-danger">
+							{m.admin_agreement_version_already_published()}
+						</p>
 					{/if}
-				</div>
-			{/each}
+				{/if}
 
-			{#if form?.field === 'body'}
-				{#if form.message === 'immutable'}
-					<p class="text-sm text-warn">{m.admin_agreement_version_immutable()}</p>
-				{:else if form.message === 'too-long'}
-					<p data-testid="body-too-long" class="text-sm text-danger">
-						{m.admin_agreement_body_too_long({ locale: form.locale ?? '' })}
-					</p>
-				{:else}
-					<p data-testid="body-not-in-subset" class="text-sm text-danger">
-						{m.admin_agreement_body_not_in_subset({ nodeType: form.message ?? '' })}
+				{#if version.effectiveFrom && !version.retiredAt}
+					<form method="POST" action="?/retire" use:enhance={guardSubmit} class="grid gap-2">
+						<input type="hidden" name="expectedUpdatedAt" value={version.updatedAt.toISOString()} />
+						<p class="text-ink-muted">{m.admin_agreement_version_retire_hint()}</p>
+						<Button
+							variant="danger"
+							data-testid="version-retire"
+							class="justify-self-start"
+							onclick={(event) => {
+								const question = m.admin_agreement_version_retire_confirm({
+									version: version.version
+								});
+								if (!confirm(question)) event.preventDefault();
+							}}
+						>
+							{m.admin_agreement_version_retire()}
+						</Button>
+					</form>
+				{/if}
+
+				<!-- A new draft starting from this version's text, posted to the
+				     agreement's own action; not while this text has unsaved edits,
+				     which the new draft would not carry. -->
+				<form
+					method="POST"
+					action={`${localizePath(`/admin/agreements/${data.template.id}`, data.locale)}?/createVersion`}
+					use:enhance={guardSubmit}
+					class="grid gap-2"
+				>
+					<input type="hidden" name="copyFrom" value={version.id} />
+					<Button
+						data-testid="version-copy"
+						class="justify-self-start"
+						disabled={dirty}
+						onclick={(event) => {
+							const question = m.admin_agreement_new_version_copy_confirm({
+								version: nextVersion,
+								from: version.version
+							});
+							if (!confirm(question)) event.preventDefault();
+						}}
+					>
+						{m.admin_agreement_new_version_from_this()}
+					</Button>
+				</form>
+
+				{#if form?.field === 'retire' && form.message === 'not-published'}
+					<p data-testid="version-retire-not-published" class="text-danger">
+						{m.admin_agreement_version_retire_not_published()}
 					</p>
 				{/if}
-			{/if}
+			</div>
+		</Panel>
 
-			{#if form?.field === 'import'}
-				{#if form.message === 'immutable'}
-					<p class="text-sm text-warn">{m.admin_agreement_version_immutable()}</p>
-				{:else if form.message === 'no-text'}
-					<p data-testid="import-error" class="text-sm text-danger">
-						{m.admin_agreement_import_no_text()}
-					</p>
-				{:else}
-					<p data-testid="import-error" class="text-sm text-danger">
-						{m.admin_agreement_import_failed({ reason: form.message ?? '' })}
-					</p>
-				{/if}
-			{/if}
-
-			<Button data-testid="version-save" class="justify-self-start">
-				{m.admin_save()}
-			</Button>
-		</div>
-	</Panel>
-</form>
+		<HistoryPanel
+			entries={data.history}
+			allHref={`${localizePath('/admin/audit', data.locale)}?subjectType=nda_template_version&subjectId=${version.id}`}
+			locale={data.locale}
+		/>
+	{/snippet}
+</EditorShell>
 
 <!--
 	One bare form per locale for the import controls to post to. They cannot sit
-	inside the `saveBody` form — nested forms are invalid HTML and the browser
-	drops the inner one — so the controls reach them by `form=` instead. Its id
-	is not the file input's: `form=` resolves against every element id, so a form
+	inside the save form — nested forms are invalid HTML and the browser drops
+	the inner one — so the controls reach them by `form=` instead. Its id is not
+	the file input's: `form=` resolves against every element id, so a form
 	sharing an id with the input would silently associate the button with
 	nothing, and the button would do nothing at all when clicked.
 -->
-{#each data.locales as locale (locale)}
-	<form
-		id="import-form-{locale}"
-		method="POST"
-		action="?/import"
-		enctype="multipart/form-data"
-		use:enhance={guardSubmit}
-	>
-		<input type="hidden" name="locale" value={locale} />
-	</form>
-{/each}
-
-<form method="POST" action="?/publish" use:enhance={guardSubmit}>
-	<input type="hidden" name="expectedUpdatedAt" value={data.version.updatedAt.toISOString()} />
-	<Button variant="primary" data-testid="version-publish">
-		{m.admin_agreement_publish()}
-	</Button>
-</form>
-
-{#if form?.field === 'publish'}
-	{#if form.message === 'incomplete'}
-		<p data-testid="version-incomplete" class="mt-3 text-sm text-danger">
-			{m.admin_agreement_version_incomplete()}
-		</p>
-	{:else if form.message === 'already-published'}
-		<p data-testid="version-already-published" class="mt-3 text-sm text-danger">
-			{m.admin_agreement_version_already_published()}
-		</p>
-	{/if}
-{/if}
-
-{#if data.version.effectiveFrom && !data.version.retiredAt}
-	<section class="mt-8">
-		<Panel>
-			<p class="mb-3 text-sm text-ink-muted">{m.admin_agreement_version_retire_hint()}</p>
-			<form method="POST" action="?/retire" use:enhance={guardSubmit}>
-				<input
-					type="hidden"
-					name="expectedUpdatedAt"
-					value={data.version.updatedAt.toISOString()}
-				/>
-				<Button
-					variant="danger"
-					data-testid="version-retire"
-					onclick={(event) => {
-						const question = m.admin_agreement_version_retire_confirm({
-							version: data.version.version
-						});
-						if (!confirm(question)) event.preventDefault();
-					}}
-				>
-					{m.admin_agreement_version_retire()}
-				</Button>
-			</form>
-		</Panel>
-	</section>
-{/if}
-
-{#if form?.field === 'retire' && form.message === 'not-published'}
-	<p data-testid="version-retire-not-published" class="mt-3 text-sm text-danger">
-		{m.admin_agreement_version_retire_not_published()}
-	</p>
+{#if editable}
+	{#each data.locales as locale (locale)}
+		<form
+			id="import-form-{locale}"
+			method="POST"
+			action="?/import"
+			enctype="multipart/form-data"
+			use:enhance={guardSubmit}
+		>
+			<input type="hidden" name="locale" value={locale} />
+		</form>
+	{/each}
 {/if}

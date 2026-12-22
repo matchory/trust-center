@@ -108,13 +108,6 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 }
 
 /**
- * A `position` as its `integer` column holds it. An integer beyond int4 is a
- * valid JSON number and a Postgres error (22003), which would reach the caller
- * as a fault rather than as the field at fault.
- */
-export const positionField = z.int32();
-
-/**
  * The sizes an operation accepts. The console's forms and the `text` columns
  * behind them set none, and a person pasting into a form is bounded by
  * patience; an agent is not, and what it writes is rendered on a public page
@@ -164,7 +157,8 @@ export const FRAMEWORK_REFS_MAX = 50;
 
 /**
  * Free text for a `text` column, up to `max` characters. No NUL, which the
- * column cannot hold (22021): the same reasoning as `positionField`.
+ * column cannot hold (22021), which would reach the caller as a fault rather
+ * than as the field at fault.
  */
 export const textField = (max: number) =>
 	z
@@ -188,15 +182,29 @@ export const translationsInput = z.record(
 	z.record(z.string(), textField(TRANSLATION_MAX))
 );
 
+/** The refusal of a stored text sent empty, beside the field and locale it was sent on. */
+export const EMPTIED = {
+	detail: 'a translation cannot be removed by emptying it',
+	reason: 'not_removable'
+} as const;
+
+/** The locales an item has a translation in; `owner` is the translation table's column naming it. */
+export async function storedLocales(db: Db, owner: PgColumn, id: string): Promise<string[]> {
+	const { locale } = owner.table as PgTable & { locale: PgColumn };
+	return Object.keys(await namesOf(db, owner, locale, id));
+}
+
 /**
  * The console's translation rules over an operation's input: an empty locale
  * skipped, a half-filled one refused naming the field and the locale, an
  * optional field left empty stored as null. A locale this deployment does not
- * enable is refused rather than silently dropped.
+ * enable is refused rather than silently dropped. For an item that exists,
+ * `readTranslationChange` checks what it already has as well.
  */
 export function readTranslationInput(
 	translations: Record<string, Record<string, string>>,
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): Map<string, Record<string, string | null>> {
 	const { locales } = getConfig();
 	const unknown = Object.keys(translations).find((locale) => !locales.includes(locale));
@@ -205,19 +213,58 @@ export function readTranslationInput(
 	}
 
 	const result = pickTranslations(
-		(locale, field) => String(translations[locale]?.[field] ?? '').trim(),
+		(locale, field) => translations[locale]?.[field] ?? null,
 		locales,
-		opts
+		opts,
+		stored
 	);
 	if ('missing' in result) {
+		const { field, locale, message } = result.missing;
 		throw new OpError('invalid', {
-			field: result.missing.field,
-			locale: result.missing.locale,
-			detail: 'required'
+			field,
+			locale,
+			...(message === 'not-removable' ? EMPTIED : { detail: 'required' })
 		});
 	}
 	return result.values;
 }
+
+/** A type's table, its translated fields, and its translation table's column naming the item. */
+export interface TranslatedFields {
+	table: Versioned;
+	owner: PgColumn;
+	required: readonly string[];
+	optional?: readonly string[];
+}
+
+/**
+ * `readTranslationInput` over an item's own row: a locale it already has a
+ * translation in cannot be sent empty. Every write of an existing item's
+ * translations reads its input through here, in `run` and once more in
+ * `current`, so what `run` would refuse is refused when an agent asks and never
+ * put to its person.
+ *
+ * The row is locked and the caller's version checked here, not by each caller:
+ * a call from before the translation was added is out of date, and told
+ * instead that it cannot remove a text it never saw, it would not read again.
+ */
+export async function readTranslationChange(
+	db: Db,
+	input: {
+		id: string;
+		expectedUpdatedAt: string;
+		translations: Record<string, Record<string, string>>;
+	},
+	fields: TranslatedFields
+): Promise<Map<string, Record<string, string | null>>> {
+	const { id, translations } = input;
+	await lockCurrent(db, fields.table, id, input.expectedUpdatedAt);
+	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
+}
+
+/** What every operation that writes an existing item's translations says of an empty one. */
+export const NOT_REMOVABLE =
+	'A translation cannot be removed: one that exists is refused when sent with its required texts empty.';
 
 /** The admin shapes carry `updatedAt` as a Date; an operation's output is JSON. */
 export function withIsoUpdatedAt<T extends { updatedAt: Date }>(

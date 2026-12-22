@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { guarded, guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import ApiClientScopes from '#lib/components/admin/ApiClientScopes.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -186,6 +187,7 @@
 					selected={principal.scopes}
 					labels={data.labels}
 					selectedLabels={principal.labelIds}
+					labelsHref={localizePath('/admin/labels', data.locale)}
 					error={failed('scopes') ? m.admin_api_client_strong_unconfirmed() : null}
 				/>
 
@@ -231,12 +233,19 @@
 								m.admin_api_client_no_sign_in()}
 						</span>
 						{#if !credential.revokedAt}
-							<form method="POST" action="?/revoke" use:enhance={guardSubmit} class="ml-auto">
-								<input type="hidden" name="credentialId" value={credential.id} />
-								<Button size="sm" data-testid="credential-revoke-{credential.id}">
-									{m.admin_revoke()}
-								</Button>
-							</form>
+							<div class="ml-auto">
+								<ConfirmAction
+									action="?/revoke"
+									size="sm"
+									testId="credential-revoke-{credential.id}"
+									label={m.admin_revoke()}
+									sentence={m.admin_api_client_revoke_confirm()}
+								>
+									{#snippet fields()}
+										<input type="hidden" name="credentialId" value={credential.id} />
+									{/snippet}
+								</ConfirmAction>
+							</div>
 						{/if}
 					</li>
 				{/each}

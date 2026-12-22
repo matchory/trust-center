@@ -12,12 +12,13 @@ import {
 	updateCertification
 } from '../../content/certifications';
 import type { Db } from '../../db';
-import { certification } from '../../db/schema';
+import { certification, certificationTranslation } from '../../db/schema';
 import { utcDay } from '../../../format';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -29,6 +30,7 @@ import {
 	pinUpdatedAt,
 	publishOnly,
 	quoted,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -86,7 +88,11 @@ async function frameworkOf(db: Db, id: string) {
 	return row?.framework ?? null;
 }
 
-const TRANSLATED = { required: ['scope'] } as const;
+const TRANSLATED = {
+	table: certification,
+	owner: certificationTranslation.certificationId,
+	required: ['scope']
+} as const;
 
 /** What `certifications.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
@@ -284,8 +290,7 @@ export const updateCertificationOp = defineOperation({
 export const setCertificationTranslations = defineOperation({
 	name: 'certifications.set_translations',
 	title: 'Set certification translations',
-	summary:
-		"Write a certification's scope (required) per locale. A locale left out is unchanged. When an admin has put certifications under review, a change to a published one waits for your person.",
+	summary: `Write a certification's scope (required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put certifications under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -301,7 +306,9 @@ export const setCertificationTranslations = defineOperation({
 			})
 			.from(certification)
 			.where(eq(certification.id, input.id));
-		return row ? { ...row, label: quoted(row.framework, row.slug) } : null;
+		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
+		return { ...row, label: quoted(row.framework, row.slug) };
 	},
 	review: { type: 'certifications', when: (_input, current) => !!current?.published },
 	describe: (input, current) =>
@@ -311,8 +318,7 @@ export const setCertificationTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateCertification(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
@@ -422,8 +428,9 @@ export const reorderCertificationsOp = defineOperation({
 	input: z.object({
 		ids: orderListField,
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
-		// version. Optional for the console, whose list posts the order it
-		// shows; a pending reorder always carries the one it was described from.
+		// version. The console posts the order its list loaded, and a pending
+		// reorder carries the one it was described from; optional for a caller
+		// that means to set the order whatever it now is.
 		expectedOrder: orderListField.optional()
 	}),
 	output: z.array(certificationAdmin),

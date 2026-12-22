@@ -307,6 +307,20 @@ test.describe('certification create', () => {
 			await expect(page.getByTestId('publish-sentence')).toHaveText(
 				'Nicht veröffentlicht. Nur hier in der Konsole sichtbar.'
 			);
+
+			// The editor was built in the browser, so its fields have no default
+			// value of their own: a save resets the form, and then another form's
+			// submit (publishing) reloads the page's data. Neither may empty a
+			// field or put an older value back over the one just saved.
+			await page.getByTestId('certification-issuer').fill('ENX Association');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('save-bar')).toBeHidden();
+			await expect(page.getByTestId('certification-issuer')).toHaveValue('ENX Association');
+			await submitAndWait(page, 'publish-toggle', '?/setPublished');
+			await expect(page.getByTestId('editor-state')).not.toHaveText('Entwurf');
+			await expect(page.getByTestId('certification-issuer')).toHaveValue('ENX Association');
+			await expect(page.locator('input[name="slug"]')).toHaveValue(`tisax-${suffix}`);
+			await expect(page.getByTestId('save-bar')).toBeHidden();
 		} finally {
 			await fx.close();
 		}

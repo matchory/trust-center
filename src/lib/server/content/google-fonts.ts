@@ -111,8 +111,11 @@ async function fetchList(): Promise<GoogleFontList> {
 	try {
 		// The e2e servers' stand-in for Google: the list read from a file, so the
 		// picker can be driven in a browser with no test reaching the network.
-		// Nothing else sets it; it is not configuration.
-		const fixture = process.env.GOOGLE_FONTS_LIST_FIXTURE;
+		// Not configuration: a path set on a deployment by mistake or by somebody
+		// else would be read from its disk, so it counts only beside the flag that
+		// says this server is one of the e2e suite's.
+		const fixture =
+			process.env.E2E_FIXTURES === 'true' ? process.env.GOOGLE_FONTS_LIST_FIXTURE : undefined;
 		const body = fixture
 			? await readFile(fixture, 'utf8')
 			: (await guardedGet(new URL(LIST_URL), { limits: LIST_LIMITS })).body;

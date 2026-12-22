@@ -1,6 +1,6 @@
-import { hasRequestableDocument } from '#lib/server/access/requests.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { hasPublicCertification } from '#lib/server/content/certifications.ts';
+import { hasGatedDocuments } from '#lib/server/content/documents.ts';
 import { presentSections } from '#lib/server/content/presence.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
@@ -39,7 +39,7 @@ export const GET: RequestHandler = async ({ setHeaders }) => {
 	// never list a URL that answers 404. It lists section paths only: no
 	// document, gated or not, has a URL of its own here.
 	const [canRequest, hasCertification] = await Promise.all([
-		hasRequestableDocument(db),
+		hasGatedDocuments(db),
 		hasPublicCertification(db)
 	]);
 

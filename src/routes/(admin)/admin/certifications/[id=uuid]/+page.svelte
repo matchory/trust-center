@@ -3,7 +3,7 @@
 	import { certificationShownIn, certificationState } from '#lib/admin/certifications.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { SHORT_TEXT_MAX } from '#lib/bounds.ts';
+	import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '#lib/bounds.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -166,7 +166,12 @@
 				</FieldControl>
 			</Field>
 
-			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+			<LocaleTabs
+				locales={data.locales}
+				initial={data.locale}
+				refused={form}
+				completeness={completenessFor}
+			>
 				{#snippet children(locale)}
 					<div class="grid gap-3">
 						<Field label={m.admin_scope()}>
@@ -184,8 +189,10 @@
 								<p data-testid="translation-too-long-{locale}" class="text-sm text-danger">
 									{m.admin_translation_too_long({ locale: endonym(locale) })}
 								</p>
-							{:else if form?.message === 'nul'}
-								<p class="text-sm text-danger">{m.admin_error_nul()}</p>
+							{:else}
+								<p class="text-sm text-danger">
+									{textError(form, 'scope', { max: TRANSLATION_MAX, required: true })}
+								</p>
 							{/if}
 						{/if}
 					</div>

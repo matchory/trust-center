@@ -259,7 +259,7 @@
 
 	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
 		{identified ? m.portal_access_watermark() : m.portal_access_watermark_address()}
-		{#if data.canRequest}
+		{#if data.hasGatedDocuments}
 			<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
 		{/if}
 	</p>
@@ -277,7 +277,7 @@
 		<p data-testid="access-empty" class="mt-2 max-w-[56ch] text-ink-muted">
 			{m.portal_access_nothing_body()}
 		</p>
-		{#if data.canRequest}
+		{#if data.hasGatedDocuments}
 			<p class="mt-5">
 				<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
 			</p>

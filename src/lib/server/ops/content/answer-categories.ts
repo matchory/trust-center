@@ -20,11 +20,13 @@ const ops = categoryOperations({
 export const listAnswerCategoriesOp = ops.list;
 export const createAnswerCategoryOp = ops.create;
 export const updateAnswerCategoryOp = ops.update;
+export const reorderAnswerCategoriesOp = ops.reorder;
 export const deleteAnswerCategoryOp = ops.delete;
 
 export const ANSWER_CATEGORY_OPERATIONS = [
 	listAnswerCategoriesOp,
 	createAnswerCategoryOp,
 	updateAnswerCategoryOp,
+	reorderAnswerCategoriesOp,
 	deleteAnswerCategoryOp
 ];

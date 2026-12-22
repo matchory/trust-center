@@ -42,7 +42,18 @@ const EMPTY_LISTS = [
 	{ path: '/de/admin/groups', testId: 'groups-empty', title: 'Noch keine Dokumentgruppen' },
 	{ path: '/de/admin/agreements', testId: 'agreements-empty', title: 'Noch keine Vereinbarungen' },
 	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
-	{ path: '/de/admin/documents', testId: 'documents-empty', title: 'Noch keine Dokumente' },
+	// A document needs a category: with none, the list and the create page say
+	// so and lead there rather than offer a form whose select is empty.
+	{
+		path: '/de/admin/documents',
+		testId: 'documents-no-category',
+		title: 'Zuerst eine Kategorie anlegen'
+	},
+	{
+		path: '/de/admin/documents/new',
+		testId: 'document-no-category',
+		title: 'Zuerst eine Kategorie anlegen'
+	},
 	{
 		path: '/de/admin/documents/categories',
 		testId: 'categories-empty',
@@ -102,6 +113,35 @@ const EMPTY_LISTS = [
 	}
 ];
 
+test('the overview with no request yet shows the empty queue and a neutral tile', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin');
+
+	// The queue's own empty state rather than segment pills over "nothing in
+	// this view", and the waiting tile is not filled to report zero.
+	await expect(page.getByTestId('overview-requests-empty')).toContainText('Noch keine Anfragen');
+	await expect(page.getByTestId('overview-tile-waiting')).toHaveAttribute('data-tone', 'neutral');
+	await expect(page.getByTestId('overview-tile-waiting')).toContainText('0');
+});
+
+test('with no standard agreement, the invite cannot offer the NDA tier and says why', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants/new');
+
+	// The reason arrives, with the way to fix it; the box it explains is off.
+	const reason = page.getByTestId('invite-no-default');
+	await expect(reason).toContainText('Es ist keine Standardvereinbarung festgelegt');
+	await expect(reason.getByRole('link')).toHaveAttribute('href', '/de/admin/settings/access');
+	const nda = page.getByTestId('invite-tier-nda');
+	await expect(nda).toBeDisabled();
+	await expect(nda).toHaveAttribute('aria-describedby', 'invite-no-default');
+	await expect(page.getByTestId('invite-tier-request')).toBeEnabled();
+});
+
 test('every empty list says what it is for, with no table', async ({ page }) => {
 	await signInAsAdmin(page);
 
@@ -111,6 +151,38 @@ test('every empty list says what it is for, with no table', async ({ page }) => 
 		// rendered page rather than from one still loading.
 		await expect(page.getByTestId(list.testId), list.path).toContainText(list.title);
 		await expect(page.locator('table'), list.path).toHaveCount(0);
+	}
+});
+
+// A list whose create form opens on "New" carries that action in its empty
+// state too, and the form is not on the page until it is asked for.
+const FIRST_ACTION = [
+	{ path: '/de/admin/documents/categories', empty: 'categories-empty', prefix: 'category' },
+	{ path: '/de/admin/faq/categories', empty: 'faq-categories-empty', prefix: 'category' },
+	{ path: '/de/admin/controls/groups', empty: 'control-groups-empty', prefix: 'group' },
+	{ path: '/de/admin/groups', empty: 'groups-empty', prefix: 'group' }
+];
+
+test('an empty category or group list carries the first action, which opens the form', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	for (const list of FIRST_ACTION) {
+		await gotoAdmin(page, list.path);
+		await expect(page.getByTestId(`${list.prefix}-create-form`), list.path).toHaveCount(0);
+		await page.getByTestId(`${list.prefix}-empty-create`).click();
+		await expect(page.getByTestId(`${list.prefix}-create-form`), list.path).toBeVisible();
+		await expect(page.getByTestId(`${list.prefix}-name-de`), list.path).toBeVisible();
+	}
+
+	for (const [path, empty, field] of [
+		['/de/admin/labels', 'labels-empty', 'label-key'],
+		['/de/admin/settings/integrations', 'integrations-empty', 'endpoint-url']
+	] as const) {
+		await gotoAdmin(page, path);
+		await expect(page.getByTestId(field), path).toHaveCount(0);
+		await page.getByTestId(empty).getByRole('link').click();
+		await expect(page.getByTestId(field), path).toBeVisible();
 	}
 });
 

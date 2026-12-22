@@ -44,8 +44,10 @@
 				{m.admin_address_change()}
 			</summary>
 			<div class="mt-3">
-				<!-- The links-break warning only where links exist: an unpublished
-				     item has no address anyone could have kept. -->
+				<!-- The links-break warning only while the address answers. A link kept
+				     from before an item was withdrawn leads nowhere now, so changing the
+				     address takes nothing from a visitor; published again under another
+				     one, that link stays broken. -->
 				<SlugField {value} {form} {formId} hint={published} />
 			</div>
 		</details>

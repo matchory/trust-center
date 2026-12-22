@@ -20,21 +20,37 @@
 	let {
 		title,
 		// Renamed here only: a local `state` would shadow the `$state` rune.
-		state: contentState,
+		state: contentState = null,
 		stateDate = '',
+		stateLabel = null,
 		meta,
 		portalHref,
 		formId,
 		fieldLabels,
 		saveLabel,
 		dirty = $bindable(false),
+		saving = true,
 		main,
 		rail
 	}: {
 		title: string;
-		state: 'published' | 'hidden' | 'draft' | 'announced' | 'scheduled' | 'restricted';
+		/**
+		 * Absent for a type with no published state of its own (a category, a
+		 * group): a chip there would claim one.
+		 */
+		state?:
+			| 'published'
+			| 'hidden'
+			| 'draft'
+			| 'announced'
+			| 'scheduled'
+			| 'restricted'
+			| 'archived'
+			| null;
 		/** The day an `announced` item starts, or a `scheduled` one appears, already formatted. */
 		stateDate?: string;
+		/** The chip's words where the type has its own for the state (`ContentStateBadge`). */
+		stateLabel?: string | null;
 		meta: string | null;
 		/** The item on the portal; null while it is unpublished, as there is no preview. */
 		portalHref: string | null;
@@ -42,6 +58,12 @@
 		fieldLabels: Record<string, string>;
 		saveLabel: string;
 		dirty?: boolean;
+		/**
+		 * False where nothing on the page is the save bar's to save (a published
+		 * agreement version): without JavaScript the bar is always drawn, and a
+		 * save of nothing would still be a submission.
+		 */
+		saving?: boolean;
 		main: Snippet;
 		rail: Snippet;
 	} = $props();
@@ -62,7 +84,14 @@
 		{/if}
 	</div>
 	<div class="flex flex-wrap items-center gap-2 text-sm text-ink-muted">
-		<ContentStateBadge state={contentState} date={stateDate} data-testid="editor-state" />
+		{#if contentState}
+			<ContentStateBadge
+				state={contentState}
+				date={stateDate}
+				label={stateLabel}
+				data-testid="editor-state"
+			/>
+		{/if}
 		{#if meta}<span>{meta}</span>{/if}
 	</div>
 </header>
@@ -74,4 +103,6 @@
 	</div>
 {/key}
 
-<SaveBar {formId} {fieldLabels} {saveLabel} bind:dirty ondiscard={() => generation++} />
+{#if saving}
+	<SaveBar {formId} {fieldLabels} {saveLabel} bind:dirty ondiscard={() => generation++} />
+{/if}

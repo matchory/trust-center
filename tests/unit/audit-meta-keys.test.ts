@@ -99,6 +99,16 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
 	},
 	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: '`${kind.type}.reordered`',
+		actions: [
+			'answer_category.reordered',
+			'document_category.reordered',
+			'control_group.reordered'
+		],
+		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: "resolveMetaAction('control', meta, (data) => data.published)",
 		actions: ['control.updated', 'control.published'],
@@ -234,6 +244,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'certifications.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
 	},
 	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
 		file: 'src/lib/server/ops/content/certifications.ts',
 		expr: 'ctx.confirmation',
 		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
@@ -304,12 +320,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		expr: 'input.confirmation',
 		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'document_file.deleted: set only when a person confirmed an agent’s pending deletion (operations spec §Agent modes).'
-	},
-	{
-		file: 'src/routes/(admin)/admin/groups/+page.server.ts',
-		expr: 'parsed.data',
-		schema: { module: 'src/lib/server/access/groups.ts', name: 'groupSchema' },
-		note: 'access_group.created spreads the parsed group form. Operator configuration.'
 	},
 	{
 		file: 'src/routes/auth/sso/callback/+server.ts',
@@ -909,13 +919,17 @@ describe('audit meta keys are frozen per action name', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		// Two editors are still on saveMetaAction. Controls, FAQ answers,
+		// One editor (access rules) is still on saveMetaAction; document groups
+		// left it for a save of their own (access configuration, not on
+		// operations). Controls, FAQ answers,
 		// certifications, subprocessors, posture statements, documents, updates
 		// and agreements moved onto operations (operations spec phases 1 and 2),
 		// and their call sites check A reads directly. This count falls with
 		// each that follows.
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(2);
-		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
+		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(1);
+		// None is on saveTranslationsAction any more: document groups, the last,
+		// write their names in their own save, and the helper is gone.
+		expect(editors.filter((editor) => editor.kind === 'translations')).toHaveLength(0);
 	});
 
 	it('A — declares every key every call site can publish, for that action', () => {

@@ -24,8 +24,8 @@ vi.mock('#lib/server/db/instance.ts', () => ({ getDb: () => ({}) }));
 vi.mock('#lib/server/content/presence.ts', () => ({
 	presentSections: async () => config.sections
 }));
-vi.mock('#lib/server/access/requests.ts', () => ({
-	hasRequestableDocument: async () => config.canRequest
+vi.mock('#lib/server/content/documents.ts', () => ({
+	hasGatedDocuments: async () => config.canRequest
 }));
 vi.mock('#lib/server/content/certifications.ts', () => ({
 	hasPublicCertification: async () => false
