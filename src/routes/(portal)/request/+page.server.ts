@@ -172,13 +172,6 @@ export const actions: Actions = {
 			justification: String(form.get('justification') ?? '')
 		};
 
-		// The page offers no form while nothing gated is published; a request
-		// posted anyway would be filed, confirmed and approved for nothing. It
-		// says nothing about any address, so it is answered before anything else.
-		if (!(await hasRequestableDocument(getDb()))) {
-			return fail<RequestFailure>(409, { field: 'none', ...echo });
-		}
-
 		if (!parsed.success) {
 			return fail<RequestFailure>(400, {
 				field: String(parsed.error.issues[0]?.path[0] ?? 'email'),
@@ -209,6 +202,13 @@ export const actions: Actions = {
 		]) {
 			const limited = await consumeRateLimit(db, { key, limit: 5, windowSeconds: 3600 });
 			if (!limited.allowed) return fail<RequestFailure>(429, { field: 'throttled', ...echo });
+		}
+
+		// The page offers no form while nothing gated is published; a request
+		// posted anyway would be filed, confirmed and approved for nothing. After
+		// the limiters, so a client posting it in a loop still spends its budget.
+		if (!(await hasRequestableDocument(db))) {
+			return fail<RequestFailure>(409, { field: 'none', ...echo });
 		}
 
 		try {
