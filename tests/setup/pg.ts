@@ -5,25 +5,11 @@ import { createDb } from '../../src/lib/server/db';
 
 let container: StartedPostgreSqlContainer | undefined;
 
-// Read from compose.dev.yaml rather than repeated: that file is the copy
-// Dependabot bumps, so the suite tests the Postgres development runs against.
+// Dependabot bumps the image in compose.dev.yaml, so the suite follows it.
 const IMAGE = /^\s*image: (postgres:\S+)$/m.exec(readFileSync('compose.dev.yaml', 'utf8'))![1]!;
 
 export async function setup() {
-	// Durability off: the database is thrown away with the container, and a
-	// suite that commits thousands of small transactions spends most of its
-	// time waiting on fsync otherwise.
-	container = await new PostgreSqlContainer(IMAGE)
-		.withCommand([
-			'postgres',
-			'-c',
-			'fsync=off',
-			'-c',
-			'synchronous_commit=off',
-			'-c',
-			'full_page_writes=off'
-		])
-		.start();
+	container = await new PostgreSqlContainer(IMAGE).start();
 	const url = container.getConnectionUri();
 	process.env.TEST_DATABASE_URL = url;
 
