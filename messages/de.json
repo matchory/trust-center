@@ -635,9 +635,6 @@
 		}
 	],
 	"admin_document_status_archived": "Zurückgezogen",
-	"admin_document_takedown": "Zurückziehen oder löschen",
-	"admin_document_takedown_body": "Beim Löschen werden das Dokument und alle seine Dateien endgültig entfernt. Die Einträge im Audit-Log bleiben erhalten.",
-	"admin_document_takedown_confirm": "Mir ist klar, dass das Dokument mit allen Dateien endgültig gelöscht wird",
 	"admin_document_takedown_delete_blocked": "Um es zu löschen, ziehen Sie es zuerst zurück.",
 	"admin_document_takedown_unpublish_body": [
 		{
@@ -650,7 +647,6 @@
 		}
 	],
 	"admin_document_takedown_unpublish_body_none": "Links zum Herunterladen funktionieren sofort nicht mehr, und innerhalb von {seconds} Sekunden verschwindet es aus dem Portal. Keine aktive Freigabe umfasst es. Dateien und Verlauf bleiben erhalten; Sie können es wieder veröffentlichen.",
-	"admin_document_tier_summary": "Zugangsstufe: {tier}",
 	"admin_document_unpublish": "Zurückziehen",
 	"admin_document_visibility": "Zugang",
 	"admin_document_visibility_public": "Öffentlich: Solange es veröffentlicht ist, können alle es im Portal herunterladen.",
@@ -711,7 +707,6 @@
 	"admin_fact_asserted_by": "Gemeldet von",
 	"admin_fact_no_rule": "Keine Zugangsregel setzt dieses Merkmal für diese Domain voraus. acme.example und *.acme.example gelten als verschiedene Domains.",
 	"admin_facts_intro": "Externe Systeme melden Angaben als API-Clients; hier lassen sich keine anlegen. Wenn Sie eine Angabe löschen, gilt das nur für Anfragen, die danach entschieden werden. Bestehende Freigaben bleiben.",
-	"admin_file": "Datei",
 	"admin_file_drop": "PDF hierher ziehen oder auswählen",
 	"admin_file_pages": [
 		{
@@ -1053,7 +1048,6 @@
 	"admin_priority": "Priorität",
 	"admin_priority_hint": "Niedrigere Zahlen werden zuerst geprüft. Bei Gleichstand gewinnt die genauere Domain.",
 	"admin_publish": "Veröffentlichen",
-	"admin_published": "Veröffentlicht",
 	"admin_answer_owner": "Verantwortlich",
 	"admin_answer_no_owner": "Niemand",
 	"admin_answer_review_interval": "Prüfintervall (Tage)",
@@ -1237,7 +1231,6 @@
 	"admin_answer_delete_confirm": "Antwort „{name}“ löschen? Ihre Übersetzungen, anderen Formulierungen, Verweise und Zuordnungen zu Rahmenwerken gehen mit ihr verloren, ebenso die Zählung, wie oft sie in Fragebögen übernommen wurde. Das lässt sich nicht rückgängig machen.",
 	"admin_answer_delete_confirm_live": "Antwort „{name}“ löschen? Sie verschwindet von der FAQ-Seite des Portals, und ihre Übersetzungen, anderen Formulierungen, Verweise und Zuordnungen zu Rahmenwerken gehen mit ihr verloren, ebenso die Zählung, wie oft sie in Fragebögen übernommen wurde. Das lässt sich nicht rückgängig machen.",
 	"admin_error_auto_send_unpublished": "Veröffentlichen Sie die Antwort, bevor Sie sie für den Versand ohne Prüfung freigeben.",
-	"admin_published_at": "Veröffentlicht am",
 	"admin_purge": "Personenbezogene Daten löschen",
 	"admin_purge_already": "Die Daten dieser Person wurden bereits gelöscht.",
 	"admin_purge_confirm": "Jetzt löschen? Das lässt sich nicht rückgängig machen.",
@@ -1349,16 +1342,6 @@
 		}
 	],
 	"admin_scope_empty": "Nichts",
-	"admin_scope_group_count": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} Dokumentgruppe",
-				"countPlural=other": "{count} Dokumentgruppen"
-			}
-		}
-	],
 	"admin_search": "Suchen",
 	"admin_sign_in_description": "Der Identitätsanbieter, der Personen in der Konsole anmeldet und, sofern SCIM eingeschaltet ist, den Zugang ausscheidender Personen beendet.",
 	"admin_sign_in_settings": "Anmeldung",
@@ -1465,7 +1448,6 @@
 	"admin_update_column_announces": "Kündigt an",
 	"admin_update_announced_item_added": "Aufnahme: {name}",
 	"admin_update_announced_item_removed": "Entfernung: {name}",
-	"admin_update_filtered_empty": "Keine Beiträge in dieser Ansicht.",
 	"admin_view_empty": "In dieser Ansicht ist nichts.",
 	"admin_withdraw": "Zurückziehen",
 	"admin_evidence_add": "Dokument verknüpfen",
@@ -2256,7 +2238,6 @@
 	"subprocessors_data": "Datenkategorien",
 	"subprocessors_from": "Ab {date}",
 	"subprocessors_notice_addition": "Aufnahme nicht angekündigt",
-	"subprocessors_notice_column": "Ankündigung",
 	"subprocessors_notice_removal": "Entfernung nicht angekündigt",
 	"subprocessors_purpose": "Zweck",
 	"subprocessors_region": "Region",

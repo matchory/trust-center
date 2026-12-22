@@ -635,9 +635,6 @@
 		}
 	],
 	"admin_document_status_archived": "Unpublished",
-	"admin_document_takedown": "Unpublish or delete",
-	"admin_document_takedown_body": "Deleting removes the document and all its files for good. Its entries in the audit log stay.",
-	"admin_document_takedown_confirm": "I understand the document and all its files will be deleted for good",
 	"admin_document_takedown_delete_blocked": "To delete it, unpublish it first.",
 	"admin_document_takedown_unpublish_body": [
 		{
@@ -650,7 +647,6 @@
 		}
 	],
 	"admin_document_takedown_unpublish_body_none": "Links to download it stop working at once, and it leaves the portal within {seconds} seconds. No active grant includes it. Its files and history stay, and you can publish it again.",
-	"admin_document_tier_summary": "Tier: {tier}",
 	"admin_document_unpublish": "Unpublish",
 	"admin_document_visibility": "Access",
 	"admin_document_visibility_public": "Public: while it is published, anyone can download it from the portal.",
@@ -711,7 +707,6 @@
 	"admin_fact_asserted_by": "Reported by",
 	"admin_fact_no_rule": "No access rule requires this label for this domain. acme.example and *.acme.example count as different domains.",
 	"admin_facts_intro": "External systems report facts as API clients; they cannot be added here. Deleting one changes only requests decided afterwards. Access already granted stays.",
-	"admin_file": "File",
 	"admin_file_drop": "Drop a PDF here, or choose one",
 	"admin_file_pages": [
 		{
@@ -1053,7 +1048,6 @@
 	"admin_priority": "Priority",
 	"admin_priority_hint": "Lower numbers are checked first. On a tie, the more specific domain wins.",
 	"admin_publish": "Publish",
-	"admin_published": "Published",
 	"admin_answer_owner": "Owner",
 	"admin_answer_no_owner": "Nobody",
 	"admin_answer_review_interval": "Review interval (days)",
@@ -1237,7 +1231,6 @@
 	"admin_answer_delete_confirm": "Delete the answer “{name}”? Its translations, other phrasings, references and framework mappings go with it, as does the count of how often it was used in questionnaires. This cannot be undone.",
 	"admin_answer_delete_confirm_live": "Delete the answer “{name}”? It disappears from the portal’s FAQ page, and its translations, other phrasings, references and framework mappings go with it, as does the count of how often it was used in questionnaires. This cannot be undone.",
 	"admin_error_auto_send_unpublished": "Publish the answer before approving it for sending without review.",
-	"admin_published_at": "Published on",
 	"admin_purge": "Erase personal data",
 	"admin_purge_already": "This person's data has already been erased.",
 	"admin_purge_confirm": "Erase now? This cannot be undone.",
@@ -1349,16 +1342,6 @@
 		}
 	],
 	"admin_scope_empty": "Nothing",
-	"admin_scope_group_count": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} document group",
-				"countPlural=other": "{count} document groups"
-			}
-		}
-	],
 	"admin_search": "Search",
 	"admin_sign_in_description": "The identity provider that signs people in to the console and, through SCIM when it is on, ends access for people who leave.",
 	"admin_sign_in_settings": "Sign-in",
@@ -1465,7 +1448,6 @@
 	"admin_update_column_announces": "Announces",
 	"admin_update_announced_item_added": "Addition: {name}",
 	"admin_update_announced_item_removed": "Removal: {name}",
-	"admin_update_filtered_empty": "No updates in this view.",
 	"admin_view_empty": "Nothing in this view.",
 	"admin_withdraw": "Withdraw",
 	"admin_evidence_add": "Link a document",
@@ -2256,7 +2238,6 @@
 	"subprocessors_data": "Data categories",
 	"subprocessors_from": "From {date}",
 	"subprocessors_notice_addition": "Addition not announced",
-	"subprocessors_notice_column": "Notice",
 	"subprocessors_notice_removal": "Removal not announced",
 	"subprocessors_purpose": "Purpose",
 	"subprocessors_region": "Region",
