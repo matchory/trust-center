@@ -3,12 +3,12 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
+import { seedDocument, seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
-// Every submit names a document that does not exist, so one that passes the form's checks is still
-// refused for its scope and leaves no requester behind.
+// Unless a test seeds one, every submit names a document that does not exist, so one that passes the
+// form's checks is still refused for its scope and leaves no requester behind.
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -31,11 +31,19 @@ async function modules() {
 
 const staffIds: string[] = [];
 const requesterIds: string[] = [];
+const documentIds: string[] = [];
 
 async function staffMember(): Promise<string> {
 	const { db } = await modules();
 	const id = await seedStaff(db);
 	staffIds.push(id);
+	return id;
+}
+
+async function nameableDocument(tier: 'request' | 'nda'): Promise<string> {
+	const { db } = await modules();
+	const id = await seedDocument(db, { slug: `invite-action-${randomUUID()}`, tier });
+	documentIds.push(id);
 	return id;
 }
 
@@ -45,6 +53,13 @@ afterAll(async () => {
 	for (const id of requesterIds) {
 		await db.delete(schema.accessGrant).where(eq(schema.accessGrant.requesterId, id));
 		await db.delete(schema.requester).where(eq(schema.requester.id, id));
+	}
+	for (const id of documentIds) {
+		const [row] = await db
+			.delete(schema.document)
+			.where(eq(schema.document.id, id))
+			.returning({ categoryId: schema.document.categoryId });
+		await db.delete(schema.documentCategory).where(eq(schema.documentCategory.id, row!.categoryId));
 	}
 	for (const id of staffIds) {
 		await db.delete(schema.rateLimit).where(eq(schema.rateLimit.key, rateLimitKey('invite', id)));
@@ -62,11 +77,25 @@ async function token(staffId: string, options: { session?: string; issuedAt?: nu
 }
 
 async function invite(staffId: string, email: string, formToken?: string, empty = false) {
+	return post(staffId, formToken, (form) => {
+		for (const address of email.split('\n')) {
+			form.append('email', address);
+			form.append('name', '');
+			form.append('company', '');
+		}
+		if (!empty) form.set('documentIds', randomUUID());
+	});
+}
+
+async function post(
+	staffId: string,
+	formToken: string | undefined,
+	fill: (form: FormData) => void
+) {
 	const { actions } = await import('../../src/routes/(admin)/admin/grants/new/+page.server');
 	const form = new FormData();
-	form.set('email', email);
+	fill(form);
 	form.set('termDays', '30');
-	if (!empty) form.set('documentIds', randomUUID());
 	form.set('token', formToken ?? (await token(staffId)));
 
 	const event = fakeRequestEvent({
@@ -233,6 +262,48 @@ describe('the invitation form', () => {
 		expect(fine).toMatchObject({ status: 400, data: { field: 'scope' } });
 	});
 
+	it('refuses more addresses than one form may send, from the plain field too', async () => {
+		const { MAX_BULK_INVITES } = await import('../../src/lib/admin/invite-addresses');
+		const staffId = await staffMember();
+
+		const refused = (await post(staffId, undefined, (form) => {
+			form.set('addresses', addresses(MAX_BULK_INVITES + 1).replaceAll('\n', ', '));
+			form.set('documentIds', randomUUID());
+		})) as Failure;
+		expect(refused).toMatchObject({ status: 400, data: { field: 'email', message: 'too_many' } });
+		expect(await counted(staffId)).toBe(0);
+	});
+
+	it('refuses chips whose names or companies do not line up with their addresses', async () => {
+		const staffId = await staffMember();
+
+		const refused = (await post(staffId, undefined, (form) => {
+			form.append('email', `a-${randomUUID()}@invite-action.example`);
+			form.append('email', `b-${randomUUID()}@invite-action.example`);
+			form.append('name', 'Only One');
+			form.append('company', '');
+			form.append('company', '');
+			form.set('documentIds', randomUUID());
+		})) as Failure;
+		expect(refused).toMatchObject({ status: 400, data: { field: 'invitee' } });
+		expect(await counted(staffId)).toBe(0);
+	});
+
+	it('reads the plain field a browser without JavaScript sends, and invites an address once', async () => {
+		const staffId = await staffMember();
+		const chip = `chip-${randomUUID()}@invite-action.example`;
+		const typed = `typed-${randomUUID()}@invite-action.example`;
+
+		const answered = (await post(staffId, undefined, (form) => {
+			form.append('email', chip);
+			form.append('name', '');
+			form.append('company', '');
+			form.set('addresses', `${chip.toUpperCase()}, ${typed}`);
+			form.set('documentIds', randomUUID());
+		})) as { invited: { email: string }[] };
+		expect(answered.invited.map((row) => row.email)).toEqual([chip, typed]);
+	});
+
 	it('refuses a token that is another person’s, another session’s, forged or an hour old', async () => {
 		const staffId = await staffMember();
 		const colleague = await staffMember();
@@ -249,5 +320,54 @@ describe('the invitation form', () => {
 			expect(refused.data.token).toEqual(expect.any(String));
 		}
 		expect(await counted(staffId)).toBe(0);
+	});
+
+	it('names a missing standard agreement, not an empty scope, for one address too', async () => {
+		const { db } = await modules();
+		const { defaultTemplateId, setDefaultTemplateId } =
+			await import('../../src/lib/server/nda/settings');
+		const before = await defaultTemplateId(db);
+		const documentId = await nameableDocument('nda');
+		const staffId = await staffMember();
+		try {
+			await setDefaultTemplateId(db, null);
+			const refused = await post(staffId, undefined, (form) => {
+				form.set('addresses', addresses(1));
+				form.set('documentIds', documentId);
+			});
+			expect(refused).toMatchObject({
+				status: 409,
+				data: { field: 'scope', message: 'no_default' }
+			});
+		} finally {
+			await setDefaultTemplateId(db, before);
+		}
+	});
+
+	it('reports one invitation whose mail was not queued, and keeps its cost', async () => {
+		const queue = await import('../../src/lib/server/mail/queue');
+		const failing = vi.spyOn(queue, 'enqueueEmail').mockRejectedValue(new Error('queue down'));
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { db, schema } = await modules();
+		const documentId = await nameableDocument('request');
+		const staffId = await staffMember();
+		const email = addresses(1);
+		try {
+			const answer = await post(staffId, undefined, (form) => {
+				form.set('addresses', email);
+				form.set('documentIds', documentId);
+			});
+			expect(answer).toEqual({ invited: [{ email, status: 'invited', mailQueued: false }] });
+			expect(await counted(staffId)).toBe(1);
+			const [person] = await db
+				.select({ id: schema.requester.id })
+				.from(schema.requester)
+				.where(eq(schema.requester.email, email));
+			requesterIds.push(person!.id);
+			expect(logged).toHaveBeenCalled();
+		} finally {
+			failing.mockRestore();
+			logged.mockRestore();
+		}
 	});
 });

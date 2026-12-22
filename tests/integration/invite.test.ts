@@ -10,6 +10,7 @@ import {
 	skippedInvitations
 } from '../../src/lib/server/access/requests';
 import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
+import { lookupInvitees, searchInvitees } from '../../src/lib/server/access/invite-lookup';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState, mayDownload } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
@@ -520,6 +521,8 @@ describe('an invitation to a domain a deny rule covers', () => {
 	});
 });
 
+const bare = (...emails: string[]) => emails.map((email) => ({ email, name: '', company: '' }));
+
 describe('inviteRequesters', () => {
 	// `inviteRequesters` sets the address itself, so this one is taken off the cleanup list.
 	function shared() {
@@ -548,7 +551,7 @@ describe('inviteRequesters', () => {
 		const first = address(`one-${stamp}.example`);
 		const second = address(`two-${stamp}.example`);
 
-		const outcomes = await inviteRequesters(db, [first, second], shared());
+		const outcomes = await inviteRequesters(db, bare(first, second), shared());
 
 		expect(outcomes).toEqual([
 			{ email: first, status: 'invited', mailQueued: true },
@@ -585,6 +588,52 @@ describe('inviteRequesters', () => {
 		expect(mail.map((row) => row.template)).toEqual(['invite', 'invite']);
 	});
 
+	it('gives each invitee their own name and company, and keeps them out of the event', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		const first = address(`named-${stamp}.example`);
+		const second = address(`named-${stamp}.example`);
+
+		const outcomes = await inviteRequesters(
+			db,
+			[
+				{ email: first, name: 'Ada Lovelace', company: 'Analytical Ltd' },
+				{ email: second, name: '', company: 'Engine GmbH' }
+			],
+			shared()
+		);
+		expect(outcomes.map((outcome) => outcome.status)).toEqual(['invited', 'invited']);
+
+		const people = await db
+			.select({
+				id: requesterTable.id,
+				email: requesterTable.email,
+				name: requesterTable.name,
+				company: requesterTable.company
+			})
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, [first, second]));
+		expect(Object.fromEntries(people.map((row) => [row.email, [row.name, row.company]]))).toEqual({
+			[first]: ['Ada Lovelace', 'Analytical Ltd'],
+			[second]: ['', 'Engine GmbH']
+		});
+
+		const grants = await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				inArray(
+					accessGrant.requesterId,
+					people.map((row) => row.id)
+				)
+			);
+		const meta = JSON.stringify(
+			(await invitedEvents(grants.map((row) => row.id))).map((e) => e.meta)
+		);
+		for (const personal of ['Ada Lovelace', 'Analytical Ltd', 'Engine GmbH', first, second]) {
+			expect(meta).not.toContain(personal);
+		}
+	});
+
 	it('refuses one address and invites the rest', async () => {
 		const base = `bulk-denied-${randomUUID().slice(0, 8)}.example`;
 		ruleIds.push(
@@ -601,7 +650,7 @@ describe('inviteRequesters', () => {
 		const fine = address(`bulk-fine-${randomUUID().slice(0, 8)}.example`);
 		const denied = address(`sub.${base}`);
 
-		const outcomes = await inviteRequesters(db, ['not-an-address', denied, fine], shared());
+		const outcomes = await inviteRequesters(db, bare('not-an-address', denied, fine), shared());
 
 		expect(outcomes).toEqual([
 			{ email: 'not-an-address', status: 'refused', reason: 'invalid' },
@@ -625,7 +674,7 @@ describe('inviteRequesters', () => {
 	it('reports a scope nobody can be given on every address, and invites nobody', async () => {
 		const only = address(`bulk-empty-${randomUUID().slice(0, 8)}.example`);
 
-		const outcomes = await inviteRequesters(db, [only], {
+		const outcomes = await inviteRequesters(db, bare(only), {
 			...shared(),
 			documentIds: [],
 			tiers: [],
@@ -650,7 +699,7 @@ describe('inviteRequesters', () => {
 			}
 		}) as Db;
 
-		const outcomes = await inviteRequesters(failingQueue, [target], shared());
+		const outcomes = await inviteRequesters(failingQueue, bare(target), shared());
 
 		expect(outcomes).toEqual([{ email: target, status: 'invited', mailQueued: false }]);
 
@@ -674,7 +723,7 @@ describe('inviteRequesters', () => {
 		const tooLong = `someone@${domain}`.padStart(255, 'x');
 		const fine = address(`bulk-short-${randomUUID().slice(0, 8)}.example`);
 
-		const outcomes = await inviteRequesters(db, [tooLong, fine], {
+		const outcomes = await inviteRequesters(db, bare(tooLong, fine), {
 			...shared(),
 			documentIds: [],
 			tiers: [],
@@ -692,7 +741,7 @@ describe('inviteRequesters', () => {
 		const domain = `bulk-many-${randomUUID().slice(0, 8)}.example`;
 		const many = Array.from({ length: MAX_BULK_INVITES + 1 }, () => address(domain));
 
-		await expect(inviteRequesters(db, many, shared())).rejects.toThrow(InviteRejected);
+		await expect(inviteRequesters(db, bare(...many), shared())).rejects.toThrow(InviteRejected);
 
 		const people = await db
 			.select({ id: requesterTable.id })
@@ -730,7 +779,7 @@ describe('an address that already holds access or has asked for it', () => {
 		await expect(inviteRequester(db, input)).rejects.toThrow(InviteSkipped);
 		await expect(inviteRequester(db, input)).rejects.toMatchObject({ reason: 'holds_grant' });
 
-		const outcomes = await inviteRequesters(db, [input.email], input);
+		const outcomes = await inviteRequesters(db, bare(input.email), input);
 		expect(outcomes).toEqual([{ email: input.email, status: 'skipped', reason: 'holds_grant' }]);
 
 		expect(await written(requesterId, input.email)).toEqual(before);
@@ -760,7 +809,7 @@ describe('an address that already holds access or has asked for it', () => {
 		for (const status of ['pending', 'info_requested']) {
 			const requestId = await seedRequest(db, { requesterId: person!.id, status });
 
-			const outcomes = await inviteRequesters(db, [input.email], input);
+			const outcomes = await inviteRequesters(db, bare(input.email), input);
 			expect(outcomes).toEqual([{ email: input.email, status: 'skipped', reason: 'open_request' }]);
 
 			await db.delete(accessRequest).where(eq(accessRequest.id, requestId));
@@ -775,7 +824,7 @@ describe('an address that already holds access or has asked for it', () => {
 		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
 		await seedRequest(db, { requesterId, status: 'denied' });
 
-		const outcomes = await inviteRequesters(db, [input.email], input);
+		const outcomes = await inviteRequesters(db, bare(input.email), input);
 		expect(outcomes).toEqual([{ email: input.email, status: 'invited', mailQueued: true }]);
 	});
 
@@ -805,5 +854,76 @@ describe('an address that already holds access or has asked for it', () => {
 
 		const skipped = await skippedInvitations(db, [held.email.toUpperCase(), fresh]);
 		expect(skipped).toEqual(new Map([[held.email.toUpperCase(), 'holds_grant']]));
+	});
+});
+
+describe('the invitation form’s lookups', () => {
+	const person = (email: string, name: string, company: string, purged = false) => {
+		emails.push(email);
+		return {
+			email,
+			name,
+			company,
+			companyDomain: email.split('@')[1]!,
+			locale: 'de',
+			...(purged ? { purgedAt: new Date() } : {})
+		};
+	};
+
+	it('finds known people by address or name, but never a purged one', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		await db
+			.insert(requesterTable)
+			.values([
+				person(`ada-${stamp}@search-${stamp}.example`, `Ada ${stamp} Lovelace`, 'Engines Ltd'),
+				person(`gone-${stamp}@search-${stamp}.example`, `Gone ${stamp}`, 'Gone KG', true)
+			]);
+
+		expect((await searchInvitees(db, `${stamp} lovelace`)).map((row) => row.email)).toEqual([
+			`ada-${stamp}@search-${stamp}.example`
+		]);
+		expect((await searchInvitees(db, `ada-${stamp}`)).map((row) => row.name)).toEqual([
+			`Ada ${stamp} Lovelace`
+		]);
+		expect(await searchInvitees(db, `gone-${stamp}`)).toEqual([]);
+		expect(
+			await searchInvitees(db, `search-${stamp}`, [`ADA-${stamp}@search-${stamp}.example`])
+		).toEqual([]);
+		expect(await searchInvitees(db, '%%')).toEqual([]);
+		expect(await searchInvitees(db, 'a')).toEqual([]);
+	});
+
+	it('names a known person, and a company only for a domain a rule says is one', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		const ruled = `ruled-${stamp}.example`;
+		const unruled = `unruled-${stamp}.example`;
+		ruleIds.push(
+			await createRule(db, {
+				pattern: ruled,
+				action: 'auto_approve',
+				tiers: [],
+				priority: 10,
+				requiredLabelId: null,
+				note: null
+			})
+		);
+		await db
+			.insert(requesterTable)
+			.values([
+				person(`a@${ruled}`, 'A', 'Ruled GmbH'),
+				person(`b@${ruled}`, 'B', 'Ruled GmbH'),
+				person(`c@${ruled}`, 'C', 'Other Name'),
+				person(`only@${unruled}`, 'Only', 'Only Person Ltd')
+			]);
+
+		expect(await lookupInvitees(db, [`A@${ruled}`, `new@${ruled}`, `new@${unruled}`])).toEqual([
+			{
+				email: `a@${ruled}`,
+				known: { email: `a@${ruled}`, name: 'A', company: 'Ruled GmbH' },
+				company: 'Ruled GmbH'
+			},
+			{ email: `new@${ruled}`, known: null, company: 'Ruled GmbH' },
+			{ email: `new@${unruled}`, known: null, company: null }
+		]);
 	});
 });
