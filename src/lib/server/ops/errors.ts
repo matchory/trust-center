@@ -12,12 +12,20 @@ export type OpErrorCode =
 /**
  * Why an `invalid` input or a `conflict` was refused, where a transport words
  * it: a text past its bound, a list past its bound, a NUL, a stored translation
- * sent empty (`not_removable`: none can be removed), or a version that is no
- * longer the row's (`stale`, which the JSON API answers differently from
+ * sent empty (`not_removable`: none can be removed), a waiting request an
+ * earlier version stored that no longer says what was asked (`outdated`), or a
+ * version that is no longer the row's (`stale`, which the JSON API answers differently from
  * a taken value). A code rather than the schema's message, so rewording a
  * message cannot change what a page says.
  */
-export const OP_ERROR_REASONS = ['too_long', 'too_many', 'nul', 'not_removable', 'stale'] as const;
+export const OP_ERROR_REASONS = [
+	'too_long',
+	'too_many',
+	'nul',
+	'not_removable',
+	'outdated',
+	'stale'
+] as const;
 export type OpErrorReason = (typeof OP_ERROR_REASONS)[number];
 
 export interface OpErrorDetail {

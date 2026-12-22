@@ -172,7 +172,11 @@ export const actions: Actions = {
 			// It ran and refused (a stale version, a taken slug): recorded as
 			// failed, and the person is told why rather than shown a success.
 			if (result.outcome === 'failed') {
-				return fail(409, { message: result.error?.code ?? 'failed', pendingId: pendingId.data });
+				const { error: cause } = result;
+				return fail(409, {
+					message: cause?.reason === 'outdated' ? cause.reason : (cause?.code ?? 'failed'),
+					pendingId: pendingId.data
+				});
 			}
 		} catch (cause) {
 			return decisionFailure(cause);

@@ -39,6 +39,7 @@
 	"admin_agents_pending_empty_message": "Änderungen, die ein Agent nicht allein vornehmen darf, warten hier auf Sie.",
 	"admin_agents_pending_field": "Vorgeschlagen: {field} ({locale})",
 	"admin_agents_pending_failed": "Die Änderung ließ sich nicht durchführen ({reason}). Bitten Sie den Agenten, es erneut zu versuchen.",
+	"admin_agents_pending_outdated": "Diese Anfrage stammt aus der Zeit vor einer Aktualisierung des Trust Centers und lässt sich nicht mehr so ausführen, wie sie gestellt wurde. Es wurde nichts geändert. Bitten Sie den Agenten, sie neu zu stellen.",
 	"admin_agents_pending_from": "Angefragt von {host} am {date}",
 	"admin_agents_pending_none": "Nichts zu bestätigen",
 	"admin_agents_reallow": "Wieder erlauben",

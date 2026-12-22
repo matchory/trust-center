@@ -39,6 +39,7 @@
 	"admin_agents_pending_empty_message": "Changes an agent may not make on its own wait here for you.",
 	"admin_agents_pending_field": "Proposed {field} ({locale})",
 	"admin_agents_pending_failed": "This change could not be made ({reason}). Ask the agent to try again.",
+	"admin_agents_pending_outdated": "This request was made before the Trust Center was updated and can no longer be carried out as it was asked. Nothing was changed. Ask the agent to make it again.",
 	"admin_agents_pending_from": "Asked by {host} on {date}",
 	"admin_agents_pending_none": "Nothing to confirm",
 	"admin_agents_reallow": "Allow again",
