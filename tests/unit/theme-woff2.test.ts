@@ -38,6 +38,25 @@ describe('toWoff2', () => {
 		}
 	});
 
+	// Table records may all point at the same bytes, so a small file can ask
+	// for a buffer of any size.
+	it('refuses a small file whose tables add up to a huge font', async () => {
+		const tables = 2000;
+		const body = 65_536;
+		const start = 12 + 16 * tables;
+		const file = new Uint8Array(start + body);
+		const data = new DataView(file.buffer);
+		data.setUint32(0, 0x00010000);
+		data.setUint16(4, tables);
+		for (let index = 0; index < tables; index++) {
+			const record = 12 + 16 * index;
+			data.setUint32(record, 0x41410000 + index);
+			data.setUint32(record + 8, start);
+			data.setUint32(record + 12, body);
+		}
+		expect(await toWoff2(file)).toBeNull();
+	});
+
 	it('returns a WOFF2 as it is, and refuses what is not a font', async () => {
 		const woff2 = await fixture('fixture-serif-400.woff2');
 		expect(await toWoff2(woff2)).toBe(woff2);

@@ -192,6 +192,9 @@
 			use:enhance={guardSubmit}
 			class="grid gap-6"
 		>
+			<!-- The default button: Enter in a field submits the form by its first
+			     submit button, which must be the save, never the logo's removal. -->
+			<button type="submit" hidden tabindex="-1" aria-hidden="true"></button>
 			<!-- The version this page loaded: saving over a newer one is refused
 			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={item.updatedAt.toISOString()} />

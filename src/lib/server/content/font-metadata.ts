@@ -21,7 +21,7 @@ export interface FontMetadata {
 	style: 'normal' | 'italic';
 }
 
-/** Past this, decompressing a WOFF or WOFF2 is refused: a bound on what an upload can inflate to. */
+/** Past this, a font's tables are refused, compressed or not: a bound on what an upload can grow to. */
 const MAX_TABLES_BYTES = 32 * 1024 * 1024;
 
 const ITALIC = 1 << 0;
@@ -127,10 +127,15 @@ function sfntTables(bytes: Uint8Array, wanted: Set<string> | null = WANTED): Tab
 	const data = view(bytes);
 	const count = data.getUint16(4);
 	const tables: Tables = new Map();
+	let total = 0;
 	for (let index = 0; index < count; index++) {
 		const record = 12 + 16 * index;
 		const tag = tagAt(data, record);
 		if (wanted && !wanted.has(tag)) continue;
+		// Records may overlap, so the file's own size bounds nothing: thousands
+		// of them over the same bytes add up to a font of any size.
+		total += data.getUint32(record + 12);
+		if (total > MAX_TABLES_BYTES) throw new RangeError('tables too large');
 		tables.set(tag, slice(bytes, data.getUint32(record + 8), data.getUint32(record + 12)));
 	}
 	return tables;

@@ -184,6 +184,25 @@ describe('declaredIcons', () => {
 		]);
 	});
 
+	// The page is a stranger's, up to 256 KB of it: a scan that starts over at
+	// every character of a long run would hold the whole server.
+	it('reads a page made to be slow in no time, and still finds the icon after it', () => {
+		const icon = '<link rel="icon" href="/x.ico">';
+		const run = 100_000;
+		for (const page of [
+			`<link ${'a'.repeat(run)}>${icon}`,
+			`<link x=1${' '.repeat(run)}y>${icon}`,
+			`${'<link '.repeat(run / 6)}>${icon}`,
+			`${icon}${'<link '.repeat(run / 6)}`
+		]) {
+			const started = performance.now();
+			expect(declaredIcons(page, base, 'acme.example').map((url) => url.pathname)).toEqual([
+				'/x.ico'
+			]);
+			expect(performance.now() - started).toBeLessThan(250);
+		}
+	});
+
 	it('unescapes an address once', () => {
 		const html = '<link rel="icon" href="/x.ico?q=&amp;lt;">';
 		expect(declaredIcons(html, base, 'acme.example').map((url) => url.search)).toEqual(['?q=&lt;']);

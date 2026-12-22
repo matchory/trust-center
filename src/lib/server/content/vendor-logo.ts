@@ -64,6 +64,27 @@ interface Icon {
 
 const ATTRIBUTE = /([a-zA-Z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
 
+/** A `<link>` longer than this names no icon worth having. */
+const MAX_TAG = 4096;
+
+/**
+ * The `<link …>` tags of a page, by searching for their ends rather than with
+ * one pattern: `ATTRIBUTE`, and a pattern for the tag, start over at each
+ * character of a run they cannot finish, and the page is a stranger's, so a
+ * long run would hold the whole server for minutes. One pass over the page,
+ * and what a tag's attributes are read from is short.
+ */
+function* linkTags(head: string): Generator<string> {
+	const start = /<link\b/gi;
+	while (start.exec(head)) {
+		const from = start.lastIndex;
+		const end = head.indexOf('>', from);
+		if (end === -1) return;
+		if (end - from <= MAX_TAG) yield head.slice(from, end);
+		start.lastIndex = end;
+	}
+}
+
 const ENTITY: Record<string, string> = {
 	'&amp;': '&',
 	'&quot;': '"',
@@ -93,7 +114,7 @@ function unescapeHtml(value: string): string {
 export function declaredIcons(html: string, page: URL, domain: string): URL[] {
 	const head = html.split(/<\/head\s*>/i, 1)[0]!;
 	const icons: Icon[] = [];
-	for (const [tag] of head.matchAll(/<link\b[^>]*>/gi)) {
+	for (const tag of linkTags(head)) {
 		const attributes = new Map<string, string>();
 		for (const match of tag.matchAll(ATTRIBUTE)) {
 			attributes.set(match[1]!.toLowerCase(), match[2] ?? match[3] ?? match[4] ?? '');

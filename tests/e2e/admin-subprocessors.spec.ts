@@ -415,6 +415,71 @@ test.describe('subprocessor editor', () => {
 		}
 	});
 
+	// The lookup takes seconds: a file chosen meanwhile is the person's choice,
+	// and the answer must not replace it.
+	test('a file chosen while the website is asked is kept', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id } = await seed(fx);
+			await signInAsAdmin(page);
+			let answer!: () => void;
+			const held = new Promise<void>((resolve) => (answer = resolve));
+			await page.route('**/admin/subprocessors/logo', async (route) => {
+				await held;
+				await route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+			});
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+			await page.getByTestId('subprocessor-domain').fill('hetzner.example');
+			await page.getByTestId('subprocessor-domain').blur();
+			const lookup = page.getByTestId('subprocessor-logo-lookup');
+			await expect(lookup).toBeDisabled();
+
+			const status = page.getByTestId('subprocessor-logo-status');
+			await page
+				.getByTestId('subprocessor-logo-file')
+				.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+			await expect(status).toHaveText('Wird beim Speichern übernommen.');
+
+			const answered = page.waitForResponse('**/admin/subprocessors/logo');
+			answer();
+			await (await answered).finished();
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			expect(await row(fx.db, id)).toMatchObject({ logoSource: 'uploaded' });
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// Enter submits a form by its first submit button, and the logo's "remove"
+	// stands before the save.
+	test('Enter in a field saves, and leaves the logo where it is', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { id } = await seed(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
+			await page
+				.getByTestId('subprocessor-logo-file')
+				.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('subprocessor-logo-remove')).toBeVisible();
+
+			const name = page.getByTestId('subprocessor-name');
+			await name.fill('Umbenannt GmbH');
+			const saved = page.waitForResponse((response) => response.url().includes('?/save'), {
+				timeout: 5_000
+			});
+			await name.press('Enter');
+			await saved;
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+			const after = await row(fx.db, id);
+			expect(after.name).toBe('Umbenannt GmbH');
+			expect(after.logoStorageKey).not.toBeNull();
+		} finally {
+			await fx.close();
+		}
+	});
+
 	// The confirmation says what goes: the portal's listing, the updates'
 	// mention of it, and its logo.
 	test('delete names what is lost, and lands on the list', async ({ page }) => {

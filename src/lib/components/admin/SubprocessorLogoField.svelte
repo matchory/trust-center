@@ -124,6 +124,7 @@
 	function picked(input: HTMLInputElement) {
 		const file = input.files?.[0];
 		if (!file) return;
+		forgetLookup();
 		if (!acceptable(file)) {
 			input.value = '';
 			lookup = 'file-refused';
@@ -132,6 +133,12 @@
 		lookup = 'idle';
 		stage(file, 'uploaded', null);
 	}
+
+	/**
+	 * A lookup still out no longer has a say: a choice made while it ran is the
+	 * person's, and its answer would replace the file they picked.
+	 */
+	const forgetLookup = () => (looked = null);
 
 	async function fetchLogo(value: string) {
 		looked = value;
@@ -144,10 +151,11 @@
 				body: JSON.stringify({ domain: value })
 			});
 		} catch {
-			lookup = 'failed';
+			if (looked === value) lookup = 'failed';
 			return;
 		}
-		// The person may have typed another domain meanwhile; that lookup decides.
+		// The person may have typed another domain meanwhile, whose lookup
+		// decides, or chosen a file or removed the logo (`forgetLookup`).
 		if (looked !== value) return;
 		if (!response.ok) {
 			lookup =
@@ -161,6 +169,7 @@
 			return;
 		}
 		const blob = await response.blob();
+		if (looked !== value) return;
 		const file = new File([blob], `${value}-logo`, { type: blob.type });
 		const transfer = new DataTransfer();
 		transfer.items.add(file);
@@ -188,6 +197,7 @@
 		// Without JavaScript the button submits the save with the removal; with
 		// it, the removal waits for the save like every other change.
 		event.preventDefault();
+		forgetLookup();
 		hold();
 		release();
 		clearFile();
@@ -197,6 +207,7 @@
 	}
 
 	function undo() {
+		forgetLookup();
 		release();
 		clearFile();
 		staged = null;
