@@ -97,6 +97,16 @@ test.describe('admin document groups', () => {
 		const chips = page.locator('[data-testid^="members-chip-"]');
 		await expect(chips).toContainText(`doc-${suffix}`);
 
+		// The chip's title leads to the document; removing is a button of its own,
+		// the next stop for the keyboard, with its own name.
+		const link = chips.getByRole('link', { name: `doc-${suffix}`, exact: true });
+		await expect(link).toHaveAttribute('href', /\/de\/admin\/documents\/[0-9a-f-]{36}$/);
+		await link.focus();
+		await page.keyboard.press('Tab');
+		await expect(
+			chips.getByRole('button', { name: `doc-${suffix} entfernen`, exact: true })
+		).toBeFocused();
+
 		// And from the group's side: removed here, in the one save.
 		await page.locator('[data-remove]').first().click();
 		await expect(page.getByTestId('save-bar-changes')).toContainText('Dokumente in dieser Gruppe');

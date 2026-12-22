@@ -28,7 +28,8 @@
 		selected,
 		label = m.admin_evidence(),
 		none = m.admin_evidence_none(),
-		add: addLabel = m.admin_evidence_add()
+		add: addLabel = m.admin_evidence_add(),
+		href = null
 	}: {
 		/** Also the prefix of the picker's test ids. */
 		name: 'evidence' | 'members';
@@ -41,6 +42,13 @@
 		none?: string;
 		/** The button that opens the search. */
 		add?: string;
+		/**
+		 * Where a chosen document's title leads, when the list is also the way to
+		 * them. The link is the title alone and the remove button keeps its own
+		 * name ("… entfernen"), so the two are separate stops for a keyboard and
+		 * read apart by a screen reader.
+		 */
+		href?: ((id: string) => string) | null;
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
@@ -119,7 +127,11 @@
 					class="inline-flex items-center gap-2 rounded-full border border-line bg-panel-muted py-1 pr-1 pl-3 text-sm"
 				>
 					<FileText size={14} class="shrink-0 text-ink-muted" aria-hidden="true" />
-					<span class="text-ink">{doc.title}</span>
+					{#if href}
+						<a href={href(doc.id)} class="text-ink underline underline-offset-4">{doc.title}</a>
+					{:else}
+						<span class="text-ink">{doc.title}</span>
+					{/if}
 					<span class="text-ink-muted">{doc.tier}</span>
 					<button
 						type="button"

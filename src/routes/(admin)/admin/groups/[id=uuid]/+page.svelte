@@ -56,6 +56,7 @@
 				label={m.admin_group_members()}
 				none={m.admin_group_members_none()}
 				add={m.admin_group_members_add()}
+				href={(id) => localizePath(`/admin/documents/${id}`, data.locale)}
 			/>
 			{#if form?.field === 'members'}
 				<p class="text-danger">{m.admin_error_missing_document()}</p>

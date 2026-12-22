@@ -171,6 +171,9 @@ export async function setGroupAgreement(
  * rather than each holding what the other waits for; and their version moves,
  * so an editor open on one of them, which saves its whole group list, is
  * refused as stale instead of undoing this.
+ *
+ * A document deleted since the page loaded is no longer there to join, and is
+ * left out of the insert and of the answer: the person's other changes stand.
  */
 export async function changeGroupMembers(
 	db: Db,
@@ -187,15 +190,14 @@ export async function changeGroupMembers(
 		.orderBy(asc(document.id))
 		.for('update');
 	const exists = new Set(locked.map((row) => row.id));
+	const joining = add.filter((id) => exists.has(id));
 	const added =
-		add.length === 0
+		joining.length === 0
 			? []
 			: (
 					await db
 						.insert(documentGroup)
-						.values(
-							add.filter((id) => exists.has(id)).map((documentId) => ({ documentId, groupId }))
-						)
+						.values(joining.map((documentId) => ({ documentId, groupId })))
 						.onConflictDoNothing()
 						.returning({ id: documentGroup.documentId })
 				).map((row) => row.id);

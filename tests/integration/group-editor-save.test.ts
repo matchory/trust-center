@@ -1,0 +1,118 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { fakeRequestEvent } from '../helpers/request-event';
+import { SeededRows, seedStaff } from '../setup/fixtures';
+
+/**
+ * The document group editor's save when a document picked on the page was
+ * deleted before the save arrived: the rest of the save lands, and neither the
+ * group nor the log names a document that did not join it.
+ */
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'group-editor-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const groups = await import('../../src/lib/server/access/groups');
+	const documents = await import('../../src/lib/server/content/documents');
+	return { db: getDb(), schema, groups, documents };
+}
+
+const seeded = new SeededRows();
+const groupIds: string[] = [];
+let staffId: string;
+let categoryId: string;
+
+beforeAll(async () => {
+	const { db, documents } = await modules();
+	staffId = await seedStaff(db);
+	categoryId = await documents.createCategory(db, { slug: `group-save-${randomUUID()}` });
+	seeded.categories.push(categoryId);
+});
+
+afterAll(async () => {
+	const { db, schema } = await modules();
+	for (const id of groupIds)
+		await db.delete(schema.accessGroup).where(eq(schema.accessGroup.id, id));
+	await seeded.cleanUp(db);
+	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
+});
+
+/** A group, one document that exists and one deleted after the page loaded. */
+async function loadedPage() {
+	const { db, schema, groups, documents } = await modules();
+	const groupId = await groups.createGroup(db, { slug: `save-${randomUUID()}` });
+	groupIds.push(groupId);
+	const kept = await documents.createDocument(db, { slug: `kept-${randomUUID()}`, categoryId });
+	const gone = await documents.createDocument(db, { slug: `gone-${randomUUID()}`, categoryId });
+	const { updatedAt } = (await groups.getGroup(db, groupId))!;
+	await db.delete(schema.document).where(eq(schema.document.id, gone));
+	return { groupId, kept, gone, version: updatedAt.toISOString() };
+}
+
+async function addMembers(groupId: string, version: string, members: string[]) {
+	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
+	const form = new FormData();
+	form.set('expectedUpdatedAt', version);
+	form.set('_changed', 'members');
+	for (const id of members) form.append('members', id);
+	const event = fakeRequestEvent({
+		params: { id: groupId },
+		locals: { staff: { id: staffId }, locale: 'de' } as never
+	});
+	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+	return (actions.save as (event: unknown) => Promise<unknown>)({ ...event, request });
+}
+
+async function memberEvents(groupId: string) {
+	const { db, schema } = await modules();
+	return db
+		.select({ meta: schema.auditEvent.meta })
+		.from(schema.auditEvent)
+		.where(
+			and(
+				eq(schema.auditEvent.action, 'access_group.members.updated'),
+				eq(schema.auditEvent.subjectId, groupId)
+			)
+		);
+}
+
+it('adding only a document deleted meanwhile changes and records nothing', async () => {
+	const { db, groups } = await modules();
+	const { groupId, gone, version } = await loadedPage();
+
+	expect(await addMembers(groupId, version, [gone])).toEqual({ saved: true });
+
+	const group = (await groups.getGroup(db, groupId))!;
+	expect(group.documentIds).toEqual([]);
+	expect(group.updatedAt.toISOString()).toBe(version);
+	expect(await memberEvents(groupId)).toEqual([]);
+});
+
+it('adding a deleted document and one that exists adds, and records, only that one', async () => {
+	const { db, groups } = await modules();
+	const { groupId, kept, gone, version } = await loadedPage();
+
+	expect(await addMembers(groupId, version, [gone, kept])).toEqual({ saved: true });
+
+	expect((await groups.getGroup(db, groupId))!.documentIds).toEqual([kept]);
+	const [event, ...more] = await memberEvents(groupId);
+	expect(event!.meta).toMatchObject({ added: [kept], removed: [] });
+	expect(more).toEqual([]);
+});
