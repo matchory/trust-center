@@ -397,6 +397,8 @@ export async function outstandingAgreements(
 		locale: string;
 		scope: AcceptanceScope;
 		now?: Date;
+		/** Only what this one grant owes, for a mail that speaks of that grant. */
+		grantId?: string;
 	}
 ): Promise<OutstandingAgreement[]> {
 	const [person] = await db
@@ -413,7 +415,11 @@ export async function outstandingAgreements(
 	// `agreementOwed` reads it: the accept page refuses anything else.
 	const owed = await owedAgreements(
 		db,
-		and(eq(accessGrant.requesterId, requesterId), grantIsLive(options.now ?? new Date()))
+		and(
+			eq(accessGrant.requesterId, requesterId),
+			grantIsLive(options.now ?? new Date()),
+			options.grantId ? eq(accessGrant.id, options.grantId) : undefined
+		)
 	);
 	const required = [
 		...(await signableAgreements(

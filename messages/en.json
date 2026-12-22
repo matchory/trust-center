@@ -1887,6 +1887,7 @@
 			}
 		}
 	],
+	"mail_invite_body_unavailable": "{organization} has given you access to documents in its Trust Center. Somebody at {organization} set this up for you. The documents are not available at the moment. Once they are, you will find them on your access page.\n\nYour access page:\n{url}\n\nThe link works once and is valid for {lifetime}. If an agreement covers these documents, you will be asked to read and accept it before anything can be downloaded. If you were not expecting this message, ignore it — nothing happens until the link is used.",
 	"mail_invite_subject": "{organization} has given you access to its Trust Center",
 	"mail_nda_record_body": "Attached is the record of the agreement to {agreement}: the text as it stood when it was accepted, and the details of the acceptance.\n\nKeep it for your files.",
 	"mail_nda_record_subject": "Record of agreement: {agreement}",
@@ -1923,6 +1924,9 @@
 		}
 	],
 	"mail_request_approved_subject": "Your documents are ready",
+	"mail_request_approved_unavailable_subject": "Your request is approved",
+	"mail_request_approved_unavailable_body": "Your request has been approved. The documents are not available at the moment. Your access begins once they are. If an agreement covers them by then, it begins when you have accepted it.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}.",
+	"mail_request_approved_unavailable_body_running": "Your request has been approved, and your access runs until {expiresAt}. The documents are not available at the moment. Once they are, you will find them on your access page.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}.",
 	"mail_request_denied_body": "We cannot approve your request.\n\n{reason}",
 	"mail_request_denied_body_no_reason": "We cannot approve your request.",
 	"mail_request_denied_subject": "About your document request",

@@ -12,6 +12,10 @@ export const MAIL_TEMPLATES = [
 	// phase an approval sometimes means one step remains, and the two land the
 	// reader in different places — the documents, or the agreement.
 	'request_acceptance_required',
+	// Approved with nothing to open and nothing to accept: every document it
+	// covers is withdrawn or not published yet. Neither of the two above is
+	// true then, and the reader has no step to take.
+	'request_approved_unavailable',
 	'request_denied',
 	// "Send a question" on the decision rail. Not a decision: the request stays
 	// open, and the answer goes to a person by email rather than into the app.
@@ -189,6 +193,15 @@ function renderBody(
 				subject: m.mail_request_acceptance_required_subject({}, options),
 				text: m.mail_request_acceptance_required_body({ url, agreementCount, lifetime }, options)
 			};
+		case 'request_approved_unavailable':
+			// Two bodies, by whether the term has begun: one that has not has no
+			// end to name, and is told what begins it.
+			return {
+				subject: m.mail_request_approved_unavailable_subject({}, options),
+				text: expiresAt
+					? m.mail_request_approved_unavailable_body_running({ url, expiresAt, lifetime }, options)
+					: m.mail_request_approved_unavailable_body({ url, lifetime }, options)
+			};
 		case 'request_denied': {
 			// Two bodies, as `request_question` has: a decision saved without a
 			// reason would otherwise end the mail in an empty paragraph.
@@ -225,7 +238,12 @@ function renderBody(
 			// in this list exposes staff identity to a requester.
 			return {
 				subject: m.mail_invite_subject({ organization }, options),
-				text: m.mail_invite_body({ organization, documentCount, url, lifetime }, options)
+				// With nothing published in its scope yet, "0 documents" to open would
+				// be the first thing this reader ever hears from the organisation.
+				text:
+					documentCount > 0
+						? m.mail_invite_body({ organization, documentCount, url, lifetime }, options)
+						: m.mail_invite_body_unavailable({ organization, url, lifetime }, options)
 			};
 		case 'access_started':
 			return {

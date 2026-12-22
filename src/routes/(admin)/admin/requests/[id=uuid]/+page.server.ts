@@ -25,6 +25,7 @@ import {
 	RequirementNotRenderable,
 	type RequirementChoice
 } from '#lib/server/nda/requirements.ts';
+import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
 import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
@@ -120,7 +121,11 @@ async function notifyRequester(
 	requesterId: string,
 	email: string,
 	locale: string,
-	template: 'request_approved' | 'request_acceptance_required' | 'request_denied',
+	template:
+		| 'request_approved'
+		| 'request_acceptance_required'
+		| 'request_approved_unavailable'
+		| 'request_denied',
 	payload: { documentCount: number; agreementCount: number; expiresAt: string; reason: string }
 ): Promise<void> {
 	const db = getDb();
@@ -323,36 +328,45 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	}
 
 	if (outcome.status === 'approved' || outcome.status === 'denied') {
-		// An approval with something outstanding is not "your access is ready" —
-		// the requester's next step is an agreement, and the mail has to say so.
-		// Asked of the grant, not of the form: a returning requester whose earlier
-		// acceptance already covers the agreement has an open grant now, and
-		// "please read and accept" would send them to a step that is done.
+		// The mail says what the requester can do now, so it is asked of the grant
+		// as it stands after the decision, as the portal, activation and the jobs
+		// read it. What the approver confirmed is no guide: it covers the drafts in
+		// scope too, whose agreement the portal does not ask for, and one the
+		// requester accepted earlier is a step already done.
+		//
+		// What the grant covers, too, is asked of the grant: the form's document
+		// list is one of three scope sources, so a tier or a group would count none.
+		const documentCount =
+			outcome.grantId && outcome.active
+				? await countGrantDocuments(db, outcome.grantId, { locales: config.locales })
+				: 0;
+		const agreementCount =
+			outcome.grantId && !outcome.active
+				? (
+						await outstandingAgreements(db, request.requesterId, {
+							locales: config.locales,
+							locale: request.requesterLocale,
+							scope,
+							grantId: outcome.grantId
+						})
+					).length
+				: 0;
 		const template =
 			outcome.status === 'denied'
 				? 'request_denied'
-				: outcome.active
+				: documentCount > 0
 					? 'request_approved'
-					: 'request_acceptance_required';
+					: agreementCount > 0
+						? 'request_acceptance_required'
+						: 'request_approved_unavailable';
 
 		await notifyRequester(request.requesterId, request.email, request.requesterLocale, template, {
-			// What the grant actually covers, asked of the grant. The form's
-			// document list is only one of three scope sources now, so counting
-			// it here would tell a requester granted a tier or a group that they
-			// have nothing.
-			//
-			// An inert grant confers nothing yet — `countGrantDocuments` filters
-			// `expires_at > now()` — and the acceptance-required body names no
-			// count, because the form's list misses tiers and groups.
-			documentCount:
-				outcome.grantId && outcome.active
-					? await countGrantDocuments(db, outcome.grantId, { locales: config.locales })
-					: 0,
-			agreementCount: outcome.requirements.filter((entry) => entry.disposition === 'required')
-				.length,
-			// Only meaningful for a grant whose clock has started; the
-			// acceptance-required body does not render it.
-			expiresAt: new Date(Date.now() + termDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+			documentCount,
+			agreementCount,
+			// Empty for a grant whose clock has not started: it has no end to name.
+			expiresAt: outcome.active
+				? new Date(Date.now() + termDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+				: '',
 			reason: reason ?? ''
 		});
 	}
