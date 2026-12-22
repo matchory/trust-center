@@ -115,7 +115,8 @@ export const actions: Actions = {
 				url: `${config.baseUrl}${localizePath(
 					`/subscribe/confirm?token=${encodeURIComponent(result.confirmToken)}`,
 					event.locals.locale
-				)}`
+				)}`,
+				linkTtlMinutes: config.magicLinkTtlMinutes
 			}
 		});
 

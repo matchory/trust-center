@@ -14,6 +14,7 @@ const blocked = (slug: string): ReadonlyMap<string, BlockedAgreement[]> =>
 const expiring = (name: string, days: number): ExpiringGrant[] => [
 	{
 		grantId: `grant-${name}`,
+		requesterId: 'r1',
 		expiresAt: new Date(Date.now() + days * 86_400_000),
 		email: `${name}@acme.example`,
 		name,

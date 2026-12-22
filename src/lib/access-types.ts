@@ -1,13 +1,16 @@
+import { GATED_TIERS } from './content-types';
+
 export const ACCESS_RULE_ACTIONS = ['auto_approve', 'review', 'deny'] as const;
 export type AccessRuleAction = (typeof ACCESS_RULE_ACTIONS)[number];
 
 /**
- * The tiers a scope may name. Not `DOCUMENT_TIERS`: `public` is meaningless in
+ * The tiers a scope may name: the gated ones, by the list the gated routes
+ * serve, since a grant is what opens those. Not `DOCUMENT_TIERS`: `public` is meaningless in
  * a scope, because a public document needs no grant. Here rather than in
  * `server/access/scope.ts` because the rule and decision forms render one
  * checkbox per tier, and a component may not import a server module.
  */
-export const SCOPE_TIERS = ['request', 'nda'] as const;
+export const SCOPE_TIERS = GATED_TIERS;
 export type ScopeTier = (typeof SCOPE_TIERS)[number];
 
 /**

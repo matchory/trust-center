@@ -70,9 +70,12 @@ export function publishedDocument() {
 }
 
 /**
- * Whether any published document is gated, which is what makes "Your
- * documents" worth a link in the portal's header: with none, nothing can ever
- * be shared with a requester. `GATED_TIERS` is the gated routes' own list.
+ * Whether any published document is gated. With none, nothing can be shared with
+ * a requester and a request could be filed, confirmed and approved for nothing,
+ * so the header offers neither "Your documents" nor "Request access", and the
+ * request page, its action, the sitemap and the expiry mail follow the same
+ * answer. `GATED_TIERS` is the gated routes' own list, and the tiers
+ * `requestableDocuments` offers.
  */
 export async function hasGatedDocuments(db: Db): Promise<boolean> {
 	const [row] = await db

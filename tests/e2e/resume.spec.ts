@@ -7,6 +7,7 @@ import {
 	upsertRequester
 } from '../../src/lib/server/identity/requester';
 import { expect, test } from './fixtures';
+import { publishRequestableDocument } from '../helpers/access';
 
 // Spec §9.9's return visit. The consuming half of this flow has existed since
 // Phase 2 — /access/verify accepts a `sign_in` token — so what is under test
@@ -20,19 +21,35 @@ if (!databaseUrl) {
 let db: Db;
 let closeDb: () => Promise<void>;
 
-test.beforeAll(() => {
+let unpublish: (() => Promise<void>) | undefined;
+
+// The request form is offered only while a gated document is published.
+test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	unpublish = await publishRequestableDocument(db);
 });
 
 test.afterAll(async () => {
-	await closeDb();
+	try {
+		await unpublish?.();
+	} finally {
+		await closeDb();
+	}
 });
 
 test('a requester with no session is sent to the request page and told why', async ({ page }) => {
 	await page.goto('/de/access');
 
 	await expect(page).toHaveURL(/\/de\/request\?resume=1$/);
-	await expect(page.getByTestId('resume-notice')).toBeVisible();
+	// Worded for anybody without a session, the stranger who never had one
+	// included: no "your session has expired".
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+		'Melden Sie sich an, um Ihre Dokumente zu sehen'
+	);
+	await expect(page.getByTestId('resume-notice')).toContainText(
+		'Eine neue Anfrage ist nicht nötig.'
+	);
+	await expect(page.locator('main')).not.toContainText('abgelaufen');
 });
 
 test('the request page carries no such notice when it was not a redirect', async ({ page }) => {
@@ -110,10 +127,15 @@ test('a returning requester signs back in with the link they are sent', async ({
 	expect(token).toBeTruthy();
 
 	await page.goto(`/de/access/verify?token=${encodeURIComponent(token!)}`);
+	// A sign-in link, so the page signs in rather than "confirms an address".
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bei Ihren Dokumenten anmelden');
+	await expect(page.getByTestId('verify-confirm')).toHaveText('Anmelden');
 	await page.click('button[type="submit"]');
 
 	// The whole point: back inside the gated subtree without filing anything new.
 	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page.getByTestId('access-identity')).toBeVisible();
+	await expect(page.getByTestId('access-confirmed')).toHaveCount(0);
 });
 
 test('an unknown address still spends the budget, so the form cannot be used to probe', async ({

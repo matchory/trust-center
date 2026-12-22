@@ -31,9 +31,11 @@ export const load: PageServerLoad = async ({ setHeaders, url }) => {
 
 	const token = url.searchParams.get('token') ?? '';
 	const found = await subscriptionByManageToken(getDb(), token);
-	// 404 rather than a message: an unknown token is indistinguishable from a
-	// path that does not exist, and should look like one.
-	if (!found) error(404, 'Not found');
+	// Still a 404, and the same answer for a token that never existed and one
+	// whose subscription was removed, so a token says nothing about an address.
+	// But worded for the subscriber holding an old mail, by the portal's error
+	// page, rather than as an address that may be wrong.
+	if (!found) error(404, { message: 'Not found', code: 'subscription-link' });
 
 	// Clamped here rather than in the template: the stored locale may name one
 	// the operator has since disabled, and the select must preselect something
@@ -42,7 +44,10 @@ export const load: PageServerLoad = async ({ setHeaders, url }) => {
 	return {
 		gone: false as const,
 		token,
-		topics: found.topics,
+		// Not `topics`: that is the layout's, the topics the portal offers.
+		chosen: found.topics,
+		// Set by the save's redirect, so the page says the save took.
+		saved: url.searchParams.get('saved') === '1',
 		selectedLocale: subscriptionLocale(found.locale, config.locales, config.defaultLocale),
 		availableLocales: [...config.locales]
 	};
@@ -61,7 +66,7 @@ export const actions: Actions = {
 	save: async (event) => {
 		const form = await event.request.formData();
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
-		if (!found) error(404, 'Not found');
+		if (!found) error(404, { message: 'Not found', code: 'subscription-link' });
 
 		const parsed = saveSchema.safeParse({
 			topics: form.getAll('topics').map(String),
@@ -89,13 +94,15 @@ export const actions: Actions = {
 		// The path prefix names the locale being left, so a locale change has to
 		// land on the new one — otherwise the page redraws in the old language
 		// and reads as a save that did not take.
-		redirect(303, managePath(found.manageToken, locale));
+		redirect(303, `${managePath(found.manageToken, locale)}&saved=1`);
 	},
 
 	unsubscribe: async (event) => {
 		const form = await event.request.formData();
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
-		if (!found) error(404, 'Not found');
+		// A second click, or a stale tab: the subscription is already gone, which
+		// is what the confirmation says.
+		if (!found) redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));
 
 		await unsubscribe(getDb(), found.id);
 

@@ -25,7 +25,9 @@
 		revoked: () => m.admin_grant_state_revoked(),
 		pending_acceptance: () => m.admin_grant_state_pending_acceptance(),
 		unaccepted: () => m.admin_grant_state_unaccepted(),
-		blocked: () => m.admin_grant_state_blocked()
+		blocked: () => m.admin_grant_state_blocked(),
+		undeliverable: () => m.admin_grant_state_undeliverable(),
+		ready: () => m.admin_grant_state_ready()
 	};
 
 	const TONE: Record<GrantDisplayState, 'ok' | 'neutral' | 'danger' | 'warn'> = {
@@ -34,7 +36,9 @@
 		revoked: 'danger',
 		pending_acceptance: 'warn',
 		unaccepted: 'warn',
-		blocked: 'danger'
+		blocked: 'danger',
+		undeliverable: 'warn',
+		ready: 'neutral'
 	};
 
 	const GLYPH: Record<GrantDisplayState, Component | null> = {
@@ -47,7 +51,9 @@
 		// one: A4 draws this badge directly above a danger `Notice` saying the
 		// same thing, and two shapes for one meaning is what
 		// `NOTICE-GLYPH-COLLISION` was about. Tone decides the shape.
-		blocked: OctagonAlert
+		blocked: OctagonAlert,
+		undeliverable: Clock,
+		ready: Clock
 	};
 
 	/**
@@ -62,7 +68,9 @@
 		revoked: false,
 		pending_acceptance: false,
 		unaccepted: false,
-		blocked: false
+		blocked: false,
+		undeliverable: false,
+		ready: false
 	};
 </script>
 

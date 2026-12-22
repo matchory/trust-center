@@ -241,10 +241,8 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		//    `recordRequirements` refuses a decision whose required agreement has
 		//    no renderable version, so the retirement that blocks a grant has to
 		//    come last. Retiring earlier silently refuses the approvals after it.
-		// 3. **Only an `active` grant can be revoked** — the list renders the
-		//    control under `row.state === 'active'` — and a grant carrying an NDA
-		//    requirement is `pending_acceptance` until somebody signs. So the row
-		//    that gets revoked has to hang off the agreement-free document.
+		// 3. The row that gets revoked hangs off the agreement-free document, so
+		//    it is an active grant and not one still waiting on a signature.
 		const seeded = await seedRequestForAgreement(page, db);
 
 		// A2's queue needs something in it, under an address that photographs

@@ -3,6 +3,7 @@ import { expect, test, type Page } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRequest, outboundEmail } from '../../src/lib/server/db/schema';
+import { publishRequestableDocument } from '../helpers/access';
 import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { awaitHydration } from '../helpers/hydration';
 
@@ -15,13 +16,19 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: () => Promise<void>;
+let unpublish: (() => Promise<void>) | undefined;
 
-test.beforeAll(() => {
+test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	unpublish = await publishRequestableDocument(db);
 });
 
 test.afterAll(async () => {
-	await closeDb();
+	try {
+		await unpublish?.();
+	} finally {
+		await closeDb();
+	}
 });
 
 /**
@@ -74,7 +81,7 @@ async function requestAndVerify(page: Page, domain: string): Promise<string | un
 	await page.goto(`/de/access/verify?token=${encodeURIComponent(token)}`);
 	await awaitHydration(page);
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	const [request] = await db
 		.select({ status: accessRequest.status })

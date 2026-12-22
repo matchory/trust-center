@@ -589,6 +589,17 @@ to leave the text as it was. A client that sends every
 language on each call must leave out the ones it has no text for, or send what
 is stored. A language never filled and sent empty is still accepted.
 
+**Upgrading to the version where a grant follows its documents' current
+agreements:** which agreement a grant asks for is now read from its documents
+each time, in the requester's list, at activation and in the console, as
+downloads already did. What was required at the decision stays on the grant's
+page as a record; a waiver still applies. An approval that waits on an agreement
+its documents no longer ask for starts by itself once a document can be
+downloaded, at the latest with the next `grants:remind` run. Each start is recorded as `access_grant.activated`, by the
+system, with `termDays`, `reason` (`agreements_accepted` or
+`no_agreement_needed`) and `templateIds`. If you consume the activity feed or
+the audit sink, or an event endpoint filters on `access_grant.*`, expect it.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
@@ -626,7 +637,7 @@ after its interval if that is shorter, and then on its interval.
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. |
-| `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
+| `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
@@ -2202,7 +2213,7 @@ Three query parameters, all optional:
   is then rejected with 422 and a message saying so: start again without one,
   and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
-  `access_grant.created` and `access_grant.revoked`.
+  `access_grant.activated` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
   refused.
 

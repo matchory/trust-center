@@ -90,7 +90,7 @@
 	"admin_agreement_description_hint": "Steht für Anfragende unter dem Namen, in der Liste ihrer Vereinbarungen.",
 	"admin_agreement_versions_empty": "Noch keine Fassung. Legen Sie eine an, um den Text der Vereinbarung zu schreiben.",
 	"admin_agreement_new_version_confirm": "Fassung {version} als leeren Entwurf anlegen? Niemand wird gebeten, ihr zuzustimmen, bevor Sie sie veröffentlichen.",
-	"admin_agreement_not_deleted": "Vereinbarungen bleiben erhalten, damit Dokumente unter NDA nie ohne eine geöffnet werden. Damit sie nicht mehr verlangt wird, wählen Sie in den Dokumentgruppen und als Standard eine andere. Setzen Sie alle Fassungen außer Kraft, öffnen sich die Dokumente, die sie verlangen, erst wieder mit einer neuen Fassung, außer für Anfragende, für die Sie darauf verzichtet haben.",
+	"admin_agreement_not_deleted": "Vereinbarungen bleiben erhalten, damit Dokumente unter NDA nie ohne eine geöffnet werden. Damit sie nicht mehr verlangt wird, auch nicht für bestehende Freigaben, wählen Sie in den Dokumentgruppen und als Standard eine andere. Setzen Sie alle Fassungen außer Kraft, öffnen sich die Dokumente, die sie verlangen, erst wieder mit einer neuen Fassung, außer für Anfragende, für die Sie darauf verzichtet haben.",
 	"admin_agreement_in_force": "In Kraft",
 	"admin_agreement_not_in_force": "Nicht in Kraft",
 	"admin_markdown_element_quote": "Zitat",
@@ -231,6 +231,25 @@
 	"admin_faq_review_due": "Prüfung fällig, zuletzt {date}",
 	"admin_faq_review_stale": "Prüfung überfällig, zuletzt {date}",
 	"admin_faq_review_changed": "Seit der Prüfung am {date} geändert",
+	"admin_grant_current_accepted": "Zugestimmt",
+	"admin_grant_current_hint": "Ergibt sich aus den aktuellen Vereinbarungen der Dokumente, ohne die nicht verlangten.",
+	"admin_grant_current_nothing": "Über diese Freigabe lässt sich derzeit nichts herunterladen.",
+	"admin_grant_current_outstanding": "Noch nicht zugestimmt",
+	"admin_grant_current_title": "Derzeit nötige Vereinbarungen",
+	"admin_grant_current_unresolvable": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 Dokument kann niemand öffnen: Es hat die Zugangsstufe „Nach NDA“, aber es ist keine Standardvereinbarung festgelegt. Legen Sie unter Einstellungen → Zugang eine fest.",
+				"countPlural=other": "{count} Dokumente kann niemand öffnen: Sie haben die Zugangsstufe „Nach NDA“, aber es ist keine Standardvereinbarung festgelegt. Legen Sie unter Einstellungen → Zugang eine fest."
+			}
+		}
+	],
+	"admin_grant_requirements_hint": "Bleibt als Nachweis erhalten. Ein Verzicht gilt weiter, wo ein Dokument diese Vereinbarung verlangt.",
+	"admin_grant_requirements_title": "Vereinbarungen bei der Entscheidung",
+	"admin_grant_state_ready": "Startbereit",
+	"admin_grant_state_undeliverable": "Nichts zum Herunterladen",
 	"admin_grants_empty_action": "Jemanden einladen",
 	"admin_grants_empty_message": "Eine Freigabe gibt einer Person Zugang zu geschützten Dokumenten, nach einer Anfrage oder auf Einladung.",
 	"admin_grants_empty_title": "Noch keine Freigaben",
@@ -1629,6 +1648,7 @@
 	"audit_sentence_action_posture_reordered": "{actor} legte fest, welche Aussagen die Startseite zeigt und in welcher Reihenfolge",
 	"audit_sentence_action_staff_login_denied": "{actor} versuchte sich anzumelden und wurde abgewiesen",
 	"audit_sentence_action_subprocessor_reordered": "{actor} änderte die Reihenfolge der Unterauftragsverarbeiter",
+	"audit_sentence_activated": "{actor} aktivierte {subject}",
 	"audit_sentence_agent_assertion_exchanged": "{actor} tauschte eine Identitätszusicherung gegen ein Zugriffstoken",
 	"audit_sentence_agent_call_refused": "{actor} versuchte einen Aufruf und wurde abgewiesen",
 	"audit_sentence_agent_code_exchanged": "{actor} holte seine ersten Tokens ab",
@@ -1800,9 +1820,43 @@
 	"documents_valid_until": "Gültig bis {date}",
 	"documents_version": "Version {version}",
 	"download_confidentiality_notice": "Vertraulich. Bereitgestellt im Rahmen einer Freigabe für die genannte Person; Weitergabe nicht gestattet.",
-	"mail_acceptance_expiring_body": "Sie haben Zugang zu Dokumenten erhalten, aber einer Vereinbarung haben Sie noch nicht zugestimmt. Bis dahin bleiben die Dokumente gesperrt.\n\nDieser Zugang verfällt am {dueAt}. Um die Vereinbarung zu lesen, fordern Sie in unserem Trust Center mit dieser E-Mail-Adresse einen Anmeldelink an.\n\nWenn Sie die Dokumente nicht mehr brauchen, ignorieren Sie diese Nachricht; der Zugang verfällt dann von selbst.",
+	"mail_access_started_body": [
+		{
+			"declarations": [
+				"input organization",
+				"input documentCount",
+				"input expiresAt",
+				"input url",
+				"input lifetime",
+				"input signInUrl",
+				"local documentCountPlural = documentCount: plural"
+			],
+			"selectors": ["documentCountPlural"],
+			"match": {
+				"documentCountPlural=one": "{organization} hat Ihnen Zugang zu Dokumenten im Trust Center gegeben, und dieser Zugang hat begonnen. Bis zum {expiresAt} können Sie ein Dokument öffnen.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Danach können Sie hier mit dieser E-Mail-Adresse einen neuen Anmeldelink anfordern:\n{signInUrl}",
+				"documentCountPlural=other": "{organization} hat Ihnen Zugang zu Dokumenten im Trust Center gegeben, und dieser Zugang hat begonnen. Bis zum {expiresAt} können Sie {documentCount} Dokumente öffnen.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Danach können Sie hier mit dieser E-Mail-Adresse einen neuen Anmeldelink anfordern:\n{signInUrl}"
+			}
+		}
+	],
+	"mail_access_started_subject": "Ihr Zugang hat begonnen",
+	"mail_acceptance_expiring_body": "Sie haben Zugang zu Dokumenten erhalten, aber einer Vereinbarung haben Sie noch nicht zugestimmt. Bis dahin bleiben die Dokumente gesperrt.\n\nDieser Zugang verfällt am {dueAt}. Um die Vereinbarung zu lesen, fordern Sie hier mit dieser E-Mail-Adresse einen Anmeldelink an:\n{url}\n\nWenn Sie die Dokumente nicht mehr brauchen, ignorieren Sie diese Nachricht; der Zugang verfällt dann von selbst.",
 	"mail_acceptance_expiring_subject": "Noch ein Schritt bis zu Ihren Dokumenten",
 	"mail_grant_expiring_body": [
+		{
+			"declarations": [
+				"input documentCount",
+				"input expiresAt",
+				"input url",
+				"local documentCountPlural = documentCount: plural"
+			],
+			"selectors": ["documentCountPlural"],
+			"match": {
+				"documentCountPlural=one": "Ihr Zugang zu einem Dokument endet am {expiresAt}.\n\nFalls Sie ihn weiterhin brauchen, können Sie in unserem Trust Center erneut Zugang anfragen:\n{url}",
+				"documentCountPlural=other": "Ihr Zugang zu {documentCount} Dokumenten endet am {expiresAt}.\n\nFalls Sie ihn weiterhin brauchen, können Sie in unserem Trust Center erneut Zugang anfragen:\n{url}"
+			}
+		}
+	],
+	"mail_grant_expiring_body_no_request": [
 		{
 			"declarations": [
 				"input documentCount",
@@ -1811,8 +1865,8 @@
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "Ihr Zugang zu einem Dokument endet am {expiresAt}.\n\nFalls Sie ihn weiterhin brauchen, können Sie in unserem Trust Center erneut Zugang anfragen.",
-				"documentCountPlural=other": "Ihr Zugang zu {documentCount} Dokumenten endet am {expiresAt}.\n\nFalls Sie ihn weiterhin brauchen, können Sie in unserem Trust Center erneut Zugang anfragen."
+				"documentCountPlural=one": "Ihr Zugang zu einem Dokument endet am {expiresAt}.",
+				"documentCountPlural=other": "Ihr Zugang zu {documentCount} Dokumenten endet am {expiresAt}."
 			}
 		}
 	],
@@ -1823,13 +1877,13 @@
 				"input documentCount",
 				"input organization",
 				"input url",
-				"input linkTtlMinutes",
+				"input lifetime",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "{organization} hat Ihnen Zugang zu einem Dokument im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts.",
-				"documentCountPlural=other": "{organization} hat Ihnen Zugang zu {documentCount} Dokumenten im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {linkTtlMinutes} Minuten gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts."
+				"documentCountPlural=one": "{organization} hat Ihnen Zugang zu einem Dokument im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts.",
+				"documentCountPlural=other": "{organization} hat Ihnen Zugang zu {documentCount} Dokumenten im Trust Center gegeben. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Gilt für die Dokumente eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie etwas herunterladen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts."
 			}
 		}
 	],
@@ -1841,12 +1895,13 @@
 			"declarations": [
 				"input agreementCount",
 				"input url",
+				"input lifetime",
 				"local agreementCountPlural = agreementCount: plural"
 			],
 			"selectors": ["agreementCountPlural"],
 			"match": {
-				"agreementCountPlural=one": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte eine Vereinbarung und stimmen ihr zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist nur kurz gültig.",
-				"agreementCountPlural=other": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte {agreementCount} Vereinbarungen und stimmen ihnen zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist nur kurz gültig."
+				"agreementCountPlural=one": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte eine Vereinbarung und stimmen ihr zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
+				"agreementCountPlural=other": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte {agreementCount} Vereinbarungen und stimmen ihnen zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig."
 			}
 		}
 	],
@@ -1857,39 +1912,45 @@
 				"input documentCount",
 				"input url",
 				"input expiresAt",
+				"input lifetime",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu einem Dokument.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist nur kurz gültig.",
-				"documentCountPlural=other": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu {documentCount} Dokumenten.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist nur kurz gültig."
+				"documentCountPlural=one": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu einem Dokument.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
+				"documentCountPlural=other": "Ihre Anfrage wurde angenommen. Sie haben bis zum {expiresAt} Zugang zu {documentCount} Dokumenten.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig."
 			}
 		}
 	],
 	"mail_request_approved_subject": "Ihre Dokumente stehen bereit",
 	"mail_request_denied_body": "Ihre Anfrage können wir leider nicht annehmen.\n\n{reason}",
+	"mail_request_denied_body_no_reason": "Ihre Anfrage können wir leider nicht annehmen.",
 	"mail_request_denied_subject": "Zu Ihrer Dokumentenanfrage",
 	"mail_request_question_body": "Bevor wir über Ihre Dokumentenanfrage entscheiden können, haben wir eine Frage:\n\n{question}\n\nBitte antworten Sie auf diese E-Mail. Ihre Anfrage bleibt in der Zwischenzeit offen.",
 	"mail_request_question_body_no_reply": "Bevor wir über Ihre Dokumentenanfrage entscheiden können, haben wir eine Frage:\n\n{question}\n\nIhre Anfrage bleibt in der Zwischenzeit offen.",
 	"mail_request_question_subject": "Eine Frage zu Ihrer Dokumentenanfrage",
-	"mail_sign_in_body": "Über diesen Link öffnen Sie Ihre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist nur kurz gültig.",
+	"mail_sign_in_body": "Über diesen Link öffnen Sie Ihre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
 	"mail_sign_in_subject": "Ihr Anmeldelink",
 	"mail_staff_new_request_body": "Eine neue Anfrage wartet auf Ihre Prüfung:\n{url}",
 	"mail_staff_new_request_subject": "Neue Anfrage im Trust Center",
 	"mail_subscription_already_body": "Diese Adresse hat Neuigkeiten bereits abonniert. Wir haben nichts geändert.\n\nThemen ändern oder abbestellen:\n{url}",
 	"mail_subscription_already_subject": "Sie erhalten unsere Neuigkeiten bereits",
-	"mail_subscription_confirm_body": "Bitte bestätigen Sie, dass Sie Neuigkeiten aus unserem Trust Center per E-Mail erhalten möchten:\n{url}\n\nDer Link funktioniert einmal und ist nur begrenzt gültig. Wenn Sie das nicht waren, ignorieren Sie diese E-Mail; es wird nichts gesendet.",
+	"mail_subscription_confirm_body": "Bitte bestätigen Sie, dass Sie Neuigkeiten aus unserem Trust Center per E-Mail erhalten möchten:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Wenn Sie das nicht waren, ignorieren Sie diese E-Mail; es wird nichts gesendet.",
 	"mail_subscription_confirm_subject": "Bitte bestätigen Sie Ihr Abonnement",
 	"mail_subscription_notice_body": "Neues in unserem Trust Center ({count}):\n\n{items}\n\nThemen ändern oder abbestellen:\n{url}",
 	"mail_subscription_notice_fallback": "in einer anderen Sprache",
 	"mail_subscription_notice_fallback_named": "nur auf {language} verfügbar",
 	"mail_subscription_notice_subject": "Neues in unserem Trust Center",
-	"mail_verify_request_body": "Sie haben Zugang zu Dokumenten in unserem Trust Center angefragt.\n\nBestätigen Sie Ihre E-Mail-Adresse, um fortzufahren:\n{url}\n\nDer Link funktioniert einmal und ist nur kurz gültig. Falls die Anfrage nicht von Ihnen stammt, ignorieren Sie diese Nachricht: Solange der Link nicht geöffnet wird, geschieht nichts.",
+	"mail_verify_request_body": "Sie haben Zugang zu Dokumenten in unserem Trust Center angefragt.\n\nBestätigen Sie Ihre E-Mail-Adresse, um fortzufahren:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Falls die Anfrage nicht von Ihnen stammt, ignorieren Sie diese Nachricht: Solange der Link nicht geöffnet wird, geschieht nichts.",
 	"mail_verify_request_subject": "Bitte bestätigen Sie Ihre Anfrage",
+	"manage_dead_body": "Das Abonnement, das er verwaltet hat, besteht nicht mehr, etwa weil es abbestellt wurde.",
+	"manage_dead_title": "Dieser Link funktioniert nicht mehr",
 	"manage_gone_body": "Diese Adresse erhält keine E-Mails mit Neuigkeiten mehr.",
 	"manage_gone_title": "Abbestellt",
 	"manage_intro": "Themen oder Sprache ändern oder abbestellen.",
 	"manage_language": "Sprache",
+	"manage_saved": "Ihre Änderungen sind gespeichert.",
+	"manage_subscribe_again": "Erneut abonnieren",
 	"manage_title": "E-Mail-Benachrichtigungen",
 	"nav_admin": "Verwaltung",
 	"nav_agents": "Agenten",
@@ -1914,15 +1975,16 @@
 	"nav_subprocessors": "Unterauftragsverarbeiter",
 	"nav_updates": "Neuigkeiten",
 	"portal_access_col_status": "Status",
+	"portal_access_confirmed": "Ihre E-Mail-Adresse ist bestätigt.",
 	"portal_access_download_all": "Alle herunterladen",
 	"portal_access_download_all_busy": "Das Archiv konnte nicht erstellt werden. Versuchen Sie es gleich noch einmal oder laden Sie die Dokumente unten einzeln herunter.",
 	"portal_access_download_all_note": "{count} Dokumente, eine ZIP-Datei",
 	"portal_access_ends": "Ihr Zugang endet am {date}.",
 	"portal_access_ends_some": "Ihr Zugang zu einigen dieser Dokumente endet am {date}.",
-	"portal_access_nothing_body": "Freigegebene Dokumente erscheinen hier, sobald Ihre Anfrage genehmigt ist.",
+	"portal_access_nothing_body": "Sobald ein Dokument für Sie verfügbar ist, erscheint es hier.",
 	"portal_access_nothing_contact": "Fragen? Schreiben Sie uns an {email}.",
 	"portal_access_nothing_request": "Zugang anfragen",
-	"portal_access_nothing_title": "Keine Dokumente für Sie freigegeben",
+	"portal_access_nothing_title": "Derzeit sind keine Dokumente für Sie verfügbar",
 	"portal_access_read_and_sign": "Lesen und zustimmen",
 	"portal_access_records_col_accepted": "Zugestimmt am",
 	"portal_access_records_col_agreement": "Vereinbarung",
@@ -1930,7 +1992,8 @@
 	"portal_access_shared_with": "Freigegeben für {name} bei {company}.",
 	"portal_access_signed_in_as": "Angemeldet als",
 	"portal_access_status_ready": "Verfügbar",
-	"portal_access_status_waiting": "NDA ausstehend",
+	"portal_access_status_unavailable": "Derzeit nicht verfügbar",
+	"portal_access_status_waiting": "Vereinbarung ausstehend",
 	"portal_access_title": "Ihre Dokumente",
 	"portal_access_todo_body": [
 		{
@@ -1947,8 +2010,8 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "Für 1 Dokument ist eine NDA erforderlich",
-				"countPlural=other": "Für {count} Dokumente ist eine NDA erforderlich"
+				"countPlural=one": "Für 1 Dokument ist Ihre Zustimmung zu einer Vereinbarung nötig",
+				"countPlural=other": "Für {count} Dokumente ist Ihre Zustimmung zu einer Vereinbarung nötig"
 			}
 		}
 	],
@@ -1959,6 +2022,8 @@
 	"portal_agreement_back": "Zu Ihren Dokumenten",
 	"portal_agreement_list_title": "Offene Vereinbarungen",
 	"portal_agreement_none": "Keine offenen Vereinbarungen.",
+	"portal_agreement_record_file": "Zustimmungsnachweis",
+	"portal_agreement_untitled": "Vereinbarung",
 	"portal_controls_col_control": "Maßnahme",
 	"portal_controls_col_evidence": "Nachweis",
 	"portal_controls_col_status": "Status",
@@ -2103,7 +2168,7 @@
 	"portal_request_nda_note": "Dokumente mit dem Hinweis „NDA erforderlich“ geben wir frei, sobald Ihre Anfrage genehmigt ist und Sie online einer Vertraulichkeitsvereinbarung zugestimmt haben.",
 	"portal_request_need_hint": "Mehrfachauswahl möglich. Weitere Dokumente können Sie später anfragen.",
 	"portal_request_need_title": "Dokumente",
-	"portal_request_no_documents": "Einzelne Dokumente stehen derzeit nicht zur Auswahl. Sie können trotzdem alle für Ihr Unternehmen verfügbaren Dokumente anfragen.",
+	"portal_request_none_body": "Derzeit gibt es keine Dokumente, die Sie anfragen können.",
 	"portal_request_personal_email": "Private Adressen wie Gmail werden nicht akzeptiert.",
 	"portal_request_privacy": "Wir verarbeiten diese Angaben, um Ihre Anfrage zu bearbeiten.",
 	"portal_request_privacy_link": "Datenschutzhinweise",
@@ -2114,7 +2179,7 @@
 	"portal_request_resume_title": "Anmelden",
 	"portal_request_step_confirm": "E-Mail-Adresse bestätigen",
 	"portal_request_step_confirm_detail": "Der Link ist {lifetime} gültig.",
-	"portal_request_step_download": "Dokumente herunterladen",
+	"portal_request_step_download": "Freigegebene Dokumente herunterladen",
 	"portal_request_step_download_detail": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -2125,7 +2190,7 @@
 			}
 		}
 	],
-	"portal_request_step_review": "Wir prüfen Ihre Anfrage",
+	"portal_request_step_review": "Ihre Anfrage wird geprüft",
 	"portal_request_step_review_days": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -2189,10 +2254,15 @@
 	"portal_subscribe_manage_save": "Änderungen speichern",
 	"portal_subscribe_manage_stop": "Abbestellen",
 	"portal_subscribe_manage_stop_hint": "Ihre Adresse wird sofort entfernt.",
+	"portal_subscribe_nothing": "Derzeit gibt es keine Themen, die Sie abonnieren können.",
 	"portal_subscribe_title": "Neuigkeiten abonnieren",
 	"portal_subscribe_topics_hint": "Wählen Sie mindestens ein Thema. Sie können die Auswahl später ändern.",
 	"portal_subscribe_topics_title": "Themen",
 	"portal_subscribe_where_title": "E-Mail",
+	"portal_topic_advisory": "Sicherheitshinweise",
+	"portal_topic_certification": "Zertifizierungen",
+	"portal_topic_document": "Dokumente",
+	"portal_topic_subprocessor": "Unterauftragsverarbeiter",
 	"portal_updates_empty": "Noch keine Neuigkeiten.",
 	"portal_updates_description": "Änderungen an Dokumenten, Unterauftragsverarbeitern und Zertifizierungen sowie Sicherheitshinweise.",
 	"portal_updates_subscribe_link": "Abonnieren",
@@ -2202,6 +2272,8 @@
 	"portal_verify_failed_resume": "Anmeldelink anfordern",
 	"portal_verify_failed_resume_lead": "Schon bestätigt oder eingeladen?",
 	"portal_verify_failed_title": "Dieser Link ist nicht mehr gültig",
+	"portal_verify_sign_in": "Anmelden",
+	"portal_verify_sign_in_title": "Bei Ihren Dokumenten anmelden",
 	"portal_verify_title": "Bestätigen Sie Ihre E-Mail-Adresse",
 	"portal_verify_why": "Bestätigen Sie zum Abschluss mit der Schaltfläche. Das Öffnen des Links allein genügt nicht, weil manche Sicherheitsprogramme Links in E-Mails automatisch öffnen.",
 	"portal_word_control_implemented": "Umgesetzt",
@@ -2235,8 +2307,8 @@
 	"resume_email": "Geschäftliche E-Mail-Adresse",
 	"resume_error_email": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
 	"resume_error_throttled": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",
-	"resume_notice_body": "Melden Sie sich mit einem Link per E-Mail erneut an. Eine neue Anfrage ist nicht nötig.",
-	"resume_notice_title": "Ihre Sitzung ist abgelaufen",
+	"resume_notice_body": "Wenn Sie Ihre E-Mail-Adresse hier schon einmal bestätigt haben oder eingeladen wurden, melden Sie sich mit einem Link an, den wir an diese Adresse senden. Eine neue Anfrage ist nicht nötig.",
+	"resume_notice_title": "Melden Sie sich an, um Ihre Dokumente zu sehen",
 	"resume_send": "Anmeldelink senden",
 	"site_title": "Trust Center",
 	"subprocessors_country": "Land",
@@ -2325,6 +2397,7 @@
 	"admin_fact_delete_confirm": "Adressen unter {pattern} erfüllen Zugangsregeln, die das Merkmal {label} verlangen, danach nicht mehr, bis ein Client die Angabe erneut meldet.",
 	"admin_agents_revoke_confirm_own": "{host} verliert diese Verbindung sofort. Sie können ihn danach jederzeit neu verbinden; er fragt dann wieder um Ihre Zustimmung.",
 	"admin_grant_revoke_confirm": "{email} kann ab sofort keine Dokumente dieser Freigabe mehr herunterladen. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
+	"admin_grant_revoke_waiting_confirm": "Der für {email} genehmigte Zugang beginnt nicht. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
 	"admin_auditsink_gaps_off": "Die Archivierung ist ausgeschaltet; die Prüfung betrifft nur, was früher archiviert wurde.",
 	"admin_integrations_signature_panel": "Signatur",
 	"admin_integrations_test_panel": "Testereignis"

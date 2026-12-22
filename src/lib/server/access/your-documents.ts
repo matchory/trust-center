@@ -1,7 +1,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { documentUpdatedAt } from '../content/documents';
 import { document, documentFile, documentTranslation } from '../db/schema';
-import { documentsAwaitingAcceptance, grantedDocuments, type DeliveryOptions } from './grants';
+import { grantedDocuments, heldBackDocuments, type DeliveryOptions } from './grants';
 import type { Db } from '../db';
 
 /*
@@ -100,7 +100,7 @@ export function readyFileIds(documents: readonly GrantedDocument[]): string[] {
 	return documents.flatMap((row) => (row.fileId ? [row.fileId] : []));
 }
 
-export interface WaitingDocument {
+export interface HeldBackDocument {
 	documentId: string;
 	slug: string;
 	title: string;
@@ -109,19 +109,18 @@ export interface WaitingDocument {
 }
 
 /**
- * Documents an outstanding agreement will open (`documentsAwaitingAcceptance`),
- * less any the requester can already download through another grant.
+ * Documents an outstanding agreement holds back (`heldBackDocuments`), less any
+ * the requester can already download through another grant.
  */
-export async function waitingDocumentList(
+export async function heldBackDocumentList(
 	db: Db,
 	requesterId: string,
-	options: { locale: string; granted: readonly GrantedDocument[] }
-): Promise<WaitingDocument[]> {
+	options: DeliveryOptions & { locale: string; granted: readonly GrantedDocument[] }
+): Promise<{ waiting: HeldBackDocument[]; unavailable: HeldBackDocument[] }> {
+	const held = await heldBackDocuments(db, requesterId, options);
 	const downloadable = new Set(options.granted.map((row) => row.documentId));
-	const ids = (await documentsAwaitingAcceptance(db, requesterId)).filter(
-		(id) => !downloadable.has(id)
-	);
-	if (ids.length === 0) return [];
+	const ids = [...held.waiting, ...held.unavailable].filter((id) => !downloadable.has(id));
+	if (ids.length === 0) return { waiting: [], unavailable: [] };
 
 	const rows = await db
 		.select({
@@ -142,5 +141,10 @@ export async function waitingDocumentList(
 		.where(inArray(document.id, ids))
 		.orderBy(document.position);
 
-	return rows.map((row) => ({ ...row, title: row.title ?? row.slug }));
+	const listed = rows.map((row) => ({ ...row, title: row.title ?? row.slug }));
+	const waiting = new Set(held.waiting);
+	return {
+		waiting: listed.filter((row) => waiting.has(row.documentId)),
+		unavailable: listed.filter((row) => !waiting.has(row.documentId))
+	};
 }

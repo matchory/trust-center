@@ -1,14 +1,22 @@
 import { error } from '@sveltejs/kit';
 import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
+import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { grantState } from '#lib/server/access/grants.ts';
+import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!COMPANY_DOMAIN.test(params.domain)) error(404, 'Not found');
 
-	const detail = await companyDetail(getDb(), params.domain.toLowerCase());
+	const db = getDb();
+	const detail = await companyDetail(db, params.domain.toLowerCase());
 	const now = new Date();
+	const states = await grantDisplayStates(
+		db,
+		detail.grants.map((grant) => ({ id: grant.id, state: grantState(grant, now) })),
+		getConfig().locales
+	);
 
 	// Listed field by field rather than spread, so that what this page ships is
 	// a decision somebody made instead of whatever `companyDetail` happens to
@@ -28,7 +36,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			// is live. Rendering a bare `expires_at` instead let an expired grant
 			// read as live — on the very screen an operator checks the report
 			// against.
-			grants: detail.grants.map((grant) => ({ ...grant, state: grantState(grant, now) }))
+			grants: detail.grants.map((grant) => ({ ...grant, state: states.get(grant.id)! }))
 		},
 		// The report leaves the building under the organisation's name, so an
 		// approver may read this page but not generate one (spec §4).

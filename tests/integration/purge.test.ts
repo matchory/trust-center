@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { recordEvent } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
@@ -28,6 +28,7 @@ import { seedAgreement, seedRule } from '../setup/fixtures';
 import { refusingSmtpServer } from '../helpers/smtp-refusal';
 import type { Db } from '../../src/lib/server/db';
 import type { StorageAdapter } from '../../src/lib/server/storage';
+import { MAIL_CONTEXT } from '../helpers/mail-context';
 
 const LOCALES = ['de', 'en'];
 
@@ -52,14 +53,29 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// Children before parents: `nda_acceptance.version_id` and
-	// `access_group.nda_template_id` are both ON DELETE RESTRICT, so rows left
-	// here fail another file's cleanup rather than this one's.
-	await db.delete(ndaAcceptance);
-	await db.delete(ndaTemplateVersion);
-	await db.delete(ndaTemplate);
+	await removeAgreements();
 	await close();
 });
+
+/** The agreements this file made. Only these are deleted: see `removeAgreements`. */
+const agreements: string[] = [];
+
+/**
+ * Children before parents: `nda_acceptance.version_id` and
+ * `nda_template_version.template_id` are ON DELETE RESTRICT, so rows left here
+ * fail another file's cleanup. Scoped, because the reverse holds too: a
+ * table-wide delete fails on any other file's grant that still names a template.
+ */
+async function removeAgreements(): Promise<void> {
+	const versions = db
+		.select({ id: ndaTemplateVersion.id })
+		.from(ndaTemplateVersion)
+		.where(inArray(ndaTemplateVersion.templateId, agreements));
+	await db.delete(ndaAcceptance).where(inArray(ndaAcceptance.versionId, versions));
+	await db.delete(ndaTemplateVersion).where(inArray(ndaTemplateVersion.templateId, agreements));
+	await db.delete(ndaTemplate).where(inArray(ndaTemplate.id, agreements));
+	agreements.length = 0;
+}
 
 async function person(): Promise<{ id: string; email: string }> {
 	const email = `person-${randomUUID()}@acme.example`;
@@ -267,7 +283,8 @@ describe('purgeRequester', () => {
 				limit: 50,
 				mailer: createSmtpMailer(smtp.url),
 				from: 'trust@test.invalid',
-				storage: noStorage
+				storage: noStorage,
+				context: MAIL_CONTEXT
 			});
 
 			const [failed] = await db
@@ -310,9 +327,7 @@ describe('purging a signatory', () => {
 	beforeEach(async () => {
 		storage = createLocalStorage(await mkdtemp(join(tmpdir(), 'purge-record-')));
 
-		await db.delete(ndaAcceptance);
-		await db.delete(ndaTemplateVersion);
-		await db.delete(ndaTemplate);
+		await removeAgreements();
 
 		({
 			templateId,
@@ -322,6 +337,7 @@ describe('purging a signatory', () => {
 			slug: `mutual-${randomUUID().slice(0, 8)}`,
 			locales: LOCALES
 		}));
+		agreements.push(templateId);
 
 		email = `signatory-${randomUUID()}@acme.example`;
 		const signatory = await upsertRequester(db, {

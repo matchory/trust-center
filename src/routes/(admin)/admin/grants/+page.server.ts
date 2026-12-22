@@ -1,14 +1,14 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { revokeGrantAction } from '#lib/server/admin/revoke-grant.ts';
 import { matchesGrantSegment, parseGrantSegment } from '#lib/admin-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
-import { listGrantsForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
+import { grantDisplayStates } from '#lib/server/access/display-state.ts';
+import { listGrantsForAdmin } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -30,16 +30,17 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		blockedGrants(db, config.locales)
 	]);
 
+	const states = await grantDisplayStates(db, grants, config.locales, blocked);
+
 	const rows = grants.map((grant) => {
-		const problems = blocked.get(grant.id) ?? [];
 		return {
 			...grant,
-			blocked: problems,
+			blocked: blocked.get(grant.id) ?? [],
 			// The badge's state, not the column's. `blockedGrants` reports live
 			// grants only (spec §4), so a revoked or lapsed grant keeps its own
 			// state — "Blocked" over a revocation date would be a screen arguing
 			// with itself.
-			displayState: problems.length > 0 ? ('blocked' as const) : grant.state
+			displayState: states.get(grant.id)!
 		};
 	});
 
@@ -69,22 +70,6 @@ export const actions: Actions = {
 		// Postgres as a cast error and 500s a page that should have said no.
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'grantId' });
 
-		const db = getDb();
-		// The log is append-only, so the event is written only for a revocation
-		// that happened: a double submit, or a form from a stale tab, must not
-		// add a second one for a grant that was already revoked.
-		if (!(await revokeGrant(db, parsed.data, event.locals.staff!.id))) return { revoked: true };
-
-		// Nothing derived from the requester: spec §10 keeps their personal data
-		// out of meta, and the grant id already names the row.
-		await recordEvent(db, {
-			action: 'access_grant.revoked',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_grant',
-			subjectId: parsed.data,
-			ip: clientIp(event) ?? undefined
-		});
-
-		return { revoked: true };
+		return revokeGrantAction(event, parsed.data);
 	}
 };

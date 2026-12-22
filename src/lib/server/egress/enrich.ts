@@ -178,7 +178,10 @@ const enrichGrantRevoked: Enricher = async (db, row, context) => {
 			expiresAt: grant.expiresAt?.toISOString() ?? null,
 			revokedAt: grant.revokedAt?.toISOString() ?? null
 		},
-		summary: `Access for ${person.person.company} was revoked`,
+		// No expiry means the term never began, so no access ended.
+		summary: grant.expiresAt
+			? `Access for ${person.person.company} was revoked`
+			: `The approval of access for ${person.person.company} was revoked before it began`,
 		link: `${context.baseUrl}${localizePath('/admin/grants', context.locale)}`
 	};
 };

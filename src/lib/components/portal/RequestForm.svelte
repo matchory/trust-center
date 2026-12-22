@@ -43,9 +43,9 @@
 
 	const id = $props.id();
 
-	// With nothing to name, "everything" is the only way to ask, so it arrives
-	// chosen rather than leaving the visitor to discover that.
-	let everythingChecked = $derived(refused ? refused.everything : documents.length === 0);
+	// The page draws this form only while something is requestable, so there is
+	// always a document to name and "everything" is never the only way to ask.
+	let everythingChecked = $derived(refused ? refused.everything : false);
 	let hasNda = $derived(documents.some((doc) => doc.tier === 'nda'));
 	let scopeError = $derived(refused?.field === 'scope');
 
@@ -103,19 +103,9 @@
 	     labelled section around it had it announced twice on the way in. -->
 	<section>
 		<h2 id="{id}-need" class="p-group">{m.portal_request_need_title()}</h2>
-		{#if documents.length === 0}
-			<p
-				id="{id}-need-hint"
-				data-testid="request-no-documents"
-				class="mt-1 mb-4 p-small text-ink-muted"
-			>
-				{m.portal_request_no_documents()}
-			</p>
-		{:else}
-			<p id="{id}-need-hint" class="mt-1 mb-4 p-small text-ink-muted">
-				{m.portal_request_need_hint()}
-			</p>
-		{/if}
+		<p id="{id}-need-hint" class="mt-1 mb-4 p-small text-ink-muted">
+			{m.portal_request_need_hint()}
+		</p>
 		<!-- A plain list however long it gets: no inner scroll area and no
 		     filter, so every card is reached by Tab in the order it is read. -->
 		<div

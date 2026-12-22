@@ -241,6 +241,23 @@ export async function publishVersion(
 }
 
 /**
+ * Which of these agreements can be accepted now: they have an effective version.
+ * One without gives its holder nothing to do, so every reader that asks
+ * somebody to accept — the portal, the reminder, the console — asks this first.
+ */
+export async function signableAgreements(
+	db: Db,
+	templateIds: Iterable<string>,
+	locales: readonly string[]
+): Promise<Set<string>> {
+	const signable = new Set<string>();
+	for (const templateId of new Set(templateIds)) {
+		if (await effectiveVersion(db, templateId, locales)) signable.add(templateId);
+	}
+	return signable;
+}
+
+/**
  * The one answer to "which version is in force": of the published, unretired
  * versions, newest `effective_from` first, the first with a body in every
  * enabled locale (§5.2). `effectiveVersion` decides what a requester signs and
