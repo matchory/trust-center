@@ -31,7 +31,7 @@
 	<ul class="grid gap-3 text-sm" data-testid="history">
 		{#each entries as entry (entry.id)}
 			<li class="grid gap-0.5">
-				<span>{entry.sentence}</span>
+				<span class="wrap-anywhere">{entry.sentence}</span>
 				<!-- Two pieces side by side, not joined by a middle dot (no dots in
 				     labels, the owner's ruling). -->
 				<span class="flex flex-wrap gap-x-3 text-xs text-ink-muted">

@@ -88,7 +88,7 @@
 		bind:this={summary}
 		data-testid={testId}
 		data-confirm={action}
-		class="inline-flex cursor-pointer list-none items-center rounded-lg border bg-panel text-base font-medium {TONE[
+		class="inline-flex w-fit cursor-pointer list-none items-center rounded-lg border bg-panel text-base font-medium {TONE[
 			tone
 		]} {SIZE[size]} [&::-webkit-details-marker]:hidden"
 	>
@@ -101,7 +101,7 @@
 		class="mt-2 grid max-w-prose gap-2 rounded-lg border border-line bg-panel-muted p-3"
 	>
 		{@render fields?.()}
-		<p class="text-sm">{sentence}</p>
+		<p class="text-sm wrap-anywhere">{sentence}</p>
 		<Button
 			variant={tone === 'danger' ? 'danger' : 'primary'}
 			{size}

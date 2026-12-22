@@ -20,9 +20,14 @@
 </script>
 
 <header class="mb-8 flex flex-wrap items-start gap-3">
-	<div class="grid gap-1">
+	<!-- A title is as often an address or a domain, one word wider than a phone:
+	     it breaks anywhere rather than widen the page. Hyphenated only where it is
+	     words: a hyphen put into an address reads as part of it. -->
+	<div class="grid min-w-0 grow basis-60 gap-1">
 		<h1
-			class={size === 'lg' ? 'text-3xl font-semibold tracking-tight text-ink' : 'text-2xl text-ink'}
+			class="{/[@.]/.test(title) ? '' : 'hyphens-auto'} {size === 'lg'
+				? 'text-3xl font-semibold tracking-tight wrap-anywhere text-ink'
+				: 'text-2xl wrap-anywhere text-ink'}"
 		>
 			{title}
 		</h1>
@@ -34,7 +39,7 @@
 			     the token: the portal's body copy reads `text-base` too, and
 			     phase 1 removed that declaration precisely so public prose would
 			     not render at 300 (`TYPE-DESCRIPTION-WEIGHT`). -->
-			<p class="max-w-prose text-base font-light text-ink-muted">
+			<p class="max-w-prose text-base font-light wrap-anywhere text-ink-muted">
 				{description}
 			</p>
 		{/if}
@@ -43,7 +48,7 @@
 	<!-- On a phone the actions take a row of their own, starting where the title
 	     starts: pushed right with `ml-auto` they wrapped to the next line and sat
 	     indented under it, the first button flush with nothing. -->
-	{#if actions}<div class="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+	{#if actions}<div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
 			{@render actions()}
 		</div>{/if}
 </header>

@@ -124,15 +124,18 @@
 			{#each chosen as doc (doc.id)}
 				<li
 					data-testid="{name}-chip-{doc.id}"
-					class="inline-flex items-center gap-2 rounded-full border border-line bg-panel-muted py-1 pr-1 pl-3 text-sm"
+					class="inline-flex max-w-full items-center gap-2 rounded-2xl border border-line bg-panel-muted py-1 pr-1 pl-3 text-sm"
 				>
 					<FileText size={14} class="shrink-0 text-ink-muted" aria-hidden="true" />
-					{#if href}
-						<a href={href(doc.id)} class="text-ink underline underline-offset-4">{doc.title}</a>
-					{:else}
-						<span class="text-ink">{doc.title}</span>
-					{/if}
-					<span class="text-ink-muted">{doc.tier}</span>
+					<!-- The tier under a title that fills the line, beside one that does not. -->
+					<span class="flex min-w-0 flex-wrap items-baseline gap-x-2">
+						{#if href}
+							<a href={href(doc.id)} class="text-ink underline underline-offset-4">{doc.title}</a>
+						{:else}
+							<span class="text-ink">{doc.title}</span>
+						{/if}
+						<span class="text-ink-muted">{doc.tier}</span>
+					</span>
 					<button
 						type="button"
 						class="rounded-full p-1 text-ink-muted hover:bg-panel hover:text-ink"

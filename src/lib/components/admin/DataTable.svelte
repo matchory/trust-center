@@ -438,13 +438,15 @@
 										type="button"
 										data-testid="{testIdPrefix}-sort-{column.key}"
 										onclick={sortable.getToggleSortingHandler()}
-										class="inline-flex items-center gap-1"
+										class="inline-flex items-center gap-1 text-left"
 									>
 										{column.header}
 										<Glyph size={12} aria-hidden="true" />
 									</button>
-								{:else}
+								{:else if column.header}
 									{column.header}
+								{:else}
+									<span class="sr-only">{m.admin_row_actions_header()}</span>
 								{/if}
 							</th>
 						{/each}

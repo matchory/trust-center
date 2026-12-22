@@ -62,12 +62,12 @@
 {/snippet}
 
 {#if controlId}
-	<div class="grid gap-1.5">
+	<div class="grid grid-cols-1 gap-1.5">
 		<label for={controlId} class="text-sm font-medium text-ink">{label}</label>
 		{@render body()}
 	</div>
 {:else}
-	<label class="grid gap-1.5">
+	<label class="grid grid-cols-1 gap-1.5">
 		<span class="text-sm font-medium text-ink">{label}</span>
 		{@render body()}
 	</label>

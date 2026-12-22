@@ -35,7 +35,7 @@
 
 <Panel title={m.admin_rail_address()}>
 	<div class="grid gap-3 text-sm">
-		<p class="break-all text-ink-muted">
+		<p class="wrap-anywhere text-ink-muted">
 			{prefix}{#if url.endsWith(value)}<strong class="font-semibold text-ink">{value}</strong>{/if}
 		</p>
 

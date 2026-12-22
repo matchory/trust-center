@@ -85,9 +85,15 @@
 
 <header class="mb-8 grid gap-2">
 	<div class="flex flex-wrap items-start gap-3">
-		<h1 bind:this={heading} tabindex="-1" class="text-2xl text-ink">{title}</h1>
+		<h1
+			bind:this={heading}
+			tabindex="-1"
+			class="min-w-0 grow basis-60 text-2xl wrap-anywhere hyphens-auto text-ink"
+		>
+			{title}
+		</h1>
 		{#if portalHref}
-			<Button href={portalHref} target="_blank" rel="noreferrer" size="sm" class="ml-auto">
+			<Button href={portalHref} target="_blank" rel="noreferrer" size="sm">
 				{m.admin_view_on_portal()}
 				<ExternalLink size={14} aria-hidden="true" />
 			</Button>
@@ -107,9 +113,9 @@
 </header>
 
 {#key generation}
-	<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-		<div class="grid gap-6">{@render main()}</div>
-		<div class="grid gap-4">{@render rail()}</div>
+	<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+		<div class="grid grid-cols-1 gap-6">{@render main()}</div>
+		<div class="grid grid-cols-1 gap-4">{@render rail()}</div>
 	</div>
 {/key}
 

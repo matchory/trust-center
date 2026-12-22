@@ -28,7 +28,7 @@
 		{...rest}
 		aria-describedby={rest['aria-describedby'] ?? description?.describedBy}
 		aria-invalid={invalid || undefined}
-		class="rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
+		class="w-full rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
 			? 'py-1'
 			: 'h-9 appearance-none pr-8'} {invalid ? 'border-danger' : 'border-line-strong'}{className
 			? ` ${className}`
@@ -42,8 +42,12 @@
 	{@render field()}
 {:else}
 	<!-- `inline-grid`, so the wrapper sits in a layout as the select alone did:
-	     inline-level in a flow, stretched as a grid or flex column's item. -->
-	<span class="relative inline-grid">
+	     inline-level in a flow, stretched as a grid or flex column's item. Never
+	     wider than its place (`max-w-full` here, `w-full` on the select, whose
+	     options then stop counting towards the least width it asks for): its longest
+	     option is as long as a document's title, and it pushed the editor's
+	     writing area under the rail. -->
+	<span class="relative inline-grid max-w-full min-w-0">
 		{@render field()}
 		<ChevronDown
 			size={16}
