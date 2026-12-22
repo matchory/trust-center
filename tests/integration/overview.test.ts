@@ -152,7 +152,8 @@ it('surfaces a blocked grant in both the tile and the attention panel', async ()
 	// queries that could drift apart.
 	const before = await overviewSnapshot(db, { locales: ['en'] });
 
-	const { templateId } = await seedGrantRequiringAgreement(db, seeded, { locales: ['en'] });
+	const slug = `overview-${randomUUID().slice(0, 8)}`;
+	const { templateId } = await seedGrantRequiringAgreement(db, seeded, { locales: ['en'], slug });
 	await db
 		.update(ndaTemplateVersion)
 		.set({ retiredAt: new Date() })
@@ -160,7 +161,13 @@ it('surfaces a blocked grant in both the tile and the attention panel', async ()
 
 	const after = await overviewSnapshot(db, { locales: ['en'] });
 
-	expect(after.tiles.blocked.count - before.tiles.blocked.count).toBe(1);
+	// At least this grant: a whole-tier grant another file holds covers the new
+	// document too, and is then blocked by the same agreement.
+	const mine = after.attention.filter(
+		(item) => item.kind === 'blocked-grant' && item.slug === slug
+	);
+	expect(mine.length).toBeGreaterThan(0);
+	expect(after.tiles.blocked.count - before.tiles.blocked.count).toBe(mine.length);
 	expect(after.attention.filter((item) => item.kind === 'blocked-grant')).toHaveLength(
 		after.tiles.blocked.count
 	);
