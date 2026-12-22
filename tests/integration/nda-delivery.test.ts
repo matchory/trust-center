@@ -13,6 +13,7 @@ import {
 	documentCategory,
 	ndaAcceptance,
 	ndaTemplate,
+	ndaTemplateBody,
 	ndaTemplateVersion,
 	requester,
 	setting,
@@ -240,7 +241,9 @@ describe('live delivery', () => {
 	it('covers the requirement with the version locale-completeness chose, not the newest one', async () => {
 		const withFrench = [...LOCALES, 'fr'];
 
-		await setVersionBody(db, acmeVersionId, 'fr', '# acme-fr\n\nBody.');
+		await db
+			.insert(ndaTemplateBody)
+			.values({ versionId: acmeVersionId, locale: 'fr', bodyMd: '# acme-fr', sha256: 'fr' });
 
 		const two = await createVersion(db, acme);
 		await setVersionBody(db, two.versionId, 'de', '# Zwei');

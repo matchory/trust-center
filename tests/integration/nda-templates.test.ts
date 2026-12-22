@@ -94,18 +94,33 @@ describe('nda templates', () => {
 		);
 	});
 
-	it('refuses to edit a body once the version has been accepted', async () => {
+	it('refuses to edit a body once the version is published', async () => {
 		const templateId = await createTemplate(db, { slug: 'mutual' });
 		const { versionId } = await createVersion(db, templateId);
 		await setVersionBody(db, versionId, 'de', '# Vertrag');
-		await db
-			.update(ndaTemplateVersion)
-			.set({ firstAcceptedAt: new Date() })
-			.where(eq(ndaTemplateVersion.id, versionId));
+		await publishVersion(db, versionId, ['de']);
 
-		await expect(setVersionBody(db, versionId, 'de', '# Anders')).rejects.toBeInstanceOf(
-			VersionImmutable
-		);
+		for (const locale of LOCALES) {
+			await expect(setVersionBody(db, versionId, locale, '# Anders')).rejects.toBeInstanceOf(
+				VersionImmutable
+			);
+		}
+	});
+
+	it('refuses a body that waited for the publish to commit', async () => {
+		const templateId = await createTemplate(db, { slug: 'mutual' });
+		const { versionId } = await createVersion(db, templateId);
+		await setVersionBody(db, versionId, 'de', '# Vertrag');
+
+		let late!: Promise<unknown>;
+		await db.transaction(async (tx) => {
+			await publishVersion(tx, versionId, ['de']);
+			late = setVersionBody(db, versionId, 'de', '# Anders').catch((cause: unknown) => cause);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+		});
+
+		expect(await late).toBeInstanceOf(VersionImmutable);
+		expect((await effectiveVersion(db, templateId, ['de']))?.bodies.de?.bodyMd).toBe('# Vertrag');
 	});
 
 	it('records a stable hash of the exact stored bytes', async () => {

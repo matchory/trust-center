@@ -46,7 +46,7 @@ afterAll(async () => {
 });
 
 async function post(
-	action: 'publish' | 'retire' | 'saveBody',
+	action: 'publish' | 'retire' | 'save',
 	templateId: string,
 	versionId: string,
 	fields: Record<string, string>
@@ -90,6 +90,15 @@ async function versionRow(versionId: string) {
 		.from(schema.ndaTemplateVersion)
 		.where(eq(schema.ndaTemplateVersion.id, versionId));
 	return row!;
+}
+
+async function bodiesOf(versionId: string) {
+	const { db, schema } = await modules();
+	const rows = await db
+		.select()
+		.from(schema.ndaTemplateBody)
+		.where(eq(schema.ndaTemplateBody.versionId, versionId));
+	return Object.fromEntries(rows.map((row) => [row.locale, row.bodyMd]));
 }
 
 async function events(action: string, versionId: string) {
@@ -137,11 +146,51 @@ it('a text past the bound is refused on the body, naming its locale, and writes 
 	const { templateId, versionId, updatedAt } = await seedVersion(false);
 
 	expect(
-		await post('saveBody', templateId, versionId, {
+		await post('save', templateId, versionId, {
 			expectedUpdatedAt: updatedAt.toISOString(),
 			'body.de': '# NDA\n\nNeu.',
 			'body.en': `# NDA\n\n${'x'.repeat(200_001)}`
 		})
 	).toMatchObject({ status: 400, data: { field: 'body', locale: 'en', message: 'too-long' } });
+	expect(await events('nda_template_version.updated', versionId)).toEqual([]);
+});
+
+it('a stored text emptied in the editor is refused in its language, and writes nothing', async () => {
+	const { templateId, versionId, updatedAt } = await seedVersion(false);
+
+	expect(
+		await post('save', templateId, versionId, {
+			expectedUpdatedAt: updatedAt.toISOString(),
+			'body.de': '# NDA\n\nNeu.',
+			'body.en': ''
+		})
+	).toMatchObject({ status: 400, data: { field: 'body', locale: 'en', message: 'not-removable' } });
+	expect(await bodiesOf(versionId)).toEqual({ de: '# NDA\n\nBody.', en: '# NDA\n\nBody.' });
+	expect(await events('nda_template_version.updated', versionId)).toEqual([]);
+});
+
+it('a language the form does not post keeps its text', async () => {
+	const { templateId, versionId, updatedAt } = await seedVersion(false);
+
+	expect(
+		await post('save', templateId, versionId, {
+			expectedUpdatedAt: updatedAt.toISOString(),
+			'body.de': '# NDA\n\nNeu.'
+		})
+	).toEqual({ saved: true });
+	expect(await bodiesOf(versionId)).toEqual({ de: '# NDA\n\nNeu.', en: '# NDA\n\nBody.' });
+});
+
+it('a text posted for a published version is refused, and writes nothing', async () => {
+	const { templateId, versionId, updatedAt } = await seedVersion(true);
+
+	expect(
+		await post('save', templateId, versionId, {
+			expectedUpdatedAt: updatedAt.toISOString(),
+			'body.de': '# NDA\n\nNeu.'
+		})
+	).toMatchObject({ status: 409, data: { field: 'body', message: 'published' } });
+	expect(await bodiesOf(versionId)).toEqual({ de: '# NDA\n\nBody.', en: '# NDA\n\nBody.' });
+	expect((await versionRow(versionId)).updatedAt).toEqual(updatedAt);
 	expect(await events('nda_template_version.updated', versionId)).toEqual([]);
 });

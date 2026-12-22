@@ -33,6 +33,7 @@ const EMPTY_LISTS = [
 	{ path: '/de/admin/requests', testId: 'requests-empty', title: 'Noch keine Anfragen' },
 	{ path: '/de/admin/grants', testId: 'grants-empty', title: 'Noch keine Freigaben' },
 	{ path: '/de/admin/rules', testId: 'rules-empty', title: 'Noch keine Zugangsregeln' },
+	{ path: '/de/admin/agreements', testId: 'agreements-empty', title: 'Noch keine Vereinbarungen' },
 	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
 	{
 		path: '/de/admin/documents',

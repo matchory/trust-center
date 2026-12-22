@@ -24,12 +24,7 @@ import {
 } from '../../src/lib/server/nda/acceptance';
 import { renderRecord, storeRecord } from '../../src/lib/server/nda/record';
 import { recordRequirements } from '../../src/lib/server/nda/requirements';
-import {
-	createVersion,
-	publishVersion,
-	setVersionBody,
-	VersionImmutable
-} from '../../src/lib/server/nda/templates';
+import { createVersion, publishVersion, setVersionBody } from '../../src/lib/server/nda/templates';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { drawnText } from '../helpers/pdf';
 import {
@@ -190,7 +185,7 @@ describe('recording an acceptance', () => {
 		expect(second.created).toBe(false);
 	});
 
-	it('stamps first_accepted_at, freezing the version', async () => {
+	it('stamps first_accepted_at on the version', async () => {
 		await recordAcceptance(db, {
 			requesterId,
 			versionId,
@@ -206,9 +201,6 @@ describe('recording an acceptance', () => {
 			.from(ndaTemplateVersion)
 			.where(eq(ndaTemplateVersion.id, versionId));
 		expect(version?.firstAcceptedAt).not.toBeNull();
-		await expect(setVersionBody(db, versionId, 'de', '# Anders')).rejects.toBeInstanceOf(
-			VersionImmutable
-		);
 	});
 });
 

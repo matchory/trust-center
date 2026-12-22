@@ -150,14 +150,14 @@ export async function setVersionBody(
 
 	return db.transaction(async (tx) => {
 		const [version] = await tx
-			.select({ firstAcceptedAt: ndaTemplateVersion.firstAcceptedAt })
+			.select({ effectiveFrom: ndaTemplateVersion.effectiveFrom })
 			.from(ndaTemplateVersion)
 			.where(eq(ndaTemplateVersion.id, versionId))
-			.limit(1);
+			.for('update');
 
 		if (!version) throw new Error('no such version');
-		if (version.firstAcceptedAt) {
-			throw new VersionImmutable('this version has been accepted and can no longer be edited');
+		if (version.effectiveFrom) {
+			throw new VersionImmutable('this version is published and can no longer be edited');
 		}
 
 		const sha256 = sha256Of(bodyMd);

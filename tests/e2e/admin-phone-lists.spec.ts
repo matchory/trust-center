@@ -6,6 +6,7 @@ const LISTS = [
 	'grants',
 	'rules',
 	'groups',
+	'agreements',
 	'requesters',
 	'documents',
 	'controls',

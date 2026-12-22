@@ -18,11 +18,14 @@ const RELS =
 	'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
 	'</Relationships>';
 
-export function docxWith(paragraphs: readonly { text: string; heading?: boolean }[]): Uint8Array {
+export function docxWith(
+	paragraphs: readonly { text: string; heading?: boolean; strike?: boolean }[]
+): Uint8Array {
 	const body = paragraphs
 		.map((paragraph) => {
 			const style = paragraph.heading ? '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>' : '';
-			return `<w:p>${style}<w:r><w:t xml:space="preserve">${escapeXml(paragraph.text)}</w:t></w:r></w:p>`;
+			const run = paragraph.strike ? '<w:rPr><w:strike/></w:rPr>' : '';
+			return `<w:p>${style}<w:r>${run}<w:t xml:space="preserve">${escapeXml(paragraph.text)}</w:t></w:r></w:p>`;
 		})
 		.join('');
 

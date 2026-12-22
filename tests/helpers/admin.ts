@@ -89,21 +89,23 @@ export async function seedRequestForAgreement(
 
 	await gotoAdmin(page, '/de/admin/agreements/new');
 	await page.getByTestId('agreement-name').fill(`Vereinbarung ${stamp}`);
-	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
 	const agreementUrl = page.url();
+	await awaitHydration(page);
 
+	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('agreement-name-en').fill(`Agreement ${stamp}`);
-	await submitAndWait(page, 'agreement-save-translations', '?/saveTranslations');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
 
-	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
-	await page.getByTestId('version-1').click();
+	await createVersion(page);
 	await fillBody(page, 'de', '# Vertrag\n\nGeheimhaltung.');
 	await fillBody(page, 'en', '# Agreement\n\nConfidentiality.');
-	await submitAndWait(page, 'version-save', '?/saveBody');
-	await submitAndWait(page, 'version-publish', '?/publish');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await publishVersion(page);
 	await gotoAdmin(page, agreementUrl);
-	await expect(page.getByTestId('agreement-effective-version')).toHaveText(/1/);
+	await expect(page.getByTestId('agreement-state-sentence')).toContainText('Fassung 1');
 
 	await gotoAdmin(page, '/de/admin/groups');
 	await page.getByTestId('group-slug').fill(groupSlug);
@@ -184,19 +186,49 @@ export async function draftVersion(page: Page): Promise<string> {
 
 	await gotoAdmin(page, '/admin/agreements/new');
 	await page.getByTestId('agreement-name').fill(`draft-${Date.now()}-${randomUUID().slice(0, 8)}`);
-	await submitAndWait(page, 'agreement-create', '/admin/agreements/new');
+	await submitAndWait(page, 'save-bar-save', '/admin/agreements/new');
 
 	// The redirect follows the POST response, so reading `page.url()` at once would race it.
 	await expect(page).toHaveURL(/\/admin\/agreements\/[0-9a-f-]{36}$/);
-
-	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
-	await page.getByTestId('version-1').click();
-
-	// `networkidle` can be satisfied before the router has swapped the URL.
-	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
 	await awaitHydration(page);
 
+	await createVersion(page);
 	return page.url();
+}
+
+export async function createVersion(page: Page) {
+	await openConfirm(page, 'agreement-new-version');
+	await submitAndWait(page, 'agreement-new-version-confirm', '?/createVersion');
+	// The POST can answer before the router has swapped the URL.
+	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
+	await awaitHydration(page);
+}
+
+export async function importBody(
+	page: Page,
+	locale: string,
+	file: { name: string; mimeType: string; buffer: Buffer }
+) {
+	await Promise.all([
+		page.waitForResponse(
+			(response) => response.request().method() === 'POST' && response.url().includes('?/import')
+		),
+		page.getByTestId(`import-file-${locale}`).setInputFiles(file)
+	]);
+	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
+}
+
+/** Returns what the question says; nothing has happened until `{testId}-confirm`. */
+export async function openConfirm(page: Page, testId: string): Promise<string> {
+	await page.getByTestId(testId).click();
+	return (await page.getByTestId(`${testId}-sentence`).innerText()).trim();
+}
+
+export async function publishVersion(page: Page) {
+	await expect(page.getByTestId('version-publish')).toBeEnabled();
+	await openConfirm(page, 'version-publish');
+	await submitAndWait(page, 'version-publish-confirm', '?/publish');
+	await expect(page.getByTestId('version-status')).toHaveText(/In Kraft|In force/);
 }
 
 export async function createApiClientViaAdmin(
@@ -227,10 +259,4 @@ export async function createApiClientViaAdmin(
 	expect(token).toMatch(/^tcb_[A-Za-z0-9_-]{43}$/);
 
 	return { token, name, path };
-}
-
-/** Returns what the question says; nothing has happened until `{testId}-confirm`. */
-export async function openConfirm(page: Page, testId: string): Promise<string> {
-	await page.getByTestId(testId).click();
-	return (await page.getByTestId(`${testId}-sentence`).innerText()).trim();
 }
