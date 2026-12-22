@@ -69,6 +69,45 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   become a record of the decision only. The gate's comment rules out widening a past decision, so
   "live wins" must keep a newly required agreement narrowing-only, as it does today.
 
+- **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
+  (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`), because it
+  used to be dropped under a "saved"; nothing else can take a language off an item, in the console,
+  over MCP or in the JSON API. What to do: a removal of its own on the language tab, behind a
+  confirmation, over an operation per type. On a published item it changes what a visitor in that
+  language reads (the fallback, labelled as one), and a removed default-locale name can take a
+  document category off the page, so for an agent it waits for the person.
+
+- **`AGREEMENT-BODY-EMPTIED` — a draft agreement text emptied in its editor is kept, and the page
+  says saved.** `agreements.set_body` skips an empty language by its documented contract ("left out
+  or empty is unchanged"), and `tests/integration/ops-agreements.test.ts` pins that a call with no
+  text changes nothing, so it was left alone when `set_translations` stopped doing the same. Read
+  from the code on 2026-12-22, not driven in a browser. What to do: refuse a stored text sent empty,
+  as `readTranslationChange` does, and change the summary and that test with it.
+
+- **`REFUSED-NON-SECTION` — a refused page that is no section sends the person to the overview
+  without a sentence.** The hook names the refused route to `/admin/refused` as `from`, and that page
+  looks it up in `ADMIN_SECTIONS` only (`src/routes/(admin)/admin/refused/+page.server.ts`), so a
+  console route that belongs to none, `companies/[domain]` and its `report`, matches nothing and is
+  redirected. The key cannot simply be echoed: it is in the address, and a link's author would write
+  the sentence. What to do: a validated list of the console's route ids with a label for those that
+  are no section.
+
+- **`DOCUMENT-DELETE-CASCADE-RACE` — three writes at once can still deadlock a draft's delete.**
+  `lockDocumentLinks` (`src/lib/server/content/documents.ts`) locks the posture statements and
+  certifications linking the document, in id order, before the document's own row. A link written
+  between those two locks is in neither: the delete's `set null` cascade then takes that row last,
+  and if a reorder already holds it and waits for one the delete locked, Postgres ends one of the
+  two (40P01). Nothing is half written; one person sees an error and tries again. It takes a delete,
+  a new link to the same draft and a reorder within milliseconds, and is argued from the lock order,
+  not reproduced. What to do: read the links again under the document's lock, and start over when
+  one is new.
+
+- **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
+  waiver is a choice on the decision (`src/lib/server/access/requests.ts`); a live grant that owes
+  an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
+  request. `AGREEMENT-OWED-VS-GATE` above needs the same action if "stored wins", so decide them
+  together.
+
 ---
 
 ## Deferred by design
