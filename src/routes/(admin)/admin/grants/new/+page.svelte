@@ -8,22 +8,75 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
-	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import AddressChips from '#lib/components/admin/AddressChips.svelte';
 	import {
 		domainCounts,
 		MAX_BULK_INVITES,
-		MAX_INVITES_PER_HOUR,
-		parseInviteAddresses
+		MAX_INVITES_PER_HOUR
 	} from '#lib/admin/invite-addresses.ts';
-	import { endonym } from '#lib/i18n/locale.ts';
+	import { endonym, localizePath } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	let emailText = $state('');
-	let pasted = $derived(parseInviteAddresses(emailText));
+	let addresses = $state<string[]>([]);
+	let selected = $state<string | null>(null);
+
+	/**
+	 * `known` is a requester on record: their stored details are never overwritten by an invitation.
+	 */
+	let invitees = $state<Record<string, { name: string; company: string; known: boolean }>>({});
+
+	type Person = { email: string; name: string; company: string };
+
+	async function ask<T>(
+		question: { q: string; exclude: string[] } | { emails: string[] },
+		signal?: AbortSignal
+	) {
+		const response = await fetch(localizePath('/admin/grants/new/invitees', data.locale), {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify(question),
+			signal
+		});
+		return response.ok ? ((await response.json()) as T) : null;
+	}
+
+	const search = $derived(
+		data.staff.role === 'admin'
+			? async (q: string, exclude: string[], signal: AbortSignal) =>
+					(await ask<{ people: Person[] }>({ q, exclude }, signal))?.people ?? []
+			: undefined
+	);
+
+	/** A company guessed from the domain never replaces one typed while the lookup ran. */
+	async function added(fresh: string[]) {
+		const unseen = fresh.filter((address) => !invitees[address]);
+		if (unseen.length === 0) return;
+		for (const address of unseen) {
+			const echoed = form?.entered?.find((entry) => entry.email === address);
+			invitees[address] = {
+				name: echoed?.name ?? '',
+				company: echoed?.company ?? '',
+				known: false
+			};
+		}
+
+		const answer = await ask<{
+			people: { email: string; known: Person | null; company: string | null }[];
+		}>({ emails: unseen }).catch(() => null);
+		for (const { email, known, company } of answer?.people ?? []) {
+			const current = invitees[email];
+			if (!current) continue;
+			if (known) {
+				invitees[email] = { name: known.name, company: known.company, known: true };
+			} else if (company && !current.company) {
+				current.company = company;
+			}
+		}
+	}
 
 	const byDomain = (addresses: readonly string[]) =>
 		domainCounts(addresses)
@@ -100,40 +153,71 @@
 <form
 	method="POST"
 	use:enhance={guardSubmit}
-	onreset={() => (emailText = '')}
+	onreset={() => (invitees = {})}
 	class="grid max-w-2xl gap-4"
 >
 	<input type="hidden" name="token" value={form?.token ?? data.token} />
 
 	<Panel>
 		<div class="grid gap-4">
-			<Field
+			<AddressChips
 				label={m.admin_invite_email()}
-				hint={m.admin_invite_email_hint({ max: MAX_BULK_INVITES })}
+				name="email"
+				textName="addresses"
+				testId="invite-email"
+				max={MAX_BULK_INVITES}
+				hint={m.admin_invite_email_hint_chips({ max: MAX_BULK_INVITES })}
+				plainHint={m.admin_invite_email_hint({ max: MAX_BULK_INVITES })}
+				placeholder={m.admin_placeholder_invite_email()}
+				initial={form?.entered?.map((entry) => entry.email).join(', ') ?? ''}
+				{search}
+				bind:addresses
+				bind:selected
+				chipName={(address) => invitees[address]?.name ?? ''}
+				onadd={added}
+				detailsLabel={(address) => m.admin_invite_details_title({ address })}
 			>
-				<Textarea
-					data-testid="invite-email"
-					name="email"
-					rows={3}
-					required
-					autocomplete="off"
-					spellcheck="false"
-					oninput={(event) => (emailText = event.currentTarget.value)}
-				/>
-			</Field>
-			{#if pasted.length > 1}
+				{#snippet fields(address)}
+					<input type="hidden" name="name" value={invitees[address]?.name ?? ''} />
+					<input type="hidden" name="company" value={invitees[address]?.company ?? ''} />
+				{/snippet}
+				{#snippet details(address)}
+					{@const invitee = invitees[address]}
+					{#if invitee?.known}
+						<div class="grid gap-1 text-sm" data-testid="invite-known">
+							{#if invitee.name}<span class="text-ink">{invitee.name}</span>{/if}
+							{#if invitee.company}<span class="text-ink">{invitee.company}</span>{/if}
+							<span class="text-ink-muted">{m.admin_invite_known()}</span>
+						</div>
+					{:else if invitee}
+						<Field label={m.admin_name()} hint={m.admin_invite_identity_hint()}>
+							<Input
+								data-testid="invite-name"
+								value={invitee.name}
+								oninput={(event) => (invitee.name = event.currentTarget.value)}
+								maxlength={200}
+								autocomplete="off"
+								placeholder={m.admin_placeholder_person_name()}
+							/>
+						</Field>
+						<Field label={m.admin_company()}>
+							<Input
+								data-testid="invite-company"
+								value={invitee.company}
+								oninput={(event) => (invitee.company = event.currentTarget.value)}
+								maxlength={200}
+								autocomplete="off"
+								placeholder={m.admin_placeholder_company()}
+							/>
+						</Field>
+					{/if}
+				{/snippet}
+			</AddressChips>
+			{#if addresses.length > 1}
 				<p data-testid="invite-preview" class="text-sm text-ink-muted" aria-live="polite">
-					{m.admin_invite_preview({ domains: byDomain(pasted) })}
+					{m.admin_invite_preview({ domains: byDomain(addresses) })}
 				</p>
 			{/if}
-
-			<Field label={m.admin_name()} hint={m.admin_invite_identity_hint()}>
-				<Input data-testid="invite-name" name="name" autocomplete="off" />
-			</Field>
-
-			<Field label={m.admin_company()}>
-				<Input data-testid="invite-company" name="company" autocomplete="off" />
-			</Field>
 
 			<Field label={m.admin_invite_locale()}>
 				<Select data-testid="invite-locale" name="locale">
@@ -150,7 +234,16 @@
 
 				{#each data.tiers as tier (tier)}
 					<label class="flex items-center gap-2 text-sm">
-						<input type="checkbox" name="tiers" value={tier} data-testid="invite-tier-{tier}" />
+						<input
+							type="checkbox"
+							name="tiers"
+							value={tier}
+							data-testid="invite-tier-{tier}"
+							disabled={tier === 'nda' && data.noDefaultAgreement}
+							aria-describedby={tier === 'nda' && data.noDefaultAgreement
+								? 'invite-no-default'
+								: undefined}
+						/>
 						<span>{scopeTierLabel(tier)}</span>
 					</label>
 				{/each}
@@ -170,8 +263,16 @@
 				<span class="mt-1 text-sm text-ink-muted">{m.admin_invite_agreement_hint()}</span>
 
 				{#if data.noDefaultAgreement}
-					<span data-testid="invite-no-default" class="text-sm text-warn">
-						{m.admin_invite_no_default()}
+					<span id="invite-no-default" data-testid="invite-no-default" class="text-sm text-warn">
+						{m.admin_invite_no_default_reason()}
+						{#if data.staff.role === 'admin'}
+							<a
+								href={localizePath('/admin/settings/access', data.locale)}
+								class="underline underline-offset-4"
+							>
+								{m.admin_invite_no_default_link()}
+							</a>
+						{/if}
 					</span>
 				{/if}
 			</fieldset>
@@ -207,7 +308,8 @@
 				/>
 			</Field>
 
-			{#if form?.deny}
+			<!-- The server refuses the confirmation for a list. -->
+			{#if form?.deny && addresses.length < 2}
 				<div
 					data-testid="invite-deny-warning"
 					class="grid gap-2 rounded-md border border-warn bg-warn-surface p-3 text-sm text-warn"
@@ -253,15 +355,17 @@
 						? m.admin_invite_error_too_many({ max: MAX_BULK_INVITES })
 						: m.admin_invite_error_email()}
 				</p>
-			{:else if form?.field === 'name'}
+			{:else if form?.field === 'invitee'}
 				<p data-testid="invite-error" class="text-sm text-danger">
-					{m.admin_invite_error_name_bulk()}
+					{m.admin_invite_error_invitee()}
 				</p>
 			{:else if form?.field && form.field !== 'deny'}
 				<p data-testid="invite-error" class="text-sm text-danger">
 					{form.message === 'unrenderable'
 						? m.admin_invite_unrenderable()
-						: m.admin_invite_error_scope()}
+						: form.message === 'no_default'
+							? m.admin_invite_no_default()
+							: m.admin_invite_error_scope()}
 				</p>
 			{/if}
 

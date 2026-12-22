@@ -143,3 +143,15 @@ test('a file chosen before the page has hydrated is named', async ({ page }) => 
 	const dropzone = page.locator('label').filter({ has: logo });
 	await expect(dropzone.getByTestId('file-chosen')).toHaveText('early.svg');
 });
+
+test('an address typed before the invite page has hydrated becomes a chip', async ({ page }) => {
+	await signInAsAdmin(page);
+	const hydrate = await gotoBeforeScripts(page, '/en/admin/grants/new');
+
+	await page.getByTestId('invite-email').fill('early@typed.example');
+	await hydrate();
+
+	await expect(
+		page.locator('[data-testid="invite-email-chip"][data-address="early@typed.example"]')
+	).toBeVisible();
+});
