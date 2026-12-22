@@ -540,19 +540,21 @@ and publishing or withdrawing several statements at once, is `posture.reorder`
 
 **Upgrading to the version where lists are ordered by dragging, and a
 subprocessor has a website and a logo** (migration `0058`): `controls.update`,
-`certifications.update` and `subprocessors.update` no longer take `position`.
-**A `position` an older client still sends is ignored, not refused**, so a
-client that sorted rows that way stops doing so without an error. The order is
-now set for a whole list at once, with every id in the new order:
+`answers.update`, `certifications.update` and `subprocessors.update` no longer
+take `position`. **A `position` an older client still sends is ignored, not
+refused**, so a client that sorted rows that way stops doing so without an
+error. The order is now set for a whole list at once, with every id in the new
+order:
 
 | Operation | JSON API | MCP tool |
 |---|---|---|
 | `controls.reorder` | `PUT /api/v2/control-groups/{groupId}/controls/order` | `controls_reorder` |
+| `answers.reorder` | `PUT /api/v2/answer-categories/{categoryId}/answers/order` | `answers_reorder` |
 | `certifications.reorder` | `PUT /api/v2/certifications/order` | `certifications_reorder` |
 | `subprocessors.reorder` | `PUT /api/v2/subprocessors/order` | `subprocessors_reorder` |
 
-A control moved to another group goes last there. `posture.update` lost
-`position` in the same way; it has a note of its own. `subprocessors.update` takes
+A control or an answer moved to another group or category goes last there.
+`posture.update` lost `position` in the same way; it has a note of its own. `subprocessors.update` takes
 a new field, `domain`, the vendor's website as a hostname: left out, it is
 unchanged, and `null` clears it, so a client written before it goes on working.
 `subprocessors.set_logo` is new. A logo set by an agent or an API client is
@@ -568,14 +570,14 @@ migration): the console, MCP and the JSON API used to accept two things and
 store nothing. A language that has a translation, sent with its required texts
 empty, is now refused as `invalid` with the reason `not_removable`, on the
 first required field and that language: no translation can be removed yet. This
-holds for `controls.set_translations`, `certifications.set_translations`,
-`posture.set_translations`, `subprocessors.set_translations`,
-`control_groups.update`, `document_categories.update` and
-`answer_categories.update`. A language sent with only an optional text (a
-control's description without its title) is refused as `invalid` on the missing
-field, for every type. A client that sends every language on each call must
-leave out the ones it has no text for, or send what is stored. A language never
-filled and sent empty is still accepted.
+holds for `controls.set_translations`, `answers.set_translations`,
+`certifications.set_translations`, `posture.set_translations`,
+`subprocessors.set_translations`, `control_groups.update`,
+`document_categories.update` and `answer_categories.update`. A language sent
+with only an optional text (a control's description without its title) is
+refused as `invalid` on the missing field, for every type. A client that sends
+every language on each call must leave out the ones it has no text for, or send
+what is stored. A language never filled and sent empty is still accepted.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.

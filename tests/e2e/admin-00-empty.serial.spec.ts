@@ -11,6 +11,15 @@ import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 
 // Named to sort first: these lists are empty only on the freshly provisioned database.
 
+test('an empty FAQ with no category leads to the categories first', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/faq');
+
+	await expect(page.getByTestId('faq-empty')).toContainText('also legen Sie zuerst eine an');
+	await page.getByTestId('faq-empty-categories').click();
+	await expect(page).toHaveURL(/\/de\/admin\/faq\/categories$/);
+});
+
 test('an empty controls list offers to create the first control', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/controls');
@@ -36,6 +45,19 @@ const EMPTY_LISTS = [
 		testId: 'subprocessors-empty',
 		title: 'Noch keine Unterauftragsverarbeiter'
 	},
+	{ path: '/de/admin/faq', testId: 'faq-empty', title: 'Noch keine Antworten' },
+	{
+		path: '/de/admin/faq/attention',
+		testId: 'attention-answers-empty',
+		title: 'Noch keine Antworten'
+	},
+	{
+		path: '/de/admin/faq/attention',
+		testId: 'attention-gaps-empty',
+		title: 'Keine offenen Fragen'
+	},
+	{ path: '/de/admin/faq/import', testId: 'import-no-categories', title: 'Noch keine Kategorie' },
+	{ path: '/de/admin/faq/new', testId: 'answer-no-categories', title: 'Noch keine Kategorie' },
 	{
 		path: '/de/admin/audit?action=nothing.matches.this',
 		testId: 'audit-no-matches',

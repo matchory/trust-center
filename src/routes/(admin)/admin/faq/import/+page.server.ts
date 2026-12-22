@@ -1,4 +1,6 @@
-import { fail } from '@sveltejs/kit';
+import { createHash } from 'node:crypto';
+import { fail, type RequestEvent } from '@sveltejs/kit';
+import { nameOf } from '#lib/admin/names.ts';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import {
 	CsvNotUtf8,
@@ -6,14 +8,18 @@ import {
 	INFLATED_MAX_MB,
 	isColumn,
 	isSkipRows,
+	readSheetOutline,
 	readSheetRows,
 	SheetTooLarge,
 	SheetUnreadable,
 	SKIP_ROWS_MAX,
-	WorkbookTooLarge
+	WorkbookTooLarge,
+	type SheetOutline,
+	type SheetRow
 } from '#lib/server/answers/sheet.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
+import { listAnswersForAdmin } from '#lib/server/content/answers.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { formFailure, runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
@@ -38,6 +44,8 @@ const ALLOWED_TYPES = [
 	''
 ];
 
+const SAMPLE_ROWS = 5;
+
 export const load: PageServerLoad = async () => ({
 	breadcrumb: m.admin_import_title(),
 	categories: await listAnswerCategories(getDb()),
@@ -50,74 +58,153 @@ export const load: PageServerLoad = async () => ({
 	answerMax: TRANSLATION_MAX
 });
 
-export const actions: Actions = {
-	default: async (event) => {
-		const form = await readForm(event.request);
-		const text = (name: string) => String(form.get(name) ?? '').trim();
-		const values = {
-			sheet: text('sheet'),
-			questionColumn: text('questionColumn'),
-			answerColumn: text('answerColumn'),
-			skipRows: text('skipRows'),
-			locale: text('locale'),
-			categoryId: text('categoryId'),
-			tier: text('tier'),
-			dryRun: form.get('dryRun') !== null
-		};
-		const refuse = (field: string, message: string, status = 400) =>
-			fail<AdminActionFailure & { values: typeof values }>(status, { field, message, values });
+type Values = {
+	sheet: string;
+	questionColumn: string;
+	answerColumn: string;
+	skipRows: string;
+	locale: string;
+	categoryId: string;
+	tier: string;
+};
 
-		if (!isColumn(values.questionColumn)) return refuse('questionColumn', 'column');
-		if (!isColumn(values.answerColumn)) return refuse('answerColumn', 'column');
-		if (!isSkipRows(values.skipRows)) return refuse('skipRows', 'skip');
+type Refusal = AdminActionFailure & { values?: Values; outline?: SheetOutline; file?: string };
 
-		let upload;
-		try {
-			upload = await readUpload(form, 'file', {
-				maxBytes: maxBytes(),
-				allowedTypes: ALLOWED_TYPES
-			});
-		} catch (cause) {
-			if (cause instanceof UploadRejected) return refuse('file', cause.message);
-			throw cause;
-		}
-		const name = upload.filename.toLowerCase();
-		const kind = name.endsWith('.xlsx') ? 'xlsx' : name.endsWith('.csv') ? 'csv' : null;
-		if (!kind) return refuse('file', 'type');
+async function questionsOf(ids: string[], locale: string): Promise<Record<string, string>> {
+	const answers = await listAnswersForAdmin(getDb(), new Date(), locale, ids);
+	return Object.fromEntries(
+		answers.flatMap(({ id, questions }) => {
+			const name = nameOf(questions, locale, getConfig().defaultLocale);
+			return name ? [[id, name]] : [];
+		})
+	);
+}
 
-		let rows;
-		try {
-			rows = await readSheetRows(upload.bytes, kind, {
-				sheet: values.sheet || undefined,
-				questionColumn: values.questionColumn,
-				answerColumn: values.answerColumn,
-				skipRows: Number(values.skipRows),
-				maxRows: IMPORT_ROWS_MAX
-			});
-		} catch (cause) {
-			if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows');
-			if (cause instanceof WorkbookTooLarge) return refuse('file', 'unpacked');
-			if (cause instanceof CsvNotUtf8) return refuse('file', 'encoding');
-			if (cause instanceof SheetUnreadable) return refuse('sheet', 'sheet');
-			return refuse('file', 'unreadable');
-		}
-		if (rows.length === 0) return refuse('file', 'no-rows');
+/**
+ * The posted column settings count only for the file and sheet they were shown for (`_outlineOf`);
+ * any other gets the outline's guess.
+ */
+async function run(event: RequestEvent, asked: boolean) {
+	let dryRun = asked;
+	const form = await readForm(event.request);
+	// A sheet's name may start or end with a space, so what holds one is read as it was posted.
+	const raw = (name: string) => String(form.get(name) ?? '');
+	const text = (name: string) => raw(name).trim();
+	const refuse = (field: string, message: string, extra: Omit<Refusal, 'field'> = {}) =>
+		fail<Refusal>(400, { field, message, ...extra });
 
-		try {
-			const result = await runConsoleOperation(event, importAnswersOp, {
-				categoryId: values.categoryId,
-				locale: values.locale,
-				tier: values.tier,
-				rows,
-				dryRun: values.dryRun
-			});
-			return { result, dryRun: values.dryRun, values };
-		} catch (cause) {
-			const failure = formFailure(cause, 'file');
-			return fail<AdminActionFailure & { values: typeof values }>(failure.status, {
-				...failure.data,
-				values
-			});
-		}
+	let upload;
+	try {
+		upload = await readUpload(form, 'file', { maxBytes: maxBytes(), allowedTypes: ALLOWED_TYPES });
+	} catch (cause) {
+		if (cause instanceof UploadRejected) return refuse('file', cause.reason);
+		throw cause;
 	}
+	const filename = upload.filename.toLowerCase();
+	const kind = filename.endsWith('.xlsx') ? 'xlsx' : filename.endsWith('.csv') ? 'csv' : null;
+	if (!kind) return refuse('file', 'type');
+
+	let outline: SheetOutline;
+	try {
+		// The sheet may have been chosen for another file: fall back to the first.
+		outline = await readSheetOutline(upload.bytes, kind, raw('sheet') || undefined).catch(
+			(cause) => {
+				if (cause instanceof SheetUnreadable) return readSheetOutline(upload.bytes, kind);
+				throw cause;
+			}
+		);
+	} catch (cause) {
+		if (cause instanceof WorkbookTooLarge) return refuse('file', 'unpacked');
+		if (cause instanceof CsvNotUtf8) return refuse('file', 'encoding');
+		return refuse('file', 'unreadable');
+	}
+
+	const file = `${upload.filename}:${upload.bytes.byteLength}:${outline.sheet ?? ''}`;
+	const same = raw('_outlineOf') === file;
+	const values: Values = {
+		sheet: outline.sheet ?? '',
+		questionColumn: same ? text('questionColumn') : outline.guess.questionColumn,
+		answerColumn: same ? text('answerColumn') : outline.guess.answerColumn,
+		skipRows: same ? text('skipRows') : String(outline.guess.skipRows),
+		locale:
+			text('locale') ||
+			(getConfig().locales.includes(event.locals.locale)
+				? event.locals.locale
+				: getConfig().defaultLocale),
+		categoryId: text('categoryId') || ((await listAnswerCategories(getDb()))[0]?.id ?? ''),
+		tier: text('tier') || 'request'
+	};
+	const context = { values, outline, file };
+
+	if (!isColumn(values.questionColumn)) return refuse('questionColumn', 'column', context);
+	if (!isColumn(values.answerColumn)) return refuse('answerColumn', 'column', context);
+	if (!isSkipRows(values.skipRows)) return refuse('skipRows', 'skip', context);
+
+	let rows: SheetRow[];
+	try {
+		rows = await readSheetRows(upload.bytes, kind, {
+			sheet: values.sheet || undefined,
+			questionColumn: values.questionColumn,
+			answerColumn: values.answerColumn,
+			skipRows: Number(values.skipRows),
+			maxRows: IMPORT_ROWS_MAX
+		});
+	} catch (cause) {
+		if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows', context);
+		return refuse('file', 'unreadable', context);
+	}
+	if (rows.length === 0) return refuse('file', 'no-rows', context);
+
+	// Only what was previewed is imported; anything else is answered with a fresh preview.
+	const previewed = createHash('sha256')
+		.update(upload.bytes)
+		.update(
+			JSON.stringify([
+				values.sheet,
+				values.questionColumn,
+				values.answerColumn,
+				values.skipRows,
+				values.locale,
+				values.categoryId,
+				values.tier
+			])
+		)
+		.digest('hex');
+	const unconfirmed = !dryRun && text('_previewed') !== previewed;
+	if (unconfirmed) dryRun = true;
+
+	try {
+		const result = await runConsoleOperation(event, importAnswersOp, {
+			categoryId: values.categoryId,
+			locale: values.locale,
+			tier: values.tier,
+			rows,
+			dryRun
+		});
+		return {
+			result,
+			conflictNames: await questionsOf(
+				result.conflicts.map((conflict) => conflict.answerId),
+				event.locals.locale
+			),
+			dryRun,
+			unconfirmed,
+			previewed,
+			...context,
+			rowCount: rows.length,
+			sample: rows.slice(0, SAMPLE_ROWS).map((row) => ({
+				row: row.row,
+				question: row.question.slice(0, 200),
+				answer: row.answer.slice(0, 200)
+			}))
+		};
+	} catch (cause) {
+		const failure = formFailure(cause, 'file');
+		return fail<Refusal>(failure.status, { ...failure.data, ...context });
+	}
+}
+
+export const actions: Actions = {
+	preview: (event) => run(event, true),
+	import: (event) => run(event, false)
 };

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { insertAnswerCategory } from '../helpers/answers';
+import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 
 beforeAll(async () => {
@@ -38,9 +38,11 @@ const grants: string[] = [];
 const clients: string[] = [];
 const answers: string[] = [];
 let categoryId: string;
+const categories: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
+	await deleteAnswerCategories(db, categories);
 	if (answers.length > 0) await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
 	// After the answers: a category that holds one is RESTRICT.
 	if (categoryId) {
@@ -152,7 +154,6 @@ function updateInput(current: AdminAnswer, overrides: Record<string, unknown> = 
 		categoryId,
 		published: false,
 		tier: 'request',
-		position: 2,
 		ownerStaffId: null,
 		reviewIntervalDays: null,
 		...overrides
@@ -195,7 +196,7 @@ describe('answer operations', () => {
 		expect(await events('answer.updated', created.id)).toHaveLength(2);
 		const [published] = await events('answer.published', created.id);
 		expect(published).toMatchObject({
-			meta: { slug: created.slug, categoryId, published: true, tier: 'public', position: 2 }
+			meta: { slug: created.slug, categoryId, published: true, tier: 'public' }
 		});
 	});
 
@@ -205,19 +206,24 @@ describe('answer operations', () => {
 		await run('answers.update', inConsole(id), updateInput(created));
 
 		expect(
-			await caught(run('answers.update', inConsole(id), updateInput(created, { position: 7 })))
+			await caught(
+				run('answers.update', inConsole(id), updateInput(created, { slug: `${created.slug}-7` }))
+			)
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 	});
 
-	it('a position outside the column is invalid, not a fault', async () => {
+	it('a position sent to update is ignored', async () => {
 		const id = await person();
 		const created = await newAnswer(inConsole(id));
 
-		expect(
-			await caught(
-				run('answers.update', inConsole(id), updateInput(created, { position: -3_000_000_000 }))
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
+		const updated = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(created, { position: 7 })
+		)) as AdminAnswer;
+		expect(updated.position).toBe(created.position);
+		const [event] = await events('answer.updated', created.id);
+		expect(event?.meta).not.toHaveProperty('position');
 	});
 
 	it('a category that does not exist is invalid on categoryId', async () => {
@@ -262,7 +268,6 @@ describe('answer operations', () => {
 					agent,
 					updateInput(created, {
 						published: true,
-						position: 0,
 						expectedUpdatedAt: '2999-01-01T00:00:00.000Z'
 					})
 				)
@@ -284,11 +289,9 @@ describe('answer operations', () => {
 		const created = await newAnswer(agent);
 
 		expect(
-			await caught(
-				run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
-			)
+			await caught(run('answers.update', agent, updateInput(created, { published: true })))
 		).toMatchObject({ code: 'confirmation_required' });
-		await run('answers.update', agent, updateInput(created, { position: 4 }));
+		await run('answers.update', agent, updateInput(created, { slug: `${created.slug}-4` }));
 		const [event] = await events('answer.updated', created.id);
 		expect(event).toMatchObject({ actorId: id, actorClientHost: 'agent.example' });
 	});
@@ -298,10 +301,7 @@ describe('answer operations', () => {
 		const agent = await agentOf(id);
 		const created = await newAnswer(agent);
 
-		for (const other of [
-			{ slug: `${created.slug}-x`, position: 0 },
-			{ tier: 'public', position: 0 }
-		]) {
+		for (const other of [{ slug: `${created.slug}-x` }, { tier: 'public' }]) {
 			expect(
 				await caught(
 					run('answers.update', agent, updateInput(created, { published: true, ...other }))
@@ -316,7 +316,7 @@ describe('answer operations', () => {
 		const agent = await agentOf(id);
 		const created = await newAnswer(agent);
 		const refusal = (await caught(
-			run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
+			run('answers.update', agent, updateInput(created, { published: true }))
 		)) as { code: string; pendingActionId: string };
 		expect(refusal.code).toBe('confirmation_required');
 
@@ -338,7 +338,7 @@ describe('answer operations', () => {
 		const agent = await agentOf(owner);
 		const created = await newAnswer(agent);
 		const refusal = (await caught(
-			run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
+			run('answers.update', agent, updateInput(created, { published: true }))
 		)) as { code: string; pendingActionId: string };
 		expect(refusal.code).toBe('confirmation_required');
 
@@ -388,9 +388,13 @@ describe('answer operations', () => {
 		const edited = (await run(
 			'answers.update',
 			agent,
-			updateInput(published, { tier: 'nda', published: true, position: 9 })
-		)) as AdminAnswer & { position: number };
-		expect(edited).toMatchObject({ position: 9, tier: 'nda', published: true });
+			updateInput(published, { tier: 'nda', published: true, slug: `${published.slug}-9` })
+		)) as AdminAnswer;
+		expect(edited).toMatchObject({
+			slug: `${published.slug}-9`,
+			tier: 'nda',
+			published: true
+		});
 	});
 
 	it('an agent changing only the owner or review interval of a published answer is applied', async () => {
@@ -523,11 +527,7 @@ describe('answer operations', () => {
 		const id = await person();
 		const agent = await agentOf(id);
 		const created = await newAnswer(inConsole(id));
-		await run(
-			'answers.update',
-			inConsole(id),
-			updateInput(created, { published: true, position: 0 })
-		);
+		await run('answers.update', inConsole(id), updateInput(created, { published: true }));
 
 		const refusal = (await caught(run('answers.delete', agent, { id: created.id }))) as {
 			code: string;
@@ -690,7 +690,7 @@ describe('an answer is named by its question', () => {
 		answers.push(created.id);
 
 		const refusal = (await caught(
-			run('answers.update', agent, updateInput(created, { published: true, position: 0 }))
+			run('answers.update', agent, updateInput(created, { published: true }))
 		)) as { pendingActionId: string };
 		const { db, schema } = await modules();
 		const [pending] = await db
@@ -793,7 +793,11 @@ describe('an answer is named by its question', () => {
 			const id = await person();
 			const agent = await agentOf(id);
 			const created = await newAnswer(inConsole(id));
-			await run('answers.update', inConsole(id), updateInput(created, { position: 9 }));
+			await run(
+				'answers.update',
+				inConsole(id),
+				updateInput(created, { slug: `${created.slug}-9` })
+			);
 			expect(
 				await caught(
 					run('answers.mark_reviewed', agent, {
@@ -923,7 +927,7 @@ describe('an answer is named by its question', () => {
 			const agent = await agentOf(id);
 			const question = `Is data encrypted ${randomUUID()}?`;
 			const current = await approvedAnswer(id, question);
-			const interval = { published: true, position: current.position };
+			const interval = { published: true };
 
 			const refusal = (await caught(
 				run(
@@ -1091,5 +1095,298 @@ describe('an answer is named by its question', () => {
 				await db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, group!.id));
 			}
 		});
+	});
+});
+
+describe('answers.reorder', () => {
+	type Row = AdminAnswer & { categoryId: string };
+
+	async function categoryOf(actor: Actor, questions: string[]) {
+		const { db } = await modules();
+		const category = await insertAnswerCategory(db, 'ops-reorder', { names: { en: 'Access' } });
+		categories.push(category);
+		const rows: Row[] = [];
+		for (const question of questions) {
+			rows.push(
+				(await run('answers.create', actor, {
+					categoryId: category,
+					translations: { en: { question, answer: `${question} answered.` } }
+				})) as Row
+			);
+		}
+		return { category, rows };
+	}
+
+	async function read(actor: Actor, ids: string[]) {
+		return Promise.all(ids.map((id) => run('answers.get', actor, { id }) as Promise<Row>));
+	}
+
+	async function positionsOf(id: string, ids: string[]) {
+		return (await read(inConsole(id), ids)).map((row) => row.position);
+	}
+
+	it('a new answer goes after every other in its category, whatever other categories hold', async () => {
+		const id = await person();
+		await categoryOf(inConsole(id), ['X', 'Y', 'Z', 'W']);
+		const { rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
+		expect(
+			await positionsOf(
+				id,
+				rows.map((row) => row.id)
+			)
+		).toEqual([0, 1, 2]);
+	});
+
+	it('an import puts its answers after the category last, in the order of the sheet', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const { category, rows } = await categoryOf(inConsole(id), ['X', 'Y']);
+		const suffix = randomUUID().slice(0, 8);
+		await run('answers.import', inConsole(id), {
+			categoryId: category,
+			locale: 'en',
+			dryRun: false,
+			rows: [3, 1, 2].map((n) => ({
+				row: n,
+				question: `Imported ${n} ${suffix}?`,
+				answer: `Answer ${n}.`
+			}))
+		});
+		const placed = await db
+			.select({ question: schema.answerTranslation.question, position: schema.answer.position })
+			.from(schema.answer)
+			.innerJoin(schema.answerTranslation, eq(schema.answerTranslation.answerId, schema.answer.id))
+			.where(eq(schema.answer.categoryId, category))
+			.orderBy(schema.answer.position);
+		expect(placed.map((row) => [row.question, row.position])).toEqual([
+			['X', rows[0]!.position],
+			['Y', rows[1]!.position],
+			[`Imported 3 ${suffix}?`, 2],
+			[`Imported 1 ${suffix}?`, 3],
+			[`Imported 2 ${suffix}?`, 4]
+		]);
+	});
+
+	it('an answer moved to another category goes after every answer there', async () => {
+		const id = await person();
+		const { category: target } = await categoryOf(inConsole(id), ['X', 'Y']);
+		const { rows } = await categoryOf(inConsole(id), ['A']);
+		const moved = (await run(
+			'answers.update',
+			inConsole(id),
+			updateInput(rows[0]!, { categoryId: target })
+		)) as Row;
+		expect(moved).toMatchObject({ categoryId: target, position: 2 });
+	});
+
+	it('reorder writes the order and leaves every version alone', async () => {
+		const id = await person();
+		const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
+		const [a, b, c] = rows;
+
+		await run('answers.reorder', inConsole(id), {
+			categoryId: category,
+			ids: [c!.id, a!.id, b!.id]
+		});
+
+		const [a2, b2, c2] = await read(inConsole(id), [a!.id, b!.id, c!.id]);
+		expect([c2!.position, a2!.position, b2!.position]).toEqual([0, 1, 2]);
+		expect([a2!.updatedAt, b2!.updatedAt, c2!.updatedAt]).toEqual([
+			a!.updatedAt,
+			b!.updatedAt,
+			c!.updatedAt
+		]);
+		const [event] = await events('answer.reordered', category);
+		expect(event).toMatchObject({
+			actorId: id,
+			subjectType: 'answer_category',
+			meta: { name: 'Access', ids: [c!.id, a!.id, b!.id] }
+		});
+	});
+
+	it('reorder refuses a list that is not exactly the category answers', async () => {
+		const id = await person();
+		const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
+		const { rows: others } = await categoryOf(inConsole(id), ['X']);
+		const [a, b, c] = rows.map((row) => row.id);
+		const before = await positionsOf(id, [a!, b!, c!]);
+
+		for (const ids of [
+			[c, a],
+			[c, a, b, others[0]!.id],
+			[c, a, a, b]
+		]) {
+			expect(
+				await caught(run('answers.reorder', inConsole(id), { categoryId: category, ids })),
+				JSON.stringify(ids)
+			).toMatchObject({ code: 'precondition', field: 'ids' });
+		}
+		expect(await positionsOf(id, [a!, b!, c!])).toEqual(before);
+		expect(await events('answer.reordered', category)).toEqual([]);
+	});
+
+	it('a category that does not exist is not found', async () => {
+		const id = await person();
+		expect(
+			await caught(run('answers.reorder', inConsole(id), { categoryId: randomUUID(), ids: [] }))
+		).toMatchObject({ code: 'not_found' });
+	});
+
+	async function reviewedCategory(id: string) {
+		const { db } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
+		await run('answers.update', inConsole(id), {
+			...updateInput(rows[0]!, { categoryId: category }),
+			published: true
+		});
+		await setReviewedTypes(db, ['answers']);
+		return { category, ids: rows.map((row) => row.id) };
+	}
+
+	it('an agent reorder is allowed, and waits when answers are under review and a published answer moves', async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
+			const [a, b, c] = rows.map((row) => row.id);
+			await run('answers.reorder', agent, { categoryId: category, ids: [b, a, c] });
+			expect(await events('answer.reordered', category)).toHaveLength(1);
+
+			const [current] = await read(inConsole(id), [a!]);
+			await run('answers.update', inConsole(id), {
+				...updateInput(current!, { categoryId: category }),
+				published: true
+			});
+			await setReviewedTypes(db, ['answers']);
+			const refusal = (await caught(
+				run('answers.reorder', agent, { categoryId: category, ids: [c, b, a] })
+			)) as { code: string; pendingActionId: string };
+			expect(refusal).toMatchObject({ code: 'confirmation_required' });
+			const [waiting] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.description).toBe(
+				'Reorder the FAQ answers of category \u201cAccess\u201d: \u201cC\u201d, \u201cB\u201d, \u201cA\u201d'
+			);
+			expect(await events('answer.reordered', category)).toHaveLength(1);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it("under review, an agent's list that is not the category's answers is refused at once, and nothing waits", async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { category, ids } = await reviewedCategory(id);
+			const [a, b, c] = ids as [string, string, string];
+			for (const wrong of [
+				[c, a],
+				[c, b, a, randomUUID()],
+				[c, b, a, a]
+			]) {
+				expect(
+					await caught(run('answers.reorder', agent, { categoryId: category, ids: wrong })),
+					JSON.stringify(wrong)
+				).toMatchObject({ code: 'precondition', field: 'ids' });
+			}
+			expect(
+				await db
+					.select()
+					.from(schema.pendingAction)
+					.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+			).toEqual([]);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('under review, a reorder that moves only unpublished answers runs at once', async () => {
+		const { db } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { category, ids } = await reviewedCategory(id);
+			const [a, b, c] = ids;
+			await run('answers.reorder', agent, { categoryId: category, ids: [a, c, b] });
+			expect(await positionsOf(id, [a!, c!, b!])).toEqual([0, 1, 2]);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('a confirmed pending reorder applies, and its event carries the confirmation', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { category, ids } = await reviewedCategory(id);
+			const [a, b, c] = ids;
+			const refusal = (await caught(
+				run('answers.reorder', agent, { categoryId: category, ids: [c, b, a] })
+			)) as { pendingActionId: string };
+
+			expect(
+				await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+			).toEqual({ outcome: 'confirmed' });
+			expect(await positionsOf(id, [c!, b!, a!])).toEqual([0, 1, 2]);
+			const [event] = await events('answer.reordered', category);
+			expect(event?.meta).toEqual({
+				name: 'Access',
+				ids: [c, b, a],
+				confirmedVia: 'console',
+				confirmedBy: id,
+				pendingActionId: refusal.pendingActionId
+			});
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('a pending reorder confirmed after a person reordered the category fails as a conflict', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { category, ids } = await reviewedCategory(id);
+			const [a, b, c] = ids;
+			const refusal = (await caught(
+				run('answers.reorder', agent, { categoryId: category, ids: [c, b, a] })
+			)) as { pendingActionId: string };
+			const [waiting] = await db
+				.select({ input: schema.pendingAction.input })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.input).toMatchObject({ expectedOrder: [a, b, c] });
+
+			await run('answers.reorder', inConsole(id), { categoryId: category, ids: [b, a, c] });
+
+			expect(
+				await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+			).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedOrder' } });
+			expect(await positionsOf(id, [b!, a!, c!])).toEqual([0, 1, 2]);
+			expect(await events('answer.reordered', category)).toHaveLength(1);
+
+			expect(
+				await caught(
+					run('answers.reorder', agent, {
+						categoryId: category,
+						ids: [c, b, a],
+						expectedOrder: [a, b, c]
+					})
+				)
+			).toMatchObject({ code: 'conflict', field: 'expectedOrder' });
+		} finally {
+			await setReviewedTypes(db, []);
+		}
 	});
 });

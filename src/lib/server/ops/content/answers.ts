@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { normalizeQuestion } from '../../../answers/normalize';
 import {
@@ -19,6 +19,7 @@ import {
 	createAnswersWithText,
 	deleteAnswerVariant,
 	missingReferenceTargets,
+	reorderAnswers,
 	setAnswerFrameworkRefs,
 	setAnswerReferences,
 	deleteAnswer,
@@ -33,6 +34,7 @@ import {
 	answer,
 	answerGap,
 	answerCategory,
+	answerCategoryTranslation,
 	answerOutcome,
 	answerTranslation,
 	answerVariant
@@ -50,6 +52,7 @@ import { getConfig } from '../../config';
 import { lockKey } from '../../jobs/runner';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	ANSWER_REFERENCES_MAX,
 	auditName,
 	changesOf,
@@ -61,18 +64,25 @@ import {
 	named,
 	namesFromInput,
 	namesOf,
+	namedRows,
+	movesPublished,
+	orderInput,
+	pinOrder,
 	pinUpdatedAt,
-	positionField,
 	QUESTION_MAX,
+	readTranslationChange,
 	readTranslationInput,
+	requireOrder,
 	reviewedChange,
 	reviewedText,
+	sameOrder,
 	textField,
 	TRANSLATION_MAX,
 	translationsInput,
 	VARIANT_QUESTION_MAX,
 	VARIANTS_MAX,
 	withIsoUpdatedAt,
+	listed,
 	tierChange
 } from './shared';
 
@@ -136,13 +146,13 @@ async function adminShape(ctx: OpContext, id: string) {
 const questionsOf = (db: Db, id: string) =>
 	namesOf(db, answerTranslation.answerId, answerTranslation.question, id);
 
-const TRANSLATED = { required: ['question', 'answer'] } as const;
-
-const REVIEWED = {
-	slug: m.pending_field_slug,
-	categoryId: m.pending_field_category,
-	position: () => 'position'
+const TRANSLATED = {
+	table: answer,
+	owner: answerTranslation.answerId,
+	required: ['question', 'answer']
 } as const;
+
+const REVIEWED = { slug: m.pending_field_slug, categoryId: m.pending_field_category } as const;
 const DESCRIBED = {
 	...REVIEWED,
 	ownerStaffId: m.pending_field_owner,
@@ -245,7 +255,7 @@ export const updateAnswerOp = defineOperation({
 	name: 'answers.update',
 	title: 'Update answer',
 	summary:
-		"Change an FAQ answer's slug, category, published flag, tier, position, owner and review interval (days, 1 to 1095; null for the default). Publishing, withdrawing, changing the tier of a published answer, or changing the review interval of an answer approved for sending without review waits for your person to confirm it, and must be the only change in its call. When an admin has put answers under review, a change to the slug, category or position of a published answer waits too.",
+		"Change an FAQ answer's slug, category, published flag, tier, owner and review interval (days, 1 to 1095; null for the default). An answer moved to another category goes last in it; the order within a category is answers.reorder's. Publishing, withdrawing, changing the tier of a published answer, or changing the review interval of an answer approved for sending without review waits for your person to confirm it, and must be the only change in its call. When an admin has put answers under review, a change to the slug or category of a published answer waits too.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -261,7 +271,6 @@ export const updateAnswerOp = defineOperation({
 		categoryId: z.string().uuid(),
 		published: z.boolean(),
 		tier: z.enum(ANSWER_TIERS),
-		position: positionField,
 		ownerStaffId: z.string().uuid().nullable(),
 		reviewIntervalDays: z.number().int().min(1).max(1095).nullable()
 	}),
@@ -274,7 +283,6 @@ export const updateAnswerOp = defineOperation({
 				categoryId: answer.categoryId,
 				published: answer.published,
 				tier: answer.tier,
-				position: answer.position,
 				ownerStaffId: answer.ownerStaffId,
 				reviewIntervalDays: answer.reviewIntervalDays,
 				autoSendApprovedAt: answer.autoSendApprovedAt,
@@ -289,15 +297,7 @@ export const updateAnswerOp = defineOperation({
 	agent: (input, current) => {
 		if (!current) return 'allowed';
 		const changed = (
-			[
-				'slug',
-				'categoryId',
-				'published',
-				'tier',
-				'position',
-				'ownerStaffId',
-				'reviewIntervalDays'
-			] as const
+			['slug', 'categoryId', 'published', 'tier', 'ownerStaffId', 'reviewIntervalDays'] as const
 		).filter((field) => input[field] !== current[field]);
 		const waiting = changed.includes('published')
 			? 'published'
@@ -376,7 +376,6 @@ export const updateAnswerOp = defineOperation({
 			categoryId: input.categoryId,
 			published: input.published,
 			tier: input.tier,
-			position: input.position,
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
 		};
@@ -392,6 +391,95 @@ export const updateAnswerOp = defineOperation({
 			}
 		});
 		return shape;
+	}
+});
+
+const EVERY_ANSWER = 'ids must name every answer of the category, each once';
+
+/**
+ * Serialises reorders with each other and with an answer created in or moved into the category,
+ * whose foreign-key check takes a share lock on this row.
+ */
+async function lockCategory(db: Db, categoryId: string) {
+	const [row] = await db
+		.select({ slug: answerCategory.slug })
+		.from(answerCategory)
+		.where(eq(answerCategory.id, categoryId))
+		.for('update');
+	return row;
+}
+
+/** `no key update`: a write that only refers to an answer must not wait for its row, or deadlock. */
+const members = (db: Db, categoryId: string) =>
+	db
+		.select({ id: answer.id, slug: answer.slug, published: answer.published })
+		.from(answer)
+		.where(eq(answer.categoryId, categoryId))
+		.orderBy(asc(answer.position), asc(answer.slug))
+		.for('no key update');
+
+const categoryNames = (db: Db, categoryId: string) =>
+	namesOf(db, answerCategoryTranslation.categoryId, answerCategoryTranslation.name, categoryId);
+
+export const reorderAnswersOp = defineOperation({
+	name: 'answers.reorder',
+	title: 'Reorder answers',
+	summary:
+		"Set the order of a category's FAQ answers: ids is every answer of the category, each once, in the new order. expectedOrder, if sent, is the order you last read, and a call made after the order changed is a conflict. When an admin has put answers under review, an order that moves a published answer waits for your person.",
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	agent: 'allowed',
+	input: z.object({ categoryId: z.string().uuid(), ...orderInput }),
+	output: z.array(answerAdmin),
+	current: async (ctx, input) => {
+		const category = await lockCategory(ctx.db, input.categoryId);
+		if (!category) return null;
+		const rows = await members(ctx.db, input.categoryId);
+		return {
+			order: rows.map((row) => row.id),
+			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
+			label: named(await categoryNames(ctx.db, input.categoryId), ctx.locale, category.slug),
+			labels: await namedRows(
+				ctx.db,
+				answerTranslation.answerId,
+				answerTranslation.question,
+				rows,
+				ctx.locale
+			)
+		};
+	},
+	review: { type: 'answers', when: movesPublished },
+	describe: (input, current, locale) =>
+		m.pending_reorder_answers(
+			{
+				label: current?.label ?? m.pending_unknown({}, { locale }),
+				list: listed(input.ids, current?.labels, locale)
+			},
+			{ locale }
+		),
+	pin: pinOrder(EVERY_ANSWER),
+	run: async (ctx, input) => {
+		if (!(await lockCategory(ctx.db, input.categoryId))) throw new OpError('not_found');
+		const order = (await members(ctx.db, input.categoryId)).map((row) => row.id);
+		requireOrder(input, order, EVERY_ANSWER);
+		if (!sameOrder(input.ids, order)) {
+			await reorderAnswers(ctx.db, input.categoryId, input.ids);
+			await recordEvent(ctx.db, {
+				action: 'answer.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'answer_category',
+				subjectId: input.categoryId,
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: {
+					name: auditName(await categoryNames(ctx.db, input.categoryId)),
+					ids: input.ids,
+					...ctx.confirmation
+				}
+			});
+		}
+		return (await listAnswersForAdmin(ctx.db, new Date(), ctx.locale, input.ids)).map(jsonShape);
 	}
 });
 
@@ -851,8 +939,7 @@ export const listAnswerGapsOp = defineOperation({
 export const setAnswerTranslations = defineOperation({
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
-	summary:
-		"Write an FAQ answer's question and answer per locale; both are required in a locale you send. When an admin has put answers under review, a change to a published one waits for your person.",
+	summary: `Write an FAQ answer's question and answer per locale; both are required in a locale you send. ${NOT_REMOVABLE} When an admin has put answers under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -864,6 +951,7 @@ export const setAnswerTranslations = defineOperation({
 			.from(answer)
 			.where(eq(answer.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'answers', when: (_input, current) => !!current?.published },
@@ -875,8 +963,7 @@ export const setAnswerTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeAnswerTranslations(ctx.db, input.id, answerTexts(values));
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {
@@ -1118,6 +1205,7 @@ export const ANSWER_OPERATIONS = [
 	createAnswerOp,
 	importAnswersOp,
 	updateAnswerOp,
+	reorderAnswersOp,
 	markAnswerReviewed,
 	setAnswerAutoSend,
 	setAnswerTranslations,

@@ -183,7 +183,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'categoryId',
 		'published',
 		'tier',
-		'position',
 		'ownerStaffId',
 		'reviewIntervalDays',
 		'confirmedVia',
@@ -196,7 +195,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'categoryId',
 		'published',
 		'tier',
-		'position',
 		'ownerStaffId',
 		'reviewIntervalDays',
 		'confirmedVia',
@@ -212,6 +210,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.framework_refs_set': ['name', 'count'],
 	'answer.translation.updated': ['name', 'locales'],
 	'answer.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'answer.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'certification.created': ['name', 'slug', 'framework'],
 	'certification.updated': [

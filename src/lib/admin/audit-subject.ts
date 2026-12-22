@@ -502,6 +502,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'answer.framework_refs_set': { kind: 'answer', name: nameOnly },
 	'answer.translation.updated': { kind: 'answer', name: nameOnly, detail: 'locales' },
 	'answer.deleted': { kind: 'answer', name: nameOnly },
+	'answer.reordered': { kind: 'answer_category', name: nameOnly },
 
 	'certification.created': { kind: 'certification', name: named },
 	'certification.updated': { kind: 'certification', name: named },
@@ -597,6 +598,7 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'access_request.submitted': m.audit_sentence_action_access_request_submitted,
 	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded,
 	'control.reordered': m.audit_sentence_action_control_reordered,
+	'answer.reordered': m.audit_sentence_action_answer_reordered,
 	'certification.reordered': m.audit_sentence_action_certification_reordered,
 	'subprocessor.reordered': m.audit_sentence_action_subprocessor_reordered,
 	'posture.reordered': m.audit_sentence_action_posture_reordered

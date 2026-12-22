@@ -322,6 +322,8 @@ it('only the console may say a logo was fetched from the vendor', async () => {
 describe('a reorder to the order that stands', () => {
 	const ids = (rows: Row[]) => rows.map((row) => row.id);
 	const listed = async (plural: string) => ids(await run<Row[]>(`${plural}.list`, {}));
+	const category = (plural: string) =>
+		run(`${plural}.create`, { slug: slug(), translations: DE({ name: 'K' }) });
 
 	const REORDERS: [string, string, () => Promise<Record<string, unknown>>][] = [
 		[
@@ -330,6 +332,15 @@ describe('a reorder to the order that stands', () => {
 			async () => {
 				const groupId = (await newGroup()).id;
 				return { groupId, ids: [(await newControl(groupId)).id, (await newControl(groupId)).id] };
+			}
+		],
+		[
+			'answers',
+			'answer',
+			async () => {
+				const categoryId = (await category('answer_categories')).id;
+				const one = () => run('answers.create', { slug: slug(), categoryId, tier: 'public' });
+				return { categoryId, ids: [(await one()).id, (await one()).id] };
 			}
 		],
 		[

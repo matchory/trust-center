@@ -64,6 +64,7 @@ const EDITORS = {
 	faq: () => import('../../src/routes/(admin)/admin/faq/[id=uuid]/+page.server')
 };
 
+/** As the save bar posts it: `_changed` names each changed field. */
 async function saveTranslations(
 	editor: keyof typeof EDITORS,
 	id: string,
@@ -73,12 +74,15 @@ async function saveTranslations(
 		actions: Record<string, (event: unknown) => Promise<unknown>>;
 	};
 	const form = new FormData();
-	for (const [name, value] of Object.entries(fields)) form.set(name, value);
+	for (const [name, value] of Object.entries(fields)) {
+		form.set(name, value);
+		if (name !== 'expectedUpdatedAt') form.append('_changed', name);
+	}
 	const event = {
 		...fakeRequestEvent({ params: { id }, locals: { staff: { id: staffId } } as never }),
 		request: new Request('https://trust.example.com/', { method: 'POST', body: form })
 	};
-	return actions.saveTranslations!(event);
+	return (actions.save ?? actions.saveTranslations)!(event);
 }
 
 it('moves a document’s date when only its translation changed', async () => {

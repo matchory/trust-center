@@ -158,15 +158,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/ops/content/answers.ts',
 		expr: 'meta',
-		keys: [
-			'slug',
-			'categoryId',
-			'published',
-			'tier',
-			'position',
-			'ownerStaffId',
-			'reviewIntervalDays'
-		],
+		keys: ['slug', 'categoryId', 'published', 'tier', 'ownerStaffId', 'reviewIntervalDays'],
 		note: 'answers.update spreads its parsed input minus id and expectedUpdatedAt.'
 	},
 	{
