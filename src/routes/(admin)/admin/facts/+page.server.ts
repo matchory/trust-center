@@ -7,6 +7,7 @@ import { patternsOverlap } from '#lib/server/access/rules.ts';
 import { accessRule, domainLabel, label, servicePrincipal } from '#lib/server/db/schema/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { asc, eq, isNotNull } from 'drizzle-orm';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const MESSAGE = 'Facts are restricted to administrators.';
@@ -50,7 +51,7 @@ export const actions: Actions = {
 	delete: async (event) => {
 		const staff = requireAdminRole(event.locals, MESSAGE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = z.string().uuid().safeParse(form.get('id'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
 

@@ -1,7 +1,11 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { defineOperation } from '../../src/lib/server/ops/define';
-import { getOperation, registerOperation } from '../../src/lib/server/ops/registry';
+import {
+	getOperation,
+	registerOperation,
+	registerOperations
+} from '../../src/lib/server/ops/registry';
 
 const op = (name: string) =>
 	defineOperation({
@@ -29,6 +33,27 @@ describe('operation registry', () => {
 		expect(() => op('registry_test')).toThrow(/name/);
 		expect(() => op('registry-test.update')).toThrow(/name/);
 		expect(op('registry_test.set_translations').name).toBe('registry_test.set_translations');
+	});
+
+	it("registering the product's operations again replaces them", () => {
+		registerOperations([op('registry_test.product_a'), op('registry_test.product_b')]);
+		const again = op('registry_test.product_a');
+		expect(() => registerOperations([again])).not.toThrow();
+		expect(getOperation('registry_test.product_a')).toBe(again);
+		expect(getOperation('registry_test.product_b')).toBeUndefined();
+	});
+
+	it('a duplicate inside the product set still throws', () => {
+		expect(() =>
+			registerOperations([op('registry_test.twice'), op('registry_test.twice')])
+		).toThrow(/registry_test.twice/);
+	});
+
+	it("the product's set never displaces an operation registered on its own", () => {
+		const own = op('registry_test.own');
+		registerOperation(own);
+		expect(() => registerOperations([op('registry_test.own')])).toThrow(/registry_test.own/);
+		expect(getOperation('registry_test.own')).toBe(own);
 	});
 
 	it('finds a registered operation by name', () => {

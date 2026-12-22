@@ -22,6 +22,7 @@ import {
 	readUpload,
 	UploadRejected
 } from '#lib/server/upload.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
@@ -73,7 +74,7 @@ export const actions: Actions = {
 
 	import: async (event) => {
 		const db = getDb();
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const locale = String(form.get('locale') ?? '');
 
 		if (!getConfig().locales.includes(locale)) {

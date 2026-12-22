@@ -11,6 +11,7 @@ import {
 	servicePrincipalCredential,
 	servicePrincipalLabel
 } from '../db/schema';
+import { toLf } from '../http/read-form';
 import type { CredentialKind } from '../db/schema/service-principals';
 import type { PrincipalAlg } from './keys';
 
@@ -97,7 +98,7 @@ export async function updatePrincipal(
 			input.labelIds.every((id) => labels.includes(id));
 		if (
 			current.name === input.name &&
-			current.description === input.description &&
+			toLf(current.description) === toLf(input.description) &&
 			sameScopes &&
 			sameLabels
 		) {

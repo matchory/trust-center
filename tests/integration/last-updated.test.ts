@@ -191,6 +191,29 @@ describe('portalLastUpdated', () => {
 		});
 	});
 
+	it('does not take a different line break for an edit', async () => {
+		await inEmptyPortal(async (tx) => {
+			const run = await answerOps(tx);
+			const categoryId = await insertAnswerCategory(tx, 'last-updated-breaks');
+			const question = 'Is data encrypted at rest?';
+			let current = await run('answers.create', {
+				categoryId,
+				tier: 'request',
+				translations: { en: { question, answer: 'Yes.\r\nWith AES-256.' } }
+			});
+			current = await run('answers.mark_reviewed', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt
+			});
+			current = await run('answers.set_translations', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				translations: { en: { question, answer: 'Yes.\nWith AES-256.' } }
+			});
+			expect(current.state).toMatchObject({ changedSinceReview: false });
+		});
+	});
+
 	it("keeps an answer's approval across publication, tier and category, and dates each change", async () => {
 		await inEmptyPortal(async (tx) => {
 			const run = await answerOps(tx);

@@ -18,6 +18,7 @@ import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { setting } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm, toLf } from '#lib/server/http/read-form.ts';
 import { themeIssueMessage } from '#lib/theme-issue-message.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -66,10 +67,14 @@ function readPerLocale(
 	return result;
 }
 
+// A text stored as CRLF comes back from the form as LF.
+const comparable = (value: unknown) =>
+	JSON.stringify(value, (_key, inner) => (typeof inner === 'string' ? toLf(inner) : inner));
+
 export const actions: Actions = {
 	default: async (event) => {
 		const { request, locals } = event;
-		const form = await request.formData();
+		const form = await readForm(request);
 		const db = getDb();
 		const current = await getBranding(db);
 
@@ -131,7 +136,7 @@ export const actions: Actions = {
 
 		// Field names, never values: `contactEmail` is personal data.
 		const changed = (Object.keys(branding) as (keyof Branding)[]).filter(
-			(key) => key !== 'savedAt' && JSON.stringify(branding[key]) !== JSON.stringify(current[key])
+			(key) => key !== 'savedAt' && comparable(branding[key]) !== comparable(current[key])
 		);
 
 		await recordEvent(db, {

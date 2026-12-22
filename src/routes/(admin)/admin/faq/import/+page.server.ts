@@ -19,6 +19,7 @@ import { formFailure, runConsoleOperation } from '#lib/server/ops/adapters/form.
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const MB = 1024 * 1024;
@@ -49,7 +50,7 @@ export const load: PageServerLoad = async () => ({
 
 export const actions: Actions = {
 	default: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const text = (name: string) => String(form.get(name) ?? '').trim();
 		const values = {
 			sheet: text('sheet'),

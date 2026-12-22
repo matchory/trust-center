@@ -111,9 +111,13 @@ export async function updateGroup(db: Db, id: string, input: GroupInput): Promis
 }
 
 /** Postgres reports an explicit ON DELETE RESTRICT as 23001 and NO ACTION as 23503. */
-export async function deleteGroup(db: Db, id: string): Promise<void> {
+export async function deleteGroup(db: Db, id: string): Promise<boolean> {
 	try {
-		await db.delete(accessGroup).where(eq(accessGroup.id, id));
+		const deleted = await db
+			.delete(accessGroup)
+			.where(eq(accessGroup.id, id))
+			.returning({ id: accessGroup.id });
+		return deleted.length > 0;
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {

@@ -237,6 +237,25 @@ describe('service principals', () => {
 		expect(await events(id, 'service_principal.updated')).toHaveLength(1);
 	});
 
+	it('does not count CRLF against LF in the description as a change', async () => {
+		const id = await make();
+		await db
+			.update(servicePrincipal)
+			.set({ description: 'a\r\nb' })
+			.where(eq(servicePrincipal.id, id));
+
+		await updatePrincipal(db, {
+			id,
+			name: 'CRM sync',
+			description: 'a\nb',
+			scopes: ['content:read'],
+			labelIds: [],
+			byStaffId: staff
+		});
+
+		expect(await events(id, 'service_principal.updated')).toHaveLength(0);
+	});
+
 	it('answers false and writes nothing for an unknown id', async () => {
 		const id = '00000000-0000-4000-8000-000000000001';
 		expect(

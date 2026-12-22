@@ -1,6 +1,7 @@
 import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
 import type { AdminActionFailure } from '../../admin/actions';
+import { readForm } from '../../http/read-form';
 import { clientIp } from '../../http/client-ip';
 import type { AnyOperation, Operation } from '../define';
 import { OpError, type OpErrorReason } from '../errors';
@@ -92,7 +93,7 @@ interface FormActionOptions {
 
 export function formAction(op: AnyOperation, opts: FormActionOptions) {
 	return async (event: AdminEvent) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		let result: unknown;
 		const input = await opts.read(form, event);
 		try {

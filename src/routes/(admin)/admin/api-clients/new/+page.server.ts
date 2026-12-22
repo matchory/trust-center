@@ -7,6 +7,7 @@ import { createPrincipal } from '#lib/server/service-principals/store.ts';
 import { requireAdmin } from '../guard';
 import { addsStrongScope, readPrincipalForm } from '../shared';
 import { scopeCoverage } from '../coverage';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -19,7 +20,7 @@ export const actions: Actions = {
 	create: async ({ request, locals }) => {
 		const staff = requireAdmin(locals);
 
-		const form = await request.formData();
+		const form = await readForm(request);
 		const parsed = readPrincipalForm(form);
 		if (!parsed.success) return invalidFail(parsed.error, 'name');
 

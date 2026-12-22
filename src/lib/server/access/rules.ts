@@ -253,6 +253,10 @@ export async function updateRule(db: Db, id: string, input: RuleInput): Promise<
 	});
 }
 
-export async function deleteRule(db: Db, id: string): Promise<void> {
-	await db.delete(accessRule).where(eq(accessRule.id, id));
+export async function deleteRule(db: Db, id: string): Promise<boolean> {
+	const deleted = await db
+		.delete(accessRule)
+		.where(eq(accessRule.id, id))
+		.returning({ id: accessRule.id });
+	return deleted.length > 0;
 }
