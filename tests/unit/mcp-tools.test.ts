@@ -65,6 +65,8 @@ describe('MCP_TOOLS', () => {
 			'documents_delete_file',
 			'documents_get',
 			'documents_list',
+			'documents_pin',
+			'documents_reorder',
 			'documents_set_status',
 			'documents_set_translations',
 			'documents_update',

@@ -69,3 +69,15 @@ export const segmentLinks = <Segment extends string>(
 export function parseContentSegment(value: string | null): ContentSegment {
 	return CONTENT_SEGMENTS.find((segment) => segment === value) ?? 'all';
 }
+
+export const DOCUMENT_SEGMENTS = ['all', 'published', 'draft', 'archived'] as const;
+export type DocumentSegment = (typeof DOCUMENT_SEGMENTS)[number];
+
+export const DOCUMENT_SEGMENT_LABEL: Record<DocumentSegment, () => string> = {
+	...CONTENT_SEGMENT_LABEL,
+	archived: () => m.admin_document_status_archived()
+};
+
+export function parseDocumentSegment(value: string | null): DocumentSegment {
+	return DOCUMENT_SEGMENTS.find((segment) => segment === value) ?? 'all';
+}

@@ -1,5 +1,5 @@
 import type { AccessRuleAction, ScopeTier } from '#lib/access-types.ts';
-import type { ControlStatus, DocumentStatus } from '#lib/content-types.ts';
+import type { ControlStatus } from '#lib/content-types.ts';
 import type { AuditActor } from '#lib/server/audit/index.ts';
 import type { StaffRole } from '#lib/server/auth/roles.ts';
 import type { DeliveryStatus } from '#lib/server/egress/endpoints.ts';
@@ -11,22 +11,6 @@ import { OPERATOR_DISABLE_REASON, STALE_DISABLE_REASON } from '#lib/egress-reaso
 import { m } from '#lib/paraglide/messages.js';
 
 type MessageLocale = { locale?: 'de' | 'en' };
-
-const STATUS: Record<DocumentStatus, () => string> = {
-	draft: m.admin_content_state_draft,
-	published: m.admin_content_state_published,
-	archived: m.admin_document_status_archived
-};
-
-export function documentStatusLabel(status: DocumentStatus): string {
-	return STATUS[status]();
-}
-
-export const DOCUMENT_STATUS_TONE = {
-	draft: 'warn',
-	published: 'ok',
-	archived: 'neutral'
-} as const satisfies Record<DocumentStatus, string>;
 
 export const RULE_ACTION: Record<AccessRuleAction, () => string> = {
 	auto_approve: m.admin_rule_action_auto_approve,

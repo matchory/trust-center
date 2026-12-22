@@ -255,6 +255,26 @@ export const pinOrder =
 		return { ...input, expectedOrder: current.order };
 	};
 
+/** The `updatedAt` a caller last read of some rows of a list. */
+export const versionsField = (max: number) =>
+	z
+		.array(z.object({ id: z.uuid(), updatedAt: expectedUpdatedAt }))
+		.max(max)
+		.optional();
+
+export function requireVersions(
+	expected: readonly { id: string; updatedAt: string }[] | undefined,
+	rows: readonly { id: string; updatedAt: Date }[]
+): void {
+	const versions = new Map(rows.map((row) => [row.id, row.updatedAt.getTime()]));
+	if (expected?.some((row) => versions.get(row.id) !== Date.parse(row.updatedAt))) {
+		throw new OpError('conflict', { field: 'expectedVersions', reason: 'stale' });
+	}
+}
+
+export const versionsOf = (rows: readonly { id: string; updatedAt: Date }[]) =>
+	rows.map(({ id, updatedAt }) => ({ id, updatedAt: updatedAt.toISOString() }));
+
 export const movesPublished = (
 	input: OrderInput,
 	current: { order: string[]; published: ReadonlySet<string> } | null

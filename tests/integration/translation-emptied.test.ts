@@ -163,6 +163,14 @@ const KINDS: Kind[] = [
 		extra: async () => ({ categoryId: (await make('answer_categories')).id, tier: 'public' })
 	},
 	{
+		plural: 'documents',
+		write: 'set_translations',
+		table: 'document',
+		required: { title: 'Policy' },
+		optional: 'summary',
+		extra: async () => ({ categoryId: (await make('document_categories')).id, tier: 'public' })
+	},
+	{
 		plural: 'certifications',
 		write: 'set_translations',
 		table: 'certification',

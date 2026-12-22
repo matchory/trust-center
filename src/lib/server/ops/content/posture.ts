@@ -50,7 +50,10 @@ import {
 	translationsInput,
 	URL_MAX,
 	withIsoUpdatedAt,
-	listed
+	listed,
+	requireVersions,
+	versionsField,
+	versionsOf
 } from './shared';
 
 const postureAdmin = z.object({
@@ -502,10 +505,7 @@ function requireArrangement(input: Arrangement, rows: Awaited<ReturnType<typeof 
 	if (input.expectedOrder && !sameSections(input.expectedOrder, read)) {
 		throw new OpError('conflict', { field: 'expectedOrder' });
 	}
-	const versions = new Map(rows.map((row) => [row.id, row.updatedAt.getTime()]));
-	if (input.expectedVersions?.some((row) => versions.get(row.id) !== Date.parse(row.updatedAt))) {
-		throw new OpError('conflict', { field: 'expectedVersions', reason: 'stale' });
-	}
+	requireVersions(input.expectedVersions, rows);
 	requireEvery(
 		[...input.shown, ...input.hidden],
 		[...read.shown, ...read.hidden],
@@ -525,10 +525,7 @@ export const reorderPostureOp = defineOperation({
 	input: sectionsInput.extend({
 		// Without the limit of six: more may be published, and this is how one is taken out.
 		expectedOrder: z.object({ shown: orderListField, hidden: orderListField }).optional(),
-		expectedVersions: z
-			.array(z.object({ id: z.uuid(), updatedAt: expectedUpdatedAt }))
-			.max(MAX_PUBLIC_POSTURE_STATEMENTS)
-			.optional()
+		expectedVersions: versionsField(MAX_PUBLIC_POSTURE_STATEMENTS)
 	}),
 	output: z.array(postureAdmin),
 	current: async (ctx) => {
@@ -570,9 +567,7 @@ export const reorderPostureOp = defineOperation({
 		if (!current) return input;
 		const expectedOrder = requireArrangement(input, current.rows);
 		const { published } = flips(input, expectedOrder.shown);
-		const expectedVersions = current.rows
-			.filter((row) => published.includes(row.id))
-			.map((row) => ({ id: row.id, updatedAt: row.updatedAt.toISOString() }));
+		const expectedVersions = versionsOf(current.rows.filter((row) => published.includes(row.id)));
 		return { ...input, expectedOrder, expectedVersions };
 	},
 	run: async (ctx, input) => {

@@ -42,8 +42,8 @@ async function emptyDocument(page: import('@playwright/test').Page): Promise<str
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(`upload-doc-${stamp}`);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${stamp}` });
-	await page.getByTestId('document-tier').selectOption('request');
-	await submitAndWait(page, 'document-create', '/admin/documents/new');
+	await page.getByTestId('document-tier-request').click();
+	await submitAndWait(page, 'save-bar-save', '/admin/documents/new');
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 
 	return page.url().split('/').pop()!;
@@ -66,7 +66,7 @@ test('an operator uploads a PDF and it becomes the current file', async ({ page 
 	expect(files[0]!.version).toBe(1);
 
 	await gotoAdmin(page, `/de/admin/documents/${documentId}`);
-	await expect(page.getByText('report.pdf')).toBeVisible();
+	await expect(page.getByText('report.pdf', { exact: true })).toBeVisible();
 });
 
 test('a replacement upload supersedes the previous file', async ({ page }) => {
@@ -109,7 +109,9 @@ test('an over-cap page count is refused with the reason, not a 500', async ({ pa
 
 	await upload(page, 'too-many-pages.pdf', Buffer.from(await blankPdf(MAX_PAGES + 1)));
 
-	await expect(page.getByText(/too many pages/i)).toBeVisible();
+	await expect(page.getByTestId('file-refused')).toHaveText(
+		`Dieses PDF hat mehr als ${MAX_PAGES} Seiten.`
+	);
 	expect(
 		await db.select().from(documentFile).where(eq(documentFile.documentId, documentId))
 	).toHaveLength(0);
@@ -126,7 +128,7 @@ test('an over-size file is refused the same way', async ({ page }) => {
 
 	await upload(page, 'too-large.pdf', padded);
 
-	await expect(page.getByText(/too large/i)).toBeVisible();
+	await expect(page.getByTestId('file-refused')).toHaveText('Diese Datei ist größer als 1 MB.');
 	expect(
 		await db.select().from(documentFile).where(eq(documentFile.documentId, documentId))
 	).toHaveLength(0);

@@ -1,10 +1,12 @@
 import { m } from '#lib/paraglide/messages.js';
-import { and, eq, inArray } from 'drizzle-orm';
+import type { Locale } from '../sentences';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
 import { translationAction } from '../../admin/actions';
 import { documentGroupIds, setDocumentGroups } from '../../access/groups';
 import { recordEvent } from '../../audit';
+import { documentShownIn } from '../../../admin/documents';
 import { getConfig } from '../../config';
 import {
 	addDocumentFile,
@@ -13,12 +15,22 @@ import {
 	lockDocumentForDelete,
 	deleteDocumentFile,
 	getDocumentForAdmin,
+	HOME_DOCUMENTS,
 	listDocumentsForAdmin,
+	reorderDocuments,
+	setDocumentPins,
 	setDocumentTranslation,
 	updateDocument
 } from '../../content/documents';
 import type { Db } from '../../db';
-import { accessGroup, document, documentFile, documentTranslation } from '../../db/schema';
+import {
+	accessGroup,
+	document,
+	documentCategory,
+	documentCategoryTranslation,
+	documentFile,
+	documentTranslation
+} from '../../db/schema';
 import { slugField } from '../../slug';
 import { getStorage, newStorageKey } from '../../storage';
 import { pdfInflatedMax } from '../../pdf/inflation';
@@ -26,6 +38,7 @@ import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '..
 import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	changesOf,
 	createSlug,
@@ -36,15 +49,25 @@ import {
 	namesFromInput,
 	namesOf,
 	optionalDate,
+	orderInput,
+	pinOrder,
+	movesPublished,
+	namedRows,
 	pinUpdatedAt,
-	positionField,
+	readTranslationChange,
 	readTranslationInput,
+	requireOrder,
+	requireVersions,
 	reviewedChange,
 	reviewedText,
+	sameOrder,
 	sameSet,
 	textField,
 	translationsInput,
+	versionsField,
+	versionsOf,
 	withIsoUpdatedAt,
+	listed,
 	tierChange
 } from './shared';
 
@@ -55,6 +78,7 @@ const documentAdmin = z.object({
 	tier: z.enum(DOCUMENT_TIERS),
 	status: z.enum(DOCUMENT_STATUSES),
 	position: z.number(),
+	pinPosition: z.number().nullable(),
 	titles: z.record(z.string(), z.string()),
 	translations: z.array(
 		z.object({ locale: z.string(), title: z.string(), summary: z.string().nullable() })
@@ -82,6 +106,7 @@ const documentRow = documentAdmin.pick({
 	tier: true,
 	status: true,
 	position: true,
+	pinPosition: true,
 	titles: true,
 	updatedAt: true
 });
@@ -109,12 +134,16 @@ async function adminShape(db: Db, id: string) {
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
 
-const TRANSLATED = { required: ['title'], optional: ['summary'] } as const;
+const TRANSLATED = {
+	table: document,
+	owner: documentTranslation.documentId,
+	required: ['title'],
+	optional: ['summary']
+} as const;
 
 const REVIEWED = {
 	slug: m.pending_field_slug,
 	categoryId: m.pending_field_category,
-	position: () => 'position',
 	groupIds: m.pending_field_access_groups
 } as const;
 
@@ -209,7 +238,6 @@ const updateInput = z.object({
 	slug: slugField,
 	categoryId: z.string().uuid(),
 	tier: z.enum(DOCUMENT_TIERS),
-	position: positionField,
 	groupIds: idListField
 });
 
@@ -217,7 +245,7 @@ export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier, position and access groups (the full list; one left out is removed). Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one waits.",
+		"Change a document's slug, category, tier and access groups (the full list; one left out is removed). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -235,7 +263,6 @@ export const updateDocumentOp = defineOperation({
 				slug: document.slug,
 				categoryId: document.categoryId,
 				tier: document.tier,
-				position: document.position,
 				status: document.status,
 				updatedAt: document.updatedAt
 			})
@@ -254,7 +281,6 @@ export const updateDocumentOp = defineOperation({
 			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
 			categoryId: row.categoryId,
 			tier: row.tier,
-			position: row.position,
 			updatedAt: row.updatedAt,
 			groupIds: await documentGroupIds(ctx.db, input.id),
 			askedGroupSlugs: asked.map((group) => group.slug).sort()
@@ -269,7 +295,6 @@ export const updateDocumentOp = defineOperation({
 		const unchanged =
 			input.slug === current.slug &&
 			input.categoryId === current.categoryId &&
-			input.position === current.position &&
 			(tierChanges ? sameSet(input.groupIds, current.groupIds) : true);
 		if (!unchanged) {
 			throw new OpError('invalid', {
@@ -303,8 +328,8 @@ export const updateDocumentOp = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const { slug, categoryId, tier, position, groupIds } = input;
-		await updateDocument(ctx.db, input.id, { slug, categoryId, tier, position });
+		const { slug, categoryId, tier, groupIds } = input;
+		await updateDocument(ctx.db, input.id, { slug, categoryId, tier });
 		await setDocumentGroups(ctx.db, input.id, groupIds);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -315,7 +340,6 @@ export const updateDocumentOp = defineOperation({
 				name: auditName(shape.titles),
 				categoryId,
 				tier,
-				position,
 				groupIds,
 				...ctx.confirmation
 			}
@@ -327,8 +351,7 @@ export const updateDocumentOp = defineOperation({
 export const setDocumentTranslations = defineOperation({
 	name: 'documents.set_translations',
 	title: 'Set document translations',
-	summary:
-		"Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. When an admin has put documents under review, a change to a published one waits for your person.",
+	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put documents under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -340,6 +363,7 @@ export const setDocumentTranslations = defineOperation({
 			.from(document)
 			.where(eq(document.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'documents', when: (_input, current) => current?.status === 'published' },
@@ -351,8 +375,7 @@ export const setDocumentTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateDocument(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);
@@ -379,6 +402,7 @@ export const setDocumentStatus = defineOperation({
 				slug: document.slug,
 				tier: document.tier,
 				status: document.status,
+				pinPosition: document.pinPosition,
 				updatedAt: document.updatedAt
 			})
 			.from(document)
@@ -391,13 +415,15 @@ export const setDocumentStatus = defineOperation({
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
 	describe: (input, current, locale) => {
 		const item = m.pending_item_document({ label: current?.label ?? input.id }, { locale });
-		return input.status === 'published'
-			? current?.tier === 'public'
-				? m.pending_publish_everyone({ item }, { locale })
-				: m.pending_publish({ item }, { locale })
-			: input.status === 'archived'
-				? m.pending_document_archive({ item }, { locale })
-				: m.pending_document_draft({ item }, { locale });
+		if (input.status === 'archived') return m.pending_document_archive({ item }, { locale });
+		if (input.status === 'draft') return m.pending_document_draft({ item }, { locale });
+		const change = (current?.tier === 'public' ? m.pending_publish_everyone : m.pending_publish)(
+			{ item },
+			{ locale }
+		);
+		return current && current.pinPosition !== null
+			? m.pending_document_publish_pinned({ change }, { locale })
+			: change;
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -407,12 +433,8 @@ export const setDocumentStatus = defineOperation({
 	output: documentAdmin,
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const [row] = await ctx.db
-			.select({ status: document.status })
-			.from(document)
-			.where(eq(document.id, input.id));
-		if (row!.status === input.status) return adminShape(ctx.db, input.id);
+		const row = await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
+		if (row.status === input.status) return adminShape(ctx.db, input.id);
 		await updateDocument(ctx.db, input.id, { status: input.status });
 		await recordEvent(ctx.db, {
 			action:
@@ -700,11 +722,311 @@ export const deleteDocumentFileOp = defineOperation({
 	}
 });
 
+const EVERY_DOCUMENT = 'ids must name every document of the category, each once';
+
+/**
+ * Documents first, in id order, then the category. The other way round, a cycle closes: a move
+ * into the category holds a document and waits on the category, this waits on a document
+ * `documents.pin` holds, and the pin waits on the moved one. `no key update`, as an access request
+ * or a grant refers to several documents in an order of its own.
+ */
+async function lockedCategory(db: Db, categoryId: string) {
+	const locked = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(eq(document.categoryId, categoryId))
+		.orderBy(asc(document.id))
+		.for('no key update');
+	const [category] = await db
+		.select({ slug: documentCategory.slug })
+		.from(documentCategory)
+		.where(eq(documentCategory.id, categoryId))
+		.for('update');
+	if (!category) return null;
+	const rows = await db
+		.select({ id: document.id, slug: document.slug, status: document.status })
+		.from(document)
+		.where(eq(document.categoryId, categoryId))
+		.orderBy(asc(document.position), asc(document.slug));
+	// One that arrived between the two locks is not locked: writing its position would wait on a
+	// document while holding the category.
+	const held = new Set(locked.map((row) => row.id));
+	if (rows.some((row) => !held.has(row.id))) {
+		throw new OpError('precondition', { field: 'ids', detail: EVERY_DOCUMENT });
+	}
+	return { slug: category.slug, rows };
+}
+
+const categoryNames = (db: Db, categoryId: string) =>
+	namesOf(db, documentCategoryTranslation.categoryId, documentCategoryTranslation.name, categoryId);
+
+const titled = (db: Db, rows: readonly { id: string; slug: string }[], locale: string) =>
+	namedRows(db, documentTranslation.documentId, documentTranslation.title, rows, locale);
+
+export const reorderDocumentsOp = defineOperation({
+	name: 'documents.reorder',
+	title: 'Reorder documents',
+	summary:
+		"Set the order of a category's documents on the documents page: ids is every document of the category, each once, in the new order. expectedOrder, if sent, is the order you last read, and a call made after the order changed is a conflict. The home page's documents and their order are documents.pin's. When an admin has put documents under review, an order that moves a published document waits for your person.",
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	agent: 'allowed',
+	input: z.object({ categoryId: z.string().uuid(), ...orderInput }),
+	output: z.array(documentRow),
+	current: async (ctx, input) => {
+		const category = await lockedCategory(ctx.db, input.categoryId);
+		if (!category) return null;
+		const { rows } = category;
+		return {
+			order: rows.map((row) => row.id),
+			published: new Set(rows.filter((row) => row.status === 'published').map((row) => row.id)),
+			label: named(await categoryNames(ctx.db, input.categoryId), ctx.locale, category.slug),
+			labels: await titled(ctx.db, rows, ctx.locale)
+		};
+	},
+	review: { type: 'documents', when: movesPublished },
+	describe: (input, current, locale) =>
+		m.pending_reorder_documents(
+			{
+				label: current?.label ?? m.pending_unknown({}, { locale }),
+				list: listed(input.ids, current?.labels, locale)
+			},
+			{ locale }
+		),
+	pin: pinOrder(EVERY_DOCUMENT),
+	run: async (ctx, input) => {
+		const category = await lockedCategory(ctx.db, input.categoryId);
+		if (!category) throw new OpError('not_found');
+		const order = category.rows.map((row) => row.id);
+		requireOrder(input, order, EVERY_DOCUMENT);
+		if (!sameOrder(input.ids, order)) {
+			await reorderDocuments(ctx.db, input.categoryId, input.ids);
+			await recordEvent(ctx.db, {
+				action: 'document.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'document_category',
+				subjectId: input.categoryId,
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: {
+					name: auditName(await categoryNames(ctx.db, input.categoryId)),
+					ids: input.ids,
+					...ctx.confirmation
+				}
+			});
+		}
+		return (await listDocumentsForAdmin(ctx.db, { categoryId: input.categoryId })).map(
+			withIsoUpdatedAt
+		);
+	}
+});
+
+/**
+ * Locks every document, in id order: two calls pinning different ones share no other row.
+ * `no key update` leaves free the key-share lock of a row that links a document.
+ */
+async function lockedPins(db: Db) {
+	const rows = await db
+		.select({
+			id: document.id,
+			slug: document.slug,
+			status: document.status,
+			categoryId: document.categoryId,
+			pinPosition: document.pinPosition,
+			updatedAt: document.updatedAt
+		})
+		.from(document)
+		.orderBy(asc(document.id))
+		.for('no key update');
+	const pinned = rows
+		.filter((row) => row.pinPosition !== null)
+		.sort((a, b) => a.pinPosition! - b.pinPosition!);
+	return { rows, pinned: pinned.map((row) => row.id) };
+}
+
+const EVERY_PIN = 'pinned must name documents that exist, each once';
+
+type NotShown = (inputs: { name: string }, options: { locale: Locale }) => string;
+
+async function notShown(
+	db: Db,
+	rows: readonly { id: string; status: string; categoryId: string }[]
+): Promise<Map<string, NotShown>> {
+	const ids = rows.map((row) => row.id);
+	const categoryIds = [...new Set(rows.map((row) => row.categoryId))];
+	const [titles, names] = await Promise.all([
+		ids.length === 0
+			? []
+			: db
+					.select({ id: documentTranslation.documentId, locale: documentTranslation.locale })
+					.from(documentTranslation)
+					.where(inArray(documentTranslation.documentId, ids)),
+		categoryIds.length === 0
+			? []
+			: db
+					.select({
+						id: documentCategoryTranslation.categoryId,
+						locale: documentCategoryTranslation.locale
+					})
+					.from(documentCategoryTranslation)
+					.where(inArray(documentCategoryTranslation.categoryId, categoryIds))
+	]);
+	const { locales, defaultLocale } = getConfig();
+	const reasons = new Map<string, NotShown>();
+	for (const row of rows) {
+		if (row.status !== 'published') {
+			reasons.set(row.id, m.pending_pin_not_published);
+			continue;
+		}
+		const shownIn = documentShownIn(
+			titles.filter((title) => title.id === row.id).map((title) => title.locale),
+			names.filter((name) => name.id === row.categoryId).map((name) => name.locale),
+			locales,
+			defaultLocale
+		);
+		if (shownIn.length === 0) reasons.set(row.id, m.pending_pin_unreadable);
+	}
+	return reasons;
+}
+
+const pinnedList = z.array(z.string().uuid()).max(HOME_DOCUMENTS);
+
+const pinInput = z.object({
+	pinned: pinnedList,
+	expectedOrder: pinnedList.optional(),
+	expectedVersions: versionsField(HOME_DOCUMENTS)
+});
+
+function requirePins(
+	input: z.infer<typeof pinInput>,
+	{ rows, pinned }: Awaited<ReturnType<typeof lockedPins>>
+) {
+	if (input.expectedOrder && !sameOrder(input.expectedOrder, pinned)) {
+		throw new OpError('conflict', { field: 'expectedOrder' });
+	}
+	requireVersions(input.expectedVersions, rows);
+	const all = new Set(rows.map((row) => row.id));
+	const { pinned: ids } = input;
+	if (new Set(ids).size !== ids.length || ids.some((id) => !all.has(id))) {
+		throw new OpError('precondition', { field: 'pinned', detail: EVERY_PIN });
+	}
+}
+
+export const pinDocumentsOp = defineOperation({
+	name: 'documents.pin',
+	title: 'Pin documents to the home page',
+	summary: `Decide which documents the portal's home page shows, and in which order: pinned is every pinned document, in home-page order, at most ${HOME_DOCUMENTS}. A document left out is unpinned. Every pin takes one of the ${HOME_DOCUMENTS} places whatever the document's status, but only a published one is shown: a pinned draft or archived document takes its place without showing. expectedOrder, if sent, is the pinned list you last read, and a call made after it changed is a conflict; expectedVersions, if sent, does the same for the updatedAt you last read of the documents it names. Any change to the pins or their order waits for your person; sending the list as it stands changes nothing.`,
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	input: pinInput,
+	output: z.array(documentRow),
+	current: async (ctx, input) => {
+		const { rows, pinned } = await lockedPins(ctx.db);
+		const mentioned = new Set([...pinned, ...input.pinned]);
+		const named = rows.filter((row) => mentioned.has(row.id));
+		return {
+			rows,
+			pinned,
+			notShown: await notShown(ctx.db, named),
+			labels: await titled(ctx.db, named, ctx.locale)
+		};
+	},
+	agent: (input, current) =>
+		current && !sameOrder(input.pinned, current.pinned) ? 'confirm' : 'allowed',
+	describe: (input, current, locale) => {
+		const name = (id: string) => {
+			const label = listed([id], current?.labels, locale);
+			const why = current?.notShown.get(id);
+			return why ? why({ name: label }, { locale }) : label;
+		};
+		const list = (ids: readonly string[]) => ids.map(name).join(', ');
+		const before = new Set(current?.pinned ?? []);
+		const after = new Set(input.pinned);
+		const pinned = input.pinned.filter((id) => !before.has(id));
+		const unpinned = (current?.pinned ?? []).filter((id) => !after.has(id));
+		return [
+			input.pinned.length > 0
+				? m.pending_pin_order({ list: list(input.pinned) }, { locale })
+				: m.pending_pin_nothing({}, { locale }),
+			pinned.length > 0 ? m.pending_pin_adds({ list: list(pinned) }, { locale }) : null,
+			unpinned.length > 0
+				? m.pending_pin_removes({ list: listed(unpinned, current?.labels, locale) }, { locale })
+				: null
+		]
+			.filter(Boolean)
+			.join('; ');
+	},
+	pin: (input, current) => {
+		if (!current) return input;
+		requirePins(input, current);
+		const { rows, pinned, notShown } = current;
+		// A document pinned and shown already is on the home page whatever is decided here.
+		const described = rows.filter(
+			(row) => input.pinned.includes(row.id) && (!pinned.includes(row.id) || notShown.has(row.id))
+		);
+		return { ...input, expectedOrder: pinned, expectedVersions: versionsOf(described) };
+	},
+	run: async (ctx, input) => {
+		const locked = await lockedPins(ctx.db);
+		requirePins(input, locked);
+		const { rows, pinned } = locked;
+		if (sameOrder(input.pinned, pinned)) {
+			return (await listDocumentsForAdmin(ctx.db)).map(withIsoUpdatedAt);
+		}
+		if (ctx.confirmation && !input.expectedVersions) {
+			throw new OpError('precondition', {
+				reason: 'outdated',
+				detail: 'asked for without the versions of the documents it pins; ask again'
+			});
+		}
+		await setDocumentPins(ctx.db, pinned, input.pinned);
+
+		const before = new Set(pinned);
+		const after = new Set(input.pinned);
+		const slugs = new Map(rows.map((row) => [row.id, row.slug]));
+		for (const id of input.pinned.filter((id) => !before.has(id))) {
+			await recordEvent(ctx.db, {
+				action: 'document.pinned',
+				...audited(ctx, id),
+				meta: {
+					slug: slugs.get(id),
+					name: auditName(await titlesOf(ctx.db, id)),
+					...ctx.confirmation
+				}
+			});
+		}
+		for (const id of pinned.filter((id) => !after.has(id))) {
+			await recordEvent(ctx.db, {
+				action: 'document.unpinned',
+				...audited(ctx, id),
+				meta: {
+					slug: slugs.get(id),
+					name: auditName(await titlesOf(ctx.db, id)),
+					...ctx.confirmation
+				}
+			});
+		}
+		await recordEvent(ctx.db, {
+			action: 'document.pins_set',
+			actor: actorToAudit(ctx.actor),
+			subjectType: 'document',
+			ip: ctx.ip,
+			ua: ctx.ua,
+			meta: { pinned: input.pinned, ...ctx.confirmation }
+		});
+		return (await listDocumentsForAdmin(ctx.db)).map(withIsoUpdatedAt);
+	}
+});
+
 export const DOCUMENT_OPERATIONS = [
 	listDocuments,
 	getDocument,
 	createDocumentOp,
 	updateDocumentOp,
+	reorderDocumentsOp,
+	pinDocumentsOp,
 	setDocumentTranslations,
 	setDocumentStatus,
 	deleteDocumentOp,

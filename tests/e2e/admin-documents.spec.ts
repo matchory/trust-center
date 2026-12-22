@@ -1,9 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb } from '../../src/lib/server/db';
-import { documentCategory } from '../../src/lib/server/db/schema';
+import {
+	accessGroup,
+	auditEvent,
+	document,
+	documentCategory,
+	documentFile,
+	documentGroup,
+	documentTranslation
+} from '../../src/lib/server/db/schema';
+import { createGroup } from '../../src/lib/server/access/groups';
 import {
 	createCategory,
 	createDocument as insertDocument,
@@ -11,7 +20,9 @@ import {
 	setDocumentTranslation,
 	updateDocument
 } from '../../src/lib/server/content/documents';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm, uploadFile } from '../helpers/admin';
+import { editDuringSave, saveKeepingForm } from '../helpers/editor';
+import { blankPdf } from '../helpers/pdf';
 
 const suffix = Date.now().toString(36);
 
@@ -25,8 +36,8 @@ async function createDocument(page: Page, slug: string, tier?: string): Promise<
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(slug);
 	await page.getByTestId('document-category').selectOption({ label: `Kategorie ${slug}` });
-	if (tier) await page.getByTestId('document-tier').selectOption(tier);
-	await page.getByTestId('document-create').click();
+	if (tier) await page.getByTestId(`document-tier-${tier}`).click();
+	await page.getByTestId('save-bar-save').click();
 
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 }
@@ -84,23 +95,19 @@ test('an admin can create a category, a document, and publish it', async ({ page
 	await gotoAdmin(page, '/de/admin/documents/new');
 	await page.getByTestId('document-title').fill(`doc-${suffix}`);
 	await page.getByTestId('document-category').selectOption({ label: `Zertifikate ${suffix}` });
-	await page.getByTestId('document-create').click();
+	await expect(page.getByTestId('document-tier-request')).toHaveText('Auf Anfrage');
+	await page.getByTestId('save-bar-save').click();
 
 	await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 
 	await page.getByTestId('translation-title-de').fill('ISO 27001 Zertifikat');
 	// The save moves `updated_at`: a publish sent before the page shows it is refused as stale.
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(page.getByTestId('translation-title-de')).toHaveValue('ISO 27001 Zertifikat');
 
-	await page.getByTestId('document-publish').click();
-	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
-	await expect(page.getByText(/Zugangsstufe: /)).toContainText(
-		/Zugangsstufe: (Öffentlich|Auf Anfrage|NDA erforderlich)/
-	);
-	await expect(page.locator('select[name="tier"] option[value="request"]')).toHaveText(
-		'Auf Anfrage'
-	);
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
+	await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht');
+	await expect(page.getByTestId('document-tier-public')).toHaveText('Öffentlich');
 
 	await page.goto('/de/documents');
 	await expect(page.getByTestId(`document-doc-${suffix}`)).toBeVisible();
@@ -153,43 +160,45 @@ test('a new document takes its address from its title, and a taken one the next 
 		await gotoAdmin(page, '/de/admin/documents/new');
 		await page.getByTestId('document-title').fill(title);
 		await page.getByTestId('document-category').selectOption({ label: `Kategorie ${own}` });
-		await page.getByTestId('document-create').click();
+		await page.getByTestId('save-bar-save').click();
 		await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 		await expect(page.locator('input[name="slug"]')).toHaveValue(expected);
 		await expect(page.getByTestId('translation-title-de')).toHaveValue(title);
 	}
 });
 
-test('the editor shows both locales at once, and who can see the document', async ({ page }) => {
-	const slug = `stacked-${randomUUID().slice(0, 8)}`;
+test('the editor names each language, and who can see the document', async ({ page }) => {
+	const slug = `tabs-${randomUUID().slice(0, 8)}`;
 	await signInAsAdmin(page);
 	await createDocument(page, slug);
 
-	await expect(page.getByTestId('translation-title-de')).toBeVisible();
-	await expect(page.getByTestId('translation-title-en')).toBeVisible();
-
 	await expect(page.getByTestId('locale-tab-de')).toContainText('Deutsch');
 	await expect(page.getByTestId('locale-tab-en')).toContainText('English');
-	await expect(page.locator('#locale-pane-de')).toContainText('Deutsch');
+	await page.getByTestId('locale-tab-en').click();
+	await expect(page.getByTestId('translation-title-en')).toBeVisible();
 
 	await expect(page.getByTestId('document-visibility')).toBeVisible();
-	await expect(page.getByTestId('document-history')).toBeVisible();
+	await expect(page.getByTestId('history')).toBeVisible();
+	await expect(page.getByTestId('document-files-en')).toContainText(
+		'Noch keine Datei auf Englisch.'
+	);
 });
 
-test('taking a document down names what it would cost, and refuses until confirmed', async ({
+test('deleting a draft says what it removes, and nothing happens without a yes', async ({
 	page
 }) => {
 	const slug = `takedown-${randomUUID().slice(0, 8)}`;
 	await signInAsAdmin(page);
 	await createDocument(page, slug);
+	const path = new URL(page.url()).pathname;
 
-	const block = page.getByTestId('document-takedown');
+	const message = await openConfirm(page, 'delete');
+	expect(message).toContain('mit allen Übersetzungen und Dateien löschen?');
+	expect(message).toContain(slug);
+	await expect(page).toHaveURL(new RegExp(`${path}$`));
 
-	await expect(page.getByTestId('document-delete')).toBeDisabled();
-
-	await page.getByTestId('document-takedown-confirm').check();
-	await expect(page.getByTestId('document-delete')).toBeEnabled();
-	await expect(block).toBeVisible();
+	await page.getByTestId('delete-confirm').click();
+	await expect(page).toHaveURL(/\/de\/admin\/documents$/);
 });
 
 test('a published document can only be taken down, and only then deleted', async ({ page }) => {
@@ -197,12 +206,13 @@ test('a published document can only be taken down, and only then deleted', async
 	await signInAsAdmin(page);
 	await createDocument(page, slug);
 
-	await page.getByTestId('document-publish').click();
-	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
+	await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht');
 
-	await expect(page.getByTestId('document-archive')).toBeVisible();
+	await expect(page.getByTestId('publish-toggle')).toHaveText('Zurückziehen');
+	await expect(page.getByTestId('publish-note')).toContainText('Keine aktive Freigabe umfasst es.');
 	await expect(page.getByTestId('document-delete-blocked')).toBeVisible();
-	await expect(page.getByTestId('document-delete')).toHaveCount(0);
+	await expect(page.getByTestId('delete')).toHaveCount(0);
 
 	const forced = await page.request.post(`${page.url().split('?')[0]}?/remove`, {
 		form: {},
@@ -210,10 +220,13 @@ test('a published document can only be taken down, and only then deleted', async
 	});
 	expect(forced.status()).toBe(409);
 
-	await page.getByTestId('document-archive').click();
-	await expect(page.getByTestId('document-status')).toHaveText('Zurückgezogen');
-	await expect(page.getByTestId('document-delete')).toBeDisabled();
-	await expect(page.getByTestId('document-archive')).toHaveCount(0);
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
+	await expect(page.getByTestId('editor-state')).toHaveText('Zurückgezogen');
+	await expect(page.getByTestId('publish-sentence')).toContainText(
+		'Zurückgezogen: im Portal nicht zu sehen'
+	);
+	await expect(page.getByTestId('delete')).toBeVisible();
+	await expect(page.getByTestId('publish-toggle')).toHaveText('Veröffentlichen');
 });
 
 test('a file delete with a malformed id is refused, not a server error', async ({ page }) => {
@@ -244,8 +257,8 @@ test('a public-tier document names itself public rather than showing an empty sc
 	await signInAsAdmin(page);
 	await createDocument(page, slug, 'request');
 
-	await page.getByLabel('Zugangsstufe').selectOption('public');
-	await submitAndWait(page, 'document-save', '?/saveMeta');
+	await page.getByTestId('document-tier-public').click();
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
 	await expect(page.getByTestId('document-visibility')).toContainText('Öffentlich');
 });
@@ -261,11 +274,339 @@ test('the visibility panel warns that an unpublished document reaches nobody, ti
 		'Nicht veröffentlicht, daher kann es im Portal niemand öffnen.'
 	);
 
-	await submitAndWait(page, 'document-publish', '?/setStatus');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	// The badge first, so the caveat's absence is read after the publish landed.
-	await expect(page.getByTestId('document-status')).toHaveText('Veröffentlicht');
+	await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht');
 	await expect(page.getByTestId('document-visibility')).not.toContainText(
 		'Nicht veröffentlicht, daher kann es im Portal niemand öffnen.'
 	);
+});
+
+async function seededDocument() {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const tag = randomUUID().slice(0, 8);
+	const categoryId = await createCategory(db, { slug: `shell-${tag}`, position: 98 });
+	await setCategoryTranslation(db, categoryId, 'de', { name: `Shell ${tag}` });
+	const otherId = await createCategory(db, { slug: `shell-other-${tag}`, position: 99 });
+	await setCategoryTranslation(db, otherId, 'de', { name: `Andere ${tag}` });
+	const id = await insertDocument(db, { slug: `shell-${tag}`, categoryId, tier: 'public' });
+	await setDocumentTranslation(db, id, 'de', { title: `Bericht ${tag}`, summary: null });
+	return {
+		db,
+		id,
+		tag,
+		categoryId,
+		otherId,
+		async close() {
+			try {
+				await db.delete(document).where(eq(document.id, id));
+				await db
+					.delete(documentCategory)
+					.where(inArray(documentCategory.id, [categoryId, otherId]));
+			} finally {
+				await close();
+			}
+		}
+	};
+}
+
+test.describe('document editor on the shell', () => {
+	test('one save writes the settings and both languages', async ({ page }) => {
+		const fx = await seededDocument();
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/documents/${fx.id}`);
+
+			await page.getByTestId('translation-title-de').fill(`Prüfbericht ${fx.tag}`);
+			await page.getByTestId('locale-tab-en').click();
+			await page.getByTestId('translation-title-en').fill(`Audit report ${fx.tag}`);
+			await page.getByTestId('translation-summary-en').fill('Annual.');
+			await page.getByTestId('document-tier-nda').click();
+			await page.getByTestId('document-category').selectOption({ label: `Andere ${fx.tag}` });
+			await expect(page.getByTestId('save-bar-changes')).toContainText('5 ungespeicherte');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			const [row] = await fx.db.select().from(document).where(eq(document.id, fx.id));
+			expect(row).toMatchObject({ tier: 'nda', categoryId: fx.otherId });
+			const events = await fx.db
+				.select({ action: auditEvent.action })
+				.from(auditEvent)
+				.where(eq(auditEvent.subjectId, fx.id));
+			expect(events.map((event) => event.action).sort()).toEqual([
+				'document.translation.updated',
+				'document.updated'
+			]);
+			await gotoAdmin(page, `/de/admin/documents/${fx.id}`);
+			await page.getByTestId('locale-tab-en').click();
+			await expect(page.getByTestId('translation-summary-en')).toHaveValue('Annual.');
+		} finally {
+			await fx.close();
+		}
+	});
+
+	/** In both languages and one group, and opened from the list by its link. */
+	async function openFull(page: Page, fx: Awaited<ReturnType<typeof seededDocument>>) {
+		await setDocumentTranslation(fx.db, fx.id, 'de', { title: 'Eins', summary: 'Kurz.' });
+		await setDocumentTranslation(fx.db, fx.id, 'en', { title: 'One', summary: 'Short.' });
+		const groups: string[] = [];
+		for (const n of [1, 2]) {
+			groups.push(await createGroup(fx.db, { slug: `shell-${fx.tag}-${n}`, position: 0 }));
+		}
+		await fx.db.insert(documentGroup).values({ documentId: fx.id, groupId: groups[0]! });
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/de/admin/documents');
+		await page.getByTestId(`document-${fx.id}`).getByRole('link').click();
+		await expect(page.getByTestId('translation-title-de')).toHaveValue('Eins');
+
+		const stored = async () => {
+			const texts = await fx.db
+				.select()
+				.from(documentTranslation)
+				.where(eq(documentTranslation.documentId, fx.id));
+			const members = await fx.db
+				.select()
+				.from(documentGroup)
+				.where(eq(documentGroup.documentId, fx.id));
+			const [row] = await fx.db.select().from(document).where(eq(document.id, fx.id));
+			return {
+				tier: row!.tier,
+				categoryId: row!.categoryId,
+				groups: members.map((member) => groups.indexOf(member.groupId) + 1).sort(),
+				...Object.fromEntries(texts.map((text) => [text.locale, [text.title, text.summary]]))
+			};
+		};
+		return {
+			stored,
+			group: (n: number) => page.getByTestId(`document-group-shell-${fx.tag}-${n}`),
+			deleteGroups: () => fx.db.delete(accessGroup).where(inArray(accessGroup.id, groups))
+		};
+	}
+
+	test('an upload that gets no answer keeps the editor and what was typed meanwhile', async ({
+		page
+	}) => {
+		const fx = await seededDocument();
+		const { deleteGroups } = await openFull(page, fx);
+		try {
+			let fail = () => {};
+			const failed = new Promise<void>((resolve) => (fail = resolve));
+			await page.route('**/*?/uploadFile', async (route) => {
+				await failed;
+				await route.fulfill({
+					status: 502,
+					contentType: 'text/html',
+					body: '<h1>Bad gateway</h1>'
+				});
+			});
+			await page.getByTestId('file-input-de').setInputFiles({
+				name: 'eins.pdf',
+				mimeType: 'application/pdf',
+				buffer: Buffer.from(await blankPdf())
+			});
+			await page.getByTestId('file-upload-de').click();
+			const summary = page.getByTestId('translation-summary-de');
+			await summary.fill('Während des Hochladens');
+			fail();
+
+			await expect(page.getByTestId('file-refused')).toContainText('nicht bestätigt');
+			await expect(summary).toHaveValue('Während des Hochladens');
+			await expect(page.getByTestId('save-bar')).toBeVisible();
+
+			await page.getByTestId('save-bar-discard').click();
+			await page.unroute('**/*?/uploadFile');
+			await page.route('**/*?/uploadFile', (route) =>
+				route.fulfill({ status: 413, contentType: 'text/plain', body: 'Payload too large' })
+			);
+			await page.getByTestId('file-input-de').setInputFiles({
+				name: 'eins.pdf',
+				mimeType: 'application/pdf',
+				buffer: Buffer.from(await blankPdf())
+			});
+			await page.getByTestId('file-upload-de').click();
+			await expect(page.getByTestId('file-refused')).toContainText('Eine so große Datei');
+		} finally {
+			await deleteGroups();
+			await fx.close();
+		}
+	});
+
+	test('saves one after the other keep every field, and a file is uploaded between them', async ({
+		page
+	}) => {
+		const fx = await seededDocument();
+		const { stored, group, deleteGroups } = await openFull(page, fx);
+		try {
+			await page.getByTestId('document-tier-request').click();
+			await saveKeepingForm(page);
+			await page.getByTestId('translation-summary-de').fill('Länger.');
+			await saveKeepingForm(page);
+			await group(2).check();
+			await saveKeepingForm(page);
+
+			await uploadFile(page, 'de', { name: 'eins.pdf', buffer: Buffer.from(await blankPdf()) });
+			await expect(page.getByTestId('document-files-de')).toContainText('eins.pdf');
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+			// One only chosen is no change to save, and a save neither sends nor forgets it.
+			await page.getByTestId('file-input-en').setInputFiles({
+				name: 'two.pdf',
+				mimeType: 'application/pdf',
+				buffer: Buffer.from(await blankPdf())
+			});
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
+			await page.getByTestId('document-category').selectOption({ label: `Andere ${fx.tag}` });
+			await saveKeepingForm(page);
+			await group(1).uncheck();
+			await saveKeepingForm(page);
+
+			expect(await stored()).toEqual({
+				tier: 'request',
+				categoryId: fx.otherId,
+				groups: [2],
+				de: ['Eins', 'Länger.'],
+				en: ['One', 'Short.']
+			});
+			const files = () =>
+				fx.db
+					.select({ filename: documentFile.filename })
+					.from(documentFile)
+					.where(eq(documentFile.documentId, fx.id))
+					.orderBy(documentFile.filename);
+			expect(await files()).toEqual([{ filename: 'eins.pdf' }]);
+			await submitAndWait(page, 'file-upload-en', '?/uploadFile');
+			expect(await files()).toEqual([{ filename: 'eins.pdf' }, { filename: 'two.pdf' }]);
+		} finally {
+			await deleteGroups();
+			await fx.close();
+		}
+	});
+
+	test('what is edited while a save runs stays, and is not taken for saved', async ({ page }) => {
+		const fx = await seededDocument();
+		const { stored, group, deleteGroups } = await openFull(page, fx);
+		try {
+			const title = page.getByTestId('translation-title-de');
+			const groups = 'Dokumentgruppen';
+
+			await title.fill('Zwei');
+			await editDuringSave(
+				page,
+				() => page.getByTestId('translation-summary-de').fill('Neu.'),
+				'Kurzbeschreibung (Deutsch)'
+			);
+			await editDuringSave(page, () => title.fill('Drei'), 'Titel (Deutsch)');
+			await editDuringSave(page, () => group(2).check(), groups);
+			expect((await stored()).groups).toEqual([1]);
+			await editDuringSave(page, () => group(1).uncheck(), groups);
+			expect((await stored()).groups).toEqual([1, 2]);
+			await editDuringSave(
+				page,
+				() => page.getByTestId('document-tier-nda').click(),
+				'Zugangsstufe'
+			);
+			await editDuringSave(
+				page,
+				() => page.getByTestId('document-category').selectOption({ label: `Andere ${fx.tag}` }),
+				'Kategorie'
+			);
+			await saveKeepingForm(page);
+
+			expect(await stored()).toEqual({
+				tier: 'nda',
+				categoryId: fx.otherId,
+				groups: [2],
+				de: ['Drei', 'Neu.'],
+				en: ['One', 'Short.']
+			});
+		} finally {
+			await deleteGroups();
+			await fx.close();
+		}
+	});
+
+	test('the save button says “live” once the save would put the document on the portal', async ({
+		page
+	}) => {
+		const fx = await seededDocument();
+		try {
+			await fx.db.delete(documentTranslation).where(eq(documentTranslation.documentId, fx.id));
+			await updateDocument(fx.db, fx.id, { status: 'published' });
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/documents/${fx.id}`);
+			await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht, nicht gezeigt');
+
+			await page.getByTestId('document-tier-nda').click();
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern');
+			await page.getByTestId('translation-title-de').fill('Titel');
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern, live im Portal');
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('a refused save writes nothing', async ({ page }) => {
+		const fx = await seededDocument();
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/documents/${fx.id}`);
+
+			await page.getByTestId('document-tier-request').click();
+			await page.getByTestId('locale-tab-en').click();
+			const title = page.getByTestId('translation-title-en');
+			await title.evaluate((field) => field.removeAttribute('maxlength'));
+			await title.fill('x'.repeat(20_001));
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByText('Höchstens 20.000 Zeichen.')).toBeVisible();
+
+			const [row] = await fx.db.select().from(document).where(eq(document.id, fx.id));
+			expect(row!.tier).toBe('public');
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('the rail says what each state means, and files wait for unsaved changes', async ({
+		page
+	}) => {
+		const fx = await seededDocument();
+		try {
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/documents/${fx.id}`);
+			const sentence = page.getByTestId('publish-sentence');
+			await expect(sentence).toHaveText(
+				'Entwurf: im Portal nicht zu sehen. Veröffentlicht steht es unter Dokumente in seiner Kategorie.'
+			);
+			await expect(page.getByTestId('file-upload-note-de')).toHaveText(
+				'Hochladen speichert die Datei sofort, nicht erst mit „Speichern“.'
+			);
+
+			await page.getByTestId('translation-title-de').fill('Geändert');
+			await expect(page.getByTestId('publish-toggle')).toBeDisabled();
+			await expect(page.getByTestId('file-upload-de')).toBeDisabled();
+			let asked = 0;
+			page.once('dialog', (dialog) => {
+				asked++;
+				void dialog.dismiss();
+			});
+			await page
+				.getByRole('navigation', { name: 'Verwaltung' })
+				.getByRole('link', { name: 'Dokumente', exact: true })
+				.click();
+			await expect.poll(() => asked).toBe(1);
+			await page.getByTestId('save-bar-discard').click();
+
+			await submitAndWait(page, 'publish-toggle', '?/setPublished');
+			await expect(sentence).toContainText('Im Portal unter Dokumente.');
+			await expect(page.getByTestId('save-bar-save')).toBeHidden();
+			await page.getByTestId('translation-title-de').fill(`Bericht ${fx.tag} neu`);
+			await expect(page.getByTestId('save-bar-save')).toHaveText('Speichern, live im Portal');
+			await page.getByTestId('save-bar-discard').click();
+			await expect(page.getByTestId('file-upload-note-de')).toContainText('zum Herunterladen an');
+		} finally {
+			await fx.close();
+		}
+	});
 });

@@ -554,9 +554,10 @@ order:
 | `subprocessors.reorder` | `PUT /api/v2/subprocessors/order` | `subprocessors_reorder` |
 
 A control or an answer moved to another group or category goes last there.
-`posture.update` lost `position` in the same way; it has a note of its own. `subprocessors.update` takes
-a new field, `domain`, the vendor's website as a hostname: left out, it is
-unchanged, and `null` clears it, so a client written before it goes on working.
+`posture.update` and `documents.update` lost `position` in the same way; they
+have notes of their own. `subprocessors.update` takes a new field, `domain`,
+the vendor's website as a hostname: left out, it is unchanged, and `null` clears
+it, so a client written before it goes on working.
 `subprocessors.set_logo` is new. A logo set by an agent or an API client is
 recorded as `uploaded`, whatever `source` the call names.
 
@@ -587,6 +588,30 @@ Stop every server of the previous version before you migrate: once `0059` has
 run, such a server can no longer save an update that names a subprocessor, and
 answers with an error. The save is rolled back, so nothing is lost.
 
+**Upgrading to the version where the home page shows pinned documents**
+(migration `0060`): until now the home page showed the first five documents of
+the documents page, and from this version it shows the pinned documents that
+are published, in pin order, five at most. The migration pins the first five
+documents that are published in a listed tier, taken in the documents page's
+order (category order, then the order within the category), counting a
+document only if it has a title in some language and its category a name in
+some language. In every language where each of those five has a title, in that
+language or the default one, and its category a name, the home page does not
+change. In a language where one of them has none, the portal skipped it and a
+document after the fifth filled its place there; that document is no longer on
+the home page, and is still on the documents page. Pin documents and order them
+under **Documents**, in the "On the home page" section. Every pin takes one of
+the five places, whatever the document's status, and only a published one is
+shown; with no document pinned, the home page shows no documents.
+`documents.update` no longer takes `position`: the order within a
+category is `documents.reorder`
+(`PUT /api/v2/document-categories/{categoryId}/documents/order`, MCP tool
+`documents_reorder`), and the home page's documents are `documents.pin`
+(`PUT /api/v2/documents/pins`, MCP tool `documents_pin`). A document moved to
+another category goes last there. The migration writes no audit events: what
+it records is what the home page already showed. Pinning, unpinning and
+reordering the pins date the portal's "last updated" (migration `0061`).
+
 **Upgrading to the version where a translation cannot be emptied** (no
 migration): the console, MCP and the JSON API used to accept two things and
 store nothing. A language that has a translation, sent with its required texts
@@ -595,6 +620,7 @@ first required field and that language: no translation can be removed yet. This
 holds for `controls.set_translations`, `answers.set_translations`,
 `certifications.set_translations`, `posture.set_translations`,
 `subprocessors.set_translations`, `updates.set_translations`,
+`documents.set_translations`,
 `control_groups.update`, `document_categories.update` and
 `answer_categories.update`. A language sent with only an optional text (a
 control's description without its title) is refused as `invalid` on the missing
@@ -2691,6 +2717,11 @@ library and report gaps, and no other tool is offered to it.
   - changing which posture statements the home page shows, or their order
     there (`posture.reorder`): published means shown, the home page has six
     places, and publishing a seventh is refused rather than queued;
+  - pinning or unpinning a document on the home page, or changing the order of
+    the pinned ones (`documents.pin`): the home page has five places, every pin
+    takes one whatever the document's status, and a sixth is refused rather
+    than queued. The request fails if a document it would pin, or one it calls
+    not shown, has changed before you confirm it;
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;

@@ -1,10 +1,9 @@
-import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { GATED_TIERS, type DocumentStatus, type DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
-import { documentCategories } from './categories';
 import {
 	certification,
 	document,
@@ -15,6 +14,8 @@ import {
 	postureStatement
 } from '../db/schema';
 import type { Confirmation } from '../ops/define';
+import { documentCategories } from './categories';
+import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
 export type { DocumentStatus, DocumentTier } from '../../content-types';
 
@@ -222,6 +223,24 @@ export function listPortalDocuments(
 	return listDocumentsByTier(db, portalDocument(), opts);
 }
 
+export const HOME_DOCUMENTS = 5;
+
+/** Taken from the documents page's own list, so nothing that page would hide can show here. */
+export async function homeDocuments(
+	db: Db,
+	categories: readonly PublicDocumentCategory[]
+): Promise<PublicDocument[]> {
+	const pinned = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(isNotNull(document.pinPosition))
+		.orderBy(asc(document.pinPosition));
+	const listed = new Map(
+		categories.flatMap((category) => category.documents).map((doc) => [doc.id, doc])
+	);
+	return pinned.flatMap((row) => listed.get(row.id) ?? []).slice(0, HOME_DOCUMENTS);
+}
+
 export async function getPublicDocument(
 	db: Db,
 	slug: string,
@@ -240,6 +259,7 @@ export interface AdminDocumentRow {
 	tier: DocumentTier;
 	status: DocumentStatus;
 	position: number;
+	pinPosition: number | null;
 	titles: Record<string, string>;
 	updatedAt: Date;
 }
@@ -264,8 +284,15 @@ export interface AdminDocument extends AdminDocumentRow {
 	files: AdminDocumentFile[];
 }
 
-export async function listDocumentsForAdmin(db: Db): Promise<AdminDocumentRow[]> {
-	const rows = await db.select().from(document).orderBy(asc(document.position), asc(document.slug));
+export async function listDocumentsForAdmin(
+	db: Db,
+	only: { categoryId?: string } = {}
+): Promise<AdminDocumentRow[]> {
+	const rows = await db
+		.select()
+		.from(document)
+		.where(only.categoryId ? eq(document.categoryId, only.categoryId) : undefined)
+		.orderBy(asc(document.position), asc(document.slug));
 	if (rows.length === 0) return [];
 
 	const titles = await db
@@ -286,6 +313,7 @@ export async function listDocumentsForAdmin(db: Db): Promise<AdminDocumentRow[]>
 		tier: row.tier as DocumentTier,
 		status: row.status as DocumentStatus,
 		position: row.position,
+		pinPosition: row.pinPosition,
 		updatedAt: row.updatedAt,
 		titles: Object.fromEntries(
 			(byDocument.get(row.id) ?? []).map((translation) => [translation.locale, translation.title])
@@ -326,6 +354,7 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 		tier: row.tier as DocumentTier,
 		status: row.status as DocumentStatus,
 		position: row.position,
+		pinPosition: row.pinPosition,
 		updatedAt: row.updatedAt,
 		titles: Object.fromEntries(translations.map((t) => [t.locale, t.title])),
 		translations: translations.map((t) => ({
@@ -347,7 +376,8 @@ export async function createDocument(
 			slug: input.slug,
 			categoryId: input.categoryId,
 			tier: input.tier ?? 'public',
-			position: input.position ?? 0
+			position:
+				input.position ?? lastPosition(document.position, document.categoryId, input.categoryId)
 		})
 		.returning({ id: document.id });
 
@@ -363,15 +393,49 @@ export async function updateDocument(
 		categoryId: string;
 		tier: DocumentTier;
 		status: DocumentStatus;
-		position: number;
 	}>
 ): Promise<boolean> {
 	const changed = await db
 		.update(document)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...input,
+			updatedAt: new Date(),
+			...(input.categoryId !== undefined && {
+				position: positionAfterMove(document.position, document.categoryId, input.categoryId)
+			})
+		})
 		.where(eq(document.id, id))
 		.returning({ id: document.id });
 	return changed.length > 0;
+}
+
+export const reorderDocuments = (db: Db, categoryId: string, ids: readonly string[]) =>
+	writeOrder(db, document, ids, eq(document.categoryId, categoryId));
+
+/**
+ * Dates (`homeChangedAt`) every document whose place among the pins changed, unpinned ones too.
+ * Places are compared, not stored numbers: a deleted pin leaves a gap in those.
+ */
+export async function setDocumentPins(
+	db: Db,
+	before: readonly string[],
+	ids: readonly string[]
+): Promise<void> {
+	const homeChangedAt = new Date();
+
+	const unpinned = before.filter((id) => !ids.includes(id));
+	if (unpinned.length > 0) {
+		await db
+			.update(document)
+			.set({ pinPosition: null, homeChangedAt })
+			.where(inArray(document.id, unpinned));
+	}
+	for (const [pinPosition, id] of ids.entries()) {
+		await db
+			.update(document)
+			.set({ pinPosition, ...(before[pinPosition] !== id && { homeChangedAt }) })
+			.where(eq(document.id, id));
+	}
 }
 
 /**

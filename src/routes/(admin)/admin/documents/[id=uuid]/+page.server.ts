@@ -1,4 +1,5 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
+import { documentShownIn } from '#lib/admin/documents.ts';
 import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { documentGroupIds, listGroups } from '#lib/server/access/groups.ts';
@@ -9,10 +10,17 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDocumentForAdmin, listCategories } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
+	changedIn,
 	formAction,
 	formFailure,
+	landOn,
 	runConsoleOperation,
-	translationsFromForm
+	saveAction,
+	textOrNull,
+	translationFailure,
+	translationsFromForm,
+	versionAfter,
+	type SaveStep
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteDocumentFileOp,
@@ -23,7 +31,13 @@ import {
 	uploadDocumentFile
 } from '#lib/server/ops/content/documents.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
-import { readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { pdfInflatedMax } from '#lib/server/pdf/inflation.ts';
+import {
+	readPdfPageCount,
+	readUpload,
+	UploadRejected,
+	type UploadReason
+} from '#lib/server/upload.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -38,66 +52,95 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		listCategories(db),
 		listGroups(db),
 		documentGroupIds(db, params.id),
+		// Inert grants count too: their holders were invited to this document and would lose it.
 		documentGrantCount(db, params.id),
 		subjectHistory(db, 'document', params.id)
 	]);
 
+	const { baseUrl, locales, defaultLocale } = getConfig();
+	const category = categories.find((row) => row.id === doc.categoryId);
+	const shownIn = documentShownIn(
+		doc.translations.map((translation) => translation.locale),
+		Object.keys(category?.names ?? {}),
+		locales,
+		defaultLocale
+	);
+	const portalPath = `${localizePath('/documents', locals.locale)}#document-${doc.slug}`;
+
 	return {
+		maxUploadMb: Math.floor(getConfig().maxUploadBytes / (1024 * 1024)),
+		maxPdfPages: getConfig().maxPdfPages,
 		document: doc,
 		breadcrumb:
-			nameOf(namesFrom(doc.translations, 'title'), locals.locale, getConfig().defaultLocale) ??
-			doc.slug,
+			nameOf(namesFrom(doc.translations, 'title'), locals.locale, defaultLocale) ?? doc.slug,
 		categories,
 		groups,
 		groupIds,
 		liveGrantCount,
-		history
+		history,
+		shownIn,
+		portalHref: doc.status === 'published' && shownIn.includes(locals.locale) ? portalPath : null,
+		address: new URL(portalPath, baseUrl).href
 	};
 };
 
-function optionalDate(value: FormDataEntryValue | null): string | null {
-	return String(value ?? '').trim() || null;
-}
+const isMeta = (name: string) => ['slug', 'categoryId', 'tier', 'groupIds'].includes(name);
 
 export const actions: Actions = {
-	saveMeta: formAction(updateDocumentOp, {
-		read: (form, event) => ({
-			id: event.params.id,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			slug: form.get('slug'),
-			categoryId: form.get('categoryId'),
-			tier: form.get('tier'),
-			position: Number(form.get('position') ?? 0),
-			groupIds: form.getAll('groupIds').map(String).filter(Boolean)
-		}),
+	save: saveAction({
+		steps: (form, event) => {
+			const id = event.params.id!;
+			const changed = changedIn(form);
+			const steps: SaveStep[] = [];
+
+			if (changed(isMeta)) {
+				steps.push({
+					op: updateDocumentOp,
+					input: () => ({
+						id,
+						expectedUpdatedAt: form.get('expectedUpdatedAt'),
+						slug: form.get('slug'),
+						categoryId: form.get('categoryId'),
+						tier: form.get('tier'),
+						groupIds: form.getAll('groupIds').map(String).filter(Boolean)
+					})
+				});
+			}
+
+			if (changed((name) => !isMeta(name))) {
+				steps.push({
+					op: setDocumentTranslations,
+					input: (previous) => ({
+						id,
+						expectedUpdatedAt: versionAfter(previous, form),
+						translations: translationsFromForm(form, getConfig().locales, ['title', 'summary'])
+					})
+				});
+			}
+			return steps;
+		},
+		onFailure: translationFailure,
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: formAction(setDocumentTranslations, {
+	setPublished: formAction(setDocumentStatus, {
 		read: (form, event) => ({
 			id: event.params.id,
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			translations: translationsFromForm(form, getConfig().locales, ['title', 'summary'])
-		}),
-		fallbackField: 'title'
-	}),
-
-	setStatus: formAction(setDocumentStatus, {
-		read: (form, event) => ({
-			id: event.params.id,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			status: form.get('status')
+			status: form.get('published') === 'true' ? 'published' : 'archived'
 		}),
 		fallbackField: 'status'
 	}),
 
+	// Hand-written because it reads multipart; the write is the operation an agent's upload runs.
 	uploadFile: async (event) => {
 		const form = await readForm(event.request);
 		const locale = String(form.get('locale'));
 		if (!getConfig().locales.includes(locale))
 			return fail<AdminActionFailure>(400, { field: 'locale' });
 
-		const rejected = (message: string) =>
+		const rejected = (message: UploadReason | 'filename' | 'dates') =>
+			// Every pane is mounted, so without the locale the notice would appear in each.
 			fail<AdminActionFailure>(400, { field: 'file', locale, message });
 
 		let upload;
@@ -107,7 +150,7 @@ export const actions: Actions = {
 				allowedTypes: ALLOWED_UPLOAD_TYPES
 			});
 		} catch (cause) {
-			if (cause instanceof UploadRejected) return rejected(cause.message);
+			if (cause instanceof UploadRejected) return rejected(cause.reason);
 			throw cause;
 		}
 
@@ -117,12 +160,20 @@ export const actions: Actions = {
 				locale,
 				filename: upload.filename,
 				contentBase64: Buffer.from(upload.bytes).toString('base64'),
-				validFrom: optionalDate(form.get('validFrom')),
-				validUntil: optionalDate(form.get('validUntil'))
+				validFrom: textOrNull(form.get('validFrom')),
+				validUntil: textOrNull(form.get('validUntil'))
 			});
 		} catch (cause) {
 			if (cause instanceof OpError && cause.code === 'invalid') {
-				return rejected(cause.detail ?? '');
+				if (cause.field === 'filename') return rejected('filename');
+				if (cause.field?.startsWith('valid')) return rejected('dates');
+				const { maxPdfPages, maxUploadBytes } = getConfig();
+				const readable = await readPdfPageCount(
+					upload.bytes,
+					Number.MAX_SAFE_INTEGER,
+					pdfInflatedMax(maxUploadBytes)
+				).catch(() => 0);
+				return rejected(readable > maxPdfPages ? 'pages' : 'unreadable');
 			}
 			return formFailure(cause, 'file');
 		}
@@ -138,11 +189,9 @@ export const actions: Actions = {
 
 	remove: formAction(deleteDocumentOp, {
 		read: (_form, event) => ({ id: event.params.id }),
-		onSuccess: (_result, event) =>
-			redirect(303, localizePath('/admin/documents', event.locals.locale)),
+		...landOn('/admin/documents'),
 		onFailure: (cause) => {
 			if (cause.code === 'precondition') error(409, 'Unpublish this document before deleting it.');
-			if (cause.code === 'not_found') error(404, 'No such document.');
 		},
 		fallbackField: 'slug'
 	})

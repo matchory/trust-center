@@ -35,6 +35,16 @@ const EMPTY_LISTS = [
 	{ path: '/de/admin/rules', testId: 'rules-empty', title: 'Noch keine Zugangsregeln' },
 	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
 	{
+		path: '/de/admin/documents',
+		testId: 'documents-no-category',
+		title: 'Zuerst eine Kategorie anlegen'
+	},
+	{
+		path: '/de/admin/documents/new',
+		testId: 'document-no-category',
+		title: 'Zuerst eine Kategorie anlegen'
+	},
+	{
 		path: '/de/admin/certifications',
 		testId: 'certifications-empty',
 		title: 'Noch keine Zertifizierungen'

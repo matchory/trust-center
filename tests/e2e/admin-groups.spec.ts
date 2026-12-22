@@ -57,11 +57,11 @@ test.describe('admin access groups', () => {
 		await gotoAdmin(page, '/admin/documents/new');
 		await page.getByTestId('document-title').fill(`doc-${suffix}`);
 		await page.getByTestId('document-category').selectOption({ label: `Zertifikate ${suffix}` });
-		await page.getByTestId('document-create').click();
+		await page.getByTestId('save-bar-save').click();
 		await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 
 		await page.getByTestId('document-group-pentest-pack').check();
-		await submitAndWait(page, 'document-save', 'saveMeta');
+		await submitAndWait(page, 'save-bar-save', '?/save');
 
 		await gotoAdmin(page, '/admin/groups');
 		await expect(page.getByTestId('group-row-pentest-pack')).toContainText('1');

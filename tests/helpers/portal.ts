@@ -125,11 +125,12 @@ async function insertPortal(
 		tier: 'public' | 'request' | 'nda',
 		title: Pair,
 		summary: Pair,
-		position: number
+		position: number,
+		pinPosition: number | null = null
 	) {
 		const [doc] = await db
 			.insert(document)
-			.values({ slug: slug(base), categoryId, tier, status: 'published', position })
+			.values({ slug: slug(base), categoryId, tier, status: 'published', position, pinPosition })
 			.returning({ id: document.id, slug: document.slug });
 		made.documents.push(doc!.id);
 		await db.insert(documentTranslation).values(
@@ -169,6 +170,7 @@ async function insertPortal(
 			en: 'The current certificate for our information security management system.',
 			de: 'Das aktuelle Zertifikat für unser Informationssicherheits-Managementsystem.'
 		},
+		0,
 		0
 	);
 	const requestDoc = await insertDocument(
@@ -180,7 +182,8 @@ async function insertPortal(
 			en: 'Scope, method and remediation status of the annual external penetration test.',
 			de: 'Umfang, Vorgehen und Stand der Behebung des jährlichen externen Penetrationstests.'
 		},
-		0
+		0,
+		1
 	);
 	const ndaDoc = await insertDocument(
 		'business-continuity-plan',
@@ -191,7 +194,8 @@ async function insertPortal(
 			en: 'Recovery objectives, roles and the escalation path for a major outage.',
 			de: 'Wiederanlaufziele, Rollen und Eskalationsweg bei einem schweren Ausfall.'
 		},
-		0
+		0,
+		2
 	);
 
 	const extraDocuments: PortalSeed['extraDocuments'] = [];
