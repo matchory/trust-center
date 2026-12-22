@@ -1,5 +1,6 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
+import { hasRequestableDocument } from '../access/requests';
 import { getBranding } from '../content/branding';
 import { getDb } from '../db/instance';
 import {
@@ -113,7 +114,8 @@ export async function drainMailQueue(db: Db): Promise<void> {
 			context: {
 				organization: (await getBranding(db)).organizationName,
 				baseUrl,
-				linkTtlMinutes: magicLinkTtlMinutes
+				linkTtlMinutes: magicLinkTtlMinutes,
+				canRequest: await hasRequestableDocument(db)
 			}
 		});
 	} catch (cause) {

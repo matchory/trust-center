@@ -36,6 +36,9 @@ vi.mock('../../src/lib/server/storage', () => ({
 vi.mock('../../src/lib/server/content/branding', () => ({
 	getBranding: async () => ({ organizationName: 'Trust Center' })
 }));
+vi.mock('../../src/lib/server/access/requests', () => ({
+	hasRequestableDocument: async () => true
+}));
 
 const drainOutbox = vi.fn(async () => ({ sent: 0, failed: 0 }));
 

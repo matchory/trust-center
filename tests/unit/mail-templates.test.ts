@@ -180,6 +180,18 @@ describe('the sender and the links a reader acts on', () => {
 		);
 	});
 
+	it('offers asking again only while something can be requested', () => {
+		for (const locale of ['de', 'en'] as const) {
+			const without = renderTemplate('grant_expiring', locale, SAMPLE, {
+				...MAIL_CONTEXT,
+				canRequest: false
+			});
+			expect(without.text).not.toContain('/request');
+			expect(without.text).not.toMatch(/anfragen|ask for access/);
+			expect(without.text).toContain(locale === 'de' ? '01.12.2026' : 'Dec 1, 2026');
+		}
+	});
+
 	it('links the acceptance reminder to the sign-in form', () => {
 		for (const locale of ['de', 'en'] as const) {
 			expect(render('acceptance_expiring', locale, { dueAt: '2026-12-01' }).text).toContain(

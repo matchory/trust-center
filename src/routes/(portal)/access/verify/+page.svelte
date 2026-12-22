@@ -8,6 +8,7 @@
 	let { data, form }: PageProps = $props();
 
 	let requestHref = $derived(localizePath('/request', data.locale));
+	let contact = $derived(m.portal_access_nothing_contact({ email: '\u0001' }).split('\u0001'));
 </script>
 
 <Seo
@@ -37,11 +38,21 @@
 						{m.portal_verify_failed_resume()}
 					</a>
 				</li>
-				<li>
-					<a href={requestHref} data-testid="verify-failed-new" class="p-link">
-						{m.portal_verify_failed_new()}
-					</a>
-				</li>
+				<!-- A new request only while there is something to request; otherwise
+				     the one other way on is a person. -->
+				{#if data.canRequest}
+					<li>
+						<a href={requestHref} data-testid="verify-failed-new" class="p-link">
+							{m.portal_verify_failed_new()}
+						</a>
+					</li>
+				{:else if data.branding.contactEmail}
+					<li data-testid="verify-failed-contact">
+						{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">
+							{data.branding.contactEmail}
+						</a>{contact[1]}
+					</li>
+				{/if}
 			</ul>
 		</section>
 	{:else}

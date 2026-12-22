@@ -5,6 +5,7 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { refusesPersonalEmail, responseTimeDays } from '#lib/server/access/portal-settings.ts';
 import {
+	hasRequestableDocument,
 	RequestRejected,
 	requestableDocuments,
 	submitRequest
@@ -170,6 +171,13 @@ export const actions: Actions = {
 			company: String(form.get('company') ?? ''),
 			justification: String(form.get('justification') ?? '')
 		};
+
+		// The page offers no form while nothing gated is published; a request
+		// posted anyway would be filed, confirmed and approved for nothing. It
+		// says nothing about any address, so it is answered before anything else.
+		if (!(await hasRequestableDocument(getDb()))) {
+			return fail<RequestFailure>(409, { field: 'none', ...echo });
+		}
 
 		if (!parsed.success) {
 			return fail<RequestFailure>(400, {

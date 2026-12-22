@@ -77,6 +77,12 @@ export interface MailContext {
 	 * link was issued with. A row's own `linkTtlMinutes` wins.
 	 */
 	linkTtlMinutes: number;
+	/**
+	 * Whether a gated document is published now, so a reminder may point the
+	 * reader at the request form: with nothing to request, "ask again" leads
+	 * to a page that says so.
+	 */
+	canRequest: boolean;
 }
 
 /**
@@ -219,10 +225,12 @@ function renderBody(
 		case 'grant_expiring':
 			return {
 				subject: m.mail_grant_expiring_subject({}, options),
-				text: m.mail_grant_expiring_body(
-					{ documentCount, expiresAt, url: portalPath('/request') },
-					options
-				)
+				text: context.canRequest
+					? m.mail_grant_expiring_body(
+							{ documentCount, expiresAt, url: portalPath('/request') },
+							options
+						)
+					: m.mail_grant_expiring_body_no_request({ documentCount, expiresAt }, options)
 			};
 		case 'acceptance_expiring':
 			return {

@@ -1611,6 +1611,20 @@
 			}
 		}
 	],
+	"mail_grant_expiring_body_no_request": [
+		{
+			"declarations": [
+				"input documentCount",
+				"input expiresAt",
+				"local documentCountPlural = documentCount: plural"
+			],
+			"selectors": ["documentCountPlural"],
+			"match": {
+				"documentCountPlural=one": "Ihr Zugang zu einem Dokument endet am {expiresAt}.",
+				"documentCountPlural=other": "Ihr Zugang zu {documentCount} Dokumenten endet am {expiresAt}."
+			}
+		}
+	],
 	"mail_grant_expiring_subject": "Ihr Zugang zu den Dokumenten endet bald",
 	"mail_invite_body": [
 		{
