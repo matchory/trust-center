@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TRANSLATION_MAX } from '../../src/lib/bounds';
 import {
 	readTranslations,
 	resolveMetaAction,
@@ -156,5 +157,22 @@ describe('readTranslations', () => {
 		expect(readTranslations(formOf({ 'note.de': '' }), ['de'], opts, ['de'])).toEqual({
 			missing: { field: 'question', locale: 'de' }
 		});
+	});
+
+	it('refuses a text past its bound, or with a NUL, on its field and locale', () => {
+		const full = { 'question.en': 'q', 'answer.en': 'a'.repeat(TRANSLATION_MAX) };
+		const fits = readTranslations(formOf(full), ['de', 'en'], opts);
+		expect('values' in fits && fits.values.size).toBe(1);
+
+		expect(
+			readTranslations(
+				formOf({ ...full, 'answer.en': `${full['answer.en']}a` }),
+				['de', 'en'],
+				opts
+			)
+		).toEqual({ missing: { field: 'answer', locale: 'en', message: 'too-long' } });
+		expect(
+			readTranslations(formOf({ ...full, 'note.en': 'a\u0000b' }), ['de', 'en'], opts)
+		).toEqual({ missing: { field: 'note', locale: 'en', message: 'nul' } });
 	});
 });

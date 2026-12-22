@@ -1,9 +1,11 @@
 import { error, fail } from '@sveltejs/kit';
 import type { ActionFailure, RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
+import { TRANSLATION_MAX } from '../../bounds';
 import { recordEvent } from '../audit';
 import { getDb } from '../db/instance';
 import { pgErrorCode } from '../db/errors';
+import { readForm } from '../http/read-form';
 import { clientIp } from '../http/client-ip';
 import type { Db } from '../db';
 
@@ -147,7 +149,7 @@ interface SaveMetaOptions<S extends z.ZodType> {
  */
 export function saveMetaAction<S extends z.ZodType>(opts: SaveMetaOptions<S>) {
 	return async (event: AdminEvent) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = opts.schema.safeParse(opts.read(form));
 
 		if (!parsed.success) return invalidFail(parsed.error, opts.fallbackField);
@@ -188,6 +190,9 @@ export function saveMetaAction<S extends z.ZodType>(opts: SaveMetaOptions<S>) {
  * every language. A locale filled in halfway is refused, naming both the field
  * and the locale, because that one is a mistake rather than a state.
  *
+ * A text past `TRANSLATION_MAX`, or holding a NUL, which no `text` column can,
+ * is refused on its field and locale, as an operation's input schema does.
+ *
  * Pure, and separate from the action, so it is testable without a database:
  * `stored` is what the record already has, and is passed in.
  */
@@ -197,15 +202,19 @@ export function readTranslations(
 	opts: { required: readonly string[]; optional?: readonly string[] },
 	stored: readonly string[] = []
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
-	return pickTranslations(
-		(locale, field) => {
-			const value = form.get(`${field}.${locale}`);
-			return value === null ? null : String(value);
-		},
-		locales,
-		opts,
-		stored
-	);
+	const source = (locale: string, field: string) => {
+		const value = form.get(`${field}.${locale}`);
+		return value === null ? null : String(value);
+	};
+	for (const locale of locales) {
+		for (const field of [...opts.required, ...(opts.optional ?? [])]) {
+			const text = source(locale, field) ?? '';
+			if (text.length > TRANSLATION_MAX) return { missing: { field, locale, message: 'too-long' } };
+			if (text.includes('\u0000')) return { missing: { field, locale, message: 'nul' } };
+		}
+	}
+
+	return pickTranslations(source, locales, opts, stored);
 }
 
 /**

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import type { Snippet } from 'svelte';
+	import { textError } from '#lib/admin/form-failures.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -121,8 +122,8 @@
 							label={m.admin_name()}
 							errorTestId="error-{testId}-name"
 							error={form?.field === 'name' && (form?.locale ?? defaultLocale) === code
-								? form?.message === 'not-removable'
-									? m.admin_error_not_removable()
+								? form?.message
+									? textError(form, 'name', { max: TRANSLATION_MAX, required: true })
 									: m.admin_category_name_required({ language: languageName(code, locale) })
 								: null}
 						>
@@ -134,7 +135,13 @@
 							/>
 						</Field>
 						{#if description}
-							<Field label={m.admin_description()}>
+							<Field
+								label={m.admin_description()}
+								errorTestId="error-{testId}-description"
+								error={form?.locale === code
+									? textError(form, 'description', { max: TRANSLATION_MAX, required: false })
+									: null}
+							>
 								<Textarea
 									data-testid="{testId}-description-{code}"
 									name="description.{code}"

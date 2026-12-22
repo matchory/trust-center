@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { nameOf } from '#lib/admin/names.ts';
+	import { textError } from '#lib/admin/form-failures.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import OrderedTable from '#lib/components/admin/OrderedTable.svelte';
@@ -72,7 +73,7 @@
 	let nameError = $derived(form?.field === 'name' || form?.field === 'slug');
 	// A refused create keeps its form open: the answer may come back at the
 	// action's own address (without JavaScript), which has no `?new`.
-	let open = $derived(creating || nameError);
+	let open = $derived(creating || nameError || form?.field === 'description');
 	let refused = $derived(form?.field === 'ids' && form?.message === 'precondition');
 	let sections = $derived([{ id: testId, title: '', rows }]);
 
@@ -156,7 +157,12 @@
 							/>
 						</Field>
 						{#if description}
-							<Field label={m.admin_description_in({ language: languageName(code, locale) })}>
+							<Field
+								label={m.admin_description_in({ language: languageName(code, locale) })}
+								error={form?.locale === code
+									? textError(form, 'description', { max: TRANSLATION_MAX, required: false })
+									: null}
+							>
 								<Textarea
 									data-testid="{testId}-description-{code}"
 									name="description.{code}"
@@ -172,9 +178,11 @@
 				<!-- `slug` when no language had a name to make the address from. -->
 				{#if nameError}
 					<p data-testid="error-{testId}-name" class="text-sm text-danger">
-						{m.admin_category_name_required({
-							language: languageName(form?.locale ?? defaultLocale, locale)
-						})}
+						{form?.field === 'name' && form.message
+							? textError(form, 'name', { max: TRANSLATION_MAX, required: true })
+							: m.admin_category_name_required({
+									language: languageName(form?.locale ?? defaultLocale, locale)
+								})}
 					</p>
 				{/if}
 
