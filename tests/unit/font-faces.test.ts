@@ -10,10 +10,13 @@ describe('fontFilesTooLarge', () => {
 		expect(fontFilesTooLarge([])).toBe(false);
 	});
 
-	it('leaves room for the logos under the body limit the image ships with', () => {
+	it.each([
+		['Dockerfile', /BODY_SIZE_LIMIT=(\d+)M/],
+		['compose.yaml', /BODY_SIZE_LIMIT:-(\d+)M/]
+	])('leaves room for the logos under the body limit %s ships with', (file, limit) => {
 		// Past `BODY_SIZE_LIMIT` the server refuses the request before the page's
 		// own code runs, so the person would read a bare error, not a sentence.
-		const [, megabytes] = /BODY_SIZE_LIMIT=(\d+)M/.exec(readFileSync('Dockerfile', 'utf8'))!;
+		const [, megabytes] = limit.exec(readFileSync(file, 'utf8'))!;
 		expect(MAX_FONT_UPLOAD_BYTES).toBeLessThanOrEqual((Number(megabytes) - 10) * 1024 * 1024);
 	});
 });
