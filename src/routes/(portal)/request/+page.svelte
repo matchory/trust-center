@@ -139,24 +139,28 @@
 		<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
 	</header>
 {:else}
+	{#if data.resume}
+		<!--
+			Arrived here from the /access redirect, so lead with the account of
+			what happened and with the form that fixes it. Filing a second
+			request is the answer to a different question, and it is still below,
+			in a row of its own: the steps panel is that request's, and beside this
+			form it read as the steps of signing in.
+		-->
+		<div class="mb-14 grid gap-8 border-b border-line pt-4 pb-14">
+			<header>
+				<h1 class="max-w-[26ch] p-title text-balance">{m.resume_notice_title()}</h1>
+				<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
+					{m.resume_notice_body()}
+				</p>
+			</header>
+			<ResumeForm refusedField={resumeRefused} introduced />
+		</div>
+	{/if}
 	<div class={LAYOUT}>
 		<div class="grid gap-14">
 			{#if data.resume}
-				<!--
-					Arrived here from the /access redirect, so lead with the account of
-					what happened and with the form that fixes it. Filing a second
-					request is the answer to a different question, and it is still below.
-				-->
-				<div class="grid gap-8">
-					<header>
-						<h1 class="max-w-[26ch] p-title text-balance">{m.resume_notice_title()}</h1>
-						<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
-							{m.resume_notice_body()}
-						</p>
-					</header>
-					<ResumeForm refusedField={resumeRefused} introduced />
-				</div>
-				<header class="-mb-2 border-t border-line pt-10">
+				<header class="-mb-2">
 					<h2 class="p-section">{m.portal_request_title()}</h2>
 				</header>
 			{:else}
@@ -165,9 +169,9 @@
 				</header>
 			{/if}
 
-			{#if data.documents.length > 0}
+			{#if data.groups.length > 0}
 				<RequestForm
-					documents={data.documents}
+					groups={data.groups}
 					preselected={data.preselected}
 					{refused}
 					refusesPersonalEmail={data.refusesPersonalEmail}
@@ -190,7 +194,7 @@
 			{/if}
 		</div>
 
-		{#if data.documents.length > 0}
+		{#if data.groups.length > 0}
 			<div class="grid gap-5">
 				<StepsPanel
 					data-testid="request-steps"

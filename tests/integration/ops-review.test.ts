@@ -678,6 +678,35 @@ describe('the review setting', () => {
 		);
 	});
 
+	it('the sentence is kept in German too, with German quotation marks, and read by locale', async () => {
+		const { db, schema } = await modules();
+		const { listPendingActions } = await import('../../src/lib/server/ops/pending');
+		const certification = CASES.find((c) => c.type === 'certifications')!;
+		const item = await certification.make(true);
+		await reviewing('certifications');
+		const refusal = await caught(
+			run('certifications.update', await agent(), {
+				...certification.change(item).input,
+				issuer: 'Somebody “else”'
+			})
+		);
+		const read = async (locale?: string) =>
+			(await listPendingActions(db, { locale })).find((row) => row.id === refusal.pendingActionId)!
+				.description;
+		expect(await read('de')).toBe(
+			'Veröffentlichte Zertifizierung „ISO 27001“ ändern: Zertifizierungsstelle: keine Angabe → „Somebody "else"“; Gültigkeitsende: keine Angabe → „2031-12-31“'
+		);
+		expect(await read('en')).toMatch(/^Change the published certification “ISO 27001”: /);
+		expect(await read()).toBe(await read('en'));
+
+		// Stored before there were any: English, whatever the reader's language.
+		await db
+			.update(schema.pendingAction)
+			.set({ descriptions: {} })
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId!));
+		expect(await read('de')).toBe(await read('en'));
+	});
+
 	it('a call that changes nothing does not wait', async () => {
 		const certification = CASES.find((c) => c.type === 'certifications')!;
 		const item = await certification.make(true);

@@ -1,11 +1,12 @@
 import { redirect } from '@sveltejs/kit';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getBranding, pageBranding } from '#lib/server/content/branding.ts';
+import { portalShell } from '#lib/server/content/portal-shell.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { LayoutServerLoad } from './$types';
 
-export const load: LayoutServerLoad = async ({ depends, locals, url }) => {
+export const load: LayoutServerLoad = async ({ depends, locals, route, url }) => {
 	// Every page lives at a locale-prefixed URL, so an unprefixed request is
 	// negotiated once and redirected. That keeps every content URL stable and
 	// cacheable, and makes canonical/hreflang answerable (Task 17).
@@ -35,6 +36,10 @@ export const load: LayoutServerLoad = async ({ depends, locals, url }) => {
 		// reaches a staff member on as `private, no-store`, never as the portal's
 		// shared-cache answer: a portal page carries it only for the staff member
 		// whose own session it names.
-		staffEmail: locals.staff?.email ?? null
+		staffEmail: locals.staff?.email ?? null,
+		// Only for an address no route matches: its 404 is the root error page's,
+		// under no portal layout, and a mistyped address should keep the
+		// navigation and the languages a missing section's 404 keeps.
+		shell: route.id === null ? await portalShell(locals.locale) : null
 	};
 };

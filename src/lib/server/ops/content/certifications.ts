@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
@@ -40,7 +41,8 @@ import {
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	listed
 } from './shared';
 
 /**
@@ -96,12 +98,12 @@ const TRANSLATED = {
 
 /** What `certifications.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
-	slug: 'web address',
-	framework: 'framework',
-	issuer: 'issuer',
-	certificateDocumentId: 'certificate document',
-	validFrom: 'valid from',
-	validUntil: 'valid until'
+	slug: m.pending_field_slug,
+	framework: m.pending_field_framework,
+	issuer: m.pending_field_issuer,
+	certificateDocumentId: m.pending_field_certificate,
+	validFrom: m.pending_field_valid_from,
+	validUntil: m.pending_field_valid_until
 } as const;
 
 async function writeTranslations(
@@ -252,13 +254,19 @@ export const updateCertificationOp = defineOperation({
 		type: 'certifications',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		current && input.published === current.published
 			? reviewedChange(
-					`published certification ${current.label}`,
-					changesOf(input, current, REVIEWED, ['certificateDocumentId'])
+					m.pending_item_certification_published({ label: current.label }, { locale }),
+					changesOf(input, current, REVIEWED, ['certificateDocumentId'], locale),
+					locale
 				)
-			: `${input.published ? 'Publish' : 'Withdraw'} the certification ${current?.label ?? input.slug}`,
+			: (input.published ? m.pending_publish : m.pending_withdraw)(
+					{
+						item: m.pending_item_certification({ label: current?.label ?? input.slug }, { locale })
+					},
+					{ locale }
+				),
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
@@ -311,10 +319,11 @@ export const setCertificationTranslations = defineOperation({
 		return { ...row, label: quoted(row.framework, row.slug) };
 	},
 	review: { type: 'certifications', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published certification ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_certification_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -358,7 +367,16 @@ export const deleteCertificationOp = defineOperation({
 		return { ...row, label: quoted(row.framework, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published certification ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{
+				item: m.pending_item_certification_published(
+					{ label: current?.label ?? input.id },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -454,8 +472,11 @@ export const reorderCertificationsOp = defineOperation({
 			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
 	},
 	// `pin` has refused any id the list does not hold, so every one has a name.
-	describe: (input, current) =>
-		`Reorder the certifications: ${input.ids.map((id) => current?.labels.get(id) ?? 'unknown').join(', ')}`,
+	describe: (input, current, locale) =>
+		m.pending_reorder_certifications(
+			{ list: listed(input.ids, current?.labels, locale) },
+			{ locale }
+		),
 	// A waiting reorder is pinned to the order it was described from, so
 	// confirming it after somebody reordered the list fails rather than undoing
 	// their order. An order the agent sent must be that one: a stale one is a

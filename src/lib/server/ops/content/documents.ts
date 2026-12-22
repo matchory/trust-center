@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '../sentences';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
@@ -10,7 +12,7 @@ import {
 	addDocumentFile,
 	createDocument,
 	deleteDocument,
-	lockDocumentLinks,
+	lockDocumentForDelete,
 	deleteDocumentFile,
 	getDocumentForAdmin,
 	HOME_DOCUMENTS,
@@ -59,7 +61,9 @@ import {
 	sameSet,
 	textField,
 	translationsInput,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	listed,
+	tierChange
 } from './shared';
 
 /**
@@ -145,9 +149,9 @@ const TRANSLATED = {
 
 /** What `documents.update` names when it waits under review; the tier has its own rule. */
 const REVIEWED = {
-	slug: 'web address',
-	categoryId: 'category',
-	groupIds: 'access groups'
+	slug: m.pending_field_slug,
+	categoryId: m.pending_field_category,
+	groupIds: m.pending_field_access_groups
 } as const;
 
 async function writeTranslations(
@@ -322,23 +326,21 @@ export const updateDocumentOp = defineOperation({
 		type: 'documents',
 		when: (input, current) => !!current && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
+		const item = m.pending_item_document_published({ label }, { locale });
 		if (current && input.tier !== current.tier) {
-			if (input.tier === 'public') return `Make the published document ${label} public`;
-			if (current.tier === 'public') {
-				return `Take the published document ${label} out of the public tier, to ${input.tier}`;
-			}
-			return `Move the published document ${label} from the ${current.tier} tier to ${input.tier}`;
+			return tierChange(item, current.tier, input.tier, locale);
 		}
 		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
 			return reviewedChange(
-				`published document ${label}`,
-				changesOf(input, current, REVIEWED, ['categoryId', 'groupIds'])
+				item,
+				changesOf(input, current, REVIEWED, ['categoryId', 'groupIds'], locale),
+				locale
 			);
 		}
-		const groups = current?.askedGroupSlugs.join(', ') || 'none';
-		return `Set the access groups of the published document ${label} to: ${groups}`;
+		const groups = current?.askedGroupSlugs.join(', ') || m.pending_none({}, { locale });
+		return m.pending_document_groups({ item, groups }, { locale });
 	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
@@ -386,10 +388,11 @@ export const setDocumentTranslations = defineOperation({
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'documents', when: (_input, current) => current?.status === 'published' },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published document ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_document_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -434,17 +437,17 @@ export const setDocumentStatus = defineOperation({
 	// taken down also cuts off every grant holder reading it. The status it
 	// already has changes nothing, so there is nothing to confirm.
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
-	describe: (input, current) => {
-		const label = current?.label ?? input.id;
+	describe: (input, current, locale) => {
+		const item = m.pending_item_document({ label: current?.label ?? input.id }, { locale });
 		// Publishing a public-tier document opens it to every visitor, which the
 		// person must be able to tell from the wording alone.
 		return input.status === 'published'
 			? current?.tier === 'public'
-				? `Publish the document ${label} to every visitor`
-				: `Publish the document ${label}`
+				? m.pending_publish_everyone({ item }, { locale })
+				: m.pending_publish({ item }, { locale })
 			: input.status === 'archived'
-				? `Archive the document ${label}`
-				: `Return the document ${label} to draft`;
+				? m.pending_document_archive({ item }, { locale })
+				: m.pending_document_draft({ item }, { locale });
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -505,15 +508,10 @@ export const deleteDocumentOp = defineOperation({
 		// down before it can be destroyed, because this deletes every stored
 		// file and leaves the audit trail with nothing left to name. The rows the
 		// delete sets to null are locked first, in the order their own writers
-		// take them (`lockDocumentLinks`).
-		await lockDocumentLinks(ctx.db, input.id);
-		const [row] = await ctx.db
-			.select({ status: document.status })
-			.from(document)
-			.where(eq(document.id, input.id))
-			.for('update');
-		if (!row) throw new OpError('not_found');
-		if (row.status === 'published') {
+		// take them (`lockDocumentForDelete`).
+		const status = await lockDocumentForDelete(ctx.db, input.id);
+		if (!status) throw new OpError('not_found');
+		if (status === 'published') {
 			throw new OpError('precondition', { detail: 'unpublish first' });
 		}
 
@@ -627,8 +625,18 @@ export const uploadDocumentFile = defineOperation({
 		};
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
-	describe: (input, current) =>
-		`Upload ${baseName(input.filename)} as the new ${input.locale} file of the published document ${current?.label ?? input.documentId}`,
+	describe: (input, current, locale) =>
+		m.pending_document_upload(
+			{
+				filename: baseName(input.filename),
+				locale: input.locale,
+				item: m.pending_item_document_published(
+					{ label: current?.label ?? input.documentId },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	// The name the description quotes is read with this version (see
 	// controls.delete).
 	pin: pinUpdatedAt,
@@ -751,10 +759,16 @@ export const deleteDocumentFileOp = defineOperation({
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
 	// Names the file, so the person confirming sees which of the document's
 	// versions goes, not only that one does.
-	describe: (input, current) =>
-		current?.locale
-			? `Delete the ${current.isCurrent ? 'current ' : ''}${current.locale} file (version ${current.version}) of the published document ${current.label}`
-			: `Delete a file of the published document ${current?.label ?? input.documentId}`,
+	describe: (input, current, locale) => {
+		const item = m.pending_item_document_published(
+			{ label: current?.label ?? input.documentId },
+			{ locale }
+		);
+		if (!current?.locale) return m.pending_document_delete_file_unknown({ item }, { locale });
+		return (
+			current.isCurrent ? m.pending_document_delete_file_current : m.pending_document_delete_file
+		)({ item, locale: current.locale, version: current.version! }, { locale });
+	},
 	// The document's version, not a file's: a file has none, and the name the
 	// description names is the document's (see controls.delete).
 	pin: pinUpdatedAt,
@@ -907,10 +921,14 @@ export const reorderDocumentsOp = defineOperation({
 			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
 	},
 	// `pin` has refused any id the category does not hold, so every one has a name.
-	describe: (input, current) =>
-		`Reorder the documents of category ${current?.label ?? 'unknown'}: ${input.ids
-			.map((id) => current?.labels.get(id) ?? 'unknown')
-			.join(', ')}`,
+	describe: (input, current, locale) =>
+		m.pending_reorder_documents(
+			{
+				label: current?.label ?? m.pending_unknown({}, { locale }),
+				list: listed(input.ids, current?.labels, locale)
+			},
+			{ locale }
+		),
 	// A waiting reorder is pinned to the order it was described from, so
 	// confirming it after somebody reordered the category fails rather than
 	// undoing their order. An order the agent sent must be that one: a stale
@@ -968,7 +986,7 @@ export const reorderDocumentsOp = defineOperation({
  * document holds. So nothing closes a cycle with this. `no key update`, because a pin changes no
  * key: a posture statement or certification linking a document checks it
  * under a key-share lock, which this leaves free, and a document's delete,
- * which locks those links first (`lockDocumentLinks`) and the document last,
+ * which locks those links first (`lockDocumentForDelete`) and the document last,
  * waits here without holding anything this waits for.
  */
 async function lockedPins(db: Db) {
@@ -991,6 +1009,9 @@ async function lockedPins(db: Db) {
 
 const EVERY_PIN = 'pinned must name documents that exist, each once';
 
+/** Why a visitor does not see a pinned document, said after its name. */
+type NotShown = (inputs: { name: string }, options: { locale: Locale }) => string;
+
 /**
  * Why each of these documents would take no place on the home page, by the
  * rule the console's list says it with (`documentShownIn`): not published,
@@ -999,7 +1020,7 @@ const EVERY_PIN = 'pinned must name documents that exist, each once';
 async function notShown(
 	db: Db,
 	rows: readonly { id: string; status: string; categoryId: string }[]
-): Promise<Map<string, string>> {
+): Promise<Map<string, NotShown>> {
 	const ids = rows.map((row) => row.id);
 	const categoryIds = [...new Set(rows.map((row) => row.categoryId))];
 	const [titles, names] = await Promise.all([
@@ -1020,10 +1041,10 @@ async function notShown(
 					.where(inArray(documentCategoryTranslation.categoryId, categoryIds))
 	]);
 	const { locales, defaultLocale } = getConfig();
-	const reasons = new Map<string, string>();
+	const reasons = new Map<string, NotShown>();
 	for (const row of rows) {
 		if (row.status !== 'published') {
-			reasons.set(row.id, 'not published');
+			reasons.set(row.id, m.pending_pin_not_published);
 			continue;
 		}
 		const shownIn = documentShownIn(
@@ -1032,7 +1053,7 @@ async function notShown(
 			locales,
 			defaultLocale
 		);
-		if (shownIn.length === 0) reasons.set(row.id, 'published but readable in no language');
+		if (shownIn.length === 0) reasons.set(row.id, m.pending_pin_unreadable);
 	}
 	return reasons;
 }
@@ -1089,11 +1110,12 @@ export const pinDocumentsOp = defineOperation({
 	// pins and unpins, and which of them a visitor will not see yet. A change
 	// that waits is the only change in its call (CLAUDE.md), and this is one
 	// change, the pinned list, said whole.
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		// `pin` has refused any id the table does not hold, so every one has a name.
 		const name = (id: string) => {
+			const label = listed([id], current?.labels, locale);
 			const why = current?.notShown.get(id);
-			return `${current?.labels.get(id) ?? 'unknown'}${why ? ` (${why}, so not shown)` : ''}`;
+			return why ? why({ name: label }, { locale }) : label;
 		};
 		const list = (ids: readonly string[]) => ids.map(name).join(', ');
 		const before = new Set(current?.pinned ?? []);
@@ -1102,11 +1124,11 @@ export const pinDocumentsOp = defineOperation({
 		const unpinned = (current?.pinned ?? []).filter((id) => !after.has(id));
 		return [
 			input.pinned.length > 0
-				? `Pin to the home page, in this order: ${list(input.pinned)}`
-				: 'Pin no documents to the home page',
-			pinned.length > 0 ? `this pins ${list(pinned)}` : null,
+				? m.pending_pin_order({ list: list(input.pinned) }, { locale })
+				: m.pending_pin_nothing({}, { locale }),
+			pinned.length > 0 ? m.pending_pin_adds({ list: list(pinned) }, { locale }) : null,
 			unpinned.length > 0
-				? `this unpins ${unpinned.map((id) => current?.labels.get(id) ?? 'unknown').join(', ')}`
+				? m.pending_pin_removes({ list: listed(unpinned, current?.labels, locale) }, { locale })
 				: null
 		]
 			.filter(Boolean)

@@ -395,6 +395,9 @@ test.describe('your documents (P4)', () => {
 		const row = page.getByTestId(`access-unavailable-${seed.waiting[0]!.slug}`);
 		await expect(row).toContainText('Not available right now');
 		await expect(row.getByRole('link')).toHaveCount(0);
+		await expect(page.getByTestId('access-unavailable-note')).toContainText(
+			'You do not need to do anything.'
+		);
 		await expect(page.getByTestId('grant-pending-acceptance')).toHaveCount(0);
 		await expect(page.getByTestId('access-nothing')).toHaveCount(0);
 

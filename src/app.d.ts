@@ -23,7 +23,8 @@ declare global {
 				| 'account-disabled';
 			/**
 			 * With `code: 'role'` from the refusal page: the refused console
-			 * section, as an `ADMIN_SECTIONS` path, so the page can name it.
+			 * section, as an `ADMIN_SECTIONS` path, or a `REFUSED_PAGES` key for a
+			 * page in no section, so the page can name it.
 			 */
 			section?: string;
 			/**

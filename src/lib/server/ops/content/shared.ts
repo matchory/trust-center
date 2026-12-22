@@ -1,3 +1,6 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { DocumentTier } from '../../../content-types';
+import type { Locale, Word } from '../sentences';
 import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '../../../bounds';
 import { eq } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
@@ -370,30 +373,72 @@ export function publishOnly<I extends object, C extends object>(
 export function changesOf<I extends object, C extends object>(
 	input: I,
 	current: C,
-	fields: Partial<Record<keyof I & keyof C, string>>,
-	ids: readonly (keyof I & keyof C)[] = []
+	fields: Partial<Record<keyof I & keyof C, Word>>,
+	ids: readonly (keyof I & keyof C)[] = [],
+	locale: Locale = 'en',
+	words: Partial<Record<keyof I & keyof C, Record<string, Word>>> = {}
 ): string[] {
-	return (Object.entries(fields) as [keyof I & keyof C, string][])
-		.filter(([key]) => !sameValue(input[key], current[key]))
-		.map(([key, word]) =>
-			ids.includes(key)
-				? `${word} changed`
-				: `${word} from ${shownValue(current[key])} to ${shownValue(input[key])}`
+	// A stored value the console has a word for is named by that word.
+	const shown = (key: keyof I & keyof C, value: unknown) =>
+		shownValue(
+			typeof value === 'string' ? (words[key]?.[value]?.({}, { locale }) ?? value) : value,
+			locale
 		);
+	return (Object.entries(fields) as [keyof I & keyof C, Word][])
+		.filter(([key]) => !sameValue(input[key], current[key]))
+		.map(([key, word]) => {
+			const field = word({}, { locale });
+			return ids.includes(key)
+				? m.pending_change_unnamed({ field }, { locale })
+				: m.pending_change_value(
+						{
+							field,
+							from: shown(key, current[key]),
+							to: shown(key, input[key])
+						},
+						{ locale }
+					);
+		});
 }
 
 /** A value in a pending action's sentence; a string may be the agent's, so it is `quoted`. */
-function shownValue(value: unknown): string {
-	if (value === null || value === undefined || value === '') return 'none';
-	return typeof value === 'string' ? quoted(value, 'none') : String(value);
+function shownValue(value: unknown, locale: Locale): string {
+	const none = m.pending_none({}, { locale });
+	if (value === null || value === undefined || value === '') return none;
+	return typeof value === 'string' ? quoted(value, none) : String(value);
 }
 
-export const reviewedChange = (item: string, changes: readonly string[]) =>
-	`Change the ${item}: ${changes.join('; ')}`;
+export const reviewedChange = (item: string, changes: readonly string[], locale: Locale) =>
+	m.pending_change({ item, changes: changes.join('; ') }, { locale });
 
 /** The text is too long for a sentence, so the Agents page shows it beside this. */
-export const reviewedText = (item: string, locales: Iterable<string>) =>
-	`Change the text of the ${item} in ${[...locales].join(', ')}`;
+export const reviewedText = (item: string, locales: Iterable<string>, locale: Locale) =>
+	m.pending_change_text({ item, locales: [...locales].join(', ') }, { locale });
+
+const TIER_WORD: Record<DocumentTier, Word> = {
+	public: m.pending_tier_public,
+	request: m.pending_tier_request,
+	nda: m.pending_tier_nda
+};
+
+/** A published document's or answer's move between tiers. */
+export function tierChange(item: string, from: string, to: DocumentTier, locale: Locale): string {
+	if (to === 'public') return m.pending_tier_make_public({ item }, { locale });
+	const tier = TIER_WORD[to]({}, { locale });
+	return from === 'public'
+		? m.pending_tier_leave_public({ item, tier }, { locale })
+		: m.pending_tier_move(
+				{ item, from: TIER_WORD[from as DocumentTier]({}, { locale }), tier },
+				{ locale }
+			);
+}
+
+/** The names of a reorder's rows, in its order. */
+export const listed = (
+	ids: readonly string[],
+	labels: ReadonlyMap<string, string> | undefined,
+	locale: Locale
+) => ids.map((id) => labels?.get(id) ?? m.pending_unknown({}, { locale })).join(', ');
 
 /**
  * An item's name per locale, from its translation table: what a person reads

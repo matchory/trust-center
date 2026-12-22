@@ -196,14 +196,16 @@ function refuseRole(event: Parameters<Handle>[0]['event'], message: string): nev
 		(event.request.headers.get('accept') ?? '').includes('text/html')
 	) {
 		// Which page was refused, from the matched route's id (the app's own
-		// route table) up to its first parameter, never from the path as
-		// written: the refusal page looks it up in `ADMIN_SECTIONS` and names
-		// only a section it finds there, so nothing a link's author wrote is
-		// echoed. Not looked up here: the section list carries the sidebar's
+		// route table) without its parameters, never from the path as
+		// written: the refusal page looks it up in `ADMIN_SECTIONS` and
+		// `REFUSED_PAGES` and names only what it finds there, so nothing a
+		// link's author wrote is echoed. Not looked up here: the section list carries the sidebar's
 		// icon components, which the hook has no use for on any other request.
-		const segments = (event.route.id ?? '').replace(/^\/\(admin\)\/admin\/?/, '').split('/');
-		const firstParameter = segments.findIndex((segment) => segment.includes('['));
-		const from = segments.slice(0, firstParameter === -1 ? undefined : firstParameter).join('/');
+		const from = (event.route.id ?? '')
+			.replace(/^\/\(admin\)\/admin\/?/, '')
+			.split('/')
+			.filter((segment) => !segment.includes('['))
+			.join('/');
 		redirect(
 			303,
 			`${localizePath('/admin/refused', event.locals.locale)}${from ? `?from=${from}` : ''}`

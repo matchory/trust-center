@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '../sentences';
 import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
@@ -26,7 +28,8 @@ import {
 	sameMembers,
 	sameOrder,
 	translationsInput,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	listed
 } from './shared';
 
 /**
@@ -44,6 +47,11 @@ export interface CategoryKind {
 	/** What a person calls one, and many: `FAQ category`, `FAQ categories`. */
 	noun: string;
 	nouns: string;
+	/** What the person reads when a change to one waits for them. */
+	sentences: {
+		item: (inputs: { label: string }, options: { locale: Locale }) => string;
+		reorder: (inputs: { list: string }, options: { locale: Locale }) => string;
+	};
 	/** The word a refusal to delete uses for one: `category`, `group`. */
 	short: string;
 	store: CategoryStore;
@@ -212,12 +220,13 @@ export function categoryOperations(kind: CategoryKind) {
 			type: kind.review.type,
 			when: (input, current) => !!current?.published && readNames(input.translations).size > 0
 		},
-		describe: (input, current) => {
+		describe: (input, current, locale) => {
 			const locales = [...readNames(input.translations).keys()];
-			const what = kind.description ? 'names and descriptions' : 'names';
+			const what = kind.description ? m.pending_change_names_descriptions : m.pending_change_names;
 			return reviewedChange(
-				`${kind.noun} ${current!.label}, which holds published ${kind.holds.word}`,
-				locales.length > 0 ? [`${what} in ${locales.join(', ')}`] : []
+				kind.sentences.item({ label: current!.label }, { locale }),
+				locales.length > 0 ? [what({ locales: locales.join(', ') }, { locale })] : [],
+				locale
 			);
 		},
 		pin: pinUpdatedAt,
@@ -313,8 +322,8 @@ export function categoryOperations(kind: CategoryKind) {
 				input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
 		},
 		// `pin` has refused any id the list does not hold, so every one has a name.
-		describe: (input, current) =>
-			`Reorder the ${kind.nouns}: ${input.ids.map((id) => current?.labels.get(id) ?? 'unknown').join(', ')}`,
+		describe: (input, current, locale) =>
+			kind.sentences.reorder({ list: listed(input.ids, current?.labels, locale) }, { locale }),
 		// A waiting reorder is pinned to the order it was described from, so
 		// confirming it after somebody reordered the list fails rather than
 		// undoing their order. An order the agent sent must be that one: a stale

@@ -43,7 +43,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const [grants, blocked, pending, reviewed] = await Promise.all([
 		listGrants(db, scope),
 		listBlockedGrants(db, scope),
-		listPendingActions(db, scope),
+		listPendingActions(db, { ...scope, locale: locals.locale }),
 		isAdmin ? reviewedTypes(db) : null
 	]);
 	const proposed = await proposedText(

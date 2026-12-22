@@ -153,7 +153,13 @@ async function lastPublishedAt(db: Db): Promise<Date | null> {
 export async function overviewSnapshot(
 	db: Db,
 	/** `staffId`: whose agents' pending actions the attention panel lists. */
-	options: { locales: readonly string[]; now?: Date; staffId?: string }
+	options: {
+		locales: readonly string[];
+		now?: Date;
+		staffId?: string;
+		/** The reader's language, for what an agent asked. */
+		locale?: string;
+	}
 ): Promise<OverviewSnapshot> {
 	const now = options.now ?? new Date();
 	// `windowStart`, not arithmetic here — §8.1 says this tile reuses the
@@ -205,7 +211,7 @@ export async function overviewSnapshot(
 			// be answered, so an action left from before they were turned off is
 			// not work to show.
 			options.staffId && surfaceOpen('either', getConfig())
-				? listPendingActions(db, { staffId: options.staffId, now })
+				? listPendingActions(db, { staffId: options.staffId, now, locale: options.locale })
 				: []
 		]);
 

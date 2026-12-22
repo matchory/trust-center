@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { oauthGrant, pendingAction, staffUser } from '../db/schema';
@@ -29,7 +29,15 @@ export const PENDING_ACTIONS_PER_GRANT = 50;
  */
 export async function createPendingAction(
 	db: Db,
-	input: { grantId: string; operation: string; input: unknown; description: string; now?: Date }
+	input: {
+		grantId: string;
+		operation: string;
+		input: unknown;
+		/** In English; `descriptions` holds it in the other locales (`sentences`). */
+		description: string;
+		descriptions?: Record<string, string>;
+		now?: Date;
+	}
 ): Promise<string> {
 	const now = input.now ?? new Date();
 
@@ -60,6 +68,7 @@ export async function createPendingAction(
 			operation: input.operation,
 			input: input.input,
 			description: input.description,
+			descriptions: input.descriptions ?? {},
 			createdAt: now,
 			expiresAt: new Date(now.getTime() + PENDING_ACTION_TTL_MS)
 		})
@@ -367,10 +376,14 @@ export async function expirePendingActions(
 	});
 }
 
-/** Undecided, unexpired actions, a person's own or (no `staffId`) everyone's. */
+/**
+ * Undecided, unexpired actions, a person's own or (no `staffId`) everyone's,
+ * described in `locale`, or in English where the row has no such sentence (one
+ * stored before there were any).
+ */
 export async function listPendingActions(
 	db: Db,
-	input: { staffId?: string; now?: Date } = {}
+	input: { staffId?: string; now?: Date; locale?: string } = {}
 ): Promise<PendingActionRow[]> {
 	const now = input.now ?? new Date();
 	const conditions = [
@@ -387,7 +400,9 @@ export async function listPendingActions(
 			staffUserId: oauthGrant.staffUserId,
 			clientHost: oauthGrant.clientHost,
 			operation: pendingAction.operation,
-			description: pendingAction.description,
+			description: input.locale
+				? sql<string>`coalesce(${pendingAction.descriptions}->>${input.locale}, ${pendingAction.description})`
+				: pendingAction.description,
 			createdAt: pendingAction.createdAt,
 			expiresAt: pendingAction.expiresAt
 		})

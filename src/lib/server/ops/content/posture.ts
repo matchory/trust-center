@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Word } from '../sentences';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -46,7 +48,8 @@ import {
 	sameOrder,
 	translationsInput,
 	URL_MAX,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	listed
 } from './shared';
 
 /**
@@ -90,13 +93,35 @@ const TRANSLATED = {
 
 /** What `posture.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
-	slug: 'web address',
-	status: 'status',
-	linkKind: 'link kind',
-	linkDocumentId: 'linked document',
-	linkSection: 'linked section',
-	linkUrl: 'link'
+	slug: m.pending_field_slug,
+	status: m.pending_field_status,
+	linkKind: m.pending_field_link_kind,
+	linkDocumentId: m.pending_field_link_document,
+	linkSection: m.pending_field_link_section,
+	linkUrl: m.pending_field_link_url
 } as const;
+
+/** The console's words for the values of the fields above. */
+const VALUE_WORDS = {
+	status: {
+		none: m.admin_posture_status_none,
+		current: m.admin_posture_status_current,
+		on_request: m.admin_posture_status_on_request
+	},
+	linkKind: {
+		none: m.admin_posture_link_none,
+		document: m.admin_posture_link_document,
+		section: m.admin_posture_link_section,
+		url: m.admin_posture_link_url
+	},
+	linkSection: {
+		documents: m.nav_documents,
+		controls: m.portal_nav_controls,
+		subprocessors: m.nav_subprocessors,
+		faq: m.portal_nav_faq,
+		updates: m.portal_nav_updates
+	}
+} satisfies Record<string, Record<string, Word>>;
 
 async function writeTranslations(
 	db: Db,
@@ -142,7 +167,7 @@ const isHttpsUrl = (raw: string) => {
  * locks every row. It takes them in id order, which no write changes: two
  * such writes queue on the same first row, every other posture write holds
  * one row at most, and a document's delete takes the statements linking it in
- * the same order (`lockDocumentLinks`), so nothing can close a cycle with
+ * the same order (`lockDocumentForDelete`), so nothing can close a cycle with
  * them. What row locks cannot hold back is a statement created meanwhile: created
  * unpublished, it takes no place, and a reorder that does not name it is
  * refused as a precondition until the list is read again.
@@ -358,16 +383,18 @@ export const updatePostureOp = defineOperation({
 		type: 'posture',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
+			const item = m.pending_item_posture({ label }, { locale });
 			return input.published
-				? `Publish the posture statement ${label}, shown on the home page after the others`
-				: `Withdraw the posture statement ${label} from the home page`;
+				? m.pending_posture_publish({ item }, { locale })
+				: m.pending_posture_withdraw({ item }, { locale });
 		}
 		return reviewedChange(
-			`published posture statement ${current.label}`,
-			changesOf(input, current, REVIEWED, ['linkDocumentId'])
+			m.pending_item_posture_published({ label: current.label }, { locale }),
+			changesOf(input, current, REVIEWED, ['linkDocumentId'], locale, VALUE_WORDS),
+			locale
 		);
 	},
 	// A change that waits is pinned to the version it was described from, and a
@@ -436,10 +463,11 @@ export const setPostureTranslations = defineOperation({
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'posture', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published posture statement ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_posture_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -485,8 +513,16 @@ export const deletePostureOp = defineOperation({
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	// Only a published statement waits, and `current` read it, so it has a name.
-	describe: (_input, current) =>
-		`Delete the published posture statement ${current?.label ?? 'that no longer exists'}`,
+	describe: (_input, current, locale) =>
+		m.pending_delete(
+			{
+				item: m.pending_item_posture_published(
+					{ label: current?.label ?? m.pending_gone({}, { locale }) },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -551,20 +587,25 @@ export const reorderPostureOp = defineOperation({
 	// the only change in its call (CLAUDE.md), and this is one change, the
 	// arrangement, said whole: the person confirms exactly the lists the call
 	// writes, with nothing of it left out of the sentence.
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		// `pin` has refused any id the table does not hold, so every one has a name.
-		const name = (id: string) => current?.labels.get(id) ?? 'unknown';
-		const list = (ids: readonly string[]) => ids.map(name).join(', ');
+		const list = (ids: readonly string[]) => listed(ids, current?.labels, locale);
 		const before = new Set(current ? shownOf(current.rows) : []);
 		const published = input.shown.filter((id) => !before.has(id));
 		const withdrawn = input.hidden.filter((id) => before.has(id));
 		return [
 			input.shown.length > 0
-				? `Show on the home page, in this order: ${list(input.shown)}`
-				: 'Show no posture statements on the home page',
-			published.length > 0 ? `this publishes ${list(published)}` : null,
-			withdrawn.length > 0 ? `this withdraws ${list(withdrawn)}` : null,
-			input.hidden.length > 0 ? `not shown, in this order: ${list(input.hidden)}` : null
+				? m.pending_posture_order({ list: list(input.shown) }, { locale })
+				: m.pending_posture_nothing({}, { locale }),
+			published.length > 0
+				? m.pending_posture_publishes({ list: list(published) }, { locale })
+				: null,
+			withdrawn.length > 0
+				? m.pending_posture_withdraws({ list: list(withdrawn) }, { locale })
+				: null,
+			input.hidden.length > 0
+				? m.pending_posture_hidden({ list: list(input.hidden) }, { locale })
+				: null
 		]
 			.filter(Boolean)
 			.join('; ');

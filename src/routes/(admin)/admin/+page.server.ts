@@ -31,7 +31,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	// is `pending` plus `info_requested`, and an auto-approved row is decided,
 	// which is where A2's own subtitle puts it (§8.5.1).
 	const [snapshot, requests] = await Promise.all([
-		overviewSnapshot(db, { locales, staffId: locals.staff!.id }),
+		overviewSnapshot(db, { locales, locale: locals.locale, staffId: locals.staff!.id }),
 		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 })
 	]);
 

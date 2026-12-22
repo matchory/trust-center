@@ -1,6 +1,13 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale, Word } from '../sentences';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { ANNOUNCED_CHANGES, UPDATE_KINDS, type AnnouncedChange } from '../../../content-types';
+import {
+	ANNOUNCED_CHANGES,
+	UPDATE_KINDS,
+	type AnnouncedChange,
+	type UpdateKind
+} from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -104,7 +111,7 @@ const TRANSLATED = {
 } as const;
 
 /** What `updates.update` names when it waits under review; date and kind have their own rule. */
-const REVIEWED = { slug: 'web address', subprocessors: 'announced subprocessors' } as const;
+const REVIEWED = { slug: m.pending_field_slug, subprocessors: m.pending_field_announced } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -141,7 +148,18 @@ const comparable = <I extends { subprocessors?: { id: string; direction: string 
 	subprocessors: input.subprocessors ? announcedKeys(input.subprocessors) : current.subprocessors
 });
 
-const CHANGE_WORD = { added: 'addition', removed: 'removal' } as const;
+const ANNOUNCES = {
+	added: {
+		now: m.pending_announce_added,
+		instead: m.pending_announce_added_instead,
+		dropped: m.pending_announce_added_dropped
+	},
+	removed: {
+		now: m.pending_announce_removed,
+		instead: m.pending_announce_removed_instead,
+		dropped: m.pending_announce_removed_dropped
+	}
+} as const;
 
 /**
  * What a call changes in the announced subprocessors, link by link, each
@@ -151,7 +169,8 @@ const CHANGE_WORD = { added: 'addition', removed: 'removal' } as const;
 function linkChanges(
 	next: readonly { id: string; direction: AnnouncedChange }[],
 	now: readonly { id: string; direction: string }[],
-	names: Record<string, string>
+	names: Record<string, string>,
+	locale: Locale
 ): string[] {
 	const name = (id: string) => quoted(names[id] ?? null, id);
 	const before = new Map(now.map((link) => [link.id, link.direction as AnnouncedChange]));
@@ -160,14 +179,12 @@ function linkChanges(
 	for (const [id, direction] of after) {
 		const was = before.get(id);
 		if (was === direction) continue;
-		changes.push(
-			was
-				? `announces the ${CHANGE_WORD[direction]} of ${name(id)}, no longer its ${CHANGE_WORD[was]}`
-				: `announces the ${CHANGE_WORD[direction]} of ${name(id)}`
-		);
+		changes.push(ANNOUNCES[direction][was ? 'instead' : 'now']({ name: name(id) }, { locale }));
 	}
 	for (const [id, was] of before) {
-		if (!after.has(id)) changes.push(`no longer announces the ${CHANGE_WORD[was]} of ${name(id)}`);
+		if (!after.has(id)) {
+			changes.push(ANNOUNCES[was].dropped({ name: name(id) }, { locale }));
+		}
 	}
 	return changes;
 }
@@ -175,6 +192,14 @@ function linkChanges(
 /** Two publication dates are the same when both are none or both name the same millisecond. */
 const sameInstant = (a: string | null, b: string | null) =>
 	a === null || b === null ? a === b : Date.parse(a) === Date.parse(b);
+
+/** An update's kind in a pending action's sentence. */
+const KIND_WORD: Record<UpdateKind, Word> = {
+	document: m.pending_kind_document,
+	subprocessor: m.pending_kind_subprocessor,
+	certification: m.pending_kind_certification,
+	advisory: m.pending_kind_advisory
+};
 
 /** A date as the person reads it in a pending action: `YYYY-MM-DD HH:MM UTC`. */
 function readable(iso: string): string {
@@ -355,24 +380,33 @@ export const updateUpdateOp = defineOperation({
 			current?.publishedAt != null &&
 			changesOf(comparable(input, current), current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
+		const item = m.pending_item_update({ label }, { locale });
+		const kind = KIND_WORD[input.kind]({}, { locale });
 		if (current && sameInstant(input.publishedAt, current.publishedAt)) {
 			if (input.kind === current.kind) {
-				return reviewedChange(`dated update ${label}`, [
-					...changesOf(input, current, { slug: REVIEWED.slug }),
-					...(input.subprocessors
-						? linkChanges(input.subprocessors, current.links, current.subprocessorNames)
-						: [])
-				]);
+				return reviewedChange(
+					m.pending_item_update_dated({ label }, { locale }),
+					[
+						...changesOf(input, current, { slug: REVIEWED.slug }, [], locale),
+						...(input.subprocessors
+							? linkChanges(input.subprocessors, current.links, current.subprocessorNames, locale)
+							: [])
+					],
+					locale
+				);
 			}
-			return `Move the update ${label} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
+			return m.pending_update_kind(
+				{ item, from: KIND_WORD[current.kind as UpdateKind]({}, { locale }), kind },
+				{ locale }
+			);
 		}
-		if (input.publishedAt === null) return `Withdraw the update ${label} from the portal`;
+		if (input.publishedAt === null) return m.pending_update_withdraw({ item }, { locale });
 		if (current?.publishedAt) {
-			return `Move the update ${label} to ${readable(input.publishedAt)}; subscribers to ${input.kind} updates may be emailed about it again`;
+			return m.pending_update_move({ item, date: readable(input.publishedAt), kind }, { locale });
 		}
-		return `Publish the update ${label} on ${readable(input.publishedAt)}; from then it can appear on the portal, and subscribers to ${input.kind} updates may be emailed about it`;
+		return m.pending_update_publish({ item, date: readable(input.publishedAt), kind }, { locale });
 	},
 	// An update's version moves with any edit, so a publish confirmed after the
 	// post changed fails as stale rather than publishing what nobody read.
@@ -441,10 +475,11 @@ export const setUpdateTranslations = defineOperation({
 	},
 	// A dated update is published, or will be by itself with nobody asked again.
 	review: { type: 'updates', when: (_input, current) => current?.publishedAt != null },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`dated update ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_update_dated({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -493,8 +528,15 @@ export const deleteUpdateOp = defineOperation({
 		};
 	},
 	agent: (_input, current) => (current?.publishedAt ? 'confirm' : 'allowed'),
-	describe: (input, current) =>
-		`Delete the ${current?.scheduled ? 'scheduled' : 'published'} update ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{
+				item: (current?.scheduled
+					? m.pending_item_update_scheduled
+					: m.pending_item_update_published)({ label: current?.label ?? input.id }, { locale })
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

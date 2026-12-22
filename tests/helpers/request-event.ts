@@ -31,6 +31,8 @@ export function fakeRequestEvent<Params extends Partial<Record<string, string>>>
 		setHeaders: input.setHeaders ?? (() => {}),
 		// A server load's dependency declaration, a no-op outside the router.
 		depends: () => {},
+		// A matched route, as every handler and nearly every load runs under.
+		route: { id: '/' },
 		// `clientIp` catches the throw and falls back to null, which is the
 		// behaviour a misconfigured ADDRESS_HEADER produces in production — so
 		// `clientAddress: null` exercises a real path rather than an invented one.

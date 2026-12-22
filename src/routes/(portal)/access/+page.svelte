@@ -257,6 +257,20 @@
 		{/each}
 	</Register>
 
+	{#if data.unavailable.length > 0}
+		<!-- Not why: that is a document taken down or an agreement with no version
+		     in force, the operator's own affair. What the reader needs is that
+		     nothing is asked of them, and whom to ask. -->
+		<p data-testid="access-unavailable-note" class="mt-5 max-w-[70ch] p-small text-ink-muted">
+			{m.portal_access_unavailable_note()}
+			{#if data.branding.contactEmail}
+				{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">
+					{data.branding.contactEmail}
+				</a>{contact[1]}
+			{/if}
+		</p>
+	{/if}
+
 	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
 		{identified ? m.portal_access_watermark() : m.portal_access_watermark_address()}
 		{#if data.hasGatedDocuments}

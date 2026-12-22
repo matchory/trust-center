@@ -6,6 +6,7 @@ import type { ConfirmedVia } from '../db/schema';
 import type { Scope } from '../../scopes';
 import { OpError } from './errors';
 import type { ReviewType } from './review';
+import type { Locale } from './sentences';
 
 export type Role = StaffRole;
 export type AgentMode = 'allowed' | 'confirm' | 'never';
@@ -102,8 +103,8 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	review?: { type: ReviewType; when: (input: z.infer<I>, current: C) => boolean };
 	/** The state `agent` and `describe` need, read before the mode is decided. */
 	current?: (ctx: OpContext, input: z.infer<I>) => Promise<C>;
-	/** The pending action's description, as the person will read it. */
-	describe?: (input: z.infer<I>, current: C) => string;
+	/** The pending action's description in `locale`, as the person will read it. */
+	describe?: (input: z.infer<I>, current: C, locale: Locale) => string;
 	/**
 	 * The input a pending action stores, when the server adds to what the
 	 * agent sent: the version of the row `describe` read, so that confirming a

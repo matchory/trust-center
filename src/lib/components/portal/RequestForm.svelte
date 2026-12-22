@@ -2,7 +2,7 @@
 	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { tick } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import type { DocumentTier } from '#lib/content-types.ts';
+	import type { RequestGroup } from '#lib/portal/request-groups.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import AccessPill from './AccessPill.svelte';
@@ -11,19 +11,13 @@
 	import { PORTAL_INPUT_CLASS } from './styles';
 
 	let {
-		documents,
+		groups,
 		preselected,
 		refused,
 		refusesPersonalEmail,
 		privacyUrl
 	}: {
-		documents: {
-			id: string;
-			slug: string;
-			title: string;
-			summary: string | null;
-			tier: DocumentTier;
-		}[];
+		groups: RequestGroup[];
 		preselected: string | null;
 		/** What the visitor sent last time, when the server refused it. */
 		refused: {
@@ -46,7 +40,7 @@
 	// The page draws this form only while something is requestable, so there is
 	// always a document to name and "everything" is never the only way to ask.
 	let everythingChecked = $derived(refused ? refused.everything : false);
-	let hasNda = $derived(documents.some((doc) => doc.tier === 'nda'));
+	let hasNda = $derived(groups.some((group) => group.documents.some((doc) => doc.tier === 'nda')));
 	let scopeError = $derived(refused?.field === 'scope');
 
 	// Ids rather than order: what is said about the group is whichever of these
@@ -106,27 +100,16 @@
 		<p id="{id}-need-hint" class="mt-1 mb-4 p-small text-ink-muted">
 			{m.portal_request_need_hint()}
 		</p>
-		<!-- A plain list however long it gets: no inner scroll area and no
-		     filter, so every card is reached by Tab in the order it is read. -->
+		<!-- "Everything" first, so nobody passes forty documents to find it. Then a
+		     plain list however long it gets: no inner scroll area, no filter and
+		     nothing folded away, so every row is reached by Tab in the order it is
+		     read. -->
 		<div
 			role="group"
 			aria-labelledby="{id}-need"
 			aria-describedby={groupDescribedBy}
-			class="grid gap-2"
+			class="grid gap-6"
 		>
-			{#each documents as doc (doc.id)}
-				<ChoiceCard
-					name="documents"
-					value={doc.id}
-					checked={refused ? refused.documents.includes(doc.id) : doc.id === preselected}
-					title={doc.title}
-					description={doc.summary ?? undefined}
-					data-testid="request-document-{doc.slug}"
-					aria-describedby={scopeError ? `${id}-need-error` : undefined}
-				>
-					<AccessPill tier={doc.tier} where="request" />
-				</ChoiceCard>
-			{/each}
 			<ChoiceCard
 				name="everything"
 				value="on"
@@ -136,6 +119,35 @@
 				data-testid="request-everything"
 				aria-describedby={scopeError ? `${id}-need-error` : undefined}
 			/>
+			{#each groups as group (group.id)}
+				<div role="group" aria-labelledby="{id}-group-{group.id}" data-testid="request-group">
+					<h3
+						id="{id}-group-{group.id}"
+						lang={group.lang ?? undefined}
+						class="mb-2 font-medium text-ink wrap-anywhere"
+					>
+						{group.name ?? m.portal_request_need_other()}
+					</h3>
+					<div
+						class="divide-y divide-line overflow-hidden rounded-[var(--ui-radius)] border border-line-strong bg-panel"
+					>
+						{#each group.documents as doc (doc.id)}
+							<ChoiceCard
+								compact
+								name="documents"
+								value={doc.id}
+								checked={refused ? refused.documents.includes(doc.id) : doc.id === preselected}
+								title={doc.title}
+								description={doc.summary ?? undefined}
+								data-testid="request-document-{doc.slug}"
+								aria-describedby={scopeError ? `${id}-need-error` : undefined}
+							>
+								<AccessPill tier={doc.tier} where="request" />
+							</ChoiceCard>
+						{/each}
+					</div>
+				</div>
+			{/each}
 		</div>
 		{#if hasNda}
 			<p id="{id}-need-nda" data-testid="request-nda-note" class="mt-3 p-small text-ink-muted">

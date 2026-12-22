@@ -1,6 +1,12 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Word } from '../sentences';
 import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { CONTROL_STATUSES, SHOWN_CONTROL_STATUSES } from '../../../content-types';
+import {
+	CONTROL_STATUSES,
+	SHOWN_CONTROL_STATUSES,
+	type ControlStatus
+} from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -47,7 +53,8 @@ import {
 	sameOrder,
 	sameSet,
 	translationsInput,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	listed
 } from './shared';
 
 /**
@@ -97,11 +104,18 @@ const TRANSLATED = {
 
 /** What `controls.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
-	slug: 'web address',
-	groupId: 'group',
-	status: 'status',
-	evidence: 'evidence'
+	slug: m.pending_field_slug,
+	groupId: m.pending_field_group,
+	status: m.pending_field_status,
+	evidence: m.pending_field_evidence
 } as const;
+/** A status in a pending action's sentence. */
+const STATUS_WORD: Record<ControlStatus, Word> = {
+	implemented: m.pending_control_implemented,
+	in_progress: m.pending_control_in_progress,
+	planned: m.pending_control_planned,
+	not_applicable: m.pending_control_not_applicable
+};
 const REVIEWED_IDS = ['groupId', 'evidence'] as const;
 
 async function writeTranslations(
@@ -269,20 +283,26 @@ export const updateControlOp = defineOperation({
 		type: 'controls',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the control ${label}`;
-		}
-		if (shownStatus(input.status) === shownStatus(current.status)) {
-			return reviewedChange(
-				`published control ${label}`,
-				changesOf(input, current, REVIEWED, REVIEWED_IDS)
+			return (input.published ? m.pending_publish : m.pending_withdraw)(
+				{ item: m.pending_item_control({ label }, { locale }) },
+				{ locale }
 			);
 		}
-		return `Set the published control ${label} to ${input.status.replace('_', ' ')}, which ${
-			shownStatus(input.status) ? 'shows it on' : 'takes it off'
-		} the portal`;
+		const item = m.pending_item_control_published({ label }, { locale });
+		if (shownStatus(input.status) === shownStatus(current.status)) {
+			return reviewedChange(
+				item,
+				changesOf(input, current, REVIEWED, REVIEWED_IDS, locale, { status: STATUS_WORD }),
+				locale
+			);
+		}
+		return (shownStatus(input.status) ? m.pending_control_show : m.pending_control_hide)(
+			{ item, status: STATUS_WORD[input.status]({}, { locale }) },
+			{ locale }
+		);
 	},
 	// A change that waits is pinned to the version it was described from, and a
 	// stale one is a conflict at once rather than a request that fails later.
@@ -333,10 +353,11 @@ export const setControlTranslations = defineOperation({
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'controls', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published control ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_control_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -376,7 +397,11 @@ export const deleteControlOp = defineOperation({
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published control ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{ item: m.pending_item_control_published({ label: current?.label ?? input.id }, { locale }) },
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -498,10 +523,14 @@ export const reorderControlsOp = defineOperation({
 			input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id)
 	},
 	// `pin` has refused any id the group does not hold, so every one has a name.
-	describe: (input, current) =>
-		`Reorder the controls of group ${current?.label ?? 'unknown'}: ${input.ids
-			.map((id) => current?.labels.get(id) ?? 'unknown')
-			.join(', ')}`,
+	describe: (input, current, locale) =>
+		m.pending_reorder_controls(
+			{
+				label: current?.label ?? m.pending_unknown({}, { locale }),
+				list: listed(input.ids, current?.labels, locale)
+			},
+			{ locale }
+		),
 	// A waiting reorder is pinned to the order it was described from, so
 	// confirming it after somebody reordered the group fails rather than undoing
 	// their order. An order the agent sent must be that one: a stale one is a

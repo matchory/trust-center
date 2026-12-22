@@ -10,7 +10,7 @@ import { seedStaff } from '../setup/fixtures';
  * `documents.pin` locks every document in id order; `documents.reorder` locks
  * its category, then the category's documents in id order; a document's
  * delete locks the posture statements and certifications linking it, then
- * the document (`lockDocumentLinks`). Taken in one order, none of them can
+ * the document (`lockDocumentForDelete`). Taken in one order, none of them can
  * hold a row another waits for while it waits for one that other holds.
  *
  * A third connection holds one document's row, as an edit in flight does, so

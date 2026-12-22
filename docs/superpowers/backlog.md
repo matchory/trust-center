@@ -50,15 +50,6 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
-- **`DESIGN-PASS-LEFTOVERS` — six things the 2026-12-22 visual pass found and did not decide.** Each
-  needs a design decision first. (1) The portal's sign-in page shows the steps of an access
-  *request* beside the sign-in form. (2) A held-back document says "Derzeit nicht verfügbar" and
-  neither why nor whom to ask. (3) A 404 for an address no route matches has no navigation and no
-  language switch, unlike a missing section's. (4) The request form lists every document in one
-  column, about 3,800 px tall with 30 of them. (5) An agent's pending change is described in English
-  on the German console (`describe` returns one language). (6) Console lists scroll sideways inside
-  their box at 390 px.
-
 - **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
   (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
   `refuseEmptied` in `agreements.ts` for a version's text), because it
@@ -67,24 +58,6 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   confirmation, over an operation per type. On a published item it changes what a visitor in that
   language reads (the fallback, labelled as one), and a removed default-locale name can take a
   document category off the page, so for an agent it waits for the person.
-
-- **`REFUSED-NON-SECTION` — a refused page that is no section sends the person to the overview
-  without a sentence.** The hook names the refused route to `/admin/refused` as `from`, and that page
-  looks it up in `ADMIN_SECTIONS` only (`src/routes/(admin)/admin/refused/+page.server.ts`), so a
-  console route that belongs to none, `companies/[domain]` and its `report`, matches nothing and is
-  redirected. The key cannot simply be echoed: it is in the address, and a link's author would write
-  the sentence. What to do: a validated list of the console's route ids with a label for those that
-  are no section.
-
-- **`DOCUMENT-DELETE-CASCADE-RACE` — three writes at once can still deadlock a draft's delete.**
-  `lockDocumentLinks` (`src/lib/server/content/documents.ts`) locks the posture statements and
-  certifications linking the document, in id order, before the document's own row. A link written
-  between those two locks is in neither: the delete's `set null` cascade then takes that row last,
-  and if a reorder already holds it and waits for one the delete locked, Postgres ends one of the
-  two (40P01). Nothing is half written; one person sees an error and tries again. It takes a delete,
-  a new link to the same draft and a reorder within milliseconds, and is argued from the lock order,
-  not reproduced. What to do: read the links again under the document's lock, and start over when
-  one is new.
 
 - **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
   day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with
@@ -233,6 +206,33 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-22
+
+**`DESIGN-PASS-LEFTOVERS` — the six things the visual pass left to decide.** Decided with the owner:
+- **Sign-in page.** The steps of an access request stand beside the request form, below the sign-in.
+- **A held-back document** still says "Not available right now". A note under the list now says what
+  that means, that nothing is asked of the reader, and whom to write to when a contact address is
+  set. It does not say why: that is the operator's own affair.
+- **An unmatched address** keeps the portal's navigation and languages: the root layout loads what
+  the header is drawn from (`portalShell`) when `route.id` is null. An unknown address under
+  `/admin` keeps the bare page, signed in or out.
+- **The request form** puts "Everything" first, then the documents as compact rows under their
+  category's name, each summary cut to a line. Nothing is folded away.
+- **An agent's pending change** is described in every compiled language. `describe` takes the
+  locale, `sentences` (`ops/sentences.ts`) renders each one when the request is stored, and
+  `pending_action.descriptions` (migration 0064) holds all but English. Stored as sentences rather
+  than message keys: a key would name nothing once an upgrade renamed the message. A request from
+  before the migration reads in English, and so does everything an agent sees.
+- **Console lists** stack each row below 640 px (`STACKED` in `admin/table.ts`), in both shared
+  tables. The header row goes with it, so a list on a phone has no sorting; the columns a list hides
+  on narrow screens stay hidden.
+
+**`REFUSED-NON-SECTION` — a refused company page or access report is named.** `refuseRole` sends the
+route id without its parameters, and the refusal page looks it up in `REFUSED_PAGES`
+(`admin/refusal.ts`) as well as in `ADMIN_SECTIONS`. Only a key of either is ever worded.
+
+**`DOCUMENT-DELETE-CASCADE-RACE` — the deadlock is reproduced and gone.** `lockDocumentForDelete`
+reads the links again under the document's lock and starts over, from a savepoint, when one is new.
+`posture-lock-order.test.ts` holds it: without the second read it fails with 40P01.
 
 **`AGREEMENT-OWED-VS-GATE` — what a grant owes now follows the current mapping, everywhere.**
 Decided with the owner: "the current mapping wins". `owedAgreements` (`access/grants.ts`) gives

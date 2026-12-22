@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import PortalFooter from '#lib/components/portal/PortalFooter.svelte';
+	import PortalHeader from '#lib/components/portal/PortalHeader.svelte';
 	import PortalWordmark from '#lib/components/portal/PortalWordmark.svelte';
 	import StaffBar from '#lib/components/portal/StaffBar.svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
@@ -10,15 +11,20 @@
 	import { consoleRefusal } from '#lib/admin/refusal.ts';
 	import { errorKind } from '#lib/error-kind.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { PortalShell } from '#lib/portal/shell.ts';
 
 	// What answers an address no route matches (`/en/no-such-page`,
 	// `/en/admin/typo`), and any error outside a group with its own page. Only
-	// the root layout has run, so there is no portal navigation and no console
-	// chrome: a signed-out visitor learns nothing about either. The root load
+	// the root layout has run. For an unmatched address it loads what the
+	// portal's header is drawn from, so the visitor keeps the navigation and the
+	// languages; any other error here has a bare header. There is never console
+	// chrome: a signed-out visitor learns nothing about it. The root load
 	// normally supplies the locale and branding; it is read defensively all the
 	// same, because an error page that throws becomes the bare static fallback.
 	type RootData = {
 		locale?: string;
+		locales?: readonly string[];
+		shell?: PortalShell | null;
 		branding?: {
 			organizationName: string;
 			logoUrl: string | null;
@@ -50,15 +56,18 @@
 	// fault in the console layout's load, an address under it no route
 	// matches. Signed in, those are worded for staff. (A role `handle` refuses
 	// is sent to the console's own error page instead: `refuseRole`.)
-	let inConsole = $derived(
-		staffEmail !== null &&
-			/^\/admin(\/|$)/.test(stripLocale(page.url.pathname, COMPILED_LOCALES).path)
+	let underConsole = $derived(
+		/^\/admin(\/|$)/.test(stripLocale(page.url.pathname, COMPILED_LOCALES).path)
 	);
+	let inConsole = $derived(staffEmail !== null && underConsole);
 	// A sign-in that ended without a session (`/auth/sso/failed`). Where another
 	// attempt can succeed that is the first action offered; where only an
 	// administrator can help, the page says so instead.
 	let signInFailed = $derived(page.error?.code === 'sign-in-failed');
 	let canRetry = $derived(signInFailed && page.error?.retry === true);
+	// Not under the console's address, signed in or out: the page there is the
+	// same neutral one, and the language switch would link into the console.
+	let shell = $derived(underConsole ? null : (data.shell ?? null));
 	let title = $derived.by(() => {
 		if (signInFailed) return m.auth_failed_title();
 		if (kind === 'not-found')
@@ -90,16 +99,38 @@
 </svelte:head>
 
 <div data-testid="root-error" class="portal-shell flex min-h-screen flex-col bg-canvas text-ink">
+	{#if shell}
+		<a
+			data-testid="skip-to-content"
+			href="#content"
+			class="p-noprint sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:text-ink focus:shadow"
+		>
+			{m.portal_skip_to_content()}
+		</a>
+	{/if}
 	{#if staffEmail}
 		<StaffBar email={staffEmail} {locale} />
 	{/if}
-	<header class="border-b border-line bg-canvas">
-		<div class="mx-auto flex max-w-[1120px] items-center px-8 py-[18px] p-small">
-			<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
-				<PortalWordmark {organizationName} {logoUrl} {darkLogoUrl} />
-			</a>
-		</div>
-	</header>
+	{#if shell}
+		<PortalHeader
+			{locale}
+			locales={data.locales ?? [locale]}
+			sections={shell.sections}
+			hasGatedDocuments={shell.hasGatedDocuments}
+			{organizationName}
+			{logoUrl}
+			{darkLogoUrl}
+			requesterEmail={null}
+		/>
+	{:else}
+		<header class="border-b border-line bg-canvas">
+			<div class="mx-auto flex max-w-[1120px] items-center px-8 py-[18px] p-small">
+				<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
+					<PortalWordmark {organizationName} {logoUrl} {darkLogoUrl} />
+				</a>
+			</div>
+		</header>
+	{/if}
 
 	<main id="content" class="mx-auto w-full max-w-[1120px] flex-1 px-8 py-12">
 		<div class="max-w-[62ch] py-8">
@@ -153,8 +184,8 @@
 	</main>
 
 	<!-- The footer's imprint and privacy links belong on every public page, an
-	     error included. No subscribe link: the root layout does not know whether
-	     mail is configured, and the error page is no place to start one. -->
+	     error included. The subscribe link needs to know whether mail is
+	     configured, which only the shell says. -->
 	{#if data.branding}
 		<PortalFooter
 			{locale}
@@ -166,7 +197,7 @@
 			securityContactEmail={data.branding.securityContactEmail}
 			vulnerabilityPolicyUrl={data.branding.vulnerabilityPolicyUrl}
 			statusPageUrl={data.branding.statusPageUrl}
-			subscribe={false}
+			subscribe={shell !== null && !shell.mailOff && shell.topics.length > 0}
 		/>
 	{/if}
 </div>

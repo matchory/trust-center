@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { desc, eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { outboundEmail } from '../../src/lib/server/db/schema';
@@ -50,6 +51,12 @@ test('a requester with no session is sent to the request page and told why', asy
 		'Eine neue Anfrage ist nicht nötig.'
 	);
 	await expect(page.locator('main')).not.toContainText('abgelaufen');
+	// The steps are a request's, so they stand beside that form and not beside
+	// the sign-in form above it.
+	const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+	expect(await top(page.getByTestId('request-steps'))).toBeGreaterThan(
+		await top(page.getByTestId('resume-send'))
+	);
 });
 
 test('the request page carries no such notice when it was not a redirect', async ({ page }) => {

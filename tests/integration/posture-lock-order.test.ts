@@ -285,7 +285,7 @@ it('two withdrawals around a held row never deadlock', async () => {
 
 // A document's delete sets every statement that links it to no link
 // (`set null`). It takes those statements in id order before its own row
-// (`lockDocumentLinks`), as a reorder takes every statement; the cascade's
+// (`lockDocumentForDelete`), as a reorder takes every statement; the cascade's
 // own scan order could cycle with the reorder's.
 it('a document delete and a reorder at once never deadlock', async () => {
 	const run = await ops();
@@ -316,5 +316,63 @@ it('a document delete and a reorder at once never deadlock', async () => {
 		expectNoDeadlock(results);
 		expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
 		await unpublish(linked);
+	}
+});
+
+// The link the delete could not have locked: written by a transaction that is
+// still open when the delete reads the document's links, and committed while it
+// waits for the document. The reorder then waits for a statement the delete
+// holds and holds, by then, the newly linked one the cascade needs.
+it('a link added while a document delete waits does not deadlock it with a reorder', async () => {
+	const run = await ops();
+	const { createCategory, createDocument } = await import('../../src/lib/server/content/documents');
+	const { postureStatement } = await import('../../src/lib/server/db/schema');
+	const categoryId = await createCategory(one, {
+		slug: `lock-${crypto.randomUUID()}`,
+		position: 0
+	});
+	categories.push(categoryId);
+	for (let round = 0; round < 3; round++) {
+		const documentId = await createDocument(one, {
+			slug: `lock-${crypto.randomUUID()}`,
+			categoryId
+		});
+		const made = await threeShown();
+		const [, added, linked] = [...made].sort() as [string, string, string];
+		const link = { linkKind: 'document' as const, linkDocumentId: documentId };
+		await one.update(postureStatement).set(link).where(eq(postureStatement.id, linked));
+		const now = await arrangement();
+
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		let written!: () => void;
+		const isWritten = new Promise<void>((resolve) => (written = resolve));
+		const linking = holder.transaction(async (tx) => {
+			await tx.update(postureStatement).set(link).where(eq(postureStatement.id, added));
+			written();
+			await released;
+		});
+		await isWritten;
+		const started: Promise<unknown>[] = [];
+		try {
+			started.push(run(two, 'documents.delete', { id: documentId }));
+			await until(1);
+			started.push(
+				run(one, 'posture.reorder', { shown: [...now.shown].reverse(), hidden: now.hidden })
+			);
+			await until(2);
+		} finally {
+			release();
+			await linking;
+		}
+		const results = await Promise.allSettled(started);
+		expectNoDeadlock(results);
+		expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
+		const left = await one
+			.select({ link: postureStatement.linkDocumentId })
+			.from(postureStatement)
+			.where(inArray(postureStatement.id, made));
+		expect(left.map((row) => row.link)).toEqual([null, null, null]);
+		await unpublish(made);
 	}
 });

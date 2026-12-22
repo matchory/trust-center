@@ -21,6 +21,7 @@ import type {
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 import { reviewedTypes } from './review';
+import { sentences } from './sentences';
 
 /**
  * The role an agent acts with: the lower of the one its person consented to
@@ -146,7 +147,9 @@ export async function runOperation(
 							grantId: grantId!,
 							operation: op.name,
 							input: op.pin ? op.pin(input, current) : input,
-							description: op.describe?.(input, current) ?? op.summary
+							...(op.describe
+								? sentences((locale) => op.describe!(input, current, locale))
+								: { description: op.summary })
 						})
 					};
 					return undefined;

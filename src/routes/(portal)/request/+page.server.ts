@@ -1,6 +1,5 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import type { DocumentTier } from '#lib/content-types.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { refusesPersonalEmail, responseTimeDays } from '#lib/server/access/portal-settings.ts';
@@ -21,6 +20,7 @@ import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
 import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
+import type { RequestGroup } from '#lib/portal/request-groups.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -50,38 +50,42 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 
 	// `requestableDocuments` decides what may be asked for, exactly the set
 	// `submitRequest` accepts; the documents page's read model only lends its
-	// order, its fallback-aware titles and the summaries. A requestable document
+	// categories, its order, its fallback-aware titles and the summaries. A requestable document
 	// that page omits (no title in either locale) still has to be choosable, so
 	// it follows at the end under the slug `requestableDocuments` falls back to.
 	const byId = new Map(requestable.map((doc) => [doc.id, doc]));
-	const ordered = listed
-		.flatMap((category) => category.documents)
-		.filter((doc) => byId.has(doc.id));
-	const placed = new Set(ordered.map((doc) => doc.id));
-	const documents: {
-		id: string;
-		slug: string;
-		title: string;
-		summary: string | null;
-		tier: DocumentTier;
-	}[] = [
-		...ordered.map((doc) => ({
-			id: doc.id,
-			slug: doc.slug,
-			title: doc.title,
-			summary: doc.summary,
-			tier: doc.tier
-		})),
-		...requestable
-			.filter((doc) => !placed.has(doc.id))
-			.map((doc) => ({
+	const groups: RequestGroup[] = listed
+		.map((category) => ({
+			id: category.id,
+			name: category.name,
+			lang: category.isNameFallback ? category.nameLocale : null,
+			documents: category.documents
+				.filter((doc) => byId.has(doc.id))
+				.map((doc) => ({
+					id: doc.id,
+					slug: doc.slug,
+					title: doc.title,
+					summary: doc.summary,
+					tier: doc.tier
+				}))
+		}))
+		.filter((group) => group.documents.length > 0);
+	const placed = new Set(groups.flatMap((group) => group.documents.map((doc) => doc.id)));
+	const unplaced = requestable.filter((doc) => !placed.has(doc.id));
+	if (unplaced.length > 0) {
+		groups.push({
+			id: 'other',
+			name: null,
+			lang: null,
+			documents: unplaced.map((doc) => ({
 				id: doc.id,
 				slug: doc.slug,
 				title: doc.title,
 				summary: null,
 				tier: doc.requiresAgreement ? ('nda' as const) : ('request' as const)
 			}))
-	];
+		});
+	}
 
 	// A link from the documents page names one document. Anything else — a
 	// public document, an unknown id, garbage, the parameter twice — is ignored
@@ -94,7 +98,7 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 		// only which of the two forms leads — a first-time visitor must not be
 		// told their session expired, because they never had one.
 		resume: url.searchParams.get('resume') === '1',
-		documents,
+		groups,
 		preselected,
 		// Every duration on the page comes from here, so none is a promise the
 		// deployment has not configured (spec §6.9). The link lifetime is the

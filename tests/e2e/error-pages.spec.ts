@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { expectAccessible } from '../helpers/a11y';
-import { gotoAdmin, signInAsAdmin, signInAsContributor } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, signInAsApprover, signInAsContributor } from '../helpers/admin';
 
 // A subscriber token that matches nobody: the manage page answers 404 from its
 // load, inside the portal layout, so this is the portal's own error page.
@@ -69,6 +69,42 @@ test('the root error page carries the portal footer and the Trust Center wordmar
 	await expect(page.getByTestId('root-error')).toBeVisible();
 	await expect(page.getByTestId('portal-footer')).toBeVisible();
 	await expect(page.locator('header').getByRole('link').first()).toContainText('Trust Center');
+});
+
+test('an address no route matches keeps the navigation and the languages', async ({ page }) => {
+	await page.goto(NOWHERE);
+	await expect(page.getByTestId('nav-overview')).toHaveAttribute('href', '/de');
+	await page.getByTestId('locale-switch-en').click();
+	await expect(page).toHaveURL(/\/en\/no-such-page$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+
+	// A staff member lost in the console is not shown the portal's.
+	await signInAsAdmin(page);
+	await page.goto('/de/admin/no-such-section');
+	await expect(page.getByTestId('root-error')).toBeVisible();
+	await expect(page.getByTestId('nav-overview')).toHaveCount(0);
+});
+
+test('a refused page that is in no section is named all the same', async ({ page }) => {
+	await signInAsContributor(page);
+	const company = await page.goto('/de/admin/companies/acme.example');
+	expect(company?.status()).toBe(403);
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=companies$/);
+	await expect(page.getByTestId('admin-error')).toContainText(
+		'Ihre Rolle umfasst die Unternehmensseiten nicht.'
+	);
+
+	// An approver reads company pages, so only the report is refused them.
+	// The identity provider keeps a session of its own, so both go.
+	await page.context().clearCookies();
+	await signInAsApprover(page);
+	await page.goto('/de/admin/companies/acme.example/report');
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=companies\/report$/);
+	await expect(page.getByTestId('admin-error')).toContainText(
+		'Ihre Rolle umfasst die Zugangsberichte zu Unternehmen nicht.'
+	);
+	await page.goto('/de/admin/refused?from=companies');
+	await expect(page).toHaveURL(/\/de\/admin$/);
 });
 
 test('signed in, every portal page carries the staff bar; signed out, none does', async ({

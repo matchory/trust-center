@@ -167,6 +167,30 @@ export const HIDE_BELOW: Record<'sm' | 'md' | 'lg', string> = {
 };
 
 /**
+ * Both tables below `sm`: each row is a block of its own, so nothing scrolls
+ * sideways on a phone. The name leads, with the handle or the disclosure before
+ * it and the `…` menu after it; every other cell is a line under the name,
+ * introduced by its column's header; a lone action comes last.
+ *
+ * CSS over the same `<table>`, so there is one copy of every cell and its test
+ * ids. The header comes from `data-label` through `content`, not as text in the
+ * cell, for the same reason. The header row goes, and with it sorting: a list
+ * on a phone is in the server's order.
+ */
+export const STACKED = {
+	/** The `<table>`, its `<tbody>`s, and any row or cell that spans the table. */
+	block: 'max-sm:block',
+	head: 'max-sm:hidden',
+	row: 'max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-y-1 max-sm:px-4 max-sm:py-3',
+	/** The handle or the disclosure. */
+	lead: 'max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0 max-sm:pr-2',
+	first: 'max-sm:col-start-2 max-sm:row-start-1 max-sm:min-w-0 max-sm:p-0 max-sm:wrap-anywhere',
+	rest: 'max-sm:col-start-2 max-sm:col-end-4 max-sm:min-w-0 max-sm:p-0 max-sm:wrap-anywhere max-sm:data-label:before:mr-2 max-sm:data-label:before:text-ink-muted max-sm:data-label:before:content-[attr(data-label)]',
+	menu: 'max-sm:col-start-3 max-sm:row-start-1 max-sm:p-0 max-sm:pl-2',
+	action: 'max-sm:col-start-2 max-sm:col-end-4 max-sm:p-0 max-sm:pt-1 max-sm:text-left'
+} as const;
+
+/**
  * One TanStack column def per declared column.
  *
  * Here rather than inline in the component so the two decisions it encodes can

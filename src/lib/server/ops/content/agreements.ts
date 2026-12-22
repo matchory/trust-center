@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '../sentences';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { MarkdownNotInSubset, parseAgreementBody } from '../../../markdown/subset';
@@ -156,6 +158,10 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 
 // Admin only, reads included, matching the console's `ADMIN_ONLY_ROUTES`.
 
+/** A version of an agreement, as a pending action names it. */
+const versionItem = (current: { version: number; label: string }, locale: Locale) =>
+	m.pending_item_agreement_version({ version: current.version, label: current.label }, { locale });
+
 /** Published once any version has been, since requesters may be asked to sign it. */
 async function templateCurrent(ctx: OpContext, id: string) {
 	const [row] = await ctx.db
@@ -250,10 +256,11 @@ export const updateAgreement = defineOperation({
 		type: 'agreements',
 		when: (input, current) => !!current?.published && input.slug !== current.slug
 	},
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedChange(
-			`published agreement ${current!.label}`,
-			changesOf(input, current!, { slug: 'web address' })
+			m.pending_item_agreement_published({ label: current!.label }, { locale }),
+			changesOf(input, current!, { slug: m.pending_field_slug }, [], locale),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -286,10 +293,11 @@ export const setAgreementTranslations = defineOperation({
 		return row;
 	},
 	review: { type: 'agreements', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published agreement ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_agreement_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -536,8 +544,8 @@ export const setAgreementBody = defineOperation({
 			? 'confirm'
 			: 'allowed';
 	},
-	describe: (_input, current) =>
-		`Change the text of version ${current!.version} of the agreement ${current!.label}, which requesters are, or may again be, asked to sign`,
+	describe: (_input, current, locale) =>
+		m.pending_agreement_text({ item: versionItem(current!, locale) }, { locale }),
 	// The version moves with its text, so a change confirmed after another
 	// one fails as stale rather than overwriting what the person never read.
 	pin: pinUpdatedAt,
@@ -605,8 +613,8 @@ export const publishAgreementVersion = defineOperation({
 	// nothing to put to a person.
 	agent: (_input, current) =>
 		current && !current.effectiveFrom && current.complete ? 'confirm' : 'allowed',
-	describe: (_input, current) =>
-		`Publish version ${current!.version} of the agreement ${current!.label}: requesters are asked to sign it from now on`,
+	describe: (_input, current, locale) =>
+		m.pending_agreement_publish({ item: versionItem(current!, locale) }, { locale }),
 	// The text confirmed is the text published: a body changed in between
 	// moves the version and fails the confirmation as stale.
 	pin: pinUpdatedAt,
@@ -652,8 +660,8 @@ export const retireAgreementVersion = defineOperation({
 	// `run` for everyone, so there is nothing to put to a person.
 	agent: (_input, current: LockedVersion) =>
 		current?.effectiveFrom && !current.retiredAt ? 'confirm' : 'allowed',
-	describe: (_input, current) =>
-		`Retire version ${current!.version} of the agreement ${current!.label}: requesters are no longer asked to sign it`,
+	describe: (_input, current, locale) =>
+		m.pending_agreement_retire({ item: versionItem(current!, locale) }, { locale }),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		const row = await versionFor(ctx, input);

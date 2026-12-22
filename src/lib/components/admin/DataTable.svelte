@@ -7,6 +7,7 @@
 		columnDefsFrom,
 		TABLE_FEATURES,
 		HIDE_BELOW,
+		STACKED,
 		type AdminColumn,
 		type RowAction
 	} from '#lib/admin/table.ts';
@@ -230,7 +231,7 @@
 
 	// Row-invariant, so it resolves once rather than once per row — the audit
 	// log renders a hundred of them.
-	let revealClass = $derived(expand ? 'reveals-next:table-row' : '');
+	let revealClass = $derived(expand ? 'sm:reveals-next:table-row max-sm:reveals-next:block' : '');
 
 	// The record an action is about, for a screen reader: out of its row, a
 	// column of "Review" is the same link over and over. A composed label rather
@@ -406,8 +407,8 @@
 			     no header row over nothing. -->
 			<EmptyState data-testid="{testIdPrefix}-none" message={m.admin_view_empty()} />
 		{:else}
-			<table class="w-full text-left text-sm">
-				<thead class="bg-panel-muted">
+			<table class="w-full text-left text-sm {STACKED.block}">
+				<thead class="bg-panel-muted {STACKED.head}">
 					<tr>
 						{#if expand}
 							<!-- A5 gives the disclosure column no header: the chevron says what it
@@ -459,16 +460,16 @@
 						{/if}
 					</tr>
 				</thead>
-				<tbody>
+				<tbody class={STACKED.block}>
 					{#each visible as row (row.id)}
 						<tr
 							data-testid="{testIdPrefix}-{row.id}"
-							class="border-t border-line hover:bg-panel-muted/60 {revealClass} {rowClass(
+							class="border-t border-line hover:bg-panel-muted/60 {STACKED.row} {revealClass} {rowClass(
 								row.original
 							)}"
 						>
 							{#if expand}
-								<td class={CELL_PADDING[density]}>
+								<td class="{CELL_PADDING[density]} {STACKED.lead}">
 									<details data-testid="{testIdPrefix}-details-{row.id}">
 										<summary
 											class="cursor-pointer list-none text-ink-muted
@@ -484,9 +485,11 @@
 									</details>
 								</td>
 							{/if}
-							{#each columns as column (column.key)}
+							{#each columns as column, index (column.key)}
 								<td
+									data-label={(index > 0 && column.header) || undefined}
 									class="{CELL_PADDING[density]} align-middle text-ink
+										{index === 0 ? STACKED.first : STACKED.rest}
 										{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 								>
 									{#if column.cell}{@render column.cell(row.original)}
@@ -495,7 +498,10 @@
 							{/each}
 							{#if actions}
 								{@const list = actions(row.original)}
-								<td class="{CELL_PADDING[density]} text-right align-middle whitespace-nowrap">
+								<td
+									class="{CELL_PADDING[density]} text-right align-middle whitespace-nowrap
+										{list.length > 1 ? STACKED.menu : list.length === 1 ? STACKED.action : 'max-sm:hidden'}"
+								>
 									{#if list.length === 1}
 										{@render lone(list[0]!)}
 									{:else if list.length > 1}
@@ -515,7 +521,7 @@
 								data-testid="{testIdPrefix}-{row.id}-expanded"
 								class="hidden border-t border-line"
 							>
-								<td colspan={columnSpan} class="bg-panel-muted/40 px-3 py-2.5">
+								<td colspan={columnSpan} class="bg-panel-muted/40 px-3 py-2.5 {STACKED.block}">
 									{@render expand(row.original)}
 								</td>
 							</tr>
@@ -525,7 +531,10 @@
 							     `{testIdPrefix}-{row.id}` with no `-row-` segment, so reusing it
 							     would make every existing row assertion a strict-mode violation
 							     across four spec files. -->
-							<tr data-testid="{testIdPrefix}-{row.id}-problem" class="border-t border-line">
+							<tr
+								data-testid="{testIdPrefix}-{row.id}-problem"
+								class="border-t border-line {STACKED.block}"
+							>
 								<!-- `columns.length` counts hidden (`hideBelow`) columns too, so at a
 								     narrow viewport this colspan can exceed the columns the row above
 								     actually renders. Measured in Chromium (this repo's only e2e
@@ -537,16 +546,18 @@
 								     this cell's rendered width matched the data row's exactly at both
 								     3-of-5 and 5-of-5 visible columns. `columns.length` is already the
 								     correct static upper bound; nothing to clamp by hand. -->
-								<td colspan={columnSpan} class="px-3 py-2.5">{@render problem(row.original)}</td>
+								<td colspan={columnSpan} class="px-3 py-2.5 {STACKED.block}">
+									{@render problem(row.original)}
+								</td>
 							</tr>
 						{/if}
 					{:else}
-						<tr class="border-t border-line">
+						<tr class="border-t border-line {STACKED.block}">
 							<!-- Same over-large-colspan question as the problem row above, and the
 							     same measured answer: the browser clamps it to the table's real
 							     (rendered) column count, so `columns.length` needs no adjustment
 							     for `hideBelow`. -->
-							<td colspan={columnSpan}>
+							<td colspan={columnSpan} class={STACKED.block}>
 								<!-- Filtered-empty: there are rows and the search hid them all. The
 								     header above stays, which is A10's point: it says the columns
 								     still exist and the list is not broken. -->

@@ -141,6 +141,10 @@ test.describe('with the seed', () => {
 			'Documents marked “NDA required” are released once your request is approved and you have accepted a non-disclosure agreement online.'
 		);
 
+		// Under its category's name, which names the group for a screen reader.
+		const group = page.getByTestId('request-group').filter({ has: request });
+		await expect(group).toHaveAccessibleName(await group.getByRole('heading').innerText());
+
 		// A public document needs no request and is not offered.
 		await expect(page.getByTestId(`request-document-${seed!.documents.public.slug}`)).toHaveCount(
 			0
@@ -273,7 +277,7 @@ test.describe('with the seed', () => {
 		).toHaveAccessibleDescription(/Select at least one option\./);
 		// Enhanced, nothing reloads: focus is moved to the first choice, which
 		// carries the error in its own description.
-		const first = page.locator('input[name="documents"]').first();
+		const first = page.getByTestId('request-everything');
 		await expect(first).toBeFocused();
 		await expect(first).toHaveAccessibleDescription('Select at least one option.');
 		await expect(page.getByTestId('request-email')).toHaveValue(email);
@@ -443,13 +447,14 @@ test.describe('with forty requestable documents', () => {
 		const boxes = page.locator('input[name="documents"]');
 		await expect(boxes).toHaveCount(40);
 
-		await boxes.first().focus();
+		// "Everything" leads, then every document in turn.
+		await page.getByTestId('request-everything').focus();
+		await page.keyboard.press('Tab');
+		await expect(boxes.first()).toBeFocused();
 		for (let index = 1; index < 40; index++) await page.keyboard.press('Tab');
 		await expect(boxes.nth(39)).toBeFocused();
 		await page.keyboard.press('Space');
 		await expect(boxes.nth(39)).toBeChecked();
-		await page.keyboard.press('Tab');
-		await expect(page.getByTestId('request-everything')).toBeFocused();
 
 		await expectAccessible(page);
 	});

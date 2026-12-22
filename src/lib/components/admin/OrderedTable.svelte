@@ -15,6 +15,7 @@
 		columnDefsFrom,
 		TABLE_FEATURES,
 		HIDE_BELOW,
+		STACKED,
 		type AdminColumn
 	} from '#lib/admin/table.ts';
 	import RowMenu from '#lib/components/admin/RowMenu.svelte';
@@ -550,16 +551,19 @@
 		});
 
 	// Where a drop would land, drawn on the cells: a border on a `<tr>` does not
-	// render in a collapsed table. Static strings, because Tailwind cannot see a
+	// render in a collapsed table. Stacked (`STACKED`), the row is a grid, whose
+	// own border does. Static strings, because Tailwind cannot see a
 	// class assembled at runtime.
 	const EDGE = {
-		top: '[&>td]:border-t-2 [&>td]:border-t-accent',
-		bottom: '[&>td]:border-b-2 [&>td]:border-b-accent'
+		top: 'sm:[&>td]:border-t-2 sm:[&>td]:border-t-accent max-sm:border-t-2 max-sm:border-t-accent',
+		bottom:
+			'sm:[&>td]:border-b-2 sm:[&>td]:border-b-accent max-sm:border-b-2 max-sm:border-b-accent'
 	};
 	// A drop the section has no room for: the same line, in the danger colour.
 	const REFUSED_EDGE = {
-		top: '[&>td]:border-t-2 [&>td]:border-t-danger',
-		bottom: '[&>td]:border-b-2 [&>td]:border-b-danger'
+		top: 'sm:[&>td]:border-t-2 sm:[&>td]:border-t-danger max-sm:border-t-2 max-sm:border-t-danger',
+		bottom:
+			'sm:[&>td]:border-b-2 sm:[&>td]:border-b-danger max-sm:border-b-2 max-sm:border-b-danger'
 	};
 
 	// The menu's two moves. Labels are functions so they resolve in the locale
@@ -606,8 +610,8 @@
 	     placed and clipped in the scroller rather than hanging off the page's
 	     right edge, which made the whole document scroll sideways on a phone. -->
 	<div class="relative overflow-x-auto rounded-xl border border-line bg-panel">
-		<table class="w-full text-left text-sm">
-			<thead class="bg-panel-muted">
+		<table class="w-full text-left text-sm {STACKED.block}">
+			<thead class="bg-panel-muted {STACKED.head}">
 				<tr>
 					<th class="w-8 px-2 py-2.5"><span class="sr-only">{m.admin_reorder_hint()}</span></th>
 					{#each columns as column (column.key)}
@@ -623,13 +627,13 @@
 			</thead>
 			{#each ordered as section, sectionIndex (section.id)}
 				{@const rows = rowsOf[sectionIndex] ?? []}
-				<tbody data-testid="{testIdPrefix}-section-{section.id}">
+				<tbody data-testid="{testIdPrefix}-section-{section.id}" class={STACKED.block}>
 					{#if section.title}
-						<tr class="border-t border-line">
+						<tr class="border-t border-line {STACKED.block}">
 							<th
 								colspan={columnSpan}
 								scope="colgroup"
-								class="bg-panel-muted/40 px-4 py-2 text-sm font-medium text-ink"
+								class="bg-panel-muted/40 px-4 py-2 text-sm font-medium text-ink {STACKED.block}"
 							>
 								{section.title}
 							</th>
@@ -640,11 +644,11 @@
 					{#if (linked || foreign?.empty) && rows.length === 0 && !filterActive}
 						<tr
 							data-testid="{testIdPrefix}-section-{section.id}-empty"
-							class="border-t border-line
+							class="border-t border-line {STACKED.block}
 								{over?.id === `empty-${section.id}` ? (over.refused ? REFUSED_EDGE.top : EDGE.top) : ''}"
 							{@attach interactive ? emptyTarget(section.id) : undefined}
 						>
-							<td colspan={columnSpan} class="px-4 py-4 text-sm text-ink-muted">
+							<td colspan={columnSpan} class="px-4 py-4 text-sm text-ink-muted {STACKED.block}">
 								{linked?.emptySection[section.id]?.() ?? foreign?.empty?.() ?? ''}
 							</td>
 						</tr>
@@ -652,10 +656,10 @@
 					{#each rows as row, index (row.id)}
 						<tr
 							data-testid="{testIdPrefix}-{row.id}"
-							class="border-t border-line hover:bg-panel-muted/60
+							class="border-t border-line hover:bg-panel-muted/60 {STACKED.row}
 								{over?.id === row.id ? (over.refused ? REFUSED_EDGE : EDGE)[over.edge] : ''}"
 						>
-							<td class="px-2 py-3 align-middle">
+							<td class="px-2 py-3 align-middle {STACKED.lead}">
 								{#if interactive}
 									<button
 										type="button"
@@ -673,16 +677,18 @@
 									</button>
 								{/if}
 							</td>
-							{#each columns as column (column.key)}
+							{#each columns as column, columnIndex (column.key)}
 								<td
+									data-label={(columnIndex > 0 && column.header) || undefined}
 									class="px-4 py-3 align-middle text-ink
+										{columnIndex === 0 ? STACKED.first : STACKED.rest}
 										{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 								>
 									{#if column.cell}{@render column.cell(row.original)}
 									{:else if cell}{@render cell(row.original, column.key)}{/if}
 								</td>
 							{/each}
-							<td class="px-4 py-3 text-right align-middle whitespace-nowrap">
+							<td class="px-4 py-3 text-right align-middle whitespace-nowrap {STACKED.menu}">
 								{#if interactive}
 									<RowMenu testId="{testIdPrefix}-menu-{row.id}">
 										{#each MOVES as item (item.testId)}

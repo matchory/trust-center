@@ -173,6 +173,8 @@ export const pendingAction = pgTable(
 		operation: text('operation').notNull(),
 		input: jsonb('input').notNull(),
 		description: text('description').notNull(),
+		/** The description in every locale but English, by locale (`sentences`). */
+		descriptions: jsonb('descriptions').$type<Record<string, string>>().notNull().default({}),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 		decidedAt: timestamp('decided_at', { withTimezone: true }),
