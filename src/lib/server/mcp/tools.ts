@@ -6,6 +6,7 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'controls.get': 'controls_get',
 	'controls.create': 'controls_create',
 	'controls.update': 'controls_update',
+	'controls.reorder': 'controls_reorder',
 	'controls.set_translations': 'controls_set_translations',
 	'controls.delete': 'controls_delete',
 	'control_groups.list': 'control_groups_list',

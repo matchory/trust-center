@@ -283,7 +283,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'groupId',
 		'status',
-		'position',
 		'published',
 		'evidenceIds',
 		'confirmedVia',
@@ -295,7 +294,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'groupId',
 		'status',
-		'position',
 		'published',
 		'evidenceIds',
 		'confirmedVia',
@@ -306,6 +304,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'control.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.created': ['name', 'slug'],
 	'control_group.updated': ['name'],
+	// `*.reordered`: `ids` is the whole list in the order written.
+	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
 
 	'subprocessor.created': ['name', 'slug', 'country'],

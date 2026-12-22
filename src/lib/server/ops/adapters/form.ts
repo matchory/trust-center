@@ -1,15 +1,20 @@
-import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
+import { error, fail, redirect, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
 import type { z } from 'zod';
 import type { AdminActionFailure } from '../../admin/actions';
+import { getDb } from '../../db/instance';
 import { readForm } from '../../http/read-form';
 import { clientIp } from '../../http/client-ip';
+import { discardObjects, getStorage } from '../../storage';
 import type { AnyOperation, Operation } from '../define';
 import { OpError, type OpErrorReason } from '../errors';
 import { runOperation } from '../run';
 
 const CONSOLE_REASON: Partial<Record<OpErrorReason, string>> = {
 	too_long: 'too-long',
-	nul: 'nul'
+	too_many: 'too-many',
+	nul: 'nul',
+	not_removable: 'not-removable'
 };
 
 export function formFailure(
@@ -64,6 +69,23 @@ export function translationsFromForm(
 	return translations;
 }
 
+export function translationFailure(cause: OpError): ActionFailure<AdminActionFailure> | void {
+	if (cause.code !== 'invalid' || !cause.field) return;
+	const [top, locale, field] = cause.field.split('.');
+	if (top !== 'translations' || !locale || !field) return;
+	return fail<AdminActionFailure>(400, {
+		field,
+		locale,
+		...(cause.reason && CONSOLE_REASON[cause.reason] && { message: CONSOLE_REASON[cause.reason] })
+	});
+}
+
+const consoleActor = (event: Pick<RequestEvent, 'locals'>) => ({
+	kind: 'staff' as const,
+	staffId: event.locals.staff!.id,
+	via: { kind: 'console' as const }
+});
+
 type AdminEvent = Pick<RequestEvent, 'request' | 'locals' | 'getClientAddress' | 'params'>;
 
 export async function runConsoleOperation<I extends z.ZodType, O extends z.ZodType, C>(
@@ -71,12 +93,10 @@ export async function runConsoleOperation<I extends z.ZodType, O extends z.ZodTy
 	op: Operation<I, O, C>,
 	input: unknown
 ): Promise<z.infer<O>> {
-	return (await runOperation(
-		op,
-		{ kind: 'staff', staffId: event.locals.staff!.id, via: { kind: 'console' } },
-		input,
-		{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
-	)) as z.infer<O>;
+	return (await runOperation(op, consoleActor(event), input, {
+		locale: event.locals.locale,
+		ip: clientIp(event) ?? undefined
+	})) as z.infer<O>;
 }
 
 interface FormActionOptions {
@@ -113,3 +133,113 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 		return { saved: true };
 	};
 }
+
+/** `previous` is the last step's output: its `updatedAt` is the version this step sends. */
+export interface SaveStep {
+	op: AnyOperation;
+	input: (previous: unknown) => unknown;
+}
+
+/** For a step's input: the version the step before left, or for the first the page's. */
+export const versionAfter = (previous: unknown, form: FormData) =>
+	(previous as { updatedAt: string } | null)?.updatedAt ?? form.get('expectedUpdatedAt');
+
+/** Whether an input that matches has changed. Without JavaScript the form names none: then all. */
+export function changedIn(form: FormData): (matches: (name: string) => boolean) => boolean {
+	const names = form.getAll('_changed').map(String);
+	return (matches) => names.length === 0 || names.some(matches);
+}
+
+/** Objects a step discards are deleted only after the outer commit: a rollback must keep them. */
+export async function runConsoleOperations(
+	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
+	steps: readonly SaveStep[]
+): Promise<unknown[]> {
+	if (steps.length === 0) return [];
+
+	const actor = consoleActor(event);
+	const discarded: string[] = [];
+	const results = await getDb().transaction(async (tx) => {
+		const outputs: unknown[] = [];
+		let previous: unknown = null;
+		for (const step of steps) {
+			previous = await runOperation(step.op, actor, step.input(previous), {
+				db: tx,
+				discard: (keys) => {
+					discarded.push(...keys);
+				},
+				locale: event.locals.locale,
+				ip: clientIp(event) ?? undefined
+			});
+			outputs.push(previous);
+		}
+		return outputs;
+	});
+	if (discarded.length > 0) await discardObjects(getStorage(), discarded);
+	return results;
+}
+
+interface SaveActionOptions {
+	steps: (form: FormData, event: AdminEvent) => SaveStep[] | Promise<SaveStep[]>;
+	onSuccess?: (results: unknown[], event: AdminEvent) => void;
+	onFailure?: (cause: OpError, event: AdminEvent) => ActionFailure<AdminActionFailure> | void;
+	fallbackField: string;
+}
+
+export function saveAction(opts: SaveActionOptions) {
+	return async (event: AdminEvent) => {
+		const form = await readForm(event.request);
+		const steps = await opts.steps(form, event);
+		let results: unknown[];
+		try {
+			results = await runConsoleOperations(event, steps);
+		} catch (cause) {
+			if (opts.onFailure && cause instanceof OpError) {
+				const failure = opts.onFailure(cause, event);
+				if (failure) return failure;
+			}
+			return formFailure(cause, opts.fallbackField);
+		}
+		opts.onSuccess?.(results, event);
+		return { saved: true as const };
+	};
+}
+
+const toPath = (path: string, event: AdminEvent) =>
+	redirect(303, localizePath(path, event.locals.locale));
+
+/** For a delete: one already gone ends where a delete does. */
+export const landOn = (path: string) =>
+	({
+		onSuccess: (_result, event) => toPath(path, event),
+		onNotFound: (event) => toPath(path, event)
+	}) satisfies Partial<FormActionOptions>;
+
+export const openCreated =
+	(path: string): NonNullable<FormActionOptions['onSuccess']> =>
+	(result, event) =>
+		toPath(`${path}/${(result as { id: string }).id}`, event);
+
+export function expectedOrderFrom(form: FormData, name = 'expectedOrder'): string[] | undefined {
+	const ids = form.getAll(name).map(String);
+	return ids.length > 0 ? ids : undefined;
+}
+
+export const staleOrder =
+	(field: string) =>
+	(cause: OpError): ActionFailure<AdminActionFailure> | void => {
+		if (cause.code === 'conflict' && cause.field === 'expectedOrder') {
+			return fail<AdminActionFailure>(409, { field, message: 'precondition' });
+		}
+	};
+
+export const reorderOptions = (parentField?: string) =>
+	({
+		read: (form) => ({
+			...(parentField && { [parentField]: form.get(parentField) }),
+			ids: form.getAll('id').map(String),
+			expectedOrder: expectedOrderFrom(form)
+		}),
+		onFailure: staleOrder('ids'),
+		fallbackField: 'ids'
+	}) satisfies FormActionOptions;

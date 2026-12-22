@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
@@ -75,13 +76,13 @@ async function frameworkOf(db: Db, id: string) {
 const TRANSLATED = { required: ['scope'] } as const;
 
 const REVIEWED = {
-	slug: 'web address',
-	framework: 'framework',
-	issuer: 'issuer',
-	position: 'position',
-	certificateDocumentId: 'certificate document',
-	validFrom: 'valid from',
-	validUntil: 'valid until'
+	slug: m.pending_field_slug,
+	framework: m.pending_field_framework,
+	issuer: m.pending_field_issuer,
+	position: () => 'position',
+	certificateDocumentId: m.pending_field_certificate,
+	validFrom: m.pending_field_valid_from,
+	validUntil: m.pending_field_valid_until
 } as const;
 
 async function writeTranslations(
@@ -239,13 +240,19 @@ export const updateCertificationOp = defineOperation({
 		type: 'certifications',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		current && input.published === current.published
 			? reviewedChange(
-					`published certification ${current.label}`,
-					changesOf(input, current, REVIEWED, ['certificateDocumentId'])
+					m.pending_item_certification_published({ label: current.label }, { locale }),
+					changesOf(input, current, REVIEWED, ['certificateDocumentId'], locale),
+					locale
 				)
-			: `${input.published ? 'Publish' : 'Withdraw'} the certification ${current?.label ?? input.slug}`,
+			: (input.published ? m.pending_publish : m.pending_withdraw)(
+					{
+						item: m.pending_item_certification({ label: current?.label ?? input.slug }, { locale })
+					},
+					{ locale }
+				),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
@@ -296,10 +303,11 @@ export const setCertificationTranslations = defineOperation({
 		return row ? { ...row, label: quoted(row.framework, row.slug) } : null;
 	},
 	review: { type: 'certifications', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published certification ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_certification_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -340,7 +348,16 @@ export const deleteCertificationOp = defineOperation({
 		return { ...row, label: quoted(row.framework, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published certification ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{
+				item: m.pending_item_certification_published(
+					{ label: current?.label ?? input.id },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

@@ -14,6 +14,8 @@ export type ControlStatus = (typeof CONTROL_STATUSES)[number];
 /** Listed rather than derived, so a status added later stays hidden. */
 export const SHOWN_CONTROL_STATUSES = ['implemented', 'in_progress', 'planned'] as const;
 export type ShownControlStatus = (typeof SHOWN_CONTROL_STATUSES)[number];
+export const isShownControlStatus = (status: string): status is ShownControlStatus =>
+	(SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
 export const ANSWER_TIERS = DOCUMENT_TIERS;
 export type AnswerTier = DocumentTier;
 export const isAnswerTier = (value: string): value is AnswerTier =>

@@ -1,7 +1,24 @@
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import {
+	createControl,
+	createControlGroup,
+	setControlTranslation
+} from '../../src/lib/server/content/controls';
+import { createDb } from '../../src/lib/server/db';
+import { control, controlGroup } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 
 // Named to sort first: these lists are empty only on the freshly provisioned database.
+
+test('an empty controls list offers to create the first control', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/controls');
+
+	await expect(page.getByTestId('controls-empty')).toBeVisible();
+	await page.getByTestId('controls-empty-create').click();
+	await expect(page).toHaveURL(/\/de\/admin\/controls\/new$/);
+});
 
 const EMPTY_LISTS = [
 	{ path: '/de/admin/requests', testId: 'requests-empty', title: 'Noch keine Anfragen' },
@@ -58,5 +75,29 @@ test('every empty list says what it is for, with no table', async ({ page }) => 
 		// The state first, so the absence below is read from the rendered page.
 		await expect(page.getByTestId(list.testId), list.path).toContainText(list.title);
 		await expect(page.locator('table'), list.path).toHaveCount(0);
+	}
+});
+
+// Certain only while the shared database holds no document, hence in this file.
+test('the evidence picker says when there is nothing left to link', async ({ page }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	let groupId: string | null = null;
+	try {
+		groupId = await createControlGroup(db, { slug: 'empty-picker' });
+		const id = await createControl(db, { slug: 'empty-picker', groupId });
+		await setControlTranslation(db, id, 'de', { title: 'Leerer Picker', description: null });
+
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/de/admin/controls/${id}`);
+		await page.getByTestId('evidence-add').click();
+		await expect(page.getByTestId('evidence-none-left')).toHaveText('Keine weiteren Dokumente.');
+	} finally {
+		if (groupId) {
+			await db.delete(control).where(eq(control.groupId, groupId));
+			await db.delete(controlGroup).where(eq(controlGroup.id, groupId));
+		}
+		await close();
 	}
 });

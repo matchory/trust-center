@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, notInArray } from 'drizzle-orm';
 import {
 	SHOWN_CONTROL_STATUSES,
 	type ControlStatus,
@@ -18,6 +18,7 @@ import {
 } from '../db/schema';
 import { controlGroups } from './categories';
 import { publishedDocument } from './documents';
+import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
 export interface PublicControlEvidence {
 	id: string;
@@ -200,8 +201,20 @@ export interface AdminControl {
 	updatedAt: Date;
 }
 
-export async function listControlsForAdmin(db: Db): Promise<AdminControl[]> {
-	const rows = await db.select().from(control).orderBy(asc(control.position), asc(control.slug));
+export async function listControlsForAdmin(
+	db: Db,
+	only: { id?: string; groupId?: string } = {}
+): Promise<AdminControl[]> {
+	const rows = await db
+		.select()
+		.from(control)
+		.where(
+			and(
+				only.id ? eq(control.id, only.id) : undefined,
+				only.groupId ? eq(control.groupId, only.groupId) : undefined
+			)
+		)
+		.orderBy(asc(control.position), asc(control.slug));
 	if (rows.length === 0) return [];
 
 	const ids = rows.map((row) => row.id);
@@ -234,7 +247,7 @@ export async function listControlsForAdmin(db: Db): Promise<AdminControl[]> {
 }
 
 export async function getControlForAdmin(db: Db, id: string): Promise<AdminControl | null> {
-	return (await listControlsForAdmin(db)).find((row) => row.id === id) ?? null;
+	return (await listControlsForAdmin(db, { id }))[0] ?? null;
 }
 
 export async function createControl(
@@ -247,7 +260,7 @@ export async function createControl(
 			slug: input.slug,
 			groupId: input.groupId,
 			status: input.status ?? 'planned',
-			position: input.position ?? 0
+			position: input.position ?? lastPosition(control.position, control.groupId, input.groupId)
 		})
 		.returning({ id: control.id });
 
@@ -263,16 +276,25 @@ export async function updateControl(
 		groupId: string;
 		status: ControlStatus;
 		published: boolean;
-		position: number;
 	}>
 ): Promise<boolean> {
 	const changed = await db
 		.update(control)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...input,
+			updatedAt: new Date(),
+			...(input.groupId !== undefined && {
+				position: positionAfterMove(control.position, control.groupId, input.groupId)
+			})
+		})
 		.where(eq(control.id, id))
 		.returning({ id: control.id });
 	return changed.length > 0;
 }
+
+/** The caller holds a lock on every row. */
+export const reorderControls = (db: Db, groupId: string, ids: readonly string[]) =>
+	writeOrder(db, control, ids, eq(control.groupId, groupId));
 
 export async function deleteControl(db: Db, id: string): Promise<boolean> {
 	const gone = await db.delete(control).where(eq(control.id, id)).returning({ id: control.id });
@@ -294,17 +316,40 @@ export async function setControlTranslation(
 		});
 }
 
+/**
+ * By difference. Deleting and re-inserting a link that stays deadlocks with a document's delete:
+ * its cascade waits for the deleted row, the re-insert's foreign-key check for the document.
+ */
 export async function setControlEvidence(
 	db: Db,
 	controlId: string,
 	documentIds: readonly string[]
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		await tx.delete(controlEvidence).where(eq(controlEvidence.controlId, controlId));
-		if (documentIds.length > 0) {
+		const wanted = [...new Set(documentIds)];
+		await tx
+			.delete(controlEvidence)
+			.where(
+				wanted.length > 0
+					? and(
+							eq(controlEvidence.controlId, controlId),
+							notInArray(controlEvidence.documentId, wanted)
+						)
+					: eq(controlEvidence.controlId, controlId)
+			);
+		const kept = new Set(
+			(
+				await tx
+					.select({ documentId: controlEvidence.documentId })
+					.from(controlEvidence)
+					.where(eq(controlEvidence.controlId, controlId))
+			).map((row) => row.documentId)
+		);
+		const added = wanted.filter((documentId) => !kept.has(documentId));
+		if (added.length > 0) {
 			await tx
 				.insert(controlEvidence)
-				.values(documentIds.map((documentId) => ({ controlId, documentId })));
+				.values(added.map((documentId) => ({ controlId, documentId })));
 		}
 	});
 }

@@ -1,6 +1,8 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Word } from '../sentences';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { UPDATE_KINDS } from '../../../content-types';
+import { UPDATE_KINDS, type UpdateKind } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
@@ -67,7 +69,10 @@ const titlesOf = (db: Db, id: string) =>
 
 const TRANSLATED = { required: ['title', 'body'] } as const;
 
-const REVIEWED = { slug: 'web address', subprocessorIds: 'announced subprocessors' } as const;
+const REVIEWED = {
+	slug: m.pending_field_slug,
+	subprocessorIds: m.pending_field_announced
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -90,6 +95,13 @@ const audited = (ctx: OpContext, id: string) => ({
 
 const sameInstant = (a: string | null, b: string | null) =>
 	a === null || b === null ? a === b : Date.parse(a) === Date.parse(b);
+
+const KIND_WORD: Record<UpdateKind, Word> = {
+	document: m.pending_kind_document,
+	subprocessor: m.pending_kind_subprocessor,
+	certification: m.pending_kind_certification,
+	advisory: m.pending_kind_advisory
+};
 
 function readable(iso: string): string {
 	const utc = new Date(iso).toISOString();
@@ -222,22 +234,28 @@ export const updateUpdateOp = defineOperation({
 		when: (input, current) =>
 			current?.publishedAt != null && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
+		const item = m.pending_item_update({ label }, { locale });
+		const kind = KIND_WORD[input.kind]({}, { locale });
 		if (current && sameInstant(input.publishedAt, current.publishedAt)) {
 			if (input.kind === current.kind) {
 				return reviewedChange(
-					`dated update ${label}`,
-					changesOf(input, current, REVIEWED, ['subprocessorIds'])
+					m.pending_item_update_dated({ label }, { locale }),
+					changesOf(input, current, REVIEWED, ['subprocessorIds'], locale),
+					locale
 				);
 			}
-			return `Move the update ${label} from ${current.kind} to ${input.kind} updates; subscribers to ${input.kind} updates may be emailed about it`;
+			return m.pending_update_kind(
+				{ item, from: KIND_WORD[current.kind as UpdateKind]({}, { locale }), kind },
+				{ locale }
+			);
 		}
-		if (input.publishedAt === null) return `Withdraw the update ${label} from the portal`;
+		if (input.publishedAt === null) return m.pending_update_withdraw({ item }, { locale });
 		if (current?.publishedAt) {
-			return `Move the update ${label} to ${readable(input.publishedAt)}; subscribers to ${input.kind} updates may be emailed about it again`;
+			return m.pending_update_move({ item, date: readable(input.publishedAt), kind }, { locale });
 		}
-		return `Publish the update ${label} on ${readable(input.publishedAt)}; from then it can appear on the portal, and subscribers to ${input.kind} updates may be emailed about it`;
+		return m.pending_update_publish({ item, date: readable(input.publishedAt), kind }, { locale });
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -292,10 +310,11 @@ export const setUpdateTranslations = defineOperation({
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'updates', when: (_input, current) => current?.publishedAt != null },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`dated update ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_update_dated({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -340,8 +359,15 @@ export const deleteUpdateOp = defineOperation({
 		};
 	},
 	agent: (_input, current) => (current?.publishedAt ? 'confirm' : 'allowed'),
-	describe: (input, current) =>
-		`Delete the ${current?.scheduled ? 'scheduled' : 'published'} update ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{
+				item: (current?.scheduled
+					? m.pending_item_update_scheduled
+					: m.pending_item_update_published)({ label: current?.label ?? input.id }, { locale })
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

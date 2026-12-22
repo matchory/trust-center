@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { eq } from 'drizzle-orm';
 import { answerCategories } from '../../content/categories';
 import { answer } from '../../db/schema';
@@ -8,6 +9,7 @@ const ops = categoryOperations({
 	type: 'answer_category',
 	noun: 'FAQ category',
 	nouns: 'FAQ categories',
+	sentences: { item: m.pending_item_answer_category },
 	short: 'category',
 	store: answerCategories,
 	holds: { column: answer.categoryId, word: 'answers' },

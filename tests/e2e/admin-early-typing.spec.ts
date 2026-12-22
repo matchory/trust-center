@@ -11,9 +11,9 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import { signInAsAdmin } from '../helpers/admin';
-import { awaitHydration } from '../helpers/hydration';
+import { gotoBeforeScripts } from '../helpers/hydration';
 import { seedDocument, seedRequest, seedRequester } from '../setup/fixtures';
-import { expect, test, type Page } from './fixtures';
+import { expect, test } from './fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -41,21 +41,6 @@ test.afterAll(async () => {
 	await db.delete(accessRule).where(eq(accessRule.id, ruleId));
 	await closeDb();
 });
-
-/** Opens a page whose scripts wait until the returned function is called. */
-async function gotoBeforeScripts(page: Page, path: string) {
-	let release = () => {};
-	const released = new Promise<void>((resolve) => (release = resolve));
-	await page.route(/\/_app\/.*\.js/, async (route) => {
-		await released;
-		await route.continue();
-	});
-	await page.goto(path, { waitUntil: 'commit' });
-	return async () => {
-		release();
-		await awaitHydration(page);
-	};
-}
 
 test('what is typed before the page has hydrated stays, and is what a save stores', async ({
 	page

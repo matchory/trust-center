@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '../sentences';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { MarkdownNotInSubset, parseAgreementBody } from '../../../markdown/subset';
@@ -106,20 +108,10 @@ async function adminShape(db: Db, id: string) {
 const namesOfTemplate = (db: Db, id: string) =>
 	namesOf(db, ndaTemplateTranslation.templateId, ndaTemplateTranslation.name, id);
 
-/** A locale with only a description is refused: the shared rule would skip it and drop the text. */
-function readTranslations(translations: Record<string, Record<string, string>>) {
-	const values = readTranslationInput(translations, {
-		required: ['name'],
-		optional: ['description']
-	});
-	const nameless = getConfig().locales.find(
-		(locale) => !values.has(locale) && String(translations[locale]?.description ?? '').trim()
-	);
-	if (nameless) {
-		throw new OpError('invalid', { field: 'name', locale: nameless, detail: 'required' });
-	}
-	return values;
-}
+const TRANSLATED = {
+	required: ['name'],
+	optional: ['description']
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -141,6 +133,9 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 	ip: ctx.ip,
 	ua: ctx.ua
 });
+
+const versionItem = (current: { version: number; label: string }, locale: Locale) =>
+	m.pending_item_agreement_version({ version: current.version, label: current.label }, { locale });
 
 async function templateCurrent(ctx: OpContext, id: string) {
 	const [row] = await ctx.db
@@ -202,7 +197,7 @@ export const createAgreement = defineOperation({
 	}),
 	output: templateAdmin,
 	run: async (ctx, input) => {
-		const values = readTranslations(input.translations ?? {});
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
 		const names = namesFromInput(values, 'name');
 		const name = auditName(names);
 		const slug = await createSlug(ctx.db, ndaTemplate.slug, input.slug, name);
@@ -233,10 +228,11 @@ export const updateAgreement = defineOperation({
 		type: 'agreements',
 		when: (input, current) => !!current?.published && input.slug !== current.slug
 	},
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedChange(
-			`published agreement ${current!.label}`,
-			changesOf(input, current!, { slug: 'web address' })
+			m.pending_item_agreement_published({ label: current!.label }, { locale }),
+			changesOf(input, current!, { slug: m.pending_field_slug }, [], locale),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -264,15 +260,16 @@ export const setAgreementTranslations = defineOperation({
 	output: templateAdmin,
 	current: (ctx, input) => templateCurrent(ctx, input.id),
 	review: { type: 'agreements', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published agreement ${current?.label ?? input.id}`,
-			readTranslations(input.translations).keys()
+			m.pending_item_agreement_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
-		const values = readTranslations(input.translations);
+		const values = readTranslationInput(input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -419,8 +416,8 @@ export const setAgreementBody = defineOperation({
 			? 'confirm'
 			: 'allowed';
 	},
-	describe: (_input, current) =>
-		`Change the text of version ${current!.version} of the agreement ${current!.label}, which requesters are, or may again be, asked to sign`,
+	describe: (_input, current, locale) =>
+		m.pending_agreement_text({ item: versionItem(current!, locale) }, { locale }),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
@@ -476,8 +473,8 @@ export const publishAgreementVersion = defineOperation({
 	},
 	agent: (_input, current) =>
 		current && !current.effectiveFrom && current.complete ? 'confirm' : 'allowed',
-	describe: (_input, current) =>
-		`Publish version ${current!.version} of the agreement ${current!.label}: requesters are asked to sign it from now on`,
+	describe: (_input, current, locale) =>
+		m.pending_agreement_publish({ item: versionItem(current!, locale) }, { locale }),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		const row = await versionFor(ctx, input);
@@ -516,8 +513,8 @@ export const retireAgreementVersion = defineOperation({
 	current: (ctx, input) => labelledVersion(ctx, input.versionId),
 	agent: (_input, current: LockedVersion) =>
 		current?.effectiveFrom && !current.retiredAt ? 'confirm' : 'allowed',
-	describe: (_input, current) =>
-		`Retire version ${current!.version} of the agreement ${current!.label}: requesters are no longer asked to sign it`,
+	describe: (_input, current, locale) =>
+		m.pending_agreement_retire({ item: versionItem(current!, locale) }, { locale }),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		const row = await versionFor(ctx, input);

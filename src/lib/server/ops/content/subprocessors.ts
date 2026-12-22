@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
@@ -190,16 +191,16 @@ const UPDATE_COMPARED = [
 ] as const;
 
 const REVIEWED = {
-	slug: 'web address',
-	name: 'name',
-	legalEntity: 'legal entity',
-	country: 'country',
-	region: 'region',
-	position: 'position',
-	hostingProvider: 'hosting provider',
-	dpaUrl: 'DPA address',
-	startedAt: 'start date',
-	endedAt: 'end date'
+	slug: m.pending_field_slug,
+	name: m.pending_field_name,
+	legalEntity: m.pending_field_legal_entity,
+	country: m.pending_field_country,
+	region: m.pending_field_region,
+	position: () => 'position',
+	hostingProvider: m.pending_field_hosting_provider,
+	dpaUrl: m.pending_field_dpa_url,
+	startedAt: m.pending_field_start_date,
+	endedAt: m.pending_field_end_date
 } as const;
 
 export const updateSubprocessorOp = defineOperation({
@@ -275,17 +276,21 @@ export const updateSubprocessorOp = defineOperation({
 		type: 'subprocessors',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${label}`;
+			return (input.published ? m.pending_publish : m.pending_withdraw)(
+				{ item: m.pending_item_subprocessor({ label }, { locale }) },
+				{ locale }
+			);
 		}
+		const item = m.pending_item_subprocessor_published({ label }, { locale });
 		if (input.endedAt === current.endedAt) {
-			return reviewedChange(`published subprocessor ${label}`, changesOf(input, current, REVIEWED));
+			return reviewedChange(item, changesOf(input, current, REVIEWED, [], locale), locale);
 		}
 		return input.endedAt
-			? `End the published subprocessor ${label} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
-			: `Remove the end date of the published subprocessor ${label}: the portal lists it under current subprocessors, with no end date`;
+			? m.pending_subprocessor_end({ item, date: input.endedAt }, { locale })
+			: m.pending_subprocessor_reopen({ item }, { locale });
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -336,10 +341,11 @@ export const setSubprocessorTranslations = defineOperation({
 		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
 	},
 	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published subprocessor ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_subprocessor_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -380,7 +386,16 @@ export const deleteSubprocessorOp = defineOperation({
 		return { ...row, label: quoted(row.name, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published subprocessor ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{
+				item: m.pending_item_subprocessor_published(
+					{ label: current?.label ?? input.id },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

@@ -71,7 +71,7 @@ const ADMIN_ROUTES = 'src/routes/(admin)/admin';
 const operationRoutes = readdirSync(ADMIN_ROUTES, { recursive: true, encoding: 'utf8' })
 	.filter((file) => file.endsWith('+page.server.ts'))
 	.map((file) => join(ADMIN_ROUTES, file))
-	.filter((file) => /\bformAction\b/.test(readFileSync(file, 'utf8')))
+	.filter((file) => /\b(formAction|saveAction)\b/.test(readFileSync(file, 'utf8')))
 	.sort();
 
 describe('operations parity', () => {
@@ -154,7 +154,9 @@ describe('operations parity', () => {
 		const names = [...actions.matchAll(/^\t(\w+): /gm)]
 			.map((match) => match[1])
 			.filter((name) => !handWritten.includes(name!));
-		const wrapped = [...actions.matchAll(/^\t(\w+): formAction\(/gm)].map((match) => match[1]);
+		const wrapped = [...actions.matchAll(/^\t(\w+): (?:formAction|saveAction)\(/gm)].map(
+			(match) => match[1]
+		);
 		expect(names.length).toBeGreaterThan(0);
 		expect(wrapped).toEqual(names);
 		if (uploads.length > 0) expect(source).toMatch(/runConsoleOperation\(/);

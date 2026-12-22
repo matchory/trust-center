@@ -199,7 +199,6 @@ function updateInput(current: AdminControl, overrides: Record<string, unknown> =
 		slug: current.slug,
 		groupId,
 		status: 'implemented',
-		position: 0,
 		published: current.published,
 		evidence: [],
 		...overrides

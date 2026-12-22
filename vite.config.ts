@@ -25,9 +25,10 @@ function announcerWithoutInlineStyle(): Plugin {
 }
 
 export default defineConfig({
-	// Ships raw `.svelte` files, which Node cannot import when Vite externalizes them in dev.
+	// Node can import neither when Vite externalizes them: lucide ships raw `.svelte` files, and the
+	// drag-and-drop package's subpaths are directories without an `exports` map.
 	ssr: {
-		noExternal: ['@lucide/svelte']
+		noExternal: ['@lucide/svelte', '@atlaskit/pragmatic-drag-and-drop']
 	},
 	plugins: [
 		announcerWithoutInlineStyle(),

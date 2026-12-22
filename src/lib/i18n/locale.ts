@@ -71,6 +71,17 @@ export function pickTranslation<T>(
 	return null;
 }
 
+/** The locales in which `pickTranslation` finds a text. */
+export function readableIn(
+	textLocales: readonly string[],
+	locales: readonly string[],
+	defaultLocale: string
+): string[] {
+	return locales.filter(
+		(locale) => textLocales.includes(locale) || textLocales.includes(defaultLocale)
+	);
+}
+
 export function localizePath(path: string, locale: string): string {
 	return path === '/' ? `/${locale}` : `/${locale}${path}`;
 }
@@ -82,6 +93,11 @@ export function endonym(locale: string): string {
 export function languageName(locale: string, readerLocale: string): string {
 	return new Intl.DisplayNames([readerLocale], { type: 'language' }).of(locale) ?? locale;
 }
+
+export const languageList = (locales: readonly string[], readerLocale: string): string =>
+	new Intl.ListFormat(readerLocale, { type: 'conjunction' }).format(
+		locales.map((locale) => languageName(locale, readerLocale))
+	);
 
 export type LocaleRoute =
 	| { kind: 'localized'; locale: string; path: string }

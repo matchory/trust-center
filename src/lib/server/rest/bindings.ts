@@ -37,6 +37,7 @@ export const REST_BINDINGS: readonly RestBinding[] = [
 	...translatable('answers', '/answers'),
 	...translatable('agreements', '/agreements', false),
 	...collection('control_groups', '/control-groups', { get: false, delete: true }),
+	bind('controls.reorder', 'PUT', '/control-groups/{groupId}/controls/order'),
 	...collection('document_categories', '/document-categories', { get: false, delete: true }),
 	...collection('answer_categories', '/answer-categories', { get: false, delete: true }),
 

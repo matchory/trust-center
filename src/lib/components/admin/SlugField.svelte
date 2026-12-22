@@ -7,16 +7,25 @@
 	let {
 		value,
 		form,
-		required = false
+		required = false,
+		formId,
+		hint = true
 	}: {
 		value: string;
 		form?: { field?: string; message?: string } | null;
 		required?: boolean;
+		formId?: string;
+		hint?: boolean;
 	} = $props();
 
 	const error = $derived(slugError(form, m.admin_error_slug()));
 </script>
 
-<Field label={m.admin_slug()} hint={m.admin_slug_hint()} {error} errorTestId="error-slug">
-	<Input name="slug" {value} {required} class="font-mono" />
+<Field
+	label={m.admin_slug()}
+	hint={hint ? m.admin_slug_hint() : null}
+	{error}
+	errorTestId="error-slug"
+>
+	<Input name="slug" form={formId} {value} {required} class="font-mono" />
 </Field>

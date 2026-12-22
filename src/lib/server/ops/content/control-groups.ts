@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { eq } from 'drizzle-orm';
 import { controlGroups } from '../../content/categories';
 import { control } from '../../db/schema';
@@ -8,6 +9,7 @@ const ops = categoryOperations({
 	type: 'control_group',
 	noun: 'control group',
 	nouns: 'control groups',
+	sentences: { item: m.pending_item_control_group },
 	short: 'group',
 	store: controlGroups,
 	holds: { column: control.groupId, word: 'controls' },

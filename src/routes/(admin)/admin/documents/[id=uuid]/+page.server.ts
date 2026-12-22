@@ -4,8 +4,7 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { documentGroupIds, listGroups } from '#lib/server/access/groups.ts';
 import { documentGrantCount } from '#lib/server/access/grants.ts';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { queryEvents } from '#lib/server/audit/index.ts';
-import { auditHistory } from '#lib/server/audit/subject-names.ts';
+import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDocumentForAdmin, listCategories } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -35,12 +34,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const doc = await getDocumentForAdmin(db, params.id);
 	if (!doc) error(404, 'Document not found');
 
-	const [categories, groups, groupIds, liveGrantCount, events] = await Promise.all([
+	const [categories, groups, groupIds, liveGrantCount, history] = await Promise.all([
 		listCategories(db),
 		listGroups(db),
 		documentGroupIds(db, params.id),
 		documentGrantCount(db, params.id),
-		queryEvents(db, { subjectType: 'document', subjectId: params.id, limit: 5 })
+		subjectHistory(db, 'document', params.id)
 	]);
 
 	return {
@@ -52,7 +51,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		groups,
 		groupIds,
 		liveGrantCount,
-		history: await auditHistory(db, events)
+		history
 	};
 };
 

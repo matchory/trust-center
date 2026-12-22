@@ -1,12 +1,37 @@
+import { drawnValue, typedEarly } from '#lib/components/ui/announce-typed.ts';
+
 export type FormSnapshot = Map<string, string[]>;
 
 export function snapshotOf(form: FormData): FormSnapshot {
 	const snapshot: FormSnapshot = new Map();
 	for (const [name, value] of form) {
-		if (typeof value !== 'string') continue;
+		// A rail action moves the version, which would then read as an unsaved change.
+		if (name.startsWith('_') || name === 'expectedUpdatedAt' || typeof value !== 'string') continue;
 		const values = snapshot.get(name);
 		if (values) values.push(value);
 		else snapshot.set(name, [value]);
+	}
+	return snapshot;
+}
+
+/** What the page was drawn with, also where somebody typed or picked before it had started. */
+export function drawnSnapshot(form: HTMLFormElement): FormSnapshot {
+	const snapshot = snapshotOf(new FormData(form));
+	for (const field of form.elements) {
+		const name = field.getAttribute('name') ?? '';
+		if (!snapshot.has(name)) continue;
+		if (field instanceof HTMLSelectElement) {
+			const drawn = [...field.options].filter((option) => option.defaultSelected);
+			if (drawn.length > 0)
+				snapshot.set(
+					name,
+					drawn.map((option) => option.value)
+				);
+		} else if (field instanceof HTMLInputElement && field.type === 'radio') {
+			if (field.defaultChecked) snapshot.set(name, [field.value]);
+		} else if (typedEarly.has(field)) {
+			snapshot.set(name, [drawnValue(field as HTMLInputElement | HTMLTextAreaElement)]);
+		}
 	}
 	return snapshot;
 }
@@ -16,7 +41,26 @@ export function changedNames(before: FormSnapshot, after: FormSnapshot): string[
 	return [...names].filter((name) => !same(before.get(name), after.get(name))).sort();
 }
 
-/** Hidden inputs are skipped: their page draws them from its own state. */
+/**
+ * After a save: what was posted counts as saved, as the server stored it. A field in `overwritten`
+ * was changed since and lost that change to the reload.
+ */
+export function savedSnapshot(
+	posted: FormSnapshot,
+	typed: FormSnapshot,
+	reloaded: FormSnapshot
+): { saved: FormSnapshot; overwritten: string[] } {
+	const saved = new Map(reloaded);
+	const overwritten: string[] = [];
+	for (const name of changedNames(posted, typed)) {
+		if (!same(reloaded.get(name), typed.get(name))) overwritten.push(name);
+		else if (posted.has(name)) saved.set(name, posted.get(name)!);
+		else saved.delete(name);
+	}
+	return { saved, overwritten };
+}
+
+/** Hidden inputs are skipped: their component draws them from its own state (`kept`). */
 export function putBack(form: HTMLFormElement, name: string, values: readonly string[]): void {
 	let next = 0;
 	for (const field of form.elements) {

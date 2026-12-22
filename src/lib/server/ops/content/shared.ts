@@ -1,7 +1,12 @@
-import { eq } from 'drizzle-orm';
+import { m } from '#lib/paraglide/messages.js';
+import type { DocumentTier } from '../../../content-types';
+import type { Locale, Word } from '../sentences';
+import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '../../../bounds';
+import { eq, inArray } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { pickTranslations } from '../../admin/actions';
+import { groupByKey } from '../../collections';
 import { getConfig } from '../../config';
 import type { Db } from '../../db';
 import {
@@ -83,10 +88,10 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 /** int4: a larger integer would be a Postgres error, not a field's refusal. */
 export const positionField = z.int32();
 
-export const TRANSLATION_MAX = 20_000;
+export { TRANSLATION_MAX, SHORT_TEXT_MAX };
 export const AGREEMENT_BODY_MAX = 200_000;
-export const SHORT_TEXT_MAX = 200;
 export const ID_LIST_MAX = 200;
+export const ORDER_LIST_MAX = 1_000;
 export const URL_MAX = 2_000;
 
 export const QUESTION_MAX = 2_000;
@@ -108,14 +113,27 @@ export const textField = (max: number) =>
 
 export const idListField = z.array(z.string().uuid()).max(ID_LIST_MAX);
 
+export const orderListField = z.array(z.string().uuid()).max(ORDER_LIST_MAX);
+
 export const translationsInput = z.record(
 	z.string(),
 	z.record(z.string(), textField(TRANSLATION_MAX))
 );
 
+export const EMPTIED = {
+	detail: 'a translation cannot be removed by emptying it',
+	reason: 'not_removable'
+} as const;
+
+export async function storedLocales(db: Db, owner: PgColumn, id: string): Promise<string[]> {
+	const { locale } = owner.table as PgTable & { locale: PgColumn };
+	return Object.keys(await namesOf(db, owner, locale, id));
+}
+
 export function readTranslationInput(
 	translations: Record<string, Record<string, string>>,
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): Map<string, Record<string, string | null>> {
 	const { locales } = getConfig();
 	const unknown = Object.keys(translations).find((locale) => !locales.includes(locale));
@@ -124,19 +142,49 @@ export function readTranslationInput(
 	}
 
 	const result = pickTranslations(
-		(locale, field) => String(translations[locale]?.[field] ?? '').trim(),
+		(locale, field) => translations[locale]?.[field] ?? null,
 		locales,
-		opts
+		opts,
+		stored
 	);
 	if ('missing' in result) {
+		const { field, locale, message } = result.missing;
 		throw new OpError('invalid', {
-			field: result.missing.field,
-			locale: result.missing.locale,
-			detail: 'required'
+			field,
+			locale,
+			...(message === 'not-removable' ? EMPTIED : { detail: 'required' })
 		});
 	}
 	return result.values;
 }
+
+export interface TranslatedFields {
+	table: Versioned;
+	owner: PgColumn;
+	required: readonly string[];
+	optional?: readonly string[];
+}
+
+/**
+ * Also for `current`, so no person is asked to confirm what `run` refuses. The version comes first:
+ * a stale caller must hear that, not that it cannot remove a text it never saw.
+ */
+export async function readTranslationChange(
+	db: Db,
+	input: {
+		id: string;
+		expectedUpdatedAt: string;
+		translations: Record<string, Record<string, string>>;
+	},
+	fields: TranslatedFields
+): Promise<Map<string, Record<string, string | null>>> {
+	const { id, translations } = input;
+	await lockCurrent(db, fields.table, id, input.expectedUpdatedAt);
+	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
+}
+
+export const NOT_REMOVABLE =
+	'A translation cannot be removed: one that exists is refused when sent with its required texts empty.';
 
 export function withIsoUpdatedAt<T extends { updatedAt: Date }>(
 	row: T
@@ -168,6 +216,52 @@ export function sameSet(a: readonly unknown[], b: readonly unknown[]): boolean {
 	return left.size === right.size && [...left].every((item) => right.has(item));
 }
 
+export const sameMembers = (ids: readonly string[], order: readonly string[]) =>
+	ids.length === order.length && sameSet(ids, order);
+
+export const sameOrder = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((id, index) => b[index] === id);
+
+/** For `pin` as well as `run`: a list that can never apply must not wait for a person. */
+export function requireEvery(
+	ids: readonly string[],
+	order: readonly string[],
+	field: string,
+	detail: string
+): void {
+	if (!sameMembers(ids, order)) throw new OpError('precondition', { field, detail });
+}
+
+export const orderInput = { ids: orderListField, expectedOrder: orderListField.optional() };
+
+interface OrderInput {
+	ids: string[];
+	expectedOrder?: string[];
+}
+
+export function requireOrder(input: OrderInput, order: readonly string[], detail: string): void {
+	if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {
+		throw new OpError('conflict', { field: 'expectedOrder' });
+	}
+	requireEvery(input.ids, order, 'ids', detail);
+}
+
+export const pinOrder =
+	(detail: string) =>
+	<I extends OrderInput>(input: I, current: { order: string[] } | null): I => {
+		if (!current) return input;
+		requireOrder(input, current.order, detail);
+		return { ...input, expectedOrder: current.order };
+	};
+
+export const movesPublished = (
+	input: OrderInput,
+	current: { order: string[]; published: ReadonlySet<string> } | null
+): boolean =>
+	!!current &&
+	sameMembers(input.ids, current.order) &&
+	input.ids.some((id, index) => current.published.has(id) && current.order[index] !== id);
+
 function sameValue(a: unknown, b: unknown): boolean {
 	if (Array.isArray(a) && Array.isArray(b)) return sameSet(a, b);
 	return a === b;
@@ -197,28 +291,67 @@ export function publishOnly<I extends object, C extends object>(
 export function changesOf<I extends object, C extends object>(
 	input: I,
 	current: C,
-	fields: Partial<Record<keyof I & keyof C, string>>,
-	ids: readonly (keyof I & keyof C)[] = []
+	fields: Partial<Record<keyof I & keyof C, Word>>,
+	ids: readonly (keyof I & keyof C)[] = [],
+	locale: Locale = 'en',
+	words: Partial<Record<keyof I & keyof C, Record<string, Word>>> = {}
 ): string[] {
-	return (Object.entries(fields) as [keyof I & keyof C, string][])
-		.filter(([key]) => !sameValue(input[key], current[key]))
-		.map(([key, word]) =>
-			ids.includes(key)
-				? `${word} changed`
-				: `${word} from ${shownValue(current[key])} to ${shownValue(input[key])}`
+	const shown = (key: keyof I & keyof C, value: unknown) =>
+		shownValue(
+			typeof value === 'string' ? (words[key]?.[value]?.({}, { locale }) ?? value) : value,
+			locale
 		);
+	return (Object.entries(fields) as [keyof I & keyof C, Word][])
+		.filter(([key]) => !sameValue(input[key], current[key]))
+		.map(([key, word]) => {
+			const field = word({}, { locale });
+			return ids.includes(key)
+				? m.pending_change_unnamed({ field }, { locale })
+				: m.pending_change_value(
+						{
+							field,
+							from: shown(key, current[key]),
+							to: shown(key, input[key])
+						},
+						{ locale }
+					);
+		});
 }
 
-function shownValue(value: unknown): string {
-	if (value === null || value === undefined || value === '') return 'none';
-	return typeof value === 'string' ? quoted(value, 'none') : String(value);
+function shownValue(value: unknown, locale: Locale): string {
+	const none = m.pending_none({}, { locale });
+	if (value === null || value === undefined || value === '') return none;
+	return typeof value === 'string' ? quoted(value, none) : String(value);
 }
 
-export const reviewedChange = (item: string, changes: readonly string[]) =>
-	`Change the ${item}: ${changes.join('; ')}`;
+export const reviewedChange = (item: string, changes: readonly string[], locale: Locale) =>
+	m.pending_change({ item, changes: changes.join('; ') }, { locale });
 
-export const reviewedText = (item: string, locales: Iterable<string>) =>
-	`Change the text of the ${item} in ${[...locales].join(', ')}`;
+export const reviewedText = (item: string, locales: Iterable<string>, locale: Locale) =>
+	m.pending_change_text({ item, locales: [...locales].join(', ') }, { locale });
+
+const TIER_WORD: Record<DocumentTier, Word> = {
+	public: m.pending_tier_public,
+	request: m.pending_tier_request,
+	nda: m.pending_tier_nda
+};
+
+export function tierChange(item: string, from: string, to: DocumentTier, locale: Locale): string {
+	if (to === 'public') return m.pending_tier_make_public({ item }, { locale });
+	const tier = TIER_WORD[to]({}, { locale });
+	return from === 'public'
+		? m.pending_tier_leave_public({ item, tier }, { locale })
+		: m.pending_tier_move(
+				{ item, from: TIER_WORD[from as DocumentTier]({}, { locale }), tier },
+				{ locale }
+			);
+}
+
+export const listed = (
+	ids: readonly string[],
+	labels: ReadonlyMap<string, string> | undefined,
+	locale: Locale
+) => ids.map((id) => labels?.get(id) ?? m.pending_unknown({}, { locale })).join(', ');
 
 export async function namesOf(
 	db: Db,
@@ -232,6 +365,34 @@ export async function namesOf(
 		.from(table)
 		.where(eq(owner, id));
 	return Object.fromEntries(rows.map((row) => [row.locale as string, row.name as string]));
+}
+
+/** Every row's name as a pending sentence quotes it, by id. */
+export async function namedRows(
+	db: Db,
+	owner: PgColumn,
+	field: PgColumn,
+	rows: readonly { id: string; slug: string }[],
+	locale: string
+): Promise<Map<string, string>> {
+	if (rows.length === 0) return new Map();
+	const table = owner.table as PgTable & { locale: PgColumn };
+	const texts = await db
+		.select({ id: owner, locale: table.locale, name: field })
+		.from(table)
+		.where(
+			inArray(
+				owner,
+				rows.map((row) => row.id)
+			)
+		);
+	const byRow = groupByKey(texts, (text) => text.id as string);
+	return new Map(
+		rows.map(({ id, slug }) => {
+			const names = (byRow.get(id) ?? []).map((text) => [text.locale, text.name]);
+			return [id, named(Object.fromEntries(names), locale, slug)];
+		})
+	);
 }
 
 export function namesFromInput(

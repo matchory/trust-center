@@ -303,7 +303,9 @@ export const NOT_STORED = [
 		fields: ['answers.import:rows[].question', 'answers.import:rows[].answer'],
 		within: 'answers.set_translations:translations.*.*'
 	},
-	{ fields: ['answers.import:rows'] }
+	{ fields: ['answers.import:rows'] },
+	// A reorder's ids become positions and its last-read order is only compared: no list is kept.
+	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] }
 ];
 
 /**

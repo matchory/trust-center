@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
@@ -42,7 +43,8 @@ import {
 	sameSet,
 	textField,
 	translationsInput,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	tierChange
 } from './shared';
 
 const documentAdmin = z.object({
@@ -109,10 +111,10 @@ const titlesOf = (db: Db, id: string) =>
 const TRANSLATED = { required: ['title'], optional: ['summary'] } as const;
 
 const REVIEWED = {
-	slug: 'web address',
-	categoryId: 'category',
-	position: 'position',
-	groupIds: 'access groups'
+	slug: m.pending_field_slug,
+	categoryId: m.pending_field_category,
+	position: () => 'position',
+	groupIds: m.pending_field_access_groups
 } as const;
 
 async function writeTranslations(
@@ -281,23 +283,21 @@ export const updateDocumentOp = defineOperation({
 		type: 'documents',
 		when: (input, current) => !!current && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
+		const item = m.pending_item_document_published({ label }, { locale });
 		if (current && input.tier !== current.tier) {
-			if (input.tier === 'public') return `Make the published document ${label} public`;
-			if (current.tier === 'public') {
-				return `Take the published document ${label} out of the public tier, to ${input.tier}`;
-			}
-			return `Move the published document ${label} from the ${current.tier} tier to ${input.tier}`;
+			return tierChange(item, current.tier, input.tier, locale);
 		}
 		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
 			return reviewedChange(
-				`published document ${label}`,
-				changesOf(input, current, REVIEWED, ['categoryId', 'groupIds'])
+				item,
+				changesOf(input, current, REVIEWED, ['categoryId', 'groupIds'], locale),
+				locale
 			);
 		}
-		const groups = current?.askedGroupSlugs.join(', ') || 'none';
-		return `Set the access groups of the published document ${label} to: ${groups}`;
+		const groups = current?.askedGroupSlugs.join(', ') || m.pending_none({}, { locale });
+		return m.pending_document_groups({ item, groups }, { locale });
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -342,10 +342,11 @@ export const setDocumentTranslations = defineOperation({
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'documents', when: (_input, current) => current?.status === 'published' },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published document ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_document_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -387,15 +388,15 @@ export const setDocumentStatus = defineOperation({
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
-	describe: (input, current) => {
-		const label = current?.label ?? input.id;
+	describe: (input, current, locale) => {
+		const item = m.pending_item_document({ label: current?.label ?? input.id }, { locale });
 		return input.status === 'published'
 			? current?.tier === 'public'
-				? `Publish the document ${label} to every visitor`
-				: `Publish the document ${label}`
+				? m.pending_publish_everyone({ item }, { locale })
+				: m.pending_publish({ item }, { locale })
 			: input.status === 'archived'
-				? `Archive the document ${label}`
-				: `Return the document ${label} to draft`;
+				? m.pending_document_archive({ item }, { locale })
+				: m.pending_document_draft({ item }, { locale });
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -546,8 +547,18 @@ export const uploadDocumentFile = defineOperation({
 		};
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
-	describe: (input, current) =>
-		`Upload ${baseName(input.filename)} as the new ${input.locale} file of the published document ${current?.label ?? input.documentId}`,
+	describe: (input, current, locale) =>
+		m.pending_document_upload(
+			{
+				filename: baseName(input.filename),
+				locale: input.locale,
+				item: m.pending_item_document_published(
+					{ label: current?.label ?? input.documentId },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: uploadInput,
 	output: z.object({
@@ -657,10 +668,16 @@ export const deleteDocumentFileOp = defineOperation({
 		};
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
-	describe: (input, current) =>
-		current?.locale
-			? `Delete the ${current.isCurrent ? 'current ' : ''}${current.locale} file (version ${current.version}) of the published document ${current.label}`
-			: `Delete a file of the published document ${current?.label ?? input.documentId}`,
+	describe: (input, current, locale) => {
+		const item = m.pending_item_document_published(
+			{ label: current?.label ?? input.documentId },
+			{ locale }
+		);
+		if (!current?.locale) return m.pending_document_delete_file_unknown({ item }, { locale });
+		return (
+			current.isCurrent ? m.pending_document_delete_file_current : m.pending_document_delete_file
+		)({ item, locale: current.locale, version: current.version! }, { locale });
+	},
 	pin: pinUpdatedAt,
 	input: z.object({
 		documentId: z.string().uuid(),

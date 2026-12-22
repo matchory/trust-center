@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Word } from '../sentences';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -72,14 +74,35 @@ const labelsOf = (db: Db, id: string) =>
 const TRANSLATED = { required: ['label', 'statement'] } as const;
 
 const REVIEWED = {
-	slug: 'web address',
-	status: 'status',
-	linkKind: 'link kind',
-	linkDocumentId: 'linked document',
-	linkSection: 'linked section',
-	linkUrl: 'link',
-	position: 'position'
+	slug: m.pending_field_slug,
+	status: m.pending_field_status,
+	linkKind: m.pending_field_link_kind,
+	linkDocumentId: m.pending_field_link_document,
+	linkSection: m.pending_field_link_section,
+	linkUrl: m.pending_field_link_url,
+	position: () => 'position'
 } as const;
+
+const VALUE_WORDS = {
+	status: {
+		none: m.admin_posture_status_none,
+		current: m.admin_posture_status_current,
+		on_request: m.admin_posture_status_on_request
+	},
+	linkKind: {
+		none: m.admin_posture_link_none,
+		document: m.admin_posture_link_document,
+		section: m.admin_posture_link_section,
+		url: m.admin_posture_link_url
+	},
+	linkSection: {
+		documents: m.nav_documents,
+		controls: m.portal_nav_controls,
+		subprocessors: m.nav_subprocessors,
+		faq: m.portal_nav_faq,
+		updates: m.portal_nav_updates
+	}
+} satisfies Record<string, Record<string, Word>>;
 
 async function writeTranslations(
 	db: Db,
@@ -269,20 +292,25 @@ export const updatePostureOp = defineOperation({
 		type: 'posture',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
+		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the posture statement ${current?.label ?? input.slug}`;
+			return (input.published ? m.pending_publish : m.pending_withdraw)(
+				{ item: m.pending_item_posture({ label }, { locale }) },
+				{ locale }
+			);
 		}
 		const moves = input.position !== current.position || input.slug !== current.slug;
 		if (!moves || current.publishedCount <= MAX_PUBLIC_POSTURE_STATEMENTS) {
 			return reviewedChange(
-				`published posture statement ${current.label}`,
-				changesOf(input, current, REVIEWED, ['linkDocumentId'])
+				m.pending_item_posture_published({ label }, { locale }),
+				changesOf(input, current, REVIEWED, ['linkDocumentId'], locale, VALUE_WORDS),
+				locale
 			);
 		}
 		const renamed =
 			input.slug === current.slug ? '' : ` and change its web address to ${input.slug}`;
-		return `Move the published posture statement ${current.label} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
+		return `Move the published posture statement ${label} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -334,10 +362,11 @@ export const setPostureTranslations = defineOperation({
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'posture', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published posture statement ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_posture_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -377,8 +406,16 @@ export const deletePostureOp = defineOperation({
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) =>
-		`Delete the published posture statement ${current?.label ?? input.id}`,
+	describe: (_input, current, locale) =>
+		m.pending_delete(
+			{
+				item: m.pending_item_posture_published(
+					{ label: current?.label ?? m.pending_gone({}, { locale }) },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

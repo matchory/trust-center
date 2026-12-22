@@ -1,6 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import type { ActionFailure, RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
+import { TRANSLATION_MAX } from '../../bounds';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import { getDb } from '../db/instance';
@@ -110,26 +111,48 @@ interface SaveTranslationsOptions {
 export function readTranslations(
 	form: FormData,
 	locales: readonly string[],
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
-	return pickTranslations(
-		(locale, field) => String(form.get(`${field}.${locale}`) ?? '').trim(),
-		locales,
-		opts
-	);
+	const source = (locale: string, field: string) => {
+		const value = form.get(`${field}.${locale}`);
+		return value === null ? null : String(value);
+	};
+	for (const locale of locales) {
+		for (const field of [...opts.required, ...(opts.optional ?? [])]) {
+			const text = source(locale, field) ?? '';
+			if (text.length > TRANSLATION_MAX) return { missing: { field, locale, message: 'too-long' } };
+			if (text.includes('\u0000')) return { missing: { field, locale, message: 'nul' } };
+		}
+	}
+
+	return pickTranslations(source, locales, opts, stored);
 }
 
+/** Refuses a `stored` locale sent empty: skipping it would answer "saved" with nothing changed. */
 export function pickTranslations(
-	source: (locale: string, field: string) => string,
+	source: (locale: string, field: string) => string | null,
 	locales: readonly string[],
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
 	const values = new Map<string, Record<string, string | null>>();
 
 	for (const locale of locales) {
-		const read = (field: string): string => source(locale, field);
+		const read = (field: string): string => (source(locale, field) ?? '').trim();
+		const optional = opts.optional ?? [];
 
-		if (opts.required.every((field) => read(field).length === 0)) continue;
+		if (opts.required.every((field) => read(field).length === 0)) {
+			const sent = (field: string) => source(locale, field) !== null;
+			const field = opts.required[0]!;
+			if (stored.includes(locale) && opts.required.some(sent)) {
+				return { missing: { field, locale, message: 'not-removable' } };
+			}
+			if (optional.some(stored.includes(locale) ? sent : read)) {
+				return { missing: { field, locale } };
+			}
+			continue;
+		}
 
 		const entry: Record<string, string | null> = {};
 
@@ -139,7 +162,7 @@ export function pickTranslations(
 			entry[field] = value;
 		}
 
-		for (const field of opts.optional ?? []) entry[field] = read(field) || null;
+		for (const field of optional) entry[field] = read(field) || null;
 
 		values.set(locale, entry);
 	}

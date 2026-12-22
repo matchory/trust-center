@@ -42,3 +42,30 @@ export function matchesGrantSegment(
 		row.expiresAt.getTime() - now.getTime() <= EXPIRING_WINDOW_DAYS * 86_400_000
 	);
 }
+
+export const CONTENT_SEGMENTS = ['all', 'published', 'draft'] as const;
+export type ContentSegment = (typeof CONTENT_SEGMENTS)[number];
+
+export const CONTENT_SEGMENT_LABEL: Record<ContentSegment, () => string> = {
+	all: () => m.admin_filter_all(),
+	published: () => m.admin_content_state_published(),
+	draft: () => m.admin_content_state_draft()
+};
+
+export const matchesContentSegment = (row: { published: boolean }, segment: ContentSegment) =>
+	segment === 'all' || row.published === (segment === 'published');
+
+/** `path` is localized; the first segment is the one shown without a parameter. */
+export const segmentLinks = <Segment extends string>(
+	labels: Readonly<Record<Segment, () => string>>,
+	path: string
+) =>
+	(Object.entries(labels) as [Segment, () => string][]).map(([value, label], index) => ({
+		value,
+		label: label(),
+		href: index === 0 ? path : `${path}?segment=${value}`
+	}));
+
+export function parseContentSegment(value: string | null): ContentSegment {
+	return CONTENT_SEGMENTS.find((segment) => segment === value) ?? 'all';
+}

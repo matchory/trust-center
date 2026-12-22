@@ -21,6 +21,7 @@ import type {
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 import { reviewedTypes } from './review';
+import { sentences } from './sentences';
 
 export function lowerRole(a: Role, b: Role): Role {
 	return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
@@ -108,7 +109,9 @@ export async function runOperation(
 							grantId: grantId!,
 							operation: op.name,
 							input: op.pin ? op.pin(input, current) : input,
-							description: op.describe?.(input, current) ?? op.summary
+							...(op.describe
+								? sentences((locale) => op.describe!(input, current, locale))
+								: { description: op.summary })
 						})
 					};
 					return undefined;

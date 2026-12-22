@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { normalizeQuestion } from '../../../answers/normalize';
@@ -71,7 +72,8 @@ import {
 	translationsInput,
 	VARIANT_QUESTION_MAX,
 	VARIANTS_MAX,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	tierChange
 } from './shared';
 
 const answerStateShape = z.object({
@@ -136,11 +138,15 @@ const questionsOf = (db: Db, id: string) =>
 
 const TRANSLATED = { required: ['question', 'answer'] } as const;
 
-const REVIEWED = { slug: 'web address', categoryId: 'category', position: 'position' } as const;
+const REVIEWED = {
+	slug: m.pending_field_slug,
+	categoryId: m.pending_field_category,
+	position: () => 'position'
+} as const;
 const DESCRIBED = {
 	...REVIEWED,
-	ownerStaffId: 'owner',
-	reviewIntervalDays: 'review interval in days'
+	ownerStaffId: m.pending_field_owner,
+	reviewIntervalDays: m.pending_field_review_interval
 } as const;
 
 const answerTexts = (values: Map<string, Record<string, string | null>>) =>
@@ -319,7 +325,7 @@ export const updateAnswerOp = defineOperation({
 		type: 'answers',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
 		if (
 			current &&
@@ -328,28 +334,38 @@ export const updateAnswerOp = defineOperation({
 		) {
 			const every = (days: number | null) =>
 				days === null
-					? `every ${DEFAULT_REVIEW_INTERVAL_DAYS} days (the default)`
-					: `every ${days} days`;
-			return `Change how often the FAQ answer ${label} must be reviewed, from ${every(current.reviewIntervalDays)} to ${every(input.reviewIntervalDays)}. It is approved for sending without review, and that approval counts only while its review is not overdue`;
+					? m.pending_answer_interval_default({ days: DEFAULT_REVIEW_INTERVAL_DAYS }, { locale })
+					: m.pending_answer_interval_days({ days }, { locale });
+			return m.pending_answer_interval(
+				{
+					item: m.pending_item_answer({ label }, { locale }),
+					from: every(current.reviewIntervalDays),
+					to: every(input.reviewIntervalDays)
+				},
+				{ locale }
+			);
 		}
 		if (current && input.published === current.published && input.tier !== current.tier) {
-			if (input.tier === 'public') return `Make the published FAQ answer ${label} public`;
-			if (current.tier === 'public') {
-				return `Take the published FAQ answer ${label} out of the public tier, to ${input.tier}`;
-			}
-			return `Move the published FAQ answer ${label} from the ${current.tier} tier to ${input.tier}`;
+			return tierChange(
+				m.pending_item_answer_published({ label }, { locale }),
+				current.tier,
+				input.tier,
+				locale
+			);
 		}
 		if (current && input.published === current.published) {
 			return reviewedChange(
-				`published FAQ answer ${label}`,
-				changesOf(input, current, DESCRIBED, ['categoryId', 'ownerStaffId'])
+				m.pending_item_answer_published({ label }, { locale }),
+				changesOf(input, current, DESCRIBED, ['categoryId', 'ownerStaffId'], locale),
+				locale
 			);
 		}
-		if (!input.published) return `Withdraw the FAQ answer ${label}`;
+		const item = m.pending_item_answer({ label }, { locale });
+		if (!input.published) return m.pending_withdraw({ item }, { locale });
 		// The sentence must say "to every visitor": an agent may have chosen the tier unconfirmed.
 		return input.tier === 'public'
-			? `Publish the FAQ answer ${label} to every visitor`
-			: `Publish the FAQ answer ${label}`;
+			? m.pending_publish_everyone({ item }, { locale })
+			: m.pending_publish({ item }, { locale });
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -403,7 +419,11 @@ export const markAnswerReviewed = defineOperation({
 	scope: null,
 	current: (ctx, input) => stateCurrent(ctx, input.id),
 	agent: 'confirm',
-	describe: (input, current) => `Mark the FAQ answer ${current?.label ?? input.id} as reviewed`,
+	describe: (input, current, locale) =>
+		m.pending_answer_reviewed(
+			{ item: m.pending_item_answer({ label: current?.label ?? input.id }, { locale }) },
+			{ locale }
+		),
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt }),
 	output: answerAdmin,
 	pin: pinUpdatedAt,
@@ -444,11 +464,11 @@ export const setAnswerAutoSend = defineOperation({
 		if (input.approved && !current.published) throw UNPUBLISHED_APPROVAL;
 		return input.approved === (current.autoSendApprovedAt !== null) ? 'allowed' : 'confirm';
 	},
-	describe: (input, current) => {
-		const label = current?.label ?? input.id;
+	describe: (input, current, locale) => {
+		const item = m.pending_item_answer({ label: current?.label ?? input.id }, { locale });
 		return input.approved
-			? `Approve the FAQ answer ${label} for sending without review`
-			: `Withdraw the approval to send the FAQ answer ${label} without review`;
+			? m.pending_answer_auto_send({ item }, { locale })
+			: m.pending_answer_auto_send_withdraw({ item }, { locale });
 	},
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, approved: z.boolean() }),
 	output: answerAdmin,
@@ -847,10 +867,11 @@ export const setAnswerTranslations = defineOperation({
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'answers', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published FAQ answer ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_answer_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -889,7 +910,11 @@ export const deleteAnswerOp = defineOperation({
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published FAQ answer ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{ item: m.pending_item_answer_published({ label: current?.label ?? input.id }, { locale }) },
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),

@@ -78,6 +78,7 @@ export const AUDIT_VERB_SENTENCE = {
 	purged: m.audit_sentence_purged,
 	reallowed: m.audit_sentence_reallowed,
 	recorded: m.audit_sentence_recorded,
+	reordered: m.audit_sentence_reordered,
 	refresh_reissued: m.audit_sentence_refresh_reissued,
 	refresh_refused: m.audit_sentence_refresh_refused,
 	rejected: m.audit_sentence_rejected,
@@ -512,6 +513,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control.deleted': { kind: 'control', name: nameOnly },
 	'control_group.created': { kind: 'control_group', name: named },
 	'control_group.updated': { kind: 'control_group', name: nameOnly },
+	'control.reordered': { kind: 'control_group', name: nameOnly },
 	'control_group.deleted': { kind: 'control_group', name: nameOnly },
 
 	'posture.created': { kind: 'posture_statement', name: named },
@@ -585,7 +587,8 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'staff.login.denied': m.audit_sentence_action_staff_login_denied,
 	'access_grant.invited': m.audit_sentence_action_access_grant_invited,
 	'access_request.submitted': m.audit_sentence_action_access_request_submitted,
-	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded
+	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded,
+	'control.reordered': m.audit_sentence_action_control_reordered
 };
 
 const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {

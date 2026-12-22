@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { controlGroup } from '../../src/lib/server/db/schema';
@@ -125,5 +126,28 @@ describe('control repository', () => {
 
 		const admin = await getControlForAdmin(db, controlId);
 		expect(admin?.evidenceDocumentIds).toEqual([second]);
+	});
+
+	it('leaves a link that stays untouched, and changes only what goes or comes', async () => {
+		const groupId = await seedGroup();
+		const controlId = await createControl(db, { slug: 'mfa', groupId, status: 'implemented' });
+		const categoryId = await createCategory(db, { slug: 'legal', position: 0 });
+		const stays = await createDocument(db, { slug: 'stays', categoryId });
+		const goes = await createDocument(db, { slug: 'goes', categoryId });
+		const comes = await createDocument(db, { slug: 'comes', categoryId });
+		const versionOf = async () =>
+			(
+				await db.execute<{ xmin: string }>(
+					sql`SELECT xmin::text AS xmin FROM control_evidence WHERE control_id = ${controlId} AND document_id = ${stays}`
+				)
+			)[0]?.xmin;
+
+		await setControlEvidence(db, controlId, [stays, goes]);
+		const before = await versionOf();
+		await setControlEvidence(db, controlId, [stays, comes, comes]);
+
+		expect(await versionOf()).toBe(before);
+		const admin = await getControlForAdmin(db, controlId);
+		expect([...(admin?.evidenceDocumentIds ?? [])].sort()).toEqual([stays, comes].sort());
 	});
 });

@@ -422,6 +422,21 @@
 	}
 }
 
+/* Fields a script takes over: held back three seconds so they do not flash,
+   yet appear when the script never arrives. */
+@media (scripting: enabled) {
+	.script-waiting {
+		animation: script-waiting 0s 3s backwards;
+	}
+}
+
+@keyframes script-waiting {
+	from,
+	to {
+		visibility: hidden;
+	}
+}
+
 /* In `base`: the reset's `[hidden]` is `!important` there, and an important
    rule in an earlier layer wins. */
 @layer base {
