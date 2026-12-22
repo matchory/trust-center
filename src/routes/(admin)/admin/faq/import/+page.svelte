@@ -35,7 +35,8 @@
 					rowCount: form.rowCount,
 					dryRun: form.dryRun === true,
 					unconfirmed: form.unconfirmed === true,
-					previewed: form.previewed ?? ''
+					previewed: form.previewed ?? '',
+					names: (form.conflictNames ?? {}) as Record<string, string>
 				}
 			: null
 	);
@@ -45,6 +46,8 @@
 		column: () => m.admin_import_error_column(),
 		skip: () => m.admin_import_error_skip({ max: data.skipMax }),
 		type: () => m.admin_import_error_type(),
+		'no-file': () => m.admin_import_error_file(),
+		'too-large': () => m.admin_agreement_import_too_large({ mb: data.maxMb }),
 		unreadable: () => m.admin_import_error_unreadable(),
 		encoding: () => m.admin_import_error_encoding(),
 		unpacked: () => m.admin_import_error_unpacked({ max: data.unpackedMaxMb }),
@@ -54,11 +57,10 @@
 			m.admin_import_error_too_long({ questionMax: data.questionMax, answerMax: data.answerMax }),
 		nul: () => m.admin_import_error_nul()
 	};
-	// A field's refusal: a code the page words itself, or the server's own text
-	// for an upload it refused (too large, no file).
+	// A field's refusal, as a code the page words itself.
 	const errorFor = (field: string) =>
 		form && 'field' in form && form.field === field
-			? (errors[form.message ?? '']?.() ?? form.message ?? m.admin_import_error_file())
+			? (errors[form.message ?? '']?.() ?? m.admin_import_error_file())
 			: null;
 	// A select's value the operation refused: a locale disabled since the page
 	// loaded, or a value no option offers.
@@ -328,7 +330,10 @@
 										class="underline underline-offset-4"
 										data-testid="import-conflict-{conflict.row}"
 									>
-										{m.admin_import_conflict_row({ row: conflict.row, slug: conflict.slug })}
+										{m.admin_import_conflict_row({
+											row: conflict.row,
+											name: outcome.names[conflict.answerId] ?? conflict.slug
+										})}
 									</a>
 								</li>
 							{/each}

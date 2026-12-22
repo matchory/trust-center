@@ -2,7 +2,9 @@ import { error } from '@sveltejs/kit';
 import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { grantState } from '#lib/server/access/grants.ts';
+import { nameOf } from '#lib/admin/names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { PageServerLoad } from './$types';
@@ -13,6 +15,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
 	const detail = await companyDetail(db, params.domain.toLowerCase());
 	const now = new Date();
+	const { defaultLocale } = getConfig();
+	const documents = new Map(
+		detail.downloads.length > 0
+			? (await listDocumentsForAdmin(getDb())).map((doc) => [doc.id, doc])
+			: []
+	);
 	const states = await grantDisplayStates(
 		db,
 		detail.grants.map((grant) => ({ id: grant.id, state: grantState(grant, now) })),
@@ -38,7 +46,15 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		detail: {
 			domain: detail.domain,
 			requesters: detail.requesters,
-			downloads: detail.downloads,
+			// By title in the reader's locale, as the insights page names them;
+			// `slug` is the report's name for it, in the default locale.
+			downloads: detail.downloads.map((download) => {
+				const doc = documents.get(download.documentId);
+				return {
+					...download,
+					name: (doc && nameOf(doc.titles, locals.locale, defaultLocale)) ?? download.slug
+				};
+			}),
 			// Derived here rather than in the component: `grantState()` is
 			// server-only, and it is the single source of truth for whether a grant
 			// is live. Rendering a bare `expires_at` instead let an expired grant

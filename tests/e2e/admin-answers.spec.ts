@@ -158,6 +158,14 @@ test('a questionnaire is previewed from its columns, then imported without choos
 		);
 		await expect(page.getByTestId('import-submit')).toBeDisabled();
 
+		// A question the library answers differently is named by the question, as
+		// the list names it, not by the slug made from it.
+		await page.getByTestId('import-file').setInputFiles({
+			...upload,
+			buffer: Buffer.from(csv.replace('Yes, always.', 'Sometimes.'))
+		});
+		await expect(page.getByTestId('import-conflicts')).toContainText(first);
+
 		const drafts = await db.select().from(answer).where(eq(answer.categoryId, categoryId));
 		expect(drafts).toHaveLength(2);
 		expect(drafts.every((draft) => !draft.published && draft.tier === 'request')).toBe(true);

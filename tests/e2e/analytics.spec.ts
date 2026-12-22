@@ -1,4 +1,15 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { recordEvent } from '../../src/lib/server/audit';
+import { createDb } from '../../src/lib/server/db';
+import {
+	document as documentTable,
+	documentCategory,
+	documentTranslation,
+	requester
+} from '../../src/lib/server/db/schema';
+import { seedDocument, seedRequester } from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 import { drawnText } from '../helpers/pdf';
 
@@ -23,6 +34,38 @@ test('an admin sees the report link on a company page', async ({ page }) => {
 
 	await expect(page.getByRole('heading', { name: 'acme.example', level: 1 })).toBeVisible();
 	await expect(page.getByTestId('company-report')).toBeVisible();
+});
+
+test('a company’s downloads are named by title, in the reader’s language', async ({ page }) => {
+	const { db, close } = createDb(process.env.DATABASE_URL!);
+	const suffix = randomUUID().slice(0, 8);
+	const slug = `bericht-${suffix}`;
+	const domain = `${suffix}.example`;
+	const requesterId = await seedRequester(db, { email: `a@${domain}` });
+	const documentId = await seedDocument(db, { slug, tier: 'request' });
+	await db.insert(documentTranslation).values([
+		{ documentId, locale: 'de', title: `Prüfbericht ${suffix}`, summary: null },
+		{ documentId, locale: 'en', title: `Audit report ${suffix}`, summary: null }
+	]);
+	await recordEvent(db, {
+		action: 'document.downloaded',
+		actor: { type: 'requester', id: requesterId },
+		subjectType: 'document_file',
+		subjectId: randomUUID(),
+		meta: { documentId, version: 1 }
+	});
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/en/admin/companies/${domain}`);
+		await expect(page.getByText(`Audit report ${suffix}`)).toBeVisible();
+		await gotoAdmin(page, `/de/admin/companies/${domain}`);
+		await expect(page.getByText(`Prüfbericht ${suffix}`)).toBeVisible();
+	} finally {
+		await db.delete(documentTable).where(eq(documentTable.id, documentId));
+		await db.delete(documentCategory).where(eq(documentCategory.slug, `cat-${slug}`));
+		await db.delete(requester).where(eq(requester.id, requesterId));
+		await close();
+	}
 });
 
 test('an approver does not see the report link on a company page', async ({ page }) => {

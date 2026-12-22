@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { fail, type RequestEvent } from '@sveltejs/kit';
+import { inArray } from 'drizzle-orm';
+import { nameOf } from '#lib/admin/names.ts';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import {
 	CsvNotUtf8,
@@ -19,6 +21,7 @@ import {
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { answerTranslation } from '#lib/server/db/schema/index.ts';
 import { formFailure, runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
@@ -77,6 +80,27 @@ type Values = {
 
 type Refusal = AdminActionFailure & { values?: Values; outline?: SheetOutline; file?: string };
 
+/** Each answer by its question, as the list names it; one with none keeps its slug on the page. */
+async function questionsOf(ids: string[], locale: string): Promise<Record<string, string>> {
+	if (ids.length === 0) return {};
+	const rows = await getDb()
+		.select({
+			id: answerTranslation.answerId,
+			locale: answerTranslation.locale,
+			question: answerTranslation.question
+		})
+		.from(answerTranslation)
+		.where(inArray(answerTranslation.answerId, ids));
+	const byAnswer: Record<string, Record<string, string>> = {};
+	for (const row of rows) (byAnswer[row.id] ??= {})[row.locale] = row.question;
+	return Object.fromEntries(
+		Object.entries(byAnswer).flatMap(([id, names]) => {
+			const name = nameOf(names, locale, getConfig().defaultLocale);
+			return name ? [[id, name]] : [];
+		})
+	);
+}
+
 /**
  * Reads the upload, outlines it, reads its rows with the settings the form
  * holds and runs `answers.import`: as a dry run for the preview, for real for
@@ -100,7 +124,7 @@ async function run(event: RequestEvent, asked: boolean) {
 	try {
 		upload = await readUpload(form, 'file', { maxBytes: maxBytes(), allowedTypes: ALLOWED_TYPES });
 	} catch (cause) {
-		if (cause instanceof UploadRejected) return refuse('file', cause.message);
+		if (cause instanceof UploadRejected) return refuse('file', cause.reason);
 		throw cause;
 	}
 	const filename = upload.filename.toLowerCase();
@@ -193,6 +217,10 @@ async function run(event: RequestEvent, asked: boolean) {
 		});
 		return {
 			result,
+			conflictNames: await questionsOf(
+				result.conflicts.map((conflict) => conflict.answerId),
+				event.locals.locale
+			),
 			dryRun,
 			unconfirmed,
 			previewed,

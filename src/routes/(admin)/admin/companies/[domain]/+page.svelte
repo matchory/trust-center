@@ -80,7 +80,7 @@
 				     documents, and *when*), so it is rendered to the second — two
 				     downloads on one day must not read as one. -->
 				{#each data.detail.downloads as download (`${download.requesterId}-${download.documentId}-${download.at.toISOString()}`)}
-					<dt>{download.slug}</dt>
+					<dt>{download.name}</dt>
 					<dd>
 						{download.requesterName}, {formatDateTime(
 							download.at,
