@@ -2288,6 +2288,7 @@
 	"admin_idp_roles_hint": "Eine Rolle erhalten Personen über die Gruppe, die Ihr Identitätsanbieter für sie im Gruppen-Claim meldet.",
 	"admin_idp_group_not_set": "Nicht gesetzt: Über den Identitätsanbieter erhält niemand diese Rolle.",
 	"admin_scim_off_sentence": "SCIM ist auf dieser Installation ausgeschaltet. Eingeschaltet wird es mit SCIM_ENABLED=true in der Umgebung der Installation.",
+	"admin_scim_off_secrets": "Diese Secrets sind weiterhin gültig: Sobald SCIM eingeschaltet wird, geben sie wieder Zugriff auf die SCIM-Adresse. Widerrufen Sie, was nicht mehr gebraucht wird.",
 	"admin_scim_title": "SCIM",
 	"admin_address_added": "{addresses} hinzugefügt",
 	"admin_address_done": "Fertig",

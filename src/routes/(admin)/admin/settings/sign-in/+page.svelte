@@ -27,6 +27,44 @@
 	}
 </script>
 
+{#snippet secretList()}
+	<ul class="grid gap-3">
+		{#each data.secrets as secret (secret.id)}
+			<li
+				data-testid="scim-secret-row-{secret.id}"
+				class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+			>
+				<Badge tone={secret.revokedAt ? 'danger' : 'ok'}>
+					{secret.revokedAt ? m.admin_grant_state_revoked() : m.admin_token_state_active()}
+				</Badge>
+				<span class="text-ink-muted">
+					{m.admin_token_created()}: {formatDay(secret.createdAt, data.locale)}
+				</span>
+				<span class="text-ink-muted">
+					{m.admin_scim_secret_last_used()}: {secret.lastUsedAt
+						? formatDay(secret.lastUsedAt, data.locale)
+						: m.admin_scim_secret_never_used()}
+				</span>
+				{#if !secret.revokedAt}
+					<div class="ml-auto">
+						<ConfirmAction
+							action="?/revokeSecret"
+							size="sm"
+							testId="scim-secret-revoke-{secret.id}"
+							label={m.admin_revoke()}
+							sentence={m.admin_scim_secret_revoke_confirm()}
+						>
+							{#snippet fields()}
+								<input type="hidden" name="id" value={secret.id} />
+							{/snippet}
+						</ConfirmAction>
+					</div>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
 <PageHeader title={m.admin_sign_in_settings()} description={m.admin_sign_in_description()} />
 
 {#if form?.secret}
@@ -37,7 +75,7 @@
 				<p>{m.admin_api_client_secret_shown_once()}</p>
 				<code
 					data-testid="scim-secret-value"
-					class="block rounded bg-panel-muted p-2 font-mono break-all"
+					class="block rounded bg-panel-muted p-2 font-mono wrap-anywhere"
 				>
 					{form.secret}
 				</code>
@@ -63,7 +101,7 @@
 		<DescriptionList>
 			<dt>{m.admin_idp_issuer()}</dt>
 			<dd class="flex flex-wrap items-center gap-3">
-				<code data-testid="idp-issuer" class="font-mono break-all">{data.idp.issuer}</code>
+				<code data-testid="idp-issuer" class="font-mono wrap-anywhere">{data.idp.issuer}</code>
 				<Button
 					size="sm"
 					variant="secondary"
@@ -75,7 +113,7 @@
 			</dd>
 			<dt>{m.admin_idp_client_id()}</dt>
 			<dd>
-				<code data-testid="idp-client-id" class="font-mono break-all">{data.idp.clientId}</code>
+				<code data-testid="idp-client-id" class="font-mono wrap-anywhere">{data.idp.clientId}</code>
 			</dd>
 			<!-- The value never leaves the server (see the load), so this can only say that it is set. -->
 			<dt>{m.admin_idp_client_secret()}</dt>
@@ -83,7 +121,7 @@
 			<dt>{m.admin_idp_redirect_uri()}</dt>
 			<dd class="grid gap-1">
 				<span class="flex flex-wrap items-center gap-3">
-					<code data-testid="idp-redirect-uri" class="font-mono break-all">
+					<code data-testid="idp-redirect-uri" class="font-mono wrap-anywhere">
 						{data.idp.redirectUri}
 					</code>
 					<Button
@@ -114,7 +152,7 @@
 				<dt>{role.label}</dt>
 				<dd data-testid="idp-role-{role.key}">
 					{#if role.group}
-						<code class="font-mono break-all">{role.group}</code>
+						<code class="font-mono wrap-anywhere">{role.group}</code>
 					{:else}
 						<span class="text-ink-muted">{m.admin_idp_group_not_set()}</span>
 					{/if}
@@ -126,11 +164,17 @@
 	{#if !data.scimEnabled}
 		<Panel title={m.admin_scim_title()}>
 			<p data-testid="scim-off" class="text-sm text-ink-muted">{m.admin_scim_off_sentence()}</p>
+			{#if data.secrets.length > 0}
+				<div class="mt-4 grid gap-3" data-testid="scim-off-secrets">
+					<p class="text-sm">{m.admin_scim_off_secrets()}</p>
+					{@render secretList()}
+				</div>
+			{/if}
 		</Panel>
 	{:else}
 		<Panel title={m.admin_scim_endpoint()}>
 			<div class="flex flex-wrap items-center gap-3">
-				<code data-testid="scim-url" class="font-mono break-all">{data.scimUrl}</code>
+				<code data-testid="scim-url" class="font-mono wrap-anywhere">{data.scimUrl}</code>
 				<Button
 					size="sm"
 					variant="secondary"
@@ -149,41 +193,7 @@
 					{m.admin_scim_secrets_empty()}
 				</p>
 			{:else}
-				<ul class="grid gap-3">
-					{#each data.secrets as secret (secret.id)}
-						<li
-							data-testid="scim-secret-row-{secret.id}"
-							class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
-						>
-							<Badge tone={secret.revokedAt ? 'danger' : 'ok'}>
-								{secret.revokedAt ? m.admin_grant_state_revoked() : m.admin_token_state_active()}
-							</Badge>
-							<span class="text-ink-muted">
-								{m.admin_token_created()}: {formatDay(secret.createdAt, data.locale)}
-							</span>
-							<span class="text-ink-muted">
-								{m.admin_scim_secret_last_used()}: {secret.lastUsedAt
-									? formatDay(secret.lastUsedAt, data.locale)
-									: m.admin_scim_secret_never_used()}
-							</span>
-							{#if !secret.revokedAt}
-								<div class="ml-auto">
-									<ConfirmAction
-										action="?/revokeSecret"
-										size="sm"
-										testId="scim-secret-revoke-{secret.id}"
-										label={m.admin_revoke()}
-										sentence={m.admin_scim_secret_revoke_confirm()}
-									>
-										{#snippet fields()}
-											<input type="hidden" name="id" value={secret.id} />
-										{/snippet}
-									</ConfirmAction>
-								</div>
-							{/if}
-						</li>
-					{/each}
-				</ul>
+				{@render secretList()}
 			{/if}
 			<p class="mt-3 text-sm text-ink-muted">{m.admin_scim_secrets_hint()}</p>
 

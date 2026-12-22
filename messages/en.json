@@ -2288,6 +2288,7 @@
 	"admin_idp_roles_hint": "People get a role through the group your identity provider reports for them in the groups claim.",
 	"admin_idp_group_not_set": "Not set: nobody gets this role through the identity provider.",
 	"admin_scim_off_sentence": "SCIM is off on this installation. It is turned on by setting SCIM_ENABLED=true in the installation’s environment.",
+	"admin_scim_off_secrets": "These secrets are still valid: as soon as SCIM is turned on, they give access to the SCIM address again. Revoke any that are no longer needed.",
 	"admin_scim_title": "SCIM",
 	"admin_address_added": "Added {addresses}",
 	"admin_address_done": "Done",

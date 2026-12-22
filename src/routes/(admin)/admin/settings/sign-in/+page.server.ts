@@ -15,6 +15,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	requireAdmin(locals);
 
 	const { baseUrl, scim, oidc } = getConfig();
+	const secrets = await listScimSecrets(getDb());
 	return {
 		// Everything the page says about the identity provider, field by field:
 		// `clientSecret` is deliberately absent, so the secret cannot reach the
@@ -31,9 +32,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 			contributorGroup: oidc.contributorGroup ?? null
 		},
 		scimEnabled: scim.enabled,
-		// While SCIM is off there is no endpoint to show and no secret to list.
+		// While SCIM is off there is no endpoint to show, and of the secrets only
+		// the live ones: they open the endpoint again the moment it is turned on,
+		// so a person must be able to see and revoke them before that.
 		scimUrl: scim.enabled ? `${baseUrl}/auth/scim` : null,
-		secrets: scim.enabled ? await listScimSecrets(getDb()) : []
+		secrets: scim.enabled ? secrets : secrets.filter((secret) => !secret.revokedAt)
 	};
 };
 
