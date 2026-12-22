@@ -202,7 +202,6 @@ const controlBody = (slug: string, change: Record<string, unknown> = {}) => ({
 	slug,
 	groupId,
 	status: 'planned',
-	position: 0,
 	published: false,
 	evidence: [],
 	...change
@@ -261,7 +260,7 @@ describe('/api/v2', () => {
 		const response = await rest('PUT', `/controls/${created.id}`, {
 			token: agent.token,
 			ifMatch: read.headers.get('etag')!,
-			body: controlBody(created.slug, { status: 'implemented', position: 1 })
+			body: controlBody(created.slug, { status: 'implemented' })
 		});
 		expect(response.status).toBe(200);
 		expect(response.headers.get('cache-control')).toBe('no-store');
@@ -293,17 +292,17 @@ describe('/api/v2', () => {
 		const first = await rest('PUT', `/controls/${created.id}`, {
 			token,
 			ifMatch: `"${created.updatedAt}"`,
-			body: controlBody(created.slug, { position: 1 })
+			body: controlBody(created.slug, { status: 'implemented' })
 		});
 		expect(first.status).toBe(200);
 
 		const second = await rest('PUT', `/controls/${created.id}`, {
 			token,
 			ifMatch: first.headers.get('etag')!,
-			body: controlBody(created.slug, { position: 2 })
+			body: controlBody(created.slug, { status: 'in_progress' })
 		});
 		expect(second.status).toBe(200);
-		expect(second.body).toMatchObject({ position: 2 });
+		expect(second.body).toMatchObject({ status: 'in_progress' });
 	});
 
 	it('PUT without If-Match is 428', async () => {
@@ -639,6 +638,24 @@ describe('a service principal', () => {
 		});
 		expect(response.status).toBe(200);
 		expect(response.body).toMatchObject({ published: true });
+	});
+
+	it('an old ETag is 412 even when the text it empties was added since', async () => {
+		const { token } = await principalToken(['content:read', 'content:write']);
+		const created = await createControl(token);
+		const put = (ifMatch: string, title: string) =>
+			rest('PUT', `/controls/${created.id}/translations`, {
+				token,
+				ifMatch,
+				body: { translations: { en: { title } } }
+			});
+		const added = await put(`"${created.updatedAt}"`, 'MFA');
+		expect(added.status).toBe(200);
+
+		expectProblem(await put(`"${created.updatedAt}"`, ''), 412, 'stale');
+		const emptied = await put(added.headers.get('etag')!, '');
+		expectProblem(emptied, 422, 'invalid');
+		expect(emptied.body).toMatchObject({ field: 'title', locale: 'en', reason: 'not_removable' });
 	});
 
 	it('403 without a scope on a pending action, which a principal has none of', async () => {

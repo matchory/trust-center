@@ -115,6 +115,18 @@ async function claim(db: Db, id: string, now: Date) {
 }
 
 /**
+ * A schema drops an unknown key silently: a request stored by an earlier version could run, change
+ * nothing and be recorded as confirmed.
+ */
+function dropsAny(stored: unknown, parsed: unknown): boolean {
+	if (typeof stored !== 'object' || stored === null) return false;
+	if (typeof parsed !== 'object' || parsed === null) return true;
+	return Object.entries(stored).some(
+		([key, value]) => !(key in parsed) || dropsAny(value, (parsed as Record<string, unknown>)[key])
+	);
+}
+
+/**
  * Claim, operation and outcome are one transaction, with the operation as a savepoint: a stale input
  * is recorded as failed, and a crash leaves the action undecided.
  */
@@ -146,6 +158,13 @@ export async function confirmPendingAction(
 
 		try {
 			if (!op) throw new OpError('not_found', { detail: `no operation ${row.operation}` });
+			const parsed = op.input.safeParse(row.input);
+			if (!parsed.success || dropsAny(row.input, parsed.data)) {
+				throw new OpError('precondition', {
+					reason: 'outdated',
+					detail: 'asked for under an earlier version, which this one no longer understands'
+				});
+			}
 			await runOperation(op, actor, row.input, {
 				db: tx,
 				skipAgentMode: true,

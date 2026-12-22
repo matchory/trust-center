@@ -87,20 +87,16 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await gotoAdmin(page, '/de/admin/controls/new');
 	await page.getByTestId('control-title').fill(`ctl-${suffix}`);
 	await page.getByTestId('control-group').selectOption({ label: `Zugriffskontrolle ${suffix}` });
-	await page.getByTestId('control-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
 	await expect(page.getByTestId('translation-title-de')).toHaveValue(`ctl-${suffix}`);
 
 	await page.getByTestId('translation-title-de').fill('Mehr-Faktor-Authentifizierung');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
-
-	await page.getByTestId('control-status').selectOption('implemented');
-	await page.getByTestId('control-published').check();
-	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
-	await expect(page.getByTestId('control-status-badge')).toHaveText('Umgesetzt');
-	await expect(
-		page.getByTestId('control-status').locator('option[value="not_applicable"]')
-	).toHaveText('Nicht anwendbar');
+	await page.getByTestId('control-status-implemented').click();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
+	await expect(page.getByTestId('control-status-implemented')).toHaveText('Umgesetzt');
+	await expect(page.getByTestId('control-status-not_applicable')).toHaveText('Nicht anwendbar');
 
 	await page.goto('/de/controls');
 	await expect(page.getByTestId(`control-ctl-${suffix}`)).toBeVisible();
@@ -171,7 +167,7 @@ test('a control group that no longer exists is refused beside its field', async 
 		select.append(option);
 		(select as HTMLSelectElement).value = option.value;
 	});
-	await page.getByTestId('control-create').click();
+	await page.getByTestId('save-bar-save').click();
 
 	await expect(
 		page
@@ -366,18 +362,19 @@ test('an address another control already uses is refused beside the field, sayin
 		await gotoAdmin(page, '/de/admin/controls/new');
 		await page.getByTestId('control-title').fill(`taken-${which}-${suffix}`);
 		await page.getByTestId('control-group').selectOption({ label: `Adressen ${suffix}` });
-		await page.getByTestId('control-create').click();
+		await page.getByTestId('save-bar-save').click();
 		await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
 	}
 
 	const slugInput = page.locator('input[name="slug"]');
 	await expect(slugInput).toHaveValue(`taken-b-${suffix}`);
+	await page.getByTestId('address-edit').click();
 	await slugInput.fill(`taken-a-${suffix}`);
-	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(page.getByText('Diese Webadresse ist bereits vergeben.')).toBeVisible();
 
 	await slugInput.fill('Nicht Erlaubt!');
-	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(
 		page.getByText('Verwenden Sie nur Kleinbuchstaben, Ziffern und Bindestriche.')
 	).toBeVisible();

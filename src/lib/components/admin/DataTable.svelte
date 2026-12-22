@@ -13,8 +13,7 @@
 	} from '#lib/admin/table.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import RowMenu from '#lib/components/admin/RowMenu.svelte';
-	import SegmentedFilter from '#lib/components/ui/SegmentedFilter.svelte';
-	import Input from '#lib/components/ui/Input.svelte';
+	import ListToolbar from '#lib/components/admin/ListToolbar.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -206,26 +205,16 @@
 {/snippet}
 
 {#snippet bar()}
-	<div
-		class="flex flex-wrap items-center gap-3 {aside ? 'border-b border-line px-3 py-2' : 'pb-3'}"
-	>
-		{#if segments}
-			<SegmentedFilter {segments} active={activeSegment} testIdPrefix="{testIdPrefix}-segment" />
-		{/if}
-		{#if searchText}
-			<Input
-				data-testid="{testIdPrefix}-search"
-				value={query}
-				oninput={(event) => (query = event.currentTarget.value)}
-				placeholder={m.admin_search()}
-				class="w-64"
-			/>
-		{/if}
-		<span class="text-sm text-ink-muted tabular">
-			{m.admin_result_count({ count: visible.length, total: rows.length })}
-		</span>
-		{#if aside}<div class="ml-auto">{@render aside()}</div>{/if}
-	</div>
+	<ListToolbar
+		{segments}
+		active={activeSegment}
+		search={Boolean(searchText)}
+		bind:query
+		count={visible.length}
+		total={rows.length}
+		{testIdPrefix}
+		{aside}
+	/>
 {/snippet}
 
 {#if rows.length === 0 && empty}

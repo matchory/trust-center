@@ -451,6 +451,12 @@ exits 1 if there is one. Such a record still shows, but an edit from the
 console or an agent that sends the value back is refused until it is
 shortened.
 
+**Before any upgrade, decide what agents left waiting.** A request under
+**Waiting for you** on the Agents page is stored as the version that took it
+understood it. If the new version no longer takes one of its fields, confirming
+it is refused as outdated, nothing changes, and the agent has to ask again.
+Undecided requests lapse after 24 hours in any case.
+
 **Before upgrading to the version that adds the answer library** (migration
 `0049_answer_library`), check that the database is UTF8 (§1). The bundled
 Postgres is; for your own server, run `SHOW server_encoding;` against the
@@ -519,6 +525,26 @@ upgrade. An uploaded typeface is kept. While the previous version still runs
 beside the new one, or after going back to it, do not save the branding page
 there: it does not know the new typeface record, shows the product's typeface
 instead, and a save would drop yours.
+
+**Upgrading to the version where controls are ordered by dragging** (no
+migration): `controls.update` no longer takes `position`. **A `position` an
+older client still sends is ignored, not refused**, so a client that sorted
+controls that way stops doing so without an error. The order is now set for a
+whole group at once, with every id in the new order: `controls.reorder`
+(`PUT /api/v2/control-groups/{groupId}/controls/order`, MCP tool
+`controls_reorder`). A control moved to another group goes last there.
+
+**Upgrading to the version where a translation cannot be emptied** (no
+migration): the console, MCP and the JSON API used to accept two things and
+store nothing. A language that has a translation, sent with its required texts
+empty, is now refused as `invalid` with the reason `not_removable`, on the
+first required field and that language: no translation can be removed yet. This
+holds for `controls.set_translations`, `control_groups.update`,
+`document_categories.update` and `answer_categories.update`. A language sent
+with only an optional text (a control's description without its title) is
+refused as `invalid` on the missing field, for every type. A client that sends
+every language on each call must leave out the ones it has no text for, or send
+what is stored. A language never filled and sent empty is still accepted.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.

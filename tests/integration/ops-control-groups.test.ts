@@ -171,24 +171,6 @@ describe('control group operations', () => {
 		expect(event!.meta).toEqual({ name: 'Zugriff' });
 	});
 
-	it('a locale with a description and no name is skipped, as the console always did', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const created = await newGroup(inConsole(id));
-		const updated = (await run('control_groups.update', inConsole(id), {
-			id: created.id,
-			expectedUpdatedAt: created.updatedAt,
-			translations: { en: { name: '', description: 'Only a description' } }
-		})) as AdminGroup;
-
-		expect(updated.names.en).toBeUndefined();
-		const rows = await db
-			.select()
-			.from(schema.controlGroupTranslation)
-			.where(eq(schema.controlGroupTranslation.groupId, created.id));
-		expect(rows).toHaveLength(0);
-	});
-
 	it('an update without position keeps the position', async () => {
 		const id = await person();
 		const created = await newGroup(inConsole(id));

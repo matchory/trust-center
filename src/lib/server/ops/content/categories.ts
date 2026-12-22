@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '../sentences';
 import { and, eq, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
@@ -10,15 +12,16 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import type { ReviewType } from '../review';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	createSlug,
 	expectedUpdatedAt,
-	lockCurrent,
 	named,
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
 	positionField,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	translationsInput,
@@ -32,6 +35,9 @@ export interface CategoryKind {
 	type: string;
 	noun: string;
 	nouns: string;
+	sentences: {
+		item: (inputs: { label: string }, options: { locale: Locale }) => string;
+	};
 	short: string;
 	store: CategoryStore;
 	/** Checked under a lock, not left to the foreign key: two of the three cascade. */
@@ -44,7 +50,12 @@ export interface CategoryKind {
 
 export function categoryOperations(kind: CategoryKind) {
 	const { store } = kind;
-	const required = ['name'];
+	const translated = {
+		table: store.table,
+		owner: store.key,
+		required: ['name'],
+		...(kind.description && { optional: ['description'] })
+	};
 
 	const shape = z.object({
 		id: z.string(),
@@ -78,10 +89,7 @@ export function categoryOperations(kind: CategoryKind) {
 	});
 
 	const readNames = (translations: Record<string, Record<string, string>>) =>
-		readTranslationInput(translations, {
-			required,
-			...(kind.description && { optional: ['description'] })
-		});
+		readTranslationInput(translations, translated);
 
 	async function writeNames(db: Db, id: string, values: ReturnType<typeof readNames>) {
 		const { defaultLocale } = getConfig();
@@ -149,7 +157,7 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s position and names. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
+		summary: `Change a ${kind.noun}'s position and names. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',
@@ -171,6 +179,7 @@ export function categoryOperations(kind: CategoryKind) {
 				.from(table)
 				.where(eq(store.table.id, input.id));
 			if (!row) return null;
+			await readTranslationChange(ctx.db, input, translated);
 			const [held] = await ctx.db
 				.select({ id: kind.holds.column })
 				.from(kind.holds.column.table)
@@ -186,26 +195,27 @@ export function categoryOperations(kind: CategoryKind) {
 				((input.position !== undefined && input.position !== current.position) ||
 					readNames(input.translations).size > 0)
 		},
-		describe: (input, current) => {
+		describe: (input, current, locale) => {
 			const locales = [...readNames(input.translations).keys()];
-			const what = kind.description ? 'names and descriptions' : 'names';
+			const what = kind.description ? m.pending_change_names_descriptions : m.pending_change_names;
 			return reviewedChange(
-				`${kind.noun} ${current!.label}, which holds published ${kind.holds.word}`,
+				kind.sentences.item({ label: current!.label }, { locale }),
 				[
-					...(locales.length > 0 ? [`${what} in ${locales.join(', ')}`] : []),
+					...(locales.length > 0 ? [what({ locales: locales.join(', ') }, { locale })] : []),
 					...(input.position !== undefined && input.position !== current!.position
 						? [`position from ${current!.position} to ${input.position}`]
 						: [])
-				]
+				],
+				locale
 			);
 		},
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
-			await lockCurrent(ctx.db, store.table, input.id, input.expectedUpdatedAt);
+			const values = await readTranslationChange(ctx.db, input, translated);
 			await store.update(ctx.db, input.id, {
 				...(input.position !== undefined && { position: input.position })
 			});
-			await writeNames(ctx.db, input.id, readNames(input.translations));
+			await writeNames(ctx.db, input.id, values);
 			const result = await adminShape(ctx.db, input.id);
 			await recordEvent(ctx.db, {
 				action: `${kind.type}.updated`,

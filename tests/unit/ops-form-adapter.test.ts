@@ -2,18 +2,25 @@ import { fail, isHttpError } from '@sveltejs/kit';
 import type { AdminActionFailure } from '../../src/lib/server/admin/actions';
 import { describe, expect, it, vi } from 'vitest';
 import {
+	changedIn,
 	formAction,
 	formFailure,
-	translationsFromForm
+	saveAction,
+	translationsFromForm,
+	versionAfter
 } from '../../src/lib/server/ops/adapters/form';
 import { OpError } from '../../src/lib/server/ops/errors';
 
 // The runner needs a database; mapping what it throws does not.
 const refusal = vi.hoisted(() => ({ cause: undefined as unknown }));
 vi.mock('../../src/lib/server/ops/run', () => ({
-	runOperation: async () => {
-		throw refusal.cause;
+	runOperation: async (_op: unknown, _actor: unknown, input: unknown) => {
+		if (refusal.cause) throw refusal.cause;
+		return { ran: input };
 	}
+}));
+vi.mock('../../src/lib/server/db/instance', () => ({
+	getDb: () => ({ transaction: (run: (tx: unknown) => Promise<unknown>) => run({}) })
 }));
 
 function thrown(fn: () => unknown): unknown {
@@ -43,7 +50,9 @@ describe('formFailure maps each OpError code to the console’s failure shape', 
 	it('an invalid input’s reason → the message the pages word, and none for another', () => {
 		for (const [reason, message] of [
 			['too_long', 'too-long'],
-			['nul', 'nul']
+			['too_many', 'too-many'],
+			['nul', 'nul'],
+			['not_removable', 'not-removable']
 		] as const) {
 			expect(
 				formFailure(new OpError('invalid', { field: 'rows.3.question', reason }), 'file')
@@ -52,9 +61,6 @@ describe('formFailure maps each OpError code to the console’s failure shape', 
 		expect(formFailure(new OpError('invalid', { field: 'slug' }), 'slug').data).not.toHaveProperty(
 			'message'
 		);
-		expect(
-			formFailure(new OpError('invalid', { field: 'evidence', reason: 'too_many' }), 'slug').data
-		).not.toHaveProperty('message');
 	});
 
 	it('conflict on a value → 409 duplicate; on expectedUpdatedAt → 409 stale', () => {
@@ -142,5 +148,83 @@ describe('formAction onFailure', () => {
 			status: 409,
 			data: { field: 'slug', message: 'duplicate' }
 		});
+	});
+});
+
+describe('saveAction', () => {
+	const event = () =>
+		({
+			request: new Request('http://localhost/', { method: 'POST', body: new FormData() }),
+			locals: { staff: { id: 'staff' }, locale: 'en' },
+			getClientAddress: () => '127.0.0.1',
+			params: {}
+		}) as never;
+	const step = (input: (previous: unknown) => unknown) => ({ op: {} as never, input });
+
+	it('answers saved, handing every step’s output to onSuccess and to the next step', async () => {
+		refusal.cause = undefined;
+		const onSuccess = vi.fn();
+		const action = saveAction({
+			steps: () => [step(() => 'first'), step((previous) => ({ after: previous }))],
+			onSuccess,
+			fallbackField: 'slug'
+		});
+		expect(await action(event())).toEqual({ saved: true });
+		expect(onSuccess.mock.calls[0]![0]).toEqual([
+			{ ran: 'first' },
+			{ ran: { after: { ran: 'first' } } }
+		]);
+	});
+
+	it('is saved with no steps: nothing changed is no failure', async () => {
+		refusal.cause = new OpError('forbidden');
+		expect(await saveAction({ steps: () => [], fallbackField: 'slug' })(event())).toEqual({
+			saved: true
+		});
+	});
+
+	it('fails as formAction does: the page’s own reading first, then the default', async () => {
+		const onSuccess = vi.fn();
+		const action = saveAction({
+			steps: () => [step(() => null)],
+			onSuccess,
+			onFailure: (cause) =>
+				cause.field === 'title' ? fail<AdminActionFailure>(400, { field: 'mine' }) : undefined,
+			fallbackField: 'slug'
+		});
+		refusal.cause = new OpError('invalid', { field: 'title' });
+		expect(await action(event())).toMatchObject({ status: 400, data: { field: 'mine' } });
+		refusal.cause = new OpError('invalid');
+		expect(await action(event())).toMatchObject({ status: 400, data: { field: 'slug' } });
+		expect(onSuccess).not.toHaveBeenCalled();
+	});
+
+	it('rethrows a fault, never answering it as a refusal', async () => {
+		refusal.cause = new Error('connection lost');
+		const action = saveAction({ steps: () => [step(() => null)], fallbackField: 'slug' });
+		await expect(action(event())).rejects.toThrow('connection lost');
+	});
+});
+
+describe('what a save writes', () => {
+	const form = (...entries: [string, string][]) => {
+		const data = new FormData();
+		for (const [name, value] of entries) data.append(name, value);
+		return data;
+	};
+
+	it('is what the save bar names as changed, and everything where it names nothing', () => {
+		const changed = changedIn(form(['_changed', 'slug']));
+		expect(changed((name) => name === 'slug')).toBe(true);
+		expect(changed((name) => name === 'title.de')).toBe(false);
+		expect(changedIn(form())(() => false)).toBe(true);
+	});
+
+	it('goes against the version the step before left, or the one the page loaded', () => {
+		const loaded = form(['expectedUpdatedAt', '2026-01-01T00:00:00.000Z']);
+		expect(versionAfter(null, loaded)).toBe('2026-01-01T00:00:00.000Z');
+		expect(versionAfter({ updatedAt: '2026-01-02T00:00:00.000Z' }, loaded)).toBe(
+			'2026-01-02T00:00:00.000Z'
+		);
 	});
 });

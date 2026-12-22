@@ -50,6 +50,7 @@ describe('MCP_TOOLS', () => {
 			'controls_delete',
 			'controls_get',
 			'controls_list',
+			'controls_reorder',
 			'controls_set_translations',
 			'controls_update',
 			'document_categories_create',

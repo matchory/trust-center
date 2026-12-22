@@ -153,3 +153,16 @@ test.describe('on a small screen without JavaScript', () => {
 		await expect(page).toHaveURL(/\/de\/admin\/controls$/);
 	});
 });
+
+test('a published control the portal does not show says so, in its editor and the list', async ({
+	page
+}) => {
+	await withControl({ published: true, status: 'not_applicable' }, async ({ id }) => {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/de/admin/controls/${id}`);
+		await expect(page.getByTestId('editor-state')).toHaveText('Veröffentlicht, nicht gezeigt');
+
+		await gotoAdmin(page, '/de/admin/controls');
+		await expect(page.getByTestId(`control-${id}`)).toContainText('Veröffentlicht, nicht gezeigt');
+	});
+});

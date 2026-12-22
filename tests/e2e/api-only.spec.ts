@@ -156,7 +156,6 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 			slug: row.slug,
 			groupId,
 			status: row.status,
-			position: row.position,
 			published: true,
 			evidence: []
 		}

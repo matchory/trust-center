@@ -18,7 +18,7 @@ import {
 	staffUser
 } from '../db/schema';
 import type { Db } from '../db';
-import type { AuditEventRow } from './index';
+import { queryEvents, type AuditEventRow } from './index';
 
 /** Names are looked up at render time, because the log must never carry requester personal data. */
 export interface HistoryEntry {
@@ -42,6 +42,9 @@ export async function auditHistory(
 		sentence: auditSubjectSentence(row, names)
 	}));
 }
+
+export const subjectHistory = async (db: Db, subjectType: string, subjectId: string) =>
+	auditHistory(db, await queryEvents(db, { subjectType, subjectId, limit: 5 }));
 
 export async function resolveAuditNames(
 	db: Db,

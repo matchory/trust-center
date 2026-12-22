@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { announceTyped } from './announce-typed';
 	import { getFieldDescription } from './field-context';
 	import type { HTMLInputAttributes } from 'svelte/elements';
 
@@ -6,12 +7,15 @@
 	let {
 		invalid = false,
 		mono = false,
+		heading = false,
 		class: className = '',
 		value,
 		...rest
 	}: HTMLInputAttributes & {
 		invalid?: boolean;
 		mono?: boolean;
+		/** An editor's title: large, and without a frame until it is used. */
+		heading?: boolean;
 		value?: string | number;
 	} = $props();
 
@@ -21,12 +25,9 @@
 	const saved = $derived(value);
 	let text = $derived(saved);
 
-	// What was typed before hydration fired no event a parent could hear.
-	function announceTyped(input: HTMLInputElement) {
-		if (input.value !== input.defaultValue) {
-			input.dispatchEvent(new Event('input', { bubbles: true }));
-		}
-	}
+	const BOX = 'h-9 bg-panel px-3 text-base disabled:bg-panel-muted disabled:text-ink-faint';
+	const HEADING =
+		'w-full bg-transparent px-2 py-1 text-2xl hover:border-line focus:border-line-strong';
 </script>
 
 <input
@@ -36,7 +37,9 @@
 	bind:value={text}
 	defaultValue={saved ?? ''}
 	aria-invalid={invalid || undefined}
-	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
+	class="rounded-lg border text-ink placeholder:text-ink-faint {heading ? HEADING : BOX} {invalid
 		? 'border-danger'
-		: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
+		: heading
+			? 'border-transparent'
+			: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
 />

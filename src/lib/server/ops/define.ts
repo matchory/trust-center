@@ -6,6 +6,7 @@ import type { ConfirmedVia } from '../db/schema';
 import type { Scope } from '../../scopes';
 import { OpError } from './errors';
 import type { ReviewType } from './review';
+import type { Locale } from './sentences';
 
 export type Role = StaffRole;
 export type AgentMode = 'allowed' | 'confirm' | 'never';
@@ -61,7 +62,7 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	review?: { type: ReviewType; when: (input: z.infer<I>, current: C) => boolean };
 	/** Must lock the row it reads: the mode is decided from it before `run` writes. */
 	current?: (ctx: OpContext, input: z.infer<I>) => Promise<C>;
-	describe?: (input: z.infer<I>, current: C) => string;
+	describe?: (input: z.infer<I>, current: C, locale: Locale) => string;
 	/** Must carry the version of the row `describe` read, so a stale confirmation fails. */
 	pin?: (input: z.infer<I>, current: C) => z.infer<I>;
 	uniqueField?: string;
