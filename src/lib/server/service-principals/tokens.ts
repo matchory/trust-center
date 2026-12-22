@@ -9,22 +9,12 @@ import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { BEARER_SECRET_PREFIX, liveCredential } from './store';
 
-/**
- * A service principal's access token (S1b): `tct_…`, fifteen minutes, no
- * refresh token, as a client holding its credential can always ask again. Its
- * own table, so `oauth_token` and every query on it stay as they are, and its
- * own prefix, so `verifyAgentToken` knows which table to read without trying
- * both.
- */
 export const PRINCIPAL_TOKEN_PREFIX = 'tct_';
 
 const ACCESS_TTL_MS = 15 * 60_000;
-/** As a grant's `last_used_at`: a write per call would be a write per API call. */
 const LAST_USED_GRANULARITY_MS = 5 * 60_000;
-/** Refusals recorded for one principal in an hour, as `recordTokenRefusal` allows a grant. */
 const REFUSALS_RECORDED_PER_HOUR = 5;
 
-/** Who a principal's token acts for, and the scopes it carries that the principal still holds. */
 export interface ServiceCaller {
 	kind: 'service';
 	principalId: string;
@@ -32,17 +22,10 @@ export interface ServiceCaller {
 	scopes: Scope[];
 }
 
-/** A principal's credential for `/api/v2`: an issued token, or its static bearer secret. */
 export const isPrincipalToken = (token: string) =>
 	token.startsWith(PRINCIPAL_TOKEN_PREFIX) || token.startsWith(BEARER_SECRET_PREFIX);
 
-/**
- * The scopes a token is issued with: those the request names (RFC 6749 §3.3,
- * space-separated), or, with no `scope`, all the principal holds. A name that
- * is not a scope and one the principal does not hold are refused alike, never
- * dropped: a client that asked for a scope and silently did not get it learns
- * so only from a 403 later. Answered in the catalogue's order, duplicates once.
- */
+/** Refused, never dropped: the client would learn of a missing scope only from a later 403. */
 export function grantedScopes(requested: string | null, held: readonly Scope[]): Scope[] {
 	if (held.length === 0) throw new OAuthError('invalid_scope', 'the client holds no scope');
 	if (requested === null) return SCOPES.filter((scope) => held.includes(scope));
@@ -58,15 +41,8 @@ export function grantedScopes(requested: string | null, held: readonly Scope[]):
 	return SCOPES.filter((scope) => names.has(scope));
 }
 
-/**
- * Issues a principal's access token, with its event, in one transaction.
- *
- * Authentication read the principal and the credential a moment ago, outside
- * any lock. Both are read again here under the principal's row lock, which
- * disabling it and changing its scopes take too: a principal disabled, a
- * credential revoked or a scope removed between the two is refused rather than
- * issued a token that outlives the change by fifteen minutes.
- */
+// Read again under the principal's lock, or a token could outlive a disable, revocation or scope
+// change made since authentication.
 export async function issuePrincipalToken(
 	db: Db,
 	input: {
@@ -130,7 +106,6 @@ export async function issuePrincipalToken(
 	});
 }
 
-/** The token row with its credential and principal, whatever their state. */
 async function lookup(db: Db, token: string) {
 	const [row] = await db
 		.select({
@@ -155,12 +130,6 @@ async function lookup(db: Db, token: string) {
 	return row ?? null;
 }
 
-/**
- * Who a `tct_` token acts for at `resource`. The credential and the principal
- * are read on every call, not only at issue: revoking the credential or
- * disabling the principal ends its tokens at once, not fifteen minutes later.
- * The scopes are the token's, less any the principal has since lost.
- */
 export async function verifyPrincipalToken(
 	db: Db,
 	token: string,
@@ -170,7 +139,6 @@ export async function verifyPrincipalToken(
 	if (token.startsWith(BEARER_SECRET_PREFIX)) return verifyBearerSecret(db, token, resource, now);
 
 	const row = await lookup(db, token);
-	// As for a grant's token: one answer for the client, the description for the record.
 	if (!row) throw new OAuthError('invalid_token', 'unknown access token');
 	if (row.expiresAt <= now) throw new OAuthError('invalid_token', 'access token expired');
 	if (row.resource !== resource) {
@@ -194,14 +162,11 @@ export async function verifyPrincipalToken(
 	};
 }
 
-/** The last call, coarsened: a write per call would be a write per API call. */
 async function touchPrincipal(
 	db: Db,
 	row: { principalId: string; lastUsedAt: Date | null },
 	now: Date
 ): Promise<void> {
-	// Decided from the row already read, so a call inside the window costs no
-	// statement; the predicate still guards the write against a racing call.
 	const stale = now.getTime() - LAST_USED_GRANULARITY_MS;
 	if (row.lastUsedAt && row.lastUsedAt.getTime() >= stale) return;
 	await db
@@ -215,7 +180,6 @@ async function touchPrincipal(
 		);
 }
 
-/** The credential row of a static bearer secret with its principal, whatever their state. */
 async function bearerLookup(db: Db, secret: string) {
 	const [row] = await db
 		.select({
@@ -239,11 +203,6 @@ async function bearerLookup(db: Db, secret: string) {
 	return row ?? null;
 }
 
-/**
- * A static secret (`tcb_…`), for callers that can only send a fixed header: it
- * is presented itself, on every call, and carries all the principal's scopes.
- * It opens `/api/v2` and no other resource.
- */
 async function verifyBearerSecret(
 	db: Db,
 	secret: string,
@@ -278,12 +237,6 @@ async function verifyBearerSecret(
 	};
 }
 
-/**
- * RFC 7009 for a principal's token: that token ends, and nothing else. The
- * credential is the operator's to revoke; a client dropping one token it holds
- * must not cut off the others, or its other process mid-rotation. A static secret
- * is a credential, so presenting one here changes nothing.
- */
 export async function revokePrincipalToken(
 	db: Db,
 	token: string,
@@ -309,7 +262,6 @@ export async function revokePrincipalToken(
 	});
 }
 
-/** The refusals above as the codes an auditor reads; any other under its OAuth code. */
 const REFUSAL_REASONS: Record<string, string> = {
 	'resource differs from the token': 'wrong_resource',
 	'credential revoked': 'credential_revoked',
@@ -317,11 +269,6 @@ const REFUSAL_REASONS: Record<string, string> = {
 	'principal disabled': 'principal_disabled'
 };
 
-/**
- * A refused `tct_` token, on the terms `recordTokenRefusal` gives a grant's:
- * only a token this server issued, five a principal an hour, and never an
- * expired one, which a client presents in ordinary use before asking again.
- */
 export async function recordPrincipalTokenRefusal(
 	db: Db,
 	input: { token: string; cause: OAuthError; caller?: TokenCaller }
@@ -350,10 +297,6 @@ export async function recordPrincipalTokenRefusal(
 	});
 }
 
-/**
- * A lapsed token can only ever be refused, and nothing descends from it: no
- * refresh, no reuse to detect. Served by `service_principal_token_expires_idx`.
- */
 export async function sweepPrincipalTokens(db: Db, now: Date): Promise<void> {
 	await db.delete(servicePrincipalToken).where(lte(servicePrincipalToken.expiresAt, now));
 }

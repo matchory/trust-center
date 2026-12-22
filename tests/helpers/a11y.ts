@@ -1,14 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
-/**
- * Fails with every violation spelled out — rule, impact, and for each node the
- * selector and axe's own failure summary — because a CI log is all that a
- * failing run leaves behind, and "1 violation" cannot be acted on.
- */
 export async function expectAccessible(page: Page): Promise<void> {
-	// Contrast is measured on the face that will be drawn; a fallback face still
-	// loading has different metrics and, for a light weight, different results.
+	// Contrast depends on the face drawn; a fallback still loading gives different results.
 	await page.evaluate(async () => {
 		await document.fonts.ready;
 	});

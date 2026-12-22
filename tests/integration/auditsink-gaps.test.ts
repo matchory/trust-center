@@ -22,8 +22,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	// The batch tables refuse DELETE and TRUNCATE by design (spec §2.1); the
-	// fixture reset crosses the trigger explicitly, as the sibling suites do.
+	// The batch tables refuse DELETE and TRUNCATE.
 	await db.execute(sql`ALTER TABLE audit_batch DISABLE TRIGGER USER`);
 	await db.execute(sql`ALTER TABLE audit_batch_shipment DISABLE TRIGGER USER`);
 	await db.execute(sql`TRUNCATE TABLE audit_batch_shipment, audit_batch`);
@@ -32,7 +31,6 @@ beforeEach(async () => {
 	await awaitHorizon(db);
 });
 
-/** The `xmin` a written row carries, which the keyset and the check both read. */
 async function xminOf(seq: string): Promise<bigint> {
 	const [row] = (await db.execute(
 		sql`SELECT xmin::text AS xmin FROM audit_event WHERE seq = ${BigInt(seq)}`
@@ -42,10 +40,7 @@ async function xminOf(seq: string): Promise<bigint> {
 
 describe('findSkippedEvents', () => {
 	it('finds exactly the rows the old text ordering left behind its cursor', async () => {
-		// The state #85 fixed, rebuilt as the old reader recorded it: one
-		// transaction writes 990…1009 (or the same shape higher up), and a window
-		// of seven sorted as text takes '1000'…'1006', so the cursor is 1006 and
-		// 990…999 sit behind it, in no batch.
+		// The state a reader sorting seq as text left behind: 990…999 below the cursor, in no batch.
 		await seedCursorAtHorizon(db);
 		const marker = `gaps-${crypto.randomUUID()}`;
 		const written = await writeAcrossDigitBoundary(db, marker);
@@ -66,8 +61,6 @@ describe('findSkippedEvents', () => {
 		expect(skipped.map((event) => event.seq)).toEqual(
 			written.filter((seq) => BigInt(seq) < BigInt(cursorSeq) && seq > cursorSeq)
 		);
-		// The ten below the boundary, in this shape; named so the expectation
-		// above cannot pass by being empty.
 		expect(skipped).toHaveLength(10);
 		expect(skipped[0]!.at).toBeInstanceOf(Date);
 	});

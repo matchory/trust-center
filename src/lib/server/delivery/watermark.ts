@@ -21,22 +21,12 @@ export interface WatermarkRecipient {
 	company: string;
 	email: string;
 	at: Date;
-	/** Localized confidentiality notice, rendered in the requester's locale. */
 	notice: string;
 }
 
-/** The longest name or company the stamp draws; a row stored before the form's bound is clipped. */
+/** A row stored before the form had this bound is clipped. */
 export const STAMP_FIELD_MAX = 200;
 
-/**
- * Loads, stamps every page, and re-saves. This is why gated delivery buffers
- * rather than streams (spec §6.5): pdf-lib holds the whole document in memory.
- * The bound is MAX_UPLOAD_MB, the same ceiling that admitted the file.
- *
- * The stamp is page content rather than document metadata, because metadata is
- * trivially stripped and invisible in most viewers — a watermark that does not
- * survive a casual re-save is not evidence of anything.
- */
 export async function stampPdf(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
@@ -49,12 +39,7 @@ export async function stampPdf(
 	);
 }
 
-/**
- * `recipient` — name, company, email — never reaches the span: telemetry is
- * outside the reach of the requester-erasure path, and none of it may end up
- * there (spec §8). The page count is all this span carries, and it is not known
- * until the document is loaded, so it is set here rather than passed in.
- */
+/** The recipient never reaches the span: erasure cannot reach telemetry. */
 async function stamp(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
@@ -63,23 +48,11 @@ async function stamp(
 	maxInflatedBytes: number,
 	span: Span
 ): Promise<Uint8Array> {
-	// `ignoreEncryption` is deliberately NOT set: a document we cannot fully
-	// parse is one we cannot prove we stamped, and a silently unstamped gated
-	// download is worse than a failed one.
 	const pdf =
 		source instanceof PDFDocument ? source : await loadPdfWithinBounds(source, maxInflatedBytes);
-	// Merging decodes every page's content, which loading never did, so it has a bound of its own.
+	// Loading decodes no page content, so merging has a bound of its own.
 	const budget = { left: maxInflatedBytes };
 	span.setAttribute('document.pages', pdf.getPageCount());
-	// The same embedded typeface the record PDF draws with. A standard font is
-	// WinAnsi-only, and the name it could not encode is exactly the one this
-	// stamp exists to carry. One face, not four: the stamp draws in one, and
-	// embedding the rest would cost every gated download for nothing.
-	//
-	// An embedded face is not full Unicode either — the bundled one stops at
-	// Cyrillic, and `NDA_FONT_DIR` is the operator's answer for a script beyond
-	// it. What follows is what happens when they have not set it: the stamp
-	// degrades in the rendering rather than dropping characters (spec §6.4).
 	const font = await embedFace(pdf, fontDir, 'regular');
 	const coverage = coverageOf(font);
 
@@ -88,13 +61,8 @@ async function stamp(
 	const company = recipient.company.slice(0, STAMP_FIELD_MAX);
 	const line = `${identity} · ${company} · ${recipient.email} · ${timestamp}`;
 
-	// Every line is degraded as a whole, separators included: `·` is Latin-1 and
-	// the bundled face has it, but an operator who swapped the four files for a
-	// CJK set may not, and a stamp that boxes its own punctuation is no better
-	// than one that boxes a name. `degradeToCoverage` is idempotent, so `identity`
-	// having been through it already costs nothing.
 	const footer = degradeToCoverage(line, coverage);
-	// The band names the verified address: name and company are whatever the requester typed.
+	// The verified address: name and company are whatever the requester typed.
 	const band = degradeToCoverage(recipient.email, coverage);
 	const notice = degradeToCoverage(recipient.notice, coverage);
 
@@ -102,12 +70,7 @@ async function stamp(
 	for (const page of pdf.getPages()) {
 		const { width, height } = page.getSize();
 
-		// A diagonal, low-opacity band across the middle: survives cropping the
-		// margins, which is the obvious way to remove a footer.
-		//
-		// The width bound is measured unrotated, which is conservative rather
-		// than exact: a band at 30° takes cos 30° of its length horizontally, so
-		// a line that fits flat certainly fits rotated.
+		// Across the middle, so cropping the margins does not remove it.
 		page.drawText(band, {
 			x: width * 0.12,
 			y: height * 0.42,
@@ -118,7 +81,6 @@ async function stamp(
 			rotate: degrees(30)
 		});
 
-		// The identifying line, small and along the bottom margin.
 		page.drawText(footer, {
 			x: 28,
 			y: 22,
@@ -142,18 +104,14 @@ async function stamp(
 	// After every page, because two pages may share a content stream.
 	for (const ref of replaced) pdf.context.delete(ref);
 
-	// The delivery's identifier also goes in the trailer, where a re-save keeps it after the
-	// visible stamp is gone; `document.downloaded` records the same id.
+	// In the trailer too, where it outlives the visible stamp; `document.downloaded` records the same id.
 	const id = PDFHexString.of(deliveryId);
 	pdf.context.trailerInfo.ID = pdf.context.obj([id, id]);
 
 	return pdf.save();
 }
 
-/**
- * Merges the page's content and the stamp into one stream, so the stamp cannot be dropped on its
- * own. The replaced streams must be deleted: pointing `/Contents` back at them unstamps the page.
- */
+/** One merged stream, so the stamp cannot be dropped alone. Delete the unstamped originals. */
 function mergeContents(page: PDFPage, deliveryId: string, budget: { left: number }): PDFRef[] {
 	const { node, doc } = page;
 	const contents = node.Contents();
@@ -187,17 +145,6 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
 	return out;
 }
 
-/**
- * The name the footer draws — degraded, or the email local part when nothing of
- * the name survives.
- *
- * The degraded form attributes at least as well as the fallback would, because
- * naming the code points loses nothing: `[U+7530 U+4E2D U+592A U+90CE]` is the
- * recipient's name exactly, in a notation the face can draw. So the fallback is
- * not for an unrepresentable name — it is for a name that was never there, or
- * was only whitespace. A stamp naming a company and an address but nobody is
- * worse than a failed download.
- */
 function attribution(recipient: WatermarkRecipient, coverage: ReadonlySet<number>): string {
 	const name = degradeToCoverage(recipient.name.slice(0, STAMP_FIELD_MAX), coverage).trim();
 	if (name.length > 0) return name;

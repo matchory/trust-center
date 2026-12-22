@@ -9,7 +9,6 @@ import {
 	type PDFPageLeaf
 } from 'pdf-lib';
 
-/** A real, loadable PDF — `stampPdf` refuses anything it cannot parse. */
 export async function blankPdf(pages = 1): Promise<Uint8Array> {
 	const pdf = await PDFDocument.create();
 	for (let index = 0; index < pages; index++) pdf.addPage([595, 842]);
@@ -17,12 +16,7 @@ export async function blankPdf(pages = 1): Promise<Uint8Array> {
 	return pdf.save();
 }
 
-/**
- * A PDF whose pages actually carry text, laid out top-down so the import
- * extractor sees the vertical gaps it groups on. `size` is what makes a line a
- * heading: the grouper decides on size relative to the body text, so a fixture
- * has to vary it or every line reads as body.
- */
+/** The import tells headings from body by relative `size`, so a fixture has to vary it. */
 export async function textPdf(
 	lines: readonly { text: string; size: number }[]
 ): Promise<Uint8Array> {
@@ -40,17 +34,8 @@ export async function textPdf(
 }
 
 /**
- * The text a PDF actually draws on its pages, one drawn run per line.
- *
- * None of it appears literally in the saved bytes. pdf-lib Flate-compresses
- * every content stream, and an embedded font is written with Identity-H
- * encoding: `Tj` carries glyph indices into that one subset, not characters —
- * `Łukasz` is `<0001000200030004000500060007>`. So the only honest way to read
- * a page back is the way a viewer does it: follow `Tf` to the font in the
- * page's resources, and run its `ToUnicode` CMap over the codes. A grep over
- * the raw bytes, or one CMap applied to every font, would report confident
- * nonsense — and the strings under test here are the typed names standing in
- * for signatures.
+ * pdf-lib compresses content streams and writes glyph indices, not characters, so text is only
+ * readable through each font's own `ToUnicode` map.
  */
 export async function drawnText(bytes: Uint8Array): Promise<string> {
 	const pdf = await PDFDocument.load(bytes);
@@ -61,7 +46,6 @@ export async function drawnText(bytes: Uint8Array): Promise<string> {
 		.join('\n');
 }
 
-/** Code → string for one font, or `undefined` for a single-byte simple font. */
 type CMap = Map<number, string> | undefined;
 
 function decodePage(node: PDFPageLeaf): string {
@@ -75,7 +59,6 @@ function decodePage(node: PDFPageLeaf): string {
 	const runs: string[] = [];
 	let current: CMap;
 
-	// `/F1-0 12 Tf` selects a font; `<hex> Tj` draws with whichever is current.
 	const operators = /\/([^\s/[\]<>]+)\s+[\d.]+\s+Tf|<([0-9A-Fa-f]*)>\s*Tj/g;
 	for (const match of contentOf(node).matchAll(operators)) {
 		if (match[1] !== undefined) current = fonts.get(`/${match[1]}`);
@@ -98,11 +81,7 @@ function contentOf(node: PDFPageLeaf): string {
 		.join('\n');
 }
 
-/**
- * Only `bfchar` is read, not `bfrange`: every PDF this helper sees was written
- * by pdf-lib, which emits nothing else. A file from elsewhere would decode
- * short rather than wrong, and no test feeds it one.
- */
+/** Only `bfchar`: pdf-lib emits no `bfrange`. */
 function toUnicodeCMap(font: PDFDict): CMap {
 	const stream = font.lookup(PDFName.of('ToUnicode'));
 	if (!(stream instanceof PDFRawStream)) return undefined;
@@ -110,7 +89,7 @@ function toUnicodeCMap(font: PDFDict): CMap {
 	const cmap = new Map<number, string>();
 	const source = Buffer.from(decodePDFRawStream(stream).decode()).toString('latin1');
 	for (const [, code, target] of source.matchAll(/<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>/g)) {
-		// CMap targets are UTF-16BE; Node only decodes UTF-16LE, hence the swap.
+		// CMap targets are UTF-16BE; Node only decodes UTF-16LE.
 		cmap.set(parseInt(code!, 16), Buffer.from(target!, 'hex').swap16().toString('utf16le'));
 	}
 	return cmap;
@@ -119,8 +98,6 @@ function toUnicodeCMap(font: PDFDict): CMap {
 function decodeRun(hex: string, cmap: CMap): string {
 	const bytes = Buffer.from(hex, 'hex');
 
-	// A simple font — one of pdf-lib's WinAnsi standard fourteen — writes one
-	// byte per character; a composite font writes two-byte codes.
 	if (!cmap) return bytes.toString('latin1');
 
 	let text = '';

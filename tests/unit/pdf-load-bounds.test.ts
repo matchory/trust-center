@@ -9,7 +9,6 @@ import {
 const KB = 1024;
 const BOUND = 256 * KB;
 
-/** A one-page PDF whose page dictionary lives in an object stream, written with `filter`. */
 function objectStreamPdf(filter: string, encoded: Uint8Array, before = ''): Uint8Array {
 	const objects = [
 		before,
@@ -29,7 +28,6 @@ function objectStreamPdf(filter: string, encoded: Uint8Array, before = ''): Uint
 	);
 }
 
-/** The object stream's body: the page, then `padding` spaces. */
 const body = (padding: number) =>
 	Buffer.concat([
 		Buffer.from('3 0 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>'),
@@ -50,7 +48,7 @@ function runLength(data: Buffer): Uint8Array {
 	return new Uint8Array([...out, 128]);
 }
 
-/** LZW as pdf-lib reads it, literal codes only, cleared before the codes widen past nine bits. */
+/** LZW as pdf-lib reads it: literal codes only, cleared before the codes widen past nine bits. */
 function lzw(data: Buffer): Uint8Array {
 	const codes = [256];
 	for (const [index, byte] of data.entries()) {
@@ -86,7 +84,6 @@ const pastItsStart = (data: Buffer) =>
 		])
 	);
 
-/** The page is read from inside the object stream, so this proves it was decoded. */
 const loads = async (pdf: Uint8Array) =>
 	expect((await loadPdfWithinBounds(pdf, BOUND)).getPage(0).getWidth()).toBe(595);
 const refused = (pdf: Uint8Array) =>

@@ -25,13 +25,14 @@ services:
       # makes Docker remove it from the container, the image's own ENV included,
       # and adapter-node's 512K default would then refuse uploads before the
       # upload route's own limit could.
-      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-32M}
+      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-40M}
       # Every other setting docs/self-hosting.md documents, passed through by name
       # from .env. One left out of .env is absent in the container and the app's
       # own default applies; that removal is why nothing the image sets is listed
       # here. Not env_file: .env.example is also the development file, and its
       # STORAGE_DIR would move uploads off the volume. STORAGE_DIR and PORT are
       # fixed by the image, the volume and the port below.
+      DATABASE_POOL_MAX:
       # Setting STORAGE_S3_BUCKET and its companions moves uploads to a bucket
       # (docs/self-hosting.md §6); the storage volume then holds nothing.
       STORAGE_S3_BUCKET:
@@ -85,6 +86,7 @@ services:
       MCP_ENABLED:
       API_ENABLED:
       SCIM_ENABLED:
+      GOOGLE_FONTS_ENABLED:
       AGENT_SIGNIN_MAX_AGE_DAYS:
       MCP_RATE_LIMIT_PER_MINUTE:
       ADDRESS_HEADER:
@@ -109,7 +111,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:19-alpine
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: unless-stopped
     environment:
       POSTGRES_USER: trustcenter

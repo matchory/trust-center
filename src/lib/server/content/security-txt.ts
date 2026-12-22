@@ -1,15 +1,5 @@
 import type { Branding } from './branding';
 
-/**
- * A year after the last save: RFC 9116 asks for an `Expires` under a year out,
- * and a deployment that is saved at least yearly keeps its security.txt fresh.
- * The settings page and the file both call this, so the date an operator is
- * shown is the date the file carries. A 29 February rolls to 1 March.
- *
- * Null before the first save, and for a value that is not a date: a contact
- * stored before `savedAt` existed has no honest expiry, so the file stays
- * unpublished until the operator re-saves the branding form.
- */
 export function securityTxtExpiry(savedAt: string | null): Date | null {
 	if (!savedAt) return null;
 	const expires = new Date(savedAt);
@@ -18,17 +8,10 @@ export function securityTxtExpiry(savedAt: string | null): Date | null {
 	return expires;
 }
 
-// The format is one field per line. The branding schema and the config already
-// reject these values, but a forged second line here would be a forged field in
-// a public security statement, so this does not lean on either.
+// Checked again here: a line break would forge a field in the file.
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 
-/**
- * RFC 9116 file for the operator's security contact, or null when there is
- * nothing honest to publish: no contact, no usable expiry, an expiry already
- * past (the RFC says an expired file must not be used), or a value that would
- * break the line format.
- */
+/** RFC 9116 forbids using an expired file, so none is served. */
 export function securityTxt(input: {
 	branding: Branding;
 	baseUrl: string;

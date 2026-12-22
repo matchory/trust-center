@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ContactSentence from '#lib/components/portal/ContactSentence.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -12,7 +13,7 @@
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.portal_verify_title()}
+	title={data.confirming ? m.portal_verify_title() : m.portal_verify_sign_in_title()}
 	description={m.portal_verify_why()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
@@ -23,10 +24,6 @@
 
 <div class="max-w-[620px] pt-4">
 	{#if form?.failed}
-		<!-- One outcome for an expired, used, unknown or throttled link, and it
-		     says which of them none of the time (spec §6.9). The first way out is
-		     the resume form, which helps anybody who has confirmed an address
-		     before; somebody who never did needs the request form itself. -->
 		<section data-testid="verify-failed" aria-labelledby="verify-failed-title">
 			<h1 id="verify-failed-title" class="p-title">{m.portal_verify_failed_title()}</h1>
 			<p class="mt-4 p-lead text-ink-muted">{m.portal_verify_failed_body()}</p>
@@ -37,22 +34,28 @@
 						{m.portal_verify_failed_resume()}
 					</a>
 				</li>
-				<li>
-					<a href={requestHref} data-testid="verify-failed-new" class="p-link">
-						{m.portal_verify_failed_new()}
-					</a>
-				</li>
+				{#if data.hasGatedDocuments}
+					<li>
+						<a href={requestHref} data-testid="verify-failed-new" class="p-link">
+							{m.portal_verify_failed_new()}
+						</a>
+					</li>
+				{:else if data.branding.contactEmail}
+					<li data-testid="verify-failed-contact">
+						<ContactSentence email={data.branding.contactEmail} />
+					</li>
+				{/if}
 			</ul>
 		</section>
 	{:else}
-		<h1 class="p-title">{m.portal_verify_title()}</h1>
+		<h1 class="p-title text-balance">
+			{data.confirming ? m.portal_verify_title() : m.portal_verify_sign_in_title()}
+		</h1>
 		<p class="mt-4 p-lead text-ink-muted">{m.portal_verify_why()}</p>
-		<!-- POST, not GET: a link scanner following the URL must not be able to
-		     consume the token before the person reading the mail does. -->
 		<form method="POST" class="mt-8">
 			<input type="hidden" name="token" value={data.token} />
 			<Button type="submit" variant="action" data-testid="verify-confirm">
-				{m.portal_verify_confirm()}
+				{data.confirming ? m.portal_verify_confirm() : m.portal_verify_sign_in()}
 			</Button>
 		</form>
 	{/if}

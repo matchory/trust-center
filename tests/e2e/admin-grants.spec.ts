@@ -2,8 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessGrant, ndaTemplateVersion } from '../../src/lib/server/db/schema';
-import { seedAgreement, seedInertGrant, seedRequester } from '../setup/fixtures';
+import { accessGrant, accessGroup, ndaTemplateVersion } from '../../src/lib/server/db/schema';
+import {
+	gateGrantBehind,
+	seedAgreement,
+	seedGrant,
+	seedInertGrant,
+	seedRequester
+} from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -22,15 +28,7 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-/**
- * A live grant waiting on one agreement, built through the server modules
- * rather than the admin forms: what these cases are about is the grants screen,
- * and driving nine editors to reach it would make them a test of the editors.
- *
- * Both enabled locales get a body — this deployment runs `LOCALES=de,en`, and a
- * version missing one is not renderable, which is the state the *blocked* case
- * has to create on purpose rather than by accident.
- */
+/** A body in both locales: a version missing one is not renderable. */
 async function inertGrant(): Promise<{ grantId: string; templateId: string; email: string }> {
 	const stamp = randomUUID().slice(0, 8);
 	const { templateId } = await seedAgreement(db, {
@@ -40,14 +38,13 @@ async function inertGrant(): Promise<{ grantId: string; templateId: string; emai
 	const email = `grants-e2e-${stamp}@grants-e2e.example`;
 	const requesterId = await seedRequester(db, { email });
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+	await gateGrantBehind(db, { grantId, templateId });
 
 	return { grantId, templateId, email };
 }
 
 test('a grant has a detail view, and it holds what the narrow table sheds', async ({ page }) => {
-	// `GRANT-DETAIL-MISSING`: A9 sheds Firma and Erteilt "into the detail view",
-	// and until this route existed they were shed into nowhere.
-	const { grantId, email } = await inertGrant();
+	const { grantId, templateId, email } = await inertGrant();
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/grants/${grantId}`);
@@ -55,18 +52,53 @@ test('a grant has a detail view, and it holds what the narrow table sheds', asyn
 	await expect(page.getByTestId('grant-detail-granted')).not.toBeEmpty();
 	await expect(page.getByTestId('grant-detail-company')).not.toBeEmpty();
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Zustimmung ausstehend');
-	// The record segment is the route's to supply, and its text is the same
-	// string the <h1> shows, so the bar and the heading cannot disagree (§7.3).
 	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText(email);
 
-	// The frozen set, with each agreement's disposition — the half of a decision
-	// an auditor asks about.
 	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Erforderlich');
+	await expect(page.getByTestId('grant-detail-current')).toContainText('Noch nicht zugestimmt');
+	await expect(page.getByTestId('grant-detail-due')).toBeVisible();
+
+	await db
+		.update(accessGroup)
+		.set({ ndaTemplateId: null })
+		.where(eq(accessGroup.ndaTemplateId, templateId));
+	await gotoAdmin(page, `/en/admin/grants/${grantId}`);
+	await expect(page.getByTestId('grant-detail-current')).toHaveText('No agreement is needed.');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Ready to start');
+	await expect(page.getByTestId('grant-detail-due')).toHaveCount(0);
+	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Required');
+	await gotoAdmin(page, '/en/admin/grants');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Ready to start');
+});
+
+test('grants with no end date sort last by expiry, whichever way', async ({ page }) => {
+	const waiting = await inertGrant();
+	const requesterId = await seedRequester(db, {
+		email: `dated-${randomUUID()}@grants-e2e.example`
+	});
+	const dated = await seedGrant(db, { requesterId });
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants?segment=all');
+	const ids = () =>
+		page
+			.locator('tr[data-testid^="grant-"]')
+			.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-testid')));
+
+	const header = page.getByRole('columnheader', { name: 'Access ends' });
+	for (const direction of ['ascending', 'descending']) {
+		while ((await header.getAttribute('aria-sort')) !== direction) {
+			await page.getByTestId('grant-sort-expiresAt').click();
+		}
+		const order = await ids();
+		expect(order).toContain(`grant-${dated}`);
+		expect(order.indexOf(`grant-${dated}`), direction).toBeLessThan(
+			order.indexOf(`grant-${waiting.grantId}`)
+		);
+	}
 });
 
 test('a grant id that is not a uuid is a 404, not a 500', async ({ page }) => {
-	// An unvalidated parameter reaches Postgres as a cast error, and the page
-	// that should have said no 500s instead (precedent: ?/revoke).
 	await signInAsAdmin(page);
 
 	const response = await page.goto('/de/admin/grants/not-a-uuid');
@@ -75,45 +107,36 @@ test('a grant id that is not a uuid is a 404, not a 500', async ({ page }) => {
 });
 
 test('a blocked grant says so in its badge and in a row of its own', async ({ page }) => {
-	// §4's first drift, on A4: the agreement was renderable when the grant was
-	// minted and stopped being so afterwards. §5.3: the problem gets its own
-	// full-width row directly under the grant it belongs to — never a red
-	// sentence squeezed into a cell.
 	const { grantId, templateId } = await inertGrant();
 	await db
 		.update(ndaTemplateVersion)
 		.set({ retiredAt: new Date() })
 		.where(eq(ndaTemplateVersion.templateId, templateId));
 
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/de/admin/grants');
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/de/admin/grants');
 
-	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Blockiert');
-	// The sub-row's id is the row's plus `-problem`: `DataTable` composes row ids
-	// with no `-row-` segment, so reusing the row's own would make every
-	// existing row assertion a strict-mode violation.
-	await expect(page.getByTestId(`grant-${grantId}-problem`)).toBeVisible();
-	// The blocked sentence kept its id when it moved out of the cell (spec §10).
-	await expect(page.getByTestId(`grant-blocked-${grantId}`)).toBeVisible();
+		await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Blockiert');
+		await expect(page.getByTestId(`grant-${grantId}-problem`)).toBeVisible();
+		await expect(page.getByTestId(`grant-blocked-${grantId}`)).toBeVisible();
 
-	// A blocked grant is live, so it rests under *Active* — which is where an
-	// operator meets it, and where its badge and sub-row say what is wrong.
-	//
-	// There is no Blocked pill any more. A4 draws none (phase 6), and the filter
-	// was a fourth way of saying what the badge, the sub-row and the Overview's
-	// own tile already say.
-	await expect(page.getByTestId(`grant-${grantId}`)).toBeVisible();
+		await expect(page.getByTestId(`grant-${grantId}`)).toBeVisible();
 
-	// The segments still carry their state in the query string, and it still
-	// survives a reload — §11 asks for that assertion, on whichever pills exist.
-	await page.getByTestId('grant-segment-ended').click();
-	await expect(page).toHaveURL(/\?segment=ended$/);
-	await page.reload();
-	await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
+		await page.getByTestId('grant-segment-ended').click();
+		await expect(page).toHaveURL(/\?segment=ended$/);
+		await page.reload();
+		await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
+	} finally {
+		// Left gated, the document refuses other specs' invitations to its whole tier.
+		await db
+			.update(accessGroup)
+			.set({ ndaTemplateId: null })
+			.where(eq(accessGroup.ndaTemplateId, templateId));
+	}
 });
 
 test('a revoked grant stays visible, struck through, with the date it ended', async ({ page }) => {
-	// §9.3, and the reason: these screens get printed into audit packs.
 	const { grantId } = await inertGrant();
 	await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
 
@@ -124,8 +147,6 @@ test('a revoked grant stays visible, struck through, with the date it ended', as
 	await expect(row).toBeVisible();
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Widerrufen');
 	await expect(page.getByTestId(`grant-revoked-${grantId}`)).toContainText('Widerrufen am');
-	// Struck through, which is how the row reads as ended rather than as one of
-	// the live ones it sits between.
 	await expect(row).toHaveClass(/line-through/);
 });
 
@@ -135,8 +156,6 @@ test('the grants list links each row to its detail view', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/grants');
 
-	// `exact`: the row's Open action is named "Öffnen: {email}", and a substring
-	// match would find both links.
 	await page
 		.getByTestId(`grant-${grantId}`)
 		.getByRole('link', { name: email, exact: true })
@@ -150,9 +169,65 @@ test('an invitation to an address longer than a mail server accepts is refused',
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/grants/new');
 
-	// Well formed, so length is the only thing refusing it.
-	await page.getByTestId('invite-email').fill(`long@${'a.'.repeat(300)}example`);
+	// Well formed, so only its length refuses it.
+	const long = `long@${'a.'.repeat(300)}example`;
+	await page.getByTestId('invite-email').fill(long);
+	await page.getByTestId('invite-email').press('Enter');
 	await page.getByTestId('invite-send').click();
 
-	await expect(page.getByTestId('invite-error')).toBeVisible();
+	await expect(page.getByTestId('invite-email')).toHaveValue(long);
+	await expect(page.getByTestId('invite-email-problem')).toBeVisible();
+	await expect(page.getByTestId('invite-email-chip')).toHaveCount(0);
+});
+
+test('a grant whose term has not begun can be revoked, in the list and on its page', async ({
+	page
+}) => {
+	const inList = await inertGrant();
+	const onPage = await inertGrant();
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, '/en/admin/grants');
+	await page.getByTestId(`grant-actions-${inList.grantId}`).click();
+	await page.getByTestId(`grant-revoke-${inList.grantId}`).click();
+	await expect(
+		page.getByText(`The access approved for ${inList.email} will not begin.`)
+	).toBeVisible();
+	await page.getByTestId(`grant-revoke-${inList.grantId}-confirm`).click();
+	await expect(page.getByTestId(`grant-revoked-${inList.grantId}`)).toBeVisible();
+	await expect(page).toHaveURL(/segment=all/);
+	await expect(page.getByTestId(`grant-state-${inList.grantId}`)).toHaveText('Revoked');
+
+	await gotoAdmin(page, `/de/admin/grants/${onPage.grantId}`);
+	await page.getByTestId('grant-revoke').click();
+	await expect(
+		page.getByText(`Der für ${onPage.email} genehmigte Zugang beginnt nicht.`)
+	).toBeVisible();
+	await page.getByTestId('grant-revoke-confirm').click();
+	await expect(page.getByTestId(`grant-state-${onPage.grantId}`)).toHaveText('Widerrufen');
+	await expect(page.getByTestId('grant-revoke')).toHaveCount(0);
+
+	for (const { grantId } of [inList, onPage]) {
+		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
+		expect(row!.revokedAt).not.toBeNull();
+	}
+});
+
+test('a grant that will still start is not listed as ended', async ({ page }) => {
+	const { grantId, templateId } = await inertGrant();
+	await db
+		.update(accessGroup)
+		.set({ ndaTemplateId: null })
+		.where(eq(accessGroup.ndaTemplateId, templateId));
+	await db
+		.update(accessGrant)
+		.set({ acceptanceDueAt: new Date(Date.now() - 60_000) })
+		.where(eq(accessGrant.id, grantId));
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Ready to start');
+	await gotoAdmin(page, '/en/admin/grants?segment=ended');
+	await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
+	await expect(page.getByTestId(`grant-${grantId}`)).toHaveCount(0);
 });

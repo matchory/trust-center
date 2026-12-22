@@ -12,11 +12,7 @@ export interface ReaderOptions {
 	maxBytes: number;
 }
 
-/**
- * The cursor is the greatest `(cursor_xmin, cursor_seq)` in audit_batch — the
- * batch table IS the cursor (spec §2.1), so there is no state in which the
- * cursor has advanced past rows no batch describes.
- */
+/** The batch table is the cursor, so it can never pass rows that no batch describes. */
 export async function readCursor(tx: Db): Promise<{ xmin: bigint; seq: bigint }> {
 	const rows = (await tx.execute(sql`
 		SELECT cursor_xmin::text AS xmin, cursor_seq::text AS seq
@@ -29,26 +25,8 @@ export async function readCursor(tx: Db): Promise<{ xmin: bigint; seq: bigint }>
 	return head ? { xmin: BigInt(head.xmin), seq: BigInt(head.seq) } : { xmin: 0n, seq: 0n };
 }
 
-/**
- * Reads one window and, if it qualifies, records a batch.
- *
- * A batch is built when the window is full, when its oldest row is older than
- * maxAge, or when the body would exceed maxBytes. Without the age rule the row
- * limit is only a maximum: at this system's volume — thousands of audit events
- * a month against a periodic tick — a mostly-empty window would ship as its
- * own batch, which is an undeletable object per row rather than per window
- * (spec §3.2).
- *
- * The keyset invariant is subsystem A's (fanOut's docstring, egress/fanout.ts)
- * and is why this is correct: the cursor is only ever set to a row whose xmin
- * was strictly below the horizon read in this same call, so every unconsumed
- * row has a key strictly greater than the cursor. This reader reimplements the
- * window without A's per-endpoint filtering; it does not import from egress/
- * (spec §1.1 — both subsystems answer "which rows are final" the same way,
- * without sharing code that crosses the subsystem boundary).
- */
+/** Waits for a full window or an aged row, as each batch is an undeletable object. */
 export async function buildBatch(tx: Db, options: ReaderOptions): Promise<SinkBatch | null> {
-	// Independent of each other, so one round trip rather than two.
 	const [horizon, cursor] = await Promise.all([currentHorizon(tx), readCursor(tx)]);
 
 	const window = (await tx.execute(sql`
@@ -67,9 +45,7 @@ export async function buildBatch(tx: Db, options: ReaderOptions): Promise<SinkBa
 
 	if (window.length === 0) return null;
 
-	// Trimmed to the byte cap before deciding whether the batch qualifies: meta
-	// is unbounded jsonb, so without this both the body and the eventual PUT are
-	// unbounded (spec §3.2).
+	// `meta` is unbounded, so the body has to be capped by bytes too.
 	let rows = window;
 	let serialized = serializeBatch(rows);
 

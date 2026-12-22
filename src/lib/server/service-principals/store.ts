@@ -11,22 +11,16 @@ import {
 	servicePrincipalCredential,
 	servicePrincipalLabel
 } from '../db/schema';
+import { toLf } from '../http/read-form';
 import type { CredentialKind } from '../db/schema/service-principals';
 import type { PrincipalAlg } from './keys';
 
-/** Two, so a credential can be replaced without a moment of having none. */
 export const LIVE_CREDENTIAL_LIMIT = 2;
 
-/** What a static bearer secret starts with. */
 export const BEARER_SECRET_PREFIX = 'tcb_';
 
 const staffActor = (id: string) => ({ type: 'staff' as const, id });
 
-/**
- * A credential that may still authenticate: not revoked and not past its
- * expiry. The one definition the limit, client authentication and token
- * issuance all read, so they cannot disagree about which credentials count.
- */
 export const liveCredential = (at: Date | SQL = sql`now()`) =>
 	and(
 		isNull(servicePrincipalCredential.revokedAt),
@@ -39,7 +33,6 @@ export async function createPrincipal(
 		name: string;
 		description: string;
 		scopes: Scope[];
-		/** Which labels `facts:write` may report (spec §5.3). Empty reports nothing. */
 		labelIds: string[];
 		byStaffId: string;
 	}
@@ -84,8 +77,6 @@ export async function updatePrincipal(
 	}
 ): Promise<boolean> {
 	return db.transaction(async (tx) => {
-		// Locked so `previousScopes` is the value this update replaces, not one a
-		// concurrent update has since changed.
 		const [current] = await tx
 			.select({
 				name: servicePrincipal.name,
@@ -97,8 +88,7 @@ export async function updatePrincipal(
 			.for('update');
 		if (!current) return false;
 
-		// The log is append-only: a save that changes nothing (a double submit, a
-		// form saved as it stood) writes no event. Scopes compare as a set.
+		// The log is append-only, so a save that changes nothing writes no event.
 		const sameScopes =
 			current.scopes.length === new Set(input.scopes).size &&
 			input.scopes.every((scope) => current.scopes.includes(scope));
@@ -108,7 +98,7 @@ export async function updatePrincipal(
 			input.labelIds.every((id) => labels.includes(id));
 		if (
 			current.name === input.name &&
-			current.description === input.description &&
+			toLf(current.description) === toLf(input.description) &&
 			sameScopes &&
 			sameLabels
 		) {
@@ -146,7 +136,6 @@ export async function updatePrincipal(
 	});
 }
 
-/** True when the principal exists, whether or not anything changed. */
 export async function setPrincipalDisabled(
 	db: Db,
 	input: { id: string; disabled: boolean; byStaffId: string }
@@ -159,8 +148,6 @@ export async function setPrincipalDisabled(
 			.for('update');
 		if (!current) return false;
 
-		// The log is append-only: an event for a call that changed nothing would
-		// be permanent noise, so a double submit writes none.
 		if ((current.disabledAt !== null) === input.disabled) return true;
 
 		await tx
@@ -181,10 +168,7 @@ export async function setPrincipalDisabled(
 
 type Added = { credentialId: string } | 'limit' | null;
 
-/**
- * The principal row is locked before the live credentials are counted: two
- * adds that each counted one and then each inserted would leave three.
- */
+/** The principal is locked before the count, or two adds could both pass the limit. */
 async function addCredential(
 	db: Db,
 	input: {
@@ -238,19 +222,16 @@ async function addCredential(
 	});
 }
 
-/** The secret is returned once; only its SHA-256 is kept. */
 export async function addSecretCredential(
 	db: Db,
 	input: {
 		principalId: string;
 		expiresAt: Date | null;
 		byStaffId: string;
-		/** `bearer` is presented on every call; `secret` only at the token endpoint. */
 		kind?: 'secret' | 'bearer';
 	}
 ): Promise<{ credentialId: string; secret: string } | 'limit' | null> {
 	const kind = input.kind ?? 'secret';
-	// Two prefixes, so neither can be presented as the other.
 	const secret = newSecret(kind === 'bearer' ? BEARER_SECRET_PREFIX : 'tcs_');
 	const added = await addCredential(db, {
 		...input,
@@ -296,8 +277,6 @@ export async function revokeCredential(
 			)
 			.for('update');
 		if (!current) return false;
-		// Already revoked: the answer is the same and a second event would
-		// record something that did not happen.
 		if (current.revokedAt) return true;
 
 		await tx
@@ -317,8 +296,7 @@ export async function revokeCredential(
 	});
 }
 
-// Named columns, so the digest and the key's raw members can never reach a
-// page by a `select()` that grew.
+// Named columns, so a grown `select()` cannot bring the digest to a page.
 const credentialColumns = {
 	id: servicePrincipalCredential.id,
 	principalId: servicePrincipalCredential.principalId,
@@ -368,7 +346,6 @@ export async function getPrincipal(db: Db, id: string) {
 	return { ...withOwn!, labelIds };
 }
 
-/** The labels this client may report; read by the facts endpoint and the console. */
 export async function principalLabelIds(db: Db, principalId: string): Promise<string[]> {
 	const rows = await db
 		.select({ labelId: servicePrincipalLabel.labelId })
@@ -378,10 +355,7 @@ export async function principalLabelIds(db: Db, principalId: string): Promise<st
 	return rows.map((row) => row.labelId);
 }
 
-/**
- * Replaces the set and answers what was stored: a label deleted since the form
- * was rendered is left out, which can only narrow what the client may report.
- */
+/** A label deleted since the form was rendered would fail the foreign key. */
 async function setLabels(db: Db, principalId: string, labelIds: string[]): Promise<string[]> {
 	await db.delete(servicePrincipalLabel).where(eq(servicePrincipalLabel.principalId, principalId));
 	if (labelIds.length === 0) return [];

@@ -9,6 +9,7 @@ import {
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { publishedDocument } from './documents';
+import { lastPosition, writeOrder } from './positions';
 import {
 	document,
 	documentFile,
@@ -17,18 +18,11 @@ import {
 } from '../db/schema';
 import type { PublicPostureStatement } from '../../portal/stand';
 
-/** On the portal at all; exported so the "last updated" date counts by the list's own rule. */
 export function publishedPosture() {
 	return eq(postureStatement.published, true);
 }
 
-/**
- * Published statements in operator order, at most six.
- *
- * A statement with no translation in either the visitor's or the default locale
- * is left out rather than returned blank, and the cap is applied after that, so
- * an untranslated row never takes one of the six places from a readable one.
- */
+/** The cap is applied after untranslated rows are dropped, so none of them takes a place. */
 export async function listPublicPostureStatements(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -60,9 +54,6 @@ export async function listPublicPostureStatements(
 			: db
 					.select({ id: document.id, tier: document.tier })
 					.from(document)
-					// A draft or archived document is not offered at all: the
-					// request tier's own page would 404 it, so a link to it is a
-					// dead end the visitor cannot tell from a working one.
 					.where(and(inArray(document.id, documentIds), publishedDocument())),
 		documentIds.length === 0
 			? Promise.resolve([])
@@ -122,10 +113,7 @@ function resolveLink(
 		const target = documents.find((item) => item.id === row.linkDocumentId);
 		if (!target) return null;
 
-		// A gated document's file id never leaves the server: the documents list
-		// withholds it, and this is public page data. For a public one it is null
-		// when there is no file in the visitor's locale or the default, and the
-		// panel then offers no link rather than a download that would 404.
+		// This is public page data: a gated document's file id must not reach it.
 		const file =
 			target.tier !== 'public'
 				? null
@@ -162,10 +150,14 @@ export interface AdminPosture {
 	translations: { locale: string; label: string; statement: string }[];
 }
 
-export async function listPostureForAdmin(db: Db): Promise<AdminPosture[]> {
+export async function listPostureForAdmin(
+	db: Db,
+	only: { id?: string } = {}
+): Promise<AdminPosture[]> {
 	const rows = await db
 		.select()
 		.from(postureStatement)
+		.where(only.id ? eq(postureStatement.id, only.id) : undefined)
 		.orderBy(asc(postureStatement.position), asc(postureStatement.slug));
 	if (rows.length === 0) return [];
 
@@ -191,16 +183,13 @@ export async function listPostureForAdmin(db: Db): Promise<AdminPosture[]> {
 }
 
 export async function getPostureForAdmin(db: Db, id: string): Promise<AdminPosture | null> {
-	return (await listPostureForAdmin(db)).find((row) => row.id === id) ?? null;
+	return (await listPostureForAdmin(db, { id }))[0] ?? null;
 }
 
-export async function createPosture(
-	db: Db,
-	input: { slug: string; position?: number }
-): Promise<string> {
+export async function createPosture(db: Db, input: { slug: string }): Promise<string> {
 	const [row] = await db
 		.insert(postureStatement)
-		.values({ ...input, position: input.position ?? 0 })
+		.values({ ...input, position: lastPosition(postureStatement.position) })
 		.returning({ id: postureStatement.id });
 
 	if (!row) throw new Error('failed to insert posture statement');
@@ -218,18 +207,41 @@ export async function updatePosture(
 		linkSection: PortalSectionKey | null;
 		linkUrl: string | null;
 		published: boolean;
-		position: number;
-	}>
+	}> & { last?: boolean }
 ): Promise<boolean> {
+	const { last, ...values } = input;
 	const changed = await db
 		.update(postureStatement)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...values,
+			...(last && { position: lastPosition(postureStatement.position) }),
+			updatedAt: new Date()
+		})
 		.where(eq(postureStatement.id, id))
 		.returning({ id: postureStatement.id });
 	return changed.length > 0;
 }
 
-/** Whether a row went: the caller records the deletion only when one did. */
+/** The caller holds a lock on every row. */
+export async function reorderPosture(
+	db: Db,
+	ids: readonly string[],
+	flipped: { published: string[]; withdrawn: string[] }
+): Promise<void> {
+	await writeOrder(db, postureStatement, ids);
+	const flip = (rows: string[], published: boolean) =>
+		db
+			.update(postureStatement)
+			.set({ published, updatedAt: new Date() })
+			.where(inArray(postureStatement.id, rows));
+	await flip(flipped.withdrawn, false);
+	await flip(flipped.published, true);
+}
+
+export async function stampHome(db: Db): Promise<void> {
+	await db.update(postureStatement).set({ homeChangedAt: new Date() }).where(publishedPosture());
+}
+
 export async function deletePosture(db: Db, id: string): Promise<boolean> {
 	const gone = await db
 		.delete(postureStatement)

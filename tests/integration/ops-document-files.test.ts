@@ -6,14 +6,10 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
-/**
- * The document file operations (operations spec §Operations): an agent sends
- * a file as base64, and what it stores, records and refuses is what the
- * console's upload does.
- */
 let storageDir: string;
+const people = trackPeople();
 const MAX_PAGES = 3;
 
 beforeAll(async () => {
@@ -33,107 +29,32 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
-}
-
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
 const documents: string[] = [];
 const categories: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
-	// Documents first: they reference the categories, and their files cascade.
+	const { db, schema } = await opsModules();
+	// Documents first: they reference the categories.
 	if (documents.length > 0) {
 		await db.delete(schema.document).where(inArray(schema.document.id, documents));
 	}
 	if (categories.length > 0) {
 		await db.delete(schema.documentCategory).where(inArray(schema.documentCategory.id, categories));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
 }
 
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
-}
-
 type AdminDocument = { id: string; slug: string; updatedAt: string };
 
 async function newDocument(actor: Actor): Promise<AdminDocument> {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const [category] = await db
 		.insert(schema.documentCategory)
 		.values({ slug: `ops-files-cat-${randomUUID().slice(0, 8)}` })
@@ -149,14 +70,13 @@ async function newDocument(actor: Actor): Promise<AdminDocument> {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
 		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, subjectId)));
 }
 
-/** Every object under STORAGE_DIR, which is what "stores nothing" counts. */
 async function storedObjects(): Promise<number> {
 	const entries = await readdir(storageDir, { recursive: true, withFileTypes: true });
 	return entries.filter((entry) => entry.isFile()).length;
@@ -170,7 +90,6 @@ async function pdf(pages = 1): Promise<Uint8Array> {
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64');
 
-/** Whether the object under `key` is still in STORAGE_DIR. */
 async function stored(key: string): Promise<boolean> {
 	return stat(join(storageDir, key)).then(
 		() => true,
@@ -179,7 +98,7 @@ async function stored(key: string): Promise<boolean> {
 }
 
 async function storageKeyOf(fileId: string): Promise<string> {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const [row] = await db
 		.select({ key: schema.documentFile.storageKey })
 		.from(schema.documentFile)
@@ -187,17 +106,13 @@ async function storageKeyOf(fileId: string): Promise<string> {
 	return row!.key;
 }
 
-/**
- * Runs `body` while deleting the row of `table` whose id is `id` fails at
- * COMMIT: a deferred constraint trigger, so every statement of the
- * transaction, the audit event included, has run when it refuses.
- */
+/** A deferred trigger, so every statement, the audit event included, has run when COMMIT refuses. */
 async function failingCommit(
 	table: 'document' | 'document_file',
 	id: string,
 	body: () => Promise<unknown>
 ) {
-	const { db } = await modules();
+	const { db } = await opsModules();
 	const name = `refuse_commit_${randomUUID().replaceAll('-', '')}`;
 	await db.execute(
 		sql.raw(`
@@ -217,8 +132,8 @@ async function failingCommit(
 
 describe('document file operations', () => {
 	it('upload_file stores the bytes and logs document_file.uploaded naming the agent', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const bytes = await pdf(2);
 
@@ -240,7 +155,7 @@ describe('document file operations', () => {
 		});
 		expect(await storedObjects()).toBe(before + 1);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [row] = await db
 			.select()
 			.from(schema.documentFile)
@@ -280,13 +195,10 @@ describe('document file operations', () => {
 		expect(second.version).toBe(2);
 	});
 
-	// A new current file is what a published document's readers download: an
-	// agent's waits for its person, and the pending action does not keep the
-	// file once it is decided.
 	it('an agent’s upload to a published document waits for confirmation, then runs as confirmed', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		await run('documents.set_status', inConsole(id), {
 			id: created.id,
@@ -338,15 +250,13 @@ describe('document file operations', () => {
 		expect(decided!.input).toEqual({});
 	});
 
-	// The file row names its uploader, so its insert takes a key-share lock on
-	// the person's row. A refused sign-in locks that row and then waits on the
-	// pending action this confirmation has claimed: the confirmation must hold
-	// the person first, or the two wait on each other.
+	// Lock order is person, then pending action, as in a refused sign-in: the file insert key-share
+	// locks the person, so confirming must lock them before it claims the action.
 	it('confirming an upload while a refused sign-in ends the agent does not deadlock', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
+		const { db, schema, confirmPendingAction } = await opsModules();
 		const { revokeStaffGrants } = await import('../../src/lib/server/oauth/grants');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		await run('documents.set_status', inConsole(id), {
 			id: created.id,
@@ -364,7 +274,6 @@ describe('document file operations', () => {
 			})
 		)) as { pendingActionId: string };
 
-		// The confirmation, paused for a moment once it has claimed the action.
 		let claimed!: () => void;
 		const hasClaimed = new Promise<void>((resolve) => (claimed = resolve));
 		const pausing = new Proxy(db, {
@@ -416,11 +325,8 @@ describe('document file operations', () => {
 			staffId: id,
 			via: 'console'
 		});
-		// Not awaited before the race: with the person held first, the claim may
-		// only come once the refusal below has committed, and then it finds the
-		// grant revoked.
+		// With the person held first, the claim may only come after the refusal below.
 		await Promise.race([hasClaimed, new Promise((resolve) => setTimeout(resolve, 200))]);
-		// What a refused sign-in commits (the callback's `refuseAgents`).
 		const refusing = db.transaction(async (tx) => {
 			await tx
 				.select({ id: schema.staffUser.id })
@@ -450,8 +356,8 @@ describe('document file operations', () => {
 	});
 
 	it('invalid base64, a non-PDF and a PDF over MAX_PDF_PAGES are invalid on contentBase64 and store nothing', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const attempt = (contentBase64: string) =>
 			caught(
@@ -478,7 +384,7 @@ describe('document file operations', () => {
 		});
 		expect(await storedObjects()).toBe(before);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		expect(
 			await db
 				.select()
@@ -488,8 +394,8 @@ describe('document file operations', () => {
 	});
 
 	it('decoded bytes over maxUploadBytes are invalid even when the base64 length is under it', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const limit = 1024 * 1024;
 		const attempt = (bytes: Uint8Array) =>
@@ -514,7 +420,6 @@ describe('document file operations', () => {
 		});
 		expect(await storedObjects()).toBe(before);
 
-		// Under the limit once decoded, though its base64 text is longer than the limit.
 		const under = new Uint8Array(limit - 1);
 		under.set(small);
 		expect(base64(under).length).toBeGreaterThan(limit);
@@ -522,7 +427,7 @@ describe('document file operations', () => {
 	});
 
 	it('an upload to a missing document is not_found and leaves no stored object', async () => {
-		const id = await person();
+		const id = await people.person();
 		const before = await storedObjects();
 		const cause = await caught(
 			run('documents.upload_file', inConsole(id), {
@@ -539,7 +444,7 @@ describe('document file operations', () => {
 	});
 
 	it('an upload in a locale that is not enabled is invalid on locale and stores nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 		const before = await storedObjects();
 		const cause = await caught(
@@ -556,10 +461,9 @@ describe('document file operations', () => {
 		expect(await storedObjects()).toBe(before);
 	});
 
-	/** A published document and the agent of the person who published it. */
 	async function publishedDocument() {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const published = (await run('documents.set_status', inConsole(id), {
 			id: created.id,
@@ -570,13 +474,10 @@ describe('document file operations', () => {
 	}
 
 	async function waitingFor(grantId: string) {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		return db.select().from(schema.pendingAction).where(eq(schema.pendingAction.grantId, grantId));
 	}
 
-	// A pending action stores its input, so what an upload would be refused for
-	// is refused before one is created: otherwise the table keeps any bytes an
-	// agent sends to a published document, whatever they are.
 	it('an upload to a published document that would be refused creates no pending action', async () => {
 		const { agent, published } = await publishedDocument();
 		const attempt = (overrides: Record<string, unknown>) =>
@@ -604,23 +505,19 @@ describe('document file operations', () => {
 				field: 'contentBase64'
 			});
 		}
-		// Nor does a locale reach a description before it is known to be one.
 		expect(
 			await attempt({ contentBase64: base64(await pdf()), locale: 'x'.repeat(5_000) })
 		).toMatchObject({ code: 'invalid', field: 'locale', detail: 'not an enabled locale' });
 		expect(await waitingFor(agent.via.grantId)).toHaveLength(0);
 
-		// One that would be stored does wait.
 		expect(await attempt({ contentBase64: base64(await pdf()) })).toMatchObject({
 			code: 'confirmation_required'
 		});
 		expect(await waitingFor(agent.via.grantId)).toHaveLength(1);
 	});
 
-	// The description names the document by the slug read when the agent asked
-	// (see controls.delete).
 	it('a pending upload fails as stale once the document changed, and stores nothing', async () => {
-		const { confirmPendingAction, db } = await modules();
+		const { confirmPendingAction, db } = await opsModules();
 		const { id, agent, published } = await publishedDocument();
 		const rename = (from: AdminDocument, slug: string) =>
 			run('documents.update', agent, {
@@ -629,7 +526,6 @@ describe('document file operations', () => {
 				slug,
 				categoryId: published.categoryId,
 				tier: 'request',
-				position: 0,
 				groupIds: []
 			}) as Promise<AdminDocument>;
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
@@ -645,8 +541,6 @@ describe('document file operations', () => {
 				validUntil: null,
 				expectedUpdatedAt
 			});
-		// A version the agent sends must be the current one: a made-up one is a
-		// conflict, not a request.
 		expect(await caught(upload('2999-01-01T00:00:00.000Z'))).toMatchObject({
 			code: 'conflict',
 			field: 'expectedUpdatedAt'
@@ -678,8 +572,8 @@ describe('document file operations', () => {
 	});
 
 	it('delete_file removes the row and the object; a file of another document is not_found', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const other = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', agent, {
@@ -699,7 +593,6 @@ describe('document file operations', () => {
 		).toMatchObject({ code: 'not_found' });
 		expect(await storedObjects()).toBe(before);
 
-		// A draft document's file is deleted without anybody's confirmation.
 		expect(
 			await run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
 		).toEqual({ deleted: true });
@@ -713,9 +606,9 @@ describe('document file operations', () => {
 	});
 
 	it('delete_file on a published document through an agent needs confirmation', async () => {
-		const { confirmPendingAction, db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { confirmPendingAction, db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', agent, {
 			documentId: created.id,
@@ -725,7 +618,6 @@ describe('document file operations', () => {
 			validFrom: null,
 			validUntil: null
 		})) as { fileId: string };
-		// The upload moved the document's version.
 		const read = (await run('documents.get', agent, { id: created.id })) as AdminDocument;
 		await run('documents.set_status', inConsole(id), {
 			id: created.id,
@@ -758,12 +650,10 @@ describe('document file operations', () => {
 		expect(event!.meta).toMatchObject({ documentId: created.id, confirmedVia: 'console' });
 	});
 
-	// The description names the document by the slug read when the agent asked,
-	// so the document's version is pinned with it (see controls.delete).
 	it('a pending delete_file fails as stale once the document changed, and deletes nothing', async () => {
-		const { confirmPendingAction, db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { confirmPendingAction, db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', inConsole(id), {
 			documentId: created.id,
@@ -788,14 +678,11 @@ describe('document file operations', () => {
 				slug,
 				categoryId: published.categoryId,
 				tier: 'request',
-				position: 0,
 				groupIds: []
 			}) as Promise<AdminDocument>;
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
 		const renamed = await rename(published, junk);
 
-		// A version the agent sends must be the current one: a made-up one is a
-		// conflict, not a request. Sent none, the server's own read is pinned.
 		expect(
 			await caught(
 				run('documents.delete_file', agent, {
@@ -834,13 +721,10 @@ describe('document file operations', () => {
 		expect(await events('document_file.deleted', uploaded.fileId)).toHaveLength(0);
 	});
 
-	// A person confirming a publish has read the draft's files. The version the
-	// pending publish carries is the document's, so a file added or removed
-	// after the asking has to move it, or what goes live is not what was read.
 	it('a pending publish fails as stale once a file was uploaded, and the document stays a draft', async () => {
-		const { confirmPendingAction, db } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { confirmPendingAction, db } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const upload = async (filename: string) =>
 			run('documents.upload_file', agent, {
@@ -862,7 +746,6 @@ describe('document file operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal.code).toBe('confirmation_required');
 
-		// A draft's file needs nobody, which is what the swap relies on.
 		await upload('v2.pdf');
 
 		const result = await confirmPendingAction(db, {
@@ -881,9 +764,9 @@ describe('document file operations', () => {
 	});
 
 	it('a pending publish fails as stale once a file was deleted, and the document stays a draft', async () => {
-		const { confirmPendingAction, db } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { confirmPendingAction, db } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', agent, {
 			documentId: created.id,
@@ -923,7 +806,7 @@ describe('document file operations', () => {
 	});
 
 	it('the console form deleting a file that is already gone answers saved, and records one event', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', inConsole(id), {
 			documentId: created.id,
@@ -934,8 +817,6 @@ describe('document file operations', () => {
 			validUntil: null
 		})) as { fileId: string };
 
-		// A double click or a second tab submits the same form twice; the row
-		// being gone is what the person asked for, not a 404 page.
 		const { actions } =
 			await import('../../src/routes/(admin)/admin/documents/[id=uuid]/+page.server');
 		const submit = () => {
@@ -955,7 +836,7 @@ describe('document file operations', () => {
 	});
 
 	it('a delete_file whose transaction fails at commit keeps the row and the object', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', inConsole(id), {
 			documentId: created.id,
@@ -978,7 +859,6 @@ describe('document file operations', () => {
 		expect(await stored(key)).toBe(true);
 		expect(await events('document_file.deleted', uploaded.fileId)).toHaveLength(0);
 
-		// The retry finds both, and this time the object goes with the row.
 		expect(
 			await run('documents.delete_file', inConsole(id), {
 				documentId: created.id,
@@ -989,7 +869,7 @@ describe('document file operations', () => {
 	});
 
 	it('a document delete whose transaction fails at commit keeps the document and its objects', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', inConsole(id), {
 			documentId: created.id,
@@ -1015,9 +895,9 @@ describe('document file operations', () => {
 	});
 
 	it('a confirmed delete_file whose confirmation fails at commit keeps the row and the object', async () => {
-		const { confirmPendingAction, db } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { confirmPendingAction, db } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newDocument(inConsole(id));
 		const uploaded = (await run('documents.upload_file', inConsole(id), {
 			documentId: created.id,
@@ -1038,8 +918,6 @@ describe('document file operations', () => {
 			run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
 		)) as { pendingActionId: string };
 
-		// The operation's savepoint is released; the confirmation around it is
-		// what fails.
 		const refusal = await failingCommit('document_file', uploaded.fileId, () =>
 			confirmPendingAction(db, {
 				id: pendingActionId,

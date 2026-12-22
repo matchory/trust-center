@@ -1,145 +1,21 @@
-import { zipSync, type Zippable } from 'fflate';
+import JSZip from 'jszip';
 import { getBranding } from '../content/branding';
 import { deliverGatedFile, deliverPublicFile, recordDownload, type DeliveredFile } from './serve';
+import { slotPool } from './slots';
 import type { PublicDocumentCategory, PublicDocumentFile } from '../content/documents';
 import type { DocumentTier } from '../../content-types';
 import type { Db } from '../db';
 
-/**
- * The most a bundle may hold, summed over the stamped files. Every file is
- * buffered — watermarking already buffers each — and the archive is built in
- * memory beside them, so without a ceiling one request could hold the whole
- * catalogue several times over. Past it the bundle is refused and the page's
- * single downloads remain, each bounded by MAX_UPLOAD_MB on its own.
- */
 export const BUNDLE_MAX_BYTES = 200 * 1024 * 1024;
 
-/**
- * How many bundles one process holds at once, being built or being sent. A
- * bundle peaks at roughly twice `BUNDLE_MAX_BYTES` while it is built (the files
- * and the archive beside them) and stays at once that until its last byte has
- * left, and the hourly rate limits bound how many a person asks for, not how
- * many arrive together: ten at once held about 4 GB. Per process rather than
- * in Postgres because memory is per process, and a slot held in the database
- * would outlive a process that died holding it.
- *
- * A slot is therefore held from the build to the end of the response
- * (`archiveBody`), not for the build alone: a client that asks and never reads
- * would otherwise keep its archive on the socket with the slot already free
- * for the next one.
- *
- * Two pools, not one. The public pack is reachable by anyone, and in a shared
- * pool anonymous traffic could hold every slot and turn a requester's granted
- * "Download all" into "busy". Two for "Download all" and one for the public
- * pack bound a replica at about 1.2 GB.
- */
+/** Per process, because memory is. Two pools, so public traffic cannot hold every gated slot. */
 export const BUNDLE_CONCURRENCY = 2;
 export const PUBLIC_PACK_CONCURRENCY = 1;
 
-/**
- * How much of an archive one read hands over. Small beside the archive, so
- * what sits in the socket's buffer for a client that has stopped reading is
- * this and not the archive.
- */
-const SEND_CHUNK_BYTES = 64 * 1024;
-
-/**
- * How long a response may hold its slot: what a 1 Mbit/s line needs for this
- * archive, plus half a minute. About 28 minutes at `BUNDLE_MAX_BYTES`, under a
- * minute and a half for 5 MB. By size rather than one figure for the ceiling,
- * because the public pack has a single slot and every held minute is one in
- * which other visitors are told to try again.
- */
-export function sendDeadlineMs(byteLength: number): number {
-	return 30_000 + (byteLength / 125_000) * 1000;
-}
-
-/**
- * An archive as a response body that keeps `release`'s slot until the archive
- * is out of memory's way: `release` runs once, when the last piece has been
- * handed to the reader, when the reader cancels (adapter-node does when the
- * connection closes), or when `deadlineMs` passes. Pieces are produced only as
- * they are read, so a stalled client stalls the stream rather than filling a
- * buffer.
- *
- * Past the deadline the stream fails and lets go of the archive itself, not
- * only of the slot: a connection that stays open without reading would
- * otherwise keep the bytes for as long as it liked.
- */
-export function archiveBody(
-	bytes: Uint8Array,
-	release: () => void,
-	deadlineMs: number = sendDeadlineMs(bytes.byteLength)
-): ReadableStream<Uint8Array> {
-	let rest: Uint8Array | null = bytes;
-	let deadline: ReturnType<typeof setTimeout>;
-	const finish = () => {
-		clearTimeout(deadline);
-		rest = null;
-		release();
-	};
-
-	return new ReadableStream<Uint8Array>(
-		{
-			start(controller) {
-				deadline = setTimeout(() => {
-					finish();
-					controller.error(new Error('The archive was not read in time.'));
-				}, deadlineMs);
-				// A pending download must not keep a stopping process alive.
-				deadline.unref();
-			},
-			pull(controller) {
-				if (!rest) return;
-				controller.enqueue(rest.subarray(0, SEND_CHUNK_BYTES));
-				rest = rest.subarray(SEND_CHUNK_BYTES);
-				if (rest.byteLength === 0) {
-					controller.close();
-					finish();
-				}
-			},
-			cancel: finish
-		},
-		// Nothing queued ahead of the reader: the last piece is produced when it
-		// is asked for, which is what makes "closed" mean "read".
-		{ highWaterMark: 0 }
-	);
-}
-
-/** A per-process counter of slots; each claim's release is idempotent. */
-function slotPool(size: number): () => (() => void) | null {
-	let building = 0;
-	return () => {
-		if (building >= size) return null;
-		building += 1;
-		let released = false;
-		return () => {
-			if (released) return;
-			released = true;
-			building -= 1;
-		};
-	};
-}
-
-/**
- * A slot to build and send one "Download all" bundle in, or `null` while
- * `BUNDLE_CONCURRENCY` are held. The returned release is idempotent, so no two
- * paths can free a slot twice.
- */
 export const claimBundleSlot = slotPool(BUNDLE_CONCURRENCY);
 
-/** The public pack's own slot, from a pool the gated bundle never shares. */
 export const claimPublicPackSlot = slotPool(PUBLIC_PACK_CONCURRENCY);
 
-/**
- * "Download all" (spec §6.9): every ready document in one archive, each
- * delivered exactly as a single download is — the same checks, the same
- * watermark — and each recorded with the same `document.downloaded` event.
- *
- * `at` is stamped on every page and is the archive's modification time. Each
- * file carries its own delivery id, so no two bundles have the same bytes.
- * `maxBytes` exists for tests: the route does not pass it.
- */
 export function bundleReadyDocuments(
 	db: Db,
 	input: {
@@ -175,12 +51,6 @@ export function bundleReadyDocuments(
 	});
 }
 
-/**
- * The public pack: every public document's current file for the locale in one
- * archive, the public-tier sibling of "Download all". Untouched, as the single
- * public download is, and recorded the same way: one `document.downloaded`
- * event per file, with no requester. `fileIds` comes from `publicPackFiles`.
- */
 export function bundlePublicDocuments(
 	db: Db,
 	input: { fileIds: string[]; ip: string | null; ua: string | null; at?: Date; maxBytes?: number }
@@ -194,12 +64,6 @@ export function bundlePublicDocuments(
 	});
 }
 
-/**
- * The files the public pack holds, from the documents page's own list (built on
- * `portalDocument()`): each public document with a file for the locale, the
- * same file its "Download PDF" link serves. The home page reads this to decide
- * whether to offer the pack, and the route to build it, so the two agree.
- */
 export function publicPackFiles(
 	categories: readonly PublicDocumentCategory[]
 ): PublicDocumentFile[] {
@@ -208,18 +72,7 @@ export function publicPackFiles(
 	);
 }
 
-/**
- * Both bundles, all or nothing. Every file is delivered before any event is
- * written; if one cannot be (access lapsed, the file was unpublished, its
- * object is gone, the ceiling is passed), the answer is `null` and nothing is
- * recorded, so the log never shows a download nobody received and nobody
- * receives part of a bundle.
- *
- * The events are written after the archive is built and before it is returned,
- * in one transaction: if writing any of them throws, none is kept, the error
- * propagates and the response fails — so the log never holds part of a bundle
- * either, and nothing is delivered unrecorded.
- */
+/** Every file is delivered before any event is written, and the events share one transaction. */
 async function buildBundle(
 	db: Db,
 	input: {
@@ -240,8 +93,6 @@ async function buildBundle(
 	const delivered: DeliveredFile[] = [];
 	let total = 0;
 
-	// One at a time, so a bundle that passes the ceiling stops holding files as
-	// soon as it does rather than after all of them are in memory.
 	for (const fileId of input.fileIds) {
 		const file = await input.deliver(fileId);
 		if (!file) return null;
@@ -253,14 +104,13 @@ async function buildBundle(
 	}
 
 	const names = entryNames(delivered.map((file) => file.filename));
-	const entries: Zippable = {};
+	const zip = new JSZip();
 	delivered.forEach((file, index) => {
-		// Stored, not deflated: a PDF's streams are already compressed, and a
-		// second pass costs CPU for a few bytes.
-		entries[names[index]!] = [file.bytes, { level: 0, mtime: at }];
+		// Stored, not deflated: a PDF's streams are already compressed.
+		zip.file(names[index]!, file.bytes, { date: at, compression: 'STORE' });
 	});
 
-	const bytes = zipSync(entries);
+	const bytes = await zip.generateAsync({ type: 'uint8array' });
 	const filename = archiveName((await getBranding(db)).organizationName, at);
 
 	await db.transaction(async (tx) => {
@@ -274,19 +124,7 @@ async function buildBundle(
 
 const FALLBACK_ENTRY = 'document.pdf';
 
-/**
- * One safe, distinct entry name per file. A stored filename is whatever an
- * operator uploaded, and an archive entry is a path an unzip tool will write:
- * so only the last path segment survives; control and format characters go
- * (C0, C1, and bidirectional overrides that make `fdp.exe` read as `exe.pdf`);
- * leading dots go (no hidden files, no `..`) and trailing dots and spaces,
- * which Windows drops on its own; the stem is cut so the name stays within
- * `MAX_ENTRY`; and a name left empty becomes `document.pdf`.
- *
- * Names are NFC-normalised and compared without case, because the archive is
- * unpacked on file systems that do either, and a later duplicate gets ` (2)`,
- * ` (3)` before its extension.
- */
+/** An unzip tool writes these paths: no traversal, hidden files, bidi overrides or case-only duplicates. */
 export function entryNames(filenames: readonly string[]): string[] {
 	const taken = new Set<string>();
 
@@ -307,17 +145,12 @@ export function entryNames(filenames: readonly string[]): string[] {
 	});
 }
 
-/**
- * The longest entry name written, in UTF-8 bytes and a ` (n)` suffix included:
- * inside the 255-byte name limit of common file systems, and readable in a
- * listing. Bytes, not UTF-16 units: 180 units of CJK are 540 bytes.
- */
+/** UTF-8 bytes, ` (n)` suffix included: common file systems limit a name to 255 bytes. */
 const MAX_ENTRY = 180;
 
 const encoder = new TextEncoder();
 const byteLength = (text: string) => encoder.encode(text).byteLength;
 
-/** The longest prefix of `text` within `max` UTF-8 bytes, never half a code point. */
 function cutToBytes(text: string, max: number): string {
 	let kept = '';
 	let used = 0;
@@ -338,18 +171,11 @@ function safeBasename(raw: string): string {
 	if (cleaned.length === 0) return FALLBACK_ENTRY;
 	if (byteLength(cleaned) <= MAX_ENTRY) return cleaned;
 
-	// Cut the stem, never the extension: a PDF must still open as one.
 	const dot = cleaned.lastIndexOf('.');
 	const extension = dot > 0 && byteLength(cleaned.slice(dot)) <= 16 ? cleaned.slice(dot) : '';
 	return `${cutToBytes(cleaned, MAX_ENTRY - byteLength(extension)).trimEnd()}${extension}`;
 }
 
-/**
- * `{organisation}-documents-{YYYY-MM-DD}.zip`, the organisation reduced to
- * ASCII letters, digits and hyphens so the name survives every file system
- * and the `Content-Disposition` header unescaped. The date is UTC, as the
- * watermark's timestamp is.
- */
 export function archiveName(organizationName: string, at: Date): string {
 	const slug = organizationName
 		.normalize('NFKD')

@@ -6,22 +6,11 @@ import { applyPatch, ScimError, USER_SCHEMA } from './protocol';
 import type { UserFields, UserFilter } from './protocol';
 import type { Db } from '../db';
 
-/*
- * SCIM's one job here is the leaver (issue #5): a staff session is checked
- * against `staff_user.disabled_at` on every request, so setting that column is
- * what makes IdP offboarding take effect on the next click rather than when the
- * session expires. Role and profile stay with just-in-time login, which is the
- * only writer of either — two writers with different ideas of a role is the
- * failure the issue asks to design out.
- *
- * SCIM is in turn the only writer of `disabled_at`, which is what lets a
- * reactivation clear it without asking who set it.
- */
+// SCIM is the only writer of `disabled_at`, so a reactivation may clear it unasked.
 
 export type ScimUserRow = typeof scimUser.$inferSelect;
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
-/** Who caused a SCIM change: always the secret the IdP presented. */
 export interface ScimActor {
 	secretId: string;
 }
@@ -52,15 +41,7 @@ function conflict(): ScimError {
 	return new ScimError(409, 'uniqueness', 'userName is already in use');
 }
 
-/**
- * The staff rows a SCIM record governs: the one linked to it, and every row
- * whose last login carried its `userName` that no *other* record has claimed.
- *
- * The second half is what reaches a person who signed in before their SCIM
- * record existed — an initial sync, or SCIM set up on a running deployment —
- * and so was never linked. Without it, deactivating them would change nothing
- * until a login that, for a leaver, never comes.
- */
+// Also by sign-in name: somebody who signed in before their SCIM record existed was never linked.
 async function governedStaff(
 	tx: Tx,
 	row: ScimUserRow
@@ -78,17 +59,6 @@ async function governedStaff(
 		);
 }
 
-/**
- * Brings the governed staff rows into line with the record. Idempotent: an
- * IdP re-sends state on every sync cycle, and only a row that actually changes
- * gets an audit event — the log is append-only, so an event for a change that
- * did not happen could never be taken back.
- *
- * A reactivation re-enables every governed row, a username match included. A
- * row reached that way that belongs to a previous holder of a reused sign-in
- * name gets no session from it: its sessions were revoked when it was disabled,
- * and a new one needs that person to authenticate at the IdP.
- */
 async function enforce(
 	tx: Tx,
 	row: ScimUserRow,
@@ -99,23 +69,19 @@ async function enforce(
 
 	for (const staff of await governedStaff(tx, row)) {
 		if (disabling) {
-			// The row first, as a consent's approval locks it: an approval already
-			// holding it commits its grant before this reads the live grants below,
-			// and one that comes after waits, then finds the row disabled.
+			// The row first, as a consent's approval locks it: a concurrent one commits before the grants
+			// are read below, or finds the row disabled.
 			await tx
 				.select({ id: staffUser.id })
 				.from(staffUser)
 				.where(eq(staffUser.id, staff.id))
 				.for('update');
-			// Unconditionally, even for a row already disabled: a session minted in
-			// a race with an earlier deactivation must not outlive this one.
+			// Even for a row already disabled: a session minted in a race must not outlive this call.
 			await tx
 				.update(staffSession)
 				.set({ revokedAt: new Date() })
 				.where(and(eq(staffSession.staffUserId, staff.id), isNull(staffSession.revokedAt)));
-			// Ended, not only refused while `disabled_at` is set: a reactivation
-			// lets the person back in, and must not bring their agents back with
-			// them. In this transaction, so a deactivation that rolls back ends none.
+			// Ended, not only refused: a reactivation must not bring the person's agents back.
 			await revokeStaffGrants(tx as unknown as Db, {
 				staffId: staff.id,
 				reason,
@@ -126,11 +92,7 @@ async function enforce(
 		} else {
 			if (staff.disabledAt === null) continue;
 
-			// Every session alive at this moment was minted after the deactivation
-			// revoked the rest — a sign-in that passed `reconcileLogin` just before
-			// the deactivation committed. Refused while the row was disabled, it
-			// would validate again from here on, so it goes now. Only on a real
-			// change: an IdP re-sends `active: true` every cycle.
+			// A session minted in a race with the deactivation would become valid again.
 			await tx
 				.update(staffSession)
 				.set({ revokedAt: new Date() })
@@ -202,11 +164,6 @@ export async function listScimUsers(
 	return { total: totals[0]?.total ?? 0, rows };
 }
 
-/**
- * PUT and PATCH both end here: the new field values are written and enforced
- * in one transaction, under a row lock, so two concurrent sync calls for one
- * user cannot interleave a deactivation with a stale reactivation.
- */
 async function update(
 	db: Db,
 	id: string,
@@ -253,16 +210,8 @@ export function patchScimUser(
 
 export type LoginVerdict = 'allowed' | 'scim_inactive' | 'missing_username';
 
-/**
- * Called from the OIDC callback after the staff row is upserted. Records the
- * sign-in name, links the row to the SCIM record that names it, and says
- * whether that record lets the login proceed.
- *
- * A login with no SCIM record is allowed: SCIM is optional, and a deployment
- * without it must sign in exactly as before. But once any SCIM record exists,
- * a login whose IdP releases no sign-in name is refused, because it is a login
- * no deactivation could ever reach.
- */
+// Once any SCIM record exists, a login without a sign-in name is refused: no deactivation could
+// reach it.
 export async function reconcileLogin(
 	db: Db,
 	staffUserId: string,
@@ -275,10 +224,8 @@ export async function reconcileLogin(
 			return any === undefined ? 'allowed' : 'missing_username';
 		}
 
-		// Every record this may change, locked before the staff row and in id
-		// order: a SCIM update locks its record and then, in `enforce`, the
-		// person, so a sign-in holding the person while it waits for a record
-		// deadlocks with it. That includes the old record let go of below.
+		// Records before the staff row, in id order, as a SCIM update locks them; the other order
+		// deadlocks.
 		const records = await tx
 			.select({
 				id: scimUser.id,
@@ -300,8 +247,7 @@ export async function reconcileLogin(
 		if (!row) return 'allowed';
 
 		if (row.staffUserId !== staffUserId) {
-			// A staff row belongs to one record. One renamed on both sides since its
-			// last login is still linked to its old record, which lets go of it here.
+			// One renamed on both sides since its last login is still linked to its old record.
 			await tx
 				.update(scimUser)
 				.set({ staffUserId: null })

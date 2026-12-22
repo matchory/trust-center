@@ -4,21 +4,14 @@ import { guarded, guardSubmit, submitGuard } from '../../src/lib/admin/submit-gu
 type Input = Parameters<typeof guardSubmit>[0];
 type Settle = Exclude<Awaited<ReturnType<typeof guardSubmit>>, void>;
 
-// The suite runs in Node: the guard only ever touches the root element's
-// dataset, so that is all the stand-in carries.
 const root = { dataset: {} as Record<string, string> };
 
-/**
- * One form's submit, as `use:enhance` hands it over: `cancel` and the button
- * that sent it are all the guard reads.
- */
 async function submit(guard = guardSubmit, submitter: object | null = null) {
 	const cancel = vi.fn();
 	const settle = (await guard({ cancel, submitter } as unknown as Input)) as Settle | void;
 	return { cancel, settle };
 }
 
-/** The action's answer arriving, with an `update()` the test resolves itself. */
 function answer(settle: Settle, update: () => Promise<void>) {
 	return settle({ update } as unknown as Parameters<Settle>[0]);
 }
@@ -46,8 +39,6 @@ describe('guardSubmit', () => {
 			() => new Promise<void>((resolve) => (reloaded = resolve))
 		);
 
-		// The response is in, the data reload is not: the page still shows the
-		// version the save just replaced.
 		expect(submitGuard.busy).toBe(true);
 		expect('submitting' in root.dataset).toBe(true);
 
@@ -95,15 +86,12 @@ describe('guardSubmit', () => {
 		expect('submitting' in root.dataset).toBe(false);
 	});
 
-	// `Button` shows the pressed one busy and holds every other: which is which
-	// comes from the submit event's `submitter`, and both end together.
 	it('names the button that was pressed until the submit settles', async () => {
 		const button = {};
 		const first = await submit(guardSubmit, button);
 
 		expect(submitGuard.pressed).toBe(button);
 
-		// A second press elsewhere is refused and does not take the busy mark.
 		await submit(guardSubmit, {});
 		expect(submitGuard.pressed).toBe(button);
 
@@ -136,7 +124,6 @@ describe('guarded', () => {
 		expect(steps).toEqual(['submit']);
 		expect(submitGuard.busy).toBe(true);
 
-		// A second submit is cancelled before the callback runs again.
 		const second = await submit(guard);
 		expect(second.cancel).toHaveBeenCalledOnce();
 		expect(steps).toEqual(['submit']);

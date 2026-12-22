@@ -34,6 +34,7 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write # the per-platform image on ghcr.io
@@ -55,7 +56,8 @@ jobs:
           images: ${{ env.IMAGE }}
       # By digest and without a tag: nothing is pullable under a version until
       # `publish` has both platforms, so a failure here never leaves a tag that
-      # serves one architecture.
+      # serves one architecture. No build cache, on purpose: a cached layer is
+      # one this build did not make, and this is the image operators run.
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -65,6 +67,16 @@ jobs:
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
+      # The digest just pushed, pulled back and booted on this platform's own
+      # runner, by the script CI runs on its image. Checked after the push rather
+      # than on a separate local build so that what passed is the very bytes
+      # `publish` tags; a digest that fails stays untagged and is never named.
+      - name: Confirm the image starts, serves the portal and runs its operator commands
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          docker pull "$IMAGE@$DIGEST"
+          .github/scripts/smoke-image.sh "$IMAGE@$DIGEST"
       - name: Record the digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -81,6 +93,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write # the GitHub release
       packages: write # the image on ghcr.io

@@ -45,15 +45,11 @@ describe('recordEvent trace correlation', () => {
 		expect(await latestRequestId('staff.login.succeeded')).toBe(traceId);
 	});
 
-	// Jobs record events with no request behind them, and a null column is the
-	// honest answer there — not a constant that looks like a correlation id.
 	it('writes null when there is no active span', async () => {
 		await recordEvent(db, { action: 'staff.logout', actor: { type: 'system', id: null } });
 		expect(await latestRequestId('staff.logout')).toBeNull();
 	});
 
-	// An explicit requestId must win, or a caller that already knows the
-	// correlation id it wants silently loses it.
 	it('does not override an explicitly supplied requestId', async () => {
 		await withSpan('audit-trace-explicit', {}, async () => {
 			await recordEvent(db, {

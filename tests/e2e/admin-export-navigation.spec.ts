@@ -4,13 +4,6 @@ import { auditEvent } from '../../src/lib/server/db/schema';
 import { signInAsAdmin } from '../helpers/admin';
 import { expect, test } from './fixtures';
 
-/**
- * The console's three downloads each write an audit event, and the staff
- * cookie is `SameSite=Lax`: a link on another site would otherwise record an
- * export in the person's name. A navigation another site started is sent to
- * the download's page, which writes nothing; one from the console itself is
- * answered.
- */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -46,7 +39,6 @@ for (const [download, page] of DOWNLOADS) {
 			expect(refused.headers()['location'], site).toBe(page);
 		}
 
-		// A browser that sends no `Sec-Fetch-Site` is judged by where it came from.
 		const referred = await browser.request.get(download, {
 			headers: { referer: 'https://elsewhere.example/page' },
 			maxRedirects: 0

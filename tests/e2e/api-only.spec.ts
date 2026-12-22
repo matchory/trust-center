@@ -14,14 +14,8 @@ import {
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 /**
- * This project's server sets API_ENABLED and leaves MCP_ENABLED unset, so the
- * REST API and the OAuth surface answer and `/mcp` does not. The client's
- * metadata document is seeded as already fetched, as in oauth-consent.spec.ts:
- * the e2e server cannot reach a public address.
- *
- * The calls below send no `Origin`, and the delete no `Content-Type`, because
- * that is what a terminal sends: the cross-site form check must let such a
- * write through to the bearer check on `/api/v2` and nowhere else.
+ * The client document is seeded as already fetched: the server cannot reach a public address. Calls
+ * carry no `Origin`, as a terminal's do not.
  */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -102,7 +96,6 @@ test('with only the API on, an authorization request for /mcp is refused', async
 	const { query } = authorization(`${base()}/mcp`, 'mcp');
 	const response = await request.get(`/auth/oauth/authorize?${query}`, { maxRedirects: 0 });
 
-	// Refused to the client's redirect, which the client document vouches for.
 	expect(response.status()).toBe(303);
 	const location = new URL(response.headers()['location']!);
 	expect(`${location.origin}${location.pathname}`).toBe(REDIRECT);
@@ -114,7 +107,6 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	page,
 	request
 }) => {
-	// Sign in, consent, and take the code from the redirect.
 	await page.route('http://127.0.0.1:53682/**', (route) => route.fulfill({ body: 'agent' }));
 	await signInAsAdmin(page);
 	const { query, verifier } = authorization(`${base()}/api/v2`, 'api');
@@ -141,7 +133,6 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	expect(listed.status()).toBe(200);
 	expect(Array.isArray(await listed.json())).toBe(true);
 
-	// A bodiless delete from a terminal: no Content-Type, no Origin.
 	const doomed = await request.post('/api/v2/controls', {
 		headers: bearer,
 		data: { slug: `api-only-${randomUUID().slice(0, 8)}`, groupId }
@@ -152,9 +143,7 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	expect(deleted.status()).toBe(200);
 	expect(await deleted.json()).toEqual({ deleted: true });
 
-	// A publish waits for the person: 202, and where to read what became of it.
-	// `not_applicable` is outside SHOWN_CONTROL_STATUSES, so even published and
-	// confirmed this row never reaches the portal the serial specs count.
+	// `not_applicable` is never shown, so this row cannot reach the portal the serial specs count.
 	const created = await request.post('/api/v2/controls', {
 		headers: bearer,
 		data: { slug: `api-only-${randomUUID().slice(0, 8)}`, groupId, status: 'not_applicable' }
@@ -167,7 +156,6 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 			slug: row.slug,
 			groupId,
 			status: row.status,
-			position: row.position,
 			published: true,
 			evidence: []
 		}
@@ -182,7 +170,7 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	await page.getByTestId(`pending-confirm-${pendingActionId}`).click();
 	await expect(page.getByTestId(`pending-${pendingActionId}`)).toHaveCount(0);
 
-	// The row leaving the page is not the decision landing: poll the answer.
+	// The row leaving the page is not the decision landing, so the answer is polled.
 	await expect
 		.poll(async () => (await (await request.get(location!, { headers: bearer })).json()).state)
 		.toBe('confirmed');

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
 	classifyPath,
+	languageList,
 	localizePath,
 	pickTranslation,
+	readableIn,
 	resolveLocale,
 	stripLocale
 } from '../../src/lib/i18n/locale';
@@ -129,5 +131,25 @@ describe('classifyPath', () => {
 			locale: 'de',
 			path: '/'
 		});
+	});
+});
+
+describe('readableIn', () => {
+	it.each([[[]], [['de']], [['en']], [['fr']], [['en', 'fr']], [['de', 'fr']]])(
+		'names the locales in which pickTranslation finds one of %j',
+		(texts) => {
+			const enabled = ['de', 'en', 'fr'];
+			const translations = texts.map((locale) => ({ locale, value: locale }));
+			expect(readableIn(texts, enabled, 'de')).toEqual(
+				enabled.filter((locale) => pickTranslation(translations, locale, 'de') !== null)
+			);
+		}
+	);
+});
+
+describe('languageList', () => {
+	it("joins the languages' names as the reader's language does", () => {
+		expect(languageList(['de', 'en'], 'en')).toBe('German and English');
+		expect(languageList(['de', 'en'], 'de')).toBe('Deutsch und Englisch');
 	});
 });

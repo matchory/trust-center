@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { classifyAddress, isPublicAddress, mappedIPv4 } from '../../src/lib/server/http/addresses';
 import { resolveDestination } from '../../src/lib/server/egress/destination';
 
-/**
- * One classifier for every request the server makes on someone's behalf: a
- * client's metadata document (OAuth) and an operator's webhook (egress). The
- * two had a copy each, and egress's lacked the ranges below.
- */
 const DENIED: [string, string][] = [
 	['the metadata endpoint through well-known NAT64', '64:ff9b::a9fe:a9fe'],
 	['loopback through well-known NAT64', '64:ff9b::127.0.0.1'],
@@ -58,7 +53,6 @@ describe('classifyAddress', () => {
 			'2003::1',
 			'64:ff9c::1',
 			'::ffff:93.184.216.34',
-			// What an IPv6-only host behind DNS64 resolves an IPv4-only name to.
 			'64:ff9b::5db8:d822',
 			'64:ff9b::8.8.8.8'
 		]) {
@@ -79,7 +73,6 @@ describe('mappedIPv4', () => {
 });
 
 describe('egress', () => {
-	// Denied is denied: an allowlist covering every address reaches none of them.
 	it.each(DENIED.filter(([, address]) => address !== 'example.com'))(
 		'refuses a name that resolves to %s, allowlisted or not',
 		async (_name, address) => {
@@ -93,8 +86,6 @@ describe('egress', () => {
 	);
 });
 
-// An IPv6-only host behind DNS64 reaches every IPv4-only webhook through the
-// well-known prefix: it is the IPv4 address that is judged, and allowlisted.
 describe('egress through well-known NAT64', () => {
 	const url = new URL('https://hooks.example.test/');
 	const lookup = (address: string) => async () => [{ address, family: 6 }];

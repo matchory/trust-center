@@ -4,7 +4,6 @@ import { bearerToken } from '../../src/lib/server/http/bearer';
 describe('bearer parsing', () => {
 	it('takes the credential from a well-formed header', () => {
 		expect(bearerToken('Bearer tcb_ABC')).toBe('tcb_ABC');
-		// The scheme is case-insensitive per RFC 7235; the credential is not.
 		expect(bearerToken('bearer tcb_ABC')).toBe('tcb_ABC');
 	});
 

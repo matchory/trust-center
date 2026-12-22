@@ -2,17 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-/**
- * The sign-in callback is a URL anyone can call with no session, and each
- * failure it records is a row that is never deleted and is copied to the audit
- * sink. What it records has to be bounded by something the caller cannot
- * reset: an allowance per client address, and lengths on what the URL and
- * the headers carry.
- */
 const BASE = 'https://trust.example.com';
 
-// The identity provider refuses every code: what a replayed one meets. A
-// sign-in starts without asking it for its discovery document.
 vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/oidc')>()),
 	beginLogin: async () => ({
@@ -25,10 +16,8 @@ vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	}
 }));
 
-/** A sign-in this browser started: the flow cookies, and their state in the URL. */
 const FLOW = { '__Host-tc_oidc_state': 'started', '__Host-tc_oidc_verifier': 'verifier' };
 
-/** The allowance every address shares for one kind of failure, and a way to spend it. */
 async function shared(kind: 'open' | 'flow') {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const { rateLimit } = await import('../../src/lib/server/db/schema');
@@ -40,7 +29,6 @@ async function shared(kind: 'open' | 'flow') {
 	};
 }
 
-/** Every `staff.login_failures_suppressed` event of `kind` written since `from`. */
 async function suppressed(kind: 'open' | 'flow', from: Date) {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const { auditEvent } = await import('../../src/lib/server/db/schema');
@@ -68,7 +56,6 @@ beforeAll(() => {
 	});
 });
 
-/** An address of this test's own, so no other case's failures count against it. */
 function address(): string {
 	const bytes = randomUUID().replace(/-/g, '').slice(0, 8);
 	return `2001:db8:${bytes.slice(0, 4)}:${bytes.slice(4)}::1`;
@@ -120,13 +107,10 @@ describe('the sign-in callback’s failures', () => {
 		}
 
 		expect(await failures(ua)).toHaveLength(10);
-		// Another address has an allowance of its own.
 		await callback('error=access_denied', { address: address(), ua });
 		expect(await failures(ua)).toHaveLength(11);
 	});
 
-	// Junk anyone can send with nothing must not use up the record of what
-	// fails past the state check: a replayed code is what a review looks for.
 	it('that anyone can send do not use up the record of a code that failed', async () => {
 		const ua = `replay-${randomUUID()}`;
 		const from = address();
@@ -141,8 +125,6 @@ describe('the sign-in callback’s failures', () => {
 		expect(reasons.filter((reason) => reason === 'code_exchange_failed')).toHaveLength(1);
 	});
 
-	// Every address has its own ten, so a routed /48 has 65,536 of them: those
-	// anyone can send share one allowance besides.
 	it('that anyone can send stop being recorded past the allowance of all addresses', async () => {
 		const ua = `swarm-${randomUUID()}`;
 		const from = new Date(Date.now() - 1000);
@@ -155,18 +137,14 @@ describe('the sign-in callback’s failures', () => {
 			});
 		}
 		expect(await failures(ua)).toEqual([]);
-		// Once, at the first failure past it, so a review sees recording stop.
 		expect(await suppressed('open', from)).toEqual([
 			expect.objectContaining({ meta: { kind: 'open', limit: 1000 } })
 		]);
 
-		// What fails past the state check has an allowance of its own.
 		await callback('code=stolen&state=started', { address: address(), ua, cookies: FLOW });
 		expect(await failures(ua)).toHaveLength(1);
 	});
 
-	// Flow cookies cost a sign-in start, but starts are only limited per
-	// address: past the allowance of all addresses, nothing more is recorded.
 	it('past the state check stop being recorded past the allowance of all addresses', async () => {
 		const ua = `flow-swarm-${randomUUID()}`;
 		const from = new Date(Date.now() - 1000);
@@ -181,9 +159,6 @@ describe('the sign-in callback’s failures', () => {
 		expect(await suppressed('flow', from)).toHaveLength(1);
 	});
 
-	// Cut by UTF-16 unit, the emoji at the boundary leaves half a surrogate
-	// pair, and a NUL is no JSON text either: Postgres refuses the `jsonb`, and
-	// the refusal would be a 500 instead of the failure page.
 	it('keep whole characters and no NUL', async () => {
 		const ua = `emoji-${randomUUID()}`;
 		const query = new URLSearchParams({
@@ -223,9 +198,6 @@ describe('the sign-in callback’s failures', () => {
 		expect(meta.errorDescription).toBe('d'.repeat(256));
 	});
 
-	// Cookies that lapsed at the IdP and a code pushed into a browser that
-	// never started a sign-in look the same: both are recorded, within the
-	// allowances of what anyone can send.
 	it('are recorded for a callback with no flow cookie, as with another state', async () => {
 		const ua = `no-flow-${randomUUID()}`;
 
@@ -263,8 +235,6 @@ describe('starting a sign-in', () => {
 		}
 	}
 
-	// Each start mints the cookies that let a callback reach the IdP's token
-	// endpoint, so one address may start only so many.
 	it('is refused past thirty in ten minutes from one address, without the IdP', async () => {
 		const from = address();
 		for (let i = 0; i < 30; i++) {

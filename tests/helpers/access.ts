@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
 import { eq, inArray } from 'drizzle-orm';
 import { createGrant } from '../../src/lib/server/access/grants';
+import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import {
 	addDocumentFile,
 	createCategory,
@@ -11,6 +12,7 @@ import {
 } from '../../src/lib/server/content/documents';
 import {
 	accessGrantDocument,
+	accessGroup,
 	document,
 	documentCategory,
 	ndaTemplate,
@@ -29,16 +31,6 @@ import { blankPdf } from './pdf';
 import { storage } from './theme';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * A requester holding documents on the gated `/access` page, written straight
- * through the server modules so a spec can start where P4 starts: signed in,
- * some documents ready, some waiting on an agreement. Every slug and address
- * carries a per-call suffix, and `cleanupAccess` removes exactly what this
- * wrote, so two specs (or two workers) never meet.
- *
- * Here rather than in a spec because three files need it, and Playwright
- * refuses to let one spec import another.
- */
 export interface AccessSeed {
 	email: string;
 	name: string;
@@ -96,7 +88,7 @@ export async function seedAccess(
 		});
 		await updateDocument(db, id, { status: 'published' });
 
-		// A real PDF in both languages: the watermarker refuses anything else.
+		// A real PDF: the watermarker refuses anything else.
 		const stored = await storage().put(newStorageKey(), await blankPdf(1));
 		storageKeys.push(stored.key);
 		let fileId = '';
@@ -152,8 +144,15 @@ export async function seedAccess(
 		]);
 
 		const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+		// Request tier, so the default agreement, which other specs set, decides nothing.
+		const groupId = await createGroup(db, {
+			slug: `access-gate-${suffix}`,
+			position: 97,
+			ndaTemplateId: templateId
+		});
 		for (let index = 0; index < opts.waiting; index++) {
-			const doc = await seedDocument(opts.ready + index, 'nda');
+			const doc = await seedDocument(opts.ready + index, 'request');
+			await setDocumentGroups(db, doc.id, [groupId]);
 			waiting.push({ id: doc.id, slug: doc.slug, title: doc.title });
 			await db.insert(accessGrantDocument).values({ grantId, documentId: doc.id });
 		}
@@ -173,7 +172,33 @@ export async function seedAccess(
 	};
 }
 
-/** Signs the seeded requester in at `/{locale}/access`, the path the real cookie is scoped to. */
+export async function gateReadyDocument(
+	db: Db,
+	seed: AccessSeed,
+	documentId: string
+): Promise<void> {
+	const { templateId } = await seedAgreement(db, {
+		slug: seed.agreementSlug,
+		locales: ['de', 'en']
+	});
+	await db.insert(ndaTemplateTranslation).values([
+		{ templateId, locale: 'en', name: 'Mutual non-disclosure agreement', description: null },
+		{
+			templateId,
+			locale: 'de',
+			name: 'Gegenseitige Geheimhaltungsvereinbarung',
+			description: null
+		}
+	]);
+	const groupId = await createGroup(db, {
+		slug: `gate-${seed.agreementSlug}`,
+		position: 97,
+		ndaTemplateId: templateId
+	});
+	await setDocumentGroups(db, documentId, [groupId]);
+	seed.templateId = templateId;
+}
+
 export async function signInAs(
 	db: Db,
 	context: BrowserContext,
@@ -195,14 +220,12 @@ export async function signInAs(
 	]);
 }
 
-/**
- * Requester first: grants, sessions and acceptances go with it, and a grant
- * requiring the template must be gone before the template is. Documents take
- * their files, translations and grant rows with them.
- */
+/** Requester first: a grant requiring the template must be gone before the template is. */
 export async function cleanupAccess(db: Db, seed: AccessSeed): Promise<void> {
 	await db.delete(requester).where(eq(requester.id, seed.requesterId));
 	if (seed.templateId) {
+		// First: `access_group.nda_template_id` is RESTRICT.
+		await db.delete(accessGroup).where(eq(accessGroup.ndaTemplateId, seed.templateId));
 		await db.delete(ndaTemplateVersion).where(eq(ndaTemplateVersion.templateId, seed.templateId));
 		await db.delete(ndaTemplate).where(eq(ndaTemplate.id, seed.templateId));
 	}
@@ -210,4 +233,27 @@ export async function cleanupAccess(db: Db, seed: AccessSeed): Promise<void> {
 	if (ids.length > 0) await db.delete(document).where(inArray(document.id, ids));
 	await db.delete(documentCategory).where(eq(documentCategory.id, seed.categoryId));
 	for (const key of seed.storageKeys) await storage().delete(key);
+}
+
+/** Returns the undo, which holds only for a spec that asks by tier, not by document. */
+export async function publishRequestableDocument(db: Db): Promise<() => Promise<void>> {
+	const suffix = randomUUID().slice(0, 8);
+	const [category] = await db
+		.insert(documentCategory)
+		.values({ slug: `requestable-${suffix}` })
+		.returning({ id: documentCategory.id });
+	const [doc] = await db
+		.insert(document)
+		.values({
+			slug: `requestable-${suffix}`,
+			categoryId: category!.id,
+			tier: 'request',
+			status: 'published'
+		})
+		.returning({ id: document.id });
+
+	return async () => {
+		await db.delete(document).where(eq(document.id, doc!.id));
+		await db.delete(documentCategory).where(eq(documentCategory.id, category!.id));
+	};
 }

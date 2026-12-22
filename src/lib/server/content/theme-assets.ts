@@ -1,19 +1,26 @@
 import { error, fail, type ActionFailure } from '@sveltejs/kit';
-import { FONT_WEIGHTS, LOGO_CONTENT_TYPES } from '../../content-types';
+import { LOGO_CONTENT_TYPES } from '../../content-types';
+import {
+	coversRegular,
+	fontFaceKey,
+	fontFilesTooLarge,
+	MAX_FONT_FACES,
+	MAX_FONT_SOURCE_BYTES,
+	overlaps
+} from '../../font-faces';
 import type { AdminActionFailure } from '../admin/actions';
 import { getConfig } from '../config';
 import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { getStorage, newStorageKey, StorageObjectNotFound } from '../storage';
 import { readUpload, UploadRejected } from '../upload';
-import type { Branding } from './branding';
-import { sniffFontType } from './theme';
-
-const MAX_FONT_BYTES = 1_048_576;
+import { logoVersion, type Branding, type FontFace } from './branding';
+import { downloadGoogleFamily } from './google-fonts';
+import { sniffFontType, sniffLogoType } from './theme';
+import { servedFace, type ServedFace } from './woff2';
 
 const hasFile = (value: FormDataEntryValue | null): value is File =>
 	value instanceof File && value.size > 0;
 
-/** Best effort by design: an orphaned object is harmless, a failed save is not. */
 export const discard = (keys: string[]) =>
 	Promise.all(
 		keys.map((key) =>
@@ -25,91 +32,65 @@ export const discard = (keys: string[]) =>
 
 export type ThemeAssets = Pick<
 	Branding,
-	'fonts' | 'logoStorageKey' | 'logoContentType' | 'darkLogoStorageKey' | 'darkLogoContentType'
+	| 'fontFaces'
+	| 'googleFont'
+	| 'logoStorageKey'
+	| 'logoContentType'
+	| 'darkLogoStorageKey'
+	| 'darkLogoContentType'
 >;
+
+export type FontRefusal = {
+	field: 'fontFiles' | 'googleFamily' | 'fontFaces';
+	message:
+		| 'font-both'
+		| 'font-not-font'
+		| 'font-file-too-large'
+		| 'font-total-too-large'
+		| 'font-unreadable'
+		| 'font-duplicate'
+		| 'font-too-many'
+		| 'font-regular'
+		| 'font-unknown'
+		| 'font-unavailable'
+		| 'font-too-large';
+	file?: string;
+	other?: string;
+};
 
 export type AssetOutcome =
 	| {
 			ok: true;
 			assets: ThemeAssets;
-			/** Objects this request stored: discarded if the save does not follow. */
 			written: string[];
-			/** Objects the saved setting no longer points at: discarded after the save. */
 			replaced: string[];
 			logoReplaced: boolean;
 	  }
-	| { ok: false; failure: ActionFailure<AdminActionFailure> };
+	| { ok: false; failure: ActionFailure<AdminActionFailure | FontRefusal> };
 
 /**
- * Applies the file slots of the branding form to what is stored. A slot with no
- * file means "leave it", so only what this submission touches changes.
- *
- * Nothing replaced is deleted here: the caller deletes `replaced` after the
- * setting is saved and `written` if it is not, so a refusal anywhere leaves the
- * setting pointing at objects that still exist and no new object orphaned. On
- * refusal this has already discarded `written`.
+ * The caller deletes `replaced` after the save, or `written` if the save fails, so the setting never
+ * points at a missing object.
  */
 export async function applyThemeAssets(form: FormData, current: Branding): Promise<AssetOutcome> {
-	const fonts = { ...current.fonts };
 	let { logoStorageKey, logoContentType, darkLogoStorageKey, darkLogoContentType } = current;
 	const written: string[] = [];
 	const replaced: string[] = [];
 	let logoReplaced = false;
 
-	const refuse = async (failure: ActionFailure<AdminActionFailure>): Promise<AssetOutcome> => {
+	const refuse = async (
+		failure: ActionFailure<AdminActionFailure | FontRefusal>
+	): Promise<AssetOutcome> => {
 		await discard(written);
 		return { ok: false, failure };
 	};
 
-	for (const weight of FONT_WEIGHTS) {
-		const old = fonts[weight];
+	const typeface = await applyTypeface(form, current);
+	if (!typeface.ok) return refuse(fail(400, typeface.refusal));
+	const { fontFaces, googleFont } = typeface;
+	written.push(...typeface.written);
+	replaced.push(...typeface.replaced);
 
-		if (form.get(`removeFont${weight}`) && old) {
-			replaced.push(old.storageKey);
-			delete fonts[weight];
-		}
-
-		const file = form.get(`font${weight}`);
-		if (!hasFile(file)) continue;
-
-		// Size first: it is checked before any byte is read into memory.
-		const bytes = file.size <= MAX_FONT_BYTES ? new Uint8Array(await file.arrayBuffer()) : null;
-		const contentType = bytes && sniffFontType(bytes);
-		if (!bytes || !contentType) {
-			return refuse(fail<AdminActionFailure>(400, { field: `font${weight}` }));
-		}
-
-		// A storage failure here must not leave the weights stored earlier in this
-		// loop behind, exactly as the logo slots below discard on a throw.
-		const key = newStorageKey();
-		const stored = await getStorage()
-			.put(key, bytes)
-			.catch(async (cause: unknown) => {
-				await discard(written);
-				throw cause;
-			});
-		written.push(key);
-
-		const previous = fonts[weight];
-		if (previous) replaced.push(previous.storageKey);
-		fonts[weight] = { storageKey: key, contentType, sha256: stored.sha256 };
-	}
-
-	// A face for weight 400 is what every other weight hangs off (see
-	// fontFaceCss); without it none would be declared, so refuse rather than
-	// store files that can never render.
-	if (Object.keys(fonts).length > 0 && !fonts['400']) {
-		return refuse(fail<AdminActionFailure>(400, { field: 'font400' }));
-	}
-
-	if (form.get('removeLogoDark') && darkLogoStorageKey) {
-		replaced.push(darkLogoStorageKey);
-		darkLogoStorageKey = null;
-		darkLogoContentType = null;
-	}
-
-	// The file field is optional: an empty one means "keep the current logo",
-	// which is why readUpload's "no file" rejection is not an error here.
 	for (const slot of ['logoDark', 'logo'] as const) {
 		if (!hasFile(form.get(slot))) continue;
 
@@ -119,11 +100,14 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 				allowedTypes: LOGO_CONTENT_TYPES
 			});
 
+			// Never the declared type: the stored one is served verbatim under `nosniff`.
+			const contentType = sniffLogoType(upload.bytes);
+			if (!contentType) throw new UploadRejected('not an SVG, PNG or WebP image', 'type');
+
 			const key = newStorageKey();
 			await getStorage().put(key, upload.bytes);
 			written.push(key);
 
-			const contentType = upload.contentType as NonNullable<Branding['logoContentType']>;
 			if (slot === 'logoDark') {
 				if (darkLogoStorageKey) replaced.push(darkLogoStorageKey);
 				darkLogoStorageKey = key;
@@ -136,7 +120,7 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 			}
 		} catch (cause) {
 			if (cause instanceof UploadRejected) {
-				return refuse(fail<AdminActionFailure>(400, { field: slot, message: cause.message }));
+				return refuse(fail<AdminActionFailure>(400, { field: slot, message: cause.reason }));
 			}
 			await discard(written);
 			throw cause;
@@ -145,23 +129,150 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 
 	return {
 		ok: true,
-		assets: { fonts, logoStorageKey, logoContentType, darkLogoStorageKey, darkLogoContentType },
+		assets: {
+			fontFaces,
+			googleFont,
+			logoStorageKey,
+			logoContentType,
+			darkLogoStorageKey,
+			darkLogoContentType
+		},
 		written,
 		replaced,
 		logoReplaced
 	};
 }
 
-/**
- * A stored theme asset as a response: the logos and the typefaces go through
- * the storage port like every other stored object, so no publicly reachable
- * URL to storage exists (spec §6.5). Unlike the document endpoint this writes
- * no audit event (a logo is a page asset, not a document access), which is
- * why it may be cached.
- *
- * A record with a key but no content type is incomplete, not a reason to
- * guess: sniffing an operator-supplied file is how an SVG becomes a script.
- */
+type TypefaceOutcome =
+	| {
+			ok: true;
+			fontFaces: FontFace[];
+			googleFont: Branding['googleFont'];
+			written: string[];
+			replaced: string[];
+	  }
+	| { ok: false; refusal: FontRefusal };
+
+const refusal = (
+	field: FontRefusal['field'],
+	message: FontRefusal['message'],
+	about: Pick<FontRefusal, 'file' | 'other'> = {}
+): TypefaceOutcome => ({ ok: false, refusal: { field, message, ...about } });
+
+/** Checks every file before storing any, so a refusal has written nothing. */
+async function applyTypeface(form: FormData, current: Branding): Promise<TypefaceOutcome> {
+	const family = String(form.get('googleFamily') ?? '').trim();
+	const files = form.getAll('fontFiles').filter(hasFile);
+
+	if (family && files.length > 0) return refusal('googleFamily', 'font-both');
+
+	if (family) {
+		const download = await downloadGoogleFamily(family);
+		if (!download.ok) return refusal('googleFamily', `font-${download.reason}`, { file: family });
+		const faces = download.faces.map((face) => ({ ...face, fileName: null }));
+		return store(faces, current.fontFaces, {
+			family: download.family,
+			licence: download.licence
+		});
+	}
+
+	if (files.length === 0) {
+		return {
+			ok: true,
+			fontFaces: current.fontFaces,
+			googleFont: current.googleFont,
+			written: [],
+			replaced: []
+		};
+	}
+
+	if (fontFilesTooLarge(files)) return refusal('fontFiles', 'font-total-too-large');
+
+	const kept = current.googleFont ? [] : current.fontFaces;
+	if (kept.length + files.length > MAX_FONT_FACES) return refusal('fontFiles', 'font-too-many');
+	const oversize = files.find((file) => file.size > MAX_FONT_SOURCE_BYTES);
+	if (oversize) {
+		return refusal('fontFiles', 'font-file-too-large', { file: oversize.name.slice(0, 255) });
+	}
+
+	const added: (ServedFace & { fileName: string })[] = [];
+	for (const upload of files) {
+		const file = upload.name.slice(0, 255);
+		const bytes = new Uint8Array(await upload.arrayBuffer());
+		if (!sniffFontType(bytes)) return refusal('fontFiles', 'font-not-font', { file });
+		const face = await servedFace(bytes);
+		if (face === 'unreadable') return refusal('fontFiles', 'font-unreadable', { file });
+		if (face === 'too-large') return refusal('fontFiles', 'font-file-too-large', { file });
+		const clash = [...kept, ...added].find((other) => overlaps(other, face));
+		if (clash) {
+			return refusal('fontFiles', 'font-duplicate', { file, other: clash.fileName ?? undefined });
+		}
+		added.push({ ...face, fileName: file });
+	}
+
+	if (![...kept, ...added].some(coversRegular)) return refusal('fontFiles', 'font-regular');
+
+	const outcome = await store(added, current.googleFont ? current.fontFaces : [], null);
+	return outcome.ok ? { ...outcome, fontFaces: [...kept, ...outcome.fontFaces] } : outcome;
+}
+
+async function store(
+	faces: (ServedFace & { fileName: string | null })[],
+	replacing: FontFace[],
+	googleFont: Branding['googleFont']
+): Promise<TypefaceOutcome> {
+	const written: string[] = [];
+	const stored: FontFace[] = [];
+	try {
+		for (const { bytes, contentType, weight, style, fileName } of faces) {
+			const key = newStorageKey();
+			const { sha256 } = await getStorage().put(key, bytes);
+			written.push(key);
+			stored.push({ storageKey: key, contentType, sha256, weight, style, fileName });
+		}
+	} catch (cause) {
+		await discard(written);
+		throw cause;
+	}
+	return {
+		ok: true,
+		fontFaces: stored,
+		googleFont,
+		written,
+		replaced: replacing.map((face) => face.storageKey)
+	};
+}
+
+export function withoutFace(
+	current: Branding,
+	key: string
+):
+	| { fontFaces: FontFace[]; googleFont: Branding['googleFont']; removed: FontFace[] }
+	| FontRefusal
+	| null {
+	const removed =
+		key === 'all'
+			? current.fontFaces
+			: current.fontFaces.filter((face) => fontFaceKey(face) === key);
+	if (removed.length === 0) return null;
+	const fontFaces = current.fontFaces.filter((face) => !removed.includes(face));
+	if (fontFaces.length > 0 && !fontFaces.some(coversRegular)) {
+		return { field: 'fontFaces', message: 'font-regular' };
+	}
+	return { fontFaces, googleFont: fontFaces.length > 0 ? current.googleFont : null, removed };
+}
+
+/** Any version but the current one is answered with what is stored now, so not for good. */
+export function versionedCacheControl(url: URL, version: string | null): string {
+	return version !== null && url.searchParams.get('v') === version
+		? 'public, max-age=31536000, immutable'
+		: 'public, max-age=60';
+}
+
+export const logoCacheControl = (url: URL, storageKey: string | null): string =>
+	versionedCacheControl(url, storageKey === null ? null : logoVersion(storageKey));
+
+/** Never sniffs a missing content type: that is how an SVG becomes a script. */
 export async function serveThemeAsset(
 	storageKey: string | null | undefined,
 	contentType: string | null | undefined,

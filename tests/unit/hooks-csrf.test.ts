@@ -60,8 +60,6 @@ describe('handle: cross-site form submissions', () => {
 		});
 	});
 
-	// Agents are off in this environment, so the gate answers 404 for every
-	// agent route. A forged form must not learn that: the refusal comes first.
 	it('refuses ahead of the agent gate', async () => {
 		const response = await handle({
 			event: formPost('/admin/oauth/consent', '/(admin)/admin/oauth/consent'),
@@ -71,8 +69,7 @@ describe('handle: cross-site form submissions', () => {
 		expect(response.status).toBe(403);
 	});
 
-	// The exemption is seen through the gate: with agents off the token route
-	// answers the gate's 404, which it can only do once the form check let it by.
+	// The gate's 404 shows that the form check let the request by.
 	it.each(['/auth/oauth/token', '/auth/oauth/revoke'])(
 		'lets a form with no Origin through to %s',
 		async (path) => {

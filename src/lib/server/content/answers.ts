@@ -11,6 +11,7 @@ import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { toLf } from '../http/read-form';
 import {
 	answer,
 	answerCategory,
@@ -27,6 +28,7 @@ import {
 	documentTranslation,
 	staffUser
 } from '../db/schema';
+import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
 export interface PublicAnswer {
 	id: string;
@@ -40,17 +42,11 @@ export interface PublicAnswer {
 export interface PublicAnswerGroup {
 	slug: string;
 	name: string;
-	/** The locale the name is written in, for the fallback notice. */
 	nameLocale: string;
 	isFallback: boolean;
 	answers: PublicAnswer[];
 }
 
-/**
- * What the portal shows; exported for search, presence and last-updated,
- * which must agree with the list. Published on the public tier: an answer on a
- * gated tier is published for those granted it, never for the public page.
- */
 export function publicAnswer() {
 	return and(eq(answer.published, true), eq(answer.tier, 'public'));
 }
@@ -102,17 +98,12 @@ export async function listPublicAnswers(
 	const groups: PublicAnswerGroup[] = [];
 
 	for (const categoryId of categoryIds) {
-		// The reader's name, else the default locale's, else one in any locale,
-		// marked as a fallback like the default's: search and section presence
-		// count every published public answer (`publicAnswer()`), so the page must
-		// not drop one for its heading's language. Only a category with no name
-		// at all, which neither the console nor an operation saves, has none.
+		// Any locale's name before none: search and presence count these answers, so the page must show them.
 		const named = (namesByCategory.get(categoryId) ?? []).map((row) => ({
 			locale: row.locale,
 			value: row.name
 		}));
 		const picked = pickTranslation(named, opts.locale, opts.defaultLocale);
-		// Sorted only here, so "any" is the same locale on every load.
 		const [first] = picked
 			? []
 			: named.sort((a, b) => (a.locale < b.locale ? -1 : a.locale > b.locale ? 1 : 0));
@@ -168,27 +159,19 @@ export interface AdminAnswer {
 	tier: AnswerTier;
 	position: number;
 	ownerStaffId: string | null;
-	/** Null is the default interval (`DEFAULT_REVIEW_INTERVAL_DAYS`). */
 	reviewIntervalDays: number | null;
 	reviewedAt: Date | null;
 	autoSendApprovedAt: Date | null;
 	state: AnswerState;
 	variants: { id: string; locale: string; question: string; source: string }[];
-	/** Only references whose target still exists, named in the reader's locale. */
 	references: { kind: AnswerReferenceKind; targetId: string; label: string }[];
 	frameworkRefs: { framework: Framework; ref: string }[];
 	translations: { locale: string; question: string; answer: string }[];
 	questions: Record<string, string>;
-	/** What an operation's `expectedUpdatedAt` is compared with. */
 	updatedAt: Date;
 }
 
-/**
- * A reference whose target still exists: a control, a document or a
- * certification that has been deleted leaves its row behind (`target_id` is no
- * foreign key, there being three target tables), and a dangling row is not a
- * citation.
- */
+/** `target_id` has no foreign key, so a deleted target leaves its reference behind. */
 function liveReference(): SQL {
 	return sql`(
 		(${answerReference.kind} = 'control' AND EXISTS (SELECT 1 FROM ${control} WHERE ${control.id} = ${answerReference.targetId}))
@@ -197,7 +180,6 @@ function liveReference(): SQL {
 	)`;
 }
 
-/** How many of each answer's references still point at something; answers with none are absent. */
 export async function countAnswerReferences(
 	db: Db,
 	answerIds: string[]
@@ -211,11 +193,6 @@ export async function countAnswerReferences(
 	return new Map(rows.map((row) => [row.answerId, row.count]));
 }
 
-/**
- * The references that still point at something, named for a person: a control
- * or document by its title in their locale (else the default's, else any), a
- * certification by its framework, which is its one untranslated name.
- */
 async function listAnswerReferences(
 	db: Db,
 	answerIds: string[],
@@ -234,7 +211,6 @@ async function listAnswerReferences(
 	if (rows.length === 0) return [];
 	const idsOf = (kind: string) =>
 		rows.filter((row) => row.kind === kind).map((row) => row.targetId);
-	// An empty list is drizzle's `false`, so a kind nothing cites matches nothing.
 	const [controls, documents, certifications] = await Promise.all([
 		db
 			.select({
@@ -288,11 +264,7 @@ async function listAnswerReferences(
 	}));
 }
 
-/**
- * Outcome counts per answer. A buyer's own agent is never counted
- * (`buyer_agent`): acceptance measures what this organisation's people and
- * agents did with the answer, not what a counterparty's did.
- */
+/** A buyer agent's outcomes are not counted: acceptance measures this organisation's own use. */
 async function countAnswerOutcomes(db: Db, answerIds: string[]) {
 	const rows = await db
 		.select({
@@ -310,11 +282,6 @@ async function countAnswerOutcomes(db: Db, answerIds: string[]) {
 	return counts;
 }
 
-/**
- * An answer's state from its row and what was counted for it. The console's
- * list and the library search both put it together here, so the state an
- * agent ranks by is the one a person reads.
- */
 function stateOf(
 	row: Pick<
 		typeof answer.$inferSelect,
@@ -326,9 +293,6 @@ function stateOf(
 	defaultLocale: string,
 	now: Date
 ): AnswerState {
-	// The answer's length in the default locale; an answer not yet written in
-	// it is measured by its longest translation, so it is not called thin for
-	// a missing locale alone.
 	const length =
 		translations.find((item) => item.locale === defaultLocale)?.answer.length ??
 		Math.max(0, ...translations.map((item) => item.answer.length));
@@ -347,7 +311,6 @@ function stateOf(
 	});
 }
 
-/** The state of each of these answers, in the same batched reads as the console's list. */
 export async function answerStates(
 	db: Db,
 	answerIds: string[],
@@ -394,12 +357,11 @@ export async function answerStates(
 	);
 }
 
-/** Every answer, or only those in `ids`: one answer's read is the same shape, not a scan. */
 export async function listAnswersForAdmin(
 	db: Db,
 	now = new Date(),
 	locale = getConfig().defaultLocale,
-	ids?: string[]
+	ids?: readonly string[]
 ): Promise<AdminAnswer[]> {
 	const rows = await db
 		.select({ answer })
@@ -483,12 +445,6 @@ export async function listAnswersForAdmin(
 	});
 }
 
-/**
- * The answers to look at first: the ones whose state ranks highest, ties by
- * slug so the list does not shuffle between loads. Capped, because the list is
- * a place to start, not an inventory (that is the FAQ list). Reads and ranks
- * the whole library, so it is for one console page, not a hot path.
- */
 export async function listAnswersNeedingAttention(
 	db: Db,
 	now = new Date()
@@ -502,10 +458,6 @@ export async function listAnswersNeedingAttention(
 		.slice(0, 50);
 }
 
-/**
- * The people an answer may be given to: everyone who can sign in, plus the
- * current owner even once disabled, so the select can still show who it is.
- */
 export async function listAnswerOwners(
 	db: Db,
 	currentOwnerId: string | null
@@ -548,9 +500,9 @@ export async function createAnswer(
 			categoryId: input.categoryId,
 			published: input.published ?? false,
 			tier: input.tier ?? 'request',
-			position: input.position ?? 0,
-			// The app's clock, as a review's is: the two are compared
-			// (`answerState`), and the database's clock need not agree with it.
+			position:
+				input.position ?? lastPosition(answer.position, answer.categoryId, input.categoryId),
+			// The app's clock, not the database's: `answerState` compares it with a review's.
 			contentChangedAt: now,
 			textChangedAt: now
 		})
@@ -560,16 +512,7 @@ export async function createAnswer(
 	return row.id;
 }
 
-/**
- * New answers, each with its text in one locale, in a statement per table
- * however many there are: the import's writer. A new answer has no stored text
- * to compare with, so this is the one other writer of an answer's text beside
- * `writeAnswerTranslations`, and stamps the dates `createAnswer` does.
- *
- * An item whose slug another transaction took after the caller chose it is
- * skipped, not a fault: the result maps each slug that was placed to its id,
- * and the caller chooses again for the rest.
- */
+/** A slug another transaction took is skipped, and the caller chooses again for that item. */
 export async function createAnswersWithText(
 	db: Db,
 	input: {
@@ -581,22 +524,23 @@ export async function createAnswersWithText(
 ): Promise<Map<string, string>> {
 	if (input.items.length === 0) return new Map();
 	const now = new Date();
+	const first = lastPosition(answer.position, answer.categoryId, input.categoryId);
 	const rows = await db
 		.insert(answer)
 		.values(
-			input.items.map((item) => ({
+			input.items.map((item, index) => ({
 				slug: item.slug,
 				categoryId: input.categoryId,
 				published: false,
 				tier: input.tier,
-				position: 0,
+				position: sql`${first} + ${index}`,
 				contentChangedAt: now,
 				textChangedAt: now
 			}))
 		)
 		.onConflictDoNothing({ target: answer.slug })
 		.returning({ id: answer.id, slug: answer.slug });
-	// Matched by slug, which is unique, rather than trusting RETURNING's order.
+	// By slug, since RETURNING guarantees no order.
 	const ids = new Map(rows.map((row) => [row.slug, row.id]));
 	const placed = input.items.filter((item) => ids.has(item.slug));
 	if (placed.length > 0) {
@@ -612,12 +556,6 @@ export async function createAnswersWithText(
 	return ids;
 }
 
-/**
- * Moves `content_changed_at` in the same statement when what a reader sees
- * changes: publication, tier or category, compared with the row as stored, so
- * no caller has to read it first or remember to. Text changes are stamped by
- * `writeAnswerTranslations`.
- */
 export async function updateAnswer(
 	db: Db,
 	id: string,
@@ -626,7 +564,6 @@ export async function updateAnswer(
 		categoryId: string;
 		published: boolean;
 		tier: AnswerTier;
-		position: number;
 		ownerStaffId: string | null;
 		reviewIntervalDays: number | null;
 		reviewedAt: Date;
@@ -635,7 +572,6 @@ export async function updateAnswer(
 		autoSendApprovedByStaffId: string | null;
 	}>
 ): Promise<boolean> {
-	// The app's clock, as `createAnswer`'s: a review's is compared with it.
 	const now = new Date();
 	const visible = (
 		[
@@ -651,6 +587,9 @@ export async function updateAnswer(
 		.set({
 			...input,
 			updatedAt: now,
+			...(input.categoryId !== undefined && {
+				position: positionAfterMove(answer.position, answer.categoryId, input.categoryId)
+			}),
 			...(visible.length > 0 && {
 				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, answer.contentChangedAt)} ELSE ${answer.contentChangedAt} END`
 			})
@@ -659,6 +598,10 @@ export async function updateAnswer(
 		.returning({ id: answer.id });
 	return changed.length > 0;
 }
+
+/** The caller holds a lock on every row. */
+export const reorderAnswers = (db: Db, categoryId: string, ids: readonly string[]) =>
+	writeOrder(db, answer, ids, eq(answer.categoryId, categoryId));
 
 export async function deleteAnswer(db: Db, id: string): Promise<boolean> {
 	const gone = await db.delete(answer).where(eq(answer.id, id)).returning({ id: answer.id });
@@ -680,14 +623,7 @@ export async function setAnswerTranslation(
 		});
 }
 
-/**
- * The one writer of a stored answer's text (a new one's is
- * `createAnswersWithText`'s). Compared with what is stored first, so a save
- * that sends the same text (or no locale at all) is not a change: only
- * the locales that differ are written, and only then do the text and content
- * dates move, so it neither moves the portal's "Last updated" nor undoes the
- * review an approval rests on. Returns whether anything changed.
- */
+/** Writes only locales that differ: moving the dates on an unchanged save would undo the review. */
 export async function writeAnswerTranslations(
 	db: Db,
 	answerId: string,
@@ -702,15 +638,17 @@ export async function writeAnswerTranslations(
 		.from(answerTranslation)
 		.where(eq(answerTranslation.answerId, answerId));
 	const before = new Map(stored.map((row) => [row.locale, row]));
+	// Texts stored before forms normalised line breaks may hold CRLF, which is no edit.
+	const same = (was: string | undefined, now: string) =>
+		was !== undefined && toLf(was) === toLf(now);
 	const changed = [...values].filter(([locale, entry]) => {
 		const was = before.get(locale);
-		return was?.question !== entry.question || was?.answer !== entry.answer;
+		return !same(was?.question, entry.question) || !same(was?.answer, entry.answer);
 	});
 	if (changed.length === 0) return false;
 	for (const [locale, entry] of changed) {
 		await setAnswerTranslation(db, answerId, locale, entry);
 	}
-	// The app's clock, as `createAnswer`'s: a review's is compared with it.
 	const now = new Date();
 	await db
 		.update(answer)
@@ -719,13 +657,12 @@ export async function writeAnswerTranslations(
 	return true;
 }
 
-/** Whether any target names nothing: the set's own check, since `target_id` has no foreign key. */
 export async function missingReferenceTargets(
 	db: Db,
 	references: { kind: AnswerReferenceKind; targetId: string }[]
 ): Promise<boolean> {
 	const table = { control, document, certification } as const;
-	// One after another: this runs on an operation's transaction, one connection.
+	// One after another: this runs on a transaction's single connection.
 	for (const kind of ['control', 'document', 'certification'] as const) {
 		const ids = [
 			...new Set(references.filter((item) => item.kind === kind).map((item) => item.targetId))
@@ -740,7 +677,6 @@ export async function missingReferenceTargets(
 	return false;
 }
 
-/** The complete set, replaced: an empty one clears it. */
 export async function setAnswerReferences(
 	db: Db,
 	answerId: string,
@@ -752,11 +688,7 @@ export async function setAnswerReferences(
 	}
 }
 
-/**
- * The complete set, replaced. Returns false, writing nothing that survives the
- * caller's transaction, when a ref is already mapped to another answer: one
- * answer per framework question, the key being the question.
- */
+/** On false the caller must roll back: the old rows are already deleted. */
 export async function setAnswerFrameworkRefs(
 	db: Db,
 	answerId: string,
@@ -772,7 +704,6 @@ export async function setAnswerFrameworkRefs(
 	return written.length === refs.length;
 }
 
-/** False when the variant is already there (same answer, locale and normalised question). */
 export async function addAnswerVariant(
 	db: Db,
 	input: {
@@ -791,7 +722,6 @@ export async function addAnswerVariant(
 	return written.length > 0;
 }
 
-/** The deleted variant's locale, or null when this answer has no such variant. */
 export async function deleteAnswerVariant(
 	db: Db,
 	answerId: string,

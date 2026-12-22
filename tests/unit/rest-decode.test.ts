@@ -41,7 +41,6 @@ const json = (body: unknown, headers: Record<string, string> = {}): RequestInit 
 
 describe('decodeRequest', () => {
 	it('GET reads path parameters only', async () => {
-		// A GET cannot carry a body in the fetch API; a stray content type is ignored too.
 		const result = await call(get, { id: 'A' }, read, {
 			headers: { 'content-type': 'text/plain', 'if-match': '*' }
 		});
@@ -131,7 +130,6 @@ describe('decodeRequest', () => {
 		});
 		expect(declared).toMatchObject({ problem: { status: 413 } });
 
-		// No Content-Length: a stream is counted as it is read.
 		const stream = new ReadableStream({
 			start(controller) {
 				controller.enqueue(new TextEncoder().encode(body));

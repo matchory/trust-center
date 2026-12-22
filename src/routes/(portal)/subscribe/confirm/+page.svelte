@@ -11,12 +11,6 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<!-- `noindex` comes only from this component — the portal layout emits no
-     default robots directive — and without it this page would carry none at
-     all. It is reachable only with a token, but mail scanners fetch these URLs
-     by design (P4.3), and some index what they fetch. The form at
-     /subscribe is indexable; this page and /subscribe/manage are the two that
-     are not. -->
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.confirm_title()}
@@ -42,7 +36,6 @@
 	</header>
 
 	{#if form?.expired}
-		<!-- What went wrong and the one thing to do about it. -->
 		<p data-testid="confirm-expired" class="mb-6 flex items-center gap-1.5 text-danger">
 			<CircleAlert size={18} class="shrink-0" aria-hidden="true" />
 			<span>

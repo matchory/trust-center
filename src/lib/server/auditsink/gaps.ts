@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db';
 
-/** One event the archive never received, as the audit log names it. */
 export interface SkippedEvent {
 	seq: string;
 	at: Date;
@@ -9,29 +8,8 @@ export interface SkippedEvent {
 }
 
 /**
- * The events the archive's former text ordering skipped (backlog
- * `SEQ-ORDER-GAPS`, fixed in #85).
- *
- * Until that fix `buildBatch` sorted each transaction's rows by `seq` as text
- * and set the cursor to the last row in that order, while the keyset compared
- * `seq` as a number. In a batch cut that way, a row was lost precisely when it
- * shares the transaction (`xmin`) of the cursor row, lies numerically below
- * it, and sorts after it as text: behind the cursor, which no later batch reads
- * behind, and outside the batch, which stopped at the cursor in text order.
- *
- * That signature alone also matches a batch the fixed reader cut correctly —
- * a numeric cut at 1003 holds 997…999, which sort after '1003' as text — so a
- * candidate batch is kept only if it was cut in text order, which its recorded
- * `row_count` says: it equals the rows up to the cursor in text order for a
- * text cut, and the rows up to it numerically for a numeric one. A purge since
- * lowers both counts (it rewrites a row's `xmin`, moving it to a later batch),
- * so it can hide a gap in the batch it touched but never invent one: this
- * under-reports after an erasure and never accuses a correct batch.
- *
- * The comparisons are the faulty ones on purpose: `seq::text` in the database's
- * collation, as the old `ORDER BY` used it. On demand only — a join on `xmin`
- * cannot use an index, so the first query reads the whole log once, and each
- * candidate batch costs one more read of its own range.
+ * Finds events lost while `buildBatch` ordered `seq` as text, so the text comparisons are
+ * deliberate. `row_count` rules out batches that were cut numerically.
  */
 export async function findSkippedEvents(db: Db): Promise<SkippedEvent[]> {
 	const candidates = (await db.execute(sql`

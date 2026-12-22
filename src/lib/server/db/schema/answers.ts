@@ -39,19 +39,14 @@ export const answer = pgTable(
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
 		slug: text('slug').notNull().unique(),
-		// RESTRICT: deleting a category must not take its answers with it.
 		categoryId: uuid('category_id')
 			.notNull()
 			.references(() => answerCategory.id, { onDelete: 'restrict' }),
-		// Unpublished by default: an answer written for a questionnaire reaches a
-		// reader only when somebody decides it should. Unpublished is staff-only
-		// whatever the tier says.
 		published: boolean('published').notNull().default(false),
 		tier: text('tier').notNull().default('request'),
 		position: integer('position').notNull().default(0),
 		ownerStaffId: uuid('owner_staff_id').references(() => staffUser.id, { onDelete: 'set null' }),
-		// Null is the default interval (DEFAULT_REVIEW_INTERVAL_DAYS), so changing
-		// the default moves every answer that never chose its own.
+		// Null follows DEFAULT_REVIEW_INTERVAL_DAYS, including later changes to it.
 		reviewIntervalDays: integer('review_interval_days'),
 		reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
 		reviewedByStaffId: uuid('reviewed_by_staff_id').references(() => staffUser.id, {
@@ -64,17 +59,11 @@ export const answer = pgTable(
 		),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-		// When something a reader of the answer sees last changed: its text, its
-		// publication, its tier or its category. Not a review, an approval, a
-		// reference or the bookkeeping `updated_at` also moves for: the portal's
-		// "Last updated" must not move for a change no visitor can see.
+		// Moves only for changes a reader sees; the portal shows it as "Last updated".
 		contentChangedAt: timestamp('content_changed_at', { withTimezone: true })
 			.notNull()
 			.defaultNow(),
-		// When a question or answer text last changed, and nothing else. A review
-		// is of the text, so an approval counts only for a text reviewed since
-		// (`answerState`); publishing after the review, or moving the answer to
-		// another tier or category, leaves what the reviewer read as it was.
+		// Moves only for question or answer text: a review counts until the text changes.
 		textChangedAt: timestamp('text_changed_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
@@ -97,7 +86,6 @@ export const answerTranslation = pgTable(
 	(table) => [primaryKey({ columns: [table.answerId, table.locale] })]
 );
 
-/** Another wording of an answer's question, matched on its normalised form. */
 export const answerVariant = pgTable(
 	'answer_variant',
 	{
@@ -120,10 +108,6 @@ export const answerVariant = pgTable(
 	]
 );
 
-/**
- * What became of an answer offered for a question. A signal, not a decision:
- * the row carries its actor and is not an audit event.
- */
 export const answerOutcome = pgTable(
 	'answer_outcome',
 	{
@@ -137,7 +121,6 @@ export const answerOutcome = pgTable(
 		outcome: text('outcome').notNull(),
 		source: text('source').notNull(),
 		staffUserId: uuid('staff_user_id').references(() => staffUser.id, { onDelete: 'set null' }),
-		// No `ON DELETE`: a principal is never deleted.
 		servicePrincipalId: uuid('service_principal_id').references(() => servicePrincipal.id),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
 	},
@@ -148,8 +131,6 @@ export const answerOutcome = pgTable(
 			'answer_outcome_outcome_check',
 			sql`${table.outcome} IN ('accepted', 'edited', 'rejected_match', 'rejected_answer')`
 		),
-		// `buyer_agent` is unused until a buyer's agent can ask; it is here so that
-		// needs no migration, and it never counts towards acceptance.
 		check(
 			'answer_outcome_source_check',
 			sql`${table.source} IN ('staff', 'agent', 'buyer_agent', 'service')`
@@ -161,7 +142,6 @@ export const answerOutcome = pgTable(
 	]
 );
 
-/** A question the library had no answer for, counted per normalised wording. */
 export const answerGap = pgTable(
 	'answer_gap',
 	{
@@ -176,11 +156,7 @@ export const answerGap = pgTable(
 	(table) => [unique('answer_gap_unique').on(table.locale, table.normalized)]
 );
 
-/**
- * What an answer rests on. `targetId` is deliberately not a foreign key: it
- * points into one of three tables by `kind`, so reads join on the kind's table
- * and drop a row whose target has gone.
- */
+/** No foreign key: it points into one of three tables by `kind`, and may dangle. */
 export const answerReference = pgTable(
 	'answer_reference',
 	{
@@ -199,7 +175,6 @@ export const answerReference = pgTable(
 	]
 );
 
-/** One answer per framework question: the key is the question, not the pair. */
 export const answerFrameworkRef = pgTable(
 	'answer_framework_ref',
 	{

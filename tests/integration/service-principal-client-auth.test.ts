@@ -149,11 +149,7 @@ const assertionInput = (assertion: string, clientId: string | null = null): Clie
 	clientAssertion: assertion
 });
 
-/**
- * A case that names no address gets one of its own per call, so it counts only
- * against its client: with none, it would spend the bucket every request with
- * no address shares.
- */
+/** Requests with no address share one bucket, so a case that names none gets its own. */
 function ownAddress(): string {
 	const ip = `192.0.2.1-${randomUUID()}`;
 	ips.push(ip);
@@ -481,9 +477,6 @@ describe('throttle', () => {
 		expect(result.credentialId).toBe(p.credentialId);
 	});
 
-	// A request whose address could not be read shares one bucket rather than
-	// skipping the address count: an assertion spends no client unit, so it would
-	// otherwise be throttled by nothing at all.
 	it('throttles attempts with no address in one shared bucket', async () => {
 		ips.push('unknown');
 		const p = await withKey();

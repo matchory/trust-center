@@ -18,7 +18,6 @@ function config(overrides: Partial<S3StorageConfig> = {}): S3StorageConfig {
 	};
 }
 
-/** Reads the bucket directly, signed, so a test sees what was really written. */
 async function rawGet(path: string): Promise<Response> {
 	const client = new AwsClient({
 		accessKeyId: process.env.TEST_S3_ACCESS_KEY!,
@@ -70,7 +69,6 @@ describe('S3 storage specifics', () => {
 		const storage = createS3Storage(config({ prefix }), { listPageSize: 2 });
 		const keys = [newStorageKey(), newStorageKey(), newStorageKey()].sort();
 		for (const key of keys) await storage.put(key, new Uint8Array([1]));
-		// Neither is this store's: one outside the prefix, one with no key's shape.
 		await createS3Storage(config()).put(newStorageKey(), new Uint8Array([1]));
 		await rawPut(`${prefix}/notes.txt`);
 
@@ -166,8 +164,7 @@ describe('S3 storage specifics', () => {
 	});
 
 	it('gives a large upload longer than the timeout to be sent', async () => {
-		// The wait for a PUT's response headers includes sending its body, so a
-		// flat timeout fails a large upload on a slow link that is still moving.
+		// The wait for a PUT's response headers includes sending its body.
 		const answersLate: typeof fetch = (_input, init) =>
 			new Promise((resolve, reject) => {
 				const timer = setTimeout(() => resolve(new Response(null, { status: 200 })), 150);
@@ -182,14 +179,11 @@ describe('S3 storage specifics', () => {
 			retryDelayMs: 0
 		});
 
-		// 512 KiB earns half a second on top of the timeout.
 		await expect(storage.put(newStorageKey(), new Uint8Array(512 * 1024))).resolves.toBeDefined();
 		await expect(storage.stat(newStorageKey())).rejects.toMatchObject({ status: 'timeout' });
 	});
 
 	it('does not abort a body that outlasts the timeout', async () => {
-		// Headers arrive at once; the body takes three times the timeout. A
-		// download to a slow client is exactly this shape, and must not be cut.
 		const slowBody: typeof fetch = async (_input, init) => {
 			const signal = init?.signal;
 			const body = new ReadableStream<Uint8Array>({
@@ -215,7 +209,6 @@ describe('S3 storage specifics', () => {
 });
 
 describe('S3 storage retries', () => {
-	/** Answers each call with the next response in turn, counting the calls. */
 	function sequence(...answers: Array<Response | Error>): {
 		fetch: typeof fetch;
 		calls: () => number;
@@ -308,13 +301,11 @@ describe('verifyStorage', () => {
 });
 
 describe('getStorage', () => {
-	// Restored, so nothing later in this worker reads a configuration it never set.
+	// Restored, so nothing later in this worker reads this configuration.
 	afterEach(() => vi.unstubAllEnvs());
 
 	it('uses the bucket when STORAGE_S3_BUCKET is set', async () => {
-		// Vitest isolates each file's modules, and this file has not called
-		// getConfig() or getStorage() before, so the memoised singletons are
-		// built from the environment set here.
+		// Nothing in this file has called the memoised getConfig() or getStorage() yet.
 		for (const [name, value] of Object.entries({
 			DATABASE_URL: process.env.TEST_DATABASE_URL,
 			BASE_URL: 'https://trust.example.com',

@@ -27,10 +27,6 @@ describe('decideFromRules with label requirements', () => {
 		expect(decision.labelFiltered).toEqual([]);
 	});
 
-	// Spec §6.1: the unsatisfied rule leaves the candidate set entirely, so a
-	// lower-priority rule somebody deliberately wrote can still win. The
-	// alternative — degrading the matched rule to `review` — reads the same here
-	// and masks that rule the moment it is narrower.
 	it('falls through to a lower-priority rule when the label is missing', () => {
 		const rules = [
 			rule({ id: 'r1', priority: 10, requiredLabelId: CUSTOMER }),
@@ -57,9 +53,7 @@ describe('decideFromRules with label requirements', () => {
 		});
 	});
 
-	// Spec §6.2. The filter is monotone the wrong way for a refusal: retracting
-	// `sanctioned` would let the lower-priority auto_approve win, so a CRM bug
-	// that syncs an empty set widens access. It must fail closed instead.
+	// Retracting a label must not lift a refusal: a CRM that syncs an empty set would widen access.
 	it('degrades a filtered-out deny to review rather than falling through', () => {
 		const rules = [
 			rule({ id: 'deny', priority: 10, action: 'deny', requiredLabelId: SANCTIONED }),
@@ -85,8 +79,6 @@ describe('decideFromRules with label requirements', () => {
 		expect(decision.ruleId).toBe('deny-plain');
 	});
 
-	// A filtered rule for some other domain was never a candidate here, and
-	// naming it would answer a question the operator did not ask.
 	it('names only rules that could have applied to this domain', () => {
 		const rules = [
 			rule({ id: 'here', requiredLabelId: CUSTOMER }),
@@ -98,11 +90,7 @@ describe('decideFromRules with label requirements', () => {
 		expect(decision.labelFiltered).toEqual(['here']);
 	});
 
-	// Critical finding 1 (fix round 1): `unfiltered` used to run over every rule,
-	// so a filtered higher-priority rule could win that unfiltered contest and
-	// hide a filtered deny behind it — the p30 auto_approve below beat the p20
-	// deny in the old unfiltered-winner check, so the deny's filtering was never
-	// noticed. Retracting SANCTIONED must not turn a deny into an auto_approve.
+	// A higher-priority filtered rule must not hide the filtered deny behind it.
 	it('degrades to review when a filtered deny is masked by another filtered rule', () => {
 		const rules = [
 			rule({ id: 'gate', priority: 10, action: 'review', requiredLabelId: PARTNER }),
@@ -118,10 +106,6 @@ describe('decideFromRules with label requirements', () => {
 		expect(retracted.ruleId).toBeNull();
 	});
 
-	// Critical finding 2 (fix round 1): a `review` is a refusal for this purpose
-	// too — it puts a human in the loop, and retracting a label must not remove
-	// that human. A filtered review must not fall through to a lower-priority
-	// auto_approve just because `review` is not `deny`.
 	it('does not fall through a filtered review to a lower-priority auto_approve', () => {
 		const rules = [
 			rule({ id: 'gate', priority: 10, action: 'review', requiredLabelId: PARTNER }),

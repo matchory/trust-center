@@ -4,7 +4,7 @@
 # A separate install rather than pruning the build stage's tree: pnpm's default
 # symlinked layout does not survive a COPY between stages, so this one asks for
 # a hoisted layout that does.
-FROM node:26-trixie-slim AS deps
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 # Node stopped bundling corepack with 25, so it is installed, pinned, before it
 # is enabled. It still reads the pnpm version from package.json's
 # `packageManager`, which keeps that field the one place the version is named.
@@ -14,7 +14,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts --config.node-linker=hoisted
 
 # --- build -------------------------------------------------------------------
-FROM node:26-trixie-slim AS build
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS build
 RUN npm install -g corepack@0.36.0 && corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -31,7 +31,7 @@ RUN mkdir -p /data/storage && chown -R 65532:65532 /data
 # --- runtime -----------------------------------------------------------------
 # distroless publishes Node 26 on Debian 13 only, which is why the build stages
 # above are trixie as well: one Node major and one Debian release throughout.
-FROM gcr.io/distroless/nodejs26-debian13:nonroot AS runtime
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:1999add58ac3e8267655ac284abb7a518edd4bc39c2d41fa77beb50844421661 AS runtime
 WORKDIR /app
 
 COPY --from=deps  /app/node_modules ./node_modules

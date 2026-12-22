@@ -3,10 +3,12 @@ import type { Db } from '../db';
 import {
 	answer,
 	certification,
+	certificationTranslation,
 	control,
 	document,
 	documentFile,
 	postureStatement,
+	postureStatementTranslation,
 	subprocessor,
 	updatePost
 } from '../db/schema';
@@ -15,30 +17,36 @@ import { publishedCertification } from './certifications';
 import { shownControl } from './controls';
 import { portalDocument } from './documents';
 import { publishedPosture } from './posture';
-import { publishedSubprocessor } from './subprocessors';
+import { shownSubprocessor } from './subprocessors';
+import { hasTranslation } from './translated';
 import { livePost } from './updates';
 
 /**
- * When anything a visitor can see on the portal last changed: the home panel's
- * "Last updated" line (spec §6.2), which replaces the figure's "Last reviewed",
- * because nothing records a review and the page must not claim one.
- *
- * Each content type counts by the same predicate its public list filters on,
- * so a draft edit cannot move the date. An update counts from the day it went
- * out rather than its last edit, and a new file version of a published
- * document counts although the upload leaves the document row untouched: it is
- * the change a reviewer most wants dated, and the documents list dates it too.
- * An answer counts from its `content_changed_at`, not its `updated_at`, which a
- * review, an approval or a reference also moves, none of which a visitor sees.
- *
- * One statement, because the home page asks on every uncached request.
- * `greatest` skips nulls, so a type with nothing published simply drops out,
- * and the answer is null only when nothing is published at all.
+ * Each type counts by its public list's own predicate, so a draft edit cannot move the date. Pins
+ * and order count by `home_changed_at`, since they move no version.
  */
-export async function portalLastUpdated(db: Db): Promise<Date | null> {
+export async function portalLastUpdated(
+	db: Db,
+	opts: { locales: readonly string[] }
+): Promise<Date | null> {
+	const readableCertification = hasTranslation(
+		certificationTranslation.certificationId,
+		certification.id,
+		opts.locales
+	);
+	const readablePosture = hasTranslation(
+		postureStatementTranslation.statementId,
+		postureStatement.id,
+		opts.locales
+	);
+
 	const sources = [
 		db
-			.select({ at: max(document.updatedAt) })
+			.select({ at: max(document.contentChangedAt) })
+			.from(document)
+			.where(portalDocument()),
+		db
+			.select({ at: max(document.homeChangedAt) })
 			.from(document)
 			.where(portalDocument()),
 		db
@@ -49,7 +57,7 @@ export async function portalLastUpdated(db: Db): Promise<Date | null> {
 		db
 			.select({ at: max(certification.updatedAt) })
 			.from(certification)
-			.where(publishedCertification()),
+			.where(and(publishedCertification(), readableCertification)),
 		db
 			.select({ at: max(control.updatedAt) })
 			.from(control)
@@ -57,7 +65,7 @@ export async function portalLastUpdated(db: Db): Promise<Date | null> {
 		db
 			.select({ at: max(subprocessor.updatedAt) })
 			.from(subprocessor)
-			.where(publishedSubprocessor()),
+			.where(shownSubprocessor(opts.locales)),
 		db
 			.select({ at: max(answer.contentChangedAt) })
 			.from(answer)
@@ -65,7 +73,11 @@ export async function portalLastUpdated(db: Db): Promise<Date | null> {
 		db
 			.select({ at: max(postureStatement.updatedAt) })
 			.from(postureStatement)
-			.where(publishedPosture()),
+			.where(and(publishedPosture(), readablePosture)),
+		db
+			.select({ at: max(postureStatement.homeChangedAt) })
+			.from(postureStatement)
+			.where(and(publishedPosture(), readablePosture)),
 		db
 			.select({ at: max(updatePost.publishedAt) })
 			.from(updatePost)

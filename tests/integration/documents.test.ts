@@ -43,8 +43,6 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	// Content tables, unlike audit_event, are ordinary state and may be cleared
-	// between tests. Deleting the category cascades to its documents.
 	await db.delete(documentTable);
 	await db.delete(documentCategory);
 });
@@ -93,9 +91,6 @@ describe('document repository', () => {
 	});
 
 	it('hides a published document whose tier is not public', async () => {
-		// The gate itself is Phase 2. The filter is here from the start so the
-		// security regression test in Task 6 can be permanent rather than
-		// waiting for the machinery it guards.
 		await seedPublishedDocument({ tier: 'request' });
 
 		const categories = await listPublicDocuments(db, { locale: 'de', defaultLocale: 'de' });
@@ -116,16 +111,15 @@ describe('document repository', () => {
 
 		const categories = await listPortalDocuments(db, { locale: 'de', defaultLocale: 'de' });
 
-		expect(categories.flatMap((category) => category.documents).map((doc) => [doc.slug, doc.tier])) //
-			.toEqual([
-				['avv', 'request'],
-				['pentest', 'nda']
-			]);
+		expect(
+			categories.flatMap((category) => category.documents).map((doc) => [doc.slug, doc.tier])
+		).toEqual([
+			['avv', 'request'],
+			['pentest', 'nda']
+		]);
 	});
 
 	it('never returns a file for a gated document, even when one is current', async () => {
-		// The tier badge and the request link are public; the file id is the one
-		// thing that must not reach the HTML, because it is the download URL.
 		const { documentId } = await seedPublishedDocument({ tier: 'request' });
 		await addDocumentFile(db, {
 			documentId,
@@ -170,20 +164,17 @@ describe('document repository', () => {
 	});
 
 	it('dates a document by its last edit or its newest current file, whichever is later', async () => {
-		// A gated row carries the date too: a date is not a download URL.
 		const { documentId } = await seedPublishedDocument({ tier: 'request' });
 		const edited = new Date('2026-03-01T00:00:00Z');
 		await db
 			.update(documentTable)
-			.set({ updatedAt: edited })
+			.set({ contentChangedAt: edited })
 			.where(eq(documentTable.id, documentId));
 
 		const listed = async () =>
 			(await listPortalDocuments(db, { locale: 'de', defaultLocale: 'de' }))[0]?.documents[0];
 		expect((await listed())?.updatedAt).toEqual(edited);
 
-		// Uploading a new version does not touch the document row, and is still
-		// the change a reviewer most wants dated.
 		await addDocumentFile(db, {
 			documentId,
 			locale: 'de',
@@ -296,8 +287,6 @@ describe('document repository', () => {
 		expect(current).toHaveLength(1);
 		expect(current[0]?.filename).toBe('v2.pdf');
 		expect(current[0]?.version).toBe(2);
-		// Superseded versions are retained: spec section 9 records which file
-		// version was actually retrieved, so the row must outlive the upload.
 		expect(admin?.files).toHaveLength(2);
 	});
 
@@ -324,8 +313,6 @@ describe('document repository', () => {
 
 	it('stores the page count the upload guard already read', async () => {
 		const { documentId } = await seedPublishedDocument();
-		// The route persists exactly this value: the count `readPdfPageCount`
-		// computed to enforce the cap, never a second parse of the same bytes.
 		const pageCount = await readPdfPageCount(await blankPdf(3), 10, 1024 * 1024);
 
 		await addDocumentFile(db, {
@@ -349,9 +336,6 @@ describe('document repository', () => {
 	});
 
 	it('leaves the page count null for a file that has none', async () => {
-		// Nothing counts pages in a non-PDF, and no row written before this
-		// column existed has a count either — hence nullable, and hence a
-		// caller that has nothing to record simply omits it.
 		const { documentId } = await seedPublishedDocument();
 
 		await addDocumentFile(db, {
@@ -414,8 +398,7 @@ describe('deleting documents and their files', () => {
 	}
 
 	it('removes a file row and hands back its key, leaving the object to its caller', async () => {
-		// The object is deleted once the caller's transaction has committed,
-		// which this function cannot see from inside it.
+		// The caller deletes the object once its transaction has committed.
 		const { documentId } = await seedPublishedDocument();
 		const { fileId, key } = await seedFile(documentId);
 		const input = {

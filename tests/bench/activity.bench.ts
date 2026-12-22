@@ -13,31 +13,10 @@ import { seedStaff } from '../setup/fixtures';
 import type { ActivityCursor } from '../../src/lib/server/rest/activity';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * What one request the API rate limit *admits* on `/api/v2/activity` costs —
- * backlog item `ACTIVITY-COST`. `ratelimit.bench.ts` measured the limiter and
- * stopped there; at the default 120 calls/minute and `limit=500`, one client may
- * pull 60,000 audit rows a minute, and this is where that expense lives.
- *
- * Not a test, for the reason `ratelimit.bench.ts` gives. Run it by hand:
- *
- *   pnpm bench tests/bench/activity.bench.ts
- *
- * The request is the route's own sequence, called directly rather than over
- * HTTP so the number is the database's and not the adapter's: `verifyAgentToken`
- * and `consumeRateLimit` (what `authenticateAgent` does), then
- * `readActivity`, `recordRead` and `serializeActivityPage`.
- *
- * Measured at three ledger sizes. The expectation to check is that a page's
- * cost does not grow with the ledger: `readActivity` walks `audit_event_xid`'s
- * primary key rather than sorting by `xmin`, a system column Postgres cannot
- * index, which cost a scan of the whole ledger whatever the cursor (backlog
- * `ACTIVITY-SCAN`).
- */
+/** Asserts nothing: every number depends on the host. Run by hand with `pnpm bench`. */
 
 const LIMIT = 500;
-// Rows per INSERT. Each is its own transaction, so the ledger carries many
-// distinct transaction ids, as a real one written event by event does, rather than one.
+// Each INSERT is its own transaction, so the ledger carries many transaction ids.
 const BATCH = 10_000;
 const SIZES = [10_000, 100_000, 1_000_000];
 const CALLS = 40;
@@ -67,13 +46,11 @@ function percentile(sorted: number[], p: number): number {
 	return sorted[Math.min(sorted.length - 1, Math.max(0, index))] ?? 0;
 }
 
-/** The handler's sequence, minus HTTP. Returns the number of rows served. */
 async function request(target: Db, cursor: ActivityCursor | null): Promise<number> {
 	const client = await verifyAgentToken(target, presented, 'https://trust.example.com/api/v2');
 	if (client.kind !== 'service') throw new Error('bench secret did not resolve');
 	await consumeRateLimit(target, {
 		key: rateLimitKey('api2:service', client.principalId),
-		// Far above the sweep, so every call takes the admitted path.
 		limit: 10_000_000,
 		windowSeconds: 60
 	});
@@ -94,7 +71,6 @@ async function measure(
 	let rows = 0;
 	let issued = 0;
 
-	// One discarded call per connection: plan cache and the client row.
 	await Promise.all(
 		Array.from({ length: options.concurrency }, () => request(target, options.cursor))
 	);
@@ -104,8 +80,7 @@ async function measure(
 		Array.from({ length: options.concurrency }, async () => {
 			while (issued++ < options.calls) {
 				const callStarted = performance.now();
-				// Not `rows += await …`: that reads `rows` before the await and
-				// loses every other caller's update in between.
+				// Not `rows += await …`: it reads `rows` before the await and loses updates.
 				const served = await request(target, options.cursor);
 				rows += served;
 				durations.push(performance.now() - callStarted);
@@ -149,11 +124,6 @@ async function ledgerSize(): Promise<number> {
 	return Number(row!.n);
 }
 
-/**
- * Appends synthetic events until the ledger holds `target` rows. The shape is
- * the shipped one's: a handful of actions, a uuid subject, a small `meta`, and
- * an IP and user agent that the projection must skip over.
- */
 async function growTo(target: number): Promise<void> {
 	for (let size = await ledgerSize(); size < target; size += BATCH) {
 		const count = Math.min(BATCH, target - size);
@@ -171,7 +141,6 @@ async function growTo(target: number): Promise<void> {
 	await db.execute(sql`VACUUM ANALYZE audit_event`);
 }
 
-/** The `(xid, seq)` of the row at `fraction` of the ledger, as a cursor. */
 async function cursorAt(fraction: number): Promise<ActivityCursor> {
 	const [row] = await db.execute<{ xid: string; seq: string }>(sql`
 		-- Qualified: a bare seq in ORDER BY binds to the text alias of the same
@@ -181,7 +150,6 @@ async function cursorAt(fraction: number): Promise<ActivityCursor> {
 		OFFSET (SELECT least(floor(count(*) * ${fraction}::float8), count(*) - 1)::bigint FROM audit_event_xid)
 		LIMIT 1
 	`);
-	// Generation zero: the bench's own database, whose ids no rebuild has touched.
 	return { generation: 0n, xid: BigInt(row!.xid), seq: BigInt(row!.seq) };
 }
 
@@ -246,8 +214,6 @@ describe('/api/v2/activity cost at limit=500', () => {
 			await growTo(size);
 			const ledger = await ledgerSize();
 
-			// From the start (a new consumer), from half way (catching up), and
-			// from the end (the steady-state poll that returns nothing new).
 			await measure('first page', ledger, { concurrency: 1, calls: CALLS, cursor: null });
 			await measure('mid-ledger page', ledger, {
 				concurrency: 1,
@@ -259,8 +225,6 @@ describe('/api/v2/activity cost at limit=500', () => {
 				calls: CALLS,
 				cursor: await cursorAt(1)
 			});
-			// Several clients at once, each within its own budget: the database
-			// is shared, the limit is not.
 			await measure('first page', ledger, { concurrency: 8, calls: CALLS * 2, cursor: null });
 
 			const plan = await db.execute<{ 'QUERY PLAN': string }>(sql`

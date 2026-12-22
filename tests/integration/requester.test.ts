@@ -28,10 +28,6 @@ function email() {
 	return `person-${randomUUID()}@acme.example`;
 }
 
-/**
- * A verify_request link now carries a real foreign key to the submission it
- * verifies, so tests cannot invent an id for it.
- */
 async function unverifiedRequest(): Promise<string> {
 	const [row] = await db
 		.insert(accessRequest)
@@ -72,10 +68,7 @@ describe('upsertRequester', () => {
 
 		expect(second.id).toBe(first.id);
 		expect(second.name).toBe('A. Person');
-		// The language someone used most recently is the better guess for the
-		// next mail, so locale refreshes...
 		expect(second.locale).toBe('en');
-		// ...but firstSeenAt records the first verification and must not reset.
 		expect(second.firstSeenAt.getTime()).toBe(first.firstSeenAt.getTime());
 	});
 });
@@ -104,7 +97,6 @@ describe('magic links', () => {
 		});
 
 		expect(await consumeMagicLink(db, token, 'sign_in')).toBeNull();
-		// ...and the failed attempt must not have burned it.
 		expect(await consumeMagicLink(db, token, 'verify_request')).not.toBeNull();
 	});
 
@@ -140,8 +132,6 @@ describe('magic links', () => {
 	});
 
 	it('refuses a sign_in link with no requester, at the database', async () => {
-		// magic_link_requester_check: a sign_in link that names nobody could not
-		// mint a session for anyone, so it must not be storable.
 		await expect(issueMagicLink(db, { purpose: 'sign_in', ttlMinutes: 30 })).rejects.toThrow();
 	});
 });

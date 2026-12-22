@@ -18,16 +18,7 @@ export class EgressDestinationRejected extends Error {
 	}
 }
 
-/**
- * A CIDR's bits component must be a plain integer within range for its
- * address family (0-32 for an IPv4 base, 0-128 for IPv6). Left unchecked, a
- * BigInt `<<` by a negative amount right-shifts instead of throwing, so an
- * out-of-range value (e.g. `/40` on an IPv4 base) collapses `inCidr`'s mask
- * to a single bit no address can ever have set — every comparison then
- * reduces to `0n === 0n`, matching every address regardless of base. A
- * malformed allowlist entry must halt delivery loudly rather than silently
- * widen it, so this throws instead of dropping the entry.
- */
+/** An out-of-range prefix would make `inCidr`'s mask match every address. */
 function validateCidr(cidr: string): void {
 	const [base, bitsRaw] = cidr.split('/');
 	const bits =
@@ -41,7 +32,6 @@ function validateCidr(cidr: string): void {
 	}
 }
 
-/** `n8n:5678, 10.1.0.0/16, hooks.internal` — hosts, host:port, or CIDRs. */
 export function parseAllowList(raw: string | undefined): AllowEntry[] {
 	if (!raw) return [];
 
@@ -56,8 +46,6 @@ export function parseAllowList(raw: string | undefined): AllowEntry[] {
 			}
 
 			const colon = entry.lastIndexOf(':');
-			// A bare IPv6 literal has colons too, so only a trailing all-digit
-			// segment counts as a port.
 			if (colon > 0 && /^\d+$/.test(entry.slice(colon + 1)) && !isIP(entry)) {
 				return {
 					kind: 'host',
@@ -70,7 +58,6 @@ export function parseAllowList(raw: string | undefined): AllowEntry[] {
 		});
 }
 
-/** IPv4 dotted quad to a 32-bit integer. Canonical input only — see `isIPv4`. */
 function ipv4ToInt(address: string): bigint {
 	return address
 		.split('.')
@@ -89,29 +76,13 @@ function ipv6ToInt(address: string): bigint {
 	);
 }
 
-/**
- * The port a URL actually connects on. One definition because the two callers
- * must agree: one decides whether the port is allowlisted, the other is the
- * port handed to the socket.
- */
 function portOf(url: URL): number {
 	return url.port === '' ? (url.protocol === 'https:' ? 443 : 80) : Number(url.port);
 }
 
-/** Letters, digits, hyphens and dots, with a non-numeric last label. */
 const HOSTNAME =
 	/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
-/**
- * Validated on save and re-validated at delivery. POST only, https — with
- * http permitted only when §6.3's allowlist covers the destination, since an
- * in-cluster n8n on a private address is the one case where TLS is reasonably
- * absent. Ports are 80, 443, or one the allowlist names explicitly.
- *
- * A numeric host must be a canonical IP literal: `2130706433` and `0177.0.0.1`
- * are 127.0.0.1 in decimal and octal, and admitting them would put the whole
- * of `classifyAddress` behind a string comparison that never runs.
- */
 export function validateEndpointUrl(raw: string, allow: readonly AllowEntry[] = []): URL {
 	let url: URL;
 	try {
@@ -127,9 +98,6 @@ export function validateEndpointUrl(raw: string, allow: readonly AllowEntry[] = 
 		throw new EgressDestinationRejected('a URL with userinfo carries a credential', 'url');
 	}
 
-	// A trailing dot is a valid absolute name and resolves identically, so it is
-	// normalised away rather than rejected — otherwise the saved string and the
-	// classified host differ by a character.
 	const hostname = url.hostname.replace(/\.$/, '').toLowerCase();
 	if (hostname.startsWith('[')) {
 		throw new EgressDestinationRejected('an IPv6 literal destination is not permitted', 'url');
@@ -137,17 +105,9 @@ export function validateEndpointUrl(raw: string, allow: readonly AllowEntry[] = 
 	if (!HOSTNAME.test(hostname) && !isIPv4(hostname)) {
 		throw new EgressDestinationRejected(`${url.hostname} is not a canonical host`, 'url');
 	}
-	// The WHATWG URL parser silently rewrites a numeric host — decimal, octal
-	// or hex — to canonical dotted-decimal IPv4 while parsing, so by the time
-	// `url.hostname` is read here, `2130706433` and `0177.0.0.1` already read
-	// back identically to a legitimately-typed `127.0.0.1`; the check above
-	// can no longer tell them apart. The rewrite only ever *produces* IPv4, so
-	// it is enough to require that whenever the parsed hostname is IPv4, the
-	// host text as the operator wrote it was already canonical IPv4 too.
+	// The URL parser rewrites `2130706433` or `0177.0.0.1` to dotted IPv4, so the host as typed must
+	// already have been canonical.
 	if (isIPv4(hostname)) {
-		// A trailing dot is stripped for the same reason as above — compare
-		// against the same normalised form, or a legitimately-typed
-		// `127.0.0.1.` would be rejected as if it were smuggled.
 		const rawHost = (
 			/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^:/?#]*)/i.exec(raw)?.[1] ?? ''
 		).replace(/\.$/, '');
@@ -169,15 +129,7 @@ export function validateEndpointUrl(raw: string, allow: readonly AllowEntry[] = 
 	return url;
 }
 
-/**
- * Resolution and connection are bound together: every returned address is
- * classified, and the *validated* address is what the caller hands to the
- * socket (`client.ts` passes it through `node:https`'s `lookup` option), so
- * the connection goes to the address that was checked rather than to whatever
- * a second resolution returns. That closes the DNS-rebinding window, which
- * against this threat model — a compromised admin, who chooses the hostname —
- * is the whole attack rather than an edge case (spec §6.3).
- */
+/** The caller must connect to the returned address, not resolve again, or DNS rebinding is open. */
 export async function resolveDestination(
 	url: URL,
 	allow: readonly AllowEntry[],
@@ -209,9 +161,7 @@ export async function resolveDestination(
 	for (const candidate of resolved) {
 		const classification = classifyAddress(candidate.address);
 
-		// Checked for EVERY returned address, not only the one that would be
-		// used: a name resolving to one public and one denied address is a
-		// rebinding attempt, and picking the good one leaves it live.
+		// Every address is checked: one public and one denied address is a rebinding attempt.
 		if (classification === 'denied') {
 			throw new EgressDestinationRejected(
 				'the destination resolves into denied address space',
@@ -231,8 +181,6 @@ export async function resolveDestination(
 			}
 		}
 
-		// Plain http is admitted only for an allowlisted destination — the
-		// in-cluster n8n case (spec §6.2).
 		if (url.protocol === 'http:' && classification === 'public') {
 			throw new EgressDestinationRejected('http is permitted only inside the allowlist', 'url');
 		}
@@ -249,9 +197,6 @@ function inCidr(address: string, cidr: string): boolean {
 	const normalised = embeddedIPv4(address) ?? address;
 	const bits = Number(bitsRaw);
 
-	// Defence in depth for a caller that builds an `AllowEntry` directly
-	// rather than through `parseAllowList` — see `validateCidr` for why an
-	// unranged bit count must never reach the mask arithmetic below.
 	if (isIPv4(normalised) && isIPv4(base)) {
 		if (bits > 32) return false;
 		const mask = (1n << 32n) - (1n << (32n - BigInt(bits)));

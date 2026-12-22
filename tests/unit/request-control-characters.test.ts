@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { actions } from '../../src/routes/(portal)/request/+page.server';
 
-/** Refused at the form's schema, before anything is stored, so no database is needed. */
 function submission(fields: Record<string, string>) {
 	const url = new URL('/en/request?/request', 'https://trust.example.test');
 	const body = new FormData();
@@ -36,7 +35,6 @@ describe('the request form', () => {
 	});
 
 	it.each(['name', 'company'])('refuses a %s past 200 characters as that field', async (field) => {
-		// The watermark prints both on every page of a gated download (F-27).
 		const result = await actions.request!(submission({ [field]: 'x'.repeat(201) }));
 		expect(result).toMatchObject({ status: 400, data: { field } });
 	});

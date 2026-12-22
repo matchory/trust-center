@@ -3,6 +3,8 @@ import { DOCUMENT_TIERS } from '#lib/content-types.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { BUNDLE_MAX_BYTES, publicPackFiles } from '#lib/server/delivery/bundle.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) => {
@@ -14,13 +16,8 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 			defaultLocale
 		})
 	]);
-	// An empty section is not a page (spec §6.1).
 	if (!sections.includes('documents')) error(404, 'Not found');
 
-	// Filtered after the fetch rather than in the query: the cache key is the
-	// URL either way, and the filter row needs the unfiltered counts. Only the
-	// three known values count, so a hand-edited `?access=` cannot widen or
-	// break anything; an unknown one is simply not there.
 	const requested = new Set(url.searchParams.getAll('access'));
 	const active = DOCUMENT_TIERS.filter((tier) => requested.has(tier));
 
@@ -40,14 +37,16 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 					}))
 					.filter((category) => category.documents.length > 0);
 
-	// Locale lives in the path, so this response varies by nothing a cache
-	// cannot see. Short and revalidatable rather than long: an operator
-	// publishing a new AVV expects it visible in seconds.
-	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
+
+	const packFiles = publicPackFiles(all);
+	const packBytes = packFiles.reduce((sum, file) => sum + file.sizeBytes, 0);
 
 	return {
 		categories,
 		tiers,
-		active
+		active,
+		publicPack: packFiles.length > 0 && packBytes <= BUNDLE_MAX_BYTES,
+		packBusy: url.searchParams.get('pack') === 'busy'
 	};
 };

@@ -10,11 +10,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { rejectionCause } from '../helpers/db';
 
-/**
- * The closed vocabularies of the OAuth tables (operations spec §Identity and
- * OAuth). A CHECK fires before the foreign keys, so a dangling grant id is
- * enough to reach it and nothing is written either way.
- */
+/** A CHECK fires before the foreign keys, so a dangling grant id reaches it. */
 let db: Db;
 let close: () => Promise<void>;
 
@@ -112,7 +108,6 @@ it('one live issuer grant per person, client, resource and issuer', async () => 
 		);
 		await db.update(oauthGrant).set({ revokedAt: new Date() }).where(eq(oauthGrant.id, first!.id));
 		await db.insert(oauthGrant).values(grant(issuer));
-		// Consent grants (no issuer) stay outside the index.
 		await db.insert(oauthGrant).values(grant(null));
 		await db.insert(oauthGrant).values(grant(null));
 	} finally {

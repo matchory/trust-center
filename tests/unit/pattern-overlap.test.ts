@@ -7,9 +7,6 @@ describe('patternsOverlap', () => {
 		expect(patternsOverlap('*.acme.example', '*.acme.example')).toBe(true);
 	});
 
-	// Spec §12.1's fourth cost, and the whole reason this function exists: the
-	// operator types the exact form, the CRM asserts the wildcard, and nothing
-	// ever matches both.
 	it('is false for a bare domain against its own wildcard', () => {
 		expect(patternsOverlap('acme.example', '*.acme.example')).toBe(false);
 		expect(patternsOverlap('*.acme.example', 'acme.example')).toBe(false);

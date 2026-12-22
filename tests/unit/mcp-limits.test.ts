@@ -6,7 +6,6 @@ describe('mcpMaxBodyBytes', () => {
 		const ceiling = 25 * 1024 * 1024;
 		const base64Length = 4 * Math.ceil(ceiling / 3);
 		expect(mcpMaxBodyBytes(ceiling)).toBeGreaterThanOrEqual(base64Length + 1024 * 1024);
-		// The shipped BODY_SIZE_LIMIT must admit it.
 		expect(mcpMaxBodyBytes(ceiling)).toBeLessThanOrEqual(40 * 1024 * 1024);
 	});
 

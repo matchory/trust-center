@@ -27,7 +27,6 @@ describe('a console download another site navigated to', () => {
 		expect(attempt({ 'sec-fetch-site': 'same-site' })).toMatchObject(SENT_AWAY);
 		expect(attempt({ 'sec-fetch-site': 'same-origin' })).toBe('answered');
 		expect(attempt({ 'sec-fetch-site': 'none' })).toBe('answered');
-		// The header the browser vouches for wins over one a page can shape.
 		expect(
 			attempt({ 'sec-fetch-site': 'same-origin', referer: 'https://elsewhere.example/' })
 		).toBe('answered');

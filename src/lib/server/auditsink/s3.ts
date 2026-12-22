@@ -11,12 +11,9 @@ export interface S3SinkConfig {
 	accessKeyId: string;
 	secretAccessKey: string;
 	prefix?: string;
-	/** Injected in tests only; production passes nothing and uses global fetch. */
 	fetch?: typeof fetch;
 }
 
-/** UTC, so every replica agrees which day a batch belongs to regardless of the
- * container's timezone. */
 function datePath(at: Date): string {
 	const yyyy = at.getUTCFullYear();
 	const mm = String(at.getUTCMonth() + 1).padStart(2, '0');
@@ -25,15 +22,7 @@ function datePath(at: Date): string {
 	return `${yyyy}/${mm}/${dd}`;
 }
 
-/**
- * Deterministic from the batch id, so a retry re-PUTs the same key.
- *
- * Verified against MinIO on 2026-09-04 (specs/2026-09-04-audit-sink-spike.md):
- * under object lock that adds a version rather than replacing one, which is
- * both legal and honest when a purge made the bytes differ (spec §5.2). The
- * key is therefore a shipping address, not an identity — the manifest digest
- * is what tells two versions apart.
- */
+/** Deterministic, so a retry writes the same key; under object lock that adds a version. */
 export function objectKeys(
 	batchId: string,
 	createdAt: Date,
@@ -44,28 +33,16 @@ export function objectKeys(
 	return { body: `${base}.ndjson`, manifest: `${base}.manifest.json` };
 }
 
-/**
- * The closed-set reason for a thrown transport failure (spec §5.4). Nothing
- * from the cause reaches the SinkError: `last_error` is written to a table
- * that forbids DELETE and is excluded from retention, so a provider string
- * there outlives every erasure path (issue #11).
- */
+/** Nothing from the cause is kept: `last_error` sits in a table that forbids DELETE. */
 function transportReason(cause: unknown): SinkError {
 	const name = cause instanceof Error ? cause.name : '';
 
 	return new SinkError(name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network');
 }
 
-/**
- * One probe per bucket for the life of the process (spec §5.2), keyed by origin
- * because the adapter is rebuilt every tick and an admin page render must not
- * mean an S3 round trip. A failure is cached too: a bucket whose configuration
- * we may not read will not become readable by asking again on every render, and
- * a restart is the deployment's own answer to a changed policy.
- */
+/** Cached for the process, failures too, so an admin render does not wait on S3. */
 const lockProbes = new Map<string, Promise<ObjectLockStatus>>();
 
-/** Exposed for tests; production never needs to forget a probe. */
 export function resetObjectLockProbes(): void {
 	lockProbes.clear();
 }
@@ -74,9 +51,6 @@ function parseLockMode(xml: string): ObjectLockStatus {
 	if (/<Mode>\s*COMPLIANCE\s*<\/Mode>/i.test(xml)) return 'compliance';
 	if (/<Mode>\s*GOVERNANCE\s*<\/Mode>/i.test(xml)) return 'governance';
 
-	// Lock enabled with no default rule lands here, and `none` is the honest
-	// answer: the adapter sends no per-object retention, so nothing it writes
-	// is retained.
 	return 'none';
 }
 
@@ -88,18 +62,12 @@ export function createS3Adapter(config: S3SinkConfig): AuditSinkAdapter {
 		region: config.region
 	});
 	const doFetch = config.fetch ?? fetch;
-	// Path-style for a configured endpoint, because an S3-compatible store on a
-	// bare host or an IP has no virtual-hosted form to resolve.
+	// Path-style: an S3-compatible store on a bare host or IP has no virtual-hosted form.
 	const origin = config.endpoint
 		? `${config.endpoint.replace(/\/$/, '')}/${config.bucket}`
 		: `https://${config.bucket}.s3.${config.region}.amazonaws.com`;
 
-	/**
-	 * No object-lock headers: the bucket's default retention applies to a plain
-	 * PUT (verified 2026-09-04, spike findings), which keeps retention the
-	 * operator's decision per §14 and avoids needing s3:PutObjectRetention in
-	 * the write-only policy §5.2 depends on.
-	 */
+	/** No object-lock headers: they would need s3:PutObjectRetention. */
 	async function put(
 		key: string,
 		body: Uint8Array<ArrayBuffer>,
@@ -120,8 +88,6 @@ export function createS3Adapter(config: S3SinkConfig): AuditSinkAdapter {
 
 		if (response.ok) return;
 
-		// The body is read to classify and then discarded — never stored, for
-		// the reason transportReason() gives.
 		const text = await response.text().catch(() => '');
 
 		if (response.status === 401) throw new SinkError('auth', 401);
@@ -139,9 +105,7 @@ export function createS3Adapter(config: S3SinkConfig): AuditSinkAdapter {
 		async ship(batch: SinkBatch): Promise<string> {
 			const keys = objectKeys(batch.id, new Date(batch.manifest.created_at), config.prefix);
 
-			// Body first: the manifest is the claim that the body exists, so
-			// publishing a digest for bytes that failed to land would be a lie
-			// a verifier cannot distinguish from tampering.
+			// Body first: a manifest whose body never landed would look like tampering.
 			await put(keys.body, batch.body, 'application/x-ndjson');
 			await put(
 				keys.manifest,
@@ -160,10 +124,7 @@ export function createS3Adapter(config: S3SinkConfig): AuditSinkAdapter {
 					const signed = await client.sign(`${origin}?object-lock=`, { method: 'GET' });
 					const response = await doFetch(signed, { signal: AbortSignal.timeout(TIMEOUT_MS) });
 
-					// A bucket created without lock answers 404 with
-					// ObjectLockConfigurationNotFoundError; 403 is the write-only
-					// policy §5.2 recommends, which does not include
-					// s3:GetBucketObjectLockConfiguration.
+					// 404 is a bucket without lock; 403 is a write-only policy that may not read the setting.
 					if (response.status === 404) return 'none';
 					if (!response.ok) return 'unknown';
 

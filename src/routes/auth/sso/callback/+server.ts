@@ -37,24 +37,11 @@ import { safeReturnPath } from '#lib/server/auth/return-to.ts';
 import { type SignInFailure, signInFailedPath } from '#lib/server/auth/sign-in-failure.ts';
 
 /**
- * How many failures are recorded an hour; see `recordFailure`. Two kinds, each
- * with allowances of its own, so that one kind cannot use up the record of
- * the other:
- *
- * - `open`: an IdP error or a state that does not match, which anyone can send
- *   with nothing.
- * - `flow`: what fails past the state check, a code that does not exchange or
- *   claims that are missing. Each costs the caller a sign-in started at
- *   `/auth/sso/login`, which is itself limited per address.
- *
- * Each kind has an allowance per client address and one shared by every
- * address, since a routed IPv6 /48 is 65,536 /64s. The first failure past a
- * shared allowance in its hour writes one `staff.login_failures_suppressed`
- * event instead, so a review sees that recording stopped, and when.
+ * `open` failures anyone can send; `flow` ones need a started sign-in. Counted apart, so junk cannot
+ * hide a replayed code, and across addresses too, because an IPv6 /48 holds 65,536 /64s.
  */
 const RECORDED_PER_ADDRESS = { open: 10, flow: 30 } as const;
 const RECORDED_IN_ALL = { open: 1000, flow: 1000 } as const;
-/** An OAuth error code is a short token (RFC 6749 §4.1.2.1). */
 const MAX_IDP_ERROR_LENGTH = 64;
 const MAX_IDP_ERROR_DESCRIPTION_LENGTH = 256;
 
@@ -74,22 +61,8 @@ export const GET: RequestHandler = async (event) => {
 	const ip = clientIp(event) ?? undefined;
 	const ua = request.headers.get('user-agent') ?? undefined;
 
-	/**
-	 * Every failed callback is an event a security review asks about, and until
-	 * now they were the only auth outcomes going unrecorded. The actor is
-	 * `staff-unresolved` because no staff_user row was reached; where an OIDC
-	 * subject is even available it belongs in `meta`, never in an id column
-	 * shared with real staff_user ids.
-	 *
-	 * `meta` never carries the authorization code, the client secret, or a raw
-	 * error `cause` — `openid-client` attaches the whole callback request to its
-	 * errors, which is the exact mistake `handleError` exists to prevent.
-	 *
-	 * Anyone can call this URL with no session at all, and the log is never
-	 * pruned and is copied to the audit sink, so only so many failures an hour
-	 * are recorded (`RECORDED_PER_ADDRESS`, `RECORDED_IN_ALL`) and the rest are
-	 * only answered: nobody may write to the log without end.
-	 */
+	// Anyone can call this URL, and the log is never pruned, so recording is limited.
+	// `meta` never carries a `cause`: `openid-client` attaches the authorization code to its errors.
 	async function recordFailure(
 		reason: keyof typeof FAILURE_KIND,
 		extra: Record<string, unknown> = {}
@@ -101,16 +74,12 @@ export const GET: RequestHandler = async (event) => {
 			windowSeconds: 3600
 		});
 		if (!own.allowed) return;
-		// Counted only for what an address was allowed, so one address over its
-		// own allowance does not spend everyone's.
 		const all = await consumeRateLimit(db, {
 			key: rateLimitKey(`sso-failure:${kind}-all`, 'all'),
 			limit: RECORDED_IN_ALL[kind],
 			windowSeconds: 3600
 		});
 		if (!all.allowed) {
-			// Exactly one caller sees the count step past the limit: the upsert
-			// that counts is one statement.
 			if (all.count === RECORDED_IN_ALL[kind] + 1) {
 				await recordEvent(db, {
 					action: 'staff.login_failures_suppressed',
@@ -129,20 +98,11 @@ export const GET: RequestHandler = async (event) => {
 		});
 	}
 
-	/**
-	 * A sign-in refused at the IdP ends what acts for the person, and closes
-	 * the window an assertion exchange reads: `disabled_at` is not set by
-	 * these refusals, so a `last_login_at` left as it was would let Claude make
-	 * a fresh connection with the role the row still holds. One transaction,
-	 * with the person locked first as every grant-creating path locks them, so
-	 * an exchange either committed before and its grant is revoked here, or
-	 * comes after and finds the window closed.
-	 */
-	// To a page rather than `error()`: see `sign-in-failure.ts`.
 	function fail(reason: SignInFailure): never {
 		redirect(303, signInFailedPath(reason, locals.locale));
 	}
 
+	// `disabled_at` stays unset, so without clearing `last_login_at` an exchange could reconnect.
 	async function refuseAgents(staffId: string, reason: string) {
 		await db.transaction(async (tx) => {
 			await tx
@@ -155,12 +115,8 @@ export const GET: RequestHandler = async (event) => {
 		});
 	}
 
-	// The IdP refused before we ever get a code — consent declined, an account
-	// locked out, an unregistered client. Checked before the exchange, which
-	// would otherwise fail with a far less specific error.
 	const idpError = url.searchParams.get('error');
 	if (idpError) {
-		// Both are whatever the URL says, and the URL is anyone's to write.
 		const description = url.searchParams.get('error_description');
 		await recordFailure('idp_error', {
 			error: clipText(idpError, MAX_IDP_ERROR_LENGTH),
@@ -172,24 +128,14 @@ export const GET: RequestHandler = async (event) => {
 
 	const state = cookies.get(OIDC_STATE_COOKIE);
 	const codeVerifier = cookies.get(OIDC_VERIFIER_COOKIE);
-	// Checked again here, not trusted from the login's check: the cookie is the
-	// browser's to send, and only a console path may come back out of it.
+	// Checked again: the cookie is the browser's to send.
 	const returnTo = safeReturnPath(cookies.get(OIDC_RETURN_COOKIE) ?? null);
 
 	cookies.delete(OIDC_STATE_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
 	cookies.delete(OIDC_VERIFIER_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
 	cookies.delete(OIDC_RETURN_COOKIE, OIDC_FLOW_COOKIE_OPTIONS);
 
-	// Compared here as well as by openid-client, which would refuse a mismatch
-	// too, but as an opaque "invalid response" indistinguishable from a forged
-	// token. A second sign-in started before the first came back (a double
-	// click, another tab) overwrites the cookie, and the first tab's callback
-	// then lands here: an expired attempt, not a fault.
-	//
-	// A callback with no flow cookie at all is recorded too. Its cookies may
-	// have lapsed while the person was at the IdP, or a code may have been
-	// pushed into a browser that never started a sign-in, and the request
-	// cannot tell which; it is recorded within the `open` allowances.
+	// Usually a second sign-in overwrote the cookie. openid-client would refuse it too, but opaquely.
 	if (!state || !codeVerifier || url.searchParams.get('state') !== state) {
 		await recordFailure('state_mismatch');
 		fail('expired');
@@ -199,16 +145,9 @@ export const GET: RequestHandler = async (event) => {
 	try {
 		claims = await completeLogin(url, { state, codeVerifier });
 	} catch (cause) {
-		// A replayed code, a token endpoint that rejected us, an ID token that
-		// did not verify. The error never reaches `meta`, because openid-client
-		// attaches the callback request (authorization code and all) to it.
 		await recordFailure('code_exchange_failed');
-		// Logged here, since it is not rethrown for `handleError` to log, and with
-		// what openid-client's wrapper hides: its own message is one sentence for
-		// some sixty checks ("invalid response encountered"), and the specific
-		// one is on the oauth4webapi error it wraps. Only names, codes and
-		// messages, which are fixed library strings; the objects themselves carry
-		// the callback parameters and the token response.
+		// openid-client's own message covers some sixty checks; the specific one is on its cause. Never
+		// the objects themselves, which carry tokens.
 		const inner = cause instanceof Error ? cause.cause : undefined;
 		console.error(
 			JSON.stringify({
@@ -241,24 +180,8 @@ export const GET: RequestHandler = async (event) => {
 	});
 
 	if (role === null) {
-		// No staff_user row exists for a denied login (we never create one for
-		// someone we just refused), so there is no staff_user id to use as the
-		// actor/subject — the OIDC subject lives only in `meta`, never in an
-		// identifier column shared with real staff_user ids.
-		//
-		// Naming the staff member's email, OIDC subject and groups here is
-		// deliberate and permanent. Spec §10 confines *requester* personal data
-		// to ip/ua/actor_id and places staff outside that restriction, because
-		// an access review has to answer "which IdP identity was this, and what
-		// did the IdP claim" long after the staff_user row is gone — which
-		// actor_id alone cannot. The table is append-only, so these rows can
-		// never be corrected or redacted; changing the policy means a migration
-		// that stops *future* writes, never an UPDATE of what is already here.
-		//
-		// This is the `no_role` failure. It keeps its own action rather than
-		// joining `staff.login_failed`, because it already carries strictly more
-		// — the claims that produced the refusal — and one callback must not
-		// write two events for one outcome.
+		// Staff identity in `meta` is deliberate: an access review needs it, and only requester data is
+		// barred.
 		await recordEvent(db, {
 			action: 'staff.login.denied',
 			actor: { type: 'staff-unresolved', id: null },
@@ -266,30 +189,14 @@ export const GET: RequestHandler = async (event) => {
 			ua,
 			meta: { oidcSub: sub, email, groups }
 		});
-		// The row this sign-in would have updated, by the key `upsertStaffUser`
-		// writes it under: the IdP's verified subject. A person removed from every
-		// group has no role left to lend an agent, and `disabled_at`, the one thing
-		// a refresh and `/mcp` read, is not set by this refusal; nor would an
-		// assertion exchange be stopped while `last_login_at` stood. Their console
-		// sessions end too: one left open would consent a new agent with the role
-		// the row still holds.
-		//
-		// When no row has the subject (the IdP issued a new one for the same
-		// person), the row an assertion exchange would find for the address is
-		// closed instead, on the exchange's own terms: the exchange offered at
-		// all, the address passing its checks (`exchangeAddress`), and exactly
-		// one row having it, since the exchange connects nobody when two do. An
-		// address the IdP marks as unverified closes nothing, and neither does
-		// one it says anything but "verified" about: on an IdP that lets a person
-		// edit their own address, one with no role could otherwise end an
-		// admin's sessions at will. One that says nothing (Entra by default) is
-		// taken as the exchange takes it. Only to end things: the address is
-		// never what lets anyone in.
+		// `disabled_at` is not set by this refusal, so sessions and agents end here. By the verified
+		// subject; failing that, by the address, on an assertion exchange's terms.
 		const bySubject = await db
 			.select({ id: staffUser.id })
 			.from(staffUser)
 			.where(eq(staffUser.oidcSub, sub));
 		const address = assertionGrantOffered() ? exchangeAddress(email) : null;
+		// Where people edit their own address, an unverified one could end an admin's sessions.
 		const verified = claims.email_verified === undefined || claims.email_verified === true;
 		const byAddress =
 			bySubject.length === 0 && address && 'email' in address && verified
@@ -309,9 +216,8 @@ export const GET: RequestHandler = async (event) => {
 
 	const user = await upsertStaffUser(db, { oidcSub: sub, email, name, role });
 
-	// Before the `disabledAt` check, because the SCIM record can refuse a login
-	// that `disabledAt` does not yet: a row never linked to its record, whose
-	// last login predates the deactivation (`scim/users.ts`).
+	// Before the `disabledAt` check: the SCIM record can refuse a login whose row was never linked to
+	// it.
 	const usernameClaim = claims[config.oidc.usernameClaim];
 	const verdict = await reconcileLogin(
 		db,
@@ -319,12 +225,6 @@ export const GET: RequestHandler = async (event) => {
 		typeof usernameClaim === 'string' && usernameClaim !== '' ? usernameClaim : null
 	);
 	if (verdict !== 'allowed') {
-		// A row the deactivation could not reach — its stored sign-in name was
-		// missing or different then — may still hold a live session elsewhere.
-		// This refusal is the first moment the record and the row are known to
-		// belong together, so whatever session the row still holds ends here too.
-		// So does every agent acting for them: a refresh and `/mcp` look only at
-		// `disabledAt`, which this row does not have.
 		if (verdict === 'scim_inactive') {
 			await revokeAllStaffSessions(db, user.id);
 			await refuseAgents(user.id, verdict);
@@ -354,8 +254,7 @@ export const GET: RequestHandler = async (event) => {
 		fail('disabled');
 	}
 
-	// Only here, past every refusal: this is the moment the person's agents are
-	// measured against.
+	// Past every refusal: agents may act for days after this moment.
 	await recordStaffLogin(db, user.id);
 
 	// Before the new session is minted, or it would revoke itself.
@@ -383,11 +282,7 @@ export const GET: RequestHandler = async (event) => {
 	redirect(303, returnTo ?? localizePath('/admin', locals.locale));
 };
 
-/**
- * The name, `code` and message of an openid-client or oauth4webapi error, and
- * an OAuth error response's `error` code. Never `cause`, `body`, `response` or
- * `parameters`: those hold the authorization code and the tokens.
- */
+// Never `cause`, `body`, `response` or `parameters`, which hold the authorization code and tokens.
 function describeError(value: unknown): Record<string, unknown> | undefined {
 	if (!(value instanceof Error)) return undefined;
 	const { code, error } = value as { code?: unknown; error?: unknown };

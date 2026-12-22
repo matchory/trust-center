@@ -17,16 +17,11 @@ afterAll(async () => {
 	await close();
 });
 
-/**
- * The log is append-only, so a case cannot clean up after itself and the table
- * carries every row every other integration test has written. Each case tags
- * its own rows with a subject type nothing else uses and filters on it.
- */
+// The log is append-only and shared, so each case filters on a subject type of its own.
 function tag() {
 	return `audit-query-${randomUUID()}`;
 }
 
-/** Inserts directly rather than through `recordEvent`, which has no `at`. */
 async function recordAt(subjectType: string, action: string, at: Date) {
 	await db.insert(auditEvent).values({ action, actorType: 'system', subjectType, at });
 }
@@ -83,9 +78,7 @@ describe('queryEvents filtering', () => {
 
 	it('orders newest-first by seq, not by at', async () => {
 		const subjectType = tag();
-		// The row inserted FIRST carries the LATER timestamp, so ordering by `at`
-		// would return it first. Only ordering by `seq` puts the row that was
-		// actually appended last at the top.
+		// Appended first with the later timestamp, so ordering by `at` would fail.
 		await recordAt(subjectType, 'audit-query.appended-first', new Date('2026-06-15T13:00:00.000Z'));
 		await recordAt(subjectType, 'audit-query.appended-last', new Date('2026-06-15T11:00:00.000Z'));
 
@@ -134,12 +127,9 @@ describe('queryEvents filtering', () => {
 
 		const all = await queryEvents(db, { subjectType });
 
-		// Above the oldest row: the two nearest it, not the two newest in the
-		// log, which is what `seq DESC LIMIT 2` above the cursor would return.
 		const newer = await queryEvents(db, { subjectType, limit: 2, afterSeq: all[4]!.seq });
 		expect(newer.map((event) => event.id)).toEqual(all.slice(2, 4).map((event) => event.id));
 
-		// Back and forth over the same cursor meets with no overlap and no gap.
 		const older = await queryEvents(db, { subjectType, limit: 2, beforeSeq: newer[1]!.seq });
 		const again = await queryEvents(db, { subjectType, limit: 2, afterSeq: older[0]!.seq });
 		expect(again.map((event) => event.id)).toEqual(newer.map((event) => event.id));
@@ -157,7 +147,6 @@ describe('queryEvents filtering', () => {
 
 		const all = await queryEvents(db, { subjectType });
 
-		// The `+1` probe the page asks for: fewer rows than asked is "no newer page".
 		const top = await queryEvents(db, { subjectType, limit: 3, afterSeq: all[2]!.seq });
 		expect(top.map((event) => event.id)).toEqual(all.slice(0, 2).map((event) => event.id));
 

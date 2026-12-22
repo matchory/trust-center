@@ -5,8 +5,8 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRequest, outboundEmail, rateLimit, requester } from '../../src/lib/server/db/schema';
 import {
 	expireUnsentQuestions,
-	redactDeliveredMail,
-	sweepRateLimits
+	sweepRateLimits,
+	sweepSettledMail
 } from '../../src/lib/server/retention';
 import { seedRequest, seedRequester } from '../setup/fixtures';
 
@@ -43,8 +43,6 @@ describe('sweepRateLimits', () => {
 	});
 
 	it('keeps a counter still inside the retention window', async () => {
-		// Deleting a live counter would forgive a flood mid-window, which is the
-		// one direction this sweep must never move in.
 		const key = `fresh-${randomUUID()}`;
 		await db.insert(rateLimit).values({ key, windowStart: hoursAgo(1), count: 5 });
 
@@ -55,7 +53,7 @@ describe('sweepRateLimits', () => {
 	});
 });
 
-describe('redactDeliveredMail', () => {
+describe('sweepSettledMail', () => {
 	async function seed(options: { status: string; ageDays: number }): Promise<string> {
 		const to = `retention-${randomUUID()}@example.test`;
 		await db.insert(outboundEmail).values({
@@ -69,51 +67,37 @@ describe('redactDeliveredMail', () => {
 		return to;
 	}
 
-	it('blanks the address and payload of a delivered notification', async () => {
-		const to = await seed({ status: 'sent', ageDays: 120 });
+	it('deletes a delivered notification past the retention window', async () => {
+		await seed({ status: 'sent', ageDays: 120 });
 
-		await redactDeliveredMail(db, { retentionDays: 90 });
+		expect(await sweepSettledMail(db, { retentionDays: 90 })).toEqual({ deleted: 1 });
+		expect(await db.select().from(outboundEmail)).toHaveLength(0);
+	});
 
-		const [row] = await db
-			.select()
-			.from(outboundEmail)
-			.where(eq(outboundEmail.template, 'verify_request'));
-		expect(row?.to).toBe('');
-		expect(row?.payload).toEqual({});
-		// The row survives: that a notification went out is a fact about the
-		// system rather than about the person, and the payload held a token.
-		expect(row?.status).toBe('sent');
-		expect(row?.template).toBe('verify_request');
-		expect(to).not.toBe('');
+	it('deletes a permanently failed notification too', async () => {
+		await seed({ status: 'failed', ageDays: 120 });
+
+		await sweepSettledMail(db, { retentionDays: 90 });
+
+		expect(await db.select().from(outboundEmail)).toHaveLength(0);
 	});
 
 	it('leaves a notification inside the retention window alone', async () => {
 		const to = await seed({ status: 'sent', ageDays: 10 });
 
-		await redactDeliveredMail(db, { retentionDays: 90 });
+		await sweepSettledMail(db, { retentionDays: 90 });
 
 		const [row] = await db.select().from(outboundEmail);
 		expect(row?.to).toBe(to);
 	});
 
 	it('never touches a pending notification, however old', async () => {
-		// A pending row has not been delivered. Blanking its address would strand
-		// the mail rather than retire it — and the drain would then fail forever.
 		const to = await seed({ status: 'pending', ageDays: 365 });
 
-		await redactDeliveredMail(db, { retentionDays: 90 });
+		await sweepSettledMail(db, { retentionDays: 90 });
 
 		const [row] = await db.select().from(outboundEmail);
 		expect(row?.to).toBe(to);
-	});
-
-	it('redacts a permanently failed notification too', async () => {
-		await seed({ status: 'failed', ageDays: 120 });
-
-		await redactDeliveredMail(db, { retentionDays: 90 });
-
-		const [row] = await db.select().from(outboundEmail);
-		expect(row?.to).toBe('');
 	});
 });
 
@@ -144,8 +128,6 @@ describe('expireUnsentQuestions', () => {
 
 		await expireUnsentQuestions(db);
 
-		// As a decision withdraws one: failed, so the drain never sends it, and
-		// the question's only copy gone.
 		const withdrawn = await row(id);
 		expect(withdrawn.status).toBe('failed');
 		expect(withdrawn.payload).toEqual({});
@@ -192,7 +174,6 @@ describe('expireUnsentQuestions', () => {
 				.where(eq(accessRequest.id, requestId));
 			expect(request?.status).toBe('info_requested');
 		} finally {
-			// The requester cascades to the request.
 			await db.delete(requester).where(eq(requester.id, requesterId));
 		}
 	});

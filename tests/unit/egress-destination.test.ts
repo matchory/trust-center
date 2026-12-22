@@ -8,7 +8,6 @@ import {
 } from '../../src/lib/server/egress/destination';
 import { classifyAddress } from '../../src/lib/server/http/addresses';
 
-/** A stub resolver, so this whole table stays in the unit suite. */
 function resolver(...addresses: string[]) {
 	return async () =>
 		addresses.map((address) => ({ address, family: address.includes(':') ? 6 : 4 }));
@@ -32,11 +31,7 @@ describe('classifyAddress', () => {
 		}
 	});
 
-	/**
-	 * A classifier that is correct only for canonical input is not a
-	 * classifier. `::ffff:169.254.169.254` is the cloud metadata endpoint
-	 * wearing an IPv6 hat.
-	 */
+	/** 169.254.169.254 is the cloud metadata endpoint. */
 	it('normalises IPv4-mapped IPv6 before classifying', () => {
 		expect(classifyAddress('::ffff:169.254.169.254')).toBe('denied');
 		expect(classifyAddress('::ffff:127.0.0.1')).toBe('denied');
@@ -50,8 +45,7 @@ describe('classifyAddress', () => {
 			'172.16.0.1',
 			'172.31.255.255',
 			'192.168.1.1',
-			// CGNAT, which is in scope precisely because Alibaba Cloud's metadata
-			// service lives at 100.100.100.200 (spec §6.3).
+			// CGNAT: Alibaba Cloud's metadata service is at 100.100.100.200.
 			'100.64.0.1',
 			'100.100.100.200',
 			'fc00::1',
@@ -76,10 +70,7 @@ describe('validateEndpointUrl', () => {
 	});
 
 	it('accepts an explicit port 80 or 443', () => {
-		// Not asserted via `.port`: WHATWG strips a port equal to the scheme's
-		// default straight back to `''`, so a scheme-default port can never be
-		// read back off the URL itself. The effective port is covered instead
-		// by the `resolveDestination` tests, which assert `pinned.port`.
+		// Not read back from `.port`: WHATWG drops a port equal to the scheme's default.
 		expect(() => validateEndpointUrl('https://hooks.example.test:443/a')).not.toThrow();
 		expect(validateEndpointUrl('https://hooks.example.test:443/a').hostname).toBe(
 			'hooks.example.test'
@@ -88,10 +79,6 @@ describe('validateEndpointUrl', () => {
 		expect(validateEndpointUrl('http://n8n:80/webhook/x').hostname).toBe('n8n');
 	});
 
-	/**
-	 * A credential in a field §9 deliberately keeps out of the audit log, and a
-	 * contradiction of "no credential is ever attached" (spec §6.2).
-	 */
 	it('rejects userinfo', () => {
 		expect(() => validateEndpointUrl('https://user:pass@hooks.example.test/a')).toThrow(
 			EgressDestinationRejected
@@ -109,17 +96,12 @@ describe('validateEndpointUrl', () => {
 		expect(() => validateEndpointUrl('https://hooks.example.test:10250/a')).toThrow(
 			EgressDestinationRejected
 		);
-		// Named in the allowlist, so the URL itself is acceptable; whether the
-		// address is reachable is resolveDestination's question.
 		expect(validateEndpointUrl('http://n8n:5678/webhook/x', parseAllowList('n8n:5678')).port).toBe(
 			'5678'
 		);
 	});
 
-	/**
-	 * Decimal and octal IPv4 literals, which are the classic way to smuggle a
-	 * denied address past a textual check.
-	 */
+	/** The classic way to smuggle a denied address past a textual check. */
 	it('rejects a non-canonical numeric host', () => {
 		for (const raw of [
 			'https://2130706433/a',
@@ -146,11 +128,7 @@ describe('resolveDestination', () => {
 		expect(pinned).toEqual({ address: '93.184.216.34', family: 4, port: 443 });
 	});
 
-	/**
-	 * Every returned address is classified, not just the one that would be
-	 * used: a name that resolves to one public and one denied address is a
-	 * rebinding attempt, and picking the good one leaves the attack live.
-	 */
+	/** A name with one public and one denied address is a rebinding attempt. */
 	it('refuses when any returned address is denied', async () => {
 		await expect(
 			resolveDestination(url, [], resolver('93.184.216.34', '169.254.169.254'))
@@ -189,15 +167,8 @@ describe('resolveDestination', () => {
 	});
 
 	/**
-	 * A BigInt `<<` by a negative amount right-shifts instead of throwing, so
-	 * an out-of-range bits component (`/40` for an IPv4 base) collapses the
-	 * mask to a single bit no address can ever have set: every comparison
-	 * then reduces to `0n === 0n`, true for every address regardless of base
-	 * — fail-open in the one module whose purpose is fail-closed destination
-	 * control. `parseAllowList` rejects a CIDR this malformed before it ever
-	 * reaches here (see the `parseAllowList` tests below), but this
-	 * constructs the `AllowEntry` directly, bypassing that gate, to prove
-	 * `resolveDestination`/`inCidr` also refuse to use it.
+	 * Built directly, past `parseAllowList`: a BigInt shift by a negative amount gives a mask that
+	 * matches every address.
 	 */
 	it('does not let an out-of-range CIDR bit count allowlist an unrelated address', async () => {
 		const allow: AllowEntry[] = [{ kind: 'cidr', cidr: '10.1.0.0/40' }];
@@ -206,12 +177,6 @@ describe('resolveDestination', () => {
 		);
 	});
 
-	/**
-	 * The allowlist names destinations that may resolve into otherwise-denied
-	 * space. It does not — and must not — reach the unconditional denials:
-	 * no legitimate webhook lives at a metadata endpoint, and no configuration
-	 * makes reaching one the operator's intent (spec §6.3).
-	 */
 	it('never permits an unconditionally denied address, allowlist or not', async () => {
 		for (const allow of ['0.0.0.0/0', '169.254.0.0/16', 'hooks.example.test']) {
 			await expect(
@@ -249,12 +214,6 @@ describe('parseAllowList', () => {
 		]);
 	});
 
-	/**
-	 * A malformed allowlist must halt delivery loudly rather than quietly
-	 * widen or narrow it: a missing, non-numeric, or out-of-range bits
-	 * component (0-32 for an IPv4 base, 0-128 for IPv6) is rejected here,
-	 * before it can reach `inCidr`'s mask arithmetic.
-	 */
 	it('rejects a CIDR with a missing, non-numeric or out-of-range bits component', () => {
 		for (const raw of ['10.1.0.0/', '10.1.0.0/abc', '10.1.0.0/40', 'fc00::/abc', 'fc00::/200']) {
 			expect(() => parseAllowList(raw), raw).toThrow(EgressDestinationRejected);

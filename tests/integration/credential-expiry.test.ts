@@ -47,9 +47,6 @@ import { issuePrincipalToken } from '../../src/lib/server/service-principals/tok
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
-// Each credential is refused past its expiry by the code that validates it, with the row still
-// present: no cleanup job is relied on.
-
 const BASE = 'https://trust.example.com';
 const MCP = `${BASE}/mcp`;
 const API = `${BASE}/api/v2`;
@@ -71,7 +68,6 @@ const categories: string[] = [];
 beforeAll(() => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
-	// The refresh window's default comes from config.
 	Object.assign(process.env, {
 		DATABASE_URL: url,
 		BASE_URL: BASE,
@@ -108,7 +104,6 @@ afterAll(async () => {
 		);
 	}
 	await deleteApiClients(db, apiClients);
-	// Sessions, magic links and grants go with their requester.
 	if (requesters.length > 0) await db.delete(requester).where(inArray(requester.id, requesters));
 	if (documents.length > 0) await db.delete(document).where(inArray(document.id, documents));
 	if (categories.length > 0) {
@@ -180,7 +175,6 @@ async function code(grant: Awaited<ReturnType<typeof newOAuthGrant>>) {
 	return { value, exchange };
 }
 
-/** Lapses an OAuth code or token in place, as a row no sweep has reached. */
 async function lapseOAuth(token: string) {
 	const rows = await db
 		.update(oauthToken)
@@ -271,7 +265,6 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 	it('an OAuth refresh token is refused', async () => {
 		const grant = await newOAuthGrant();
 		const first = await (await code(grant)).exchange();
-		// Renewing once shows refresh works; the renewed refresh token is the one that lapses.
 		const second = await refresh(db, {
 			refreshToken: first.refresh_token,
 			clientIdUrl: grant.clientIdUrl

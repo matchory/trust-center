@@ -24,11 +24,6 @@ import {
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
 
-/**
- * Every row this file writes is recorded here and removed by id in afterAll: the
- * suite shares one database, so an unscoped delete would turn this file's
- * leftovers into another file's failure and the reverse.
- */
 const made = {
 	categories: [] as string[],
 	documents: [] as string[],
@@ -42,12 +37,10 @@ const made = {
 let sql: postgres.Sql;
 let db: Db;
 let logged: string[] = [];
-/** What Postgres said besides the result: a NOTICE here is a log line in production. */
 const notices: string[] = [];
 let loggedParams: unknown[][] = [];
 
 const run = randomUUID().replace(/-/g, '').slice(0, 10);
-/** A word no other row in the database contains, so a hit is this file's own. */
 const token = (name: string) => `${name}${run}`;
 
 const search = (q: string, locale = 'en') => searchPortal(db, { q, locale, defaultLocale: 'en' });
@@ -230,13 +223,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// Children go with their parents (cascade); parents are named explicitly.
 	if (made.updates.length) await db.delete(updatePost).where(inArray(updatePost.id, made.updates));
 	if (made.subprocessors.length) {
 		await db.delete(subprocessor).where(inArray(subprocessor.id, made.subprocessors));
 	}
 	if (made.answers.length) await db.delete(answer).where(inArray(answer.id, made.answers));
-	// After the answers: a category that still holds one is RESTRICT.
+	// After the answers: a category that holds one is RESTRICT.
 	if (made.answerCategories.length) {
 		await db.delete(answerCategory).where(inArray(answerCategory.id, made.answerCategories));
 	}
@@ -298,7 +290,7 @@ describe('hostile input', () => {
 });
 
 describe('what is public', () => {
-	it('never returns a draft or archived document, an unpublished or gated answer, a scheduled update, an unpublished subprocessor or a control that does not apply', async () => {
+	it('never returns a draft or archived document, an unpublished or gated answer, a scheduled update, an unpublished or unlisted subprocessor or a control that does not apply', async () => {
 		const word = token('hidden');
 		await addDocument('draft', { status: 'draft', title: { en: `Draft ${word}` } });
 		await addDocument('archived', { status: 'archived', title: { en: `Archived ${word}` } });
@@ -329,6 +321,11 @@ describe('what is public', () => {
 			name: `Unpublished ${word} GmbH`,
 			purpose: { en: 'Hosting.' }
 		});
+		await addSubprocessor('untranslated', {
+			published: true,
+			name: `Untranslated ${word} GmbH`,
+			purpose: {}
+		});
 		await addControl('na', {
 			status: 'not_applicable',
 			title: { en: `Not applicable ${word}` }
@@ -338,8 +335,7 @@ describe('what is public', () => {
 			title: { en: `Unpublished control ${word}` }
 		});
 
-		// Something that must be found proves the search ran at all: an empty
-		// result for an absent row would otherwise pass for any broken query.
+		// A hit proves the search ran: an empty result would pass for any broken query.
 		await addDocument('visible', { title: { en: `Visible ${word}` } });
 
 		const result = await search(word);
@@ -431,8 +427,7 @@ describe('what is public', () => {
 });
 
 describe('matching', () => {
-	// Postgres ignores a word over 2047 bytes with a NOTICE per row per search,
-	// so one pasted blob in published content logged a line on every search.
+	// Postgres ignores a word over 2047 bytes, with a NOTICE per row per search.
 	it('finds the rest of a text holding an over-long word, without a NOTICE', async () => {
 		const word = token('blob');
 		const doc = await addDocument('blob', {
@@ -461,7 +456,6 @@ describe('matching', () => {
 		const both = await addDocument('prefix-both', { title: { en: `${first} then ${last}` } });
 		const lastOnly = await addDocument('prefix-last', { title: { en: `Only ${last}` } });
 
-		// Every word must be there; only the last may be unfinished.
 		const ids = (await search(`${first} ${last.slice(0, -2)}`)).hits.map((hit) => hit.id);
 		expect(ids).toContain(both.id);
 		expect(ids).not.toContain(lastOnly.id);
@@ -484,8 +478,6 @@ describe('matching', () => {
 		const kept = token('negkept');
 		await addDocument('negation', { title: { en: `${kept} report` } });
 
-		// The row lacks the excluded word, so a bare negation would match it and
-		// every other public row besides.
 		expect((await search(kept)).hits).toHaveLength(1);
 		expect((await search(`-${token('negabsent')}`)).hits).toEqual([]);
 		expect((await search(`-${token('nega')} -${token('negb')}`)).hits).toEqual([]);
@@ -589,19 +581,14 @@ describe('the statement', () => {
 		expect(logged).toHaveLength(1);
 	});
 
-	// The CHECK constraint forbids inserting a tier the portal does not list, so
-	// the widening this guards against (a new tier searchable before the page
-	// lists it) cannot be staged with a row. It is pinned structurally instead:
-	// the statement the search emitted must carry the page's tier condition, with
-	// all three tiers bound.
+	// A CHECK forbids inserting an unlisted tier, so this reads the emitted SQL instead.
 	it('filters documents by the same tier condition as the documents page', async () => {
 		logged = [];
 		loggedParams = [];
 		await search('anything');
 		const clause = /"document"\."tier" in \(\$(\d+), \$(\d+), \$(\d+)\)/.exec(logged[0]!);
 		expect(clause, 'the tier condition').not.toBeNull();
-		// The values bound at exactly those positions, not anywhere in the list:
-		// a tier name elsewhere in the statement would satisfy a bare toContain.
+		// At exactly those positions: a tier name bound elsewhere would satisfy a bare toContain.
 		const bound = clause!.slice(1).map((position) => loggedParams[0]![Number(position) - 1]);
 		expect([...bound].sort()).toEqual(['nda', 'public', 'request']);
 	});

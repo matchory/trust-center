@@ -1,59 +1,27 @@
-/**
- * The most addresses one invitation form sends. Each is its own transaction and
- * its own mail, so the bound is about what an operator can still read back on
- * the result list, and about how far one wrong paste can reach.
- */
+import { regexes } from 'zod/v4/core';
+
 export const MAX_BULK_INVITES = 50;
 
-/**
- * The most addresses one staff member invites in an hour, across submits. Every
- * invitation is a mail to an address the operator typed, so without a bound a
- * staff session is a way to send mail in this organisation's name to anybody,
- * in a loop. Four full forms an hour is more than onboarding a customer's whole
- * review team takes, and far below what would make the sending domain a source
- * of bulk mail.
- */
+/** Each invitation mails an address the operator typed: this bounds a session used to send spam. */
 export const MAX_INVITES_PER_HOUR = 200;
 
-/**
- * The addresses an operator pasted, in the order they pasted them, lowercased,
- * with repeats dropped so one person pasted twice is invited once.
- *
- * Two shapes of paste are understood. A mail client's To field —
- * `"Doe, Jane" <jane@acme.example>, Max <max@acme.example>` — is split into
- * entries on commas, semicolons and new lines once the quoted display names are
- * gone (a quoted name may hold a comma), and an entry with an address in angle
- * brackets contributes only that address: the display name is not an address
- * and must not come back as a refused one. Anything else — a spreadsheet column,
- * addresses separated by spaces — splits on whitespace as well.
- *
- * Not validated: an address that is not one is refused on its own line of the
- * result rather than failing the whole form.
- *
- * Shared by the form's preview and the action, so the domains the operator was
- * shown are the ones the server invites.
- */
+/** Reads a mail client's To field, whose quoted names may hold commas, or a plain list. */
 export function parseInviteAddresses(text: string): string[] {
-	const addresses = text
+	return [...new Set(splitInviteEntries(text).map((entry) => entry.toLowerCase()))];
+}
+
+export function splitInviteEntries(text: string): string[] {
+	return text
 		.replace(/"[^"]*"/g, ' ')
 		.split(/[,;\n]+/)
 		.flatMap((entry) => {
 			const bracketed = [...entry.matchAll(/<([^<>]*)>/g)].map((match) => match[1]!);
 			return bracketed.length > 0 ? bracketed : entry.split(/\s+/);
 		})
-		.map((part) => part.trim().toLowerCase())
+		.map((part) => part.trim())
 		.filter(Boolean);
-
-	return [...new Set(addresses)];
 }
 
-/**
- * How many of the addresses fall under each domain, in first-seen order.
- *
- * The backlog's warning for bulk invitation is one paste mailing a document set
- * to the wrong company. A list of fifty addresses hides that; three domains with
- * their counts do not.
- */
 export function domainCounts(addresses: readonly string[]): { domain: string; count: number }[] {
 	const counts = new Map<string, number>();
 
@@ -64,4 +32,9 @@ export function domainCounts(addresses: readonly string[]): { domain: string; co
 	}
 
 	return [...counts].map(([domain, count]) => ({ domain, count }));
+}
+
+/** zod's own `email()` pattern, from its core so the page does not ship the schema builder. */
+export function isInviteAddress(address: string): boolean {
+	return address.length <= 254 && regexes.email.test(address);
 }

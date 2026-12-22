@@ -1,16 +1,4 @@
-/**
- * The SQLSTATE a failed query carried, wherever it ended up.
- *
- * Drizzle wraps a driver error rather than rethrowing it: what reaches a caller
- * is `{ query, params, cause }`, and postgres-js's own error — the one with
- * `code` on it — is that `cause`. So a check written as `cause.code === '23505'`
- * compiles, reads correctly, and never matches once, which is how
- * `deleteGroup`'s 23503 handler shipped in 3a while a group a live grant named
- * still 500'd on delete.
- *
- * Both levels are read rather than only the nested one, so this keeps working
- * if a future Drizzle stops wrapping.
- */
+/** Drizzle wraps the driver's error, so its code sits on `cause`. */
 export function pgErrorCode(cause: unknown): string | undefined {
 	for (const candidate of [cause, (cause as { cause?: unknown })?.cause]) {
 		if (typeof candidate !== 'object' || candidate === null) continue;
@@ -21,11 +9,7 @@ export function pgErrorCode(cause: unknown): string | undefined {
 	return undefined;
 }
 
-/**
- * The constraint a failed query violated, read from the same two levels as
- * `pgErrorCode`. postgres-js names it `constraint_name`; it is the name in the
- * migration, which Postgres truncates to 63 characters.
- */
+/** Postgres truncates constraint names to 63 characters. */
 export function pgConstraintName(cause: unknown): string | undefined {
 	for (const candidate of [cause, (cause as { cause?: unknown })?.cause]) {
 		if (typeof candidate !== 'object' || candidate === null) continue;

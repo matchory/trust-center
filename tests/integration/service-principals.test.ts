@@ -33,8 +33,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// Tokens, then credentials, then principals: nothing cascades. The audit
-	// rows stay, as they always do.
+	// Tokens, then credentials, then principals: nothing cascades.
 	if (created.length > 0) {
 		await db
 			.delete(servicePrincipalToken)
@@ -227,7 +226,6 @@ describe('service principals', () => {
 				.where(eq(servicePrincipal.id, id))
 		).toEqual(before);
 
-		// A changed description alone is a change.
 		await updatePrincipal(db, {
 			id,
 			name: 'CRM sync',
@@ -237,6 +235,25 @@ describe('service principals', () => {
 			byStaffId: staff
 		});
 		expect(await events(id, 'service_principal.updated')).toHaveLength(1);
+	});
+
+	it('does not count CRLF against LF in the description as a change', async () => {
+		const id = await make();
+		await db
+			.update(servicePrincipal)
+			.set({ description: 'a\r\nb' })
+			.where(eq(servicePrincipal.id, id));
+
+		await updatePrincipal(db, {
+			id,
+			name: 'CRM sync',
+			description: 'a\nb',
+			scopes: ['content:read'],
+			labelIds: [],
+			byStaffId: staff
+		});
+
+		expect(await events(id, 'service_principal.updated')).toHaveLength(0);
 	});
 
 	it('answers false and writes nothing for an unknown id', async () => {

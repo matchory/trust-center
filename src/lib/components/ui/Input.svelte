@@ -1,30 +1,45 @@
 <script lang="ts">
+	import { announceTyped } from './announce-typed';
+	import { getFieldDescription } from './field-context';
 	import type { HTMLInputAttributes } from 'svelte/elements';
 
-	// `class` is pulled out of the rest props on purpose. A literal `class=`
-	// attribute written after `{...rest}` wins over a caller's, so spreading and
-	// then setting the attribute would silently discard every `class` a call
-	// site passes — a styling bug with no error and no type failure.
+	// `class` is taken out of `rest`: a `class=` after `{...rest}` discards the caller's.
 	let {
 		invalid = false,
 		mono = false,
+		heading = false,
 		class: className = '',
-		value = $bindable(),
+		value,
 		...rest
 	}: HTMLInputAttributes & {
 		invalid?: boolean;
 		mono?: boolean;
+		/** An editor's title: large, and without a frame until it is used. */
+		heading?: boolean;
 		value?: string | number;
 	} = $props();
+
+	const field = getFieldDescription();
+
+	// Two deriveds: a reload that brings the same value must not undo what is being typed.
+	const saved = $derived(value);
+	let text = $derived(saved);
+
+	const BOX = 'h-9 bg-panel px-3 text-base disabled:bg-panel-muted disabled:text-ink-faint';
+	const HEADING =
+		'w-full bg-transparent px-2 py-1 text-2xl hover:border-line focus:border-line-strong';
 </script>
 
-<!-- `ink-faint` fails 4.5:1 and therefore lives here, on the placeholder and
-     the disabled state, rather than anywhere a page could reach it. -->
 <input
 	{...rest}
-	bind:value
+	{@attach announceTyped}
+	aria-describedby={rest['aria-describedby'] ?? field?.describedBy}
+	bind:value={text}
+	defaultValue={saved ?? ''}
 	aria-invalid={invalid || undefined}
-	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
+	class="rounded-lg border text-ink placeholder:text-ink-faint {heading ? HEADING : BOX} {invalid
 		? 'border-danger'
-		: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
+		: heading
+			? 'border-transparent'
+			: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
 />

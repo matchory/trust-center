@@ -50,7 +50,6 @@ function post(
 	} as unknown as typeof event;
 }
 
-/** A route that parses the form, as every form route does first. */
 function parsingRoute() {
 	return vi.fn(async (event: { request: Request }) => {
 		const form = await event.request.formData();

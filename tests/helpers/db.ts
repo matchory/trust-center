@@ -3,12 +3,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { outboundEmail, subscriptionManageToken } from '../../src/lib/server/db/schema';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * Drizzle wraps driver errors: `message` is only `Failed query: <sql> params: …`,
- * so asserting on it matches the statement text rather than the database's
- * complaint — and passes whenever the phrase happens to appear in the SQL or a
- * bound parameter. The Postgres message is on `cause`.
- */
+/** Drizzle's own `message` is the SQL and its parameters; Postgres's is on `cause`. */
 export async function rejectionCause(query: PromiseLike<unknown>): Promise<string> {
 	try {
 		await query;
@@ -19,11 +14,6 @@ export async function rejectionCause(query: PromiseLike<unknown>): Promise<strin
 	throw new Error('expected the query to be rejected, but it succeeded');
 }
 
-/**
- * The link out of the newest queued mail of one template. Filtered by template,
- * not just by recipient: a spec that queues several kinds of mail to one address
- * would otherwise silently follow the wrong link the moment the order changes.
- */
 export async function lastMailUrl(db: Db, to: string, template: string): Promise<string> {
 	const [row] = await db
 		.select({ payload: outboundEmail.payload })
@@ -36,7 +26,6 @@ export async function lastMailUrl(db: Db, to: string, template: string): Promise
 	return payload.url;
 }
 
-/** A manage link for a seeded subscription, stored as the product stores one: its digest. */
 export async function seedManageToken(
 	db: Db,
 	subscriptionId: string,

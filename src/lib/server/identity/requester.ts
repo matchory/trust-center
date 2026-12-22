@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { groupByKey } from '../collections';
+import { closedByErasure } from '../access/erasure';
 import { grantState } from '../access/grants';
 import {
 	accessGrant,
@@ -21,26 +22,12 @@ import type { Db } from '../db';
 
 export const REQUESTER_SESSION_COOKIE = '__Secure-tc_requester_session';
 
-/**
- * The gated subtree the requester cookie is scoped to. Scoping it here rather
- * than at `Path=/` is what keeps the public portal provably cookie-free and
- * unconditionally cacheable — and it is why this cookie carries the `__Secure-`
- * prefix rather than `__Host-`, which would mandate `Path=/`.
- */
+/** Scoped here so public pages stay cookie-free; a `__Host-` prefix would require `Path=/`. */
 export function accessCookiePath(locale: string): string {
 	return `/${locale}/access`;
 }
 
-/**
- * The attributes the requester cookie is set with and — just as importantly —
- * deleted with. A browser rejects any `Set-Cookie` for a `__Secure-` prefixed
- * name that omits `Secure`, deletions included, so a delete that drops the
- * attribute silently leaves the session cookie in place. Kept in one function
- * so the two can never drift.
- *
- * `secure: true` is why this works on `http://localhost` but not on a
- * plain-HTTP deployment: browsers treat localhost as a trustworthy origin.
- */
+/** For setting and deleting: a browser ignores a delete of a `__Secure-` cookie without `Secure`. */
 export function requesterCookieOptions(locale: string) {
 	return {
 		path: accessCookiePath(locale),
@@ -52,7 +39,6 @@ export function requesterCookieOptions(locale: string) {
 
 export type Requester = typeof requester.$inferSelect;
 
-/** The domain a rule is matched against. Everything after the last `@`. */
 export function domainOf(email: string): string {
 	return email.toLowerCase().split('@').pop() ?? '';
 }
@@ -74,10 +60,7 @@ export async function upsertRequester(
 		})
 		.onConflictDoUpdate({
 			target: requester.email,
-			// firstSeenAt is deliberately absent: it records the first
-			// verification, and a returning prospect must not reset it. `locale`
-			// IS refreshed — the language someone used most recently is the better
-			// guess for the next mail we send them.
+			// `firstSeenAt` is left out: it records the first verification.
 			set: { name: input.name.trim(), company: input.company.trim(), locale: input.locale }
 		})
 		.returning();
@@ -86,35 +69,14 @@ export async function upsertRequester(
 	return row;
 }
 
-/**
- * The identity an *invitation* names (spec §9.4's reverse direction). Verified
- * identities are `upsertRequester`'s business; this one is not verified yet, and
- * the difference is the whole reason it is a second function.
- *
- * Verification is what creates a requester (§9.2), so that nobody can request
- * access as somebody else. An invite inverts that: a staff member asserts the
- * address, and the row therefore exists before anybody has proven control of the
- * mailbox. What still holds the line is that **a requester session only ever
- * comes from consuming a magic link** — `createRequesterSession` is called from
- * the verify route and nowhere else — so an invited requester who never follows
- * their link has an identity and no way to exercise anything. `firstSeenAt` on
- * such a row records the invitation rather than a verification, which is why
- * this is not simply `upsertRequester` with a different caller.
- *
- * An existing row is returned **untouched**. `upsertRequester` refreshes name,
- * company and locale because the person themselves just typed them; here they
- * were typed by an operator, and overwriting a self-declared identity with a
- * third party's guess is a silent correction of the wrong record.
- */
+/** An existing row is returned untouched: an operator's guess must not replace what the person typed. */
 export async function findOrCreateInvitedRequester(
 	db: Db,
 	input: { email: string; name: string; company: string; locale: string }
 ): Promise<Requester> {
 	const email = input.email.trim().toLowerCase();
 
-	// Insert first rather than select-then-insert: two operators inviting the
-	// same address concurrently would both find nothing and one would get a
-	// unique violation.
+	// Insert first: two concurrent invitations would otherwise collide on the unique address.
 	const [inserted] = await db
 		.insert(requester)
 		.values({
@@ -135,29 +97,11 @@ export async function findOrCreateInvitedRequester(
 	return existing;
 }
 
-/**
- * The self-service way back in for a requester whose session has lapsed
- * (spec §9.9). Issues nothing but an identity link: a `sign_in` token mints no
- * grant and evaluates no rule, so this cannot widen anyone's access — it only
- * restores the ability to see what they already hold.
- *
- * Returns `null` for an address it does not know, and the caller must answer
- * the same either way. §9.1's enumeration resistance is a property of the
- * *response*, not of this function, but it rests on this one: an unknown
- * address writes no row and records no event, so there is nothing to observe
- * afterwards either.
- *
- * The mail goes in the requester's stored locale rather than the one browsing:
- * it is a preference they set when they last identified themselves, and it
- * keeps this mail consistent with the approval and expiry mails, which read the
- * same column.
- */
+/** The caller must answer `null` the same way, or it reveals which addresses are known. */
 export async function requestSignInLink(
 	db: Db,
 	input: { email: string; ttlMinutes: number; ip: string | null; ua: string | null }
 ): Promise<{ token: string; expiresAt: Date; requesterId: string; locale: string } | null> {
-	// Lower-cased to match, because `requester.email` is stored lower-cased by
-	// `upsertRequester` and carries a UNIQUE constraint on exactly that form.
 	const email = input.email.trim().toLowerCase();
 
 	const [row] = await db
@@ -175,9 +119,7 @@ export async function requestSignInLink(
 	});
 
 	await recordEvent(db, {
-		// `system`, not `requester`: a lapsed session is not proof of anything,
-		// and nobody has proven control of that mailbox yet. Following the link
-		// is what does, and that records `requester.signed_in`.
+		// `system`: nobody has proven control of the mailbox yet.
 		actor: { type: 'system', id: null },
 		action: 'requester.sign_in_requested',
 		subjectType: 'requester',
@@ -207,10 +149,6 @@ export async function createRequesterSession(
 	return { token, expiresAt };
 }
 
-/**
- * Ends the requester's earlier sessions and starts a new one, as a staff
- * sign-in does: signing in again takes access back from a forgotten device.
- */
 export async function signInRequester(
 	db: Db,
 	input: { requesterId: string; ttlHours: number; ip?: string | null; ua?: string | null }
@@ -237,8 +175,7 @@ export async function validateRequesterSession(
 
 	if (!row) return null;
 	if (row.session.expiresAt.getTime() <= Date.now()) return null;
-	// A purged requester's sessions are revoked by purgeRequester, but check
-	// here too: the guard that matters must not depend on a job having run.
+	// Checked here too, so this does not depend on the purge having revoked the sessions.
 	if (row.requester.purgedAt !== null) return null;
 
 	return { requester: row.requester, expiresAt: row.session.expiresAt };
@@ -251,7 +188,6 @@ export async function revokeRequesterSession(db: Db, token: string): Promise<voi
 		.where(eq(requesterSession.tokenHash, tokenDigest(token)));
 }
 
-/** Used by purgeRequester, and by `signInRequester` whenever a requester signs in. */
 export async function revokeAllRequesterSessions(db: Db, requesterId: string): Promise<void> {
 	await db
 		.update(requesterSession)
@@ -270,11 +206,6 @@ export interface AdminRequesterRow {
 	grantCount: number;
 }
 
-/**
- * Purged requesters stay listed, shown as purged. Hiding them would make the
- * erasure itself invisible, and the row is the only thing tying their surviving
- * grants and requests to anything at all.
- */
 export async function listRequestersForAdmin(db: Db): Promise<AdminRequesterRow[]> {
 	const rows = await db
 		.select({
@@ -306,6 +237,7 @@ export interface AdminRequesterDetail extends AdminRequesterRow {
 		createdAt: Date;
 		decidedAt: Date | null;
 		decidedByStaffId: string | null;
+		closedByErasure: boolean;
 	}[];
 	grants: {
 		id: string;
@@ -335,9 +267,11 @@ export async function getRequesterForAdmin(
 				status: accessRequest.status,
 				createdAt: accessRequest.createdAt,
 				decidedAt: accessRequest.decidedAt,
-				decidedByStaffId: accessRequest.decidedByStaffId
+				decidedByStaffId: accessRequest.decidedByStaffId,
+				closedByErasure
 			})
 			.from(accessRequest)
+			.innerJoin(requester, eq(accessRequest.requesterId, requester.id))
 			.where(eq(accessRequest.requesterId, id))
 			.orderBy(desc(accessRequest.createdAt)),
 		db
@@ -353,10 +287,6 @@ export async function getRequesterForAdmin(
 			.orderBy(desc(accessGrant.grantedAt))
 	]);
 
-	// Every scope set for this page in five queries rather than five per row. A
-	// requester with a long history is exactly who this page is opened for.
-	// No empty-id guards: `inArray(col, [])` renders as `false`, so a requester
-	// with no grants asks five questions that correctly return nothing.
 	const requestIds = requestRows.map((request) => request.id);
 	const grantIds = grantRows.map((grant) => grant.id);
 
@@ -410,4 +340,20 @@ export async function getRequesterForAdmin(
 	}));
 
 	return { ...row, grantCount: grants.length, requests, grants };
+}
+
+/** Holds the person's row `FOR SHARE`; a purge takes it `FOR UPDATE`, so the two never overlap. */
+export async function unlessPurged<T>(
+	db: Db,
+	requesterId: string,
+	body: (tx: Db) => Promise<T>
+): Promise<T | null> {
+	return db.transaction(async (tx) => {
+		const [person] = await tx
+			.select({ id: requester.id })
+			.from(requester)
+			.where(and(eq(requester.id, requesterId), isNull(requester.purgedAt)))
+			.for('share');
+		return person ? body(tx) : null;
+	});
 }

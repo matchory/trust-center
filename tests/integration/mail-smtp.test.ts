@@ -8,28 +8,10 @@ import { createSmtpMailer } from '../../src/lib/server/mail/smtp';
 import { blankPdf } from '../helpers/pdf';
 import type { MailAdapter } from '../../src/lib/server/mail';
 
-/**
- * The SMTP adapter against a real SMTP server, because the thing at risk here
- * is not the shape of the object we hand nodemailer — it is the MIME message
- * nodemailer builds from it. `mail-queue.test.ts` proves the queue resolves a
- * storage key at send time, but it does so against a fake adapter, so until
- * this file existed nothing had ever executed the one code path that puts the
- * signed acceptance record onto a message (spec §9.5). A corrupted acceptance
- * record is worse than a missing one, and mail is drained by a background job,
- * so the discovery would have been a customer's.
- *
- * Mailpit rather than an injectable transport seam: a seam would prove only
- * that we call a function we control, and would be a production change made
- * for the test. Mailpit is already the dev stack's mail server, its HTTP API
- * needs nothing but `fetch`, and it reports its own SHA256 of each part — so
- * the byte-identity claim does not rest on our download path alone.
- */
 const FROM = 'trust-center@test.invalid';
 const TO = 'signer@acme.example';
 
-// German, and deliberately not ASCII: a subject travels in a header and a body
-// in an encoded part, and either can arrive mangled while the attachment is
-// perfectly fine. This is what the nda_record template actually looks like.
+// Deliberately not ASCII: the header or the body can arrive mangled while the attachment is fine.
 const SUBJECT = 'Ihre unterzeichnete Vereinbarung: Gegenseitige Geheimhaltungsvereinbarung';
 const BODY = 'Bewahren Sie ihn für Ihre Unterlagen auf. Grüße aus München.';
 
@@ -51,9 +33,7 @@ interface MailpitMessage {
 	Attachments: MailpitAttachment[];
 }
 
-// The image is read from compose.dev.yaml rather than written here, so the dev
-// stack is the one place the tag lives. With two copies, Dependabot bumped the
-// compose file to v1.34.1 while this file stayed on v1.31.0 (MAILPIT-PIN).
+// Read from compose.dev.yaml, so Dependabot bumps one tag.
 const MAILPIT_IMAGE = (() => {
 	const compose = readFileSync(new URL('../../compose.dev.yaml', import.meta.url), 'utf8');
 	const image = /^\s*image:\s*(axllent\/mailpit:\S+)\s*$/m.exec(compose)?.[1];
@@ -81,14 +61,10 @@ afterAll(async () => {
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
-/**
- * The delivered message, found by the id the adapter returned — not by "the
- * newest message", which would let a test pass on another test's mail. Polled
- * because a 250 means accepted, not yet indexed.
- */
+/** Polled: a 250 means accepted, not yet indexed. */
 async function delivered(providerId: string | undefined): Promise<MailpitMessage> {
 	expect(providerId).toMatch(/^<[^<>@\s]+@[^<>@\s]+>$/);
-	// Mailpit stores the RFC 5322 Message-ID with the angle brackets stripped.
+	// Mailpit stores the Message-ID without its angle brackets.
 	const messageId = providerId!.slice(1, -1);
 
 	for (let attempt = 0; attempt < 50; attempt++) {
@@ -111,9 +87,6 @@ async function part(message: MailpitMessage, attachment: MailpitAttachment): Pro
 
 describe('createSmtpMailer', () => {
 	it('delivers the acceptance record byte-identically, and returns the real message id', async () => {
-		// A real PDF, so the round trip can be checked the way a recipient checks
-		// it: by opening it. Two pages because a page count is something a
-		// truncated transfer would change.
 		const pdf = await blankPdf(2);
 
 		const { providerId } = await mailer.send({
@@ -127,7 +100,6 @@ describe('createSmtpMailer', () => {
 		const message = await delivered(providerId);
 		expect(message.To.map((address) => address.Address)).toEqual([TO]);
 		expect(message.From.Address).toBe(FROM);
-		// Headers and body survive the encoding, umlauts included.
 		expect(message.Subject).toBe(SUBJECT);
 		expect(message.Text.trim()).toBe(BODY);
 
@@ -136,20 +108,15 @@ describe('createSmtpMailer', () => {
 		expect(attachment!.FileName).toBe('acceptance.pdf');
 		expect(attachment!.ContentType).toBe('application/pdf');
 		expect(attachment!.Size).toBe(pdf.byteLength);
-		// The server's own digest of the part it received, so byte identity is not
-		// asserted solely against bytes this test fetched back.
+		// The server's own digest, so byte identity does not rest on this test's download alone.
 		expect(attachment!.Checksums.SHA256).toBe(sha256(pdf));
 
 		const received = await part(message, attachment!);
 		expect(sha256(received)).toBe(sha256(pdf));
-		// And it is still a PDF a reader can open, not merely the right bytes.
 		expect((await PDFDocument.load(received)).getPageCount()).toBe(2);
 	});
 
 	it('keeps two attachments distinct rather than collapsing them', async () => {
-		// `nda_record` carries one attachment today; the adapter maps a list, and a
-		// map that loses order or reuses one filename would still pass a test with
-		// a single part.
 		const first = new TextEncoder().encode('%PDF-1.7 first\u0000ÿ');
 		const second = await blankPdf(1);
 
@@ -174,9 +141,6 @@ describe('createSmtpMailer', () => {
 	});
 
 	it('sends a mail with no attachments at all', async () => {
-		// Most templates have none, and `mail.attachments?.map(...)` hands
-		// nodemailer `undefined` for them — an empty array would be equivalent
-		// here, but the absent case is the one every magic link takes.
 		const { providerId } = await mailer.send({
 			to: TO,
 			from: FROM,
@@ -190,10 +154,6 @@ describe('createSmtpMailer', () => {
 	});
 
 	it('rejects when the SMTP server is unreachable', async () => {
-		// `drainOutbox`'s retry and give-up path is driven entirely by `send()`
-		// rejecting. The fake adapter throws because it was told to; this proves
-		// the real one does too, rather than resolving with no providerId and
-		// letting the queue mark an undelivered mail sent.
 		const unreachable = createSmtpMailer(`smtp://127.0.0.1:${await closedPort()}`);
 
 		await expect(unreachable.send({ to: TO, from: FROM, subject: 'x', text: 'x' })).rejects.toThrow(
@@ -202,7 +162,6 @@ describe('createSmtpMailer', () => {
 	});
 });
 
-/** A loopback port nothing is listening on: bound to learn the number, then freed. */
 async function closedPort(): Promise<number> {
 	const server = createServer();
 

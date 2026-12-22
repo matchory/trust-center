@@ -44,7 +44,6 @@ describe('activity window', () => {
 		expect(serialised).not.toContain('198.51.100.7');
 		expect(serialised).not.toContain('Mozilla');
 		expect(serialised).not.toContain('req-personal');
-		// The actor's *type* is exposed; its id is not (spec §7.2).
 		expect(page.events.some((event) => event.actorType === 'requester')).toBe(true);
 	});
 
@@ -59,8 +58,7 @@ describe('activity window', () => {
 		});
 
 		await awaitHorizon(db);
-		// Paged until found: other files' downloads share the action, and under a
-		// shuffle enough of them sort ahead to push this row off the first page.
+		// Paged until found: other files' downloads can push this row off the first page.
 		let cursor: string | null = null;
 		let found: ActivityPage['events'][number] | undefined;
 		do {
@@ -77,13 +75,6 @@ describe('activity window', () => {
 		expect(found?.actorType).toBe('service');
 	});
 
-	// The same doctrine as the test above, one column further in. `ip`, `ua` and
-	// `actor_id` are withheld because they are personal *columns*; these keys are
-	// withheld because they are personal *values* inside a column that is
-	// otherwise published verbatim. The write stays — an access review needs the
-	// IdP claims of a login it refused, and the ledger cannot be corrected
-	// afterwards — so the withhold is in the projection, not at the call site
-	// (spec §7.2, §12.4; `WITHHELD_META_KEYS`).
 	it('withholds a staff.login.denied IdP claim while the ledger keeps it', async () => {
 		const marker = `denied-${crypto.randomUUID()}`;
 		const claims = {
@@ -105,9 +96,7 @@ describe('activity window', () => {
 		const event = page.events.find((candidate) => candidate.subjectId === marker);
 		expect(event).toBeDefined();
 
-		// Serialised, because `meta` is spliced into the body as raw text rather
-		// than re-encoded: the assertion has to be against what a consumer
-		// actually receives.
+		// Serialised, because `meta` is spliced into the body as raw text.
 		const body = serializeActivityPage({ events: [event!], cursor: page.cursor });
 		expect(body).not.toContain(claims.oidcSub);
 		expect(body).not.toContain(claims.email);
@@ -116,12 +105,8 @@ describe('activity window', () => {
 		const published = (JSON.parse(body) as { events: { meta: Record<string, unknown> }[] })
 			.events[0]!.meta;
 		expect(Object.keys(published).sort()).toEqual(['reason']);
-		// Per key, not per action: withholding three keys must not blank the
-		// event, or a consumer loses the fact that a login was refused at all.
 		expect(published.reason).toBe('no_role');
 
-		// And the ledger still has all three, which is the whole point of
-		// withholding at the read rather than at the write.
 		const [row] = (await db.execute(sql`
 			SELECT meta::text AS meta FROM audit_event WHERE subject_id = ${marker}
 		`)) as unknown as { meta: string }[];
@@ -129,8 +114,6 @@ describe('activity window', () => {
 	});
 
 	it('withholds the IdP error description from a staff.login_failed event', async () => {
-		// Free text from the identity provider, unbounded and unreviewed; several
-		// IdPs put the attempted account identifier in it.
 		const marker = `failed-${crypto.randomUUID()}`;
 		await recordEvent(db, {
 			action: 'staff.login_failed',
@@ -149,38 +132,27 @@ describe('activity window', () => {
 		const published = JSON.parse(event.meta!) as Record<string, unknown>;
 
 		expect(Object.keys(published).sort()).toEqual(['error', 'reason']);
-		// The error *code* stays: it is a fixed IdP vocabulary, and it is what a
-		// consumer alerting on a login-failure burst needs to classify one.
 		expect(published.error).toBe('access_denied');
 	});
 
 	it('delivers a row whose transaction committed after a later seq was read', async () => {
-		// The whole reason the cursor is (xmin, seq) and not seq (spec §7.1.1).
-		// A slow transaction takes a low seq and commits last; a seq-only cursor
-		// advances past it and never comes back.
+		// A slow transaction takes a low seq and commits last; a seq-only cursor would pass it for good.
 		const marker = `concurrency-${crypto.randomUUID()}`;
-		// A second pool, so the slow transaction is a genuinely separate session.
-		// `db.transaction` rather than a raw `BEGIN`: postgres-js refuses that on
-		// a pooled connection (UNSAFE_TRANSACTION), because the BEGIN and the
-		// INSERT can land on different connections.
+		// A second pool, so the slow transaction is a session of its own.
 		const slow = createDb(process.env.TEST_DATABASE_URL!);
 
 		try {
 			await slow.db.transaction(async (tx) => {
-				// Takes the lower seq, holds it uncommitted for the callback's life.
 				await tx.execute(sql`
 					INSERT INTO audit_event (actor_type, action) VALUES ('system', ${`${marker}.slow`})
 				`);
 
-				// Commits with a higher seq while the first is still open.
 				await recordEvent(db, {
 					action: `${marker}.fast`,
 					actor: { type: 'system', id: null }
 				});
 
 				const first = await readActivity(db, { cursor: null, action: marker });
-				// The uncommitted row is invisible, and the committed one sorts above
-				// the horizon, so neither is delivered yet.
 				expect(first.events).toHaveLength(0);
 			});
 
@@ -196,12 +168,8 @@ describe('activity window', () => {
 	});
 
 	it('delivers a row that commits after a page already passed a higher seq', async () => {
-		// The case a `seq` keyset gets wrong for good (SEQ-ORDER-GAPS' shape, and
-		// fan-out's second failure mode). `first` belongs to the oldest
-		// transaction but takes the higher seq; `second` commits first with the
-		// lower seq while a third transaction holds the horizon between them. The
-		// page in that moment delivers `first` and must not deliver `second`, and
-		// the next page, from that page's cursor, must.
+		// `first` is in the oldest transaction but takes the higher seq; `second` commits first with the
+		// lower one, while a third holds the horizon between them.
 		const marker = `late-${crypto.randomUUID()}`;
 		const url = process.env.TEST_DATABASE_URL!;
 		const older = createDb(url);
@@ -213,7 +181,7 @@ describe('activity window', () => {
 
 		try {
 			await older.db.transaction(async (tx) => {
-				// An id now, so this transaction is the oldest of the three.
+				// Assigns the transaction id now, making this the oldest of the three.
 				await tx.execute(sql`SELECT pg_current_xact_id()`);
 
 				await new Promise<void>((started) => {
@@ -234,7 +202,6 @@ describe('activity window', () => {
 				SELECT action, seq::text AS seq FROM audit_event
 				WHERE action LIKE ${`${marker}%`} ORDER BY audit_event.seq
 			`)) as unknown as { action: string }[];
-			// The premise: the late row really does have the lower seq.
 			expect(first!.action).toBe(`${marker}.second`);
 
 			const page = await readActivity(db, { cursor: null, action: marker });
@@ -255,9 +222,6 @@ describe('activity window', () => {
 	});
 
 	it('does not deliver an event again when a purge rewrites it', async () => {
-		// The keyset's transaction id is stored at insert. `xmin` moved with every
-		// UPDATE, so an erasure clearing `ip` put the row back in front of every
-		// consumer's cursor; nothing the erasure changes is published.
 		const marker = `purged-${crypto.randomUUID()}`;
 		await recordEvent(db, {
 			action: `${marker}.event`,
@@ -276,7 +240,6 @@ describe('activity window', () => {
 		expect(next.events).toEqual([]);
 	});
 
-	// F-22: every issued cursor names a page's last event.
 	it('refuses a well-formed cursor that names no event, and resumes from an issued one', async () => {
 		const marker = `forged-${crypto.randomUUID()}`;
 		await recordEvent(db, { action: `${marker}.event`, actor: { type: 'system', id: null } });
@@ -290,7 +253,6 @@ describe('activity window', () => {
 		});
 		for (const forged of [
 			{ ...issued, seq: issued.seq + (1n << 40n) },
-			// Before the first event, as the legacy cursor `1:0` names it.
 			{ ...issued, xid: 1n, seq: 0n }
 		]) {
 			await expect(readActivity(db, { cursor: forged })).rejects.toBeInstanceOf(CursorUnknown);
@@ -326,10 +288,7 @@ describe('activity window', () => {
 	});
 
 	it('pages one transaction across a power of ten in seq without skipping', async () => {
-		// `seq` is projected as text, and an unqualified `ORDER BY … seq` sorts
-		// by the output column: '1000' before '990'. The cursor compares the
-		// bigint, so a page boundary inside the run left 990…999 behind it for
-		// good. One transaction, so one xmin and the order falls through to seq.
+		// `seq` is projected as text: an unqualified ORDER BY sorts '1000' before '990'.
 		const marker = `boundary-${crypto.randomUUID()}`;
 		const written = await writeAcrossDigitBoundary(db, `${marker}.event`);
 
@@ -351,9 +310,7 @@ describe('activity window', () => {
 	});
 
 	it('publishes a high-precision jsonb number without corrupting it', async () => {
-		// The driver parses jsonb numerics into IEEE doubles, so reading `meta` as
-		// an object loses the value before it is ever serialised (spec §4.1). Read
-		// as text and spliced, the digits survive end to end.
+		// The driver parses jsonb numbers into doubles, so `meta` must stay text to keep its digits.
 		const action = `precision-${crypto.randomUUID()}`;
 		await db.execute(sql`
 			INSERT INTO audit_event (actor_type, action, meta)
@@ -365,9 +322,7 @@ describe('activity window', () => {
 
 		expect(body).toContain('1234567890123456789');
 		expect(body).toContain('0.1234567890123456789');
-		// What JSON.parse would have produced, and must not appear.
 		expect(body).not.toContain('1234567890123456800');
-		// Still valid JSON, with meta an object rather than a quoted string.
 		const parsed = JSON.parse(body) as { events: { meta: unknown }[] };
 		expect(typeof parsed.events[0]!.meta).toBe('object');
 	});
@@ -383,13 +338,8 @@ describe('activity window', () => {
 	});
 });
 
-// The keyset's transaction ids. Only the trigger on `audit_event` writes them,
-// and nothing may change one afterwards: an id chosen by a caller, or moved
-// later, could put an event below a consumer's cursor, where it is never read.
 describe('audit_event_xid', () => {
 	it('records the inserting transaction, the same id as xmin', async () => {
-		// The same number a cursor keyed on `xmin` carried, which is what lets
-		// one issued before this table existed resume where it left off.
 		const marker = `xid-${crypto.randomUUID()}`;
 		await recordEvent(db, { action: marker, actor: { type: 'system', id: null } });
 
@@ -427,10 +377,6 @@ describe('audit_event_xid', () => {
 	});
 });
 
-// `action` reaches a LIKE, and `_` and `%` are that operator's metacharacters.
-// Unescaped, the prefix match spec §7.1 documents becomes a pattern the caller
-// can widen — and a consumer cannot tell that the extra rows are not its own
-// filter's answer. Action names in this codebase contain `_` (`api_token.created`).
 describe('action filter', () => {
 	it('reads an underscore literally, not as "any character"', async () => {
 		const marker = `filter-${crypto.randomUUID().slice(0, 8)}`;
@@ -455,8 +401,6 @@ describe('action filter', () => {
 			actor: { type: 'system', id: null }
 		});
 
-		// A substring match, had the `%` reached LIKE unescaped. Escaped, the
-		// honest answer is nothing: no action begins with a literal `%`.
 		await awaitHorizon(db);
 		const page = await readActivity(db, { cursor: null, action: `%${marker}` });
 

@@ -5,17 +5,11 @@ import { issuerKeySet } from './issuer-keys';
 export const ASSERTION_GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 export const CLAUDE_CLIENT_ID = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
 
-/** The header `typ` of an Identity Assertion JWT Authorization Grant. */
 const ASSERTION_TYP = 'oauth-id-jag+jwt';
 
-/** Seconds of clock skew allowed on `exp` and `iat`, both ways. */
 export const SKEW_S = 60;
 
-/**
- * The longest assertion read at all. Anyone may send one, and decoding parses
- * its JSON whole: a 37 MB body of nested JSON cost gigabytes and seconds of a
- * blocked event loop. A genuine ID-JAG is well under a kilobyte.
- */
+/** Anyone may send one, and decoding a huge nested JSON body blocks the event loop. */
 export const MAX_ASSERTION_LENGTH = 8192;
 
 export interface VerifiedAssertion {
@@ -24,18 +18,13 @@ export interface VerifiedAssertion {
 	/** `exp` plus the skew: until then a replay of the same `jti` must still be refused. */
 	expiresAt: Date;
 	email: string;
-	/** The issuer's `sub`: pinned on the grant, never written to the log or the audit trail. */
 	subject: string;
 	resource: string;
 }
 
 type KeySource = (issuer: string, opts: { forceRefresh: boolean }) => Promise<JSONWebKeySet>;
 
-/**
- * One local key set per fetched key set: jose keeps the keys it has imported
- * inside it, and `issuerKeySet` returns the same object until it refetches, so
- * the import happens once per fetch rather than once per request.
- */
+// `issuerKeySet` returns the same object until it refetches, so keys are imported once per fetch.
 const localSets = new WeakMap<JSONWebKeySet, ReturnType<typeof createLocalJWKSet>>();
 
 function localSet(keys: JSONWebKeySet): ReturnType<typeof createLocalJWKSet> {
@@ -47,10 +36,7 @@ function localSet(keys: JSONWebKeySet): ReturnType<typeof createLocalJWKSet> {
 	return set;
 }
 
-/**
- * Every description here reaches the client, so each is a fixed sentence: a
- * `jose` message can quote a claim, and a claim can be the email address.
- */
+// A fixed sentence, as it reaches the client: a `jose` message can quote a claim, even the email.
 function refuse(
 	code: 'invalid_grant' | 'invalid_target' | 'access_denied',
 	description: string
@@ -60,22 +46,13 @@ function refuse(
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
 
-/**
- * Whether an ID-JAG is genuine and meant for this server (spec §Checking the
- * assertion). It decides nothing about the person: finding the staff member
- * for `email`, the client's metadata document and replay of `jti` are the
- * caller's, in that order after this has passed.
- */
 export async function verifyAssertion(
 	assertion: string,
 	input: {
 		clientIdUrl: string;
-		/** The request's `resource`, if any. */
 		resource?: string;
 		trustedIssuers: string[];
-		/** BASE_URL, the AS issuer. */
 		audience: string;
-		/** agentResources(). */
 		resources: string[];
 		now?: Date;
 		keys?: KeySource;
@@ -93,17 +70,14 @@ export async function verifyAssertion(
 		refuse('invalid_grant', 'assertion is not a JWT');
 	}
 
-	// Before any key is fetched: the issuer is the only URL the assertion
-	// chooses, and an exact match means it can only choose one we were told of.
-	// Refused in the words of a bad signature, so a caller cannot learn which
-	// issuers are trusted by asking; the log line still says `untrusted`.
+	// Before any key is fetched, as the assertion chooses this URL. Refused like a bad signature, so
+	// a caller cannot learn which issuers are trusted.
 	const iss = unverified.iss;
 	if (!isText(iss) || !input.trustedIssuers.includes(iss)) {
 		refuse('invalid_grant', 'assertion signature or claims are not valid');
 	}
 
-	// The key set is always the issuer's own. A `jwk`, `jku`, `x5u` or `x5c` in
-	// the header is never consulted, because a local key set reads none of them.
+	// A local key set never reads a `jwk`, `jku`, `x5u` or `x5c` from the header.
 	const verify = async (forceRefresh: boolean) =>
 		jwtVerify(assertion, localSet(await keys(iss, { forceRefresh })), {
 			algorithms: ['ES256', 'RS256'],
@@ -119,8 +93,6 @@ export async function verifyAssertion(
 		try {
 			({ payload } = await verify(false));
 		} catch (error) {
-			// A rotated key: ask once more, past the cache. The key source bounds
-			// how often that reaches the issuer.
 			if (!(error instanceof errors.JWKSNoMatchingKey)) throw error;
 			({ payload } = await verify(true));
 		}
@@ -129,8 +101,7 @@ export async function verifyAssertion(
 		refuse('invalid_grant', 'assertion signature or claims are not valid');
 	}
 
-	// `jose` only checks `aud` against a list it may find anywhere in the claim;
-	// this server must be the only audience, or a token for another would do.
+	// `jose` accepts an `aud` list that merely contains this server; it must be the only audience.
 	const aud = payload.aud;
 	const audOk =
 		aud === input.audience || (Array.isArray(aud) && aud.length === 1 && aud[0] === input.audience);
@@ -143,14 +114,12 @@ export async function verifyAssertion(
 	if (!isText(payload.sub)) refuse('invalid_grant', 'assertion has no subject');
 	if (!isText(payload.jti)) refuse('invalid_grant', 'assertion has no jti');
 
-	// `jose` checks `iat` in the future only alongside a maximum age, which this
-	// grant does not have, so it is checked here.
+	// `jose` refuses a future `iat` only when a maximum age is set.
 	const nowS = Math.floor(now.getTime() / 1000);
 	if (payload.iat! > nowS + SKEW_S) refuse('invalid_grant', 'assertion was issued in the future');
 
 	if (!isText(payload.email)) refuse('invalid_grant', 'assertion has no email address');
-	// Only an explicit `false`: Claude does not document the claim, so its
-	// absence says nothing, but an issuer that says so is believed.
+	// Only an explicit `false`: Claude does not document the claim.
 	if (payload.email_verified === false) refuse('access_denied', 'email is not verified');
 
 	const claimed = payload.resource;
@@ -160,14 +129,12 @@ export async function verifyAssertion(
 	if (claimed !== undefined && input.resource !== undefined && claimed !== input.resource) {
 		refuse('invalid_target', 'resource differs from the assertion');
 	}
-	// Neither naming one is a refusal too: a grant is for exactly one resource.
 	const resource = claimed ?? input.resource;
 	if (resource === undefined || !input.resources.includes(resource)) {
 		refuse('invalid_target', `resource must be one of ${input.resources.join(', ')}`);
 	}
 
-	// A signed `exp` past what a Date can hold would reach the replay table as
-	// an invalid timestamp and fail there, outside any refusal.
+	// A signed `exp` past what a Date can hold would otherwise fail at the insert.
 	const expiresAt = new Date((payload.exp! + SKEW_S) * 1000);
 	if (Number.isNaN(expiresAt.getTime())) refuse('invalid_grant', 'assertion expiry is not valid');
 

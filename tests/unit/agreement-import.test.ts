@@ -193,9 +193,6 @@ describe('downgradeToSubset', () => {
 	});
 
 	it('preserves phrasing structure when downgrading inline code', () => {
-		// Inline code has to become a `text`, not the `paragraph` block code
-		// becomes: a block inside phrasing content is invalid mdast, and the
-		// renderer reads it as an empty paragraph rather than failing loudly.
 		const { root } = downgradeToSubset(parse('See `literal` here.'));
 
 		expect(root.children).toHaveLength(1);
@@ -207,19 +204,12 @@ describe('downgradeToSubset', () => {
 			expect(blockNodeTypes).not.toContain(child.type);
 		}
 
-		// Verify the text content is preserved
 		expect(JSON.stringify(root)).toContain('See');
 		expect(JSON.stringify(root)).toContain('literal');
 		expect(JSON.stringify(root)).toContain('here');
 	});
 });
 
-/**
- * The import fixtures are built in code rather than committed as binaries, so
- * they are themselves capable of being wrong. These two cases exist so that a
- * malformed fixture fails here, by name, instead of surfacing three tasks later
- * as a confusing `mammoth` error or an extractor that finds no text.
- */
 describe('import fixtures', () => {
 	it('builds a docx mammoth can read', async () => {
 		const mammoth = await import('mammoth');
@@ -261,10 +251,7 @@ describe('pdfToMarkdown', () => {
 			])
 		);
 
-		// The escape is what makes this true, and it is why the serializer does
-		// the enforcing (P3.21): our renderer numbers list items itself, so a
-		// clause imported as a list item can render under a different number
-		// than the contract it came from.
+		// Escaped because our renderer numbers list items itself, so a clause could change its number.
 		expect(markdown).toContain('1\\. Definitionen');
 
 		const root = parseAgreementBody(markdown);

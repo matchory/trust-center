@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, lte } from 'drizzle-orm';
-import type { UpdateKind } from '../../content-types';
+import type { AnnouncedChange, UpdateKind } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
+import { dedupeBy } from '../collections';
 import type { Db } from '../db';
 import { updatePost, updatePostSubprocessor, updatePostTranslation } from '../db/schema';
 import { hasTranslation } from './translated';
@@ -16,23 +17,11 @@ export interface PublicUpdate {
 	isTranslationFallback: boolean;
 }
 
-/**
- * One column answers both "is it published" and "is it scheduled": a null date
- * is a draft, a future date is scheduled, and neither is public yet. Exported
- * because notice coverage decides the same thing about the same posts, and a
- * post that has told nobody anything must mean that in both places.
- */
 export function livePost() {
 	return and(isNotNull(updatePost.publishedAt), lte(updatePost.publishedAt, new Date()));
 }
 
-/**
- * `limit` is for the home page, which shows the newest few: without it every
- * post's whole body crossed the wire to be cut to a sentence. The limit is
- * applied in SQL, so the translation a post needs to be listed at all is asked
- * for there too; counted afterwards, a post nobody translated would take one
- * of the places and the page would show fewer than it has.
- */
+/** The translation is required in SQL, or an untranslated post would use up a place in the limit. */
 export async function listPublicUpdates(
 	db: Db,
 	opts: { locale: string; defaultLocale: string; limit?: number }
@@ -43,13 +32,10 @@ export async function listPublicUpdates(
 		.where(
 			and(
 				livePost(),
-				hasTranslation(
-					updatePostTranslation,
-					updatePostTranslation.postId,
-					updatePostTranslation.locale,
-					updatePost.id,
-					opts
-				)
+				hasTranslation(updatePostTranslation.postId, updatePost.id, [
+					opts.locale,
+					opts.defaultLocale
+				])
 			)
 		)
 		.orderBy(desc(updatePost.publishedAt), asc(updatePost.slug));
@@ -109,14 +95,23 @@ export interface AdminUpdate {
 	publishedAt: Date | null;
 	translations: { locale: string; title: string; body: string }[];
 	titles: Record<string, string>;
-	subprocessorIds: string[];
+	subprocessors: AnnouncedSubprocessor[];
 	updatedAt: Date;
 }
 
-export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
+export interface AnnouncedSubprocessor {
+	id: string;
+	direction: AnnouncedChange;
+}
+
+export async function listUpdatesForAdmin(
+	db: Db,
+	only: { id?: string } = {}
+): Promise<AdminUpdate[]> {
 	const rows = await db
 		.select()
 		.from(updatePost)
+		.where(only.id ? eq(updatePost.id, only.id) : undefined)
 		.orderBy(desc(updatePost.publishedAt), asc(updatePost.slug));
 	if (rows.length === 0) return [];
 
@@ -153,16 +148,19 @@ export async function listUpdatesForAdmin(db: Db): Promise<AdminUpdate[]> {
 				body: item.body
 			})),
 			titles: Object.fromEntries(mine.map((item) => [item.locale, item.title])),
-			subprocessorIds: links
+			subprocessors: links
 				.filter((item) => item.postId === row.id)
-				.map((item) => item.subprocessorId),
+				.map((item) => ({
+					id: item.subprocessorId,
+					direction: item.direction as AnnouncedChange
+				})),
 			updatedAt: row.updatedAt
 		};
 	});
 }
 
 export async function getUpdateForAdmin(db: Db, id: string): Promise<AdminUpdate | null> {
-	return (await listUpdatesForAdmin(db)).find((row) => row.id === id) ?? null;
+	return (await listUpdatesForAdmin(db, { id }))[0] ?? null;
 }
 
 export async function createUpdate(
@@ -214,23 +212,23 @@ export async function setUpdateTranslation(
 		});
 }
 
-/** Replaces the link set wholesale — the form submits the complete list, the
- * same contract `setControlEvidence` has. */
 export async function setUpdateSubprocessors(
 	db: Db,
 	postId: string,
-	subprocessorIds: readonly string[]
+	subprocessors: readonly AnnouncedSubprocessor[]
 ): Promise<void> {
-	// Deduped here rather than in the editor's form schema, for the same reason
-	// `replaceTopics` dedupes: the join table has a composite primary key, so a
-	// repeated id raises a violation the caller cannot see coming.
-	const unique = [...new Set(subprocessorIds)];
+	// A repeated id would violate the join table's primary key.
+	const unique = dedupeBy(subprocessors, (item) => item.id);
 	await db.transaction(async (tx) => {
 		await tx.delete(updatePostSubprocessor).where(eq(updatePostSubprocessor.postId, postId));
 		if (unique.length > 0) {
-			await tx
-				.insert(updatePostSubprocessor)
-				.values(unique.map((subprocessorId) => ({ postId, subprocessorId })));
+			await tx.insert(updatePostSubprocessor).values(
+				unique.map((item) => ({
+					postId,
+					subprocessorId: item.id,
+					direction: item.direction
+				}))
+			);
 		}
 	});
 }

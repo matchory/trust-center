@@ -1,4 +1,5 @@
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { localizePath } from '../../i18n/locale';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { magicLink } from '../db/schema';
 import type { MagicLinkPurpose } from '../db/schema';
@@ -27,15 +28,19 @@ export async function issueMagicLink(
 	return { token, expiresAt };
 }
 
-/**
- * Single-use by construction: the UPDATE that stamps `consumed_at` is also the
- * predicate that requires it to be null, so two concurrent consumptions of the
- * same token cannot both return a row — the second updates nothing. Doing this
- * as SELECT-then-UPDATE would be a race with a real prize.
- *
- * `purpose` is part of the WHERE clause rather than checked afterwards, so a
- * link presented for the wrong purpose is not consumed by the attempt.
- */
+/** The purpose is for the page's wording only: `consumeMagicLink` matches on the stored one. */
+export function magicLinkUrl(
+	baseUrl: string,
+	locale: string,
+	link: { token: string; purpose: MagicLinkPurpose }
+): string {
+	return `${baseUrl}${localizePath(
+		`/access/verify?token=${encodeURIComponent(link.token)}&purpose=${link.purpose}`,
+		locale
+	)}`;
+}
+
+/** One conditional UPDATE: SELECT-then-UPDATE would let two requests consume the same token. */
 export async function consumeMagicLink(
 	db: Db,
 	token: string,

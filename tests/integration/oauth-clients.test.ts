@@ -19,14 +19,8 @@ import {
 	sweepUnusedClients,
 	type DocumentResponse
 } from '../../src/lib/server/oauth/clients';
-import { fetchPinned } from '../../src/lib/server/oauth/fetch-guard';
+import { fetchPinned, guardedGet, ResponseTooLarge } from '../../src/lib/server/oauth/fetch-guard';
 
-/**
- * A client is who its metadata document says it is, fetched from where its id
- * says (operations spec §Identity and OAuth). The id is a URL a stranger
- * supplies, so fetching it is a request the server makes on their behalf: only
- * to public addresses, to the address that was checked, small and quick.
- */
 let db: Db;
 let close: () => Promise<void>;
 const urls: string[] = [];
@@ -61,7 +55,6 @@ function document(url: string, overrides: Record<string, unknown> = {}) {
 	};
 }
 
-/** A fetch that serves `body` and counts its calls, for the rules above the socket. */
 function serving(body: unknown, init: Partial<DocumentResponse> = {}) {
 	const calls: { url: string; address: string }[] = [];
 	const fetchDocument = async (url: URL, address: string): Promise<DocumentResponse> => {
@@ -99,9 +92,6 @@ describe('resolveClient', () => {
 		expect(calls).toHaveLength(1);
 	});
 
-	// The name and homepage are the client's own claims, shown on the consent
-	// page: a bidirectional override could make one read as another, a control
-	// character could break the line, and an unbounded name could crowd the page.
 	it('keeps a name and homepage fit to show, and stores them so', async () => {
 		const url = clientUrl();
 		const name = `\u202eGood\u202c Agent\u0007\u2066x\u2069${'y'.repeat(200)}`;
@@ -125,9 +115,6 @@ describe('resolveClient', () => {
 
 	it('keeps no character that breaks the line, hides or reorders text in a name', async () => {
 		const url = clientUrl();
-		// Line and paragraph separators, zero-width characters, a soft hyphen, a
-		// byte-order mark, a tag character and a Hangul filler: each either
-		// breaks the line or shows as nothing, so the name read is not the name.
 		const name = 'Cl\u2028au\u2029de\u200b \u200dCo\u00adde\ufeff\u2060\u{e0041}\u3164';
 		const { fetchDocument } = serving(document(url, { client_name: name }));
 
@@ -157,8 +144,6 @@ describe('resolveClient', () => {
 		['a homepage that is not https', { client_uri: 'http://agent.example/' }],
 		['a homepage that is not a URL', { client_uri: 'about the agent' }],
 		['a homepage with credentials', { client_uri: 'https://user:pw@agent.example/' }],
-		// The client's own claim of a homepage, shown beside its own claim of a
-		// name: on another host the two together could read as anybody's.
 		['a homepage on another host', { client_uri: 'https://claude.ai/' }],
 		['a homepage on a host that only ends like it', { client_uri: 'https://evilagent.example/' }],
 		['a homepage on the parent of its host', { client_uri: 'https://example/' }]
@@ -249,10 +234,6 @@ describe('resolveClient', () => {
 		).toMatchObject({ code: 'invalid_client' });
 	});
 
-	// The endpoint is unauthenticated, so what a refusal says is what a stranger
-	// learns about this server's network: whether a name resolves, where to,
-	// whether a port answers and with what. One sentence for all of it; the
-	// difference goes to the log.
 	it('says the same thing however reaching the document failed', async () => {
 		const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
 		const failing = (opts: Parameters<typeof resolveClient>[2]) => {
@@ -291,7 +272,6 @@ describe('resolveClient', () => {
 			});
 			for (const answer of answers) expect(answer).toEqual(answers[0]);
 
-			// What was withheld is in the log, once per refusal.
 			const lines = logged.mock.calls.map(([line]) => String(line));
 			expect(lines).toHaveLength(answers.length);
 			expect(lines[0]).toContain('ENOTFOUND');
@@ -318,7 +298,6 @@ describe('resolveClient', () => {
 		const start = new Date();
 
 		await resolveClient(db, url, { ...opts, now: start });
-		// max-age=600 is ten minutes; eleven later the cached copy is stale.
 		await resolveClient(db, url, { ...opts, now: new Date(start.getTime() + 11 * 60_000) });
 		expect(calls).toHaveLength(2);
 	});
@@ -344,10 +323,6 @@ describe('resolveClient', () => {
 	});
 });
 
-/**
- * A nameserver on loopback that answers an A or AAAA question from `records`,
- * with no data for a family it has nothing for, or not at all when `silent`.
- */
 async function nameserver(
 	records: { A?: string; AAAA?: string },
 	silent = false
@@ -355,8 +330,6 @@ async function nameserver(
 	const socket: Socket = createSocket('udp4');
 	const questions: number[] = [];
 	socket.on('message', (query, from) => {
-		// Header (12 bytes), then the one question: a name ending in a zero byte,
-		// a type and a class.
 		let end = 12;
 		while (query[end] !== 0) end += query[end]! + 1;
 		const type = query.readUInt16BE(end + 1);
@@ -381,8 +354,6 @@ async function nameserver(
 		header.writeUInt16BE(0, 10);
 		const parts = [header, query.subarray(12, end + 5)];
 		if (data) {
-			// The name as a pointer back to the question, then type, class IN, a
-			// ttl and the address.
 			const answer = Buffer.alloc(12);
 			answer.writeUInt16BE(0xc00c, 0);
 			answer.writeUInt16BE(type, 2);
@@ -424,8 +395,6 @@ describe('resolveAll', () => {
 		}
 	});
 
-	// A public A record does not make the host public: the connection is pinned
-	// to one address, but a host that also answers with a private one is refused.
 	it.each([
 		['a private AAAA beside a public A', { A: PUBLIC, AAAA: 'fd00:0:0:0:0:0:0:1' }],
 		['a private A beside a public AAAA', { A: '10.0.0.5', AAAA: '2606:2800:220:1:0:0:0:1' }]
@@ -442,7 +411,6 @@ describe('resolveAll', () => {
 					})
 				)
 			).toMatchObject({ code: 'invalid_client' });
-			// Both families were asked, so the refusal is the vetting's.
 			expect(server.questions.sort()).toEqual([1, 28]);
 			expect(calls).toHaveLength(0);
 		} finally {
@@ -480,9 +448,8 @@ describe('resolveAll', () => {
 		}
 	});
 
-	// More slow lookups than libuv has threads. `dns.lookup` runs on that pool,
-	// and a timeout that only stops waiting leaves each one holding a thread, so
-	// every file read and every other lookup in the process waits behind them.
+	// More lookups than libuv has threads: `dns.lookup` runs on that pool, and one merely no longer
+	// awaited still holds its thread.
 	it('gives up on a silent nameserver, and holds nothing while it waits', async () => {
 		const server = await nameserver({}, true);
 		try {
@@ -493,7 +460,6 @@ describe('resolveAll', () => {
 					() => 'refused'
 				)
 			);
-			// The pool is free while all eight are outstanding.
 			await lookup('localhost');
 			expect(Date.now() - started).toBeLessThan(1000);
 
@@ -506,8 +472,6 @@ describe('resolveAll', () => {
 	});
 });
 
-// Anyone who asks `/auth/oauth/authorize` about a client makes a row for it, and
-// most are never consented to.
 describe('sweepUnusedClients', () => {
 	const DAY = 86_400_000;
 
@@ -528,8 +492,6 @@ describe('sweepUnusedClients', () => {
 	it('deletes a client nobody consented to, a day after it was last fetched', async () => {
 		const stale = await client(new Date(Date.now() - DAY - 60_000));
 		const recent = await client(new Date(Date.now() - DAY + 60_000));
-		// Consented to once, and the grant since ended: grants are never deleted
-		// and name their client, so the client stays.
 		const granted = await client(new Date(Date.now() - 30 * DAY));
 		const staffId = await seedStaff(db);
 		const [grant] = await db
@@ -593,11 +555,18 @@ describe('assertRedirectAllowed', () => {
 	});
 });
 
-/**
- * The socket half, against a real TLS server for a host name that resolves
- * nowhere: reaching it at all proves the request went to the pinned address,
- * with the name kept for SNI and the certificate check.
- */
+describe('guardedGet', () => {
+	it('keeps the cause of a failed fetch, so a caller can tell a file that will never fit', async () => {
+		const answer = guardedGet(new URL('https://files.example/a.ttf'), {
+			resolveHost: async () => [PUBLIC],
+			fetchDocument: async () => {
+				throw new ResponseTooLarge('document is larger than 4 bytes');
+			}
+		});
+		await expect(answer).rejects.toMatchObject({ cause: expect.any(ResponseTooLarge) });
+	});
+});
+
 describe('fetchPinned', () => {
 	let tls: { key: string; cert: string };
 	const HOST = 'client-document.test';
@@ -661,8 +630,39 @@ describe('fetchPinned', () => {
 		const server = await serve((_request, response) => response.end('x'.repeat(17 * 1024)));
 		try {
 			await expect(fetchPinned(server.url, '127.0.0.1', { ca: tls.cert })).rejects.toThrow(
-				/16 KiB/
+				/larger than 16384 bytes/
 			);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('keeps the first maxBytes of a longer body when asked for part of it', async () => {
+		const server = await serve((_request, response) => {
+			response.setHeader('content-type', 'text/html; charset=utf-8');
+			response.end('a'.repeat(1000) + 'b'.repeat(1000));
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', {
+				ca: tls.cert,
+				maxBytes: 1000,
+				partial: true
+			});
+			expect(result.body).toBe('a'.repeat(1000));
+			expect(result.contentType).toBe('text/html; charset=utf-8');
+		} finally {
+			server.close();
+		}
+	});
+
+	it('reports a redirect with its location rather than following it', async () => {
+		const server = await serve((_request, response) => {
+			response.writeHead(302, { location: 'https://elsewhere.test/' });
+			response.end();
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', { ca: tls.cert });
+			expect(result).toMatchObject({ status: 302, location: 'https://elsewhere.test/' });
 		} finally {
 			server.close();
 		}
@@ -681,8 +681,7 @@ describe('fetchPinned', () => {
 		}
 	});
 
-	// An idle timeout alone resets on every byte: a server dripping one byte
-	// just inside it would hold the request open for hours.
+	// An idle timeout alone resets on every byte.
 	it('refuses a document that drips past the time limit', async () => {
 		const server = await serve((_request, response) => {
 			response.writeHead(200);

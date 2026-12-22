@@ -2,16 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { dbModules } from '../helpers/ops';
 
-/**
- * What a sign-in means for a person's agents (operations spec §Identity and
- * OAuth): an agent outlives its person's last sign-in by a set number of days,
- * so only a sign-in that was let through may count as one, and a sign-in
- * refused because the person is gone ends what acts for them.
- *
- * The identity provider is the one thing replaced: `completeLogin` answers
- * with the claims each case sets.
- */
 const BASE = 'https://trust.example.com';
 let claims: Record<string, unknown> = {};
 
@@ -20,7 +12,6 @@ vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	completeLogin: async () => claims
 }));
 
-/** Whether the assertion grant is offered, which a trusted issuer in config decides. */
 let assertionGrant = true;
 vi.mock('../../src/lib/server/oauth/enterprise', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/oauth/enterprise')>()),
@@ -42,12 +33,6 @@ beforeAll(() => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 const staff: string[] = [];
 const clients: string[] = [];
 const LAST_WEEK = new Date(Date.now() - 6 * 86_400_000);
@@ -59,7 +44,6 @@ beforeAll(async () => {
 	key = { privateKey, jwk: { ...(await exportJWK(publicKey)), kid: 'callback', alg: 'ES256' } };
 });
 
-/** What Claude would get for this person now: an assertion exchanged at the token endpoint. */
 async function claudeExchange(email: string) {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const { exchangeAssertion } = await import('../../src/lib/server/oauth/enterprise');
@@ -108,7 +92,7 @@ async function claudeExchange(email: string) {
 }
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	if (staff.length === 0) return;
 	const grants = (
 		await db
@@ -127,9 +111,8 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-/** A person who signed in six days ago and connected an agent. */
 async function person(overrides: { disabledAt?: Date; email?: string } = {}) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
 	const sub = `sub-${randomUUID()}`;
 	const username = `user-${randomUUID().slice(0, 8)}`;
@@ -196,13 +179,12 @@ async function signIn(
 	}
 }
 
-/** A refusal redirects to the failure page, which answers with the refusal's status. */
 function refused(reason: string) {
 	return { status: 303, location: `/de/auth/sso/failed?reason=${reason}` };
 }
 
 async function after(who: { id: string; grantId: string }) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const [user] = await db.select().from(schema.staffUser).where(eq(schema.staffUser.id, who.id));
 	const [grant] = await db
 		.select()
@@ -232,7 +214,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	});
 
 	it('a sign-in refused for want of a sign-in name does not count as one', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		// Any SCIM record makes a sign-in name required.
 		const [record] = await db
@@ -249,18 +231,14 @@ describe('the sign-in callback and a person’s agents', () => {
 		}
 	});
 
-	// The row was never linked to its SCIM record, so the deactivation could not
-	// disable it, and `disabled_at` is all a refresh and `/mcp` look at.
 	it('a sign-in refused as deactivated ends the person’s agents, and does not count', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
 
 		expect(await signIn(who)).toMatchObject(refused('scim_inactive'));
 
 		const state = await after(who);
-		// Cleared, not kept: the sign-in window is what an assertion exchange
-		// reads, and the last good sign-in must not keep it open.
 		expect(state.lastLoginAt).toBeNull();
 		expect(state.revokedAt).not.toBeNull();
 		const events = await db
@@ -279,11 +257,8 @@ describe('the sign-in callback and a person’s agents', () => {
 		});
 	});
 
-	// Removed from every group at the IdP: the sign-in is refused before any
-	// row is written, but the row it would have written is the one the subject
-	// already names, and its agents must not outlive the person's access.
 	it('a sign-in refused for want of a role ends the person’s agents', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		const other = await person();
 
@@ -308,7 +283,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	});
 
 	it('a sign-in refused for want of a role ends the person’s console sessions too', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { createStaffSession } = await import('../../src/lib/server/auth/session');
 		const who = await person();
 		const other = await person();
@@ -317,8 +292,6 @@ describe('the sign-in callback and a person’s agents', () => {
 
 		expect(await signIn(who, ['somewhere-else'])).toMatchObject(refused('no_role'));
 
-		// A session left open would consent a new agent with the role the row
-		// still holds, so the refusal ends it with the grants.
 		const live = (id: string) =>
 			db
 				.select()
@@ -328,8 +301,6 @@ describe('the sign-in callback and a person’s agents', () => {
 		expect(await live(who.id)).toHaveLength(0);
 	});
 
-	// `disabled_at` is not set by either refusal, so the sign-in window is the
-	// only thing the exchange can find: it must be closed by the refusal.
 	it('after a refusal for want of a role, Claude cannot connect the person', async () => {
 		const who = await person();
 		expect(await signIn(who, ['somewhere-else'])).toMatchObject(refused('no_role'));
@@ -342,7 +313,7 @@ describe('the sign-in callback and a person’s agents', () => {
 	});
 
 	it('after a refusal as deactivated, Claude cannot connect the person', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const who = await person();
 		await db.insert(schema.scimUser).values({ userName: who.username, active: false });
 		expect(await signIn(who)).toMatchObject(refused('scim_inactive'));
@@ -369,12 +340,8 @@ describe('the sign-in callback and a person’s agents', () => {
 		expect((await after(who)).revokedAt).toBeNull();
 	});
 
-	// The IdP issued a new subject for the same person, so no row has it. The
-	// address finds the row an assertion exchange would find, and the refusal
-	// closes it as it would have closed the row the subject named (backlog
-	// `NO-ROLE-NEW-SUBJECT`).
 	it('a sign-in refused for want of a role under a new subject ends the address’s agents', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { createStaffSession } = await import('../../src/lib/server/auth/session');
 		const who = await person();
 		const other = await person();
@@ -400,7 +367,6 @@ describe('the sign-in callback and a person’s agents', () => {
 			code: 'access_denied',
 			description: 'sign in to the trust center to connect agents'
 		});
-		// Nothing is written for the new subject, and nobody else is touched.
 		const [row] = await db
 			.select({ oidcSub: schema.staffUser.oidcSub })
 			.from(schema.staffUser)
@@ -408,10 +374,6 @@ describe('the sign-in callback and a person’s agents', () => {
 		expect(row!.oidcSub).toBe(who.sub);
 		expect((await after(other)).revokedAt).toBeNull();
 	});
-	// A new subject is closed by address only on the exchange's own terms, and
-	// only for an address the IdP does not mark as anything but verified: on an
-	// IdP where a person edits their own address, one with no role could
-	// otherwise end an admin's sessions and agents at will.
 	describe('under a new subject, the address closes nothing', () => {
 		async function refusedUnderNewSubject(
 			who: { username: string; email: string },
@@ -454,9 +416,6 @@ describe('the sign-in callback and a person’s agents', () => {
 			expect((await after(who)).revokedAt).toBeNull();
 		});
 
-		// The exchange connects nobody when two rows share the address, so there
-		// is nothing it could have opened, and which row is the person's is a
-		// guess this refusal does not make.
 		it('when two rows share the address', async () => {
 			const shared = `shared-${randomUUID()}@fixture.example`;
 			const one = await person({ email: shared });

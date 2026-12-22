@@ -22,14 +22,8 @@ import {
 import { bearerToken } from './bearer';
 import { clientIp } from './client-ip';
 
-/** The two resources an agent's bearer token is presented to. */
 export type AgentResource = 'mcp' | 'api';
 
-/**
- * Who calls: a person's agent, acting with the lower of the role its person
- * holds now and the one they consented to, or an API client. The operation
- * runner reads both again on every call; the role here is for what MCP lists.
- */
 export type Agent = GrantAgent | ServiceCaller;
 export type GrantAgent = GrantCaller & { role: StaffRole };
 
@@ -47,11 +41,6 @@ type AgentRequest = Pick<RequestEvent, 'request' | 'getClientAddress'>;
 
 const RESOURCE_PATH: Record<AgentResource, string> = { mcp: '/mcp', api: '/api/v2' };
 
-/**
- * Who a bearer token acts for at `resource`. The prefix picks the one table it
- * is looked up in: a principal's (`tct_`, `tcb_`) is never read against
- * `oauth_token`, and no other token against the principal's tables.
- */
 export function verifyAgentToken(
 	db: Db,
 	token: string,
@@ -63,7 +52,6 @@ export function verifyAgentToken(
 		: verifyAccessToken(db, token, resource, opts);
 }
 
-/** The refusal of a bearer token, recorded against whichever kind of caller it names. */
 export function recordAgentTokenRefusal(
 	db: Db,
 	input: { token: string; cause: OAuthError; caller?: TokenCaller }
@@ -73,11 +61,6 @@ export function recordAgentTokenRefusal(
 		: recordTokenRefusal(db, { kind: 'access', ...input });
 }
 
-/**
- * Spends `cost` of the caller's allowance at `resource`. One allowance per
- * caller, not per token: a client's content calls, activity polls and facts
- * draw on the same bucket, and so do the messages of one MCP batch.
- */
 export function chargeAgent(
 	db: Db,
 	who: GrantCaller | ServiceCaller,
@@ -93,15 +76,7 @@ export function chargeAgent(
 	return consumeRateLimit(db, { key, limit, windowSeconds: 60, cost });
 }
 
-/**
- * The one way an agent's request is let in, at `/mcp` and at `/api/v2` alike:
- * the bearer token, the caller's allowance, then the person behind a grant.
- * The allowance is spent before any body is read and before any scope or role
- * is checked, so a caller sending what it may not, or more than it may, is
- * throttled too.
- *
- * Each transport answers a refusal in its own shape.
- */
+/** Charged before the body is read or a scope checked, so refused calls are throttled too. */
 export async function authenticateAgent(
 	event: AgentRequest,
 	resource: 'mcp'
@@ -134,9 +109,7 @@ export async function authenticateAgent(
 		await recordAgentTokenRefusal(db, { token: bearer, cause, caller });
 		return { refused: 'invalid_token' };
 	}
-	// A principal's resource is only ever `/api/v2`, so its token has already
-	// failed the resource check: this is the second of two locks, so that no
-	// later change to either alone lets a principal act through MCP.
+	// A second lock beside the resource check, so no change to one lets principals act through MCP.
 	if (resource === 'mcp' && verified.kind !== 'grant') return { refused: 'invalid_token' };
 
 	const limited = await chargeAgent(db, verified, resource);
@@ -146,8 +119,6 @@ export async function authenticateAgent(
 
 	if (verified.kind === 'service') return { who: verified, caller };
 
-	// Disabled is a dead token. A principal has no person: verifying its token
-	// has already refused a disabled one.
 	const [person] = await db
 		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
 		.from(staffUser)

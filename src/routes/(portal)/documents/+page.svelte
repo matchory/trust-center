@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import { Download } from '@lucide/svelte';
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import { DOCUMENT_TIERS, type DocumentTier } from '#lib/content-types.ts';
 	import { fileValidity, formatBytes, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -16,8 +18,10 @@
 	let { data }: PageProps = $props();
 
 	let documentsPath = $derived(localizePath('/documents', data.locale));
+	let hasGated = $derived(data.tiers.some((item) => item.tier !== 'public'));
+	let hasPublic = $derived(data.tiers.some((item) => item.tier === 'public'));
+	let hasNda = $derived(data.tiers.some((item) => item.tier === 'nda'));
 
-	/** A tier link toggles that tier; the order stays the canonical one, so the URL is stable. */
 	function toggleHref(tier: DocumentTier): string {
 		const next = data.active.includes(tier)
 			? data.active.filter((item) => item !== tier)
@@ -27,7 +31,6 @@
 			: `${documentsPath}?${next.map((item) => `access=${item}`).join('&')}`;
 	}
 
-	/** Only a file with dates has a validity to state; the rest would read "Current" for nothing. */
 	function hasDates(file: { validFrom: Date | null; validUntil: Date | null } | null): boolean {
 		return file !== null && (file.validFrom !== null || file.validUntil !== null);
 	}
@@ -35,17 +38,11 @@
 	const FILTER_LINK =
 		'inline-flex items-center rounded-full border px-3 py-1 p-small font-medium transition-colors';
 
-	// Below 900px five columns leave the title a word per line, so the register
-	// keeps the document and its action, and what the hidden columns said moves
-	// under the title (the same split the home page makes).
 	const WIDE = REGISTER_WIDE;
-	// Fixed widths for every column but the document, so the same column starts
-	// at the same place in each category's register instead of wherever that
-	// table's longest cell put it.
-	const ACCESS = `${WIDE} min-[900px]:w-36`;
+	const ACCESS = `${WIDE} min-[900px]:w-44`;
 	const VALIDITY = `${WIDE} min-[900px]:w-48`;
 	const UPDATED = `${WIDE} min-[900px]:w-36`;
-	const ACTION = `${WIDE} min-[900px]:w-48`;
+	const ACTION = `${WIDE} min-[900px]:w-60`;
 </script>
 
 <Seo
@@ -60,11 +57,41 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_documents()}</h1>
+	{#if hasGated}
+		<p class={PAGE_LEAD} data-testid="documents-lead">
+			{#if hasPublic}
+				{m.portal_documents_lead_public()}
+				{m.portal_documents_lead_others()}
+			{:else}
+				{m.portal_documents_lead_gated()}
+			{/if}
+			{#if hasNda}{m.portal_documents_lead_nda()}{/if}
+		</p>
+	{/if}
+	{#if data.publicPack}
+		<form
+			method="POST"
+			action={localizePath('/documents/pack', data.locale)}
+			class="p-noprint mt-6"
+		>
+			<input type="hidden" name="from" value="documents" />
+			<Button type="submit" variant="secondary" data-testid="documents-public-pack">
+				<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+			</Button>
+		</form>
+		{#if data.packBusy}
+			<p
+				role="status"
+				class="p-noprint mt-3 max-w-[46ch] p-small"
+				data-testid="documents-public-pack-busy"
+			>
+				{m.portal_home_public_pack_busy()}
+			</p>
+		{/if}
+	{/if}
 </header>
 
 {#if data.tiers.length > 1}
-	<!-- Links rather than form controls: the filter works without script and the
-	     response stays cacheable per URL. -->
 	<nav aria-label={m.portal_documents_filter_label()} class="p-noprint mb-8">
 		<ul role="list" class="flex flex-wrap gap-2">
 			<li>
@@ -118,6 +145,7 @@
 
 		<Register
 			caption={category.name}
+			fixed
 			columns={[
 				{ key: 'document', label: m.portal_home_col_document() },
 				{ key: 'access', label: m.portal_home_col_access(), class: ACCESS },
@@ -135,8 +163,6 @@
 					data.locale
 				)}
 				{#snippet action(primary: boolean)}
-					<!-- Drawn twice, one copy per layout; test ids and the size go on the wide
-					     copy only, so a test id is never two elements. -->
 					{#if offered?.kind === 'download'}
 						{#if primary && doc.file}
 							<span class="p-small text-ink-muted">
@@ -193,9 +219,6 @@
 								</time>
 							</span>
 						</span>
-						<!-- Not drawn at all when the row has nothing to offer (a public document
-						     with no file in this language): an empty wrapper would still add its
-						     margin under the row. -->
 						{#if offered}
 							<span class="mt-2 block min-[900px]:hidden" data-testid="narrow-action-{doc.slug}">
 								{@render action(false)}

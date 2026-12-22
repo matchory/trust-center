@@ -14,6 +14,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRequest,
 	accessRequestDocument,
+	document as documentTable,
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
@@ -26,12 +27,6 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
-
-// Serial: these cases change the two access settings the request page reads,
-// count the documents it offers (none, forty) and assert absence, all of which
-// is global to the one e2e database. Every request, requester and queued mail a
-// case creates is removed in afterAll, scoped to the addresses minted here, and
-// both settings are put back to what they were.
 
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
@@ -58,7 +53,6 @@ test.afterAll(async () => {
 		await setResponseTimeDays(db, savedResponseDays);
 		await setRefusesPersonalEmail(db, savedRefuses);
 		if (emails.length > 0) {
-			// The scope rows and the verification links cascade with the request.
 			await db.delete(accessRequest).where(inArray(accessRequest.submittedEmail, emails));
 			await db.delete(requester).where(inArray(requester.email, emails));
 			await db.delete(outboundEmail).where(inArray(outboundEmail.to, emails));
@@ -74,51 +68,20 @@ async function fillIdentity(page: Page, email: string) {
 	await page.getByLabel('Company', { exact: true }).fill('Acme Industrie SA');
 }
 
-// First, before anything is seeded: the serial project runs on the freshly
-// provisioned database, and every serial spec before this one has removed what
-// it published, so nothing is requestable.
+// Before anything is seeded: every earlier serial spec has removed what it published.
 test.describe('with no requestable document', () => {
-	test('offers only "everything", already chosen, and says why', async ({ page }) => {
+	test('offers no form, and says why', async ({ page }) => {
 		await page.goto('/en/request');
 
-		const everything = page.getByTestId('request-everything');
-		await expect(everything).toBeChecked();
-		await expect(page.getByTestId('request-no-documents')).toHaveText(
-			'No documents can be selected individually right now. You can still request everything available to your company.'
+		await expect(page.getByTestId('request-none')).toContainText(
+			'There are no documents to request at the moment.'
 		);
-		// Absence, asserted after the group above has arrived.
-		await expect(page.locator('[data-testid^="request-document-"]')).toHaveCount(0);
-		await expect(page.getByTestId('request-nda-note')).toHaveCount(0);
+		await expect(page.getByTestId('resume-email')).toBeVisible();
+		// The notice has arrived above, so these absences are read from the rendered page.
+		await expect(page.getByTestId('request-everything')).toHaveCount(0);
+		await expect(page.getByTestId('request-submit')).toHaveCount(0);
 
 		await expectAccessible(page);
-	});
-
-	test('screenshot of the ask state with nothing listed', async ({ page }) => {
-		test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto('/en/request');
-		await expect(page.getByTestId('request-no-documents')).toBeVisible();
-		await page.evaluate(async () => {
-			await document.fonts.ready;
-		});
-		await page.screenshot({
-			path: 'screenshots/portal/request-ask-none-default-light-1440.png',
-			fullPage: true
-		});
-	});
-
-	test('still accepts a request for everything', async ({ page }) => {
-		const email = address('none');
-		await page.goto('/en/request');
-		await fillIdentity(page, email);
-		await page.getByTestId('request-submit').click();
-		await expect(page.getByTestId('request-submitted')).toBeVisible();
-
-		const [row] = await db
-			.select({ id: accessRequest.id })
-			.from(accessRequest)
-			.where(eq(accessRequest.submittedEmail, email));
-		expect(await requestTiers(db, row!.id)).toEqual(['nda', 'request']);
 	});
 });
 
@@ -130,11 +93,32 @@ test.describe('with the seed', () => {
 	});
 
 	test.afterAll(async () => {
-		// The requests go first: their scope rows name the seeded documents.
+		// Requests first: their scope rows name the seeded documents.
 		if (emails.length > 0) {
 			await db.delete(accessRequest).where(inArray(accessRequest.submittedEmail, emails));
 		}
 		if (seed) await cleanupPortal(db, seed);
+	});
+
+	test('a request sent after the last document was withdrawn says so', async ({ page }) => {
+		const gated = [seed!.documents.request.id, seed!.documents.nda.id];
+		const setStatus = (status: 'draft' | 'published') =>
+			db.update(documentTable).set({ status }).where(inArray(documentTable.id, gated));
+		await page.goto('/en/request');
+		await awaitHydration(page);
+		await page.getByTestId('request-everything').check();
+		await fillIdentity(page, address('withdrawn'));
+
+		await setStatus('draft');
+		try {
+			await page.getByTestId('request-submit').click();
+			const none = page.getByTestId('request-none');
+			await expect(none).toContainText('There are no documents to request at the moment.');
+			await expect(none).toBeFocused();
+			await expect(page.getByTestId('request-submit')).toHaveCount(0);
+		} finally {
+			await setStatus('published');
+		}
 	});
 
 	test('lists each requestable document by name, in the documents page order', async ({ page }) => {
@@ -167,7 +151,9 @@ test.describe('with the seed', () => {
 			'Documents marked “NDA required” are released once your request is approved and you have accepted a non-disclosure agreement online.'
 		);
 
-		// A public document needs no request and is not offered.
+		const group = page.getByTestId('request-group').filter({ has: request });
+		await expect(group).toHaveAccessibleName(await group.getByRole('heading').innerText());
+
 		await expect(page.getByTestId(`request-document-${seed!.documents.public.slug}`)).toHaveCount(
 			0
 		);
@@ -208,13 +194,11 @@ test.describe('with the seed', () => {
 		await setResponseTimeDays(db, null);
 		await page.goto('/en/request');
 		const review = page.getByTestId('request-step-review');
-		// No time set: the step is its title alone, with no promise beneath it.
 		await expect(review).toBeVisible();
-		await expect(review).toHaveText('We review your request');
+		await expect(review).toHaveText('Your request is checked');
 		expect(await review.innerText()).not.toMatch(/\d/);
-		// The whole item is the drawn marker and the title: no detail line at all.
 		await expect(page.getByTestId('request-steps').getByRole('listitem').nth(2)).toHaveText(
-			/^\s*3\s*We review your request\s*$/
+			/^\s*3\s*Your request is checked\s*$/
 		);
 
 		await setResponseTimeDays(db, 2);
@@ -242,7 +226,6 @@ test.describe('with the seed', () => {
 		await expect(items).toHaveCount(4);
 		await expect(items.nth(0)).toHaveAttribute('aria-current', 'step');
 		await expect(items.nth(0)).toContainText('Submit this form');
-		// The suite's server runs on the default MAGIC_LINK_TTL_MINUTES.
 		await expect(items.nth(1)).toContainText('The link is valid for 30 minutes.');
 		await expect(items.nth(3)).toContainText(`Access usually lasts ${days} days.`);
 	});
@@ -297,9 +280,7 @@ test.describe('with the seed', () => {
 		await expect(
 			page.getByRole('group', { name: 'Documents', exact: true })
 		).toHaveAccessibleDescription(/Select at least one option\./);
-		// Enhanced, nothing reloads: focus is moved to the first choice, which
-		// carries the error in its own description.
-		const first = page.locator('input[name="documents"]').first();
+		const first = page.getByTestId('request-everything');
 		await expect(first).toBeFocused();
 		await expect(first).toHaveAccessibleDescription('Select at least one option.');
 		await expect(page.getByTestId('request-email')).toHaveValue(email);
@@ -312,7 +293,6 @@ test.describe('with the seed', () => {
 	test('with JavaScript, a refused field takes focus', async ({ page }) => {
 		await page.goto(`/en/request?document=${seed!.documents.request.id}`);
 		await awaitHydration(page);
-		// Passes the browser's own check, fails the server's: no top-level domain.
 		await page.getByTestId('request-email').fill('julie@acme');
 		await page.getByLabel('Full name').fill('Julie Moreau');
 		await page.getByLabel('Company', { exact: true }).fill('Acme Industrie SA');
@@ -411,19 +391,15 @@ test.describe('with the seed', () => {
 			const help = page.getByTestId('request-help');
 			await expect(help).toHaveAttribute('open', '');
 			await expect(help).toContainText('Check your spam or quarantine folder.');
-			// The suite's server sends from the placeholder MAIL_FROM, which is
-			// never named (the configured case is in tests/unit/mail-sender.test.ts).
+			// The server sends from the placeholder MAIL_FROM, which is never named.
 			await expect(help).not.toContainText('Sender:');
 			await expect(help).toContainText(
 				'Check the address above for typos, or send your request again.'
 			);
-			// One way on from here, and not the resume form: a first request has
-			// confirmed no address that form could sign in.
 			await expect(help.getByRole('link')).toHaveCount(1);
 			await help.getByRole('link', { name: 'send your request again' }).click();
 			await expect(page).toHaveURL(/\/en\/request$/);
 
-			// Asking again for the same unconfirmed address is accepted.
 			await fillIdentity(page, email);
 			await page.getByTestId('request-everything').check();
 			await page.getByTestId('request-submit').click();
@@ -456,7 +432,6 @@ test.describe('with forty requestable documents', () => {
 	let seed: PortalSeed | undefined;
 
 	test.beforeAll(async () => {
-		// The seed's own request and NDA documents plus thirty-eight more.
 		seed = await seedPortal(db, { documents: 38 });
 	});
 
@@ -469,25 +444,20 @@ test.describe('with forty requestable documents', () => {
 		const boxes = page.locator('input[name="documents"]');
 		await expect(boxes).toHaveCount(40);
 
-		await boxes.first().focus();
+		await page.getByTestId('request-everything').focus();
+		await page.keyboard.press('Tab');
+		await expect(boxes.first()).toBeFocused();
 		for (let index = 1; index < 40; index++) await page.keyboard.press('Tab');
 		await expect(boxes.nth(39)).toBeFocused();
 		await page.keyboard.press('Space');
 		await expect(boxes.nth(39)).toBeChecked();
-		await page.keyboard.press('Tab');
-		await expect(page.getByTestId('request-everything')).toBeFocused();
 
 		await expectAccessible(page);
 	});
 });
 
-// Not a test: the ask and confirm states, compared by eye with P2 and P3. Run
-// on demand with SHOTS=1; `screenshots/` is git-ignored.
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	let seed: PortalSeed | undefined;
-	// The figures' own sample address; three submissions stay under its limit.
 	const SHOT_EMAIL = 'j.moreau@acme.example';
 
 	test.beforeAll(async () => {
