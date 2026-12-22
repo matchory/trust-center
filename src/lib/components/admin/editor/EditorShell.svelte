@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ExternalLink } from '@lucide/svelte';
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -71,11 +71,21 @@
 	// Discard remounts both columns, so every input is drawn again from the
 	// page's data — the one way back that holds after a save, too.
 	let generation = $state(0);
+	let heading: HTMLElement;
+
+	// The button pressed goes with the bar, which would drop focus to the page's
+	// body. The heading names what was put back, and the next Tab enters the
+	// editor from its start; without scrolling, so a long page stays where it was.
+	async function discard() {
+		generation++;
+		await tick();
+		heading.focus({ preventScroll: true });
+	}
 </script>
 
 <header class="mb-8 grid gap-2">
 	<div class="flex flex-wrap items-start gap-3">
-		<h1 class="text-2xl text-ink">{title}</h1>
+		<h1 bind:this={heading} tabindex="-1" class="text-2xl text-ink">{title}</h1>
 		{#if portalHref}
 			<Button href={portalHref} target="_blank" rel="noreferrer" size="sm" class="ml-auto">
 				{m.admin_view_on_portal()}
@@ -104,5 +114,5 @@
 {/key}
 
 {#if saving}
-	<SaveBar {formId} {fieldLabels} {saveLabel} bind:dirty ondiscard={() => generation++} />
+	<SaveBar {formId} {fieldLabels} {saveLabel} bind:dirty ondiscard={discard} />
 {/if}
