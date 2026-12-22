@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
+import { MAX_PUBLIC_POSTURE_STATEMENTS } from '../../src/lib/content-types';
 import {
 	answer,
 	answerCategory,
@@ -52,14 +53,6 @@ const DAY = 86_400_000;
 
 type Pair = { en: string; de: string };
 
-/**
- * Writes realistic portal content straight through Drizzle, so a spec can call
- * it in `beforeAll` without driving the admin UI. Every slug carries a per-call
- * suffix, so two calls (or two spec files) never collide on a unique slug.
- *
- * `opts.documents` adds that many extra published `request`-tier documents,
- * for the case where a list has to be long.
- */
 export async function seedPortal(db: Db, opts: { documents?: number } = {}): Promise<PortalSeed> {
 	const made: SeededIds = {
 		categories: [],
@@ -74,8 +67,7 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 	try {
 		return await insertPortal(db, opts, made);
 	} catch (error) {
-		// A seed that fails part-way would otherwise leave published rows behind
-		// for every later spec to find, with no `PortalSeed` for a cleanup to use.
+		// No `PortalSeed` is returned for a cleanup to use, so a failed seed undoes itself.
 		await deleteSeeded(db, made).catch((cleanupError: unknown) => {
 			throw new AggregateError([error, cleanupError], 'seedPortal failed and so did its undo');
 		});
@@ -83,7 +75,6 @@ export async function seedPortal(db: Db, opts: { documents?: number } = {}): Pro
 	}
 }
 
-/** Every id `seedPortal` wrote, recorded as each row lands. */
 interface SeededIds {
 	categories: string[];
 	documents: string[];
@@ -128,18 +119,18 @@ async function insertPortal(
 		);
 	}
 
-	/** A published document with one current English PDF, so a download works. */
 	async function insertDocument(
 		base: string,
 		categoryId: string,
 		tier: 'public' | 'request' | 'nda',
 		title: Pair,
 		summary: Pair,
-		position: number
+		position: number,
+		pinPosition: number | null = null
 	) {
 		const [doc] = await db
 			.insert(document)
-			.values({ slug: slug(base), categoryId, tier, status: 'published', position })
+			.values({ slug: slug(base), categoryId, tier, status: 'published', position, pinPosition })
 			.returning({ id: document.id, slug: document.slug });
 		made.documents.push(doc!.id);
 		await db.insert(documentTranslation).values(
@@ -179,6 +170,7 @@ async function insertPortal(
 			en: 'The current certificate for our information security management system.',
 			de: 'Das aktuelle Zertifikat für unser Informationssicherheits-Managementsystem.'
 		},
+		0,
 		0
 	);
 	const requestDoc = await insertDocument(
@@ -190,7 +182,8 @@ async function insertPortal(
 			en: 'Scope, method and remediation status of the annual external penetration test.',
 			de: 'Umfang, Vorgehen und Stand der Behebung des jährlichen externen Penetrationstests.'
 		},
-		0
+		0,
+		1
 	);
 	const ndaDoc = await insertDocument(
 		'business-continuity-plan',
@@ -201,7 +194,8 @@ async function insertPortal(
 			en: 'Recovery objectives, roles and the escalation path for a major outage.',
 			de: 'Wiederanlaufziele, Rollen und Eskalationsweg bei einem schweren Ausfall.'
 		},
-		0
+		0,
+		2
 	);
 
 	const extraDocuments: PortalSeed['extraDocuments'] = [];
@@ -221,8 +215,6 @@ async function insertPortal(
 		extraDocuments.push({ id: extra.id, slug: extra.slug });
 	}
 
-	// One certificate valid for two more years, one inside the window
-	// `fileValidity` calls `expiring`.
 	const certDefs = [
 		{
 			base: 'iso-27001',
@@ -619,12 +611,6 @@ async function insertPortal(
 	};
 }
 
-/**
- * Three published posture statements, one per link kind a visitor follows: a
- * portal section, a gated document from `seed`, and an external page. Kept out
- * of `seedPortal` so the specs that count panel rows decide whether they exist.
- * Deleting a statement cascades to its translations; nothing references it.
- */
 export async function seedPostureStatements(
 	db: Db,
 	seed: PortalSeed
@@ -662,9 +648,19 @@ export async function seedPostureStatements(
 		}
 	] as const;
 
+	const shown = await db.$count(postureStatement, eq(postureStatement.published, true));
+	if (shown + defs.length > MAX_PUBLIC_POSTURE_STATEMENTS) {
+		throw new Error(
+			`seedPostureStatements: ${shown} statements are already published, and the home page shows ${MAX_PUBLIC_POSTURE_STATEMENTS}`
+		);
+	}
+	const [{ last } = { last: -1 }] = await db
+		.select({ last: sql<number>`coalesce(max(${postureStatement.position}), -1)` })
+		.from(postureStatement);
 	const slugs: Record<string, string> = {};
 	const ids: string[] = [];
-	for (const [position, def] of defs.entries()) {
+	for (const [index, def] of defs.entries()) {
+		const position = Number(last) + 1 + index;
 		const [row] = await db
 			.insert(postureStatement)
 			.values({
@@ -698,27 +694,7 @@ export async function cleanupPostureStatements(db: Db, ids: string[]): Promise<v
 	if (ids.length > 0) await db.delete(postureStatement).where(inArray(postureStatement.id, ids));
 }
 
-/**
- * Deletes exactly what `seedPortal` made, children before parents.
- *
- * The referencing set, enumerated before writing this (CLAUDE.md):
- * - document: document_translation, document_file, control_evidence,
- *   access_request_document, access_grant_document and document_group, all
- *   `cascade`; certification.certificate_document_id is `set null`.
- * - document_category: document (`cascade`), document_category_translation (`cascade`).
- * - certification: certification_translation (`cascade`).
- * - control_group: control (`cascade`), which cascades control_translation and
- *   control_evidence; control_group_translation (`cascade`).
- * - subprocessor: subprocessor_translation and update_post_subprocessor (`cascade`).
- * - answer: answer_translation, answer_variant, answer_outcome,
- *   answer_reference and answer_framework_ref (`cascade`).
- * - answer_category: answer (`restrict`, so it is deleted after its answers)
- *   and answer_category_translation (`cascade`).
- * - update_post: update_post_translation and update_post_subprocessor (`cascade`).
- * Everything above but answer_category's answers cascades, so a row a spec adds beneath a seeded one (a grant
- * on a seeded document, say) goes with it; the order below still names parents
- * after children so a later non-cascading reference fails here and not silently.
- */
+/** Answers before their categories (RESTRICT); every other reference cascades or is set null. */
 export async function cleanupPortal(db: Db, seed: PortalSeed): Promise<void> {
 	await deleteSeeded(db, {
 		categories: seed.categories.map((item) => item.id),
@@ -737,14 +713,8 @@ export async function cleanupPortal(db: Db, seed: PortalSeed): Promise<void> {
 	});
 }
 
-/**
- * Shared by `cleanupPortal` and a failed `seedPortal`, which may have written any
- * prefix of the seed: an empty list is skipped rather than sent as `IN ()`.
- */
 async function deleteSeeded(db: Db, ids: SeededIds): Promise<void> {
-	// The files' bytes live outside the database, so their keys are read first and
-	// the objects deleted last: a row is never left naming an object that is gone,
-	// which a page another worker is drawing meanwhile would answer with a 500.
+	// Objects are deleted last: a row naming a missing one is a 500 for a page drawn meanwhile.
 	const files =
 		ids.documents.length > 0
 			? await db

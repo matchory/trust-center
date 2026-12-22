@@ -8,9 +8,6 @@ export const certification = pgTable('certification', {
 	issuer: text('issuer'),
 	validFrom: timestamp('valid_from', { withTimezone: true }),
 	validUntil: timestamp('valid_until', { withTimezone: true }),
-	// The certificate itself, if it is published as a document. `set null` so
-	// deleting the document leaves the certification intact rather than
-	// cascading away a compliance record.
 	certificateDocumentId: uuid('certificate_document_id').references(() => document.id, {
 		onDelete: 'set null'
 	}),

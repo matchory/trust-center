@@ -10,17 +10,7 @@ import { fakeRequestEvent } from '../helpers/request-event';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
 import { seedDocument, seedRequester } from '../setup/fixtures';
 
-/**
- * `serveDocumentFile` reaches for `getDb()`, `getConfig()` and `getStorage()` —
- * three lazy singletons that read `process.env` on first call — so the
- * environment has to be complete before the first call, not before the import.
- * That is what actually made this module look untestable: not the
- * `RequestEvent` (see tests/helpers/request-event.ts, which turned out to need
- * five fields), but three singletons reached for rather than passed in.
- *
- * Vitest runs integration files in isolated forks (`pool: 'forks'`,
- * `fileParallelism: false`), so owning `process.env` here affects no other file.
- */
+// The singletons read `process.env` on first call. Each file runs in its own fork.
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -46,7 +36,7 @@ async function seedFile(
 	const { documentFile } = await import('../../src/lib/server/db/schema');
 
 	const db = getDb();
-	const documentId = await seedDocument(db, { slug: `serve-${randomUUID()}`, tier });
+	const documentId = await seedDocument(db, { slug: `serve-${randomUUID()}`, tier, file: false });
 
 	const key = newStorageKey();
 	const stored = await getStorage().put(key, bytes ?? (await blankPdf(3)));
@@ -70,9 +60,6 @@ async function seedFile(
 }
 
 describe('the delivery span', () => {
-	// Spec §7.2 singled out this path because it *buffers*. The public tier
-	// streams and the gated tier buffers; both go through the same span, so the
-	// two are comparable in one query.
 	it('wraps the public stream, naming the tier and the stored size', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { fileId } = await seedFile('public');
@@ -92,16 +79,7 @@ describe('the delivery span', () => {
 		expectNoSensitiveAttributes(deliver[0]);
 	});
 
-	// The reason the span had to move up rather than stay on `stampPdf`: the
-	// stamp span covers the CPU cost of stamping and nothing else, so the
-	// storage read that precedes it — the thing §7.2 actually named — was
-	// invisible. Asserting that the watermark span is a *child* of the delivery
-	// span is what pins that: the difference between the two is the buffering.
-	//
-	// The recipient assertions ride along here rather than in a case of their
-	// own, because a separate case would run after `beforeEach` reset the
-	// exporter and would pass over an empty array — a vacuous shape that
-	// asserts nothing.
+	// The recipient checks sit here because `beforeEach` resets the exporter: alone they would see no spans.
 	it('encloses the watermark span on the gated path, so the buffering is measurable', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');
@@ -147,14 +125,10 @@ describe('the delivery span', () => {
 		expect(watermark?.parentSpanContext?.spanId).toBe(deliver?.spanContext().spanId);
 		expect(deliver?.attributes['document.watermarked']).toBe(true);
 
-		// Spec §8: this is the path that holds a name, a company and an email.
 		expectNoSensitiveAttributes(deliver, 'Acme', 'A Holder');
 		expectNoSensitiveAttributes(watermark, 'Acme', 'A Holder');
 	});
 
-	// A row whose object is gone must still 404 rather than 500, and the span
-	// must close on that path — an open span leaks its context into whatever
-	// runs next.
 	it('ends the span when the stored object is missing', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');
@@ -175,7 +149,7 @@ describe('the delivery span', () => {
 
 		const deliver = spans().filter((span) => span.name === 'document deliver');
 		expect(deliver).toHaveLength(1);
-		expect(deliver[0]?.status.code).toBe(2); // SpanStatusCode.ERROR
+		expect(deliver[0]?.status.code).toBe(2);
 	});
 });
 
@@ -232,7 +206,6 @@ describe('a superseded file', () => {
 });
 
 describe('a stored file past the upload bound', () => {
-	// A file stored before uploads were bounded by what they inflate to (F-10).
 	it('fails the gated download, names the file, and records nothing', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');

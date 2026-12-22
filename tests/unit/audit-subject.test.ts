@@ -17,29 +17,20 @@ const DE = { locale: 'de' } as const;
 
 describe('the audit sentence vocabulary', () => {
 	it('has a sentence template for every verb the tone map knows', () => {
-		// The verb list is already exhaustive against META_KEYS — `audit-tone.test.ts`
-		// is what holds that line. This asserts the second map agrees with the first,
-		// so a verb added there and forgotten here is a failure rather than a blank.
 		const missing = Object.keys(AUDIT_VERB_TONE).filter((verb) => !(verb in AUDIT_VERB_SENTENCE));
 
 		expect(missing).toEqual([]);
 	});
 
 	it('has both a named and a bare form for every subject kind', () => {
-		// Both forms, always. A kind that is named today can stop being named
-		// tomorrow — a content row is deleted and its lookup returns nothing — and
-		// the bare form is what the ledger falls back to. An absent one renders
-		// `undefined` into a compliance record.
 		for (const kind of SUBJECT_KINDS) {
 			expect(typeof SUBJECT_NOUN[kind].named, kind).toBe('function');
 			expect(typeof SUBJECT_NOUN[kind].bare, kind).toBe('function');
 		}
 	});
 
-	// The locale is pinned on every assertion below. `baseLocale` is `de` and the
-	// unit suite runs outside `hooks.server.ts`'s AsyncLocalStorage, so an
-	// unpinned assertion would be asserting the environment rather than the
-	// sentence — and would start failing the day an operator's LOCALES changed.
+	// The locale is pinned throughout: outside the hook's AsyncLocalStorage the environment would
+	// decide.
 	it('renders a representative sentence in English', () => {
 		const subject = SUBJECT_NOUN.api_token.named({ name: 'SIEM export' }, EN);
 
@@ -57,15 +48,7 @@ describe('the audit sentence vocabulary', () => {
 	});
 
 	it('renders the same sentence in German, with the verb in second position', () => {
-		// The reason these are per-verb templates rather than one `{actor} {verb}
-		// {subject}` frame: German word order is part of the translation and no
-		// shared frame can carry it.
-		//
-		// Preterite rather than the perfect `hat … gelöscht`, and that is a
-		// legibility decision rather than a register one. The cell truncates, so a
-		// tense that parks the verb at the end loses the verb first — the first
-		// German capture of this screen read `… hat die Anfrage von p.kowalski@…`
-		// with `genehmigt` cut off.
+		// Preterite: the cell truncates, and the perfect would lose the verb at its end.
 		const subject = SUBJECT_NOUN.label.bare(undefined, DE);
 
 		expect(AUDIT_VERB_SENTENCE.deleted({ actor: 'k.ito', subject }, DE)).toBe(
@@ -73,10 +56,12 @@ describe('the audit sentence vocabulary', () => {
 		);
 	});
 
+	it('names the languages a change touched, never their codes', () => {
+		expect(DETAIL.locales.render(['de', 'en'], DE)).toBe('Deutsch, Englisch');
+		expect(DETAIL.locales.render(['de', 'en'], { locale: 'en' })).toBe('German, English');
+	});
+
 	it('names the meta key every detail clause reads', () => {
-		// The clause and the key are declared together so the action map's test
-		// below can check the key against `META_KEYS[action]`. A clause with no key
-		// could not be checked at all.
 		for (const [key, detail] of Object.entries(DETAIL)) {
 			expect(detail.metaKey, key).toBeTruthy();
 		}
@@ -85,29 +70,21 @@ describe('the audit sentence vocabulary', () => {
 
 describe('the audit subject map', () => {
 	it('declares a subject for every action META_KEYS declares', () => {
-		// The exhaustiveness that matters, and it cannot be a compile error: action
-		// names are strings in a `Record<string, …>`, so a new action type-checks
-		// fine and would render the unknown-action fallback forever. This names the
-		// action it did not know, so the fix is one line.
+		// Action names are plain strings, so a new one type-checks and would only render the fallback.
 		const undeclared = Object.keys(META_KEYS).filter((action) => !(action in AUDIT_SUBJECT));
 
 		expect(undeclared).toEqual([]);
 	});
 
 	it('declares no subject for an action META_KEYS does not have', () => {
-		// The other direction. An action renamed in META_KEYS leaves a dead entry
-		// here that renders for nothing and reads as coverage it is not.
 		const orphaned = Object.keys(AUDIT_SUBJECT).filter((action) => !(action in META_KEYS));
 
 		expect(orphaned).toEqual([]);
 	});
 
 	it('never reads a meta key its action does not publish', () => {
-		// The check `audit-tone` had no equivalent of, and the cheapest one here.
-		// `applyMetaFreeze` drops an undeclared key at the write, so a spec naming
-		// one renders a blank cell with nothing anywhere to notice — a silent hole
-		// in a compliance record. Both the name source and the detail clause read
-		// `meta`, so both are checked.
+		// `applyMetaFreeze` drops an undeclared key at the write, so naming one here would render a
+		// blank.
 		const bad: string[] = [];
 
 		for (const [action, spec] of Object.entries(AUDIT_SUBJECT)) {
@@ -131,10 +108,7 @@ describe('the audit subject map', () => {
 	});
 
 	it('looks up only the kinds the resolver can probe', () => {
-		// `resolveAuditNames` probes staff_user, requester, api_token and document,
-		// plus the three tables that resolve *through* to a requester. A spec asking
-		// for a lookup of anything else resolves to nothing and silently degrades to
-		// the bare noun, which reads as a design choice rather than as a bug.
+		// A kind `resolveAuditNames` does not probe silently falls back to the bare noun.
 		const unprobed = Object.entries(AUDIT_SUBJECT)
 			.filter(([, spec]) => spec.name.from === 'lookup' && !LOOKUP_KINDS.has(spec.kind))
 			.map(([action]) => action);
@@ -178,9 +152,6 @@ describe('the audit sentence', () => {
 	});
 
 	it('reads a name out of meta without any lookup', () => {
-		// 39 of the 91 actions land here, and it is the cheaper half of the design:
-		// `pattern` is the rule's name as it read on the day of the event, which is
-		// what `access/attribution.ts` argues for and a join could not give.
 		expect(
 			auditSubjectSentence(
 				row({
@@ -195,8 +166,6 @@ describe('the audit sentence', () => {
 	});
 
 	it('names a content item by the name it had, and an older event by its slug', () => {
-		// The console names things, it does not slug them (12 Dec 2026). The log is
-		// append-only, so events written before carry only the slug, and still read.
 		const control = (meta: Record<string, unknown>) =>
 			auditSubjectSentence(
 				row({ action: 'control.updated', subjectType: 'control', meta }),
@@ -213,10 +182,8 @@ describe('the audit sentence', () => {
 	});
 
 	it('says `erased requester` rather than the blanked address', () => {
-		// The branch A5 does not draw. `purgeRequester` blanks the row rather than
-		// deleting it — `purged-<uuid>@invalid` — so a renderer that naively joins
-		// prints that into a compliance record, which is worse than the uuid it
-		// replaced.
+		// `purgeRequester` blanks the row to `purged-<uuid>@invalid`, which must not be shown as a
+		// name.
 		expect(
 			auditSubjectSentence(
 				row(),
@@ -227,8 +194,6 @@ describe('the audit sentence', () => {
 	});
 
 	it('reads in German as the thing acted on, whatever the subject resolves to', () => {
-		// A revoked grant is a grant, not a person; an approved request from an
-		// erased person is still a request. The verb takes the noun it means.
 		const grant = { 'access_grant:grant-1': { label: 's.o@zollern.example', erased: false } };
 		const erasedGrant = { 'access_grant:grant-1': { label: null, erased: true } };
 		const request = row({
@@ -256,10 +221,6 @@ describe('the audit sentence', () => {
 	});
 
 	it('falls back to the actor type when actor_id resolves to nothing', () => {
-		// `purgeRequester` nulls `actor_id`, so an erased actor has no id at all —
-		// and neither does an anonymous public download, which writes
-		// `{type: 'requester', id: null}`. The two are indistinguishable by
-		// construction and the sentence must not claim to tell them apart.
 		expect(
 			auditSubjectSentence(
 				row({
@@ -296,8 +257,6 @@ describe('the audit sentence', () => {
 	});
 
 	it('omits the clause when a declared key is absent from meta', () => {
-		// A declared key may still be null or missing — `filterAction` is null on an
-		// unfiltered export — and a dangling em dash is worse than no clause.
 		expect(
 			auditSubjectSentence(
 				row({ action: 'audit_export.generated', subjectType: null, subjectId: null, meta: {} }),
@@ -308,8 +267,6 @@ describe('the audit sentence', () => {
 	});
 
 	it('explains a reason code the system writes, and keeps the code', () => {
-		// The code is what an auditor finds in the export; the sentence spares the
-		// lookup. Both, so a screen and a CSV can be compared.
 		expect(
 			auditSubjectSentence(
 				row({ action: 'staff.login.denied', meta: { reason: 'scim_inactive' } }),
@@ -380,7 +337,6 @@ describe('the audit sentence', () => {
 			);
 		});
 
-		// The person revoking in the console carries no agent: the person in person.
 		it('a revocation the person made reads as theirs', () => {
 			expect(
 				auditSubjectSentence(
@@ -408,8 +364,6 @@ describe('the audit sentence', () => {
 				meta
 			});
 
-		// No agent connection is involved, so the shared template's "through
-		// {subject}" (an oauth_grant noun read off a clientHost it has none of) was false.
 		it('a refused call names the scope it lacked', () => {
 			const refused = service('api_v2.call_refused', {
 				operation: 'controls.update',
@@ -430,7 +384,6 @@ describe('the audit sentence', () => {
 			).toBe('nightly-sync was refused a call');
 		});
 
-		// The server issued the token, not the client: "X issued a token for X".
 		it('an issued token reads as issued to the client', () => {
 			const issued = service('service_principal.token_issued', { scopes: ['content:read'] });
 
@@ -517,7 +470,6 @@ describe('the audit sentence', () => {
 		expect(disabled('disabled by an operator')).toContain(
 			'— Ohne Angabe eines Grundes deaktiviert.'
 		);
-		// What an operator typed is theirs, and reads as typed.
 		expect(disabled('Wartungsfenster')).toContain('— Wartungsfenster');
 	});
 
@@ -532,7 +484,7 @@ describe('the audit sentence', () => {
 				STAFF,
 				EN
 			)
-		).toContain('— All restricted documents, All documents that require an NDA');
+		).toContain('— All documents marked “On request”, All documents marked “NDA required”');
 		expect(
 			auditSubjectSentence(
 				row({ action: 'staff.login.succeeded', meta: { role: 'approver' } }),
@@ -543,20 +495,13 @@ describe('the audit sentence', () => {
 	});
 
 	it('renders an action it has never seen rather than throwing', () => {
-		// Reachable from the page, not from a write: `recordEvent` refuses an
-		// undeclared action, but the log is append-only and never pruned, so it
-		// holds rows written by every version that ever ran — including one whose
-		// action name a later release stopped declaring.
+		// The append-only log still holds rows whose action a later release stopped declaring.
 		expect(auditSubjectSentence(row({ action: 'something.invented' }), STAFF, EN)).toBe(
-			'l.reiter · something.invented'
+			'l.reiter: something.invented'
 		);
 	});
 
 	it('renders every declared action without throwing and without a blank', () => {
-		// The sweep. Not a snapshot — a snapshot of 91 sentences is a file nobody
-		// reads and every message edit rewrites. This asserts the two properties
-		// that actually matter: it never throws, and it never produces an empty
-		// string or a stray `undefined` from a missing message.
 		for (const action of Object.keys(META_KEYS)) {
 			const sentence = auditSubjectSentence(
 				row({ action, subjectType: null, subjectId: null, meta: {} }),

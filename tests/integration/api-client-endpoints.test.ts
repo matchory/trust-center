@@ -7,14 +7,7 @@ import type { Scope } from '../../src/lib/scopes';
 import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The endpoints reach for `getDb()`, a lazy singleton that reads
- * `process.env` on first call — so the environment has to be complete before
- * the first call rather than before the import, and every module that reaches
- * one is imported dynamically below. `delivery-serve.test.ts` established this
- * shape; vitest runs integration files in isolated forks, so owning
- * `process.env` here affects no other file.
- */
+// `getDb()` reads the environment on first call, so modules that reach it are imported below.
 beforeAll(() => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -43,13 +36,6 @@ async function seedClient(scopes: Scope[]): Promise<TestClient> {
 	return client;
 }
 
-/**
- * A `RequestEvent` complete enough for both `handle` and an `/api/v2` handler:
- * `handle` reads the url, `accept-language`, the two session cookies and
- * `route.id`, and the handlers read `authorization` and the search params.
- * `cookies.get` returning undefined skips both session lookups, as in
- * `tests/helpers/hooks.ts`.
- */
 function apiEvent(pathname: string, credential: string | null, routeId: string) {
 	const url = new URL(`https://trust.example.com${pathname}`);
 
@@ -62,20 +48,12 @@ function apiEvent(pathname: string, credential: string | null, routeId: string) 
 		locals: {} as App.Locals,
 		route: { id: routeId },
 		params: {},
-		// Proved over HTTP in `tests/e2e/api.spec.ts`.
 		setHeaders: () => {},
 		getClientAddress: () => '203.0.113.7'
 	} as unknown as RequestEvent;
 }
 
-/**
- * Drives the real `handle` around a real route handler. Only one link is a
- * stand-in: SvelteKit turns a thrown `error()` inside a `+server.ts` into a
- * JSON response itself, inside the `resolve` that `handle` is handed — so a
- * test that wants that response has to build it. The framework's own shape,
- * `{ message }` at the thrown status and no `cache-control` of any kind, is
- * exactly the precondition this suite is about.
- */
+// SvelteKit turns a thrown `error()` into this response inside `resolve`, so the stand-in must too.
 async function throughHooks(
 	pathname: string,
 	routeId: string,
@@ -109,7 +87,6 @@ const activity = async (credential: string | null) => {
 	);
 };
 
-/** The content API is off here, as it is by default: no environment above sets it. */
 describe('the endpoints API clients alone may call', () => {
 	it('answer a static secret with API_ENABLED off', async () => {
 		const client = await seedClient(['activity:read']);
@@ -125,7 +102,6 @@ describe('the endpoints API clients alone may call', () => {
 			const response = await activity(credential);
 			expect(response.status, String(credential)).toBe(401);
 			expect(response.headers.get('cache-control')).toBe('no-store');
-			// Its resource metadata answers 404 while the content API is off.
 			expect(response.headers.get('www-authenticate')).not.toContain('resource_metadata');
 		}
 	});
@@ -167,8 +143,7 @@ describe('the endpoints API clients alone may call', () => {
 		expect((await activity(disabled.secret)).status).toBe(401);
 	});
 
-	// Spec §3.6 as amended: the slot is consumed before the scope is checked, so a
-	// client calling what it may not is throttled too.
+	// The slot is consumed before the scope check, so calls beyond a client's scope are throttled too.
 	it('charge a call the scope check goes on to refuse, and throttle before refusing', async () => {
 		const { getDb } = await import('../../src/lib/server/db/instance');
 		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
@@ -180,7 +155,6 @@ describe('the endpoints API clients alone may call', () => {
 		const [row] = await getDb().select().from(rateLimit).where(eq(rateLimit.key, key));
 		expect(row?.count).toBe(1);
 
-		// Seeded at the budget rather than driven there by 120 real calls.
 		await getDb()
 			.update(rateLimit)
 			.set({ count: 120, windowStart: sql`now()` })
@@ -292,9 +266,6 @@ it('the public document endpoint keeps its own caching', async () => {
 	expect(response.headers.get('cache-control')).toBeNull();
 });
 
-// Wherever it comes from, a 404 that declares nothing is never stored: a shared
-// cache may otherwise keep one by heuristic, and an empty portal section that
-// answered 404 would go on answering it after its first item is published.
 describe('a 404 is never stored', () => {
 	it('makes a 404 that declares nothing no-store', async () => {
 		const response = await throughHooks(

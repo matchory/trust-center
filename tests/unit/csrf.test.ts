@@ -91,8 +91,6 @@ describe('isCrossSiteFormRequest', () => {
 		}
 	});
 
-	// A terminal's `DELETE /api/v2/controls/{id}` sends no body type and no
-	// Origin; the same request to a console route is a forgery.
 	it('a DELETE with no content type and no Origin to /api/v2/[...path] is not refused', () => {
 		const bare = { method: 'DELETE', contentType: null, origin: null };
 		expect(forbidden(bare, '/api/v2/[...path]')).toBe(false);

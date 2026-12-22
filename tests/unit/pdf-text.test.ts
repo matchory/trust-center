@@ -14,8 +14,7 @@ let font: PDFFont;
 let coverage: ReadonlySet<number>;
 
 beforeAll(async () => {
-	// The bundled face — Latin, Latin Extended, Greek and Cyrillic. Nothing in
-	// these tests may assume a coverage the shipped default does not have.
+	// Latin, Latin Extended, Greek and Cyrillic: nothing here may assume more coverage.
 	font = await embedFace(await PDFDocument.create(), FONT_DIR, 'regular');
 	coverage = coverageOf(font);
 });
@@ -32,8 +31,6 @@ describe('coverageOf', () => {
 
 describe('degradeToCoverage', () => {
 	it('leaves text the face can draw exactly as it was', () => {
-		// The regression that matters most: the overwhelming majority of stamps
-		// are fully representable and must be untouched, character for character.
 		for (const text of ['A Person', 'Šimon Čech', 'Γιώργος Π.', 'Иван', '']) {
 			expect(degradeToCoverage(text, coverage)).toBe(text);
 		}
@@ -48,8 +45,6 @@ describe('degradeToCoverage', () => {
 	});
 
 	it('summarises a run longer than it will name rather than growing without bound', () => {
-		// A footer that runs off the page edge is a degradation nobody can see,
-		// which is the defect this replaces rather than a fix for it.
 		expect(degradeToCoverage('田中太郎田中太郎田中太郎', coverage)).toBe(
 			'[U+7530 U+4E2D U+592A U+90CE U+7530 U+4E2D +6]'
 		);
@@ -89,7 +84,6 @@ describe('fitSize', () => {
 	});
 
 	it('stops at the legible minimum and lets the line run past the width instead', () => {
-		// A typed name long enough to shrink the footer to a hairline unnamed its own recipient (F-27).
 		expect(fitSize(font, 'W'.repeat(200), 7, 500)).toBe(MIN_LEGIBLE_SIZE);
 	});
 });

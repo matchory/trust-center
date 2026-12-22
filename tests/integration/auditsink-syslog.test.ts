@@ -58,18 +58,9 @@ function batch(rows: readonly AuditRowText[] = [row(), row()]): SinkBatch {
 	};
 }
 
-/**
- * A batch too large to hand to the kernel in one go, so the receiver goes away
- * while the write is still in flight. Both mid-batch tests need that: once the
- * adapter has written everything and sent its FIN there is no signal left to
- * observe — syslog acknowledges nothing — so a small batch tests the scheduler
- * rather than the adapter, and does so flakily.
- */
+// Too large for the socket buffers, so the receiver goes away mid-write. After our FIN there is no
+// signal left to observe, and a small batch would test the scheduler.
 function inFlight(): AuditRowText[] {
-	// 20 000 rows is ~5 MB. Measured on 2026-09-05: at 2 000 the batch still
-	// fits in the loopback socket buffers and the graceful case is delivered
-	// whole before the receiver's FIN is seen; the exact threshold is the
-	// kernel's, so the fixture sits well clear of it rather than on it.
 	return Array.from({ length: 20_000 }, () => row());
 }
 
@@ -96,8 +87,6 @@ describe('the syslog adapter', () => {
 		expect(running.messages).toHaveLength(3);
 		expect(running.messages[0]).toContain(` ${sink.id} audit - `);
 		expect(running.messages[2]).toContain(` ${sink.id} manifest - `);
-		// The manifest message is what a SIEM correlates the rows to, since
-		// there is no object at the far end (spec §5.3).
 		expect(running.messages[2]).toContain(sink.digest);
 	});
 
@@ -108,8 +97,6 @@ describe('the syslog adapter', () => {
 	});
 
 	it('refuses a server it cannot verify, and never disables rejectUnauthorized', async () => {
-		// Spec §5.3: there is no variable that turns this off, so an untrusted
-		// receiver must fail rather than degrade.
 		running = await startSyslogServer({ tls: selfSigned('someone-else') });
 
 		await expect(adapterFor(running.port).ship(batch())).rejects.toMatchObject({ reason: 'tls' });
@@ -139,10 +126,7 @@ describe('the syslog adapter', () => {
 	});
 
 	it('reports network when the receiver closes gracefully mid-batch', async () => {
-		// The shape a receiver that hits a parse error actually has: a FIN, no
-		// reset, and therefore no error event anywhere. Resolving on close alone
-		// records the batch as delivered when the receiver took none of it —
-		// a false entry in a record the whole sink exists to keep true.
+		// A FIN, no reset and no error event: resolving on close alone would record a false delivery.
 		running = await startSyslogServer({ tls: server });
 		running.endAfter(1);
 
@@ -152,16 +136,7 @@ describe('the syslog adapter', () => {
 	});
 
 	it('reports network when the receiver resets after taking the whole batch', async () => {
-		// docs/self-hosting.md §13, "What shipping to a SIEM cannot promise": a
-		// receiver that ends a batch with `SO_LINGER 0` or an abrupt `destroy()`
-		// "arrives here as a connection reset (ECONNRESET) after every byte was
-		// already written. It is recorded as `network`, not `timeout`" — and,
-		// crucially, not as delivered. A reset after our FIN can equally mean
-		// the receiver rejected the batch, so the batch must be retried as
-		// undelivered; recording it delivered-then-failed would ship every
-		// batch, record every one failed, retry forever and duplicate one copy
-		// into the SIEM per retry. It rests on the `ended` flag gating the
-		// `end` and `close` handlers in syslog.ts, which nothing else pins.
+		// A reset after our FIN is `network`, not delivered: the receiver may have rejected the batch.
 		running = await startSyslogServer({ tls: server });
 		running.resetOnClientEnd();
 
@@ -169,19 +144,13 @@ describe('the syslog adapter', () => {
 		await expect(adapterFor(running.port).ship(sink)).rejects.toMatchObject({
 			reason: 'network'
 		});
-		// What separates this from the mid-batch reset above, and the reason a
-		// small batch is enough here: the receiver parsed every message,
-		// manifest included, before the reset. Under TLS as well, so `secure`
-		// is true when it lands and `phaseReason` leaves it `network` rather
-		// than mislabelling it `tls`.
+		// Every message was parsed before the reset, unlike the mid-batch case.
 		expect(running.messages).toHaveLength(3);
 		expect(running.messages[2]).toContain(` ${sink.id} manifest - `);
 	});
 
 	it('reports tls when the receiver drops the connection before the handshake', async () => {
-		// The phase is the only evidence here: the socket reports a bare reset
-		// with no TLS code, and `network` would send an operator to their
-		// firewall rather than to the receiver's TLS configuration (spec §5.4).
+		// A bare reset carries no TLS code; only the phase shows it was the handshake.
 		running = await startSyslogServer();
 		running.closeAfter(0);
 
@@ -193,9 +162,6 @@ describe('the syslog adapter', () => {
 	});
 
 	it('fails the batch with config when a row exceeds the message cap', async () => {
-		// Not truncated and not skipped: a truncated row can never reproduce its
-		// digest, and a skipped one makes the sink silently lossy (spec §5.3,
-		// decision D8).
 		running = await startSyslogServer({ tls: server });
 
 		await expect(
@@ -206,21 +172,14 @@ describe('the syslog adapter', () => {
 	});
 
 	it('opens no connection at all when a later row is the oversized one', async () => {
-		// The size check runs over the whole batch before the connection opens,
-		// so a partial batch never reaches the receiver (spec §5.3).
 		running = await startSyslogServer({ tls: server });
 		const rows = [row(), row({ meta: `{"pad":"${'x'.repeat(400)}"}` })];
 
-		// 500, not the cap the first row already exceeds: at a smaller cap this
-		// test passes on the first row and asserts nothing about a later one.
-		// A row here frames to 379 bytes, the padded one to 779.
+		// Above the first row's 379 bytes and below the padded one's 779, so the later row is what fails.
 		await expect(
 			adapterFor(running.port, { maxMessageBytes: 500 }).ship(batch(rows))
 		).rejects.toMatchObject({ reason: 'config' });
-		// The connection count, not just the message count: a partial batch that
-		// was written and then discarded when the socket was destroyed would
-		// leave no messages either, so only "the socket never opened" actually
-		// pins the check to before the connection.
+		// A batch written and then discarded would leave no messages either.
 		expect(running.connections()).toBe(0);
 	});
 

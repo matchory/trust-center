@@ -1,21 +1,31 @@
-import { eq } from 'drizzle-orm';
+import { m } from '#lib/paraglide/messages.js';
+import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { VENDOR_LOGO_MAX_BYTES } from '../../../content-types';
 import { recordEvent } from '../../audit';
 import {
 	createSubprocessor,
 	deleteSubprocessor,
 	getSubprocessorForAdmin,
 	listSubprocessorsForAdmin,
+	reorderSubprocessors,
+	setSubprocessorLogo,
 	setSubprocessorTranslation,
-	updateSubprocessor
+	updateSubprocessor,
+	type AdminSubprocessor
 } from '../../content/subprocessors';
+import { sniffVendorLogoType } from '../../content/vendor-logo-sniff';
+import { DOMAIN_MAX, parseDomain } from '../../domain';
+import { getStorage, newStorageKey } from '../../storage';
 import type { Db } from '../../db';
-import { subprocessor } from '../../db/schema';
+import { subprocessor, subprocessorTranslation } from '../../db/schema';
+import { utcDay } from '../../../format';
 import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -23,25 +33,24 @@ import {
 	lockCurrent,
 	optionalDate,
 	optionalText,
+	movesPublished,
+	orderInput,
+	pinOrder,
 	pinUpdatedAt,
-	positionField,
 	quoted,
+	readTranslationChange,
 	readTranslationInput,
+	requireOrder,
 	reviewedChange,
 	reviewedText,
+	sameOrder,
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
 	webAddress,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	listed
 } from './shared';
-
-/**
- * The subprocessors editor's actions as operations (operations spec
- * §Operations), one to one with `admin/subprocessors/*`, so their audit
- * events are the console's events. Every content section is open to
- * approvers, so every operation here needs `approver`.
- */
 
 const subprocessorAdmin = z.object({
 	id: z.string(),
@@ -50,6 +59,14 @@ const subprocessorAdmin = z.object({
 	legalEntity: z.string(),
 	country: z.string(),
 	region: z.string(),
+	domain: z.string().nullable(),
+	logo: z
+		.object({
+			url: z.string(),
+			contentType: z.string(),
+			source: z.enum(['uploaded', 'fetched'])
+		})
+		.nullable(),
 	hostingProvider: z.string().nullable(),
 	dpaUrl: z.string().nullable(),
 	startedAt: z.string().nullable(),
@@ -65,12 +82,11 @@ const subprocessorAdmin = z.object({
 
 const byId = z.object({ id: z.string().uuid() });
 
-/** The day an operation speaks of; the columns hold midnight UTC. */
-const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
-
-const withDays = <T extends { startedAt: Date | null; endedAt: Date | null; updatedAt: Date }>(
-	row: T
-) => ({ ...withIsoUpdatedAt(row), startedAt: day(row.startedAt), endedAt: day(row.endedAt) });
+const withDays = (row: AdminSubprocessor) => ({
+	...withIsoUpdatedAt(row),
+	startedAt: utcDay(row.startedAt),
+	endedAt: utcDay(row.endedAt)
+});
 
 async function adminShape(db: Db, id: string) {
 	const row = await getSubprocessorForAdmin(db, id);
@@ -78,7 +94,6 @@ async function adminShape(db: Db, id: string) {
 	return withDays(row);
 }
 
-/** The name of one subprocessor, or null when there is no such row. */
 async function nameOf(db: Db, id: string) {
 	const [row] = await db
 		.select({ name: subprocessor.name })
@@ -87,7 +102,11 @@ async function nameOf(db: Db, id: string) {
 	return row?.name ?? null;
 }
 
-const TRANSLATED = { required: ['purpose', 'dataCategories'] } as const;
+const TRANSLATED = {
+	table: subprocessor,
+	owner: subprocessorTranslation.subprocessorId,
+	required: ['purpose', 'dataCategories']
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -102,7 +121,6 @@ async function writeTranslations(
 	}
 }
 
-/** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType: 'subprocessor',
@@ -111,7 +129,16 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-/** ISO 3166-1 alpha-2, which Intl.DisplayNames resolves on the portal. */
+const domainField = z
+	.string()
+	.trim()
+	.toLowerCase()
+	.max(DOMAIN_MAX)
+	.refine((value) => parseDomain(value) === value, {
+		message: 'a hostname such as acme.example, in ASCII: not a URL, not an IP address'
+	})
+	.nullable();
+
 const country = z
 	.string()
 	.trim()
@@ -147,11 +174,9 @@ export const createSubprocessorOp = defineOperation({
 	name: 'subprocessors.create',
 	title: 'Create subprocessor',
 	summary:
-		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. It takes its purpose and data categories per locale. Without a slug, one is made from the name.',
+		"Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. The domain, optional, is the vendor's website as a hostname. It takes its purpose and data categories per locale. Without a slug, one is made from the name.",
 	role: 'approver',
 	scope: 'content:write',
-	// A new subprocessor is never public (the console's create form has no
-	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: z.object({
@@ -160,6 +185,7 @@ export const createSubprocessorOp = defineOperation({
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
 		region: textField(SHORT_TEXT_MAX).trim().min(1),
+		domain: domainField.optional(),
 		translations: translationsInput.optional()
 	}),
 	output: subprocessorAdmin,
@@ -172,6 +198,7 @@ export const createSubprocessorOp = defineOperation({
 			legalEntity: input.legalEntity,
 			country: input.country,
 			region: input.region,
+			domain: input.domain ?? null,
 			hostingProvider: null,
 			dpaUrl: null,
 			startedAt: null,
@@ -181,7 +208,7 @@ export const createSubprocessorOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.created',
 			...audited(ctx, id),
-			meta: { slug, name: input.name, country: input.country }
+			meta: { slug, name: input.name, country: input.country, domain: input.domain ?? null }
 		});
 		return adminShape(ctx.db, id);
 	}
@@ -189,39 +216,42 @@ export const createSubprocessorOp = defineOperation({
 
 const toDate = (value: string | null) => (value ? new Date(value) : null);
 
-/** Every field `subprocessors.update` writes besides the published flag. */
 const UPDATE_COMPARED = [
 	'slug',
 	'name',
 	'legalEntity',
 	'country',
 	'region',
-	'position',
+	'domain',
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',
 	'endedAt'
 ] as const;
 
-/** What `subprocessors.update` names when it waits under review. */
 const REVIEWED = {
-	slug: 'web address',
-	name: 'name',
-	legalEntity: 'legal entity',
-	country: 'country',
-	region: 'region',
-	position: 'position',
-	hostingProvider: 'hosting provider',
-	dpaUrl: 'DPA address',
-	startedAt: 'start date',
-	endedAt: 'end date'
+	slug: m.pending_field_slug,
+	name: m.pending_field_name,
+	legalEntity: m.pending_field_legal_entity,
+	country: m.pending_field_country,
+	region: m.pending_field_region,
+	domain: m.pending_field_website,
+	hostingProvider: m.pending_field_hosting_provider,
+	dpaUrl: m.pending_field_dpa_url,
+	startedAt: m.pending_field_start_date,
+	endedAt: m.pending_field_end_date
 } as const;
+
+const completed = <I extends { domain?: string | null }>(
+	input: I,
+	current: { domain: string | null }
+) => ({ ...input, domain: input.domain === undefined ? current.domain : input.domain });
 
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	title: 'Update subprocessor',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, position, published flag, hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
+		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example, null for none; left out, it is unchanged), hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -234,7 +264,8 @@ export const updateSubprocessorOp = defineOperation({
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
 		region: textField(SHORT_TEXT_MAX).trim().min(1),
-		position: positionField,
+		// Optional: older clients do not send it, and their whole-record update must not clear it.
+		domain: domainField.optional(),
 		published: z.boolean(),
 		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
@@ -250,7 +281,7 @@ export const updateSubprocessorOp = defineOperation({
 				legalEntity: subprocessor.legalEntity,
 				country: subprocessor.country,
 				region: subprocessor.region,
-				position: subprocessor.position,
+				domain: subprocessor.domain,
 				published: subprocessor.published,
 				hostingProvider: subprocessor.hostingProvider,
 				dpaUrl: subprocessor.dpaUrl,
@@ -263,25 +294,21 @@ export const updateSubprocessorOp = defineOperation({
 		return row
 			? {
 					...row,
-					startedAt: day(row.startedAt),
-					endedAt: day(row.endedAt),
+					startedAt: utcDay(row.startedAt),
+					endedAt: utcDay(row.endedAt),
 					label: quoted(row.name, row.slug)
 				}
 			: null;
 	},
-	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
-	// so is the end date of a published subprocessor: the portal lists one whose
-	// end date has passed under the former subprocessors
-	// (`listPublicSubprocessors`), so setting, moving or clearing it moves the
-	// entry between the two lists as the flag does. Either must be the only
-	// change, as in `controls.update`.
+	// An end date moves the entry between the portal's two lists, so it is decided as the flag is.
 	agent: (input, current) => {
 		if (!current) return 'allowed';
 		const publishing = input.published !== current.published;
 		const ending = current.published && input.endedAt !== current.endedAt;
 		if (!publishing && !ending) return 'allowed';
 		const others = UPDATE_COMPARED.filter((key) => publishing || key !== 'endedAt');
-		if (others.some((key) => input[key] !== current[key])) {
+		const next = completed(input, current);
+		if (others.some((key) => next[key] !== current[key])) {
 			throw new OpError('invalid', {
 				field: publishing ? 'published' : 'endedAt',
 				detail: publishing
@@ -293,32 +320,39 @@ export const updateSubprocessorOp = defineOperation({
 	},
 	review: {
 		type: 'subprocessors',
-		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+		when: (input, current) =>
+			!!current?.published && changesOf(completed(input, current), current, REVIEWED).length > 0
 	},
-	describe: (input, current) => {
+	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
 		if (!current || input.published !== current.published) {
-			return `${input.published ? 'Publish' : 'Withdraw'} the subprocessor ${label}`;
+			return (input.published ? m.pending_publish : m.pending_withdraw)(
+				{ item: m.pending_item_subprocessor({ label }, { locale }) },
+				{ locale }
+			);
 		}
+		const item = m.pending_item_subprocessor_published({ label }, { locale });
 		if (input.endedAt === current.endedAt) {
-			return reviewedChange(`published subprocessor ${label}`, changesOf(input, current, REVIEWED));
+			return reviewedChange(
+				item,
+				changesOf(completed(input, current), current, REVIEWED, [], locale),
+				locale
+			);
 		}
 		return input.endedAt
-			? `End the published subprocessor ${label} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
-			: `Remove the end date of the published subprocessor ${label}: the portal lists it under current subprocessors, with no end date`;
+			? m.pending_subprocessor_end({ item, date: input.endedAt }, { locale })
+			: m.pending_subprocessor_reopen({ item }, { locale });
 	},
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		const meta = {
 			slug: input.slug,
 			name: input.name,
 			legalEntity: input.legalEntity,
 			country: input.country,
 			region: input.region,
-			position: input.position,
+			domain: completed(input, row).domain,
 			published: input.published,
 			hostingProvider: input.hostingProvider,
 			dpaUrl: input.dpaUrl,
@@ -338,8 +372,7 @@ export const updateSubprocessorOp = defineOperation({
 export const setSubprocessorTranslations = defineOperation({
 	name: 'subprocessors.set_translations',
 	title: 'Set subprocessor translations',
-	summary:
-		"Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. When an admin has put subprocessors under review, a change to a published one waits for your person.",
+	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -355,18 +388,20 @@ export const setSubprocessorTranslations = defineOperation({
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
-		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
+		if (!row) return null;
+		await readTranslationChange(ctx.db, input, TRANSLATED);
+		return { ...row, label: quoted(row.name, row.slug) };
 	},
 	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
-	describe: (input, current) =>
+	describe: (input, current, locale) =>
 		reviewedText(
-			`published subprocessor ${current?.label ?? input.id}`,
-			readTranslationInput(input.translations, TRANSLATED).keys()
+			m.pending_item_subprocessor_published({ label: current?.label ?? input.id }, { locale }),
+			readTranslationInput(input.translations, TRANSLATED).keys(),
+			locale
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateSubprocessor(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {
@@ -375,6 +410,119 @@ export const setSubprocessorTranslations = defineOperation({
 			meta: { name: await nameOf(ctx.db, input.id), locales: [...values.keys()] }
 		});
 		return adminShape(ctx.db, input.id);
+	}
+});
+
+const LOGO_BASE64_MAX = Math.ceil(VENDOR_LOGO_MAX_BYTES / 3) * 4;
+
+function readLogo(contentBase64: string): { bytes: Uint8Array; contentType: string } {
+	const bytes = new Uint8Array(Buffer.from(contentBase64, 'base64'));
+	const contentType = sniffVendorLogoType(bytes);
+	if (bytes.length > VENDOR_LOGO_MAX_BYTES || !contentType) {
+		throw new OpError('invalid', {
+			field: 'logo',
+			detail:
+				bytes.length > VENDOR_LOGO_MAX_BYTES
+					? `larger than ${VENDOR_LOGO_MAX_BYTES} bytes`
+					: 'not a PNG, WebP, ICO or JPEG image'
+		});
+	}
+	return { bytes, contentType };
+}
+
+export const setSubprocessorLogoOp = defineOperation({
+	name: 'subprocessors.set_logo',
+	title: 'Set subprocessor logo',
+	summary: `Set a subprocessor's logo, or remove it with logo null. Send the image as base64 in logo.contentBase64: PNG, WebP, ICO or JPEG (no SVG), at most ${VENDOR_LOGO_MAX_BYTES / 1024} KB; its type is read from the bytes. The portal and the console show it from this server. When an admin has put subprocessors under review, a change to a published one waits for your person.`,
+	role: 'approver',
+	scope: 'content:write',
+	agent: 'allowed',
+	input: z.object({
+		id: z.string().uuid(),
+		expectedUpdatedAt,
+		logo: z
+			.object({
+				contentBase64: z.base64().max(LOGO_BASE64_MAX),
+				source: z.enum(['uploaded', 'fetched']).default('uploaded')
+			})
+			.nullable()
+	}),
+	output: subprocessorAdmin,
+	current: async (ctx, input) => {
+		// Before the mode: no person is asked to confirm what `run` refuses.
+		if (input.logo) readLogo(input.logo.contentBase64);
+		const [row] = await ctx.db
+			.select({
+				slug: subprocessor.slug,
+				name: subprocessor.name,
+				published: subprocessor.published,
+				hasLogo: sql<boolean>`${subprocessor.logoStorageKey} IS NOT NULL`,
+				updatedAt: subprocessor.updatedAt
+			})
+			.from(subprocessor)
+			.where(eq(subprocessor.id, input.id));
+		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
+	},
+	review: {
+		type: 'subprocessors',
+		when: (input, current) => !!current?.published && (input.logo !== null || current.hasLogo)
+	},
+	describe: (input, current, locale) =>
+		(input.logo ? m.pending_subprocessor_logo : m.pending_subprocessor_logo_remove)(
+			{
+				item: m.pending_item_subprocessor_published(
+					{ label: current?.label ?? input.id },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
+	pin: pinUpdatedAt,
+	run: async (ctx, input) => {
+		if (!input.logo) {
+			const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+			if (!row.logoStorageKey) return adminShape(ctx.db, input.id);
+			await setSubprocessorLogo(ctx.db, input.id, null);
+			ctx.discard([row.logoStorageKey]);
+			await recordEvent(ctx.db, {
+				action: 'subprocessor.logo_removed',
+				...audited(ctx, input.id),
+				meta: { name: row.name, ...ctx.confirmation }
+			});
+			return adminShape(ctx.db, input.id);
+		}
+
+		const fromConsole = ctx.actor.kind === 'staff' && ctx.actor.via.kind === 'console';
+		const source = fromConsole ? input.logo.source : 'uploaded';
+		const { bytes, contentType } = readLogo(input.logo.contentBase64);
+		const storage = getStorage();
+		const stored = await storage.put(newStorageKey(), bytes);
+		try {
+			const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+			await setSubprocessorLogo(ctx.db, input.id, {
+				storageKey: stored.key,
+				contentType,
+				sha256: stored.sha256,
+				source
+			});
+			if (row.logoStorageKey) ctx.discard([row.logoStorageKey]);
+			await recordEvent(ctx.db, {
+				action: 'subprocessor.logo_set',
+				...audited(ctx, input.id),
+				meta: {
+					name: row.name,
+					contentType,
+					sha256: stored.sha256,
+					source,
+					...ctx.confirmation
+				}
+			});
+			return adminShape(ctx.db, input.id);
+		} catch (cause) {
+			// The object is outside the transaction. One orphaned by a later failure is left to the sweep.
+			await storage.delete(stored.key).catch(() => {});
+			throw cause;
+		}
 	}
 });
 
@@ -387,8 +535,6 @@ export const deleteSubprocessorOp = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,
-	// Deleting a published subprocessor takes it off the portal: a change of
-	// what visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -399,14 +545,21 @@ export const deleteSubprocessorOp = defineOperation({
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: quoted(row.name, row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
-	describe: (input, current) => `Delete the published subprocessor ${current?.label ?? input.id}`,
+	describe: (input, current, locale) =>
+		m.pending_delete(
+			{
+				item: m.pending_item_subprocessor_published(
+					{ label: current?.label ?? input.id },
+					{ locale }
+				)
+			},
+			{ locale }
+		),
 	pin: pinUpdatedAt,
 	input: deleteInput,
 	output: z.object({ deleted: z.literal(true) }),
@@ -414,16 +567,86 @@ export const deleteSubprocessorOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		}
-		// Read before the row goes: the event names what was deleted, as it read.
-		const name = await nameOf(ctx.db, input.id);
+		const [row] = await ctx.db
+			.select({ name: subprocessor.name, logo: subprocessor.logoStorageKey })
+			.from(subprocessor)
+			.where(eq(subprocessor.id, input.id));
+		const name = row?.name ?? null;
 		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
+		if (row?.logo) ctx.discard([row.logo]);
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',
 			...audited(ctx, input.id),
-			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
 			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };
+	}
+});
+
+const EVERY_SUBPROCESSOR = 'ids must name every subprocessor, each once';
+
+/**
+ * Locked in id order, which no write changes: in position order two reorders could deadlock. `no
+ * key update`: a post that refers to a subprocessor must not wait for its row.
+ */
+async function lockedOrder(db: Db) {
+	await db
+		.select({ id: subprocessor.id })
+		.from(subprocessor)
+		.orderBy(asc(subprocessor.id))
+		.for('no key update');
+	return db
+		.select({
+			id: subprocessor.id,
+			slug: subprocessor.slug,
+			name: subprocessor.name,
+			published: subprocessor.published
+		})
+		.from(subprocessor)
+		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
+}
+
+export const reorderSubprocessorsOp = defineOperation({
+	name: 'subprocessors.reorder',
+	title: 'Reorder subprocessors',
+	summary:
+		'Set the order of the subprocessors: ids is every subprocessor, each once, in the new order. expectedOrder, if sent, is the order you last read, and a call made after the order changed is a conflict. When an admin has put subprocessors under review, an order that moves a published subprocessor waits for your person.',
+	role: 'approver',
+	scope: 'content:write',
+	strongScope: 'content:publish',
+	agent: 'allowed',
+	input: z.object(orderInput),
+	output: z.array(subprocessorAdmin),
+	current: async (ctx) => {
+		const rows = await lockedOrder(ctx.db);
+		return {
+			order: rows.map((row) => row.id),
+			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
+			labels: new Map(rows.map((row) => [row.id, quoted(row.name, row.slug)]))
+		};
+	},
+	review: { type: 'subprocessors', when: movesPublished },
+	describe: (input, current, locale) =>
+		m.pending_reorder_subprocessors(
+			{ list: listed(input.ids, current?.labels, locale) },
+			{ locale }
+		),
+	pin: pinOrder(EVERY_SUBPROCESSOR),
+	run: async (ctx, input) => {
+		const order = (await lockedOrder(ctx.db)).map((row) => row.id);
+		requireOrder(input, order, EVERY_SUBPROCESSOR);
+		if (!sameOrder(input.ids, order)) {
+			await reorderSubprocessors(ctx.db, input.ids);
+			await recordEvent(ctx.db, {
+				action: 'subprocessor.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'subprocessor',
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: { ids: input.ids, ...ctx.confirmation }
+			});
+		}
+		return (await listSubprocessorsForAdmin(ctx.db)).map(withDays);
 	}
 });
 
@@ -432,6 +655,8 @@ export const SUBPROCESSOR_OPERATIONS = [
 	getSubprocessor,
 	createSubprocessorOp,
 	updateSubprocessorOp,
+	reorderSubprocessorsOp,
 	setSubprocessorTranslations,
+	setSubprocessorLogoOp,
 	deleteSubprocessorOp
 ];

@@ -1,4 +1,3 @@
-import { isHttpError } from '@sveltejs/kit';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handle } from '../../src/hooks.server';
 import { reroute } from '../../src/hooks';
@@ -10,13 +9,9 @@ describe('handle: locale routing', () => {
 	it('rejects a compiled-but-disabled locale with a 404, before resolve is called', async () => {
 		const resolve = fakeResolve();
 
-		try {
-			await handle({ event: fakeEvent('/en/documents'), resolve });
-			expect.fail('expected handle to throw');
-		} catch (caught) {
-			if (!isHttpError(caught)) throw caught;
-			expect(caught.status).toBe(404);
-		}
+		const response = await handle({ event: fakeEvent('/en/documents'), resolve });
+		expect(response.status).toBe(404);
+		expect(response.headers.get('cache-control')).toBe('no-store');
 
 		expect(resolve).not.toHaveBeenCalled();
 	});
@@ -48,9 +43,7 @@ describe('handle: locale routing', () => {
 		expect(response.headers.get('vary')).toMatch(/accept-language/i);
 	});
 
-	// The header belongs on the negotiation, not on every path that happens to
-	// carry no locale prefix: a `Vary` on a publicly cacheable document
-	// fragments a shared cache along a dimension that cannot change the body.
+	// A needless `Vary` would fragment a shared cache for a body that cannot change.
 	it.each([
 		'/sitemap.xml',
 		'/robots.txt',
@@ -63,9 +56,6 @@ describe('handle: locale routing', () => {
 		expect(response.headers.get('vary')).toBeNull();
 	});
 
-	// RFC 9116 fixes the location, so the path can never gain a locale prefix:
-	// it is classified as unprefixed and rerouted to itself. That it is not
-	// redirected is the root layout load's doing, and a `+server.ts` has none.
 	it('passes /.well-known/security.txt through with no locale', async () => {
 		const resolve = fakeResolve();
 		const event = fakeEvent('/.well-known/security.txt');

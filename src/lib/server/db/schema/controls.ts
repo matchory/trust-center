@@ -42,9 +42,6 @@ export const control = pgTable(
 			.notNull()
 			.references(() => controlGroup.id, { onDelete: 'cascade' }),
 		status: text('status').notNull().default('planned'),
-		// Controls have no draft/archived lifecycle the way documents do — a
-		// control is either on the portal or it is not — so a boolean says what
-		// is true instead of a three-state enum with one unused state.
 		published: boolean('published').notNull().default(false),
 		position: integer('position').notNull().default(0),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -72,11 +69,6 @@ export const controlTranslation = pgTable(
 	(table) => [primaryKey({ columns: [table.controlId, table.locale] })]
 );
 
-/**
- * Spec §8's `evidence_document_ids`, as a join table rather than an array
- * column: a foreign key means a deleted document cannot leave a dangling
- * reference behind, which an array of ids cannot promise.
- */
 export const controlEvidence = pgTable(
 	'control_evidence',
 	{

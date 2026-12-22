@@ -1,7 +1,7 @@
 import type { Scope } from '../../scopes';
 import type { OpError, OpErrorCode, OpErrorReason } from '../ops/errors';
 
-/** Permanent once released: clients key on it. */
+/** Permanent: clients key on it. */
 export const PROBLEM_BASE = 'tag:matchory.com,2026:trust-center/problem/';
 
 export type ProblemKind =
@@ -63,7 +63,6 @@ export interface Problem {
 	field?: string;
 	locale?: string;
 	reason?: OpErrorReason;
-	/** On a `forbidden` for a service principal: the scope its token lacked. */
 	scope?: Scope;
 }
 
@@ -72,7 +71,6 @@ function problem(kind: ProblemKind, extra: Partial<Problem> = {}) {
 	return { status, body: { type: PROBLEM_BASE + kind, title: TITLE[kind], status, ...extra } };
 }
 
-/** A refusal of the request itself, before any operation ran. */
 export function routeProblem(
 	kind: ProblemKind,
 	detail?: string
@@ -80,14 +78,11 @@ export function routeProblem(
 	return problem(kind, detail === undefined ? {} : { detail });
 }
 
-/** A client that lacks the scope an endpoint outside the operations needs. */
 export function scopeProblem(scope: Scope): { status: number; body: Problem } {
 	return problem('forbidden', { scope });
 }
 
 export function opProblem(error: OpError): { status: number; body: Problem } {
-	// A pending action is an accepted request, not a failure: the route answers it
-	// with a body of its own.
 	if (error.code === 'confirmation_required') {
 		throw new Error('confirmation_required is not a problem');
 	}

@@ -11,15 +11,13 @@ const invalid = (field: string, detail: string): Refusal => ({
 	problem: opProblem(new OpError('invalid', { field, detail }))
 });
 
-/** `"<updatedAt>"`: the version `lockCurrent` compares, as a strong entity tag. */
 export function etagOf(output: unknown): string | null {
 	if (typeof output !== 'object' || output === null || Array.isArray(output)) return null;
 	const { updatedAt } = output as { updatedAt?: unknown };
 	return typeof updatedAt === 'string' ? `"${updatedAt}"` : null;
 }
 
-// Exactly one strong tag, and its content an ISO date-time: `*`, a list or a
-// weak tag names no version this API ever issued, so none is guessed at.
+// One strong tag only: `*`, a list or a weak tag names no version this API issued.
 const IF_MATCH = /^"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)"$/;
 
 export function parseIfMatch(header: string): string | null {
@@ -27,10 +25,6 @@ export function parseIfMatch(header: string): string | null {
 	return value !== undefined && !Number.isNaN(Date.parse(value)) ? value : null;
 }
 
-// An operation's input as JSON Schema, with whether it has `expectedUpdatedAt`,
-// whether it requires it, and which of its fields accept null. Read off the
-// input schema once, and shared with the OpenAPI document, so what the
-// document promises and what this decoder accepts cannot drift apart.
 export interface InputShape {
 	properties: Record<string, JsonSchema>;
 	requiredFields: string[];
@@ -72,11 +66,6 @@ export function shapeOf(op: AnyOperation): InputShape {
 	return known;
 }
 
-/**
- * The input fields a request does not carry in its body: the path names the
- * row, the version travels in `If-Match`, and an upload's bytes and filename
- * are its file part.
- */
 export function sourcedFields(binding: RestBinding): Set<string> {
 	const sourced = new Set(['expectedUpdatedAt', ...pathParams(binding.path)]);
 	if (binding.upload) {
@@ -86,11 +75,7 @@ export function sourcedFields(binding: RestBinding): Set<string> {
 	return sourced;
 }
 
-/**
- * The body's bytes, read under the limit. Content-Length is only a hint that
- * refuses early: a missing or lying one must not let a larger body through, so
- * the bytes actually read are counted too.
- */
+/** Counts the bytes read as well: Content-Length can be missing or lie. */
 async function readBounded(request: Request, limit: number): Promise<Uint8Array | null> {
 	const declared = Number(request.headers.get('content-length'));
 	if (Number.isFinite(declared) && declared > limit) return null;
@@ -118,12 +103,7 @@ async function readBounded(request: Request, limit: number): Promise<Uint8Array 
 	return bytes;
 }
 
-/**
- * Turns a request and its matched binding into the operation's input, or the
- * problem that refuses it. The path names the row and `If-Match` carries the
- * version, so a body key that says either is refused rather than let override
- * them: a body must not point a write at another row or slip past the 428.
- */
+/** A body key naming the row or the version is refused, or it could override the path or `If-Match`. */
 export async function decodeRequest(
 	request: Request,
 	match: { binding: RestBinding; params: Record<string, string> },
@@ -134,7 +114,6 @@ export async function decodeRequest(
 	const sourced = sourcedFields(binding);
 
 	let body: Record<string, unknown> = {};
-	// A GET is never given a body to read.
 	if (binding.method !== 'GET') {
 		const bytes = await readBounded(request, mcpMaxBodyBytes(maxUploadBytes));
 		if (bytes === null) return { problem: routeProblem('payload-too-large') };
@@ -167,10 +146,7 @@ export async function decodeRequest(
 				if (sourced.has(key)) return invalid(key, 'is not taken from the body');
 				body[key] = value;
 			}
-			// A text part cannot carry null, so leaving one out is how a client
-			// says it, as a JSON body would send `null`. An empty part is a value
-			// like any other, and a field that does not accept null stays absent
-			// for the operation's own validation to name.
+			// A text part cannot carry null, so a missing one means null.
 			for (const name of shapeOf(op).nullable) {
 				if (!(name in body) && !sourced.has(name)) body[name] = null;
 			}

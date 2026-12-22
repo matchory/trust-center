@@ -6,18 +6,11 @@ import {
 	setBranding,
 	type Branding
 } from '../../src/lib/server/content/branding';
-import { sniffFontType } from '../../src/lib/server/content/theme';
+import { readFontMetadata } from '../../src/lib/server/content/font-metadata';
 import { setting } from '../../src/lib/server/db/schema';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * Colours chosen to differ from the default theme in every respect a page can
- * express (a purple accent, a yellow action, a warm surface, a serif), so a spec
- * that passes under both has not leaned on the default's particular values.
- * Exported without the stored assets so a unit test can hold it to the theme
- * rules without a database.
- */
 export const FIXTURE_THEME = {
 	organizationName: 'Nordwind Logistik',
 	primaryColor: '#7a2e8c',
@@ -32,25 +25,13 @@ export const FIXTURE_THEME = {
 
 const FIXTURE_DIR = new URL('../fixtures/theme/', import.meta.url);
 
-/**
- * The server under test reads `STORAGE_DIR` (default `./data/storage`, resolved
- * against the repository root), and `pnpm test:e2e` loads the same `.env` into
- * this process, so both name one directory.
- */
+/** Must name the directory the server under test reads. */
 export function storage() {
 	return createLocalStorage(process.env.STORAGE_DIR ?? './data/storage');
 }
 
 let applied: { previous: { value: unknown } | null; keys: string[] } | undefined;
 
-/**
- * Stores the fixture typeface and logos through the storage adapter, then the
- * branding that points at them. What was stored before is captured first, so
- * `resetTheme` can put back exactly that and not merely the defaults.
- *
- * `darkLogo: false` stores the light-ground logo only, the operator the shell
- * puts on a light chip in dark mode.
- */
 export async function applyFixtureTheme(db: Db, opts: { darkLogo?: boolean } = {}): Promise<void> {
 	if (applied) throw new Error('applyFixtureTheme was called twice without resetTheme');
 
@@ -73,17 +54,17 @@ export async function applyFixtureTheme(db: Db, opts: { darkLogo?: boolean } = {
 	const logo = await put('logo-light.svg');
 	const darkLogo = opts.darkLogo === false ? null : await put('logo-dark.svg');
 
-	const fontFile = (stored: typeof font400) => {
-		const contentType = sniffFontType(stored.bytes);
-		if (!contentType) throw new Error('fixture font is not a recognised font file');
-		return { storageKey: stored.key, contentType, sha256: stored.sha256 };
+	const fontFace = (stored: typeof font400) => {
+		const metadata = readFontMetadata(stored.bytes);
+		if (!metadata) throw new Error('fixture font is not a font whose weight can be read');
+		return { storageKey: stored.key, sha256: stored.sha256, ...metadata };
 	};
 
 	await setBranding(
 		db,
 		parseBranding({
 			...FIXTURE_THEME,
-			fonts: { '400': fontFile(font400), '700': fontFile(font700) },
+			fontFaces: [fontFace(font400), fontFace(font700)],
 			logoStorageKey: logo.key,
 			logoContentType: 'image/svg+xml',
 			darkLogoStorageKey: darkLogo?.key ?? null,
@@ -92,7 +73,6 @@ export async function applyFixtureTheme(db: Db, opts: { darkLogo?: boolean } = {
 	);
 }
 
-/** Puts back exactly the stored row, or its absence. */
 async function restoreBranding(db: Db, previous: { value: unknown } | null): Promise<void> {
 	if (previous) {
 		await db
@@ -104,7 +84,6 @@ async function restoreBranding(db: Db, previous: { value: unknown } | null): Pro
 	}
 }
 
-/** Does nothing when `applyFixtureTheme` has not run. */
 export async function resetTheme(db: Db): Promise<void> {
 	if (!applied) return;
 	const { previous, keys } = applied;
@@ -116,10 +95,6 @@ export async function resetTheme(db: Db): Promise<void> {
 	for (const key of keys) await store.delete(key);
 }
 
-/**
- * Runs `body` with some branding fields changed, then puts back exactly the
- * stored row (or its absence), whether or not `body` passed.
- */
 export async function withBranding(
 	db: Db,
 	patch: Partial<Branding>,

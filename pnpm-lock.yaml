@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@atlaskit/pragmatic-drag-and-drop':
+        specifier: ^4.0.2
+        version: 4.0.2
       '@fontsource-variable/atkinson-hyperlegible-next':
         specifier: ^5.3.0
         version: 5.3.1
@@ -23,9 +26,6 @@ importers:
       '@milkdown/preset-commonmark':
         specifier: ^7.22.1
         version: 7.25.0(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)
-      '@milkdown/theme-nord':
-        specifier: ^7.22.1
-        version: 7.25.0
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -198,11 +198,18 @@ importers:
 
 packages:
 
+  '@atlaskit/pragmatic-drag-and-drop@4.0.2':
+    resolution: {integrity: sha512-ssmWpA0s+75v2VeWj0AYrybI+imf6SG0TJYjnV/t852/svtUobUqY+EF7pkTQmbqdnyMqeOvJI/HDDtK2RIOTQ==}
+
   '@axe-core/playwright@4.14.1':
     resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       playwright-core: '>= 1.0.0'
+
+  '@babel/runtime@7.29.20':
+    resolution: {integrity: sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==}
+    engines: {node: '>=6.9.0'}
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
@@ -903,9 +910,6 @@ packages:
 
   '@milkdown/prose@7.25.0':
     resolution: {integrity: sha512-t/jk0oXoUd1rKJg78Ff4GrsdUIVa5eSqNE1oIcgu+g+K1fRSOFQesZoQdpQqR28rOrVfmtcwp9LRecnfDRl5AQ==}
-
-  '@milkdown/theme-nord@7.25.0':
-    resolution: {integrity: sha512-b6CP3Lz+DXNlbxGbOUUZI0j8k9ShstSZHkUcPzjU1DEYIMC0l1Jh/q6GbqFPMjdKM/Ozg9LSKiG+oZ0eBCkv2Q==}
 
   '@milkdown/transformer@7.25.0':
     resolution: {integrity: sha512-a7E9xbyJxrIgy5cdhhBU70fmGoDgIYkq/Kn7nqoRoISUl0TPOaymDj7DzRgpJgUfQSHaHQDxcTufgPysFBCcYw==}
@@ -1850,6 +1854,9 @@ packages:
   binaryen@130.0.0:
     resolution: {integrity: sha512-XDrb+zql0RbFPKgj7MuH9zOc78R3Fa/P/VSGnnpdwYsvNZPWjcMYMdAkKCOQEL2A7yqgjSMTDRFp6gfSDW+/QQ==}
     hasBin: true
+
+  bind-event-listener@3.0.0:
+    resolution: {integrity: sha512-PJvH288AWQhKs2v9zyfYdPzlPqf5bXbGMmhmUIY9x4dAUGIWgomO771oBQNwJnMQSnUIXhKu6sgzpBRXTlvb8Q==}
 
   bl@4.1.0:
     resolution: {integrity: sha512-1W07cM9gS6DcLperZfFSj+bWLtaPGSOHWhPiGzXmvVJbRLdG82sH/Kn8EtW1VqWVA54AKf2h5k5BbnIbwF3h6w==}
@@ -3394,6 +3401,9 @@ packages:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
     engines: {node: '>=20'}
 
+  raf-schd@4.0.3:
+    resolution: {integrity: sha512-tQkJl2GRWh83ui2DiPTJz9wEiMN20syf+5oKfB03yYP7ioZcJwsIK8FjrtLwH1m7C7e+Tt2yYBlrOpdT+dyeIQ==}
+
   readable-stream@2.3.8:
     resolution: {integrity: sha512-8p0AUk4XODgIewSi0l8Epjs+EVnWiK7NoDIEGU0HhE7+ZyY8D1IMY7odu5lRrFXGg71L15KG8QrPmum45RTtdA==}
 
@@ -4030,10 +4040,18 @@ packages:
 
 snapshots:
 
+  '@atlaskit/pragmatic-drag-and-drop@4.0.2':
+    dependencies:
+      '@babel/runtime': 7.29.20
+      bind-event-listener: 3.0.0
+      raf-schd: 4.0.3
+
   '@axe-core/playwright@4.14.1(playwright-core@1.66.0)':
     dependencies:
       axe-core: 4.14.1
       playwright-core: 1.66.0
+
+  '@babel/runtime@7.29.20': {}
 
   '@balena/dockerignore@1.0.2': {}
 
@@ -4597,15 +4615,6 @@ snapshots:
       prosemirror-tables: 1.8.5
       prosemirror-transform: 1.12.8
       prosemirror-view: 1.44.3
-
-  '@milkdown/theme-nord@7.25.0':
-    dependencies:
-      '@milkdown/core': 7.25.0
-      '@milkdown/ctx': 7.25.0
-      '@milkdown/prose': 7.25.0
-      clsx: 2.1.1
-    transitivePeerDependencies:
-      - supports-color
 
   '@milkdown/transformer@7.25.0':
     dependencies:
@@ -5442,6 +5451,8 @@ snapshots:
       chainsaw: 0.1.0
 
   binaryen@130.0.0: {}
+
+  bind-event-listener@3.0.0: {}
 
   bl@4.1.0:
     dependencies:
@@ -7285,6 +7296,8 @@ snapshots:
   qified@0.10.1:
     dependencies:
       hookified: 2.2.0
+
+  raf-schd@4.0.3: {}
 
   readable-stream@2.3.8:
     dependencies:

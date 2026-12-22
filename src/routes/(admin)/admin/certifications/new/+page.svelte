@@ -1,38 +1,81 @@
 <script lang="ts">
-	import { slugError } from '#lib/admin/form-failures.ts';
-	import { enhance } from '$app/forms';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
-	import Button from '#lib/components/ui/Button.svelte';
+	import { slugError, textError } from '#lib/admin/form-failures.ts';
+	import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '#lib/bounds.ts';
+	import { translatedLabels } from '#lib/admin/translated.ts';
+	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
-	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Panel from '#lib/components/ui/Panel.svelte';
+	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import { endonym } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
-	let { form }: PageProps = $props();
+	let { data, form }: PageProps = $props();
+
+	const formId = 'certification-form';
+	let dirty = $state(false);
+
+	const fieldLabels = $derived({
+		framework: m.admin_framework(),
+		issuer: m.admin_issuer(),
+		...translatedLabels([data.defaultLocale], { scope: m.admin_scope() })
+	});
 </script>
 
-<PageHeader title={m.admin_new()} />
-
-<form
-	method="POST"
-	use:enhance={guardSubmit}
-	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
+<EditorShell
+	title={m.admin_new_certification_title()}
+	state="draft"
+	meta={null}
+	portalHref={null}
+	{formId}
+	{fieldLabels}
+	saveLabel={m.admin_create()}
+	bind:dirty
 >
-	<Field
-		label={m.admin_framework()}
-		error={form?.field === 'framework'
-			? m.admin_error_required()
-			: slugError(form, m.admin_error_slug_from_name())}
-	>
-		<Input data-testid="certification-framework" name="framework" required />
-	</Field>
+	{#snippet main()}
+		<Field
+			label={m.admin_framework()}
+			error={textError(form, 'framework', { max: SHORT_TEXT_MAX, required: true }) ??
+				slugError(form, m.admin_error_slug_from_name())}
+		>
+			<Input
+				heading
+				{@attach (node) => node.focus()}
+				data-testid="certification-framework"
+				name="framework"
+				required
+				maxlength={SHORT_TEXT_MAX}
+				placeholder={m.admin_placeholder_framework()}
+			/>
+		</Field>
 
-	<Field label={m.admin_issuer()}>
-		<Input data-testid="certification-issuer" name="issuer" />
-	</Field>
+		<Field
+			label={m.admin_scope()}
+			hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
+			error={textError(form, 'scope', { max: TRANSLATION_MAX, required: false })}
+		>
+			<Textarea
+				data-testid="certification-scope"
+				name="scope.{data.defaultLocale}"
+				rows={3}
+				maxlength={TRANSLATION_MAX}
+			/>
+		</Field>
 
-	<Button variant="primary" data-testid="certification-create" class="justify-self-start">
-		{m.admin_new()}
-	</Button>
-</form>
+		<Panel title={m.admin_certificate()}>
+			<Field
+				label={m.admin_issuer()}
+				error={textError(form, 'issuer', { max: SHORT_TEXT_MAX, required: false })}
+			>
+				<Input data-testid="certification-issuer" name="issuer" maxlength={SHORT_TEXT_MAX} />
+			</Field>
+		</Panel>
+	{/snippet}
+
+	{#snippet rail()}
+		<Panel title={m.admin_rail_publishing()}>
+			<p class="text-sm">{m.admin_certification_create_note()}</p>
+		</Panel>
+	{/snippet}
+</EditorShell>

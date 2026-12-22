@@ -1,43 +1,34 @@
-import { and, asc, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { oauthGrant, pendingAction, staffUser } from '../db/schema';
 import type { ConfirmedVia } from '../db/schema';
 import { discardObjects, getStorage } from '../storage';
 import { OpError } from './errors';
-// From the index, not the registry: importing it is what registers the
-// operations, and a confirmation can be the first thing a process does with
-// them (the console's agents page imports nothing else that would).
+// The index, not the registry: importing it is what registers the operations.
 import { getOperation } from './index';
 import { runOperation } from './run';
 
-/** How long a person has to confirm or reject an agent's request (spec §Agent modes). */
 export const PENDING_ACTION_TTL_MS = 24 * 60 * 60 * 1000;
 
-/**
- * How many actions one grant may leave undecided. Each keeps its input until
- * it is decided, and an upload's input is its whole file, so without a bound
- * a leaked token fills the table with whatever it sends. A person asked to
- * decide fifty things has stopped reading them; an agent that got there is
- * told to have some decided first.
- */
+/** A pending upload holds its whole file, so without a bound a leaked token could fill the table. */
 export const PENDING_ACTIONS_PER_GRANT = 50;
 
-/**
- * Records what an agent asked for and must not do alone. The input is the
- * parsed input, so confirming it later runs exactly what was described.
- */
 export async function createPendingAction(
 	db: Db,
-	input: { grantId: string; operation: string; input: unknown; description: string; now?: Date }
+	input: {
+		grantId: string;
+		operation: string;
+		input: unknown;
+		description: string;
+		descriptions?: Record<string, string>;
+		now?: Date;
+	}
 ): Promise<string> {
 	const now = input.now ?? new Date();
 
-	// The grant's row is the lock the count is taken under, held to the end of
-	// the caller's transaction: two calls at once would otherwise both count
-	// forty-nine. `no key update`, so it does not wait on the key-share lock an
-	// insert of another row referring to the grant holds. An expired action
-	// counts until the sweep has emptied its input, which is what is bounded.
+	// The grant's row is the lock the count is taken under, or two calls could both pass the cap.
+	// `no key update` does not wait on the key-share locks of inserts referring to the grant.
 	await db
 		.select({ id: oauthGrant.id })
 		.from(oauthGrant)
@@ -60,6 +51,7 @@ export async function createPendingAction(
 			operation: input.operation,
 			input: input.input,
 			description: input.description,
+			descriptions: input.descriptions ?? {},
 			createdAt: now,
 			expiresAt: new Date(now.getTime() + PENDING_ACTION_TTL_MS)
 		})
@@ -78,14 +70,9 @@ export interface PendingActionRow {
 	expiresAt: Date;
 }
 
-/**
- * What a decided action's input becomes. The input is needed only to run it;
- * the description and the audit events record what was asked and what came
- * of it. Kept, an upload's would hold its whole file as base64 for good.
- */
+/** Emptied once decided: an upload's input holds its whole file. */
 const DECIDED = {};
 
-/** The grant behind a pending action, and whether `staffId` may decide it. */
 async function decidable(db: Db, id: string, staffId: string) {
 	const [row] = await db
 		.select({
@@ -100,7 +87,6 @@ async function decidable(db: Db, id: string, staffId: string) {
 		.where(eq(pendingAction.id, id));
 	if (!row) throw new OpError('not_found');
 
-	// The grant's own person, or an admin; read fresh, like every operation.
 	const [decider] = await db
 		.select({ role: staffUser.role, disabledAt: staffUser.disabledAt })
 		.from(staffUser)
@@ -111,13 +97,8 @@ async function decidable(db: Db, id: string, staffId: string) {
 }
 
 /**
- * Claims the row for a decision: the conditional update is the lock, so of
- * two confirmations (a double click, the client and the console at once)
- * exactly one finds it undecided and runs the operation. The grant is part
- * of the condition: revoking one rejects what it left waiting, but a call
- * that verified its token just before can add a pending action just after,
- * and a grant that no longer acts for its person must not act through a
- * click either.
+ * The conditional update is the lock, so of two confirmations one runs. The grant is checked too:
+ * an action can be added just after its grant was revoked.
  */
 async function claim(db: Db, id: string, now: Date) {
 	const [row] = await db
@@ -142,18 +123,20 @@ async function claim(db: Db, id: string, now: Date) {
 }
 
 /**
- * Runs what the agent asked for, as the grant's person (spec §Agent modes):
- * the operation's own audit event names the person with the agent beside them
- * and the `confirmation`; `pending_action.confirmed` names whoever decided.
- *
- * The claim, the operation and the outcome are one transaction, the operation
- * nested in it as a savepoint. A stale input rolls back only the savepoint, so
- * the action is recorded as `failed`, audited as `pending_action.failed`, with
- * nothing else written. A crash anywhere before the commit rolls back the
- * claim with everything else, so the action is left undecided, to be confirmed
- * again or to lapse, rather than decided with no outcome and nothing to retry
- * or expire it. For the same reason a stored object the operation discarded is
- * deleted after this transaction commits, not when the savepoint is released.
+ * A schema drops an unknown key silently: a request stored by an earlier version could run, change
+ * nothing and be recorded as confirmed.
+ */
+function dropsAny(stored: unknown, parsed: unknown): boolean {
+	if (typeof stored !== 'object' || stored === null) return false;
+	if (typeof parsed !== 'object' || parsed === null) return true;
+	return Object.entries(stored).some(
+		([key, value]) => !(key in parsed) || dropsAny(value, (parsed as Record<string, unknown>)[key])
+	);
+}
+
+/**
+ * Claim, operation and outcome are one transaction, with the operation as a savepoint: a stale input
+ * is recorded as failed, and a crash leaves the action undecided.
  */
 export async function confirmPendingAction(
 	db: Db,
@@ -170,13 +153,9 @@ export async function confirmPendingAction(
 	const discarded: string[] = [];
 
 	const result = await db.transaction(async (raw) => {
-		// A transaction carries the same query API as `Db`, as in `runOperation`.
 		const tx = raw as unknown as Db;
-		// The person before the claim. What the operation writes can name them
-		// (a file's uploader), which takes this lock anyway, but only after the
-		// action is claimed; a refused sign-in or a SCIM deactivation locks the
-		// person and then waits on that claimed action. Taken first, the two
-		// lock in the same order and one simply waits for the other.
+		// Before the claim: a SCIM deactivation locks the person, then waits on the claimed action, so
+		// locking them the other way round could deadlock.
 		await tx
 			.select({ id: staffUser.id })
 			.from(staffUser)
@@ -187,6 +166,13 @@ export async function confirmPendingAction(
 
 		try {
 			if (!op) throw new OpError('not_found', { detail: `no operation ${row.operation}` });
+			const parsed = op.input.safeParse(row.input);
+			if (!parsed.success || dropsAny(row.input, parsed.data)) {
+				throw new OpError('precondition', {
+					reason: 'outdated',
+					detail: 'asked for under an earlier version, which this one no longer understands'
+				});
+			}
 			await runOperation(op, actor, row.input, {
 				db: tx,
 				skipAgentMode: true,
@@ -204,8 +190,7 @@ export async function confirmPendingAction(
 				.update(pendingAction)
 				.set({ outcome: 'failed', input: DECIDED })
 				.where(eq(pendingAction.id, input.id));
-			// The code only: a detail can quote the input, and the input is the
-			// agent's, so nothing in it is fit for a column that is never corrected.
+			// The code only: a detail can quote the agent's input, and the audit log is never corrected.
 			await recordEvent(tx, {
 				action: 'pending_action.failed',
 				actor: { type: 'staff', id: input.staffId },
@@ -218,8 +203,7 @@ export async function confirmPendingAction(
 				}
 			});
 			if (cause instanceof OpError) return { outcome: 'failed' as const, error: cause };
-			// A fault is still the outcome of this decision, so it is recorded and
-			// committed; it is rethrown once the transaction is, to travel as one.
+			// Recorded and committed first, then rethrown after the transaction.
 			fault = cause;
 			return { outcome: 'failed' as const };
 		}
@@ -243,12 +227,6 @@ export async function confirmPendingAction(
 	return result;
 }
 
-/**
- * The claim, the outcome and the event are one transaction, as in a
- * confirmation and for its reason: stopped between them, the action would be
- * decided with no outcome and its input kept, and nothing retries or expires a
- * decided action.
- */
 export async function rejectPendingAction(
 	db: Db,
 	input: { id: string; staffId: string; now?: Date }
@@ -272,14 +250,6 @@ export async function rejectPendingAction(
 	});
 }
 
-/**
- * Rejects every undecided action of a grant, for its revocation: a grant that
- * no longer acts for its person leaves nothing behind that a click could still
- * run. Audited as `system`, the revocation itself names who revoked.
- *
- * One transaction, so every action rejected has its event. `db` may be the
- * revocation's own transaction, in which this one is a savepoint of it.
- */
 export async function rejectGrantPendingActions(
 	db: Db,
 	input: { grantId: string; now?: Date }
@@ -305,14 +275,6 @@ export async function rejectGrantPendingActions(
 	});
 }
 
-/**
- * Undecided actions past their 24 hours. Audited as rejected (spec §Agent
- * modes). `grantIds` narrows it to some grants' actions, for a test that must
- * leave every other file's rows alone; the job sweeps them all.
- *
- * One transaction: a sweep stopped part-way expires nothing, and the next one
- * finds every lapsed action still undecided, with its event still to write.
- */
 export async function expirePendingActions(
 	db: Db,
 	now: Date,
@@ -344,16 +306,14 @@ export async function expirePendingActions(
 	});
 }
 
-/** Undecided, unexpired actions, a person's own or (no `staffId`) everyone's. */
 export async function listPendingActions(
 	db: Db,
-	input: { staffId?: string; now?: Date } = {}
+	input: { staffId?: string; now?: Date; locale?: string } = {}
 ): Promise<PendingActionRow[]> {
 	const now = input.now ?? new Date();
 	const conditions = [
 		isNull(pendingAction.decidedAt),
 		gt(pendingAction.expiresAt, now),
-		// What `claim` would refuse is not offered for a decision.
 		isNull(oauthGrant.revokedAt)
 	];
 	if (input.staffId) conditions.push(eq(oauthGrant.staffUserId, input.staffId));
@@ -364,7 +324,9 @@ export async function listPendingActions(
 			staffUserId: oauthGrant.staffUserId,
 			clientHost: oauthGrant.clientHost,
 			operation: pendingAction.operation,
-			description: pendingAction.description,
+			description: input.locale
+				? sql<string>`coalesce(${pendingAction.descriptions}->>${input.locale}, ${pendingAction.description})`
+				: pendingAction.description,
 			createdAt: pendingAction.createdAt,
 			expiresAt: pendingAction.expiresAt
 		})

@@ -10,14 +10,9 @@ import { DOCUMENT_OPERATIONS } from './content/documents';
 import { POSTURE_OPERATIONS } from './content/posture';
 import { SUBPROCESSOR_OPERATIONS } from './content/subprocessors';
 import { UPDATE_OPERATIONS } from './content/updates';
-import { listOperations, registerOperation } from './registry';
+import { listOperations, registerOperations } from './registry';
 
-/**
- * Every operation the product exposes, registered once on first import
- * (operations spec §Operations). The console, MCP and later the JSON API read
- * the same registry, so an operation exists in all of them or in none.
- */
-for (const op of [
+registerOperations([
 	...CONTROL_OPERATIONS,
 	...CONTROL_GROUP_OPERATIONS,
 	...DOCUMENT_CATEGORY_OPERATIONS,
@@ -30,8 +25,7 @@ for (const op of [
 	...UPDATE_OPERATIONS,
 	...AGREEMENT_OPERATIONS,
 	...AGENT_OPERATIONS
-])
-	registerOperation(op);
+]);
 
 export { getOperation, listOperations } from './registry';
 export { listOperations as operations };

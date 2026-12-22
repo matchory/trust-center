@@ -4,7 +4,8 @@ import { unzipSync } from 'fflate';
 import { expect, test, type Page } from './fixtures';
 import { eq, inArray } from 'drizzle-orm';
 import { submitRequest } from '../../src/lib/server/access/requests';
-import { seedRule } from '../setup/fixtures';
+import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
+import { seedAgreement, seedRule } from '../setup/fixtures';
 import {
 	addDocumentFile,
 	createCategory,
@@ -16,16 +17,26 @@ import {
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
+	accessGroup,
 	accessRequest,
 	accessRule,
 	documentCategory,
 	document,
 	ndaAcceptance,
+	ndaTemplate,
+	ndaTemplateTranslation,
+	ndaTemplateVersion,
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
-import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
+import {
+	cleanupAccess,
+	gateReadyDocument,
+	seedAccess,
+	signInAs,
+	type AccessSeed
+} from '../helpers/access';
 import { blankPdf, drawnText } from '../helpers/pdf';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -33,10 +44,8 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Auto-approved so verification produces a grant without a human. Unique per
-// run so this file's rule cannot decide another spec's submission.
+// Unique per run, so this file's rule cannot decide another spec's submission.
 const AUTO_DOMAIN = `portal-auto-${Date.now()}.example`;
-// A rule that declines at verification, which mails nobody (task 12's finding).
 const DENY_DOMAIN = `portal-deny-${Date.now()}.example`;
 
 let db: Db;
@@ -44,7 +53,6 @@ let closeDb: () => Promise<void>;
 let documentId: string;
 let ruleId: string;
 let denyRuleId: string;
-// What the P4 cases seed, removed in afterAll whatever happened.
 const seeds: AccessSeed[] = [];
 const submittedEmails: string[] = [];
 
@@ -66,9 +74,7 @@ test.beforeAll(async () => {
 	});
 	await updateDocument(db, documentId, { status: 'published' });
 
-	// A real PDF, not a plausible-looking string: the watermarker refuses bytes
-	// it cannot parse, so a fake fixture would fail the download rather than
-	// exercise it.
+	// A real PDF: the watermarker refuses bytes it cannot parse.
 	const storage = createLocalStorage(process.env.STORAGE_DIR ?? './data/storage');
 	const stored = await storage.put(newStorageKey(), await blankPdf(2));
 
@@ -92,8 +98,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
 	for (const seed of seeds) await cleanupAccess(db, seed);
 	if (submittedEmails.length > 0) {
-		// A verified request goes with its requester, an unverified one by its
-		// address; the confirmation mail by address.
 		await db.delete(accessRequest).where(inArray(accessRequest.submittedEmail, submittedEmails));
 		await db.delete(requester).where(inArray(requester.email, submittedEmails));
 		await db.delete(outboundEmail).where(inArray(outboundEmail.to, submittedEmails));
@@ -104,11 +108,6 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-/**
- * Submits through the server module rather than the form. The form has its own
- * coverage in request.spec.ts, and what every case here is about starts after
- * verification.
- */
 async function signIn(
 	page: Page,
 	domain: string,
@@ -116,8 +115,6 @@ async function signIn(
 	options: { track?: boolean } = {}
 ): Promise<string> {
 	const email = `portal-${randomUUID()}@${domain}`;
-	// On the cleanup list before anything is written, so a sign-in that fails
-	// part-way still leaves nothing behind.
 	if (domain === DENY_DOMAIN || options.track) submittedEmails.push(email);
 
 	const { magicLinkToken } = await submitRequest(db, {
@@ -134,14 +131,8 @@ async function signIn(
 	await page.goto(`/${locale}/access/verify?token=${encodeURIComponent(magicLinkToken)}`);
 	await page.getByTestId('verify-confirm').click();
 
-	// The click's navigation has to land before this returns. Most callers
-	// follow with a retrying assertion and tolerate an in-flight one, but a
-	// caller that follows with `page.goto` does not: the goto cancels the
-	// pending verification POST and requests the gated subtree with no session
-	// cookie yet, which bounces to the *public* request form — and asserting on
-	// that response's headers fails on cache-control rather than on the sign-in
-	// that actually did not happen.
-	await page.waitForURL(new RegExp(`/${locale}/access$`));
+	// A caller's `page.goto` would cancel the pending verification POST and arrive with no session.
+	await page.waitForURL(new RegExp(`/${locale}/access(\\?confirmed=1)?$`));
 
 	return email;
 }
@@ -157,12 +148,11 @@ test('a verified requester lands on the portal and sees the granted document', a
 }) => {
 	const email = await signIn(page, AUTO_DOMAIN);
 
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 	await expect(page.getByTestId('access-identity')).toContainText(email);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toBeVisible();
 	await expect(page.getByTestId('access-download-portal-gated-fixture')).toBeVisible();
 
-	// Exactly one cookie, and only for the gated subtree.
 	const cookies = await context.cookies();
 	expect(cookies).toHaveLength(1);
 	expect(cookies[0]?.name).toBe('__Secure-tc_requester_session');
@@ -172,18 +162,14 @@ test('a verified requester lands on the portal and sees the granted document', a
 
 test('switching locale keeps the requester signed in', async ({ page, context }) => {
 	await signIn(page, AUTO_DOMAIN);
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.getByTestId('locale-switch-en').click();
 
-	// The session cookie is scoped to a locale's own subtree, so switching
-	// language is the one navigation that can silently end a session. It must
-	// carry the requester across rather than dropping them on the request form.
 	await expect(page).toHaveURL(/\/en\/access$/);
 	await expect(page.getByTestId('access-identity')).toBeVisible();
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toBeVisible();
 
-	// Still exactly one cookie, now scoped to the locale actually being read.
 	const cookies = await context.cookies();
 	expect(cookies).toHaveLength(1);
 	expect(cookies[0]?.name).toBe('__Secure-tc_requester_session');
@@ -198,20 +184,25 @@ test('the gated portal is never cached', async ({ page }) => {
 });
 
 test('a requester whose request is still pending sees no documents', async ({ page }) => {
-	// No rule matches this domain, so the decision is `review` — spec §9.3's
-	// "everything else becomes pending". The session exists; the grant does not.
 	await signIn(page, `portal-pending-${Date.now()}.example`, 'de', { track: true });
 
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
+	await expect(page.getByTestId('access-confirmed')).toHaveText(
+		'Ihre E-Mail-Adresse ist bestätigt.'
+	);
+	await expect(page.getByTestId('access-empty')).toHaveText(
+		'Sobald ein Dokument für Sie verfügbar ist, erscheint es hier.'
+	);
 	await expect(page).toHaveURL(/\/de\/access$/);
+	await page.reload();
 	await expect(page.getByTestId('access-empty')).toBeVisible();
+	await expect(page.getByTestId('access-confirmed')).toHaveCount(0);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toHaveCount(0);
 });
 
 test('signing out revokes the session immediately, at the server', async ({ page, context }) => {
 	await signIn(page, AUTO_DOMAIN);
 
-	// Taken before signing out, so the check below is that the *server* stopped
-	// honouring it — not merely that the browser forgot it.
 	const stolen = (await context.cookies()).find(
 		(cookie) => cookie.name === '__Secure-tc_requester_session'
 	);
@@ -243,7 +234,7 @@ test('a spent verification link cannot be replayed', async ({ page }) => {
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
@@ -259,13 +250,10 @@ test('a grant holder downloads a watermarked copy that names them', async ({ pag
 	const response = await page.request.get(href);
 	expect(response.status()).toBe(200);
 	expect(response.headers()['content-disposition']).toMatch(/attachment/);
-	// Every download is audited, so no cache may satisfy one on our behalf.
 	expect(response.headers()['cache-control']).toMatch(/no-store/);
 
 	const body = await response.body();
 
-	// The stored size would truncate the response at the byte the unstamped
-	// file ended, and a browser would report a corrupt download.
 	expect(Number(response.headers()['content-length'])).toBe(body.byteLength);
 
 	const drawn = await drawnText(body);
@@ -275,8 +263,6 @@ test('a grant holder downloads a watermarked copy that names them', async ({ pag
 
 test.describe('your documents (P4)', () => {
 	test('names nobody when the invitation carried only an address', async ({ page, context }) => {
-		// An operator may invite an address and nothing else. The page then read
-		// "Shared with  at ." and promised a name and company on every copy.
 		const seed = await seedAccess(db, { ready: 1, waiting: 0 });
 		seeds.push(seed);
 		await db
@@ -302,9 +288,134 @@ test.describe('your documents (P4)', () => {
 		await signInAs(db, context, seed.requesterId, 'en');
 		await page.goto('/en/access');
 
-		// The waiting row arrives first, so the lead's absence is read on a drawn page.
 		await expect(page.getByTestId(`access-waiting-${seed.waiting[0]!.slug}`)).toBeVisible();
 		await expect(page.getByTestId('access-lead')).toHaveCount(0);
+	});
+
+	test('an agreement with no name in any language reads as "Agreement", never its slug', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		await db
+			.delete(ndaTemplateTranslation)
+			.where(eq(ndaTemplateTranslation.templateId, seed.templateId!));
+		await signInAs(db, context, seed.requesterId, 'en');
+
+		await page.goto('/en/access/agreements');
+		const card = page.getByTestId(`agreement-${seed.agreementSlug}`);
+		await expect(card.getByRole('heading', { level: 2 })).toHaveText('Agreement');
+		await expect(page.getByTestId('agreement-back')).toHaveAttribute('href', '/en/access');
+
+		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agreement');
+		await expect(page).toHaveTitle(/^Agreement/);
+		await expect(page.getByTestId('agreement-typed-name')).toHaveValue('Julie Moreau');
+	});
+
+	test('a document that gains an agreement mid-term waits for it, and opens again', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 2, waiting: 0 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		const [gated, open] = seed.ready;
+		await page.goto('/en/access');
+		await expect(page.getByTestId(`access-download-${gated!.slug}`)).toBeVisible();
+
+		await gateReadyDocument(db, seed, gated!.id);
+		await page.reload();
+		await expect(page.getByTestId(`access-waiting-${gated!.slug}`)).toContainText(
+			'Agreement pending'
+		);
+		await expect(page.getByTestId(`access-download-${open!.slug}`)).toBeVisible();
+		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
+			'1 document needs your acceptance of an agreement'
+		);
+
+		await page.getByTestId(`access-waiting-sign-${gated!.slug}`).click();
+		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
+		await page.getByTestId('agreement-accept').click();
+		await expect(page.getByTestId('agreements-none')).toBeVisible();
+		await page.goto('/en/access');
+		await expect(page.getByTestId(`access-download-${gated!.slug}`)).toBeVisible();
+		await expect(page.getByTestId(`access-waiting-${gated!.slug}`)).toHaveCount(0);
+	});
+
+	test('an agreement with no version in force gives nothing to do, and the document says so', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		await db
+			.update(ndaTemplateVersion)
+			.set({ retiredAt: new Date() })
+			.where(eq(ndaTemplateVersion.templateId, seed.templateId!));
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		const row = page.getByTestId(`access-unavailable-${seed.waiting[0]!.slug}`);
+		await expect(row).toContainText('Not available right now');
+		await expect(row.getByRole('link')).toHaveCount(0);
+		await expect(page.getByTestId('access-unavailable-note')).toContainText(
+			'You do not need to do anything.'
+		);
+		await expect(page.getByTestId('grant-pending-acceptance')).toHaveCount(0);
+		await expect(page.getByTestId('access-nothing')).toHaveCount(0);
+
+		await page.goto(`/en/access/agreements/${seed.templateId}`);
+		await expect(page).toHaveURL(/\/en\/access\/agreements$/);
+		await expect(page.getByTestId('agreements-none')).toBeVisible();
+	});
+
+	test('does not say there is nothing to do while an agreement can be accepted', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 2 });
+		seeds.push(seed);
+		const slug = `access-retired-${randomUUID().slice(0, 8)}`;
+		const { templateId } = await seedAgreement(db, { slug, locales: ['de', 'en'] });
+		const groupId = await createGroup(db, { slug, position: 98, ndaTemplateId: templateId });
+		try {
+			await setDocumentGroups(db, seed.waiting[1]!.id, [groupId]);
+			await db
+				.update(ndaTemplateVersion)
+				.set({ retiredAt: new Date() })
+				.where(eq(ndaTemplateVersion.templateId, templateId));
+			await signInAs(db, context, seed.requesterId, 'en');
+			await page.goto('/en/access');
+
+			await expect(page.getByTestId('grant-pending-acceptance')).toBeVisible();
+			const note = page.getByTestId('access-unavailable-note');
+			await expect(note).toContainText('even once you have accepted');
+			await expect(note).not.toContainText('You do not need to do anything');
+		} finally {
+			await setDocumentGroups(db, seed.waiting[1]!.id, []);
+			await db.delete(accessGroup).where(eq(accessGroup.id, groupId));
+			await db.delete(ndaTemplateVersion).where(eq(ndaTemplateVersion.templateId, templateId));
+			await db.delete(ndaTemplate).where(eq(ndaTemplate.id, templateId));
+		}
+	});
+
+	test('losing the only document to an agreement is not "nothing shared"', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+		seeds.push(seed);
+		await gateReadyDocument(db, seed, seed.ready[0]!.id);
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		await expect(page.getByTestId(`access-waiting-sign-${seed.ready[0]!.slug}`)).toHaveAttribute(
+			'href',
+			'/en/access/agreements'
+		);
+		await expect(page.getByTestId('access-nothing')).toHaveCount(0);
 	});
 
 	test('nobody accepts an agreement that none of their grants asks for', async ({
@@ -316,7 +427,6 @@ test.describe('your documents (P4)', () => {
 		seeds.push(owner, stranger);
 		const path = `/en/access/agreements/${owner.templateId}`;
 
-		// The form's hidden fields as the person it is meant for sees them.
 		await signInAs(db, context, owner.requesterId, 'en');
 		await page.goto(path);
 		const form = page.locator('form:has([name="versionId"])');
@@ -358,7 +468,6 @@ test.describe('your documents (P4)', () => {
 		const [first, second] = seed.ready;
 		const [waiting] = seed.waiting;
 
-		// The header says who is signed in, in place of the request button.
 		await expect(page.getByTestId('access-identity')).toContainText(seed.email);
 		await expect(page.getByTestId('access-sign-out')).toBeVisible();
 		await expect(page.getByTestId('header-request-access')).toHaveCount(0);
@@ -366,14 +475,12 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-lead')).toContainText(
 			'Shared with Julie Moreau at Acme Industrie SA.'
 		);
-		// The waiting document's access has not started, so it does not end with
-		// the two ready ones: the date is when some of them end.
 		await expect(page.getByTestId('access-lead')).toContainText(
 			'Your access to some of these documents ends on'
 		);
 
 		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-			'1 document requires an NDA'
+			'1 document needs your acceptance of an agreement'
 		);
 		await expect(page.getByTestId('access-open-agreements')).toHaveText('Read and accept');
 
@@ -381,7 +488,9 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId(`access-download-${first!.slug}`)).toHaveAccessibleName(
 			`Download PDF, ${first!.title}`
 		);
-		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText('NDA pending');
+		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText(
+			'Agreement pending'
+		);
 		await expect(page.getByTestId(`access-waiting-sign-${waiting!.slug}`)).toHaveAttribute(
 			'href',
 			'/en/access/agreements'
@@ -407,9 +516,6 @@ test.describe('your documents (P4)', () => {
 			expect(await drawnText(bytes)).toContain(seed.email);
 		}
 
-		// Where the archive route sends a person while it is already building as
-		// many as it may. The address can be opened from a bookmark, so the
-		// sentence does not claim that anything is being built.
 		await expect(page.getByTestId('access-bundle-busy')).toHaveCount(0);
 		await page.goto('/en/access?bundle=busy');
 		await expect(page.getByTestId('access-bundle-busy')).toHaveText(
@@ -417,7 +523,6 @@ test.describe('your documents (P4)', () => {
 		);
 		await page.goto('/en/access');
 
-		// "Read and accept" leads to the agreement, named in the reader's language.
 		await page.getByTestId('access-open-agreements').click();
 		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
 		await expect(page.getByTestId('agreement-body')).toBeVisible();
@@ -433,10 +538,8 @@ test.describe('your documents (P4)', () => {
 		await signInAs(db, context, seed.requesterId, 'en');
 		await page.goto('/en/access');
 
-		// The page has rendered its one download before its absence is asserted.
 		await expect(page.getByTestId(`access-download-${seed.ready[0]!.slug}`)).toBeVisible();
 		await expect(page.getByTestId('access-download-all')).toHaveCount(0);
-		// And the route agrees: one file is the single download.
 		expect((await page.request.get('/en/access/documents/all')).status()).toBe(404);
 	});
 
@@ -449,7 +552,7 @@ test.describe('your documents (P4)', () => {
 
 		const nothing = page.getByTestId('access-nothing');
 		await expect(nothing).toBeVisible();
-		await expect(nothing).toContainText('Keine Dokumente für Sie freigegeben');
+		await expect(nothing).toContainText('Derzeit sind keine Dokumente für Sie verfügbar');
 
 		const text = (await page.locator('main').innerText()).toLowerCase();
 		for (const word of [
@@ -466,12 +569,8 @@ test.describe('your documents (P4)', () => {
 		}
 	});
 
-	// One state for every reason there is nothing to show, and the same words
-	// for each: captured once from the declined case and compared exactly, so
-	// the three cannot drift apart.
 	test('declined, still pending and ended all read the same', async ({ page, context }) => {
-		// One page throughout, so every request carries this case's own client
-		// address; the cookie is cleared between outcomes.
+		// One page throughout: only it sends this case's own client address.
 		const nothingText = async (signInWith: () => Promise<void>) => {
 			await context.clearCookies();
 			await signInWith();
@@ -484,10 +583,9 @@ test.describe('your documents (P4)', () => {
 		const declined = await nothingText(async () => {
 			await signIn(page, DENY_DOMAIN, 'en');
 		});
-		expect(declined).toContain('No documents shared with you');
+		expect(declined).toContain('No documents available to you right now');
 
 		const pending = await nothingText(async () => {
-			// No rule matches, so the request waits for a person.
 			await signIn(page, `portal-pending-${Date.now()}.example`, 'en', { track: true });
 		});
 		expect(pending).toBe(declined);
@@ -531,12 +629,12 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 		locale: 'en',
 		linkTtlMinutes: 60
 	});
-	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}`;
+	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}&purpose=verify_request`;
 
 	await page.goto(url);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm your email address');
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/en\/access$/);
+	await expect(page).toHaveURL(/\/en\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
@@ -551,8 +649,6 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 	await expect(page.getByTestId('verify-failed-new')).toHaveAttribute('href', '/en/request');
 });
 
-// Not a test: a look at the gated pages, run on demand with SHOTS=1 and
-// compared with P4 and the request page by eye; `screenshots/` is git-ignored.
 test.describe('screenshots', () => {
 	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
 
@@ -569,7 +665,6 @@ test.describe('screenshots', () => {
 				fullPage: true
 			});
 
-		// A verify link of its own for the confirm and failure states.
 		const email = `portal-shots-${randomUUID()}@${AUTO_DOMAIN}`;
 		submittedEmails.push(email);
 		const { magicLinkToken } = await submitRequest(db, {

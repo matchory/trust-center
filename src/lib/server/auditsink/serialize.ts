@@ -1,17 +1,9 @@
 import { createHash } from 'node:crypto';
 
-/** Bumped when AUDIT_COLUMNS changes, so historical objects stay unambiguous. */
+/** Bump when AUDIT_COLUMNS changes. Version 2 added the agent columns, version 3 the credential. */
 export const SERIALIZATION_VERSION = 3;
 
-/**
- * Every column of audit_event, in the order the wire format emits them.
- *
- * An explicit list rather than reflection over the row: adding a column to
- * audit_event must be a deliberate format-version bump, not a silent change to
- * every future digest (spec §4.1). The drift test in
- * tests/integration/auditsink-reader.test.ts fails if this disagrees with the
- * table.
- */
+/** The wire order: append only, and bump the version, as every digest changes. */
 export const AUDIT_COLUMNS = [
 	'id',
 	'seq',
@@ -25,21 +17,12 @@ export const AUDIT_COLUMNS = [
 	'ua',
 	'request_id',
 	'meta',
-	// Version 2: who acted through which agent (operations spec §Audit
-	// attribution). Appended, so a version 1 reader's keys keep their order.
 	'actor_grant_id',
 	'actor_client_host',
-	// Version 3: which credential of a service principal a call came in on;
-	// sibling of `actor_grant_id`, null for every other actor.
 	'actor_credential_id'
 ] as const;
 
-/**
- * Every value read as text, never through the driver's types (spec §4.1):
- * postgres-js hands back a millisecond-precision Date for a microsecond
- * timestamptz, parses jsonb numerics into IEEE doubles, and returns seq as a
- * string that JSON.stringify would throw on if it were a BigInt.
- */
+/** All text: the driver would cut timestamps to milliseconds and jsonb numbers to doubles. */
 export const AUDIT_SELECT = `
 	id::text AS id,
 	seq::text AS seq,
@@ -68,18 +51,8 @@ export interface AuditRowText {
 	actor_credential_id: string | null;
 }
 
-/**
- * One line per row: keys in AUDIT_COLUMNS order, no insignificant whitespace,
- * LF-terminated, UTF-8.
- *
- * `meta` is spliced in as raw text rather than re-serialized (plan C1). Round
- * tripping it through JSON.parse would convert an arbitrary-precision jsonb
- * numeric to a double — the corruption §4.1 exists to prevent — and jsonb's own
- * key normalization already makes the text deterministic.
- */
+/** `meta` is spliced in as raw text: JSON.parse would turn its numerics into doubles. */
 export function serializeBatch(rows: readonly AuditRowText[]): {
-	/** ArrayBuffer-backed rather than the `ArrayBufferLike` default, so an
-	 * adapter can hand it straight to fetch as a body. */
 	body: Uint8Array<ArrayBuffer>;
 	digest: string;
 } {
@@ -100,29 +73,12 @@ export function serializeBatch(rows: readonly AuditRowText[]): {
 	return { body, digest: createHash('sha256').update(body).digest('hex') };
 }
 
-/**
- * The lines a serialized body is made of, for an adapter that sends one message
- * per row rather than one object per batch.
- *
- * Here rather than in the syslog adapter because `serializeBatch` above defines
- * the terminator; a format change would otherwise update the producer in this
- * file and leave the consumer in another. Splitting the digested bytes, rather
- * than keeping a parallel array of rows, is also what guarantees a stream sink
- * ships exactly what the digest covers.
- */
+/** Splits the digested bytes, so a stream sink ships exactly what the digest covers. */
 export function canonicalLines(body: Uint8Array): string[] {
 	const text = new TextDecoder().decode(body);
-	// One trailing terminator, not "blank lines are noise": an empty batch
-	// serializes to an empty body, and every other line is a JSON object.
 	return text.length === 0 ? [] : text.slice(0, -1).split('\n');
 }
 
-/**
- * The seq span of a batch's rows. Both call sites need it and only one of them
- * can ever be handed an empty list — `rebuildBatch`, after a purge removed
- * every row in a batch's range — so the empty case lives here rather than
- * being remembered at one of two sites.
- */
 export function seqRange(rows: readonly { seq: string }[]): { min: bigint; max: bigint } {
 	if (rows.length === 0) return { min: 0n, max: 0n };
 
@@ -160,8 +116,6 @@ export interface ManifestInput {
 	digest: string;
 }
 
-/** Cursors and seqs are strings: they are bigints, and a JSON number would be
- * a lie above 2^53 in a document an auditor may parse with any tool. */
 export function buildManifest(input: ManifestInput): BatchManifest {
 	return {
 		version: SERIALIZATION_VERSION,

@@ -10,8 +10,8 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Serial: publishes portal content and asserts absence. Only a published public answer is shown,
-// whatever grant the reader holds; each answer carries its own word, so a leak names itself.
+// Serial: publishes content and asserts absence. Each answer has its own word, so a leak names
+// itself.
 
 const WORDS = {
 	public: 'lanternfjord',
@@ -57,7 +57,6 @@ test.beforeAll(async () => {
 		);
 	}
 
-	// A requester with a live grant, for the gated portal.
 	access = await seedAccess(db, { ready: 1, waiting: 0 });
 });
 
@@ -76,13 +75,12 @@ test('only a published public answer reaches the questions page, search and the 
 }) => {
 	const hidden = [WORDS.request, WORDS.nda, WORDS.draft];
 
-	// The public answer renders, so the absence of the others is not an error page.
+	// The public answer first, so the others' absence is not that of an error page.
 	await page.goto('/en/faq');
 	await expect(page.getByTestId(`answer-${slugs.public}`)).toBeVisible();
 	const faq = await page.content();
 	for (const word of hidden) expect(faq, word).not.toContain(word);
 
-	// Search finds the public answer; for each of the others the empty result arrives.
 	await page.goto(`/en/search?q=${WORDS.public}`);
 	await expect(page.getByTestId('search-group-answer')).toBeVisible();
 	for (const word of hidden) {
@@ -91,7 +89,6 @@ test('only a published public answer reaches the questions page, search and the 
 		expect(await page.content(), word).not.toContain(`The ${word} control`);
 	}
 
-	// Signed in with a grant, the gated portal and its data carry none of them.
 	await signInAs(db, context, access!.requesterId, 'en');
 	await page.goto('/en/access');
 	await expect(page.getByTestId(`access-document-${access!.ready[0]!.slug}`)).toBeVisible();

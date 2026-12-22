@@ -17,7 +17,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** A minimal valid endpoint. The cursor is the one column with no default. */
 async function insertEndpoint(overrides: Record<string, unknown> = {}): Promise<string> {
 	const [row] = await db
 		.insert(eventEndpoint)
@@ -51,8 +50,6 @@ describe('event_endpoint', () => {
 		expect(message).toContain('event_endpoint_format_check');
 	});
 
-	// The state lives in two columns, so the constraint says they agree — the
-	// shape subscription's five confirmation columns use.
 	it('rejects enabled = false without a disabled_at', async () => {
 		const message = await rejectionCause(insertEndpoint({ enabled: false }));
 		expect(message).toContain('event_endpoint_disabled_check');

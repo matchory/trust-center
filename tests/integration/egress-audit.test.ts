@@ -32,8 +32,7 @@ afterAll(async () => {
 beforeEach(async () => {
 	await db.delete(eventEndpoint);
 	await db.delete(setting).where(eq(setting.key, CANARY_SETTING_KEY));
-	// An endpoint starts at the current horizon; created while something else
-	// holds it down, it would start below and pick up other files' events.
+	// An endpoint starts at the horizon; held down, it would pick up other files' events.
 	await awaitHorizon(db);
 });
 
@@ -41,11 +40,9 @@ afterEach(async () => {
 	await webhooks.closeAll();
 });
 
-// Sequential rather than random: (endpoint_id, audit_seq) is unique, and a
-// random seq makes a collision a rare flake rather than never.
+// (endpoint_id, audit_seq) is unique, so a random seq could collide.
 let syntheticSeq = 0;
 
-/** One failed attempt in the window, which is the second half of the rule. */
 async function addFailedAttempt(endpointId: string, hoursAgo: number) {
 	syntheticSeq++;
 	await db.execute(sql`
@@ -91,15 +88,9 @@ describe('disableStaleEndpoints', () => {
 		expect(row?.disabledAt).toBeInstanceOf(Date);
 		expect(row?.disabledReason).toBeTruthy();
 
-		// The one exception to §9: safe because by the time it is written that
-		// endpoint is disabled and cannot deliver it, and another endpoint
-		// delivering it is desirable — "your Teams endpoint just went down" is
-		// exactly the notice an operator wants in the channel that still works.
 		expect(await auditCount('event_endpoint.disabled')).toBe(before + 1);
 	});
 
-	// The permanently-dead endpoint that never succeeded once, which a NULL
-	// last_success_at would exempt forever (plan §Smaller corrections).
 	it('disables an endpoint that has never succeeded, measured from created_at', async () => {
 		const endpointId = await createEndpoint(db, [], {
 			createdAt: sql`now() - interval '30 hours'`
@@ -120,11 +111,6 @@ describe('disableStaleEndpoints', () => {
 		expect(row?.enabled).toBe(true);
 	});
 
-	/**
-	 * A quiet endpoint is not a broken one. Without the "at least one attempt in
-	 * the window" half, an operator whose channel simply had no matching events
-	 * for a day would find it disabled.
-	 */
 	it('leaves a quiet endpoint alone when nothing was attempted', async () => {
 		await createEndpoint(db, [], {
 			createdAt: sql`now() - interval '40 hours'`,
@@ -157,11 +143,9 @@ describe('disableStaleEndpoints', () => {
 
 		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, endpointId));
 
-		// Found by audit_event_subject_idx rather than by digging through meta.
 		expect(event?.subjectType).toBe('event_endpoint');
 		expect(event?.actorType).toBe('system');
-		// A Teams Workflows URL carries its shared secret in the query string,
-		// and this table cannot be deleted from (spec §9).
+		// A Teams Workflows URL carries its secret in the query string, and this row cannot be deleted.
 		expect(JSON.stringify(event?.meta)).not.toContain('secret=abc123');
 		expect(JSON.stringify(event?.meta)).not.toContain('hooks.example.test');
 		expect(event?.meta).toMatchObject({ name: 'n8n', format: 'generic' });
@@ -169,30 +153,12 @@ describe('disableStaleEndpoints', () => {
 });
 
 describe('the loop-prevention rule', () => {
-	/**
-	 * GUARD — spec §13's third load-bearing guard, in the counting form it
-	 * names: "a failed delivery writes no audit event, and a day of failures
-	 * writes exactly one".
-	 *
-	 * An audit event written on delivery success or failure would match its own
-	 * endpoint's filter, fan out into a new event_delivery, deliver or fail,
-	 * write another audit event, and recur — an unbounded loop whose first
-	 * symptom is an operator's Teams channel filling at 15-second intervals
-	 * (spec §9).
-	 *
-	 * This drives the **real** delivery path — one 200 then four 500s — before
-	 * the disable, which is what makes it discriminate: `deliverClaimed`'s
-	 * success branch and its failure branch both run here, so a later
-	 * contributor adding a generic "endpoint changed → record
-	 * event_endpoint.updated" next to the `last_success_at` update is caught by
-	 * the count. Verified by doing exactly that and watching this test fail.
-	 */
+	// An event written on delivery would match its own endpoint's filter and loop without end.
+	// Both delivery branches run before the disable, so either one writing an event fails the count.
 	it('writes no audit event for a delivery, and exactly one for the disable', async () => {
 		let calls = 0;
 		const server = await webhooks.serve((_request, response) => {
 			calls++;
-			// The first attempt succeeds so the success branch — the one that
-			// stamps last_success_at — actually executes; the rest fail.
 			response.writeHead(calls === 1 ? 200 : 500).end();
 		});
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
@@ -215,22 +181,17 @@ describe('the loop-prevention rule', () => {
 		const result = await deliverClaimed(db, claimed, deliverOptions(server.port));
 		expect(result).toEqual({ delivered: 1, failed: 4, skipped: 0 });
 
-		// Half one: neither branch of the delivery path is allowed to write.
 		expect(await subjectCount(endpointId)).toBe(0);
 
-		// The success above stamped last_success_at; a day of failures since is
-		// what auto-disable measures.
 		await db
 			.update(eventEndpoint)
 			.set({ lastSuccessAt: new Date(Date.now() - 30 * 60 * 60 * 1000) })
 			.where(eq(eventEndpoint.id, endpointId));
 
-		// Several ticks, as a real day would produce.
 		await disableStaleEndpoints(db);
 		await disableStaleEndpoints(db);
 		await disableStaleEndpoints(db);
 
-		// Half two: exactly one, and it is the disable.
 		expect(await subjectCount(endpointId)).toBe(1);
 		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, endpointId));
 		expect(event?.action).toBe('event_endpoint.disabled');
@@ -244,12 +205,6 @@ describe('checkSigningKeyCanary', () => {
 		expect(await checkSigningKeyCanary(db, 'k'.repeat(32))).toBe('ok');
 	});
 
-	/**
-	 * Restoring a backup into an environment with a different key silently
-	 * re-keys every endpoint, and nothing detects it — the one property a
-	 * stored secret gets for free and derivation otherwise loses. One row, and
-	 * it converts a silent failure into a loud one (spec §7.1).
-	 */
 	it('reports a mismatch when the root key changed', async () => {
 		await checkSigningKeyCanary(db, 'k'.repeat(32));
 		expect(await checkSigningKeyCanary(db, 'j'.repeat(32))).toBe('mismatch');

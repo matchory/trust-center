@@ -7,15 +7,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { scimSecret, scimUser, staffUser } from '../../src/lib/server/db/schema';
 import { createScimUser, reconcileLogin, type ScimActor } from '../../src/lib/server/scim/users';
 
-/**
- * A sign-in and a SCIM update for the same person take their locks in one
- * order: the SCIM records first, then the staff row. A SCIM update locks its
- * record and then, in `enforce`, the person; a sign-in that locked the person
- * first and a record second could deadlock with it (LOGIN-SCIM-LOCK-ORDER).
- *
- * A second connection plays the SCIM update, pausing between its two locks
- * until the sign-in is waiting, which is the interleaving that deadlocks.
- */
+/** A SCIM update locks its record, then the staff row; a sign-in must keep that order. */
 
 let db: Db;
 let close: () => Promise<void>;
@@ -70,7 +62,6 @@ async function provision(userName: string): Promise<string> {
 
 const uniqueName = () => `${randomUUID()}@acme.example`;
 
-/** Backends waiting on a lock in a statement on `scim_user`. */
 async function waitingOnRecords(): Promise<number> {
 	const rows = await db.execute<{ n: string }>(sql`
 		SELECT count(*)::text AS n FROM pg_stat_activity
@@ -79,11 +70,6 @@ async function waitingOnRecords(): Promise<number> {
 	return Number(rows[0]?.n ?? 0);
 }
 
-/**
- * Runs `login` while the holder plays a SCIM update of `recordId`: the record
- * locked, then, once the sign-in waits, the staff row. Deadlocked, Postgres
- * aborts one of the two, and the settled results say which.
- */
 async function raceWithScimUpdate(recordId: string, staffId: string, login: () => Promise<string>) {
 	let recordLocked!: () => void;
 	const isRecordLocked = new Promise<void>((resolve) => (recordLocked = resolve));

@@ -12,18 +12,8 @@ import { auditEvent } from '../../src/lib/server/db/schema';
 import { enrichEvent } from '../../src/lib/server/egress/enrich';
 
 /**
- * The boundary `WITHHELD_META_KEYS` draws, proved on both sides of it.
- *
- * `tests/integration/api-activity.test.ts` proves the `activity:read` half. This
- * file proves the other two readers of `audit_event.meta`: event egress, which
- * publishes to an operator-configured endpoint that may be a third party's chat
- * or automation service, and the audit sink, which is the operator's own
- * verbatim compliance record and must therefore keep everything.
- *
- * The second assertion is as load-bearing as the first. A later reader who finds
- * a withhold list and applies it "for consistency" to the sink turns an
- * attested ledger into a redacted one, and the digest chain would not notice
- * because it covers whatever bytes were shipped.
+ * The audit sink must keep what egress withholds: it is the operator's verbatim record, and its
+ * digest chain would not reveal a redaction.
  */
 
 let db: Db;
@@ -38,8 +28,6 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-	// Nothing to clean: `audit_event` forbids DELETE (drizzle/0003) and this file
-	// writes nothing else.
 	await close();
 });
 
@@ -66,10 +54,7 @@ describe('event egress', () => {
 		const marker = `egress-denied-${crypto.randomUUID()}`;
 		const row = await recordDenial(marker);
 
-		// `staff.login.denied` has no enricher, so this is the fallback path — the
-		// one that carries `meta` verbatim into `data`. An operator subscribing an
-		// endpoint to `staff.*` is a valid filter (`isValidPattern`) and `fanOut`
-		// has no action allow-list, so this event really can reach a webhook.
+		// `staff.login.denied` has no enricher, so its `meta` goes out verbatim.
 		const outcome = await enrichEvent(db, row, CONTEXT);
 		expect(outcome.kind).toBe('model');
 		if (outcome.kind !== 'model') return;
@@ -84,9 +69,6 @@ describe('event egress', () => {
 	});
 
 	it('withholds nothing from an action that declares no withheld key', async () => {
-		// The withhold is per action name, like the declaration it sits beside: an
-		// action nobody has withheld anything for must pass through untouched, or
-		// this becomes a filter that quietly narrows every payload.
 		const marker = `egress-plain-${crypto.randomUUID()}`;
 		await recordEvent(db, {
 			action: 'label.created',
@@ -117,14 +99,9 @@ describe('the audit sink', () => {
 
 		const body = new TextDecoder().decode(serializeBatch(rows).body);
 
-		// The operator's own compliance record, going to the operator's own
-		// bucket. An incident responder reading it after the staff_user row is
-		// gone has nothing else to identify the refused identity with.
 		expect(body).toContain(`sub-${marker}`);
 		expect(body).toContain(`refused-${marker}@partner.example`);
 		expect(body).toContain(`grp-${marker}`);
-		// Stated so the intent survives a refactor of the list: the sink is
-		// deliberately outside it.
 		expect(WITHHELD_META_KEYS['staff.login.denied']).toContain('email');
 	});
 });

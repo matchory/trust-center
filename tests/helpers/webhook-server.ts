@@ -7,12 +7,6 @@ export interface RecordedRequest {
 	body: string;
 }
 
-/**
- * A one-off HTTP receiver on loopback. Exists so delivery, retry and header
- * assertions run against a real socket rather than a mocked `request` — the
- * properties under test here (a refused redirect, a discarded body, a timeout)
- * are all properties of the transport, and a mock would assert the mock.
- */
 export async function startWebhookServer(
 	handler: (request: IncomingMessage, response: ServerResponse) => void
 ): Promise<{
@@ -53,14 +47,6 @@ export async function startWebhookServer(
 	};
 }
 
-/**
- * Owns the lifetime of every fixture server a test starts, so each suite
- * closes them in `afterEach` without repeating the bookkeeping.
- *
- * Lives here rather than beside the egress helpers so the DB-free unit suite
- * can use it too: this module imports `node:http` and nothing else, while
- * `helpers/egress.ts` pulls in the Drizzle schema.
- */
 export function webhookFixture() {
 	const stops: (() => Promise<void>)[] = [];
 
@@ -71,8 +57,7 @@ export function webhookFixture() {
 			return server;
 		},
 		closeAll: async () => {
-			// Copied and cleared first so a failing close cannot leave a stale
-			// entry that the next test's teardown closes a second time.
+			// Cleared first: after a failing close, the next teardown must not retry it.
 			const pending = stops.splice(0);
 			await Promise.all(pending.map((stop) => stop()));
 		}

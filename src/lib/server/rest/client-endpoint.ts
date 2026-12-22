@@ -8,12 +8,6 @@ import { authenticateApi } from './authenticate';
 import { routeProblem, scopeProblem } from './problem';
 import { insufficientScope, problemResponse } from './respond';
 
-/**
- * An endpoint for API clients alone: the activity feed and facts. Not
- * operations, because those have nothing to do with access and facts feed
- * access rules. A person's agent is refused: these scopes are granted to a
- * client, and no person's role stands for them.
- */
 export async function clientEndpoint(
 	event: RequestEvent,
 	scope: Scope,

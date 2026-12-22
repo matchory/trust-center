@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
+import { closeErasedRequests } from '../../src/lib/server/access/requests';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -33,9 +34,6 @@ import { seedStaff } from '../setup/fixtures';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { purgeRequester } from '../../src/lib/server/purge';
 
-// `purgeRequester` deletes the acceptance-record objects a requester owns. This
-// requester has none, so the adapter is never asked for anything — the same
-// stand-in `purge.test.ts` uses under the name `noStorage`.
 const noStorage = createLocalStorage('./data/storage');
 
 let db: Db;
@@ -51,8 +49,6 @@ const marker = randomUUID();
 beforeAll(() => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
-	// Analytics names documents and groups by their default-locale name, which
-	// is configuration (`getConfig().defaultLocale`).
 	Object.assign(process.env, {
 		DATABASE_URL: url,
 		BASE_URL: 'https://trust.example.com',
@@ -67,31 +63,16 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-	// audit_event rows cannot be deleted (drizzle/0003-0004 block DELETE), so
-	// this file's download events outlive it. Nothing below reads `marker` —
-	// isolation comes from the unique slug each fixture document is seeded with,
-	// and from asserting on deltas rather than on absolute totals. `marker`
-	// stays in the seeded `meta` as a way to find these rows by hand.
-	// Children before parents: access_request_document before access_request,
-	// access_request before requester.
+	// Children before parents. The download events stay: `audit_event` refuses DELETE.
 	await db
 		.delete(accessRequestDocument)
 		.where(inArray(accessRequestDocument.requestId, createdRequestIds));
 	await db.delete(accessRequest).where(inArray(accessRequest.id, createdRequestIds));
-	// Deleting the requesters cascades their grants (and with them every
-	// access_grant_tier / _group / _document row) and their acceptances, which is
-	// what lets the group and template rows below go at all: access_grant_group
-	// references access_group under RESTRICT, and nda_acceptance references
-	// nda_template_version under RESTRICT. Enumerated before writing rather than
-	// discovered one failure at a time (CLAUDE.md).
+	// Cascades grants and acceptances, whose RESTRICT references would block the group and version deletes.
 	await db.delete(requester).where(inArray(requester.id, createdRequesterIds));
 	await db.delete(document).where(inArray(document.id, createdDocumentIds));
 	await db.delete(documentCategory).where(inArray(documentCategory.id, createdCategoryIds));
 	await db.delete(accessGroup).where(inArray(accessGroup.id, createdGroupIds));
-	// Versions before templates, and both scoped: `nda-templates.test.ts` still
-	// sweeps these two tables wholesale (backlog NDA-TEMPLATES-SWEEP), and a
-	// version left behind here would make that file's delete fail on the
-	// RESTRICT rather than this one.
 	await db
 		.delete(ndaTemplateVersion)
 		.where(inArray(ndaTemplateVersion.templateId, createdTemplateIds));
@@ -130,10 +111,7 @@ async function seedRequester(): Promise<string> {
 }
 
 async function seedRequest(requesterId: string, status: string): Promise<string> {
-	// access_request_verification_check (drizzle/access.ts) requires an
-	// unverified row to carry a submitted email and no requester, and every
-	// other status to carry a requester and no submitted email — so 'unverified'
-	// cannot reuse the seeded requester id the way every other status does.
+	// `access_request_verification_check`: unverified has an email and no requester, any other the reverse.
 	const [row] = await db
 		.insert(accessRequest)
 		.values(
@@ -155,7 +133,6 @@ async function seedGroup(slug: string): Promise<string> {
 	return row!.id;
 }
 
-/** A published template with one version — the shape an acceptance references. */
 async function seedTemplateVersion(
 	slug: string,
 	version: number
@@ -173,11 +150,7 @@ async function seedTemplateVersion(
 	return { templateId: template!.id, versionId: row!.id };
 }
 
-/**
- * A grant with its three scope sets. `expiresAt` is set rather than left null
- * because `access_grant_inert_check` requires one of the two, and a live grant
- * is the case these scope assertions are about.
- */
+// `access_grant_inert_check` requires `expiresAt` or `acceptanceDueAt`.
 async function seedGrant(
 	requesterId: string,
 	scope: { tiers?: string[]; groupIds?: string[]; documentIds?: string[] } = {}
@@ -221,8 +194,6 @@ async function seedAcceptance(
 			typedName: 'A Person',
 			email: `analytics-${randomUUID()}@acme.example`,
 			company: 'Acme GmbH',
-			// Denormalized at acceptance time and never blanked by a purge, which
-			// is the whole point of the erasure case below.
 			companyDomain: 'acme.example',
 			templateSha256: sha256
 		})
@@ -230,12 +201,6 @@ async function seedAcceptance(
 	return row!.id;
 }
 
-/**
- * A `document.downloaded` event, shaped exactly as `delivery/serve.ts` writes
- * one. `at` defaults to now and `actorId` to null, which is what the window
- * cases and the attribution cases respectively need — spelling the row out at
- * a call site meant the `meta` key set was written four times in this file.
- */
 async function seedDownload(
 	documentId: string,
 	tier: string,
@@ -253,10 +218,7 @@ async function seedDownload(
 }
 
 describe('downloads', () => {
-	// A delta, like the case below: the totals and `top` span every file's
-	// downloads in the shared database. Whether this file's two documents reach
-	// `top`'s ten is up to the other files, so the ranking is asserted as an
-	// order over whatever `top` holds, which is never fewer than these two.
+	// Deltas and relative order only: other files' downloads are in the totals and in `top`.
 	it('splits public from gated and ranks documents, inside the window', async () => {
 		const publicDoc = await seedDocument(`analytics-public-${randomUUID()}`);
 		const gatedDoc = await seedDocument(`analytics-gated-${randomUUID()}`);
@@ -275,14 +237,7 @@ describe('downloads', () => {
 		expect(counts).toEqual([...counts].sort((a, b) => b - a));
 	});
 
-	// The bound is the whole design (spec §2): a scan that is not bounded by the
-	// window is one bounded by the deployment's age.
-	//
-	// Asserted as a `publicCount` delta, not as absence from `result.top`: `top`
-	// is `LIMIT 10` ordered by count, so once ten other documents have a
-	// download inside the window, an out-of-window row is absent from it however
-	// the bound behaves — the assertion would go quietly vacuous. A count that
-	// must not move cannot.
+	// A count delta: absence from `top` (LIMIT 10) would pass once ten other documents rank above it.
 	it('excludes an event one second outside the window', async () => {
 		const doc = await seedDocument(`analytics-old-${randomUUID()}`);
 		const outside = new Date(windowStart(7).getTime() - 1000);
@@ -305,17 +260,23 @@ describe('funnel', () => {
 		const result = await funnel(db, 30);
 
 		expect(result.submitted).toBeGreaterThanOrEqual(3);
-		// No existing test required `verified` to increase, so this would pass
-		// against an implementation that hardcoded `verified: 0`. All three
-		// requests seeded above are verified (none is 'unverified').
 		expect(result.verified).toBeGreaterThanOrEqual(2);
 		expect(result.approved).toBeGreaterThanOrEqual(1);
 		expect(result.denied).toBeGreaterThanOrEqual(1);
 	});
 
-	// `unverified` is a submission nobody proved control of. Counting it as
-	// verified would make the funnel's first drop-off invisible, which is the
-	// most interesting number on it.
+	it('does not count the request an erasure closed as denied', async () => {
+		const person = await seedRequester();
+		await seedRequest(person, 'pending');
+		await seedRequest(person, 'denied');
+		const before = await funnel(db, 30);
+
+		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, person));
+		await closeErasedRequests(db);
+
+		expect(await funnel(db, 30)).toEqual(before);
+	});
+
 	it('does not count an unverified request as verified', async () => {
 		const person = await seedRequester();
 		const before = await funnel(db, 30);
@@ -365,12 +326,6 @@ describe('companyDetail', () => {
 		expect(detail.requesters.some((row) => row.id === person)).toBe(true);
 	});
 
-	/**
-	 * Fix round 1, spec §4: naming the people and naming the downloads and never
-	 * joining them defeats the report's whole purpose — "who at your company
-	 * accessed which documents, and when." Each download must carry the
-	 * requester who made it.
-	 */
 	it('attributes a download to the requester who made it', async () => {
 		const person = await seedRequester();
 		const doc = await seedDocument(`analytics-attributed-${randomUUID()}`);
@@ -384,13 +339,6 @@ describe('companyDetail', () => {
 		expect(row?.requesterName).toBe('A Person');
 	});
 
-	/**
-	 * `document` rows are hard-deleted, and an `innerJoin` dropped the download
-	 * with them — so the report was silently incomplete for its subject while
-	 * its own disclosure paragraph named erasure as the only reason a download
-	 * could be missing. The row survives, named by the id the event itself
-	 * carries, and prefixed so nobody reads a bare uuid as a document's name.
-	 */
 	it('keeps a download whose document was deleted afterwards, named by its id', async () => {
 		const person = await seedRequester();
 		const doc = await seedDocument(`analytics-deleted-${randomUUID()}`);
@@ -406,14 +354,6 @@ describe('companyDetail', () => {
 		expect(row?.requesterName).toBe('A Person');
 	});
 
-	/**
-	 * Spec §4.1, and the test this whole subsystem most needs. Erasure empties
-	 * `company_domain` and nulls `actor_id`, so an erased requester leaves the
-	 * company entirely while their downloads stay in the ledger unattributed.
-	 * The consequence — a global total that does not move and an attributed
-	 * total that drops — is what the report has to state in words, and it is a
-	 * discrepancy somebody would otherwise "fix".
-	 */
 	it('drops an erased requester from the company but keeps their downloads in the ledger', async () => {
 		const person = await seedRequester();
 		const doc = await seedDocument(`analytics-erasure-${randomUUID()}`);
@@ -425,9 +365,7 @@ describe('companyDetail', () => {
 		expect((await companyDetail(db, 'acme.example')).requesters.some((r) => r.id === person)).toBe(
 			true
 		);
-		// Establish the baseline the post-purge assertion below is compared
-		// against — without it, an always-empty `downloads` array would pass
-		// that assertion identically, and it would never be able to fail.
+		// The baseline: without it an always empty `downloads` would pass the check after the purge.
 		expect(
 			(await companyDetail(db, 'acme.example')).downloads.some((row) =>
 				row.slug.startsWith('analytics-erasure-')
@@ -444,17 +382,11 @@ describe('companyDetail', () => {
 		const after = await downloads(db, 30);
 		const detail = await companyDetail(db, 'acme.example');
 
-		// The event survives: it is the compliance record.
 		expect(after.gatedCount).toBe(before.gatedCount);
-		// The person does not: they no longer match the domain at all.
 		expect(detail.requesters.some((row) => row.id === person)).toBe(false);
-		// And their download is no longer attributed to the company.
 		expect(detail.downloads.some((row) => row.slug.startsWith('analytics-erasure-'))).toBe(false);
 	});
 
-	// Design §4: "each access grant, with its scope". All three sets on one
-	// grant, because `access.ts` is explicit that none implies another — a query
-	// that read only tiers would pass a fixture carrying only tiers.
 	it('carries all three of a grant’s scope sets, groups named by slug', async () => {
 		const person = await seedRequester();
 		const groupSlug = `analytics-grp-${randomUUID()}`;
@@ -473,13 +405,10 @@ describe('companyDetail', () => {
 
 		expect(grant).toBeDefined();
 		expect(grant!.tiers).toEqual(['request']);
-		// The slug, not the uuid: an auditor can read one and not the other.
 		expect(grant!.groupSlugs).toEqual([groupSlug]);
 		expect(grant!.documentCount).toBe(2);
 	});
 
-	// A person reads things by name, not slug (12 Dec 2026). The report has no
-	// reader's locale, so it takes the default one (`de` here).
 	it('names documents, groups and agreements by their default-locale name', async () => {
 		const person = await seedRequester();
 		const docSlug = `analytics-named-${randomUUID()}`;
@@ -506,8 +435,6 @@ describe('companyDetail', () => {
 		await db.insert(accessRequestDocument).values({ requestId: request, documentId: docId });
 
 		const asked = await demand(db, 30);
-		// The ranking keys on the slug, which a title is not unique enough to be;
-		// the insights page names it from there.
 		expect(asked.find((row) => row.slug === docSlug)?.requests).toBe(1);
 		const detail = await companyDetail(db, 'acme.example');
 		expect(detail.grants.find((row) => row.id === grantId)?.groupSlugs).toEqual([groupName]);
@@ -531,23 +458,8 @@ describe('companyDetail', () => {
 		expect(acceptance!.typedName).toBe('A Person');
 	});
 
-	/**
-	 * The reason `companyDetail` filters acceptances by requester id and not by
-	 * `nda_acceptance.company_domain`, proved rather than argued.
-	 *
-	 * That column exists, is indexed, and is the obvious filter — and it is a
-	 * trap. `purgeRequester` blanks `requester.company_domain` but deliberately
-	 * leaves `nda_acceptance`'s identity columns standing (Art. 17(3)(e), stated
-	 * in purge.ts), `company_domain` among them. So the acceptance row still says
-	 * `acme.example` after the purge, and a domain-keyed query would put an
-	 * erased person's typed name into the one document spec §4.1 promises they
-	 * are absent from.
-	 *
-	 * The assertion that the row survives is what makes the other one mean
-	 * something: without it this passes identically against an implementation
-	 * that simply deleted the acceptance, which is the behaviour purge.ts
-	 * explicitly refuses.
-	 */
+	// A purge blanks `requester.company_domain` but keeps `nda_acceptance.company_domain` as evidence,
+	// so a report filtered by the latter would name an erased person.
 	it('drops an erased requester’s acceptance from the report while the record survives', async () => {
 		const person = await seedRequester();
 		const staffId = await seedStaff(db);
@@ -570,12 +482,9 @@ describe('companyDetail', () => {
 			.from(ndaAcceptance)
 			.where(eq(ndaAcceptance.id, acceptanceId));
 
-		// The record is retained in full, domain column included — this is what
-		// makes a domain-keyed filter a leak rather than a style preference.
 		expect(surviving?.domain).toBe('acme.example');
 		expect(surviving?.typedName).toBe('A Person');
 
-		// And it is absent from the report all the same.
 		const detail = await companyDetail(db, 'acme.example');
 		expect(detail.acceptances.some((row) => row.id === acceptanceId)).toBe(false);
 	});

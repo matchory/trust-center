@@ -49,8 +49,7 @@ describe('tools/check-bounds.js', () => {
 	it('finds a stored value past its bound, counted as the operations count it, and nothing else', async () => {
 		const tooLong = await seed('x'.repeat(201));
 		const atBound = await seed('x'.repeat(200));
-		// 101 characters outside the BMP: 101 code points, 202 UTF-16 units,
-		// which is what zod's `.max(200)` counts.
+		// 101 code points but 202 UTF-16 units, which is what zod's `.max(200)` counts.
 		const astral = await seed('\u{1F600}'.repeat(101));
 		await db.insert(subprocessorTranslation).values({
 			subprocessorId: atBound,
@@ -59,7 +58,6 @@ describe('tools/check-bounds.js', () => {
 			dataCategories: 'Kontaktdaten'
 		});
 
-		// Every check's query runs, so a table or a column named wrong fails here.
 		const findings = ((await findOverBounds(client)) as Finding[]).filter((finding) =>
 			[tooLong, atBound, astral].some((id) => finding.row.startsWith(id))
 		);

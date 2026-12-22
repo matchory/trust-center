@@ -3,8 +3,7 @@ import { CONTROL_STATUSES, DOCUMENT_TIERS, UPDATE_KINDS } from '../../src/lib/co
 import { getLocale, overwriteGetLocale } from '../../src/lib/paraglide/runtime.js';
 import { controlStatusLabel, tierLabel, updateKindLabel } from '../../src/lib/portal/words';
 
-// The unit suite runs outside `hooks.server.ts`'s AsyncLocalStorage, so the
-// locale is pinned per case; restoring the original keeps it from leaking.
+// The locale is pinned per case: outside the hook's AsyncLocalStorage the environment would decide.
 const originalGetLocale = getLocale;
 
 afterEach(() => {

@@ -3,30 +3,41 @@ import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+// `style-src 'self'` refuses the announcer's inline style; its rules live in `app.css` instead.
+const ANNOUNCER_STYLE = /\n\t\tstyle="position: absolute;[^"]*"/;
+function announcerWithoutInlineStyle(): Plugin {
+	return {
+		name: 'announcer-without-inline-style',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!id.includes('@sveltejs/kit/src/runtime/components/root.svelte')) return null;
+			if (!ANNOUNCER_STYLE.test(code)) {
+				throw new Error(
+					"SvelteKit's route announcer no longer has the inline style this plugin strips; " +
+						'check root.svelte and drop or update announcerWithoutInlineStyle.'
+				);
+			}
+			return code.replace(ANNOUNCER_STYLE, '');
+		}
+	};
+}
 
 export default defineConfig({
-	// @lucide/svelte ships its icons as raw `.svelte` source behind the package's `svelte`
-	// export condition — its `.js` entry points are thin wrappers that themselves
-	// `import ... from './icon-name.svelte'`. vite-plugin-svelte only auto-noExternals `svelte`
-	// itself, not third-party Svelte component packages, so in dev SvelteKit's SSR module
-	// loader leaves this package external and hands Node a raw `.svelte` file to `import()`,
-	// which Node's ESM loader rejects with ERR_UNKNOWN_FILE_EXTENSION. `vite build` bundles
-	// every SSR dependency regardless of externalization, so production was never affected —
-	// only `pnpm dev` 500s. noExternal forces Vite to process the package (and its `.svelte`
-	// files) through the Svelte plugin in dev too.
+	// Node can import neither when Vite externalizes them: lucide ships raw `.svelte` files, and the
+	// drag-and-drop package's subpaths are directories without an `exports` map.
 	ssr: {
-		noExternal: ['@lucide/svelte']
+		noExternal: ['@lucide/svelte', '@atlaskit/pragmatic-drag-and-drop']
 	},
 	plugins: [
+		announcerWithoutInlineStyle(),
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
 			// The default, virtual modules, exists only inside Vite's plugin, which Vitest runs without.
 			outputStructure: 'message-modules'
-			// No `strategy`: hooks.server.ts and hooks.client.ts both overwrite Paraglide's locale
-			// resolver, so any strategy configured here is dead configuration.
-			// See src/lib/i18n/compiled.ts.
+			// No `strategy`: both hooks overwrite Paraglide's locale resolver.
 		}),
 		tailwindcss(),
 		sveltekit({
@@ -37,7 +48,8 @@ export default defineConfig({
 					'default-src': ['self'],
 					'script-src': ['self'],
 					'style-src': ['self'],
-					'img-src': ['self', 'data:'],
+					// `blob:` for the logo preview. Only script of our own origin can create one.
+					'img-src': ['self', 'data:', 'blob:'],
 					'font-src': ['self'],
 					'connect-src': ['self'],
 					'form-action': ['self'],
@@ -46,22 +58,14 @@ export default defineConfig({
 					'frame-ancestors': ['none']
 				}
 			},
-			// The framework's cross-site form check is off, and '*' is the only switch
-			// it has: it refuses every form POST without the app's own Origin, and
-			// an OAuth client posts a form to `/auth/oauth/token` from a terminal with no
-			// Origin at all. `hooks.server.ts` applies the same rule to every route
-			// but the token and revocation endpoints (`isCrossSiteFormRequest`).
-			// Removing that check without removing this line leaves every form
-			// action open to forgery.
+			// Off because OAuth clients post forms with no Origin. `isCrossSiteFormRequest` in
+			// `hooks.server.ts` replaces it: without that, every form action is open to forgery.
 			csrf: { trustedOrigins: ['*'] },
 			compilerOptions: {
-				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			// adapter-node: the product ships as one container behind whatever reverse proxy the operator
-			// already runs.
 			adapter: adapter()
 		})
 	]

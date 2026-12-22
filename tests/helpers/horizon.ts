@@ -3,24 +3,13 @@ import { sql } from 'drizzle-orm';
 import { currentHorizon } from '../../src/lib/server/audit';
 import type { Db } from '../../src/lib/server/db';
 
-// The audit log's readers (the audit sink, egress fan-out, the activity API)
-// read only below the horizon: the oldest transaction still open anywhere on
-// the server. These two let a test wait for it, and hold it on purpose.
-
 /**
- * Waits until every transaction that began before the call has ended, so each
- * row written so far sits below the horizon the readers filter on. A
- * transaction open anywhere on the server holds the horizon back for as long
- * as it runs, and the reader then rightly leaves a just-written row for a
- * later tick: a test that expects it in this tick has to wait first.
- *
- * Gives up after `timeoutMs` with the holders' own description, so a test
- * that fails here says what held the horizon instead of returning no batch.
+ * Audit readers see only rows below the oldest transaction open anywhere on the server, so a test
+ * that expects a just-written row must wait for the transactions that began before it.
  */
 export async function awaitHorizon(db: Db, timeoutMs = 10_000): Promise<void> {
-	// An id assigned now, not the snapshot's xmax: xmax counts only completed
-	// transactions, so a holder still running would sit at the target and be
-	// waited past. Every id below this one was handed out before the call.
+	// An id assigned now, not the snapshot's xmax: xmax counts only completed transactions, so a
+	// running holder would be waited past.
 	const [row] = (await db.execute(sql`SELECT pg_current_xact_id()::text AS target`)) as unknown as {
 		target: string;
 	}[];
@@ -41,12 +30,6 @@ export async function awaitHorizon(db: Db, timeoutMs = 10_000): Promise<void> {
 	}
 }
 
-/**
- * Opens a transaction on its own connection and holds an id until released,
- * which keeps the horizon below every row written meanwhile. `marker` is the
- * connection's application_name, which awaitHorizon reports when it gives up.
- * Release is safe to call more than once.
- */
 export async function holdHorizon(
 	url: string,
 	marker = 'hold-horizon'

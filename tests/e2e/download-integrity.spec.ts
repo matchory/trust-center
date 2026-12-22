@@ -20,8 +20,6 @@ import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers
 import { blankPdf } from '../helpers/pdf';
 import { storage } from '../helpers/theme';
 
-// Over HTTP: which methods reach a GET handler is the framework's decision.
-
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -52,7 +50,6 @@ async function storePdf(keys: string[]) {
 	return stored;
 }
 
-/** A published public document with one English file; returns that file's id. */
 async function seedPublicDocument(): Promise<{
 	documentId: string;
 	fileId: string;
@@ -118,7 +115,6 @@ test('a replaced file is no longer served by its old id, on the public or the ga
 	expect((await page.request.get(`/api/documents/${publicCurrent}`)).status()).toBe(200);
 	expect((await page.request.get(`/en/access/documents/${gatedCurrent}`)).status()).toBe(200);
 
-	// A superseded id answers as an unknown one does.
 	const unknown = await page.request.get(`/api/documents/${randomUUID()}`);
 	expect(unknown.status()).toBe(404);
 
@@ -168,7 +164,6 @@ test('a request that downloads nothing records no download', async ({ page, cont
 		.soft(await downloadEvents(bundled), 'cross-site GET /en/access/documents/all')
 		.toBe(before);
 
-	// A real download is recorded at once, so the counts above were not read too early.
 	before = await downloadEvents([gated]);
 	const real = await page.request.get(`/en/access/documents/${gated}`);
 	expect(real.status()).toBe(200);

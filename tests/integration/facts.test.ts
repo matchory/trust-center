@@ -19,31 +19,23 @@ import { seedStaff } from '../setup/fixtures';
 let db: Db;
 let close: () => Promise<void>;
 
-// Every label and client this file creates, so `afterAll` can remove exactly
-// what it added. `domain_label.asserted_by` and `service_principal.created_by_staff_id` both
-// reference rows this file mints with no cascade, and other suites' resets
-// (e.g. `nda-delivery.test.ts`) delete `staff_user` unscoped — a
-// left-behind row here is what turned that delete into a 23503 last time.
+// A leftover client pins its staff row and fails another file's unscoped `staff_user` delete.
 const createdLabelIds: string[] = [];
 const createdClientIds: string[] = [];
 
 beforeAll(() => {
-	// `TEST_DATABASE_URL`, not `DATABASE_URL`: the global setup mints a fresh
-	// database per run and puts it here. Every integration file opens it this way.
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
 });
 
 afterAll(async () => {
-	// Children before parents: facts before the clients/labels they reference.
 	await db.delete(domainLabel).where(inArray(domainLabel.labelId, createdLabelIds));
 	await deleteApiClients(db, createdClientIds);
 	await db.delete(label).where(inArray(label.id, createdLabelIds));
 	await close();
 });
 
-/** An API client scoped to the labels named, and the keys it may assert. */
 type Caller = Pick<TestClient, 'principalId' | 'credentialId'>;
 
 async function scopedClient(keys: string[]): Promise<{ caller: Caller; keys: string[] }> {
@@ -90,8 +82,6 @@ describe('assertFacts', () => {
 		});
 		expect(asserted).toHaveLength(1);
 
-		// A no-op second PUT must not narrate a retraction either — nothing left
-		// the set, so nothing transitioned on that side.
 		const retracted = await queryEvents(db, {
 			action: 'api.fact.retracted',
 			actorId: caller.principalId
@@ -114,13 +104,9 @@ describe('assertFacts', () => {
 		});
 		expect(events).toHaveLength(1);
 		expect(events[0]?.actorType).toBe('service');
-		// The whole point of Important 1: a retracted event must carry the same
-		// `label` in `meta` an asserted event does, not just the pattern.
 		expect(events[0]?.meta).toEqual({ pattern, label: keys[1] });
 	});
 
-	// Spec §5.3's whole point: a declarative PUT and a scoped client contradict
-	// each other without this bound.
 	it('leaves a label outside the client authority standing, and still reports it', async () => {
 		const outsider = await scopedClient(['partner']);
 		const insider = await scopedClient(['customer']);
@@ -141,8 +127,6 @@ describe('assertFacts', () => {
 		expect(new Set(result.labels)).toEqual(new Set([...insider.keys, ...outsider.keys]));
 	});
 
-	// The CRM-syncs-an-empty-set scenario the declarative design is built
-	// around: a domain that no longer matches anything the caller tracks.
 	it('retracts every label within authority when the caller declares an empty set, leaving the rest', async () => {
 		const outsider = await scopedClient(['partner']);
 		const insider = await scopedClient(['customer']);
@@ -168,8 +152,6 @@ describe('assertFacts', () => {
 		expect(await readFacts(db, pattern)).toEqual({ pattern, labels: [] });
 	});
 
-	// Ruling B. Silently dropping it would let a CRM believe it set a label
-	// while nothing ever said otherwise — spec §12.1's hardest failure to notice.
 	it('refuses a known label the client may not assert, without writing anything', async () => {
 		const other = await scopedClient(['partner']);
 		const { caller, keys } = await scopedClient(['customer']);
@@ -195,19 +177,12 @@ describe('deleteFact', () => {
 		expect(await deleteFact(db, { id: row!.id, staffId })).toBe(true);
 		expect(await readFacts(db, pattern)).toEqual({ pattern, labels: [] });
 
-		// Controller ruling on this task: all three fact events name the
-		// *label* as their subject (never the `domain_label` row), so a
-		// label's history stays whole under `queryEvents`'s
-		// `(subjectType, subjectId)` filter. `deleteFact` returns the deleted
-		// row's `labelId` rather than requiring a second lookup here.
 		const labelId = (await labelsByKey(db, keys)).get(keys[0]!)!;
 		const [event] = await queryEvents(db, { action: 'api.fact.deleted', subjectId: labelId });
 		expect(event?.actorType).toBe('staff');
 		expect(event?.actorId).toBe(staffId);
 	});
 
-	// The log is append-only, so an event describing a deletion that did not
-	// happen is permanent. D1 learned this on `revokeToken`.
 	it('does not narrate a deletion that did not happen', async () => {
 		const staffId = await seedStaff(db);
 		const id = randomUUID();
@@ -217,9 +192,6 @@ describe('deleteFact', () => {
 	});
 });
 
-// The lookup matches stored patterns by equality against lowercase candidates,
-// so a pattern written any other way would stop matching without a word. The
-// writer normalises; the database refuses whatever did not come through it.
 describe('domain_label.pattern', () => {
 	it.each(['Acme.example', ' acme.example', 'acme.example '])(
 		'refuses %j, which is not in normal form',
@@ -231,7 +203,6 @@ describe('domain_label.pattern', () => {
 				.where(eq(servicePrincipalLabel.principalId, caller.principalId));
 			const row = { labelId: held!.labelId, assertedBy: caller.principalId };
 
-			// The same fact in normal form is accepted, so the refusal is the spelling's.
 			await db.insert(domainLabel).values({ ...row, pattern: pattern.trim().toLowerCase() });
 			expect(await rejectionCause(db.insert(domainLabel).values({ ...row, pattern }))).toContain(
 				'domain_label_pattern_normal'

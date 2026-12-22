@@ -6,12 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The document operations (operations spec §Operations), files excepted: the
- * console's actions, one to one, so their audit events are the console's
- * events, plus the concurrency check and the agent modes the console never
- * needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -54,8 +48,7 @@ const groups: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Documents first: they reference the categories, and their group rows and
-	// files cascade with them.
+	// Documents first: they reference the categories.
 	if (documents.length > 0) {
 		await db.delete(schema.document).where(inArray(schema.document.id, documents));
 	}
@@ -160,13 +153,16 @@ async function newCategory(): Promise<string> {
 	return row!.id;
 }
 
-async function newGroup(): Promise<string> {
+async function newGroup(names: Record<string, string> = {}): Promise<string> {
 	const { db, schema } = await modules();
 	const [row] = await db
 		.insert(schema.accessGroup)
 		.values({ slug: `ops-docs-grp-${randomUUID().slice(0, 8)}` })
 		.returning({ id: schema.accessGroup.id });
 	groups.push(row!.id);
+	for (const [locale, name] of Object.entries(names)) {
+		await db.insert(schema.accessGroupTranslation).values({ groupId: row!.id, locale, name });
+	}
 	return row!.id;
 }
 
@@ -195,7 +191,6 @@ function updateInput(current: AdminDocument, overrides: Record<string, unknown> 
 		slug: current.slug,
 		categoryId: current.categoryId,
 		tier: current.tier,
-		position: current.position,
 		groupIds: current.groupIds,
 		...overrides
 	};
@@ -244,6 +239,45 @@ describe('document operations', () => {
 		expect(JSON.stringify(read)).not.toContain(stored.key);
 	});
 
+	it('dates a document for visitors by what they see, not by its groups', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const past = new Date('2026-01-01T00:00:00Z');
+		const created = await newDocument(inConsole(id), 'request');
+		const shownDate = async () => {
+			const [row] = await db
+				.select({ at: schema.document.contentChangedAt })
+				.from(schema.document)
+				.where(eq(schema.document.id, created.id));
+			await db
+				.update(schema.document)
+				.set({ contentChangedAt: past })
+				.where(eq(schema.document.id, created.id));
+			return row!.at;
+		};
+		const update = async (overrides: Record<string, unknown>) =>
+			run(
+				'documents.update',
+				inConsole(id),
+				updateInput(await get(inConsole(id), created.id), overrides)
+			);
+		await shownDate();
+
+		await update({ groupIds: [await newGroup()] });
+		expect(await shownDate()).toEqual(past);
+		await update({ slug: `${created.slug}-moved` });
+		expect((await shownDate()).getTime()).toBeGreaterThan(past.getTime());
+		await update({ tier: 'nda' });
+		expect((await shownDate()).getTime()).toBeGreaterThan(past.getTime());
+		const now = await get(inConsole(id), created.id);
+		await run('documents.set_translations', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: now.updatedAt,
+			translations: { de: { title: 'Neu' } }
+		});
+		expect((await shownDate()).getTime()).toBeGreaterThan(past.getTime());
+	});
+
 	it('update writes document.updated with groupIds, and sets the access groups', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id), 'request');
@@ -252,10 +286,10 @@ describe('document operations', () => {
 		const updated = (await run(
 			'documents.update',
 			inConsole(id),
-			updateInput(created, { position: 3, groupIds: [groupId] })
+			updateInput(created, { groupIds: [groupId] })
 		)) as AdminDocument;
 
-		expect(updated).toMatchObject({ position: 3, groupIds: [groupId] });
+		expect(updated).toMatchObject({ groupIds: [groupId] });
 		const [event] = await events('document.updated', created.id);
 		expect(event).toMatchObject({
 			actorId: id,
@@ -263,11 +297,11 @@ describe('document operations', () => {
 				slug: created.slug,
 				categoryId: created.categoryId,
 				tier: 'request',
-				position: 3,
 				groupIds: [groupId]
 			}
 		});
 		expect(event!.meta).not.toHaveProperty('confirmedVia');
+		expect(event!.meta).not.toHaveProperty('position');
 	});
 
 	it('moving a published document to the public tier through an agent needs confirmation; the same change on a draft runs', async () => {
@@ -287,23 +321,24 @@ describe('document operations', () => {
 		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
 		expect(
 			await caught(
-				run('documents.update', agent, updateInput(live, { tier: 'public', position: 5 }))
+				run(
+					'documents.update',
+					agent,
+					updateInput(live, { tier: 'public', slug: `${live.slug}-x` })
+				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'tier' });
 		expect((await get(agent, published.id)).tier).toBe('request');
 
-		// A published document edited without crossing the public boundary runs.
-		expect(await run('documents.update', agent, updateInput(live, { position: 5 }))).toMatchObject({
-			position: 5
-		});
+		expect(
+			await run('documents.update', agent, updateInput(live, { slug: `${live.slug}-x` }))
+		).toMatchObject({ slug: `${live.slug}-x` });
 
 		expect(
 			await run('documents.update', agent, updateInput(draft, { tier: 'public' }))
 		).toMatchObject({ tier: 'public' });
 	});
 
-	// `nda` to `request` lets a requester read it without the agreement: not
-	// a public boundary, still the person's to confirm.
 	it('any tier change of a published document through an agent needs confirmation', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -330,12 +365,14 @@ describe('document operations', () => {
 		expect((await get(agent, created.id)).tier).toBe('nda');
 	});
 
-	// A group decides who may request the document, and may carry an NDA.
 	it('changing the access groups of a published gated document through an agent needs confirmation', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
-		const [a, b] = [await newGroup(), await newGroup()];
+		const [a, b] = [
+			await newGroup({ de: 'Kunden', en: 'Customers' }),
+			await newGroup({ de: 'Anwälte' })
+		];
 		const created = await newDocument(inConsole(id), 'nda');
 		await run('documents.update', inConsole(id), updateInput(created, { groupIds: [a] }));
 		await run('documents.set_status', inConsole(id), {
@@ -349,23 +386,30 @@ describe('document operations', () => {
 			run('documents.update', agent, updateInput(live, { groupIds: [a, b] }))
 		)) as { code: string; pendingActionId: string };
 		expect(refusal.code).toBe('confirmation_required');
-		const [bSlug] = await db
-			.select({ slug: schema.accessGroup.slug })
-			.from(schema.accessGroup)
-			.where(eq(schema.accessGroup.id, b));
 		const [pending] = await db
-			.select({ description: schema.pendingAction.description })
+			.select({
+				description: schema.pendingAction.description,
+				descriptions: schema.pendingAction.descriptions
+			})
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending!.description).toContain(bSlug!.slug);
+		expect(pending).toEqual({
+			description: `Set the access groups of the published document ${live.slug} to: “Anwälte”, “Customers”`,
+			descriptions: {
+				de: `Veröffentlichtes Dokument ${live.slug}: Dokumentgruppen festlegen auf „Anwälte“, „Kunden“`
+			}
+		});
 		expect(
 			await caught(
-				run('documents.update', agent, updateInput(live, { groupIds: [a, b], position: 7 }))
+				run(
+					'documents.update',
+					agent,
+					updateInput(live, { groupIds: [a, b], slug: `${live.slug}-x` })
+				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 		expect((await get(agent, created.id)).groupIds).toEqual([a]);
 
-		// The same order, repeated: no change, so nothing to confirm.
 		expect(
 			await run('documents.update', agent, updateInput(live, { groupIds: [a, a] }))
 		).toMatchObject({ groupIds: [a] });
@@ -412,7 +456,6 @@ describe('document operations', () => {
 				.select()
 				.from(schema.pendingAction)
 				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
-				// Without an order the newest row is wherever the heap had room.
 				.orderBy(schema.pendingAction.createdAt);
 			const description = rows.at(-1)!.description;
 			if (text) expect(description).toContain(text);
@@ -420,9 +463,6 @@ describe('document operations', () => {
 		}
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale tier change through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -453,9 +493,6 @@ describe('document operations', () => {
 		expect(waiting).toEqual([]);
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale set_status through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -536,8 +573,6 @@ describe('document operations', () => {
 		expect(archived).toMatchObject({ meta: { status: 'archived' } });
 	});
 
-	// Agents send ids they made up. One that names nothing is the caller's
-	// mistake on the field that named it, not a database error.
 	it('a category or an access group that does not exist is invalid on that field', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id), 'request');
@@ -563,8 +598,6 @@ describe('document operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 	});
 
-	// The log is append-only: "returned to draft" for a document that was a
-	// draft all along would stay in it for good.
 	it('set_status to the status a document already has writes nothing and records nothing', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -587,7 +620,6 @@ describe('document operations', () => {
 
 		let changes = 0;
 		for (const status of ['draft', 'published', 'archived']) {
-			// A draft is a draft already; the other two are reached first.
 			if (status !== 'draft') {
 				await set(inConsole(id), status);
 				changes += 1;
@@ -595,8 +627,6 @@ describe('document operations', () => {
 			expect(await statusEvents()).toHaveLength(changes);
 			const before = await get(agent, created.id);
 
-			// Asked again in the console, and by an agent, which is answered at once:
-			// nothing changes, so there is nothing for its person to confirm.
 			for (const actor of [inConsole(id), agent]) {
 				expect(await set(actor, status)).toMatchObject({ status, updatedAt: before.updatedAt });
 			}
@@ -609,7 +639,6 @@ describe('document operations', () => {
 				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
 		).toHaveLength(0);
 
-		// A real return to draft is still recorded, from archived as from published.
 		await set(inConsole(id), 'draft');
 		expect(await events('document.unpublished', created.id)).toHaveLength(1);
 	});
@@ -627,7 +656,11 @@ describe('document operations', () => {
 			})
 		)) as { pendingActionId: string };
 
-		await run('documents.update', inConsole(id), updateInput(created, { position: 2 }));
+		await run(
+			'documents.update',
+			inConsole(id),
+			updateInput(created, { slug: `${created.slug}-x` })
+		);
 
 		const result = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -643,7 +676,11 @@ describe('document operations', () => {
 	it('stale expectedUpdatedAt on set_translations is a conflict', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
-		await run('documents.update', inConsole(id), updateInput(created, { position: 1 }));
+		await run(
+			'documents.update',
+			inConsole(id),
+			updateInput(created, { slug: `${created.slug}-x` })
+		);
 
 		expect(
 			await caught(
@@ -657,16 +694,14 @@ describe('document operations', () => {
 		expect(await events('document.translation.updated', created.id)).toHaveLength(0);
 	});
 
-	// The console's rule, with one required field: a locale without a title is
-	// skipped, so a summary alone is never stored; a blank summary is null.
-	it('set_translations stores a title with an optional summary, skips a locale without a title, and logs the locales', async () => {
+	it('set_translations stores a title with an optional summary, skips a locale with no text, and logs the locales', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
 
 		const result = (await run('documents.set_translations', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			translations: { de: { title: 'AVV', summary: '' }, en: { title: ' ', summary: 'orphan' } }
+			translations: { de: { title: 'AVV', summary: '' }, en: { title: ' ', summary: '' } }
 		})) as AdminDocument;
 		expect(result.translations).toEqual([{ locale: 'de', title: 'AVV', summary: null }]);
 		const [event] = await events('document.translation.updated', created.id);
@@ -725,17 +760,17 @@ describe('document operations', () => {
 		});
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
-	it('a position and access groups beyond their bounds are invalid', async () => {
+	it("access groups beyond their bound are invalid; an old client's position is ignored", async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id), 'request');
 
 		expect(
-			await caught(
-				run('documents.update', inConsole(id), updateInput(created, { position: 3_000_000_000 }))
+			await run(
+				'documents.update',
+				inConsole(id),
+				updateInput(created, { position: 3_000_000_000 })
 			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
+		).toMatchObject({ position: created.position });
 		expect(
 			await caught(
 				run(
@@ -748,8 +783,6 @@ describe('document operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a document is
-// created from its title, and every sentence about it quotes the title.
 describe('a document is named by its title', () => {
 	const title = () => `Penetration test report ${randomUUID().slice(0, 8)}`;
 
@@ -821,7 +854,6 @@ describe('a document is named by its title', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		// The caller's locale is `en` (see `run`).
 		expect(pending?.description).toBe(`Publish the document “${name}”`);
 	});
 
@@ -843,9 +875,13 @@ describe('a document is named by its title', () => {
 		const [translated] = await events('document.translation.updated', created.id);
 		expect(translated?.meta).toEqual({ name: `${name} v2`, locales: ['de'] });
 
-		await run('documents.update', inConsole(id), updateInput(renamed, { position: 4 }));
+		await run(
+			'documents.update',
+			inConsole(id),
+			updateInput(renamed, { slug: `${created.slug}-2` })
+		);
 		const [updated] = await events('document.updated', created.id);
-		expect(updated?.meta).toMatchObject({ slug: created.slug, name: `${name} v2`, position: 4 });
+		expect(updated?.meta).toMatchObject({ slug: `${created.slug}-2`, name: `${name} v2` });
 	});
 
 	it('the delete event names the document as it read, beside its file count', async () => {

@@ -1,27 +1,21 @@
 import type { Readable } from 'node:stream';
 import JSZip from 'jszip';
 
-/** Not a zip this server will open: unreadable, or one of more parts than the format has. */
 export class ZipRefused extends Error {}
 
-/** The archive unpacks to more than its caller allows, in bytes or in markup. */
 export class ZipTooLarge extends Error {}
 
 export interface ZipBounds {
 	maxEntries: number;
-	/** Inflated bytes, all entries together. */
 	maxBytes: number;
-	/** Every `<` and `=` across all entries, for a parser whose cost follows nodes, not bytes. */
+	/** For a parser whose cost follows nodes, not bytes. */
 	maxMarkup?: number;
 }
 
 const LT = 0x3c;
 const EQ = 0x3d;
 
-/**
- * Inflates every entry once, counting what it really unpacks to and aborting past the bounds.
- * The sizes a zip declares are the attacker's to choose, so they are not read.
- */
+/** The sizes a zip declares are the attacker's to choose, so they are not read. */
 export async function inflateWithinBounds(bytes: Uint8Array, bounds: ZipBounds): Promise<JSZip> {
 	let zip: JSZip;
 	try {

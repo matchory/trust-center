@@ -63,8 +63,6 @@ function batch(rows: readonly AuditRowText[] = [row()]): SinkBatch {
 	};
 }
 
-/** A signed reader, because the bucket is not public — the same property §5.2's
- * storage assumption rests on. */
 function reader(): AwsClient {
 	return new AwsClient({
 		accessKeyId: process.env.TEST_S3_ACCESS_KEY!,
@@ -102,8 +100,6 @@ describe('the S3 adapter against MinIO', () => {
 	});
 
 	it('re-PUTs the same key on retry without error, adding a version', async () => {
-		// The premise the spike verified: under object lock this adds a version
-		// rather than being refused, which is what makes the retry path safe.
 		const adapter = createS3Adapter(testConfig());
 		const sink = batch();
 

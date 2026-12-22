@@ -2,18 +2,6 @@ import { m } from '#lib/paraglide/messages.js';
 import type { DeliveryErrorReason } from '#lib/server/db/schema/egress.ts';
 import type { ShipmentErrorReason } from '#lib/server/db/schema/auditsink.ts';
 
-/*
- * A failure reason rendered as a sentence **and** its token (issue #12). The
- * token is the lookup key `docs/self-hosting.md` documents each set under, and
- * it reads the same in every locale, so a German and an English operator search
- * the same table; the sentence spares them that lookup for the common cases.
- *
- * Here rather than beside the sets in `#lib/server/**` because a component
- * renders it, and a component may never import a server module. Typed as
- * exhaustive `Record`s over the sets' own types, so a reason added to either set
- * fails `pnpm check` here instead of rendering nothing.
- */
-
 const DELIVERY: Record<DeliveryErrorReason, () => string> = {
 	http_status: m.admin_egress_reason_http_status,
 	redirect_refused: m.admin_egress_reason_redirect_refused,

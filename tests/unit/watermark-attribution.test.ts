@@ -24,7 +24,6 @@ const recipient = {
 	notice: 'Confidential — provided under access grant.'
 };
 
-/** The decoded bytes of each stream a page draws from, in order. */
 function pageStreams(pdf: PDFDocument, index: number): { ref: PDFRef; text: string }[] {
 	const node = pdf.getPage(index).node;
 	const contents = node.get(PDFName.of('Contents'));
@@ -38,7 +37,6 @@ function pageStreams(pdf: PDFDocument, index: number): { ref: PDFRef; text: stri
 		});
 }
 
-/** Deletes the Font and ExtGState entries the original page did not name, with their objects. */
 function dropAddedResources(pdf: PDFDocument, before: PDFDocument, index: number): string[] {
 	const dropped: string[] = [];
 	const resources = pdf.getPage(index).node.Resources();
@@ -56,7 +54,6 @@ function dropAddedResources(pdf: PDFDocument, before: PDFDocument, index: number
 	return dropped;
 }
 
-/** What any holder can do with a PDF library: keep only the original streams and resources. */
 async function stripAddedStreams(original: Uint8Array, stamped: Uint8Array): Promise<Uint8Array> {
 	const before = await PDFDocument.load(original);
 	const pdf = await PDFDocument.load(stamped);
@@ -75,7 +72,6 @@ async function stripAddedStreams(original: Uint8Array, stamped: Uint8Array): Pro
 	return pdf.save();
 }
 
-/** Cuts every text object drawn in a font the original page did not have: the visible stamp. */
 async function stripStampText(original: Uint8Array, stamped: Uint8Array): Promise<Uint8Array> {
 	const before = await PDFDocument.load(original);
 	const pdf = await PDFDocument.load(stamped);
@@ -102,7 +98,6 @@ describe('the watermark attributes a gated file to its recipient', () => {
 		const stamped = await stampPdf(original, FONT_DIR, recipient, DELIVERY_ID, BOUND);
 		expect(everyText(await PDFDocument.load(stamped))).toContain(recipient.email);
 
-		// Dropping every stream the original did not have takes the page with it.
 		const stripped = everyText(await PDFDocument.load(await stripAddedStreams(original, stamped)));
 		expect(
 			stripped.includes('Quarterly control figures') && !stripped.includes(recipient.email)
@@ -140,7 +135,6 @@ describe('the watermark attributes a gated file to its recipient', () => {
 	});
 
 	it("draws the requester's own verified address legibly, and nobody else's more prominently", async () => {
-		// Name and company are whatever the requester typed; only the email was verified.
 		const self = {
 			...recipient,
 			name: `Other Person${' .'.repeat(6000)}`,

@@ -39,14 +39,13 @@ describe('planNotices', () => {
 		expect(plan.mail?.payload.items).toHaveLength(2);
 		expect(plan.mail?.payload.items[0]).toEqual({
 			title: 'Titel a',
-			url: 'https://trust.example/de/updates#alpha',
+			url: 'https://trust.example/de/updates#update-alpha',
 			isFallback: false
 		});
 		expect(plan.mail?.payload.url).toBe('https://trust.example/de/subscribe/manage?token=tok');
 	});
 
-	// P4.7: never now(). A post going live between the select and the update
-	// would otherwise be stepped over and never sent.
+	// Never now(): a post going live between the select and the update would never be sent.
 	it('advances the cursor to the maximum publishedAt actually included', () => {
 		const plan = planNotices(
 			[
@@ -77,9 +76,6 @@ describe('planNotices', () => {
 		expect(plans[1]!.cursor.toISOString()).toBe('2026-03-05T10:00:00.000Z');
 	});
 
-	// §6.4: a post with no usable translation is skipped, and the cursor still
-	// advances — reconsidering it every fifteen minutes forever would be a slow
-	// loop that never terminates.
 	it('skips a post with no title in the requested or default locale, and still advances', () => {
 		const plan = planNotices(
 			[
@@ -98,10 +94,6 @@ describe('planNotices', () => {
 		expect(plan.cursor.toISOString()).toBe('2026-03-01T10:00:00.000Z');
 	});
 
-	// The cursor must advance past a post that was SKIPPED, not only past ones
-	// that were sent (§6.4). A single-post subscription can't distinguish this
-	// from the pre-loop seed at notify.ts — this needs a usable post and a
-	// later, unsendable one in the same subscription.
 	it('advances past a skipped post that is later than the last usable one', () => {
 		const plan = planNotices(
 			[
@@ -117,9 +109,7 @@ describe('planNotices', () => {
 			OPTIONS
 		)[0]!;
 
-		// One item in the mail — post 'b' was skipped …
 		expect(plan.mail?.payload.items).toHaveLength(1);
-		// … but the cursor still moved past it, so it is never reconsidered.
 		expect(plan.cursor.toISOString()).toBe('2026-03-05T10:00:00.000Z');
 	});
 
@@ -155,16 +145,12 @@ describe('planNotices', () => {
 		)[0]!;
 
 		expect(plan.mail?.payload.items[0]?.title).toBe('Nur Deutsch');
-		// The reader asked for English and got German; saying so is the rule the
-		// portal already applies, and a mail must not silently swap languages.
-		// The wording itself is `renderTemplate`'s, and pinned there.
 		expect(plan.mail?.payload.items[0]?.isFallback).toBe(true);
 		expect(plan.mail?.payload.items[0]?.fallbackLocale).toBe('de');
 	});
 
-	// P4.20. `assertIsLocale` validates against the COMPILED catalogs, so a mail
-	// in a disabled locale renders fine — and carries a manage link that 404s,
-	// because classifyPath deliberately rejects a disabled prefix.
+	// `assertIsLocale` checks the compiled catalogs, so a disabled locale would render and its link
+	// would 404.
 	it('falls back to the default locale when the subscriber locale was disabled', () => {
 		const plan = planNotices(
 			[subscriber([post({ id: 'a', publishedAt: new Date('2026-03-01T10:00:00Z') })], 'en')],

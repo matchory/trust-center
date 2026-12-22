@@ -10,6 +10,7 @@ import {
 	skippedInvitations
 } from '../../src/lib/server/access/requests';
 import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
+import { lookupInvitees, searchInvitees } from '../../src/lib/server/access/invite-lookup';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState, mayDownload } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
@@ -47,31 +48,20 @@ let db: Db;
 let close: () => Promise<void>;
 
 let staffId: string;
-/** A `request`-tier document nothing gates. */
 let openDoc: string;
-/** A `request`-tier document whose group carries an agreement. */
 let gatedDoc: string;
 let gatedGroup: string;
-/** A group carrying no agreement, holding `openDoc`. */
 let plainGroup: string;
 let templateId: string;
 let versionId: string;
 let sha256: string;
 
-/**
- * Every row this file created, so the cleanup is scoped to them. The suite
- * shares one database and vitest orders files by size, so a table-wide sweep
- * here turns this file's leftovers into another file's failure.
- */
 const emails: string[] = [];
 const categories: string[] = [];
 const ruleIds: string[] = [];
 
-/** The shape every test varies from: one open document, one term, no groups. */
 function invitation(overrides: Partial<Parameters<typeof inviteRequester>[1]> = {}) {
-	// Pushed after the overrides are merged, not before: a test that names its
-	// own address (the deny-rule cases all do) would otherwise leave the row it
-	// created out of the cleanup and register one that never existed.
+	// After the merge, so a test's own address is the one cleaned up.
 	const input = {
 		email: `invitee-${randomUUID()}@invited-${Date.now()}.example`,
 		name: 'Ingrid Invitee',
@@ -103,7 +93,6 @@ async function grantRow(grantId: string) {
 	return row!;
 }
 
-/** The token the queued invitation actually carries — the only copy that exists. */
 async function queuedSignInToken(email: string): Promise<string> {
 	const [row] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, email)).limit(1);
 
@@ -132,9 +121,7 @@ beforeAll(async () => {
 		locales: LOCALES
 	}));
 
-	// The gate is a group carrying an agreement rather than the `nda` tier: that
-	// one needs `nda.default_template_id`, and `setting` is a global row other
-	// files in this suite delete wholesale.
+	// Not the `nda` tier: it needs a `setting` row that other files delete.
 	gatedGroup = await createGroup(db, {
 		slug: `inv-grp-${randomUUID().slice(0, 8)}`,
 		position: 0,
@@ -142,9 +129,6 @@ beforeAll(async () => {
 	});
 	await setDocumentGroups(db, gatedDoc, [gatedGroup]);
 
-	// Carries no agreement, so an invitation scoped to it stays live — which is
-	// what makes the grant-derived document count observable at all. A group
-	// scope names no documents, so the count cannot come from the form.
 	plainGroup = await createGroup(db, {
 		slug: `inv-plain-${randomUUID().slice(0, 8)}`,
 		position: 0,
@@ -154,10 +138,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// Children before parents, and grants before the group their scope names:
-	// `access_grant_group.group_id` is ON DELETE RESTRICT, and
-	// `nda_acceptance.version_id` and `access_group.nda_template_id` both are
-	// too. `audit_event` is append-only and is deliberately not swept.
+	// Grants before groups, acceptances before versions, groups before templates: all RESTRICT.
 	const ids = await db
 		.select({ id: requesterTable.id })
 		.from(requesterTable)
@@ -176,10 +157,6 @@ afterAll(async () => {
 
 	if (emails.length > 0) await db.delete(outboundEmail).where(inArray(outboundEmail.to, emails));
 
-	// Before any label a rule could point at — `access_rule.required_label_id`
-	// is RESTRICT. This file writes no labels, so there is nothing to order
-	// against yet; the delete stays here so that adding one cannot get it wrong.
-	// `access_rule_tier` cascades.
 	if (ruleIds.length > 0) await db.delete(accessRule).where(inArray(accessRule.id, ruleIds));
 
 	await db.delete(accessGroup).where(inArray(accessGroup.id, [gatedGroup, plainGroup]));
@@ -199,8 +176,6 @@ describe('inviteRequester', () => {
 
 		const row = await grantRow(grantId);
 
-		// The point of the whole feature: a grant answering no request. Nothing
-		// wrote `access_request`, so `source = 'invite'` stays unwritten.
 		expect(row.requestId).toBeNull();
 		expect(row.requesterId).toBe(requesterId);
 		expect(inert).toBe(false);
@@ -219,28 +194,18 @@ describe('inviteRequester', () => {
 			.limit(1);
 
 		expect(row!.status).toBe('pending');
-		// Its own template, not the bare `sign_in` mail: an invitation is the one
-		// message here that arrives from an organisation the reader never
-		// contacted, and a link with no sender reads as phishing.
 		expect(row!.template).toBe('invite');
-		// The requester's locale, not the operator's.
 		expect(row!.locale).toBe('de');
 
 		const payload = row!.payload as Record<string, unknown>;
 		expect(String(payload.url)).toContain(`${BASE_URL}/de/access/verify`);
 		expect(payload.organization).toBe('Acme GmbH');
-		// What the invitation actually covers, and how long the link lasts —
-		// the two facts `sign_in` cannot carry.
 		expect(payload.documentCount).toBe(1);
 		expect(payload.linkTtlMinutes).toBe(60);
-		// Nothing about the operator who sent it, and no document titles.
 		expect(JSON.stringify(payload)).not.toContain('Ingrid');
 	});
 
 	it('counts what a live invitation confers rather than the documents it named', async () => {
-		// A group or a tier names no documents at all, so `documentIds.length`
-		// would tell the invitee they have nothing. The count is asked of the
-		// grant, exactly as the approval mail's is.
 		const input = invitation({ documentIds: [], groupIds: [plainGroup] });
 		const { inert } = await inviteRequester(db, input);
 		expect(inert).toBe(false);
@@ -266,14 +231,10 @@ describe('inviteRequester', () => {
 
 		expect(event, 'the invite recorded no audit event').toBeDefined();
 		expect(event!.subjectType).toBe('access_grant');
-		// The staff member asserted the address; they are the actor.
 		expect(event!.actorType).toBe('staff');
 		expect(event!.actorId).toBe(staffId);
 
-		// The invariant, stated as an assertion rather than as a convention:
-		// requester personal data reaches `audit_event` only through `ip`, `ua`
-		// and `actor_id`, because those three are the only columns
-		// `purgeRequester` may clear. An address in `meta` would survive erasure.
+		// Personal data may reach `audit_event` only in the columns a purge can clear, never in `meta`.
 		const meta = event!.meta as Record<string, unknown>;
 		expect(Object.keys(meta).sort()).toEqual(
 			['documentCount', 'domain', 'groupIds', 'requirements', 'termDays', 'tiers'].sort()
@@ -283,8 +244,6 @@ describe('inviteRequester', () => {
 		expect(published).not.toContain(input.email);
 		expect(published).not.toContain('ingrid');
 		expect(published).not.toContain('invited gmbh');
-		// The domain is the company's, which is what rules match on — the same
-		// line the staff decision event draws.
 		expect(meta.domain).toBe(input.email.split('@')[1]);
 	});
 
@@ -314,12 +273,9 @@ describe('inviteRequester', () => {
 			.update(requesterTable)
 			.set({ name: 'Self Declared', company: 'Self GmbH' })
 			.where(eq(requesterTable.id, requesterId));
-		// Revoked, or the second invitation would be skipped as one the person
-		// already holds.
+		// Revoked, or the second invitation is skipped as already held.
 		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
 
-		// A second invitation to the same address must not overwrite the identity
-		// the person gave at their own verification with what an operator typed.
 		const second = await inviteRequester(db, {
 			...input,
 			name: 'Operator Typo',
@@ -341,9 +297,6 @@ describe('inviteRequester', () => {
 
 describe('an invitation whose scope carries an agreement', () => {
 	it('tells the invitee how many documents the scope names, not how many the form listed', async () => {
-		// Inert, so nothing is conferred yet and the live count is 0; and a group
-		// names no documents, so the form's own list is empty too. Either would
-		// put "0 document(s)" in the first mail a prospect ever gets.
 		const input = invitation({ documentIds: [], groupIds: [gatedGroup] });
 		const { inert } = await inviteRequester(db, input);
 		expect(inert).toBe(true);
@@ -366,17 +319,11 @@ describe('an invitation whose scope carries an agreement', () => {
 
 		const row = await grantRow(grantId);
 		expect(row.requestId).toBeNull();
-		// Inert: no clock, a deadline instead. The agreement gates an invite
-		// exactly as it gates a staff approval.
 		expect(row.expiresAt).toBeNull();
 		expect(row.acceptanceDueAt).not.toBeNull();
 		expect(grantState(row, new Date())).toBe('pending_acceptance');
 		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(false);
 
-		// No session exists yet. This is the property that replaces verification:
-		// a staff member asserted the address, so the requester row exists before
-		// anybody proved control of the mailbox — and no access is reachable,
-		// because a requester session only ever comes from consuming the link.
 		const sessions = await db
 			.select()
 			.from(requesterSession)
@@ -385,8 +332,6 @@ describe('an invitation whose scope carries an agreement', () => {
 
 		const token = await queuedSignInToken(input.email);
 
-		// Following the link is what proves control of the mailbox, and it is the
-		// only way to a session.
 		const signedIn = await consumeSignInLink(db, { token, ip: null, ua: null });
 		expect(signedIn?.requesterId).toBe(requesterId);
 
@@ -396,10 +341,8 @@ describe('an invitation whose scope carries an agreement', () => {
 		});
 		expect((await validateRequesterSession(db, sessionToken))?.requester.id).toBe(requesterId);
 
-		// Single-use: the link is spent, so a leaked copy is not a second session.
 		expect(await consumeSignInLink(db, { token, ip: null, ua: null })).toBeNull();
 
-		// A session is not access. The agreement is still outstanding.
 		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(false);
 
 		await recordAcceptance(db, {
@@ -421,13 +364,9 @@ describe('an invitation whose scope carries an agreement', () => {
 	});
 
 	it('activates immediately for an invitee who already holds the acceptance', async () => {
-		// §9.9's return-visit fast path, reached from the invite side: the
-		// acceptance already exists, so the grant has nothing to wait on.
 		const first = invitation({ documentIds: [], groupIds: [gatedGroup] });
 		const { requesterId, grantId: firstGrant } = await inviteRequester(db, first);
-		// The first invitation is waiting on this acceptance, so it is live and a
-		// second would be skipped; a person returning after it was revoked is the
-		// case the fast path serves.
+		// Revoked, or the second invitation is skipped as already held.
 		await db
 			.update(accessGrant)
 			.set({ revokedAt: new Date() })
@@ -449,16 +388,23 @@ describe('an invitation whose scope carries an agreement', () => {
 			groupIds: [gatedGroup]
 		});
 
-		// Still minted inert — the requirement is recorded either way — but
-		// activated in the same transaction.
 		expect(inert).toBe(true);
 		expect((await grantRow(grantId)).expiresAt).not.toBeNull();
 		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(true);
+
+		const log = await db
+			.select({ action: auditEvent.action })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, grantId))
+			.orderBy(auditEvent.seq);
+		expect(log.map((event) => event.action)).toEqual([
+			'access_grant.invited',
+			'access_grant.activated'
+		]);
 	});
 });
 
 describe('an invitation to a domain a deny rule covers', () => {
-	/** A unique wildcard `deny` rule, and the domain family it covers. */
 	async function denyRule() {
 		const base = `denied-${randomUUID().slice(0, 8)}.example`;
 		const id = await createRule(db, {
@@ -478,19 +424,13 @@ describe('an invitation to a domain a deny rule covers', () => {
 		const rule = await denyRule();
 		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@sub.${rule.base}` });
 
-		// Rules route submissions to a human and the inviting operator is that
-		// human — but they must not walk past a colleague's block unaware of it,
-		// so the first attempt is refused and names the rule.
 		const refusal = await inviteRequester(db, input).catch((cause: unknown) => cause);
 
 		expect(refusal).toBeInstanceOf(InviteDeniedByRule);
 		expect((refusal as InviteDeniedByRule).rule.id).toBe(rule.id);
 		expect((refusal as InviteDeniedByRule).rule.pattern).toBe(rule.pattern);
-		// The note is operator free text. It reaches the screen the operator is
-		// already on and nowhere else — never `meta`, never the mail.
 		expect((refusal as InviteDeniedByRule).rule.note).toBe('Competitor — do not send documents');
 
-		// The whole transaction rolled back: no grant, no requester, no mail.
 		const requesters = await db
 			.select()
 			.from(requesterTable)
@@ -518,9 +458,6 @@ describe('an invitation to a domain a deny rule covers', () => {
 			.limit(1);
 
 		const meta = event!.meta as Record<string, unknown>;
-		// The rule's id, not a bare boolean: the audit log has to name *which*
-		// colleague's block was overridden. And still no personal data — the note
-		// and the address are both absent from a column nothing can redact.
 		expect(meta.confirmedDenyRuleId).toBe(rule.id);
 		expect(JSON.stringify(meta)).not.toContain('Competitor');
 		expect(JSON.stringify(meta).toLowerCase()).not.toContain(input.email);
@@ -534,20 +471,12 @@ describe('an invitation to a domain a deny rule covers', () => {
 			confirmedDenyRuleId: other.id
 		});
 
-		// A confirmation is for one block. Carrying the id rather than a boolean
-		// is what stops one an operator ticked for a rule they read from clearing
-		// a different rule somebody wrote in the meantime.
 		await expect(inviteRequester(db, input)).rejects.toThrow(InviteDeniedByRule);
 	});
 
 	it('does not warn for a bare domain under a wildcard rule', async () => {
 		const rule = await denyRule();
 
-		// CLAUDE.md, and the rule engine's own rule: `acme.example` and
-		// `*.acme.example` are different patterns and neither implies the other.
-		// The matching here has to agree with what a submission would have got,
-		// which is why it goes through `decideFromRules` rather than a comparison
-		// of its own.
 		const input = invitation({ email: `invitee-${randomUUID().slice(0, 8)}@${rule.base}` });
 		const { grantId } = await inviteRequester(db, input);
 
@@ -575,8 +504,6 @@ describe('an invitation to a domain a deny rule covers', () => {
 	});
 
 	it('does not warn for a rule that reviews rather than denies', async () => {
-		// Only a block needs confirming. A `review` rule asks for a human, and
-		// the operator typing the address is one.
 		const base = `reviewed-${randomUUID().slice(0, 8)}.example`;
 		ruleIds.push(
 			await createRule(db, {
@@ -594,19 +521,16 @@ describe('an invitation to a domain a deny rule covers', () => {
 	});
 });
 
+const bare = (...emails: string[]) => emails.map((email) => ({ email, name: '', company: '' }));
+
 describe('inviteRequesters', () => {
-	/**
-	 * `invitation()` as the shared half of a bulk invitation. Its address and
-	 * name are dead weight here — `inviteRequesters` sets both per address — so
-	 * its address is taken back off the cleanup list, as no row will carry it.
-	 */
+	// `inviteRequesters` sets the address itself, so this one is taken off the cleanup list.
 	function shared() {
 		const input = invitation();
 		emails.pop();
 		return input;
 	}
 
-	/** An address the cleanup knows about, at the given domain. */
 	function address(domain: string) {
 		const email = `bulk-${randomUUID().slice(0, 8)}@${domain}`;
 		emails.push(email);
@@ -627,7 +551,7 @@ describe('inviteRequesters', () => {
 		const first = address(`one-${stamp}.example`);
 		const second = address(`two-${stamp}.example`);
 
-		const outcomes = await inviteRequesters(db, [first, second], shared());
+		const outcomes = await inviteRequesters(db, bare(first, second), shared());
 
 		expect(outcomes).toEqual([
 			{ email: first, status: 'invited', mailQueued: true },
@@ -651,8 +575,6 @@ describe('inviteRequesters', () => {
 			);
 		expect(grants).toHaveLength(2);
 
-		// Exactly what two single invitations would have written: one event per
-		// grant, each carrying its own domain and no address.
 		const events = await invitedEvents(grants.map((row) => row.id));
 		expect(events).toHaveLength(2);
 		expect(events.map((event) => (event.meta as { domain: string }).domain).sort()).toEqual(
@@ -664,6 +586,52 @@ describe('inviteRequesters', () => {
 			.from(outboundEmail)
 			.where(inArray(outboundEmail.to, [first, second]));
 		expect(mail.map((row) => row.template)).toEqual(['invite', 'invite']);
+	});
+
+	it('gives each invitee their own name and company, and keeps them out of the event', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		const first = address(`named-${stamp}.example`);
+		const second = address(`named-${stamp}.example`);
+
+		const outcomes = await inviteRequesters(
+			db,
+			[
+				{ email: first, name: 'Ada Lovelace', company: 'Analytical Ltd' },
+				{ email: second, name: '', company: 'Engine GmbH' }
+			],
+			shared()
+		);
+		expect(outcomes.map((outcome) => outcome.status)).toEqual(['invited', 'invited']);
+
+		const people = await db
+			.select({
+				id: requesterTable.id,
+				email: requesterTable.email,
+				name: requesterTable.name,
+				company: requesterTable.company
+			})
+			.from(requesterTable)
+			.where(inArray(requesterTable.email, [first, second]));
+		expect(Object.fromEntries(people.map((row) => [row.email, [row.name, row.company]]))).toEqual({
+			[first]: ['Ada Lovelace', 'Analytical Ltd'],
+			[second]: ['', 'Engine GmbH']
+		});
+
+		const grants = await db
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				inArray(
+					accessGrant.requesterId,
+					people.map((row) => row.id)
+				)
+			);
+		const meta = JSON.stringify(
+			(await invitedEvents(grants.map((row) => row.id))).map((e) => e.meta)
+		);
+		for (const personal of ['Ada Lovelace', 'Analytical Ltd', 'Engine GmbH', first, second]) {
+			expect(meta).not.toContain(personal);
+		}
 	});
 
 	it('refuses one address and invites the rest', async () => {
@@ -682,18 +650,14 @@ describe('inviteRequesters', () => {
 		const fine = address(`bulk-fine-${randomUUID().slice(0, 8)}.example`);
 		const denied = address(`sub.${base}`);
 
-		const outcomes = await inviteRequesters(db, ['not-an-address', denied, fine], shared());
+		const outcomes = await inviteRequesters(db, bare('not-an-address', denied, fine), shared());
 
-		// A deny rule is refused rather than confirmed past: one checkbox for a
-		// whole paste would be a confirmation nobody read. The pattern is named so
-		// the operator can find the rule, and the single form is where to confirm.
 		expect(outcomes).toEqual([
 			{ email: 'not-an-address', status: 'refused', reason: 'invalid' },
 			{ email: denied, status: 'refused', reason: 'deny', pattern: `*.${base}` },
 			{ email: fine, status: 'invited', mailQueued: true }
 		]);
 
-		// The refusal rolled back only itself.
 		const people = await db
 			.select({ email: requesterTable.email })
 			.from(requesterTable)
@@ -710,7 +674,7 @@ describe('inviteRequesters', () => {
 	it('reports a scope nobody can be given on every address, and invites nobody', async () => {
 		const only = address(`bulk-empty-${randomUUID().slice(0, 8)}.example`);
 
-		const outcomes = await inviteRequesters(db, [only], {
+		const outcomes = await inviteRequesters(db, bare(only), {
 			...shared(),
 			documentIds: [],
 			tiers: [],
@@ -723,10 +687,7 @@ describe('inviteRequesters', () => {
 	it('reports an address whose mail could not be queued as invited, not refused', async () => {
 		const target = address(`bulk-nomail-${randomUUID().slice(0, 8)}.example`);
 
-		// The queue insert fails after the invitation's transaction committed.
-		// Only the outer handle's `insert` into `outbound_email` is refused: the
-		// transaction runs on its own handle, so the grant, its event and the
-		// link are written as usual.
+		// Only the outer handle's insert is refused; the transaction runs on its own handle and commits.
 		const failingQueue = new Proxy(db, {
 			get(target, property, receiver) {
 				const value = Reflect.get(target, property, receiver);
@@ -738,7 +699,7 @@ describe('inviteRequesters', () => {
 			}
 		}) as Db;
 
-		const outcomes = await inviteRequesters(failingQueue, [target], shared());
+		const outcomes = await inviteRequesters(failingQueue, bare(target), shared());
 
 		expect(outcomes).toEqual([{ email: target, status: 'invited', mailQueued: false }]);
 
@@ -758,22 +719,18 @@ describe('inviteRequesters', () => {
 	});
 
 	it('refuses an address longer than an address can be', async () => {
-		// 254 characters is the longest address a mailbox can have. The bound
-		// also keeps anything that walks a domain label by label from being handed
-		// an arbitrarily long one.
 		const domain = `${Array.from({ length: 120 }, () => 'a').join('.')}.bulk-long.example`;
 		const tooLong = `someone@${domain}`.padStart(255, 'x');
 		const fine = address(`bulk-short-${randomUUID().slice(0, 8)}.example`);
 
-		const outcomes = await inviteRequesters(db, [tooLong, fine], {
+		const outcomes = await inviteRequesters(db, bare(tooLong, fine), {
 			...shared(),
 			documentIds: [],
 			tiers: [],
 			groupIds: []
 		});
 
-		// The empty scope is what the address that passed is refused for, so the
-		// two reasons tell the length check apart from everything after it.
+		// The empty scope refuses the address that passed the length check.
 		expect(outcomes).toEqual([
 			{ email: tooLong, status: 'refused', reason: 'invalid' },
 			{ email: fine, status: 'refused', reason: 'scope' }
@@ -784,7 +741,7 @@ describe('inviteRequesters', () => {
 		const domain = `bulk-many-${randomUUID().slice(0, 8)}.example`;
 		const many = Array.from({ length: MAX_BULK_INVITES + 1 }, () => address(domain));
 
-		await expect(inviteRequesters(db, many, shared())).rejects.toThrow(InviteRejected);
+		await expect(inviteRequesters(db, bare(...many), shared())).rejects.toThrow(InviteRejected);
 
 		const people = await db
 			.select({ id: requesterTable.id })
@@ -795,7 +752,6 @@ describe('inviteRequesters', () => {
 });
 
 describe('an address that already holds access or has asked for it', () => {
-	/** What an invitation writes, counted for one requester and one address. */
 	async function written(requesterId: string, email: string) {
 		const grants = await db
 			.select({ id: accessGrant.id })
@@ -823,7 +779,7 @@ describe('an address that already holds access or has asked for it', () => {
 		await expect(inviteRequester(db, input)).rejects.toThrow(InviteSkipped);
 		await expect(inviteRequester(db, input)).rejects.toMatchObject({ reason: 'holds_grant' });
 
-		const outcomes = await inviteRequesters(db, [input.email], input);
+		const outcomes = await inviteRequesters(db, bare(input.email), input);
 		expect(outcomes).toEqual([{ email: input.email, status: 'skipped', reason: 'holds_grant' }]);
 
 		expect(await written(requesterId, input.email)).toEqual(before);
@@ -853,7 +809,7 @@ describe('an address that already holds access or has asked for it', () => {
 		for (const status of ['pending', 'info_requested']) {
 			const requestId = await seedRequest(db, { requesterId: person!.id, status });
 
-			const outcomes = await inviteRequesters(db, [input.email], input);
+			const outcomes = await inviteRequesters(db, bare(input.email), input);
 			expect(outcomes).toEqual([{ email: input.email, status: 'skipped', reason: 'open_request' }]);
 
 			await db.delete(accessRequest).where(eq(accessRequest.id, requestId));
@@ -868,7 +824,7 @@ describe('an address that already holds access or has asked for it', () => {
 		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
 		await seedRequest(db, { requesterId, status: 'denied' });
 
-		const outcomes = await inviteRequesters(db, [input.email], input);
+		const outcomes = await inviteRequesters(db, bare(input.email), input);
 		expect(outcomes).toEqual([{ email: input.email, status: 'invited', mailQueued: true }]);
 	});
 
@@ -898,5 +854,76 @@ describe('an address that already holds access or has asked for it', () => {
 
 		const skipped = await skippedInvitations(db, [held.email.toUpperCase(), fresh]);
 		expect(skipped).toEqual(new Map([[held.email.toUpperCase(), 'holds_grant']]));
+	});
+});
+
+describe('the invitation form’s lookups', () => {
+	const person = (email: string, name: string, company: string, purged = false) => {
+		emails.push(email);
+		return {
+			email,
+			name,
+			company,
+			companyDomain: email.split('@')[1]!,
+			locale: 'de',
+			...(purged ? { purgedAt: new Date() } : {})
+		};
+	};
+
+	it('finds known people by address or name, but never a purged one', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		await db
+			.insert(requesterTable)
+			.values([
+				person(`ada-${stamp}@search-${stamp}.example`, `Ada ${stamp} Lovelace`, 'Engines Ltd'),
+				person(`gone-${stamp}@search-${stamp}.example`, `Gone ${stamp}`, 'Gone KG', true)
+			]);
+
+		expect((await searchInvitees(db, `${stamp} lovelace`)).map((row) => row.email)).toEqual([
+			`ada-${stamp}@search-${stamp}.example`
+		]);
+		expect((await searchInvitees(db, `ada-${stamp}`)).map((row) => row.name)).toEqual([
+			`Ada ${stamp} Lovelace`
+		]);
+		expect(await searchInvitees(db, `gone-${stamp}`)).toEqual([]);
+		expect(
+			await searchInvitees(db, `search-${stamp}`, [`ADA-${stamp}@search-${stamp}.example`])
+		).toEqual([]);
+		expect(await searchInvitees(db, '%%')).toEqual([]);
+		expect(await searchInvitees(db, 'a')).toEqual([]);
+	});
+
+	it('names a known person, and a company only for a domain a rule says is one', async () => {
+		const stamp = randomUUID().slice(0, 8);
+		const ruled = `ruled-${stamp}.example`;
+		const unruled = `unruled-${stamp}.example`;
+		ruleIds.push(
+			await createRule(db, {
+				pattern: ruled,
+				action: 'auto_approve',
+				tiers: [],
+				priority: 10,
+				requiredLabelId: null,
+				note: null
+			})
+		);
+		await db
+			.insert(requesterTable)
+			.values([
+				person(`a@${ruled}`, 'A', 'Ruled GmbH'),
+				person(`b@${ruled}`, 'B', 'Ruled GmbH'),
+				person(`c@${ruled}`, 'C', 'Other Name'),
+				person(`only@${unruled}`, 'Only', 'Only Person Ltd')
+			]);
+
+		expect(await lookupInvitees(db, [`A@${ruled}`, `new@${ruled}`, `new@${unruled}`])).toEqual([
+			{
+				email: `a@${ruled}`,
+				known: { email: `a@${ruled}`, name: 'A', company: 'Ruled GmbH' },
+				company: 'Ruled GmbH'
+			},
+			{ email: `new@${ruled}`, known: null, company: 'Ruled GmbH' },
+			{ email: `new@${unruled}`, known: null, company: null }
+		]);
 	});
 });

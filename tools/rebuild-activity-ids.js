@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// Run after restoring a database dump or moving to another database server
-// (docs/self-hosting.md §6). Needs DATABASE_URL and nothing else, like
-// tools/migrate.js, so it runs in the distroless image.
 import postgres from 'postgres';
 import { LOCK_TIMEOUT_SECONDS, rebuildActivityIds } from './activity-ids.js';
 
@@ -12,9 +9,7 @@ if (!url) {
 	process.exit(1);
 }
 
-// For a database put back to an earlier moment (docs/self-hosting.md §6): the
-// ids fit, so nothing would be rewritten, and the cursors issued since that
-// moment are wrong all the same.
+// For a database put back to an earlier moment: its ids fit, but cursors issued since are wrong.
 const force = process.argv.includes('--force');
 
 const client = postgres(url, { max: 1, onnotice: () => {} });
@@ -35,8 +30,7 @@ try {
 		);
 	}
 } catch (cause) {
-	// 55P03 is lock_not_available: the lock timeout, which is the rebuild
-	// declining to queue the application's audit writes behind itself.
+	// 55P03 is lock_not_available.
 	if (/** @type {{ code?: string }} */ (cause).code !== '55P03') throw cause;
 	console.error(
 		`could not lock the audit log within ${LOCK_TIMEOUT_SECONDS} seconds, and changed nothing: stop the application, or run this again`

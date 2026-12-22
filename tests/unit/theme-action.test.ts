@@ -3,8 +3,7 @@ import { parseBranding } from '../../src/lib/server/content/branding';
 import { actionRamp, themeIssues } from '../../src/lib/server/content/theme';
 import { contrastRatio } from '../../src/lib/contrast';
 
-// The ramp is derived with branding.ts's own luminance arithmetic, so every
-// ratio below is recomputed with contrast.ts, which shares none of it.
+// Recomputed with contrast.ts, which shares none of the arithmetic branding.ts derives with.
 const INK = '#14181f';
 const LEVELS = [0, 36, 73, 109, 146, 182, 219, 255];
 const CUBE = LEVELS.flatMap((r) =>
@@ -67,7 +66,6 @@ describe('actionRamp', () => {
 		}
 
 		expect(failures).toEqual([]);
-		// A sweep that accepted nothing would pass vacuously.
 		expect(accepted).toBeGreaterThan(300);
 	});
 });

@@ -1,21 +1,15 @@
-import { sql, type SQL } from 'drizzle-orm';
+import { inArray, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 
-/**
- * Whether the owner has a translation a page could pick: the visitor's locale
- * or the default one, the same two `pickTranslation` tries. Every public list
- * drops a row that has neither, so a query that must agree with a list (the
- * search, a section's presence) needs this beside the list's predicate.
- */
+/** `foreignKey` is the translation table's column that names the row, `owner` the row's own id. */
 export function hasTranslation(
-	table: PgTable,
 	foreignKey: PgColumn,
-	locale: PgColumn,
 	owner: PgColumn,
-	input: { locale: string; defaultLocale: string }
+	locales: readonly string[]
 ): SQL {
+	const { locale } = foreignKey.table as PgTable & { locale: PgColumn };
 	return sql`EXISTS (
-		SELECT 1 FROM ${table}
-		WHERE ${foreignKey} = ${owner} AND ${locale} IN (${input.locale}, ${input.defaultLocale})
+		SELECT 1 FROM ${foreignKey.table}
+		WHERE ${foreignKey} = ${owner} AND ${inArray(locale, [...locales])}
 	)`;
 }

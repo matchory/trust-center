@@ -9,15 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The migration that puts `domain_label.pattern` in normal form, against rows
- * written before it: it has to normalise them, and where a normal and a
- * non-normal spelling of one fact both exist, normalising would collide with
- * `domain_label_pattern_label_unique` unless the duplicate goes first.
- *
- * In a database of its own, migrated to the migration before, seeded with rows
- * the constraint would refuse, then migrated the rest of the way.
- */
+// In a database of its own, migrated up to BEFORE, seeded, then migrated the rest of the way.
 const BEFORE = '0044_dizzy_eddie_brock';
 
 let admin: postgres.Sql;
@@ -37,8 +29,7 @@ beforeAll(async () => {
 	target.pathname = `/${name}`;
 	({ db, close } = createDb(target.toString()));
 
-	// The migrations folder cut off after BEFORE: the journal is what the
-	// migrator reads, so a journal that ends there is a folder that ends there.
+	// The migrator reads the journal, so cutting it off there is enough.
 	folder = await mkdtemp(join(tmpdir(), 'label-pattern-'));
 	await cp('./drizzle', folder, { recursive: true });
 	const journalPath = join(folder, 'meta', '_journal.json');
@@ -83,16 +74,12 @@ describe('normalising domain_label.pattern', () => {
 				INSERT INTO domain_label (pattern, label_id, asserted_by, asserted_at)
 				VALUES (${pattern}, ${labelId}, ${tokens[token]}, ${at}::timestamptz)
 			`);
-		// A normal row and two other spellings of the same fact, one older.
 		await insert('acme.example', customer!.id, 'second', '2026-02-01');
 		await insert('ACME.example', customer!.id, 'first', '2026-01-01');
 		await insert(' acme.example ', customer!.id, 'third', '2026-03-01');
-		// The same pattern under another label is another fact.
 		await insert('Acme.Example', partner!.id, 'third', '2026-03-01');
-		// Two spellings and no normal one: the older is kept.
 		await insert('*.Globex.example', customer!.id, 'second', '2026-02-01');
 		await insert('*.GLOBEX.EXAMPLE', customer!.id, 'first', '2026-01-01');
-		// Already normal, alone.
 		await insert('initech.example', partner!.id, 'first', '2026-01-01');
 
 		await migrate(db, { migrationsFolder: './drizzle' });
@@ -111,7 +98,6 @@ describe('normalising domain_label.pattern', () => {
 			{ key: 'partner', pattern: 'initech.example', token: 'first' }
 		]);
 
-		// And from here on the database itself refuses another spelling.
 		await expect(
 			insert('Initech.example', customer!.id, 'first', '2026-04-01')
 		).rejects.toMatchObject({ cause: { constraint_name: 'domain_label_pattern_normal' } });

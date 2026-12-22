@@ -7,11 +7,6 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { SeededRows, seedStaff } from '../setup/fixtures';
 
-/**
- * PORTAL-UNNAMED-CATEGORY: a category with no name is skipped by the portal's
- * document list while the request page still offers its documents. The console
- * refuses to save one without a name in the default locale.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -46,14 +41,26 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-async function submit(action: 'create' | 'update', fields: Record<string, string>) {
-	const { actions } =
-		await import('../../src/routes/(admin)/admin/documents/categories/+page.server');
+async function submit(action: 'create' | 'save', fields: Record<string, string>, id?: string) {
+	const { actions } = id
+		? await import('../../src/routes/(admin)/admin/documents/categories/[id=uuid]/+page.server')
+		: await import('../../src/routes/(admin)/admin/documents/categories/+page.server');
 	const form = new FormData();
 	for (const [name, value] of Object.entries(fields)) form.set(name, value);
-	const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
+	const event = fakeRequestEvent({
+		params: id ? { id } : {},
+		locals: { staff: { id: staffId }, locale: 'de' } as never
+	});
 	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
-	return (actions[action] as (event: unknown) => Promise<unknown>)({ ...event, request });
+	try {
+		return await (actions as Record<string, (event: unknown) => Promise<unknown>>)[action]!({
+			...event,
+			request
+		});
+	} catch (thrown) {
+		if (thrown && typeof thrown === 'object' && 'location' in thrown) return { redirected: true };
+		throw thrown;
+	}
 }
 
 async function categoryBySlug(slug: string) {
@@ -68,8 +75,6 @@ async function categoryBySlug(slug: string) {
 it('refuses a new category with no name in the default locale, and creates nothing', async () => {
 	const stamp = randomUUID().slice(0, 8);
 
-	// A name in another locale is not enough: a German visitor would not see it.
-	// The English name would make the address, so that is where a row would be.
 	const result = await submit('create', { 'name.de': '  ', 'name.en': `Reports ${stamp}` });
 
 	expect(result).toMatchObject({ status: 400, data: { field: 'name', locale: 'de' } });
@@ -77,35 +82,31 @@ it('refuses a new category with no name in the default locale, and creates nothi
 });
 
 it('creates a category named in the default locale', async () => {
-	// The form asks for no slug: the address is made from the default-locale name.
 	const stamp = randomUUID().slice(0, 8);
 
-	expect(await submit('create', { 'name.de': `Berichte ${stamp}` })).toEqual({ saved: true });
+	expect(await submit('create', { 'name.de': `Berichte ${stamp}` })).toEqual({ redirected: true });
 
 	const row = await categoryBySlug(`berichte-${stamp}`);
 	expect(row).toBeDefined();
 	seeded.categories.push(row!.id);
 });
 
-it('refuses an update that leaves the default-locale name empty, naming the row', async () => {
+it('refuses a save in the editor that leaves the default-locale name empty', async () => {
 	const { db, schema, documents } = await modules();
 	const id = await documents.createCategory(db, { slug: `legacy-${randomUUID().slice(0, 8)}` });
 	seeded.categories.push(id);
 
-	// The shape a category saved before this refusal existed can have: no name
-	// anywhere. Saving it again must give it one.
 	const [category0] = await db
 		.select({ updatedAt: schema.documentCategory.updatedAt })
 		.from(schema.documentCategory)
 		.where(eq(schema.documentCategory.id, id));
-	const result = await submit('update', {
-		id,
-		expectedUpdatedAt: category0!.updatedAt.toISOString(),
-		position: '0',
-		'name.en': 'Reports'
-	});
+	const result = await submit(
+		'save',
+		{ expectedUpdatedAt: category0!.updatedAt.toISOString(), 'name.en': 'Reports' },
+		id
+	);
 
-	expect(result).toMatchObject({ status: 400, data: { field: `name.${id}`, locale: 'de' } });
+	expect(result).toMatchObject({ status: 400, data: { field: 'name', locale: 'de' } });
 	const [category] = (await documents.listCategories(db)).filter((row) => row.id === id);
 	expect(category?.names).toEqual({});
 });
