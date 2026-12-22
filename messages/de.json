@@ -2307,7 +2307,7 @@
 	"request_error_throttled": "Zu viele Anfragen. Bitte versuchen Sie es später erneut.",
 	"request_submit": "Anfrage senden",
 	"request_tier_nda": "Alle Dokumente mit „NDA erforderlich“",
-	"request_tier_request": "Alle vertraulichen Dokumente",
+	"request_tier_request": "Alle Dokumente mit „Auf Anfrage“",
 	"resume_email": "Geschäftliche E-Mail-Adresse",
 	"resume_error_email": "Bitte geben Sie eine gültige E-Mail-Adresse ein.",
 	"resume_error_throttled": "Zu viele Versuche. Bitte versuchen Sie es später erneut.",

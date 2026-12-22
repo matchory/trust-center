@@ -2307,7 +2307,7 @@
 	"request_error_throttled": "Too many requests. Please try again later.",
 	"request_submit": "Send request",
 	"request_tier_nda": "All documents marked “NDA required”",
-	"request_tier_request": "All restricted documents",
+	"request_tier_request": "All documents marked “On request”",
 	"resume_email": "Work email address",
 	"resume_error_email": "Enter a valid email address.",
 	"resume_error_throttled": "Too many attempts. Please try again later.",
