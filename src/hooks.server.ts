@@ -504,6 +504,11 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	});
 }
 
+/** What an agent path answers while its switch is off: as if it did not exist. */
+function agentSurfaceNotFound(): Response {
+	return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+}
+
 /**
  * Opened at the very top of `handle`, ahead of locale classification and the
  * two session lookups. `event.route.id` and the method are both populated
@@ -518,11 +523,6 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
  * around `resolve` inside `handleRequest` — the rule CLAUDE.md states, and whose
  * breach shows up as SSR translations silently falling back to the base locale.
  */
-/** What an agent path answers while its switch is off: as if it did not exist. */
-function agentSurfaceNotFound(): Response {
-	return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
-}
-
 export const handle: Handle = async (input) => {
 	const routeId = input.event.route.id;
 	const method = input.event.request.method;
