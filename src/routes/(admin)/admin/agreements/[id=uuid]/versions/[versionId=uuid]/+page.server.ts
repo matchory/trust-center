@@ -85,6 +85,8 @@ function asTheVersionPageReadsIt(cause: OpError) {
 	if (cause.code === 'invalid' && cause.reason === 'too_long' && field === 'bodies' && locale) {
 		return fail<AdminActionFailure>(400, { field: 'body', locale, message: 'too-long' });
 	}
+	// An emptied text has a reason of its own; the default mapping carries it.
+	if (cause.reason === 'not_removable') return;
 	if (cause.code === 'precondition' || (cause.code === 'invalid' && cause.field === 'body')) {
 		return fail<AdminActionFailure>(cause.code === 'invalid' ? 400 : 409, {
 			field: cause.field,
@@ -115,7 +117,11 @@ export const actions: Actions = {
 				versionId: event.params.versionId,
 				expectedUpdatedAt: form.get('expectedUpdatedAt'),
 				bodies: Object.fromEntries(
-					locales.map((locale) => [locale, String(form.get(`body.${locale}`) ?? '')])
+					// One the form did not post is left out: sent empty, it would be
+					// refused as a stored text somebody cleared.
+					locales
+						.filter((locale) => form.has(`body.${locale}`))
+						.map((locale) => [locale, String(form.get(`body.${locale}`))])
 				)
 			};
 		},

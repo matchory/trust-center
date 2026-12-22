@@ -583,7 +583,9 @@ language sent with only an optional text (a control's description without its
 title) is refused as `invalid` on the missing field. This holds for every
 `*.set_translations`, for `control_groups.update`,
 `document_categories.update` and `answer_categories.update`, and, for the
-optional text alone, for each type's `create`. A client that sends every
+optional text alone, for each type's `create`. `agreements.set_body` refuses a
+version's stored text sent empty in the same way, on the field `body`; it used
+to leave the text as it was. A client that sends every
 language on each call must leave out the ones it has no text for, or send what
 is stored. A language never filled and sent empty is still accepted.
 

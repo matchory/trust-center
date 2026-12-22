@@ -347,6 +347,32 @@ test('saves what was typed in the editor, and previews it as it is typed', async
 	await publishVersion(page);
 });
 
+test('emptying a saved text is refused on the text, in its own language', async ({ page }) => {
+	const url = await draftVersion(page);
+	await gotoAdmin(page, url);
+	await fillBody(page, 'de', '# Vertrag');
+	await fillBody(page, 'en', '# Agreement');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await gotoAdmin(page, url);
+
+	// Emptied in English and saved from German: the refusal opens English.
+	await fillBody(page, 'en', '');
+	await page.getByTestId('locale-tab-de').click();
+	await expect(page.getByTestId('preview-en')).toBeHidden();
+	await submitAndWait(page, 'save-bar-save', '?/save');
+
+	await expect(page.getByTestId('body-error-en')).toHaveText(
+		'Eine gespeicherte Übersetzung lässt sich nicht durch Leeren entfernen. Geben Sie den Text wieder ein.'
+	);
+	await expect(page.getByTestId('save-bar')).toBeVisible();
+
+	// The text is still stored.
+	page.once('dialog', (dialog) => dialog.accept());
+	await gotoAdmin(page, url);
+	await page.getByTestId('locale-tab-en').click();
+	await expect(page.getByTestId('preview-en')).toContainText('Agreement');
+});
+
 test('reports a node the server refuses, which the editor cannot show', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 

@@ -157,7 +157,8 @@
 	};
 
 	const bodyError = $derived.by(() => {
-		if (form?.field !== 'body') return null;
+		// An emptied text is said on the text itself, below.
+		if (form?.field !== 'body' || form.message === 'not-removable') return null;
 		const language = form.locale ? languageName(form.locale, data.locale) : '';
 		switch (form.message) {
 			case 'immutable':
@@ -259,7 +260,15 @@
 								</p>
 							{/if}
 
-							<Field label={m.admin_agreement_body()}>
+							<Field
+								label={m.admin_agreement_body()}
+								error={form?.field === 'body' &&
+								form.message === 'not-removable' &&
+								form.locale === locale
+									? m.admin_error_not_removable()
+									: null}
+								errorTestId="body-error-{locale}"
+							>
 								<MarkdownEditor
 									bind:this={editors[locale]}
 									name="body.{locale}"

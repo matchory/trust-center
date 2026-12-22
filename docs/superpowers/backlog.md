@@ -70,19 +70,13 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   "live wins" must keep a newly required agreement narrowing-only, as it does today.
 
 - **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
-  (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`), because it
+  (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
+  `refuseEmptied` in `agreements.ts` for a version's text), because it
   used to be dropped under a "saved"; nothing else can take a language off an item, in the console,
   over MCP or in the JSON API. What to do: a removal of its own on the language tab, behind a
   confirmation, over an operation per type. On a published item it changes what a visitor in that
   language reads (the fallback, labelled as one), and a removed default-locale name can take a
   document category off the page, so for an agent it waits for the person.
-
-- **`AGREEMENT-BODY-EMPTIED` — a draft agreement text emptied in its editor is kept, and the page
-  says saved.** `agreements.set_body` skips an empty language by its documented contract ("left out
-  or empty is unchanged"), and `tests/integration/ops-agreements.test.ts` pins that a call with no
-  text changes nothing, so it was left alone when `set_translations` stopped doing the same. Read
-  from the code on 2026-12-22, not driven in a browser. What to do: refuse a stored text sent empty,
-  as `readTranslationChange` does, and change the summary and that test with it.
 
 - **`REFUSED-NON-SECTION` — a refused page that is no section sends the person to the overview
   without a sentence.** The hook names the refused route to `/admin/refused` as `from`, and that page

@@ -182,6 +182,18 @@ export const translationsInput = z.record(
 	z.record(z.string(), textField(TRANSLATION_MAX))
 );
 
+/** The refusal of a stored text sent empty, beside the field and locale it was sent on. */
+export const EMPTIED = {
+	detail: 'a translation cannot be removed by emptying it',
+	reason: 'not_removable'
+} as const;
+
+/** The locales an item has a translation in; `owner` is the translation table's column naming it. */
+export async function storedLocales(db: Db, owner: PgColumn, id: string): Promise<string[]> {
+	const { locale } = owner.table as PgTable & { locale: PgColumn };
+	return Object.keys(await namesOf(db, owner, locale, id));
+}
+
 /**
  * The console's translation rules over an operation's input: an empty locale
  * skipped, a half-filled one refused naming the field and the locale, an
@@ -211,9 +223,7 @@ export function readTranslationInput(
 		throw new OpError('invalid', {
 			field,
 			locale,
-			...(message === 'not-removable'
-				? { detail: 'a translation cannot be removed by emptying it', reason: 'not_removable' }
-				: { detail: 'required' })
+			...(message === 'not-removable' ? EMPTIED : { detail: 'required' })
 		});
 	}
 	return result.values;
@@ -239,9 +249,7 @@ export async function readTranslationChange(
 	translations: Record<string, Record<string, string>>,
 	fields: TranslatedFields
 ): Promise<Map<string, Record<string, string | null>>> {
-	const { locale } = fields.owner.table as PgTable & { locale: PgColumn };
-	const stored = await namesOf(db, fields.owner, locale, id);
-	return readTranslationInput(translations, fields, Object.keys(stored));
+	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
 }
 
 /** What every operation that writes an existing item's translations says of an empty one. */

@@ -415,7 +415,42 @@ describe('agreement operations', () => {
 		expect(listed?.effectiveVersionNumber).toBe(served?.version);
 	});
 
-	it('set_body with no text changes nothing and records nothing', async () => {
+	it.each([
+		['the console', async (id: string) => inConsole(id)],
+		['an agent', agentOf]
+	])('set_body from %s refuses a stored text sent empty, and writes nothing', async (_who, as) => {
+		const id = await person();
+		const actor = await as(id);
+		const { template, version } = await newDraft(inConsole(id));
+		const written = (await run('agreements.set_body', inConsole(id), {
+			versionId: version.id,
+			expectedUpdatedAt: version.updatedAt,
+			bodies: { en: '# NDA' }
+		})) as Version;
+
+		expect(
+			await caught(
+				run('agreements.set_body', actor, {
+					versionId: version.id,
+					expectedUpdatedAt: written.updatedAt,
+					bodies: { de: '# Neu', en: ' ' }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'body', locale: 'en', reason: 'not_removable' });
+		const kept = await versionOf(template.id, version.id);
+		expect(kept.bodies).toEqual({ en: { bodyMd: '# NDA' } });
+		expect(kept.updatedAt).toBe(written.updatedAt);
+
+		// Left out, the stored text stays and the other language is written.
+		const added = (await run('agreements.set_body', actor, {
+			versionId: version.id,
+			expectedUpdatedAt: written.updatedAt,
+			bodies: { de: '# Neu' }
+		})) as Version;
+		expect(added.bodies).toEqual({ de: { bodyMd: '# Neu' }, en: { bodyMd: '# NDA' } });
+	});
+
+	it('set_body with languages never filled and still empty changes and records nothing', async () => {
 		const id = await person();
 		const { version } = await newDraft(inConsole(id));
 
@@ -591,25 +626,36 @@ describe('agreement operations', () => {
 		).toEqual([]);
 	});
 
-	it('an empty set_body on a published version through an agent changes no text and is allowed', async () => {
+	it('an emptied text of a published version is refused at once, never put to the person', async () => {
+		const { db, schema } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 
-		// What a save with every textarea blank sends: no text, so nothing
-		// changes and the append-only log records nothing.
+		expect(
+			await caught(
+				run('agreements.set_body', agent, {
+					versionId: version.id,
+					expectedUpdatedAt: version.updatedAt,
+					bodies: { de: '# Neu', en: ' ' }
+				})
+			)
+		).toMatchObject({ code: 'invalid', field: 'body', locale: 'en', reason: 'not_removable' });
+		expect(
+			await db.$count(schema.pendingAction, eq(schema.pendingAction.grantId, agent.via.grantId))
+		).toBe(0);
+
+		// A call that names no language changes none, and waits for nobody.
 		const result = (await run('agreements.set_body', agent, {
 			versionId: version.id,
 			expectedUpdatedAt: version.updatedAt,
-			bodies: { en: ' ', de: '' }
+			bodies: {}
 		})) as Version;
 		expect(result.bodies).toEqual((await versionOf(template.id, version.id)).bodies);
 		expect(result.bodies.en).toEqual({ bodyMd: BODIES.en });
 		expect(result.updatedAt).toBe(version.updatedAt);
-		const recorded = await events('nda_template_version.updated', version.id);
 		// Only the setup's own write.
-		expect(recorded.filter((event) => event.actorGrantId === agent.via.grantId)).toEqual([]);
-		expect(recorded).toHaveLength(1);
+		expect(await events('nda_template_version.updated', version.id)).toHaveLength(1);
 	});
 
 	it('a pending set_body confirmed after the version was accepted is refused', async () => {

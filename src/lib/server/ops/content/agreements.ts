@@ -31,6 +31,7 @@ import {
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	EMPTIED,
 	NOT_REMOVABLE,
 	AGREEMENT_BODY_MAX,
 	auditName,
@@ -47,6 +48,7 @@ import {
 	reviewedChange,
 	reviewedText,
 	textField,
+	storedLocales,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -443,7 +445,7 @@ async function versionFor(
 
 /**
  * The bodies a `set_body` writes: in the enabled locales' order, trimmed,
- * empty ones skipped as the console skips an empty textarea. Every one is
+ * empty ones skipped: `refuseEmptied` says which may be. Every one is
  * checked against the subset here, before any is written and before an
  * agent's mode is decided, so a bad second locale leaves no first one behind
  * and a body nobody could publish is never put to a person.
@@ -478,6 +480,19 @@ function submittedBodies(bodies: Record<string, string>) {
 	return submitted;
 }
 
+/**
+ * A text the version already has cannot be sent empty: skipped, the save would
+ * say it was done with the text still there. Asked in `current` as well as in
+ * `run`, so an agent is refused at once and its person never asked.
+ */
+async function refuseEmptied(db: Db, versionId: string, bodies: Record<string, string>) {
+	const stored = await storedLocales(db, ndaTemplateBody.versionId, versionId);
+	const locale = getConfig().locales.find(
+		(code) => stored.includes(code) && bodies[code]?.trim() === ''
+	);
+	if (locale) throw new OpError('invalid', { field: 'body', locale, ...EMPTIED });
+}
+
 const versionInput = z.object({
 	versionId: z.string().uuid(),
 	expectedUpdatedAt: expectedUpdatedAt.optional()
@@ -487,7 +502,7 @@ export const setAgreementBody = defineOperation({
 	name: 'agreements.set_body',
 	title: 'Set agreement version text',
 	summary:
-		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out or empty is unchanged. The text of a published version waits for your person; a version somebody has accepted cannot change.",
+		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out is unchanged, and one with no text yet may be sent empty. A text cannot be removed: one that exists is refused when sent empty. The text of a published version waits for your person; a version somebody has accepted cannot change.",
 	role: 'admin',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -497,11 +512,16 @@ export const setAgreementBody = defineOperation({
 		bodies: z.record(z.string(), textField(AGREEMENT_BODY_MAX))
 	}),
 	output: versionAdmin,
-	current: (ctx, input) => labelledVersion(ctx, input.versionId),
+	current: async (ctx, input) => {
+		const row = await labelledVersion(ctx, input.versionId);
+		// An accepted version is refused by `run`, whatever the call carries.
+		if (row && !row.firstAcceptedAt) await refuseEmptied(ctx.db, input.versionId, input.bodies);
+		return row;
+	},
 	// The next requester signs whatever a published version says, retired or
 	// not (spec §The table): the owner's decision is that its text waits for
 	// the person. A draft is shown to nobody, and a call with no text changes
-	// none, as the console's empty save. An accepted version is refused for
+	// none. An accepted version is refused for
 	// everyone by `run`, so it is not put to a person who could only confirm a
 	// refusal; a missing one is `run`'s not-found for the same reason.
 	agent: (input, current: LockedVersion) => {
@@ -525,6 +545,7 @@ export const setAgreementBody = defineOperation({
 		if (row.firstAcceptedAt) {
 			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
 		}
+		await refuseEmptied(ctx.db, input.versionId, input.bodies);
 		// No text in the call changes nothing, so the append-only log records
 		// nothing either: an empty save is not an edit.
 		if (submitted.length === 0) return versionShape(ctx.db, row.templateId, input.versionId);
