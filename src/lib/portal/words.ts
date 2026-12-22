@@ -40,4 +40,4 @@ export const VALIDITY_PILL: Record<
 	'not-yet-valid': { tone: 'neutral', label: m.documents_status_not_yet_valid }
 };
 
-export { updateKindDescription, updateKindLabel } from './update-kinds';
+export { updateKindDescription, updateKindLabel, updateKindTopic } from './update-kinds';

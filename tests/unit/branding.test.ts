@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HOME_LEAD_MAX, HOME_TITLE_MAX } from '../../src/lib/content-types';
-import { brandingCss, parseBranding } from '../../src/lib/server/content/branding';
+import { brandingCss, pageBranding, parseBranding } from '../../src/lib/server/content/branding';
 
 describe('parseBranding', () => {
 	it('fills every field on a fresh install', () => {
@@ -93,5 +93,27 @@ describe('brandingCss', () => {
 		const css = brandingCss(parseBranding({ primaryColor: '#0F62FE' }));
 		expect(css).toContain('--tc-primary: #0F62FE');
 		expect(css).toContain(':root');
+	});
+});
+
+describe('pageBranding logo addresses', () => {
+	it('are versioned by the stored object, so a replaced logo is a new URL', () => {
+		const first = pageBranding(
+			parseBranding({ logoStorageKey: 'aa/aa/first', logoContentType: 'image/png' })
+		);
+		const second = pageBranding(
+			parseBranding({ logoStorageKey: 'bb/bb/second', logoContentType: 'image/png' })
+		);
+
+		expect(first.logoUrl).toMatch(/^\/api\/branding\/logo\?v=[0-9a-f]{12}$/);
+		expect(second.logoUrl).not.toBe(first.logoUrl);
+		// Page data must not carry the storage key.
+		expect(first.logoUrl).not.toContain('first');
+	});
+
+	it('are null when there is no logo', () => {
+		const none = pageBranding(parseBranding({}));
+		expect(none.logoUrl).toBeNull();
+		expect(none.darkLogoUrl).toBeNull();
 	});
 });

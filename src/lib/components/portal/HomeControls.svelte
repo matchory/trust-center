@@ -8,6 +8,7 @@
 	}: {
 		groups: {
 			id: string;
+			slug: string;
 			name: string;
 			description: string | null;
 			inPlace: number;
@@ -32,7 +33,13 @@
 		{#each groups as group (group.id)}
 			<li class="flex items-start gap-4 border-b border-line py-4">
 				<div class="min-w-0 flex-1">
-					<span class="block font-medium wrap-anywhere">{group.name}</span>
+					<a
+						href="{localizePath('/controls', locale)}#group-{group.slug}"
+						data-testid="home-control-group-{group.slug}"
+						class="p-link block wrap-anywhere"
+					>
+						{group.name}
+					</a>
 					{#if group.description}
 						<span class="block p-small text-ink-muted">{group.description}</span>
 					{/if}

@@ -4,7 +4,17 @@
 	import { endonym, localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
-	let { locales, current }: { locales: readonly string[]; current: string } = $props();
+	let {
+		locales,
+		current,
+		testids = true,
+		onnavigate
+	}: {
+		locales: readonly string[];
+		current: string;
+		testids?: boolean;
+		onnavigate?: () => void;
+	} = $props();
 
 	let basePath = $derived(stripLocale(page.url.pathname, COMPILED_LOCALES).path);
 
@@ -14,7 +24,7 @@
 	function href(locale: string): string {
 		return gated
 			? `${localizePath('/access/switch', current)}?to=${encodeURIComponent(locale)}`
-			: localizePath(basePath, locale);
+			: `${localizePath(basePath, locale)}${page.url.search}`;
 	}
 </script>
 
@@ -23,7 +33,7 @@
 		{#if index > 0}<span aria-hidden="true" class="text-ink-muted">/</span>{/if}
 		{#if locale === current}
 			<span
-				data-testid="locale-switch-{locale}"
+				data-testid={testids ? `locale-switch-${locale}` : undefined}
 				lang={locale}
 				aria-current="true"
 				class="font-medium text-ink"
@@ -32,8 +42,9 @@
 			</span>
 		{:else}
 			<a
-				data-testid="locale-switch-{locale}"
+				data-testid={testids ? `locale-switch-${locale}` : undefined}
 				href={href(locale)}
+				onclick={onnavigate}
 				hreflang={locale}
 				lang={locale}
 				class="py-1 text-ink-muted hover:text-ink hover:underline hover:underline-offset-4"

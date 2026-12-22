@@ -85,7 +85,7 @@
 						{/snippet}
 					</PortalField>
 				</div>
-				<Button type="submit" variant="secondary" class="h-12" data-testid="home-subscribe-send">
+				<Button type="submit" variant="secondary" data-testid="home-subscribe-send">
 					{m.subscribe_submit()}
 				</Button>
 			</div>

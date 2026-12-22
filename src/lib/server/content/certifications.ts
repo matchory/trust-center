@@ -3,10 +3,34 @@ import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
 import { publishedDocument } from './documents';
+import { hasTranslation } from './translated';
 import type { PublicCertification } from '../../portal/stand';
 
 export function publishedCertification() {
 	return eq(certification.published, true);
+}
+
+export async function hasPublicCertification(
+	db: Db,
+	locales: { locale: string; defaultLocale: string }
+): Promise<boolean> {
+	const [row] = await db
+		.select({ id: certification.id })
+		.from(certification)
+		.where(
+			and(
+				publishedCertification(),
+				hasTranslation(
+					certificationTranslation,
+					certificationTranslation.certificationId,
+					certificationTranslation.locale,
+					certification.id,
+					locales
+				)
+			)
+		)
+		.limit(1);
+	return row !== undefined;
 }
 
 export async function listPublicCertifications(

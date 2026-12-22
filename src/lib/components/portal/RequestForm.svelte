@@ -2,7 +2,7 @@
 	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { tick } from 'svelte';
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import type { DocumentTier } from '#lib/content-types.ts';
+	import type { RequestGroup } from '#lib/portal/request-groups.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import AccessPill from './AccessPill.svelte';
@@ -11,19 +11,13 @@
 	import { PORTAL_INPUT_CLASS } from './styles';
 
 	let {
-		documents,
+		groups,
 		preselected,
 		refused,
 		refusesPersonalEmail,
 		privacyUrl
 	}: {
-		documents: {
-			id: string;
-			slug: string;
-			title: string;
-			summary: string | null;
-			tier: DocumentTier;
-		}[];
+		groups: RequestGroup[];
 		preselected: string | null;
 		refused: {
 			field: string;
@@ -41,8 +35,8 @@
 
 	const id = $props.id();
 
-	let everythingChecked = $derived(refused ? refused.everything : documents.length === 0);
-	let hasNda = $derived(documents.some((doc) => doc.tier === 'nda'));
+	let everythingChecked = $derived(refused ? refused.everything : false);
+	let hasNda = $derived(groups.some((group) => group.documents.some((doc) => doc.tier === 'nda')));
 	let scopeError = $derived(refused?.field === 'scope');
 
 	let groupDescribedBy = $derived(
@@ -91,38 +85,15 @@
 	     twice. -->
 	<section>
 		<h2 id="{id}-need" class="p-group">{m.portal_request_need_title()}</h2>
-		{#if documents.length === 0}
-			<p
-				id="{id}-need-hint"
-				data-testid="request-no-documents"
-				class="mt-1 mb-4 p-small text-ink-muted"
-			>
-				{m.portal_request_no_documents()}
-			</p>
-		{:else}
-			<p id="{id}-need-hint" class="mt-1 mb-4 p-small text-ink-muted">
-				{m.portal_request_need_hint()}
-			</p>
-		{/if}
+		<p id="{id}-need-hint" class="mt-1 mb-4 p-small text-ink-muted">
+			{m.portal_request_need_hint()}
+		</p>
 		<div
 			role="group"
 			aria-labelledby="{id}-need"
 			aria-describedby={groupDescribedBy}
-			class="grid gap-2"
+			class="grid gap-6"
 		>
-			{#each documents as doc (doc.id)}
-				<ChoiceCard
-					name="documents"
-					value={doc.id}
-					checked={refused ? refused.documents.includes(doc.id) : doc.id === preselected}
-					title={doc.title}
-					description={doc.summary ?? undefined}
-					data-testid="request-document-{doc.slug}"
-					aria-describedby={scopeError ? `${id}-need-error` : undefined}
-				>
-					<AccessPill tier={doc.tier} where="request" />
-				</ChoiceCard>
-			{/each}
 			<ChoiceCard
 				name="everything"
 				value="on"
@@ -132,6 +103,35 @@
 				data-testid="request-everything"
 				aria-describedby={scopeError ? `${id}-need-error` : undefined}
 			/>
+			{#each groups as group (group.id)}
+				<div role="group" aria-labelledby="{id}-group-{group.id}" data-testid="request-group">
+					<h3
+						id="{id}-group-{group.id}"
+						lang={group.lang ?? undefined}
+						class="mb-2 font-medium text-ink wrap-anywhere"
+					>
+						{group.name ?? m.portal_request_need_other()}
+					</h3>
+					<div
+						class="divide-y divide-line overflow-hidden rounded-[var(--ui-radius)] border border-line-strong bg-panel"
+					>
+						{#each group.documents as doc (doc.id)}
+							<ChoiceCard
+								compact
+								name="documents"
+								value={doc.id}
+								checked={refused ? refused.documents.includes(doc.id) : doc.id === preselected}
+								title={doc.title}
+								description={doc.summary ?? undefined}
+								data-testid="request-document-{doc.slug}"
+								aria-describedby={scopeError ? `${id}-need-error` : undefined}
+							>
+								<AccessPill tier={doc.tier} where="request" />
+							</ChoiceCard>
+						{/each}
+					</div>
+				</div>
+			{/each}
 		</div>
 		{#if hasNda}
 			<p id="{id}-need-nda" data-testid="request-nda-note" class="mt-3 p-small text-ink-muted">

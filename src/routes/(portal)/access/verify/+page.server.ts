@@ -16,7 +16,11 @@ import type { Actions, PageServerLoad } from './$types';
 /** The token is not consumed on GET: a mail scanner following the link would spend it. */
 export const load: PageServerLoad = async ({ url }) => {
 	// `no-store` comes from the layout: setting a header twice throws.
-	return { token: url.searchParams.get('token') ?? '' };
+	return {
+		token: url.searchParams.get('token') ?? '',
+		// Links mailed by earlier versions carry no purpose.
+		confirming: url.searchParams.get('purpose') !== 'sign_in'
+	};
 };
 
 export const actions: Actions = {
@@ -70,6 +74,9 @@ export const actions: Actions = {
 			expires: expiresAt
 		});
 
-		redirect(303, localizePath('/access', event.locals.locale));
+		redirect(
+			303,
+			`${localizePath('/access', event.locals.locale)}${outcome.ok ? '?confirmed=1' : ''}`
+		);
 	}
 };

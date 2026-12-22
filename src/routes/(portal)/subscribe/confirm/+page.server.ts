@@ -7,8 +7,8 @@ import type { Actions, PageServerLoad } from './$types';
 
 /** No lookup on GET: a mail scanner following the link must not be able to confirm. */
 export const load: PageServerLoad = async ({ setHeaders, url }) => {
-	// The URL holds a token: never cached, never sent as a referrer.
-	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+	// The URL holds a token. Not `no-referrer`: a form then posts `Origin: null`, which is refused.
+	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'same-origin' });
 	return { token: url.searchParams.get('token') ?? '' };
 };
 

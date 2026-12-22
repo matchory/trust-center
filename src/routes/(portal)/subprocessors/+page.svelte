@@ -34,11 +34,13 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_subprocessors()}</h1>
-	<p class="p-noprint mt-3">
-		<a href={localizePath('/subscribe', data.locale)} class="p-link">
-			{m.portal_subprocessors_subscribe_link()}
-		</a>
-	</p>
+	{#if !data.mailOff}
+		<p class="p-noprint mt-3">
+			<a href={localizePath('/subscribe', data.locale)} class="p-link">
+				{m.portal_subprocessors_subscribe_link()}
+			</a>
+		</p>
+	{/if}
 </header>
 
 {#if data.current.length === 0 && data.former.length === 0}
@@ -92,7 +94,9 @@
 						{/if}
 						{#if row.startedAt}
 							<span class="block p-small text-ink-muted">
-								{m.subprocessors_since({ date: formatDay(row.startedAt, data.locale) })}
+								{(row.startedAt.getTime() > data.renderedAt
+									? m.subprocessors_from
+									: m.subprocessors_since)({ date: formatDay(row.startedAt, data.locale) })}
 							</span>
 						{/if}
 						{#if row.endedAt}

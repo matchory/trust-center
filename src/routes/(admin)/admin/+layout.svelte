@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
 	import { announcer } from '#lib/admin/announcer.svelte.ts';
 	import {
 		ADMIN_SECTIONS,
@@ -9,6 +9,7 @@
 		SECTION_GROUPS,
 		sectionShownTo
 	} from '#lib/admin/sections.ts';
+	import Drawer from '#lib/components/Drawer.svelte';
 	import AdminTopBar from '#lib/components/admin/AdminTopBar.svelte';
 	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
@@ -39,32 +40,15 @@
 	 * Without JavaScript the menu control links to `#admin-nav`, unfolded as the `:target`. The
 	 * drawer's copy exists only while open, so no id is there twice.
 	 */
-	let drawer = $state<HTMLDialogElement>();
+	let drawer = $state<Drawer>();
 	let drawerOpen = $state(false);
 	let hydrated = $state(false);
-
-	async function openDrawer() {
-		drawerOpen = true;
-		await tick();
-		drawer?.showModal();
-	}
+	const closeDrawer = () => drawer?.close();
 
 	onMount(() => {
 		hydrated = true;
-		// An open modal keeps the page inert even when the drawer is hidden past `lg`.
-		const wide = window.matchMedia('(width >= 64rem)');
-		const close = () => wide.matches && drawer?.close();
-		wide.addEventListener('change', close);
-		return () => wide.removeEventListener('change', close);
 	});
 
-	// On the link's click, before the router moves focus: closing later returns focus to the menu
-	// button.
-	function closeDrawer() {
-		drawer?.close();
-	}
-
-	afterNavigate(closeDrawer);
 	// A redirecting action announces after its navigation, so this does not clear its outcome.
 	afterNavigate(announcer.clear);
 </script>
@@ -129,7 +113,7 @@
 			aria-haspopup="dialog"
 			aria-expanded={drawerOpen}
 			class={menuClass}
-			onclick={openDrawer}
+			onclick={() => drawer?.show()}
 		>
 			<Menu size={18} aria-hidden="true" />
 		</button>
@@ -155,8 +139,8 @@
 			data-testid="admin-org"
 			class="flex items-center gap-3 px-2"
 		>
-			{#if data.branding.hasLogo}
-				<img src="/api/branding/logo" alt={data.branding.organizationName} class="h-8 w-auto" />
+			{#if data.branding.logoUrl}
+				<img src={data.branding.logoUrl} alt={data.branding.organizationName} class="h-8 w-auto" />
 			{:else}
 				<span
 					class="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-ink"
@@ -215,31 +199,28 @@
 <!-- Always rendered: a live region inserted together with its text is not announced. -->
 <p class="sr-only" aria-live="polite" data-testid="admin-announcement">{announcer.text}</p>
 
-<!-- A click on the backdrop has the dialog itself as its target. -->
-<dialog
+<Drawer
 	bind:this={drawer}
+	bind:open={drawerOpen}
+	wide="(width >= 64rem)"
+	label={m.admin_menu()}
 	data-testid="admin-drawer"
-	aria-label={m.admin_menu()}
-	onclose={() => (drawerOpen = false)}
-	onclick={(event) => event.target === drawer && drawer.close()}
-	class="admin-shell m-0 h-dvh max-h-none w-72 max-w-[85vw] bg-panel text-ink backdrop:bg-canvas/70 backdrop:backdrop-blur-sm"
+	class="admin-shell m-0 w-72"
 >
-	{#if drawerOpen}
-		<div class="flex h-full flex-col gap-4 px-4 py-3">
-			<div class="flex items-center justify-between gap-2 px-2">
-				<span class="truncate text-base font-semibold">{m.admin_org_title()}</span>
-				<button
-					type="button"
-					aria-label={m.admin_menu_close()}
-					class="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-panel-muted"
-					onclick={() => drawer?.close()}
-				>
-					<X size={18} aria-hidden="true" />
-				</button>
-			</div>
-			<nav aria-label={m.nav_admin()} class="admin-nav flex min-h-0 flex-col gap-4 overflow-y-auto">
-				{@render navGroups(true)}
-			</nav>
+	<div class="flex h-full flex-col gap-4 px-4 py-3">
+		<div class="flex items-center justify-between gap-2 px-2">
+			<span class="truncate text-base font-semibold">{m.admin_org_title()}</span>
+			<button
+				type="button"
+				aria-label={m.admin_menu_close()}
+				class="grid size-8 shrink-0 place-items-center rounded-lg hover:bg-panel-muted"
+				onclick={closeDrawer}
+			>
+				<X size={18} aria-hidden="true" />
+			</button>
 		</div>
-	{/if}
-</dialog>
+		<nav aria-label={m.nav_admin()} class="admin-nav flex min-h-0 flex-col gap-4 overflow-y-auto">
+			{@render navGroups(true)}
+		</nav>
+	</div>
+</Drawer>

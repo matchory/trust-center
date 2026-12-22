@@ -31,7 +31,7 @@ import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/serv
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
-import { issueMagicLink } from '#lib/server/identity/magic-link.ts';
+import { issueMagicLink, magicLinkUrl } from '#lib/server/identity/magic-link.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import type { Db } from '#lib/server/db/index.ts';
 import type { AcceptanceScope } from '#lib/nda-types.ts';
@@ -137,10 +137,7 @@ async function queueDecisionMail(
 						: 'request_approved_unavailable',
 		locale: request.requesterLocale,
 		payload: {
-			url: `${options.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(token)}`,
-				request.requesterLocale
-			)}`,
+			url: magicLinkUrl(options.baseUrl, request.requesterLocale, { token, purpose: 'sign_in' }),
 			documentCount,
 			agreementCount,
 			expiresAt: active

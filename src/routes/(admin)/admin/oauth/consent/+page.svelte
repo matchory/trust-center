@@ -48,8 +48,8 @@
 					{Array.from(data.clientName)[0]?.toUpperCase()}
 				</span>
 				<ArrowLeftRight size={18} class="text-ink-muted" />
-				{#if data.branding.hasLogo}
-					<img src="/api/branding/logo" alt="" class="size-12 rounded-xl object-contain" />
+				{#if data.branding.logoUrl}
+					<img src={data.branding.logoUrl} alt="" class="size-12 rounded-xl object-contain" />
 				{:else}
 					<span class="grid size-12 place-items-center rounded-xl bg-accent text-accent-ink">
 						<ShieldCheck size={22} />

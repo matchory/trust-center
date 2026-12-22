@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
-	import PortalLogo from '#lib/components/portal/PortalLogo.svelte';
+	import PortalFooter from '#lib/components/portal/PortalFooter.svelte';
+	import PortalHeader from '#lib/components/portal/PortalHeader.svelte';
+	import PortalWordmark from '#lib/components/portal/PortalWordmark.svelte';
 	import StaffBar from '#lib/components/portal/StaffBar.svelte';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
@@ -9,14 +11,22 @@
 	import { consoleRefusal } from '#lib/admin/refusal.ts';
 	import { errorKind } from '#lib/error-kind.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { PortalShell } from '#lib/portal/shell.ts';
 
 	// Read defensively: an error page that throws becomes the bare static fallback.
 	type RootData = {
 		locale?: string;
+		locales?: readonly string[];
+		shell?: PortalShell | null;
 		branding?: {
 			organizationName: string;
-			hasLogo: boolean;
-			hasDarkLogo: boolean;
+			logoUrl: string | null;
+			darkLogoUrl: string | null;
+			imprintUrl: string | null;
+			privacyUrl: string | null;
+			securityContactEmail: string | null;
+			vulnerabilityPolicyUrl: string | null;
+			statusPageUrl: string | null;
 		};
 		staffEmail?: string | null;
 	};
@@ -28,8 +38,8 @@
 			'en'
 	);
 	let organizationName = $derived(data.branding?.organizationName ?? m.site_title());
-	let hasLogo = $derived(data.branding?.hasLogo ?? false);
-	let hasDarkLogo = $derived(data.branding?.hasDarkLogo ?? false);
+	let logoUrl = $derived(data.branding?.logoUrl ?? null);
+	let darkLogoUrl = $derived(data.branding?.darkLogoUrl ?? null);
 	let kind = $derived(errorKind(page.status));
 	let staffEmail = $derived(data.staffEmail ?? null);
 	let underConsole = $derived(
@@ -38,6 +48,8 @@
 	let inConsole = $derived(staffEmail !== null && underConsole);
 	let signInFailed = $derived(page.error?.code === 'sign-in-failed');
 	let canRetry = $derived(signInFailed && page.error?.retry === true);
+	// The language switch would link into the console.
+	let shell = $derived(underConsole ? null : (data.shell ?? null));
 	let title = $derived.by(() => {
 		if (signInFailed) return m.auth_failed_title();
 		if (kind === 'not-found')
@@ -65,27 +77,38 @@
 </svelte:head>
 
 <div data-testid="root-error" class="portal-shell flex min-h-screen flex-col bg-canvas text-ink">
+	{#if shell}
+		<a
+			data-testid="skip-to-content"
+			href="#content"
+			class="p-noprint sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:rounded-md focus:bg-panel focus:px-3 focus:py-2 focus:text-ink focus:shadow"
+		>
+			{m.portal_skip_to_content()}
+		</a>
+	{/if}
 	{#if staffEmail}
 		<StaffBar email={staffEmail} {locale} />
 	{/if}
-	<header class="border-b border-line bg-canvas">
-		<div class="mx-auto flex max-w-[1120px] items-center px-8 py-[18px] p-small">
-			<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
-				{#if hasLogo}
-					<PortalLogo
-						name={organizationName}
-						{hasLogo}
-						{hasDarkLogo}
-						ground="page"
-						class="h-5 w-auto"
-						testid="header-logo"
-					/>
-				{:else}
-					<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>
-				{/if}
-			</a>
-		</div>
-	</header>
+	{#if shell}
+		<PortalHeader
+			{locale}
+			locales={data.locales ?? [locale]}
+			sections={shell.sections}
+			hasGatedDocuments={shell.hasGatedDocuments}
+			{organizationName}
+			{logoUrl}
+			{darkLogoUrl}
+			requesterEmail={null}
+		/>
+	{:else}
+		<header class="border-b border-line bg-canvas">
+			<div class="mx-auto flex max-w-[1120px] items-center px-8 py-[18px] p-small">
+				<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
+					<PortalWordmark {organizationName} {logoUrl} {darkLogoUrl} />
+				</a>
+			</div>
+		</header>
+	{/if}
 
 	<main id="content" class="mx-auto w-full max-w-[1120px] flex-1 px-8 py-12">
 		<div class="max-w-[62ch] py-8">
@@ -134,4 +157,19 @@
 			</div>
 		</div>
 	</main>
+
+	{#if data.branding}
+		<PortalFooter
+			{locale}
+			{organizationName}
+			{logoUrl}
+			{darkLogoUrl}
+			imprintUrl={data.branding.imprintUrl}
+			privacyUrl={data.branding.privacyUrl}
+			securityContactEmail={data.branding.securityContactEmail}
+			vulnerabilityPolicyUrl={data.branding.vulnerabilityPolicyUrl}
+			statusPageUrl={data.branding.statusPageUrl}
+			subscribe={shell !== null && !shell.mailOff && shell.topics.length > 0}
+		/>
+	{/if}
 </div>

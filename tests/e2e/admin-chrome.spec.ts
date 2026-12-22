@@ -130,6 +130,11 @@ test.describe('on a small screen', () => {
 		await page.keyboard.press('Escape');
 		await expect(drawer).toBeHidden();
 		await expect(menu).toBeFocused();
+
+		await menu.click();
+		await expect(drawer).toBeVisible();
+		await page.setViewportSize({ width: 1280, height: 844 });
+		await expect(drawer).toBeHidden();
 	});
 });
 

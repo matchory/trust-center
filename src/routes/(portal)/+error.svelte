@@ -8,24 +8,29 @@
 
 	let kind = $derived(errorKind(page.status));
 	let throttled = $derived(page.error?.code === 'search-throttled');
+	let deadLink = $derived(page.error?.code === 'subscription-link');
 	let staff = $derived(Boolean(page.data.staffEmail));
 	let title = $derived(
 		throttled
 			? m.portal_search_throttled_title()
-			: kind === 'not-found'
-				? m.portal_error_not_found_title()
-				: kind === 'forbidden'
-					? m.portal_error_forbidden_title()
-					: m.portal_error_title()
+			: deadLink
+				? m.manage_dead_title()
+				: kind === 'not-found'
+					? m.portal_error_not_found_title()
+					: kind === 'forbidden'
+						? m.portal_error_forbidden_title()
+						: m.portal_error_title()
 	);
 	let body = $derived(
 		throttled
 			? m.portal_search_throttled()
-			: kind === 'not-found'
-				? m.portal_error_not_found_body()
-				: kind === 'forbidden'
-					? m.portal_error_forbidden_body()
-					: m.portal_error_body()
+			: deadLink
+				? m.manage_dead_body()
+				: kind === 'not-found'
+					? m.portal_error_not_found_body()
+					: kind === 'forbidden'
+						? m.portal_error_forbidden_body()
+						: m.portal_error_body()
 	);
 	let reference = $derived(kind === 'fault' ? page.error?.id : undefined);
 </script>
@@ -40,6 +45,17 @@
 	<p class="p-lead mt-4 text-ink-muted" data-testid={throttled ? 'search-throttled' : undefined}>
 		{body}
 	</p>
+	{#if deadLink && !page.data.mailOff && page.data.topics?.length}
+		<p class="mt-4">
+			<a
+				href={localizePath('/subscribe', page.data.locale)}
+				data-testid="manage-subscribe-again"
+				class="p-link"
+			>
+				{m.manage_subscribe_again()}
+			</a>
+		</p>
+	{/if}
 	{#if reference}
 		<p data-testid="error-reference" class="mt-3 p-small text-ink-muted wrap-anywhere">
 			{m.error_reference({ id: reference })}

@@ -8,11 +8,13 @@
 	let {
 		action,
 		value = '',
-		label = m.portal_search_label()
+		label = m.portal_search_label(),
+		hideLabel = false
 	}: {
 		action: string;
 		value?: string;
 		label?: string;
+		hideLabel?: boolean;
 	} = $props();
 
 	const id = $props.id();
@@ -39,7 +41,7 @@
 <svelte:window onkeydown={focusOnSlash} />
 
 <form role="search" method="GET" {action} class="p-noprint grid gap-1.5">
-	<label for={id} class="p-body font-medium text-ink">{label}</label>
+	<label for={id} class={hideLabel ? 'sr-only' : 'p-body font-medium text-ink'}>{label}</label>
 	<div class="flex items-stretch gap-2">
 		<div class="relative min-w-0 flex-1">
 			<Search
@@ -64,13 +66,13 @@
 				<kbd
 					aria-hidden="true"
 					data-testid="search-shortcut"
-					class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded border border-line-strong px-1.5 font-sans p-small text-ink-muted"
+					class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded border border-line-strong px-1.5 font-sans p-small text-ink-muted pointer-coarse:hidden"
 				>
 					/
 				</kbd>
 			{/if}
 		</div>
-		<Button type="submit" variant="secondary" class="shrink-0 px-4" data-testid="search-submit">
+		<Button type="submit" variant="secondary" class="shrink-0" data-testid="search-submit">
 			<Search size={18} aria-hidden="true" class="min-[480px]:hidden" />
 			<span class="max-[479px]:sr-only">{m.portal_search_button()}</span>
 		</Button>

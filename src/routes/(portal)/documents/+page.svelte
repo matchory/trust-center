@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { PAGE_HEADER, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
+	import { Download } from '@lucide/svelte';
+	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import AccessPill from '#lib/components/portal/AccessPill.svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
+	import Button from '#lib/components/ui/Button.svelte';
 	import { DOCUMENT_TIERS, type DocumentTier } from '#lib/content-types.ts';
 	import { fileValidity, formatBytes, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -16,6 +18,9 @@
 	let { data }: PageProps = $props();
 
 	let documentsPath = $derived(localizePath('/documents', data.locale));
+	let hasGated = $derived(data.tiers.some((item) => item.tier !== 'public'));
+	let hasPublic = $derived(data.tiers.some((item) => item.tier === 'public'));
+	let hasNda = $derived(data.tiers.some((item) => item.tier === 'nda'));
 
 	function toggleHref(tier: DocumentTier): string {
 		const next = data.active.includes(tier)
@@ -34,10 +39,10 @@
 		'inline-flex items-center rounded-full border px-3 py-1 p-small font-medium transition-colors';
 
 	const WIDE = REGISTER_WIDE;
-	const ACCESS = `${WIDE} min-[900px]:w-36`;
+	const ACCESS = `${WIDE} min-[900px]:w-44`;
 	const VALIDITY = `${WIDE} min-[900px]:w-48`;
 	const UPDATED = `${WIDE} min-[900px]:w-36`;
-	const ACTION = `${WIDE} min-[900px]:w-48`;
+	const ACTION = `${WIDE} min-[900px]:w-60`;
 </script>
 
 <Seo
@@ -52,6 +57,38 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.nav_documents()}</h1>
+	{#if hasGated}
+		<p class={PAGE_LEAD} data-testid="documents-lead">
+			{#if hasPublic}
+				{m.portal_documents_lead_public()}
+				{m.portal_documents_lead_others()}
+			{:else}
+				{m.portal_documents_lead_gated()}
+			{/if}
+			{#if hasNda}{m.portal_documents_lead_nda()}{/if}
+		</p>
+	{/if}
+	{#if data.publicPack}
+		<form
+			method="POST"
+			action={localizePath('/documents/pack', data.locale)}
+			class="p-noprint mt-6"
+		>
+			<input type="hidden" name="from" value="documents" />
+			<Button type="submit" variant="secondary" data-testid="documents-public-pack">
+				<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
+			</Button>
+		</form>
+		{#if data.packBusy}
+			<p
+				role="status"
+				class="p-noprint mt-3 max-w-[46ch] p-small"
+				data-testid="documents-public-pack-busy"
+			>
+				{m.portal_home_public_pack_busy()}
+			</p>
+		{/if}
+	{/if}
 </header>
 
 {#if data.tiers.length > 1}
@@ -108,6 +145,7 @@
 
 		<Register
 			caption={category.name}
+			fixed
 			columns={[
 				{ key: 'document', label: m.portal_home_col_document() },
 				{ key: 'access', label: m.portal_home_col_access(), class: ACCESS },

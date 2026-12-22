@@ -17,6 +17,8 @@ export function fakeRequestEvent<Params extends Partial<Record<string, string>>>
 		request: new Request(url, { headers: input.headers ?? {} }),
 		locals: (input.locals ?? {}) as App.Locals,
 		setHeaders: input.setHeaders ?? (() => {}),
+		depends: () => {},
+		route: { id: '/' },
 		// SvelteKit throws here when ADDRESS_HEADER is misconfigured.
 		getClientAddress: () => {
 			if (input.clientAddress === null) throw new Error('address unavailable');

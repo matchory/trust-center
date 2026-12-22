@@ -136,7 +136,7 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 	expect(beforeConfirm?.consumedAt).toBeNull();
 
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	const cookies = await context.cookies();
 	expect(cookies).toHaveLength(1);

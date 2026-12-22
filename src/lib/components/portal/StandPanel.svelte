@@ -64,6 +64,11 @@
 			<div data-testid="certification-{item.slug}" class={ROW}>
 				<dt class="font-medium">{item.framework}</dt>
 				<dd class={SENTENCE}>
+					<span class="block" data-testid="certification-scope-{item.slug}">
+						{m.portal_home_stand_scope()}
+						<span lang={item.isScopeFallback ? item.scopeLocale : undefined}>{item.scope}</span>
+						{#if item.isScopeFallback}<FallbackNotice locale={item.scopeLocale} />{/if}
+					</span>
 					{#if item.issuer}
 						{m.portal_home_stand_audited({ issuer: item.issuer })}
 					{/if}

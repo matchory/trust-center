@@ -58,6 +58,28 @@ test('signed in, an address under the console no route matches leads back to the
 	await expect(page.getByTestId('root-error-console')).toHaveCount(0);
 });
 
+test('the root error page carries the portal footer and the Trust Center wordmark', async ({
+	page
+}) => {
+	await page.goto(NOWHERE);
+	await expect(page.getByTestId('root-error')).toBeVisible();
+	await expect(page.getByTestId('portal-footer')).toBeVisible();
+	await expect(page.locator('header').getByRole('link').first()).toContainText('Trust Center');
+});
+
+test('an address no route matches keeps the navigation and the languages', async ({ page }) => {
+	await page.goto(NOWHERE);
+	await expect(page.getByTestId('nav-overview')).toHaveAttribute('href', '/de');
+	await page.getByTestId('locale-switch-en').click();
+	await expect(page).toHaveURL(/\/en\/no-such-page$/);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
+
+	await signInAsAdmin(page);
+	await page.goto('/de/admin/no-such-section');
+	await expect(page.getByTestId('root-error')).toBeVisible();
+	await expect(page.getByTestId('nav-overview')).toHaveCount(0);
+});
+
 test('a refused page that is in no section is named all the same', async ({ page }) => {
 	await signInAsContributor(page);
 	const company = await page.goto('/de/admin/companies/acme.example');

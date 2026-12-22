@@ -39,7 +39,7 @@ describe('planNotices', () => {
 		expect(plan.mail?.payload.items).toHaveLength(2);
 		expect(plan.mail?.payload.items[0]).toEqual({
 			title: 'Titel a',
-			url: 'https://trust.example/de/updates#alpha',
+			url: 'https://trust.example/de/updates#update-alpha',
 			isFallback: false
 		});
 		expect(plan.mail?.payload.url).toBe('https://trust.example/de/subscribe/manage?token=tok');

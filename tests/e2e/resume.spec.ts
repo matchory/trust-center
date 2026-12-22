@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test';
 import { desc, eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { outboundEmail } from '../../src/lib/server/db/schema';
@@ -7,6 +8,7 @@ import {
 	upsertRequester
 } from '../../src/lib/server/identity/requester';
 import { expect, test } from './fixtures';
+import { publishRequestableDocument } from '../helpers/access';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -16,19 +18,37 @@ if (!databaseUrl) {
 let db: Db;
 let closeDb: () => Promise<void>;
 
-test.beforeAll(() => {
+let unpublish: (() => Promise<void>) | undefined;
+
+// The request form is offered only while a gated document is published.
+test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	unpublish = await publishRequestableDocument(db);
 });
 
 test.afterAll(async () => {
-	await closeDb();
+	try {
+		await unpublish?.();
+	} finally {
+		await closeDb();
+	}
 });
 
 test('a requester with no session is sent to the request page and told why', async ({ page }) => {
 	await page.goto('/de/access');
 
 	await expect(page).toHaveURL(/\/de\/request\?resume=1$/);
-	await expect(page.getByTestId('resume-notice')).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+		'Melden Sie sich an, um Ihre Dokumente zu sehen'
+	);
+	await expect(page.getByTestId('resume-notice')).toContainText(
+		'Eine neue Anfrage ist dann nicht nötig. Andernfalls können Sie unten Zugang anfragen.'
+	);
+	await expect(page.locator('main')).not.toContainText('abgelaufen');
+	const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+	expect(await top(page.getByTestId('request-steps'))).toBeGreaterThan(
+		await top(page.getByTestId('resume-send'))
+	);
 });
 
 test('the request page carries no such notice when it was not a redirect', async ({ page }) => {
@@ -92,14 +112,15 @@ test('a returning requester signs back in with the link they are sent', async ({
 
 	expect(queued?.template).toBe('sign_in');
 
-	const linkUrl = String((queued?.payload as { url?: string } | null)?.url ?? '');
-	const token = new URL(linkUrl).searchParams.get('token');
-	expect(token).toBeTruthy();
-
-	await page.goto(`/de/access/verify?token=${encodeURIComponent(token!)}`);
+	const link = new URL((queued?.payload as { url: string }).url);
+	await page.goto(link.pathname + link.search);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bei Ihren Dokumenten anmelden');
+	await expect(page.getByTestId('verify-confirm')).toHaveText('Anmelden');
 	await page.click('button[type="submit"]');
 
 	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page.getByTestId('access-identity')).toBeVisible();
+	await expect(page.getByTestId('access-confirmed')).toHaveCount(0);
 });
 
 test('an unknown address still spends the budget, so the form cannot be used to probe', async ({
@@ -155,4 +176,14 @@ test("signing back in by link ends the requester's earlier session", async ({ pa
 	const after = await withEarlier();
 	expect(after.status()).toBe(303);
 	expect(after.headers()['location']).toMatch(/\/de\/request\?resume=1$/);
+});
+
+test('a refused address keeps the sign-in page and what was typed', async ({ page }) => {
+	await page.goto('/en/request?resume=1');
+	await page.getByTestId('resume-email').fill('jan@acme');
+	await page.getByTestId('resume-send').click();
+
+	await expect(page.getByTestId('resume-email')).toHaveAttribute('aria-invalid', 'true');
+	await expect(page.getByTestId('resume-notice')).toBeVisible();
+	await expect(page.getByTestId('resume-email')).toHaveValue('jan@acme');
 });

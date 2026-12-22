@@ -1,5 +1,6 @@
+/** 16px: iOS Safari zooms into any field with smaller text. */
 export const PORTAL_INPUT_CLASS =
-	'w-full rounded-[var(--ui-radius)] border border-line-strong bg-panel px-3 py-[11px] p-body font-normal text-ink placeholder:text-ink-muted aria-invalid:border-danger';
+	'w-full rounded-[var(--ui-radius)] border border-line-strong bg-panel px-3 py-[9px] text-[16px] leading-6 font-normal text-ink placeholder:text-ink-muted aria-invalid:border-danger';
 
 export const PILL_CLASS =
 	'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-[3px] p-th';

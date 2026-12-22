@@ -145,11 +145,14 @@ test('a new document takes its address from its title, and a taken one the next 
 }) => {
 	const title = `Prüfbericht Größe ${suffix}`;
 	await signInAsAdmin(page);
+	// A category of its own: another spec may delete the first one listed before this one saves.
+	const own = `numbered-${suffix}`;
+	await createDocument(page, own);
 
 	for (const expected of [`prufbericht-grosse-${suffix}`, `prufbericht-grosse-${suffix}-2`]) {
 		await gotoAdmin(page, '/de/admin/documents/new');
 		await page.getByTestId('document-title').fill(title);
-		await page.getByTestId('document-category').selectOption({ index: 0 });
+		await page.getByTestId('document-category').selectOption({ label: `Kategorie ${own}` });
 		await page.getByTestId('document-create').click();
 		await expect(page).toHaveURL(/\/admin\/documents\/[0-9a-f-]{36}$/);
 		await expect(page.locator('input[name="slug"]')).toHaveValue(expected);

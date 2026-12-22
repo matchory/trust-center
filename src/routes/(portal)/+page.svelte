@@ -119,7 +119,7 @@
 			</a>
 		</div>
 		<Register
-			caption={m.nav_documents()}
+			caption={m.portal_home_documents_caption()}
 			columns={[
 				{ key: 'document', label: m.portal_home_col_document() },
 				{ key: 'access', label: m.portal_home_col_access(), class: WIDE },
