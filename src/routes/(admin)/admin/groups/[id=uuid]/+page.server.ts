@@ -2,7 +2,6 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { nameOf } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { m } from '#lib/paraglide/messages.js';
 import {
 	changeGroupMembers,
 	deleteGroup,
@@ -55,7 +54,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		grants,
 		// Projected by `auditHistory`, so no `ip` or `ua` reaches the browser.
 		history: await auditHistory(db, events),
-		breadcrumb: [{ label: m.nav_groups(), path: LIST }, { label: name }]
+		breadcrumb: name
 	};
 };
 

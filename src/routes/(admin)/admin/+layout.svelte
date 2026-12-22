@@ -194,7 +194,7 @@
 	     every entry without scrolling. That ceiling is structural at 20 entries
 	     with icons and German labels, so the padding is back to a real touch
 	     target and the scroll is the design rather than the failure. -->
-	<div
+	<aside
 		class="flex flex-col gap-4 border-b border-line bg-panel px-4 py-3
 			lg:sticky lg:top-0 lg:grid lg:h-screen lg:grid-rows-[auto_1fr_auto] lg:gap-3
 			lg:overflow-hidden lg:border-r lg:border-b-0"
@@ -252,7 +252,7 @@
 
 			<SignOutForm testId="sign-out" class="px-2" />
 		</div>
-	</div>
+	</aside>
 
 	<div class="flex min-w-0 flex-col">
 		<AdminTopBar

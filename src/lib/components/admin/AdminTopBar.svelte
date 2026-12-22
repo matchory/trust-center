@@ -104,7 +104,7 @@
 	{/if}
 </svelte:head>
 
-<div
+<header
 	class="flex items-center justify-between gap-4 border-b border-line bg-panel px-4 py-3 lg:px-8"
 >
 	<div class="flex min-w-0 items-center gap-3">
@@ -144,7 +144,9 @@
 					</li>
 				{/if}
 				{#each trail as crumb, index (index)}
-					<li aria-hidden="true">/</li>
+					<!-- Nothing stands before the first one on a phone where the page has
+					     no section: the organisation is left out there. -->
+					<li aria-hidden="true" class={index === 0 && !section ? 'hidden sm:list-item' : ''}>/</li>
 					{#if index < trail.length - 1}
 						<li data-testid="admin-breadcrumb-parent" class="truncate">
 							{#if crumb.path}
@@ -205,4 +207,4 @@
 			<SignOutForm testId="sign-out-narrow" />
 		</div>
 	</div>
-</div>
+</header>

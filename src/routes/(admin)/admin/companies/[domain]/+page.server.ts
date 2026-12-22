@@ -2,6 +2,7 @@ import { error } from '@sveltejs/kit';
 import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
 import { grantState } from '#lib/server/access/grants.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { m } from '#lib/paraglide/messages.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -18,7 +19,14 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// signatory name and a template hash. Those belong in the report, which is
 	// rendered server-side and gated to an admin (spec §4).
 	return {
-		breadcrumb: detail.domain,
+		// No section of its own: it leads back to the people, whose list only an
+		// admin may open.
+		breadcrumb: [
+			...(locals.staff?.role === 'admin'
+				? [{ label: m.nav_requesters(), path: '/admin/requesters' }]
+				: []),
+			{ label: detail.domain }
+		],
 		detail: {
 			domain: detail.domain,
 			requesters: detail.requesters,

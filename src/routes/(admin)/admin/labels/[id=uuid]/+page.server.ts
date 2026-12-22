@@ -1,5 +1,4 @@
 import { error, fail } from '@sveltejs/kit';
-import { m } from '#lib/paraglide/messages.js';
 import { getLabel, labelUpdateSchema, updateLabel } from '#lib/server/access/labels.ts';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
@@ -18,7 +17,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	if (!label) error(404, 'Not found');
 	return {
 		label,
-		breadcrumb: [{ label: m.nav_labels(), path: '/admin/labels' }, { label: label.name }]
+		breadcrumb: label.name
 	};
 };
 
