@@ -156,6 +156,19 @@ const KINDS: Kind[] = [
 		extra: async () => ({ groupId: (await make('control_groups')).id })
 	},
 	{
+		plural: 'certifications',
+		write: 'set_translations',
+		table: 'certification',
+		required: { scope: 'Everything' },
+		extra: async () => ({ framework: 'ISO 27001', issuer: null })
+	},
+	{
+		plural: 'posture',
+		write: 'set_translations',
+		table: 'postureStatement',
+		required: { label: 'MFA', statement: 'Everywhere' }
+	},
+	{
 		plural: 'control_groups',
 		write: 'update',
 		table: 'controlGroup',

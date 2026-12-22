@@ -31,13 +31,10 @@ export async function listPublicUpdates(
 		.where(
 			and(
 				livePost(),
-				hasTranslation(
-					updatePostTranslation,
-					updatePostTranslation.postId,
-					updatePostTranslation.locale,
-					updatePost.id,
-					opts
-				)
+				hasTranslation(updatePostTranslation.postId, updatePost.id, [
+					opts.locale,
+					opts.defaultLocale
+				])
 			)
 		)
 		.orderBy(desc(updatePost.publishedAt), asc(updatePost.slug));

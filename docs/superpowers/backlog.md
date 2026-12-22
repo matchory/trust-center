@@ -198,6 +198,10 @@ next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-22
 
+**`DOCUMENT-DELETE-CASCADE-RACE` — the deadlock is reproduced and gone.** `lockDocumentForDelete`
+reads the links again under the document's lock and starts over, from a savepoint, when one is new.
+`posture-lock-order.test.ts` holds it: without the second read it fails with 40P01.
+
 **`AGREEMENT-OWED-VS-GATE` — what a grant owes now follows the current mapping, everywhere.**
 Decided with the owner: "the current mapping wins". `owedAgreements` (`access/grants.ts`) gives
 what each grant owes now: every agreement its covered documents currently require (`proposeFrom`

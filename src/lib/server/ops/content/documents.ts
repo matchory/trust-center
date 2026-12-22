@@ -10,6 +10,7 @@ import {
 	addDocumentFile,
 	createDocument,
 	deleteDocument,
+	lockDocumentForDelete,
 	deleteDocumentFile,
 	getDocumentForAdmin,
 	listDocumentsForAdmin,
@@ -443,13 +444,9 @@ export const deleteDocumentOp = defineOperation({
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
 		// Deleting destroys every stored file, so a published document must be taken down first.
-		const [row] = await ctx.db
-			.select({ status: document.status })
-			.from(document)
-			.where(eq(document.id, input.id))
-			.for('update');
-		if (!row) throw new OpError('not_found');
-		if (row.status === 'published') {
+		const status = await lockDocumentForDelete(ctx.db, input.id);
+		if (!status) throw new OpError('not_found');
+		if (status === 'published') {
 			throw new OpError('precondition', { detail: 'unpublish first' });
 		}
 

@@ -30,8 +30,10 @@ const translatable = (name: string, prefix: string, remove = true) => [
 export const REST_BINDINGS: readonly RestBinding[] = [
 	...translatable('controls', '/controls'),
 	...translatable('certifications', '/certifications'),
+	bind('certifications.reorder', 'PUT', '/certifications/order'),
 	...translatable('subprocessors', '/subprocessors'),
 	...translatable('posture', '/posture'),
+	bind('posture.reorder', 'PUT', '/posture/order'),
 	...translatable('updates', '/updates'),
 	...translatable('documents', '/documents'),
 	...translatable('answers', '/answers'),

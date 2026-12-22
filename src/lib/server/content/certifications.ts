@@ -3,6 +3,7 @@ import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
 import { publishedDocument } from './documents';
+import { lastPosition, writeOrder } from './positions';
 import { hasTranslation } from './translated';
 import type { PublicCertification } from '../../portal/stand';
 
@@ -12,7 +13,7 @@ export function publishedCertification() {
 
 export async function hasPublicCertification(
 	db: Db,
-	locales: { locale: string; defaultLocale: string }
+	opts: { locale: string; defaultLocale: string }
 ): Promise<boolean> {
 	const [row] = await db
 		.select({ id: certification.id })
@@ -20,13 +21,10 @@ export async function hasPublicCertification(
 		.where(
 			and(
 				publishedCertification(),
-				hasTranslation(
-					certificationTranslation,
-					certificationTranslation.certificationId,
-					certificationTranslation.locale,
-					certification.id,
-					locales
-				)
+				hasTranslation(certificationTranslation.certificationId, certification.id, [
+					opts.locale,
+					opts.defaultLocale
+				])
 			)
 		)
 		.limit(1);
@@ -129,10 +127,14 @@ export interface AdminCertification {
 	translations: { locale: string; scope: string }[];
 }
 
-export async function listCertificationsForAdmin(db: Db): Promise<AdminCertification[]> {
+export async function listCertificationsForAdmin(
+	db: Db,
+	only: { id?: string } = {}
+): Promise<AdminCertification[]> {
 	const rows = await db
 		.select()
 		.from(certification)
+		.where(only.id ? eq(certification.id, only.id) : undefined)
 		.orderBy(asc(certification.position), asc(certification.slug));
 	if (rows.length === 0) return [];
 
@@ -158,7 +160,7 @@ export async function getCertificationForAdmin(
 	db: Db,
 	id: string
 ): Promise<AdminCertification | null> {
-	return (await listCertificationsForAdmin(db)).find((row) => row.id === id) ?? null;
+	return (await listCertificationsForAdmin(db, { id }))[0] ?? null;
 }
 
 export async function createCertification(
@@ -175,7 +177,7 @@ export async function createCertification(
 ): Promise<string> {
 	const [row] = await db
 		.insert(certification)
-		.values({ ...input, position: input.position ?? 0 })
+		.values({ ...input, position: input.position ?? lastPosition(certification.position) })
 		.returning({ id: certification.id });
 
 	if (!row) throw new Error('failed to insert certification');
@@ -193,7 +195,6 @@ export async function updateCertification(
 		validUntil: Date | null;
 		certificateDocumentId: string | null;
 		published: boolean;
-		position: number;
 	}>
 ): Promise<boolean> {
 	const changed = await db
@@ -203,6 +204,10 @@ export async function updateCertification(
 		.returning({ id: certification.id });
 	return changed.length > 0;
 }
+
+/** The caller holds a lock on every row. */
+export const reorderCertifications = (db: Db, ids: readonly string[]) =>
+	writeOrder(db, certification, ids);
 
 export async function deleteCertification(db: Db, id: string): Promise<boolean> {
 	const gone = await db

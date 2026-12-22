@@ -7,7 +7,7 @@ import {
 	control,
 	postureStatement
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
 const suffix = Date.now().toString(36);
@@ -113,15 +113,13 @@ test('an admin can publish a certification and see its badge on the landing page
 
 	await gotoAdmin(page, '/de/admin/certifications/new');
 	await page.getByTestId('certification-framework').fill(`ISO/IEC 27001:2022 ${suffix}`);
+	await page.getByTestId('certification-scope').fill('Betrieb der Plattform');
 	await page.getByTestId('certification-issuer').fill('TÜV Süd');
-	await page.getByTestId('certification-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
+	await expect(page.getByTestId('translation-scope-de')).toHaveValue('Betrieb der Plattform');
 
-	await page.getByTestId('translation-scope-de').fill('Betrieb der Plattform');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
-
-	await page.getByTestId('certification-published').check();
-	await submitAndWait(page, 'certification-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	await page.goto('/de');
 	await expect(page.getByTestId(`certification-iso-iec-27001-2022-${suffix}`)).toBeVisible();
@@ -139,7 +137,7 @@ test('a certificate document that no longer exists is refused beside its field',
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/certifications/new');
 	await page.getByTestId('certification-framework').fill(`SOC 2 ${suffix}`);
-	await page.getByTestId('certification-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
 
 	await page.getByTestId('certification-document').evaluate((select) => {
@@ -148,7 +146,9 @@ test('a certificate document that no longer exists is refused beside its field',
 		select.append(option);
 		(select as HTMLSelectElement).value = option.value;
 	});
-	await submitAndWait(page, 'certification-save-meta', '?/saveMeta');
+	// A pick made by script does not fire `input`.
+	await page.getByTestId('certification-document').dispatchEvent('input');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
 	await expect(
 		page
@@ -298,14 +298,16 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await gotoAdmin(page, '/de/admin/posture/new');
 	await page.getByTestId('posture-label').fill(label);
 	await page.getByTestId('posture-statement').fill('Nur Deutschland. Keine Übermittlung.');
-	await page.getByTestId('posture-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page).toHaveURL(/\/admin\/posture\/[0-9a-f-]{36}$/);
 
 	const slugInput = page.locator('input[name="slug"]');
 	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
+	await page.getByTestId('address-edit').click();
 	await slugInput.fill('Hosting Neu!');
-	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(page.getByTestId('error-slug')).toBeVisible();
+	page.once('dialog', (dialog) => dialog.accept());
 	await gotoAdmin(page, page.url());
 	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
 
@@ -314,26 +316,25 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('translation-label-en').fill('Hosting');
 	await page.getByTestId('translation-statement-en').fill('Germany only. No transfer.');
-	await submitAndWait(page, 'translation-save', '?/saveTranslations');
-
-	await page.getByTestId('posture-status').selectOption('current');
-	await page.getByTestId('posture-link-kind').selectOption('section');
+	await page.getByTestId('posture-status-current').click();
+	await page.getByTestId('posture-link-kind-section').click();
 	await page.getByTestId('posture-link-section').selectOption('faq');
-	await page.getByTestId('posture-published').check();
-	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await submitAndWait(page, 'publish-toggle', '?/setPublished');
 
 	// `URL` parses this, but the database's `LIKE 'https://%'` refuses it.
-	await page.getByTestId('posture-link-kind').selectOption('url');
+	await page.getByTestId('posture-link-kind-url').click();
 	await page.getByTestId('posture-link-url').fill('HTTPS://example.com');
-	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 	await expect(
 		page.getByText('Geben Sie eine Webadresse ein, die mit https:// beginnt.')
 	).toBeVisible();
+	page.once('dialog', (dialog) => dialog.accept());
 	await gotoAdmin(page, page.url());
 	await expect(page.getByTestId('posture-link-section')).toHaveValue('faq');
 
 	await gotoAdmin(page, '/de/admin/posture');
-	const row = page.getByRole('row').filter({ hasText: label });
+	const row = page.getByTestId('posture-section-shown').getByRole('row').filter({ hasText: label });
 	await expect(row).toContainText('Aktuell');
 	await expect(row).toContainText('Ein Bereich des Portals: Häufige Fragen');
 
@@ -344,8 +345,8 @@ test('an admin writes a posture statement and the audit log names it in words', 
 
 	await gotoAdmin(page, '/de/admin/posture');
 	await row.getByRole('link', { name: label }).click();
-	page.once('dialog', (dialog) => dialog.accept());
-	await page.getByTestId('posture-delete').click();
+	await openConfirm(page, 'delete');
+	await page.getByTestId('delete-confirm').click();
 	await expect(page).toHaveURL(/\/admin\/posture$/);
 	await expect(page.getByRole('row').filter({ hasText: label })).toHaveCount(0);
 });

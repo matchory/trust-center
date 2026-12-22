@@ -342,7 +342,6 @@ const CASES: Case[] = [
 					'slug',
 					'framework',
 					'issuer',
-					'position',
 					'certificateDocumentId',
 					'validFrom',
 					'validUntil'
@@ -359,7 +358,6 @@ const CASES: Case[] = [
 					'slug',
 					'framework',
 					'issuer',
-					'position',
 					'published',
 					'certificateDocumentId',
 					'validFrom'
@@ -422,8 +420,7 @@ const CASES: Case[] = [
 					'linkKind',
 					'linkDocumentId',
 					'linkSection',
-					'linkUrl',
-					'position'
+					'linkUrl'
 				]),
 				expectedUpdatedAt: row.updatedAt,
 				published: true

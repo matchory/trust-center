@@ -526,20 +526,40 @@ beside the new one, or after going back to it, do not save the branding page
 there: it does not know the new typeface record, shows the product's typeface
 instead, and a save would drop yours.
 
-**Upgrading to the version where controls are ordered by dragging** (no
-migration): `controls.update` no longer takes `position`. **A `position` an
-older client still sends is ignored, not refused**, so a client that sorted
-controls that way stops doing so without an error. The order is now set for a
-whole group at once, with every id in the new order: `controls.reorder`
-(`PUT /api/v2/control-groups/{groupId}/controls/order`, MCP tool
-`controls_reorder`). A control moved to another group goes last there.
+**Upgrading to the version where a published posture statement is a shown one**
+(migration `0056`): the home page shows six statements, and from this version
+a seventh cannot be published. If more than six are published, the migration
+unpublishes those after the sixth in the console's order. In every language
+where the first six all have text, the home page does not change. In a language
+where one of them has none, the portal skipped it and a statement after the
+sixth filled its place there; that statement is no longer shown. The audit log
+names each one the migration unpublished, by the system, with the reason
+(`home_page_limit`). `posture.update` no longer takes `position`: the order,
+and publishing or withdrawing several statements at once, is `posture.reorder`
+(`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
+
+**Upgrading to the version where lists are ordered by dragging** (no
+migration): `controls.update` and `certifications.update` no longer take
+`position`. **A `position` an older client still sends is ignored, not
+refused**, so a client that sorted rows that way stops doing so without an
+error. The order is now set for a whole list at once, with every id in the new
+order:
+
+| Operation | JSON API | MCP tool |
+|---|---|---|
+| `controls.reorder` | `PUT /api/v2/control-groups/{groupId}/controls/order` | `controls_reorder` |
+| `certifications.reorder` | `PUT /api/v2/certifications/order` | `certifications_reorder` |
+
+A control moved to another group goes last there. `posture.update` lost
+`position` in the same way; it has a note of its own.
 
 **Upgrading to the version where a translation cannot be emptied** (no
 migration): the console, MCP and the JSON API used to accept two things and
 store nothing. A language that has a translation, sent with its required texts
 empty, is now refused as `invalid` with the reason `not_removable`, on the
 first required field and that language: no translation can be removed yet. This
-holds for `controls.set_translations`, `control_groups.update`,
+holds for `controls.set_translations`, `certifications.set_translations`,
+`posture.set_translations`, `control_groups.update`,
 `document_categories.update` and `answer_categories.update`. A language sent
 with only an optional text (a control's description without its title) is
 refused as `invalid` on the missing field, for every type. A client that sends
@@ -2622,9 +2642,9 @@ library and report gaps, and no other tool is offered to it.
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
   - uploading or deleting a file of a published document;
-  - changing the position or slug of a published posture statement while more
-    than six are published: the portal shows the first six, so the order
-    decides which;
+  - changing which posture statements the home page shows, or their order
+    there (`posture.reorder`): published means shown, the home page has six
+    places, and publishing a seventh is refused rather than queued;
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
@@ -2634,7 +2654,7 @@ library and report gaps, and no other tool is offered to it.
     whatever it says.
 
   A request to publish or withdraw, to change a document's tier or groups, to
-  move such a posture statement, to date or re-kind an update, or to change a
+  date or re-kind an update, or to change a
   published agreement version's text, must change nothing else, so what the
   person confirms is exactly what it says. Publishing or retiring an agreement
   version waits only when it would change something: a call that would be

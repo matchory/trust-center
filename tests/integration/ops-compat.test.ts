@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, like } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
@@ -67,8 +68,23 @@ beforeAll(async () => {
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	await db.delete(schema.control).where(like(schema.control.slug, `${mark}%`));
-	await db.delete(schema.controlGroup).where(like(schema.controlGroup.slug, `${mark}%`));
+	const drop = (table: PgTable) =>
+		db.delete(table).where(like((table as typeof schema.control).slug, `${mark}%`));
+	for (const table of [
+		schema.updatePost,
+		schema.subprocessor,
+		schema.control,
+		schema.answer,
+		schema.document,
+		schema.certification,
+		schema.postureStatement,
+		schema.controlGroup,
+		schema.answerCategory,
+		schema.documentCategory,
+		schema.accessGroup
+	]) {
+		await drop(table);
+	}
 	await db.delete(schema.pendingAction).where(eq(schema.pendingAction.grantId, grantId));
 	await db.delete(schema.oauthGrant).where(eq(schema.oauthGrant.id, grantId));
 	await db.delete(schema.oauthClient).where(eq(schema.oauthClient.id, clientId));
@@ -201,6 +217,9 @@ describe('a request an agent left waiting before the upgrade', () => {
 });
 
 describe('a reorder to the order that stands', () => {
+	const ids = (rows: Row[]) => rows.map((row) => row.id);
+	const listed = async (plural: string) => ids(await run<Row[]>(`${plural}.list`, {}));
+
 	const REORDERS: [string, string, () => Promise<Record<string, unknown>>][] = [
 		[
 			'controls',
@@ -208,6 +227,26 @@ describe('a reorder to the order that stands', () => {
 			async () => {
 				const groupId = (await newGroup()).id;
 				return { groupId, ids: [(await newControl(groupId)).id, (await newControl(groupId)).id] };
+			}
+		],
+		[
+			'certifications',
+			'certification',
+			async () => {
+				await run('certifications.create', { slug: slug(), framework: 'ISO', issuer: null });
+				return { ids: await listed('certifications') };
+			}
+		],
+		[
+			'posture',
+			'posture',
+			async () => {
+				await run('posture.create', { slug: slug() });
+				const rows = await run<Row[]>('posture.list', {});
+				return {
+					shown: ids(rows.filter((row) => row.published)),
+					hidden: ids(rows.filter((row) => !row.published))
+				};
 			}
 		]
 	];

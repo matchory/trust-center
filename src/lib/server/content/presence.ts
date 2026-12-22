@@ -29,6 +29,7 @@ export async function presentSections(
 	db: Db,
 	locales: { locale: string; defaultLocale: string }
 ): Promise<Set<PortalSectionKey>> {
+	const readable = [locales.locale, locales.defaultLocale];
 	const any = (query: Parameters<typeof exists>[0]) => sql<boolean>`${exists(query)}`;
 	const one = { one: sql`1` };
 
@@ -41,20 +42,8 @@ export async function presentSections(
 					.where(
 						and(
 							portalDocument(),
-							hasTranslation(
-								documentTranslation,
-								documentTranslation.documentId,
-								documentTranslation.locale,
-								document.id,
-								locales
-							),
-							hasTranslation(
-								documentCategoryTranslation,
-								documentCategoryTranslation.categoryId,
-								documentCategoryTranslation.locale,
-								document.categoryId,
-								locales
-							)
+							hasTranslation(documentTranslation.documentId, document.id, readable),
+							hasTranslation(documentCategoryTranslation.categoryId, document.categoryId, readable)
 						)
 					)
 			),
@@ -65,20 +54,8 @@ export async function presentSections(
 					.where(
 						and(
 							shownControl(),
-							hasTranslation(
-								controlTranslation,
-								controlTranslation.controlId,
-								controlTranslation.locale,
-								control.id,
-								locales
-							),
-							hasTranslation(
-								controlGroupTranslation,
-								controlGroupTranslation.groupId,
-								controlGroupTranslation.locale,
-								control.groupId,
-								locales
-							)
+							hasTranslation(controlTranslation.controlId, control.id, readable),
+							hasTranslation(controlGroupTranslation.groupId, control.groupId, readable)
 						)
 					)
 			),
@@ -89,13 +66,7 @@ export async function presentSections(
 					.where(
 						and(
 							publishedSubprocessor(),
-							hasTranslation(
-								subprocessorTranslation,
-								subprocessorTranslation.subprocessorId,
-								subprocessorTranslation.locale,
-								subprocessor.id,
-								locales
-							)
+							hasTranslation(subprocessorTranslation.subprocessorId, subprocessor.id, readable)
 						)
 					)
 			),
@@ -104,16 +75,7 @@ export async function presentSections(
 					.select(one)
 					.from(answer)
 					.where(
-						and(
-							publicAnswer(),
-							hasTranslation(
-								answerTranslation,
-								answerTranslation.answerId,
-								answerTranslation.locale,
-								answer.id,
-								locales
-							)
-						)
+						and(publicAnswer(), hasTranslation(answerTranslation.answerId, answer.id, readable))
 					)
 			),
 			updates: any(
@@ -121,16 +83,7 @@ export async function presentSections(
 					.select(one)
 					.from(updatePost)
 					.where(
-						and(
-							livePost(),
-							hasTranslation(
-								updatePostTranslation,
-								updatePostTranslation.postId,
-								updatePostTranslation.locale,
-								updatePost.id,
-								locales
-							)
-						)
+						and(livePost(), hasTranslation(updatePostTranslation.postId, updatePost.id, readable))
 					)
 			)
 		})

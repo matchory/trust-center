@@ -61,7 +61,8 @@
 	<dl data-testid="certifications">
 		{#each certifications as item (item.id)}
 			{@const validity = VALIDITY_PILL[fileValidity(item)]}
-			<div data-testid="certification-{item.slug}" class={ROW}>
+			<!-- The console links to these ids. -->
+			<div id="certification-{item.slug}" data-testid="certification-{item.slug}" class={ROW}>
 				<dt class="font-medium">{item.framework}</dt>
 				<dd class={SENTENCE}>
 					<span class="block" data-testid="certification-scope-{item.slug}">
@@ -94,7 +95,7 @@
 
 		{#each posture as item (item.id)}
 			{@const link = postureLink(item.link)}
-			<div data-testid="posture-{item.slug}" class={ROW}>
+			<div id="posture-{item.slug}" data-testid="posture-{item.slug}" class={ROW}>
 				<dt class="font-medium">
 					{item.label}
 					{#if item.isTranslationFallback}<FallbackNotice locale={item.translationLocale} />{/if}

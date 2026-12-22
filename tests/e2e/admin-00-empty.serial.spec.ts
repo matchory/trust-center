@@ -26,6 +26,12 @@ const EMPTY_LISTS = [
 	{ path: '/de/admin/rules', testId: 'rules-empty', title: 'Noch keine Zugangsregeln' },
 	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
 	{
+		path: '/de/admin/certifications',
+		testId: 'certifications-empty',
+		title: 'Noch keine Zertifizierungen'
+	},
+	{ path: '/de/admin/posture', testId: 'posture-empty', title: 'Noch keine Aussagen' },
+	{
 		path: '/de/admin/audit?action=nothing.matches.this',
 		testId: 'audit-no-matches',
 		title: 'Keine passenden Ereignisse'
