@@ -565,6 +565,28 @@ job deletes them once they are a day old. Run the jobs from the same version as
 the server, and before going back to an earlier version set `RUN_JOBS=false`
 there. That stops every other job too, mail included, so go forward again soon.
 
+**Upgrading to the version where an update records what it announces**
+(migration `0059`): each link between an update and a subprocessor now says
+whether the update announces the subprocessor's addition or its removal, and
+the subprocessor list's notice warnings read exactly that, with no date
+windows. The migration gives every existing link a direction from dates: a link
+whose post is dated on or after the subprocessor's end is the removal, every
+other link the addition; a post with no date is dated by when it was written.
+Check the links in each update's editor afterwards. Because a post dated before
+a subprocessor's start now counts as announcing its addition, an "addition not
+announced" warning that stood only because the announcement came ahead of the
+start clears when you deploy. `updates.update` takes `subprocessors`, a list of
+`{ id, direction }` with `direction` `added` or `removed`, in place of
+`subprocessorIds`. Left out, the links stay as they are; a call that still sends
+`subprocessorIds` is refused as invalid, so it cannot pass for done.
+`updates.get`, `updates.list` and every other `updates.*` answer
+return `subprocessors` in the same shape. The audit events keep
+`subprocessorIds` (every subprocessor named) and add `removedSubprocessorIds`.
+
+Stop every server of the previous version before you migrate: once `0059` has
+run, such a server can no longer save an update that names a subprocessor, and
+answers with an error. The save is rolled back, so nothing is lost.
+
 **Upgrading to the version where a translation cannot be emptied** (no
 migration): the console, MCP and the JSON API used to accept two things and
 store nothing. A language that has a translation, sent with its required texts
@@ -572,12 +594,13 @@ empty, is now refused as `invalid` with the reason `not_removable`, on the
 first required field and that language: no translation can be removed yet. This
 holds for `controls.set_translations`, `answers.set_translations`,
 `certifications.set_translations`, `posture.set_translations`,
-`subprocessors.set_translations`, `control_groups.update`,
-`document_categories.update` and `answer_categories.update`. A language sent
-with only an optional text (a control's description without its title) is
-refused as `invalid` on the missing field, for every type. A client that sends
-every language on each call must leave out the ones it has no text for, or send
-what is stored. A language never filled and sent empty is still accepted.
+`subprocessors.set_translations`, `updates.set_translations`,
+`control_groups.update`, `document_categories.update` and
+`answer_categories.update`. A language sent with only an optional text (a
+control's description without its title) is refused as `invalid` on the missing
+field, for every type. A client that sends every language on each call must
+leave out the ones it has no text for, or send what is stored. A language never
+filled and sent empty is still accepted.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.

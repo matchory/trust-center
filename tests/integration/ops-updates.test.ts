@@ -121,7 +121,7 @@ type AdminUpdate = {
 	slug: string;
 	kind: string;
 	publishedAt: string | null;
-	subprocessorIds: string[];
+	subprocessors: { id: string; direction: 'added' | 'removed' }[];
 	updatedAt: string;
 };
 
@@ -134,10 +134,10 @@ async function newUpdate(actor: Actor): Promise<AdminUpdate> {
 	return created;
 }
 
-async function newSubprocessor(actor: Actor): Promise<string> {
+async function newSubprocessor(actor: Actor, name = 'Hetzner'): Promise<string> {
 	const created = (await run('subprocessors.create', actor, {
 		slug: `ops-upd-sub-${randomUUID().slice(0, 8)}`,
-		name: 'Hetzner',
+		name,
 		legalEntity: 'Hetzner Online GmbH',
 		country: 'DE',
 		region: 'Falkenstein'
@@ -167,19 +167,21 @@ function updateInput(current: AdminUpdate, overrides: Record<string, unknown> = 
 		slug: current.slug,
 		kind: current.kind,
 		publishedAt: current.publishedAt,
-		subprocessorIds: current.subprocessorIds,
+		subprocessors: current.subprocessors,
 		...overrides
 	};
 }
 
 const PAST = '2026-12-01T09:30:00.000Z';
 
+const added = (id: string) => ({ id, direction: 'added' as const });
+
 describe('update operations', () => {
 	it('create writes update.created with the console meta', async () => {
 		const id = await person();
 		const created = await newUpdate(inConsole(id));
 
-		expect(created).toMatchObject({ kind: 'advisory', publishedAt: null, subprocessorIds: [] });
+		expect(created).toMatchObject({ kind: 'advisory', publishedAt: null, subprocessors: [] });
 		expect(created.updatedAt).toEqual(expect.any(String));
 		const [event] = await events('update.created', created.id);
 		expect(event).toMatchObject({
@@ -197,9 +199,9 @@ describe('update operations', () => {
 		const updated = (await run(
 			'updates.update',
 			inConsole(id),
-			updateInput(created, { kind: 'subprocessor', subprocessorIds: [linked] })
+			updateInput(created, { kind: 'subprocessor', subprocessors: [added(linked)] })
 		)) as AdminUpdate;
-		expect(updated).toMatchObject({ kind: 'subprocessor', subprocessorIds: [linked] });
+		expect(updated).toMatchObject({ kind: 'subprocessor', subprocessors: [added(linked)] });
 		const [draft] = await events('update.updated', created.id);
 		expect(draft).toMatchObject({
 			actorId: id,
@@ -208,7 +210,8 @@ describe('update operations', () => {
 				slug: created.slug,
 				kind: 'subprocessor',
 				publishedAt: null,
-				subprocessorIds: [linked]
+				subprocessorIds: [linked],
+				removedSubprocessorIds: []
 			}
 		});
 
@@ -246,11 +249,129 @@ describe('update operations', () => {
 				'updates.update',
 				agent,
 				updateInput(live, {
-					subprocessorIds: [linked],
+					subprocessors: [added(linked)],
 					publishedAt: '2026-12-01T10:30:00+01:00'
 				})
 			)
-		).toMatchObject({ subprocessorIds: [linked], publishedAt: PAST });
+		).toMatchObject({ subprocessors: [added(linked)], publishedAt: PAST });
+	});
+
+	it('an agent records what a live post announces without asking; the meta names the removals', async () => {
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, { publishedAt: PAST })
+		)) as AdminUpdate;
+		const gone = await newSubprocessor(inConsole(id));
+		const joined = await newSubprocessor(inConsole(id));
+
+		const linked = (await run(
+			'updates.update',
+			agent,
+			updateInput(live, {
+				subprocessors: [
+					{ id: gone, direction: 'removed' },
+					{ id: joined, direction: 'added' }
+				]
+			})
+		)) as AdminUpdate;
+		expect(linked.subprocessors).toEqual(
+			expect.arrayContaining([
+				{ id: gone, direction: 'removed' },
+				{ id: joined, direction: 'added' }
+			])
+		);
+		const [event] = (await events('update.published', created.id)).filter(
+			(row) => (row.meta as { subprocessorIds?: string[] }).subprocessorIds?.length === 2
+		);
+		expect(event!.meta).toMatchObject({
+			subprocessorIds: [gone, joined],
+			removedSubprocessorIds: [gone]
+		});
+
+		expect(
+			await caught(
+				run(
+					'updates.update',
+					agent,
+					updateInput(linked, {
+						kind: 'document',
+						subprocessors: [
+							{ id: gone, direction: 'added' },
+							{ id: joined, direction: 'added' }
+						]
+					})
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'kind' });
+	});
+
+	it('under review, the waiting change names each link and what it announces', async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		const created = await newUpdate(inConsole(id));
+		const kept = await newSubprocessor(inConsole(id), 'Kept');
+		const turned = await newSubprocessor(inConsole(id), 'Turned');
+		const dropped = await newSubprocessor(inConsole(id), 'Dropped');
+		const fresh = await newSubprocessor(inConsole(id), 'Fresh');
+		const live = (await run(
+			'updates.update',
+			inConsole(id),
+			updateInput(created, {
+				publishedAt: PAST,
+				subprocessors: [added(kept), added(turned), { id: dropped, direction: 'removed' }]
+			})
+		)) as AdminUpdate;
+
+		await setReviewedTypes(db, ['updates']);
+		try {
+			const refusal = (await caught(
+				run(
+					'updates.update',
+					agent,
+					updateInput(live, {
+						subprocessors: [
+							added(kept),
+							{ id: turned, direction: 'removed' },
+							{ id: fresh, direction: 'removed' }
+						]
+					})
+				)
+			)) as { code: string; pendingActionId: string };
+			expect(refusal).toMatchObject({ code: 'confirmation_required' });
+			const [waiting] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.description).toBe(
+				`Change the dated update ${created.slug}: announces the removal of \u201cTurned\u201d, no longer its addition; announces the removal of \u201cFresh\u201d; no longer announces the removal of \u201cDropped\u201d`
+			);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('a subprocessor named twice is invalid on subprocessors', async () => {
+		const id = await person();
+		const created = await newUpdate(inConsole(id));
+		const linked = await newSubprocessor(inConsole(id));
+
+		expect(
+			await caught(
+				run(
+					'updates.update',
+					inConsole(id),
+					updateInput(created, {
+						subprocessors: [added(linked), { id: linked, direction: 'removed' }]
+					})
+				)
+			)
+		).toMatchObject({ code: 'invalid', field: 'subprocessors' });
 	});
 
 	it('changing the kind of a dated post through an agent needs confirmation; with another change it is invalid on kind', async () => {
@@ -277,7 +398,7 @@ describe('update operations', () => {
 
 		for (const other of [
 			{ slug: `ops-upd-${randomUUID().slice(0, 8)}` },
-			{ subprocessorIds: [await newSubprocessor(inConsole(id))] }
+			{ subprocessors: [added(await newSubprocessor(inConsole(id)))] }
 		]) {
 			expect(
 				await caught(
@@ -330,7 +451,7 @@ describe('update operations', () => {
 		for (const other of [
 			{ kind: 'document' },
 			{ slug: `ops-upd-${randomUUID().slice(0, 8)}` },
-			{ subprocessorIds: [await newSubprocessor(inConsole(id))] }
+			{ subprocessors: [added(await newSubprocessor(inConsole(id)))] }
 		]) {
 			expect(
 				await caught(
@@ -470,7 +591,7 @@ describe('update operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
-	it('a subprocessor that does not exist is invalid on subprocessorIds', async () => {
+	it('a subprocessor that does not exist is invalid on subprocessors', async () => {
 		const id = await person();
 		const created = await newUpdate(inConsole(id));
 
@@ -479,10 +600,10 @@ describe('update operations', () => {
 				run(
 					'updates.update',
 					inConsole(id),
-					updateInput(created, { subprocessorIds: [randomUUID()] })
+					updateInput(created, { subprocessors: [added(randomUUID())] })
 				)
 			)
-		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
+		).toMatchObject({ code: 'invalid', field: 'subprocessors' });
 	});
 
 	it('set_translations refuses a half-filled locale', async () => {

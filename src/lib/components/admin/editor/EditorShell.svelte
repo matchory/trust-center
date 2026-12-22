@@ -26,6 +26,7 @@
 		version = null,
 		fieldLabels,
 		saveLabel,
+		saveQuestion = null,
 		dirty = $bindable(false),
 		saving = true,
 		main,
@@ -52,6 +53,8 @@
 		version?: Date | null;
 		fieldLabels: Record<string, string>;
 		saveLabel: string;
+		/** Asked before a save: for one that does more than the person may expect. */
+		saveQuestion?: string | null;
 		dirty?: boolean;
 		/** False where there is nothing to save: without JavaScript the bar is always drawn. */
 		saving?: boolean;
@@ -140,6 +143,7 @@
 			{version}
 			{fieldLabels}
 			{saveLabel}
+			question={saveQuestion}
 			bind:dirty
 			ondiscard={() => {
 				generation++;

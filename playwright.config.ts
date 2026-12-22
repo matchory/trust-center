@@ -89,7 +89,9 @@ export default defineConfig({
 				OIDC_CONTRIBUTOR_GROUP: 'trust-center-contributors',
 				// The e2e assertion names another issuer, so it is refused before any key is fetched.
 				AGENT_TRUSTED_ISSUERS: 'https://identity.anthropic.com/issuers/e2e',
-				AGENT_EMAIL_DOMAINS: 'example.test'
+				AGENT_EMAIL_DOMAINS: 'example.test',
+				// Not UTC on purpose: UTC hides a date read back in the server's local time.
+				TZ: 'America/Los_Angeles'
 			}
 		},
 		{

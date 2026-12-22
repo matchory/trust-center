@@ -414,6 +414,13 @@
       "when": 1797882143797,
       "tag": "0058_subprocessor_domain_and_logo",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797887710299,
+      "tag": "0059_update_subprocessor_direction",
+      "breakpoints": true
     }
   ]
 }

@@ -45,6 +45,7 @@ const controls: string[] = [];
 const documents: string[] = [];
 const categories: string[] = [];
 const gaps: string[] = [];
+const posts: string[] = [];
 let clientRowId: string;
 const clientIdUrl = `https://api2-${randomUUID().slice(0, 8)}.example/client.json`;
 const REDIRECT = 'http://127.0.0.1:1/callback';
@@ -93,6 +94,9 @@ afterAll(async () => {
 	}
 	if (categories.length > 0) {
 		await db.delete(schema.documentCategory).where(inArray(schema.documentCategory.id, categories));
+	}
+	if (posts.length > 0) {
+		await db.delete(schema.updatePost).where(inArray(schema.updatePost.id, posts));
 	}
 	if (gaps.length > 0) {
 		await db.delete(schema.answerGap).where(inArray(schema.answerGap.id, gaps));
@@ -303,6 +307,22 @@ describe('/api/v2', () => {
 		});
 		expect(second.status).toBe(200);
 		expect(second.body).toMatchObject({ status: 'in_progress' });
+	});
+
+	it('PUT of an update naming the replaced subprocessorIds is 422 on that field', async () => {
+		const { token } = await connected();
+		const slug = `api2-${randomUUID().slice(0, 8)}`;
+		const made = await rest('POST', '/updates', { token, body: { slug, kind: 'advisory' } });
+		expect(made.status).toBe(200);
+		const post = made.body as { id: string; updatedAt: string };
+		posts.push(post.id);
+		const response = await rest('PUT', `/updates/${post.id}`, {
+			token,
+			ifMatch: `"${post.updatedAt}"`,
+			body: { slug, kind: 'advisory', publishedAt: null, subprocessorIds: [randomUUID()] }
+		});
+		expectProblem(response, 422, 'invalid');
+		expect(response.body).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
 	});
 
 	it('PUT without If-Match is 428', async () => {

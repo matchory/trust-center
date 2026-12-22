@@ -221,7 +221,7 @@ export const CHECKS = [
 		column: 'post_id',
 		bound: ID_LIST_MAX,
 		count: true,
-		fields: ['updates.update:subprocessorIds']
+		fields: ['updates.update:subprocessors']
 	},
 
 	...translations('answer', 'answer_id', ['question', 'answer']),

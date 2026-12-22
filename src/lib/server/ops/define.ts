@@ -69,6 +69,11 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	/** Keyed by the constraint's name in the migration. */
 	foreignKeyFields?: Record<string, string>;
 	input: I;
+	/**
+	 * Refused before parsing: the schema drops an unknown key, and the call would report success. Not
+	 * `never()` in `input`: it publishes `{ not: {} }`, which some clients reject.
+	 */
+	replaced?: Record<string, string>;
 	output: O;
 	run: (ctx: OpContext, input: z.infer<I>) => Promise<z.infer<O>>;
 }

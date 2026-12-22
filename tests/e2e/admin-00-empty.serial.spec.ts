@@ -58,6 +58,7 @@ const EMPTY_LISTS = [
 	},
 	{ path: '/de/admin/faq/import', testId: 'import-no-categories', title: 'Noch keine Kategorie' },
 	{ path: '/de/admin/faq/new', testId: 'answer-no-categories', title: 'Noch keine Kategorie' },
+	{ path: '/de/admin/updates', testId: 'updates-empty', title: 'Noch keine Beiträge' },
 	{
 		path: '/de/admin/audit?action=nothing.matches.this',
 		testId: 'audit-no-matches',

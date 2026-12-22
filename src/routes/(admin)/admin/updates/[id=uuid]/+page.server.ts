@@ -1,78 +1,142 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error } from '@sveltejs/kit';
 import { nameOf, namesFrom } from '#lib/admin/names.ts';
-import { localizePath } from '#lib/i18n/locale.ts';
-import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { fromUtcInput, utcInputValue } from '#lib/admin/updates.ts';
+import { localizePath, readableIn } from '#lib/i18n/locale.ts';
+import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listSubprocessorOptions } from '#lib/server/content/subprocessors.ts';
 import { getUpdateForAdmin } from '#lib/server/content/updates.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	changedIn,
+	formAction,
+	landOn,
+	saveAction,
+	translationFailure,
+	translationsFromForm,
+	versionAfter,
+	type SaveStep
+} from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteUpdateOp,
 	setUpdateTranslations,
 	updateUpdateOp
 } from '#lib/server/ops/content/updates.ts';
-import type { OpError } from '#lib/server/ops/errors.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
-	const [item, subprocessors] = await Promise.all([
+	const [item, subprocessors, history] = await Promise.all([
 		getUpdateForAdmin(db, params.id),
-		listSubprocessorOptions(db)
+		listSubprocessorOptions(db),
+		subjectHistory(db, 'update_post', params.id)
 	]);
 	if (!item) error(404, 'Update not found');
+
+	const { baseUrl, locales, defaultLocale, mail } = getConfig();
+	const portalPath = `${localizePath('/updates', locals.locale)}#update-${item.slug}`;
+	const shownIn = readableIn(
+		item.translations.map((translation) => translation.locale),
+		locales,
+		defaultLocale
+	);
+	// One clock for the server and hydration.
+	const now = new Date();
+	const live = item.publishedAt !== null && item.publishedAt <= now;
 	return {
 		post: item,
 		breadcrumb:
-			nameOf(namesFrom(item.translations, 'title'), locals.locale, getConfig().defaultLocale) ??
-			item.slug,
-		subprocessors
+			nameOf(namesFrom(item.translations, 'title'), locals.locale, defaultLocale) ?? item.slug,
+		subprocessors,
+		history,
+		now,
+		mailOn: Boolean(mail.smtpUrl),
+		portalHref: live && shownIn.includes(locals.locale) ? portalPath : null,
+		address: new URL(portalPath, baseUrl).href
 	};
 };
 
-function publishedAt(value: FormDataEntryValue | null): string | null {
-	const raw = String(value ?? '').trim();
-	if (!raw) return null;
-	const date = new Date(raw);
-	return Number.isNaN(date.getTime()) ? raw : date.toISOString();
+const isMeta = (name: string) =>
+	['slug', 'kind', 'publishedAt', 'subprocessor'].includes(name) || name.startsWith('direction.');
+
+/** Without JavaScript, one not named before is posted as `id:direction`. */
+function announcedFrom(form: FormData) {
+	const posted = form.getAll(
+		form.has('_subprocessor_noscript') ? 'subprocessor_noscript' : 'subprocessor'
+	);
+	return posted.map((value) => {
+		const [id, direction] = String(value).split(':');
+		return { id, direction: direction ?? form.get(`direction.${id}`) };
+	});
 }
 
-function asTheUpdatePageReadsIt(cause: OpError) {
-	if (cause.code !== 'invalid' || cause.reason !== 'too_long' || !cause.field) return;
-	const [top, locale, field] = cause.field.split('.');
-	if (top !== 'translations' || !locale || !field) return;
-	return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
+/** The input holds minutes: an untouched field keeps the stored instant, seconds included. */
+function publishedAtFrom(form: FormData, stored: Date | null): string | null {
+	const raw = String(form.get('publishedAt') ?? '');
+	const typed = fromUtcInput(raw);
+	if (stored && typed && raw.trim().slice(0, 16) === utcInputValue(stored)) {
+		return stored.toISOString();
+	}
+	return typed;
 }
 
 export const actions: Actions = {
-	saveMeta: formAction(updateUpdateOp, {
-		read: (form, event) => ({
-			id: event.params.id,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			slug: form.get('slug'),
-			kind: form.get('kind'),
-			publishedAt: publishedAt(form.get('publishedAt')),
-			subprocessorIds: form.getAll('subprocessorIds').map(String).filter(Boolean)
-		}),
+	save: saveAction({
+		steps: async (form, event) => {
+			const id = event.params.id!;
+			const changed = changedIn(form);
+			const steps: SaveStep[] = [];
+
+			if (changed(isMeta)) {
+				const current = await getUpdateForAdmin(getDb(), id);
+				steps.push({
+					op: updateUpdateOp,
+					input: () => ({
+						id,
+						expectedUpdatedAt: form.get('expectedUpdatedAt'),
+						slug: form.get('slug'),
+						kind: form.get('kind'),
+						publishedAt: publishedAtFrom(form, current?.publishedAt ?? null),
+						subprocessors: announcedFrom(form)
+					})
+				});
+			}
+
+			if (changed((name) => !isMeta(name))) {
+				steps.push({
+					op: setUpdateTranslations,
+					input: (previous) => ({
+						id,
+						expectedUpdatedAt: versionAfter(previous, form),
+						translations: translationsFromForm(form, getConfig().locales, ['title', 'body'])
+					})
+				});
+			}
+			return steps;
+		},
+		onFailure: translationFailure,
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: formAction(setUpdateTranslations, {
-		read: (form, event) => ({
-			id: event.params.id,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			translations: translationsFromForm(form, getConfig().locales, ['title', 'body'])
-		}),
-		onFailure: asTheUpdatePageReadsIt,
-		fallbackField: 'title'
+	setPublished: formAction(updateUpdateOp, {
+		read: async (form, event) => {
+			const current = await getUpdateForAdmin(getDb(), event.params.id!);
+			if (!current) error(404, 'Update not found');
+			return {
+				id: current.id,
+				expectedUpdatedAt: form.get('expectedUpdatedAt'),
+				slug: current.slug,
+				kind: current.kind,
+				publishedAt: form.get('published') === 'true' ? new Date().toISOString() : null,
+				subprocessors: current.subprocessors
+			};
+		},
+		fallbackField: 'publishedAt'
 	}),
 
 	remove: formAction(deleteUpdateOp, {
 		read: (_form, event) => ({ id: event.params.id }),
-		onSuccess: (_result, event) =>
-			redirect(303, localizePath('/admin/updates', event.locals.locale)),
-		onNotFound: (event) => redirect(303, localizePath('/admin/updates', event.locals.locale)),
+		...landOn('/admin/updates'),
 		fallbackField: 'slug'
 	})
 };
