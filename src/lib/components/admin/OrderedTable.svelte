@@ -185,6 +185,14 @@
 	let columnSpan = $derived(columns.length + 2);
 
 	let announcement = $state('');
+
+	// A live region is read when its text changes, so the same sentence twice (a
+	// full section refusing a second row) would be silent the second time. The
+	// trailing space changes the text and not what is read.
+	function announce(text: string) {
+		announcement = text === announcement ? `${text}\u00a0` : text;
+	}
+
 	let over = $state<{ id: string; edge: 'top' | 'bottom'; refused?: boolean } | null>(null);
 
 	// A move a full section refused: said where everyone sees it, since a drop
@@ -214,6 +222,9 @@
 	// Linked sections share one form, registered under this key.
 	const ALL = '*';
 
+	// Which form's order is on its way to the server.
+	let posting: string | null = null;
+
 	function submitFor(formKey: string) {
 		return guarded(() => async ({ result, update }) => {
 			// The announcement said where the row landed; a refused or failed
@@ -227,6 +238,7 @@
 				// and no move can start from the old order meanwhile.
 				await update({ refreshAll: true });
 			} finally {
+				posting = null;
 				if (formKey === ALL) pending = {};
 				else delete pending[formKey];
 				await tick();
@@ -265,7 +277,7 @@
 		);
 		if (overfull && linked) {
 			fullNotice = linked.full(overfull[0]);
-			announcement = fullNotice;
+			announce(fullNotice);
 			return;
 		}
 		fullNotice = '';
@@ -293,7 +305,20 @@
 		// row out of the document and puts it back, which drops focus.
 		await tick();
 		if (keepFocus) handles[id]?.focus();
-		forms[linked ? ALL : place.sectionId]?.requestSubmit();
+		const formKey = linked ? ALL : place.sectionId;
+		// Another submit took the page's one turn since this move was allowed. If
+		// it was this form's, it was sent with this move in it. If not, the guard
+		// would drop this one and nothing would clear it: the row would stand in
+		// an order nobody saved, so the move is taken back.
+		if (submitGuard.busy) {
+			if (posting !== formKey) {
+				for (const sectionId of Object.keys(next)) delete pending[sectionId];
+				announcement = '';
+			}
+			return;
+		}
+		posting = formKey;
+		forms[formKey]?.requestSubmit();
 	}
 
 	/** Every section's order as it stands, to change one or two of. */
@@ -480,7 +505,7 @@
 	function foreignDrop(id: string, sectionId: string, beforeId: string | null) {
 		if (foreign!.accepts(id) === 'full') {
 			fullNotice = foreign!.full();
-			announcement = fullNotice;
+			announce(fullNotice);
 			return;
 		}
 		fullNotice = '';

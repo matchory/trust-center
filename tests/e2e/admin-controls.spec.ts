@@ -165,6 +165,37 @@ test.describe('controls list', () => {
 		}
 	});
 
+	// Two moves in one task: the second finds the page's one submit taken by the
+	// first group's, and must not leave its row in an order nobody saved.
+	test('a move that loses its turn to another is taken back', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const one = await seedGroup(fx);
+			const two = await seedGroup(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/de/admin/controls');
+
+			await moved(page, () =>
+				page.evaluate(
+					(testIds) => {
+						for (const testId of testIds) {
+							document
+								.querySelector(`[data-testid="${testId}"]`)!
+								.dispatchEvent(
+									new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })
+								);
+						}
+					},
+					[`control-handle-${one.ids[2]}`, `control-handle-${two.ids[2]}`]
+				)
+			);
+			expect(await orderIn(page, one.groupId)).toEqual([one.ids[0], one.ids[2], one.ids[1]]);
+			expect(await orderIn(page, two.groupId)).toEqual(two.ids);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('a stale reorder is refused', async ({ page }) => {
 		const fx = openDb();
 		try {
@@ -470,6 +501,37 @@ test.describe('controls editor', () => {
 		}
 	});
 
+	// Drawn at once, the server's bar flashed up on every load until the page
+	// had started and found nothing changed.
+	test('the save bar is held back while the page starts, and discard keeps focus', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { ids } = await seedGroup(fx);
+			await signInAsAdmin(page);
+			let start = () => {};
+			const started = new Promise<void>((resolve) => (start = resolve));
+			await page.route('**/_app/immutable/**/*.js', async (route) => {
+				await started;
+				await route.continue();
+			});
+			await page.goto(`/de/admin/controls/${ids[0]}`, { waitUntil: 'commit' });
+			const bar = page.getByTestId('save-bar');
+			await bar.waitFor({ state: 'attached' });
+			expect(await bar.evaluate((node) => getComputedStyle(node).visibility)).toBe('hidden');
+			start();
+			await expect(bar).toHaveCount(0);
+
+			await page.getByTestId('translation-title-de').fill('Verworfen');
+			await page.getByTestId('save-bar-discard').click();
+			await expect(bar).toHaveCount(0);
+			await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('the address is folded away and warns once published', async ({ page }) => {
 		const fx = openDb();
 		try {
@@ -539,6 +601,8 @@ test.describe('controls editor without JavaScript', () => {
 			await signInAsAdmin(page);
 			await page.goto(`/de/admin/controls/${controlId}`);
 
+			// At once, not after the wait a page with scripts gives them.
+			await expect(page.getByTestId('save-bar')).toBeVisible({ timeout: 1000 });
 			const select = page.locator('select[name="evidence_noscript"]');
 			await expect(select).toHaveValues([first]);
 			await select.selectOption([first, second]);

@@ -199,6 +199,15 @@ test.describe('posture list', () => {
 			);
 			expect((await published(fx, [extra]))[extra]).toBe(false);
 
+			// Refused again, it is announced again: a live region is read only when
+			// its text changes.
+			const announced = page.locator('p.sr-only[aria-live="polite"]').filter({ hasText: 'alle 6' });
+			const before = await announced.evaluate((node) => node.textContent);
+			await page
+				.getByTestId(`posture-handle-${extra}`)
+				.dragTo(page.getByTestId(`posture-${firstShown}`));
+			await expect.poll(() => announced.evaluate((node) => node.textContent)).not.toBe(before);
+
 			// The editor says the same before its publish is pressed.
 			await gotoAdmin(page, `/de/admin/posture/${extra}`);
 			await expect(page.getByTestId('publish-toggle')).toBeDisabled();
