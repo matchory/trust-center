@@ -405,6 +405,10 @@ test.describe('faq editor', () => {
 			await expect(page.getByTestId('answer-state')).toContainText('geprüft am');
 			// Done, so it no longer asks.
 			await expect(page.getByTestId('answer-mark-reviewed-confirm')).toBeHidden();
+			await expect(page.getByTestId('answer-mark-reviewed')).toBeFocused();
+			await expect(page.getByTestId('admin-announcement')).toHaveText(
+				'„Als geprüft markieren“ wurde ausgeführt.'
+			);
 			expect(await eventsOf(fx.db, answerId)).toEqual(['answer.reviewed']);
 		} finally {
 			await fx.close();

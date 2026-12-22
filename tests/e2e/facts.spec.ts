@@ -229,9 +229,17 @@ test('deleting a fact says which rules it stops meeting, then removes it', async
 		data: { pattern, labels: [key] }
 	});
 	expect(asserted.status()).toBe(200);
+	// A second row, for focus to go to once the first is gone.
+	const other = await request.put('/api/v2/facts', {
+		headers: { authorization: `Bearer ${token}` },
+		data: { pattern: `other-${pattern}`, labels: [key] }
+	});
+	expect(other.status()).toBe(200);
 
 	await gotoAdmin(page, '/de/admin/facts');
-	const row = page.locator('[data-testid^="fact-row-"]').filter({ hasText: pattern });
+	const row = page.locator('[data-testid^="fact-row-"]').filter({
+		has: page.getByText(pattern, { exact: true })
+	});
 	await expect(row).toHaveCount(1);
 	const deleteId = (await row
 		.locator('summary[data-testid^="fact-delete-"]')
@@ -243,9 +251,9 @@ test('deleting a fact says which rules it stops meeting, then removes it', async
 		`Adressen unter ${pattern} erfüllen Zugangsregeln, die das Merkmal ${key} verlangen, danach nicht mehr`
 	);
 	await submitAndWait(page, `${deleteId}-confirm`, '?/delete');
-	await expect(page.locator('[data-testid^="fact-row-"]').filter({ hasText: pattern })).toHaveCount(
-		0
-	);
+	await expect(row).toHaveCount(0);
+	await expect(page.locator('summary[data-testid^="fact-delete-"]:focus')).toHaveCount(1);
+	await expect(page.getByTestId('admin-announcement')).toHaveText('„Löschen“ wurde ausgeführt.');
 
 	const read = await request.get(`/api/v2/facts?pattern=${pattern}`, {
 		headers: { authorization: `Bearer ${token}` }

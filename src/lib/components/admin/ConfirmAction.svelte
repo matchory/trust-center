@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { tick } from 'svelte';
+	import { announcer } from '#lib/admin/announcer.svelte.ts';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 
 	/**
@@ -48,15 +51,43 @@
 	// on the page (a key rotated, a row still listed) does not sit open asking
 	// to confirm what is already done. A refusal leaves it open beside its reason.
 	let open = $state(false);
+	let summary: HTMLElement;
+
 	const submit = guarded(() => async ({ result, update }) => {
+		// Read before the reload, which may take this row and change its label.
+		const said = m.admin_confirm_done({ action: label });
+		const alike = [...document.querySelectorAll<HTMLElement>('summary[data-confirm]')].filter(
+			(other) => other.dataset.confirm === action
+		);
+		const at = alike.indexOf(summary);
+
 		await update();
-		if (result.type === 'success' || result.type === 'redirect') open = false;
+		if (result.type !== 'success' && result.type !== 'redirect') return;
+		open = false;
+		announcer.say(said);
+		// A redirect's new page places focus itself.
+		if (result.type === 'redirect') return;
+
+		// The confirming button is hidden or gone, and SvelteKit has put focus on
+		// the page's body. Back to where the person was; where the row went, to
+		// the one that took its place, the one before it, or the page's heading.
+		await tick();
+		const next = [summary, ...alike.slice(at + 1), ...alike.slice(0, at).reverse()].find(
+			(candidate) => candidate?.isConnected
+		);
+		if (next) return next.focus();
+		const heading = document.querySelector<HTMLElement>('main h1');
+		if (!heading) return;
+		heading.tabIndex = -1;
+		heading.focus({ preventScroll: true });
 	});
 </script>
 
 <details class="grid gap-2" bind:open>
 	<summary
+		bind:this={summary}
 		data-testid={testId}
+		data-confirm={action}
 		class="inline-flex cursor-pointer list-none items-center rounded-lg border bg-panel text-base font-medium {TONE[
 			tone
 		]} {SIZE[size]} [&::-webkit-details-marker]:hidden"

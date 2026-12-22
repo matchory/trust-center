@@ -571,6 +571,7 @@
 	"admin_company_report_hint": "A PDF of this company's people, grants, agreements and downloads, to send to the company or an auditor.",
 	"admin_company_requesters": "People",
 	"admin_confirm_delete": "Delete? This cannot be undone.",
+	"admin_confirm_done": "“{action}” is done.",
 	"admin_contact_email": "Contact email",
 	"admin_content_state_announced": "Starts {date}",
 	"admin_content_state_draft": "Draft",
@@ -621,6 +622,7 @@
 	"admin_deny_title": "An access rule declines this domain",
 	"admin_description": "Description",
 	"admin_discard": "Discard",
+	"admin_discarded": "Changes discarded.",
 	"admin_document_groups": "Document groups",
 	"admin_document_history": "History",
 	"admin_document_live_grants": [
@@ -1297,6 +1299,7 @@
 	"admin_move_up": "Move up",
 	"admin_move_down": "Move down",
 	"admin_reorder_moved": "{name} is now at position {position} of {count}.",
+	"admin_reorder_taken_back": "{name} was not moved. Please try again.",
 	"admin_reorder_refused": "The list changed in the meantime. Reload the page and reorder again.",
 	"admin_reorder_filtered": "Clear the filters to reorder.",
 	"admin_controls_empty_title": "No controls yet",

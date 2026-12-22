@@ -115,6 +115,8 @@ test('deleting a rule says which requests it stops deciding, then deletes it', a
 	await page.getByTestId('rule-delete-confirm').click();
 
 	await expect(page).toHaveURL(/\/de\/admin\/rules$/);
+	// Said on the page it lands on, the one it was pressed on being gone.
+	await expect(page.getByTestId('admin-announcement')).toHaveText('„Löschen“ wurde ausgeführt.');
 	expect(await db.select().from(accessRule).where(eq(accessRule.id, id))).toHaveLength(0);
 });
 

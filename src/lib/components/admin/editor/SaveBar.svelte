@@ -2,6 +2,7 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick, untrack } from 'svelte';
+	import { announcer } from '#lib/admin/announcer.svelte.ts';
 	import { changedNames, snapshotOf, type FormSnapshot } from '#lib/admin/dirty.ts';
 	import { submitGuard } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -98,6 +99,7 @@
 		event.preventDefault();
 		await ondiscard();
 		resnapshot();
+		announcer.say(m.admin_discarded());
 	}
 
 	// 'leave' (closing the tab, an external link) is the browser's own prompt,

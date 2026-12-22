@@ -34,6 +34,8 @@ async function revokeSecretsViaAdmin(page: Page): Promise<void> {
 		await expect(page.getByText('kann ab sofort keine Konten mehr anlegen')).toBeVisible();
 		await page.getByTestId(`${testId}-confirm`).click();
 		await expect(revoke).toHaveCount(left - 1);
+		// None left to go to: the page's heading takes the focus.
+		if (left === 1) await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 	}
 }
 
