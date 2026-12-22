@@ -15,8 +15,8 @@ export function slugError(form: Failure, otherwise: string): string | null {
 
 /**
  * Why a text field was refused, in words true of that field, or null when it
- * was not: past its bound, a character the column cannot hold, or (only for a
- * field that must be filled) missing. An optional field told it is required
+ * was not: past its bound, a character the column cannot hold, a stored
+ * translation emptied, or (only for a field that must be filled) missing. An optional field told it is required
  * reads as a rule that does not exist.
  */
 export function textError(
@@ -28,5 +28,6 @@ export function textError(
 	if (form.message === 'too-long')
 		return m.admin_error_too_long({ max: opts.max.toLocaleString(getLocale()) });
 	if (form.message === 'nul') return m.admin_error_nul();
+	if (form.message === 'not-removable') return m.admin_error_not_removable();
 	return opts.required ? m.admin_error_required() : m.admin_error_invalid();
 }

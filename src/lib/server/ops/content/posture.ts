@@ -24,6 +24,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	changesOf,
 	createSlug,
@@ -37,6 +38,7 @@ import {
 	orderListField,
 	pinUpdatedAt,
 	publishOnly,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -80,7 +82,10 @@ async function adminShape(db: Db, id: string) {
 const labelsOf = (db: Db, id: string) =>
 	namesOf(db, postureStatementTranslation.statementId, postureStatementTranslation.label, id);
 
-const TRANSLATED = { required: ['label', 'statement'] } as const;
+const TRANSLATED = {
+	owner: postureStatementTranslation.statementId,
+	required: ['label', 'statement']
+} as const;
 
 /** What `posture.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
@@ -407,8 +412,7 @@ export const updatePostureOp = defineOperation({
 export const setPostureTranslations = defineOperation({
 	name: 'posture.set_translations',
 	title: 'Set posture statement translations',
-	summary:
-		"Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. When an admin has put posture statements under review, a change to a published one waits for your person.",
+	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put posture statements under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -424,6 +428,7 @@ export const setPostureTranslations = defineOperation({
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'posture', when: (_input, current) => !!current?.published },
@@ -435,7 +440,7 @@ export const setPostureTranslations = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updatePosture(ctx.db, input.id, {});
 		await recordEvent(ctx.db, {

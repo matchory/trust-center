@@ -188,17 +188,23 @@ export function saveMetaAction<S extends z.ZodType>(opts: SaveMetaOptions<S>) {
  * every language. A locale filled in halfway is refused, naming both the field
  * and the locale, because that one is a mistake rather than a state.
  *
- * Pure, and separate from the action, so it is testable without a database.
+ * Pure, and separate from the action, so it is testable without a database:
+ * `stored` is what the record already has, and is passed in.
  */
 export function readTranslations(
 	form: FormData,
 	locales: readonly string[],
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
 	return pickTranslations(
-		(locale, field) => String(form.get(`${field}.${locale}`) ?? '').trim(),
+		(locale, field) => {
+			const value = form.get(`${field}.${locale}`);
+			return value === null ? null : String(value);
+		},
 		locales,
-		opts
+		opts,
+		stored
 	);
 }
 
@@ -207,18 +213,36 @@ export function readTranslations(
  * console's form, or an operation's JSON input (operations spec §Operations:
  * `set_translations` keeps today's rules). One implementation, so the console
  * and an agent cannot disagree about what a half-filled locale is.
+ *
+ * A locale is skipped only where that loses nothing. One of the `stored`
+ * locales sent empty is somebody clearing a translation, and an optional text
+ * without the required ones is text nothing would keep: skipped, either would
+ * be answered "saved" with nothing changed. `source` answers null for a field
+ * that was not sent, so a stored locale left out stays as it is.
  */
 export function pickTranslations(
-	source: (locale: string, field: string) => string,
+	source: (locale: string, field: string) => string | null,
 	locales: readonly string[],
-	opts: { required: readonly string[]; optional?: readonly string[] }
+	opts: { required: readonly string[]; optional?: readonly string[] },
+	stored: readonly string[] = []
 ): { values: Map<string, Record<string, string | null>> } | { missing: AdminActionFailure } {
 	const values = new Map<string, Record<string, string | null>>();
 
 	for (const locale of locales) {
-		const read = (field: string): string => source(locale, field);
+		const read = (field: string): string => (source(locale, field) ?? '').trim();
+		const optional = opts.optional ?? [];
 
-		if (opts.required.every((field) => read(field).length === 0)) continue;
+		if (opts.required.every((field) => read(field).length === 0)) {
+			const sent = (field: string) => source(locale, field) !== null;
+			const field = opts.required[0]!;
+			if (stored.includes(locale) && opts.required.some(sent)) {
+				return { missing: { field, locale, message: 'not-removable' } };
+			}
+			if (optional.some(stored.includes(locale) ? sent : read)) {
+				return { missing: { field, locale } };
+			}
+			continue;
+		}
 
 		const entry: Record<string, string | null> = {};
 
@@ -228,7 +252,7 @@ export function pickTranslations(
 			entry[field] = value;
 		}
 
-		for (const field of opts.optional ?? []) entry[field] = read(field) || null;
+		for (const field of optional) entry[field] = read(field) || null;
 
 		values.set(locale, entry);
 	}

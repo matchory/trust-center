@@ -698,6 +698,7 @@
 	"admin_error_required": "Missing or not valid.",
 	"admin_error_invalid": "This value cannot be saved as it is.",
 	"admin_error_nul": "Contains an invisible control character that cannot be stored. Remove it.",
+	"admin_error_not_removable": "A saved translation cannot be removed by emptying it. Enter the text again.",
 	"admin_error_too_long": "At most {max} characters.",
 	"admin_error_slug": "Use only lowercase letters, digits and hyphens.",
 	"admin_error_slug_taken": "This web address is already taken.",

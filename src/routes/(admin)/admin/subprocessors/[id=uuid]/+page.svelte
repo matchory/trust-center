@@ -215,7 +215,12 @@
 				</FieldControl>
 			</Field>
 
-			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+			<LocaleTabs
+				locales={data.locales}
+				initial={data.locale}
+				refused={form}
+				completeness={completenessFor}
+			>
 				{#snippet children(locale)}
 					<div class="grid gap-3">
 						{#each TEXTS as text (text.field)}
@@ -224,9 +229,7 @@
 								error={form?.field === text.field && form?.locale === locale
 									? form?.message === 'too-long'
 										? m.admin_translation_too_long({ locale: endonym(locale) })
-										: form?.message === 'nul'
-											? m.admin_error_nul()
-											: m.admin_error_required()
+										: textError(form, text.field, { max: TRANSLATION_MAX, required: true })
 									: null}
 							>
 								<Textarea

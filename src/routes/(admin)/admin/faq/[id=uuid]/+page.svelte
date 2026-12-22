@@ -243,7 +243,12 @@
 			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={version} />
 
-			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+			<LocaleTabs
+				locales={data.locales}
+				initial={data.locale}
+				refused={form}
+				completeness={completenessFor}
+			>
 				{#snippet children(locale)}
 					{@const failed = form?.locale === locale}
 					<div class="grid gap-3">

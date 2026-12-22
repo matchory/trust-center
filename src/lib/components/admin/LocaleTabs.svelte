@@ -7,6 +7,7 @@
 	let {
 		locales,
 		initial,
+		refused = null,
 		completeness,
 		layout = 'tabs',
 		children
@@ -17,6 +18,12 @@
 		 * their loaded locale and never hold the selection themselves.
 		 */
 		initial: string;
+		/**
+		 * The page's `form`: a save refused on one language's text opens that
+		 * language, whose pane is where the reason is said. The person may have
+		 * saved from another tab, and would see a save that did nothing.
+		 */
+		refused?: { locale?: string } | null;
 		/**
 		 * How much of a locale is filled in. Replaces the old `translated`
 		 * boolean: A10 distinguishes "empty" from "2 fields missing", and a
@@ -44,7 +51,18 @@
 	// what this warning describes and exactly what is wanted. Owning the
 	// selection here rather than at six call sites means one suppression instead
 	// of six, and `pnpm check` stays silent enough to be worth reading.
-	let active = $state(initial);
+	let active = $state(opened(refused) ?? initial);
+
+	function opened(refusal: typeof refused): string | undefined {
+		return locales.find((locale) => locale === refusal?.locale);
+	}
+
+	// Per answer, not per render: each submit replaces `form`, and between two
+	// the tab is the person's to choose.
+	$effect(() => {
+		const locale = opened(refused);
+		if (locale) active = locale;
+	});
 </script>
 
 {#snippet chip(locale: string, state: { missing: number; total: number })}

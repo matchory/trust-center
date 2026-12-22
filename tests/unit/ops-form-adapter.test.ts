@@ -47,7 +47,8 @@ describe('formFailure maps each OpError code to the console’s failure shape', 
 		for (const [reason, message] of [
 			['too_long', 'too-long'],
 			['too_many', 'too-many'],
-			['nul', 'nul']
+			['nul', 'nul'],
+			['not_removable', 'not-removable']
 		] as const) {
 			expect(
 				formFailure(new OpError('invalid', { field: 'rows.3.question', reason }), 'file')

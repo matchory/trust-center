@@ -698,6 +698,7 @@
 	"admin_error_required": "Fehlt oder ist ungültig.",
 	"admin_error_invalid": "Dieser Wert lässt sich so nicht speichern.",
 	"admin_error_nul": "Enthält ein unsichtbares Steuerzeichen, das sich nicht speichern lässt. Entfernen Sie es.",
+	"admin_error_not_removable": "Eine gespeicherte Übersetzung lässt sich nicht durch Leeren entfernen. Geben Sie den Text wieder ein.",
 	"admin_error_too_long": "Höchstens {max} Zeichen.",
 	"admin_error_slug": "Verwenden Sie nur Kleinbuchstaben, Ziffern und Bindestriche.",
 	"admin_error_slug_taken": "Diese Webadresse ist bereits vergeben.",

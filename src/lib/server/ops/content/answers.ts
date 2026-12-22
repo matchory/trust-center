@@ -51,6 +51,7 @@ import { getConfig } from '../../config';
 import { lockKey } from '../../jobs/runner';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	ANSWER_REFERENCES_MAX,
 	auditName,
 	changesOf,
@@ -65,6 +66,7 @@ import {
 	orderListField,
 	pinUpdatedAt,
 	QUESTION_MAX,
+	readTranslationChange,
 	readTranslationInput,
 	requireEvery,
 	reviewedChange,
@@ -151,7 +153,10 @@ async function adminShape(ctx: OpContext, id: string) {
 const questionsOf = (db: Db, id: string) =>
 	namesOf(db, answerTranslation.answerId, answerTranslation.question, id);
 
-const TRANSLATED = { required: ['question', 'answer'] } as const;
+const TRANSLATED = {
+	owner: answerTranslation.answerId,
+	required: ['question', 'answer']
+} as const;
 
 /**
  * What a reader of a published answer sees, so changing it is reviewed; a call
@@ -1043,8 +1048,7 @@ export const listAnswerGapsOp = defineOperation({
 export const setAnswerTranslations = defineOperation({
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
-	summary:
-		"Write an FAQ answer's question and answer per locale; both are required in a locale you send. When an admin has put answers under review, a change to a published one waits for your person.",
+	summary: `Write an FAQ answer's question and answer per locale; both are required in a locale you send. ${NOT_REMOVABLE} When an admin has put answers under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -1056,6 +1060,7 @@ export const setAnswerTranslations = defineOperation({
 			.from(answer)
 			.where(eq(answer.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'answers', when: (_input, current) => !!current?.published },
@@ -1067,7 +1072,7 @@ export const setAnswerTranslations = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		await writeAnswerTranslations(ctx.db, input.id, answerTexts(values));
 		const shape = await adminShape(ctx, input.id);
 		await recordEvent(ctx.db, {

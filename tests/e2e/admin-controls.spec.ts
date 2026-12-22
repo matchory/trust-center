@@ -14,6 +14,7 @@ import {
 	control,
 	controlEvidence,
 	controlGroup,
+	controlTranslation,
 	// Renamed: the browser callbacks in this file read the page's `document`.
 	document as documentTable,
 	documentCategory
@@ -292,6 +293,53 @@ test.describe('controls editor', () => {
 				.from(control)
 				.where(eq(control.id, controlId));
 			expect(row?.groupId).toBe(groupId);
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// Saved from the German tab, so the refusal has to open the language it is
+	// about: the text cannot be removed, and "saved" would be untrue.
+	test('emptying a saved translation is refused on its own language tab', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { ids, suffix } = await seedGroup(fx);
+			const controlId = ids[0]!;
+			await setControlTranslation(fx.db, controlId, 'en', {
+				title: `Kept ${suffix}`,
+				description: null
+			});
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+
+			await page.getByTestId('locale-tab-en').click();
+			await page.getByTestId('translation-title-en').fill('');
+			await page.getByTestId('locale-tab-de').click();
+			await expect(page.getByTestId('translation-title-en')).toBeHidden();
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			await expect(page.getByTestId('translation-error-en')).toHaveText(
+				'Eine gespeicherte Übersetzung lässt sich nicht durch Leeren entfernen. Geben Sie den Text wieder ein.'
+			);
+			await expect(page.getByTestId('translation-title-en')).toBeVisible();
+			// Still unsaved, so the bar still says so.
+			await expect(page.getByTestId('save-bar-changes')).toBeVisible();
+
+			// Another language can be opened again: the refusal opens its tab once.
+			await page.getByTestId('locale-tab-de').click();
+			await expect(page.getByTestId('translation-title-de')).toBeVisible();
+
+			await page.getByTestId('locale-tab-en').click();
+			await page.getByTestId('translation-title-en').fill(`Changed ${suffix}`);
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+			const [row] = await fx.db
+				.select({ title: controlTranslation.title })
+				.from(controlTranslation)
+				.where(
+					and(eq(controlTranslation.controlId, controlId), eq(controlTranslation.locale, 'en'))
+				);
+			expect(row?.title).toBe(`Changed ${suffix}`);
 		} finally {
 			await fx.close();
 		}

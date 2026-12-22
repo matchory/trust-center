@@ -199,7 +199,12 @@
 			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={data.post.updatedAt.toISOString()} />
 
-			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+			<LocaleTabs
+				locales={data.locales}
+				initial={data.locale}
+				refused={form}
+				completeness={completenessFor}
+			>
 				{#snippet children(locale)}
 					{@const shown = previewFor(locale)}
 					<div class="grid gap-3">

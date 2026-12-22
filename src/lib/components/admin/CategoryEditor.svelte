@@ -114,14 +114,16 @@
 			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={item.updatedAt.toISOString()} />
 
-			<LocaleTabs {locales} initial={locale} completeness={completenessFor}>
+			<LocaleTabs {locales} initial={locale} refused={form} completeness={completenessFor}>
 				{#snippet children(code)}
 					<div class="grid gap-3">
 						<Field
 							label={m.admin_name()}
 							errorTestId="error-{testId}-name"
 							error={form?.field === 'name' && (form?.locale ?? defaultLocale) === code
-								? m.admin_category_name_required({ language: languageName(code, locale) })
+								? form?.message === 'not-removable'
+									? m.admin_error_not_removable()
+									: m.admin_category_name_required({ language: languageName(code, locale) })
 								: null}
 						>
 							<Input

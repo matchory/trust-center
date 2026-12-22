@@ -24,6 +24,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	changesOf,
 	createSlug,
@@ -36,6 +37,7 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -95,7 +97,10 @@ async function adminShape(db: Db, id: string) {
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, updatePostTranslation.postId, updatePostTranslation.title, id);
 
-const TRANSLATED = { required: ['title', 'body'] } as const;
+const TRANSLATED = {
+	owner: updatePostTranslation.postId,
+	required: ['title', 'body']
+} as const;
 
 /** What `updates.update` names when it waits under review; date and kind have their own rule. */
 const REVIEWED = { slug: 'web address', subprocessors: 'announced subprocessors' } as const;
@@ -397,8 +402,7 @@ export const updateUpdateOp = defineOperation({
 export const setUpdateTranslations = defineOperation({
 	name: 'updates.set_translations',
 	title: 'Set update translations',
-	summary:
-		"Write an update's title and body (both required) per locale. A locale left out is unchanged. When an admin has put updates under review, a change to a dated one waits for your person.",
+	summary: `Write an update's title and body (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put updates under review, a change to a dated one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -414,6 +418,7 @@ export const setUpdateTranslations = defineOperation({
 			.from(updatePost)
 			.where(eq(updatePost.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	// A dated update is published, or will be by itself with nobody asked again.
@@ -426,7 +431,7 @@ export const setUpdateTranslations = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateUpdate(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);

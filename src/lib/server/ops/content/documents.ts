@@ -36,6 +36,7 @@ import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '..
 import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	changesOf,
 	createSlug,
@@ -48,6 +49,7 @@ import {
 	optionalDate,
 	orderListField,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	requireEvery,
 	reviewedChange,
@@ -134,7 +136,11 @@ async function adminShape(db: Db, id: string) {
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
 
-const TRANSLATED = { required: ['title'], optional: ['summary'] } as const;
+const TRANSLATED = {
+	owner: documentTranslation.documentId,
+	required: ['title'],
+	optional: ['summary']
+} as const;
 
 /** What `documents.update` names when it waits under review; the tier has its own rule. */
 const REVIEWED = {
@@ -363,8 +369,7 @@ export const updateDocumentOp = defineOperation({
 export const setDocumentTranslations = defineOperation({
 	name: 'documents.set_translations',
 	title: 'Set document translations',
-	summary:
-		"Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. When an admin has put documents under review, a change to a published one waits for your person.",
+	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put documents under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -376,6 +381,7 @@ export const setDocumentTranslations = defineOperation({
 			.from(document)
 			.where(eq(document.id, input.id));
 		if (!row) return null;
+		await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
 	review: { type: 'documents', when: (_input, current) => current?.status === 'published' },
@@ -387,7 +393,7 @@ export const setDocumentTranslations = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		await updateDocument(ctx.db, input.id, {});
 		const shape = await adminShape(ctx.db, input.id);

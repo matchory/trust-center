@@ -10,6 +10,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import type { ReviewType } from '../review';
 import {
+	NOT_REMOVABLE,
 	auditName,
 	createSlug,
 	expectedUpdatedAt,
@@ -19,6 +20,7 @@ import {
 	namesOf,
 	orderListField,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	requireEvery,
 	reviewedChange,
@@ -70,7 +72,11 @@ export interface CategoryKind {
 
 export function categoryOperations(kind: CategoryKind) {
 	const { store } = kind;
-	const required = ['name'];
+	const translated = {
+		owner: store.key,
+		required: ['name'],
+		...(kind.description && { optional: ['description'] })
+	};
 
 	const shape = z.object({
 		id: z.string(),
@@ -104,12 +110,9 @@ export function categoryOperations(kind: CategoryKind) {
 		ua: ctx.ua
 	});
 
-	/** A locale with an empty name is skipped; one with a name is written. */
+	/** What a call writes: a locale with nothing in it is skipped. */
 	const readNames = (translations: Record<string, Record<string, string>>) =>
-		readTranslationInput(translations, {
-			required,
-			...(kind.description && { optional: ['description'] })
-		});
+		readTranslationInput(translations, translated);
 
 	async function writeNames(db: Db, id: string, values: ReturnType<typeof readNames>) {
 		const { defaultLocale } = getConfig();
@@ -177,7 +180,7 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
+		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. ${NOT_REMOVABLE} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',
@@ -196,6 +199,7 @@ export function categoryOperations(kind: CategoryKind) {
 				.from(table)
 				.where(eq(store.table.id, input.id));
 			if (!row) return null;
+			await readTranslationChange(ctx.db, input.id, input.translations, translated);
 			const [held] = await ctx.db
 				.select({ id: kind.holds.column })
 				.from(kind.holds.column.table)
@@ -219,10 +223,11 @@ export function categoryOperations(kind: CategoryKind) {
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
 			await lockCurrent(ctx.db, store.table, input.id, input.expectedUpdatedAt);
+			const values = await readTranslationChange(ctx.db, input.id, input.translations, translated);
 			// Moves the version even when no locale has a name to write: an update
 			// is recorded, so the version a caller holds is stale after it.
 			await store.update(ctx.db, input.id, {});
-			await writeNames(ctx.db, input.id, readNames(input.translations));
+			await writeNames(ctx.db, input.id, values);
 			const result = await adminShape(ctx.db, input.id);
 			await recordEvent(ctx.db, {
 				action: `${kind.type}.updated`,

@@ -574,6 +574,19 @@ is created from its names; the agreement is set in its editor, which records
 `access_group.reordered` (`ids`), `access_group.members.updated` (`slug`,
 `added`, `removed`, document ids) and `label.updated` (`key`, `name`).
 
+**Upgrading to the version where a translation cannot be emptied** (no
+migration): the console, MCP and the JSON API used to accept two things and
+store nothing. A language that has a translation, sent with its required texts
+empty, is now refused as `invalid` with the reason `not_removable`, on the
+first required field and that language: no translation can be removed yet. A
+language sent with only an optional text (a control's description without its
+title) is refused as `invalid` on the missing field. This holds for every
+`*.set_translations`, for `control_groups.update`,
+`document_categories.update` and `answer_categories.update`, and, for the
+optional text alone, for each type's `create`. A client that sends every
+language on each call must leave out the ones it has no text for, or send what
+is stored. A language never filled and sent empty is still accepted.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
@@ -2703,6 +2716,10 @@ library and report gaps, and no other tool is offered to it.
   holds for a change that waits as well: an agent that sends an out-of-date
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
+- **A translation can be changed, not removed.** A language left out of a call
+  is unchanged. One that has a translation and is sent with its required texts
+  empty is refused (reason `not_removable`), for agents, API clients and the
+  console alike.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
   through MCP, and `API_RATE_LIMIT_PER_MINUTE` through the JSON API; each message of an MCP batch sent in one
   request counts as one.

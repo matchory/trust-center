@@ -76,11 +76,6 @@ export const actions: Actions = {
 			all || changed.some((name) => name.startsWith('name.') || name.startsWith('description.'));
 		const membersChanged = all || changed.includes('members');
 
-		const read = readTranslations(form, getConfig().locales, {
-			required: ['name'],
-			optional: ['description']
-		});
-		if ('missing' in read) return fail<AdminActionFailure>(400, read.missing);
 		const agreement = agreementInput.safeParse(form.get('ndaTemplateId') || null);
 		if (!agreement.success) return fail<AdminActionFailure>(400, { field: 'ndaTemplateId' });
 		// The picker's chips, or without JavaScript its list; and what the page
@@ -107,6 +102,15 @@ export const actions: Actions = {
 				const version = await lockGroupVersion(tx, event.params.id, expected);
 				if (version !== 'ok') return version;
 				const group = (await getGroup(tx, event.params.id))!;
+				// Under the lock, which is what says which names there are to clear,
+				// and before anything is written: a refusal returns, it does not throw.
+				const read = readTranslations(
+					form,
+					getConfig().locales,
+					{ required: ['name'], optional: ['description'] },
+					Object.keys(group.names)
+				);
+				if (namesChanged && 'missing' in read) return read;
 
 				if (agreementChanged && agreement.data !== group.ndaTemplateId) {
 					await setGroupAgreement(tx, event.params.id, agreement.data);
@@ -117,7 +121,7 @@ export const actions: Actions = {
 					});
 				}
 
-				if (namesChanged && read.values.size > 0) {
+				if (namesChanged && 'values' in read && read.values.size > 0) {
 					for (const [locale, values] of read.values) {
 						await setGroupTranslation(tx, event.params.id, locale, {
 							name: values.name!,
@@ -154,6 +158,7 @@ export const actions: Actions = {
 				}
 				return 'ok';
 			});
+			if (typeof outcome === 'object') return fail<AdminActionFailure>(400, outcome.missing);
 			if (outcome === 'missing') error(404, 'Group not found');
 			if (outcome === 'stale') {
 				return fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });

@@ -203,7 +203,12 @@
 				</p>
 			{/if}
 
-			<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
+			<LocaleTabs
+				locales={data.locales}
+				initial={data.locale}
+				refused={form}
+				completeness={completenessFor}
+			>
 				{#snippet children(locale)}
 					{@const shown = preview(texts[locale] ?? '')}
 					<div class="grid gap-4">

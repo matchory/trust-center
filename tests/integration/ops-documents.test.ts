@@ -675,14 +675,14 @@ describe('document operations', () => {
 
 	// The console's rule, with one required field: a locale without a title is
 	// skipped, so a summary alone is never stored; a blank summary is null.
-	it('set_translations stores a title with an optional summary, skips a locale without a title, and logs the locales', async () => {
+	it('set_translations stores a title with an optional summary, skips a locale with no text, and logs the locales', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
 
 		const result = (await run('documents.set_translations', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			translations: { de: { title: 'AVV', summary: '' }, en: { title: ' ', summary: 'orphan' } }
+			translations: { de: { title: 'AVV', summary: '' }, en: { title: ' ', summary: '' } }
 		})) as AdminDocument;
 		expect(result.translations).toEqual([{ locale: 'de', title: 'AVV', summary: null }]);
 		const [event] = await events('document.translation.updated', created.id);

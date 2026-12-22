@@ -31,6 +31,7 @@ import {
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	NOT_REMOVABLE,
 	AGREEMENT_BODY_MAX,
 	auditName,
 	changesOf,
@@ -41,6 +42,7 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
@@ -119,26 +121,11 @@ async function adminShape(db: Db, id: string) {
 const namesOfTemplate = (db: Db, id: string) =>
 	namesOf(db, ndaTemplateTranslation.templateId, ndaTemplateTranslation.name, id);
 
-/**
- * The names and descriptions a call writes, per locale. With the name the
- * only required field, the shared rule reads a locale with only a description
- * as untranslated and skips it: the text would be dropped while the call
- * reported success. A filled locale is one with anything in it, and it needs
- * its name.
- */
-function readTranslations(translations: Record<string, Record<string, string>>) {
-	const values = readTranslationInput(translations, {
-		required: ['name'],
-		optional: ['description']
-	});
-	const nameless = getConfig().locales.find(
-		(locale) => !values.has(locale) && String(translations[locale]?.description ?? '').trim()
-	);
-	if (nameless) {
-		throw new OpError('invalid', { field: 'name', locale: nameless, detail: 'required' });
-	}
-	return values;
-}
+const TRANSLATED = {
+	owner: ndaTemplateTranslation.templateId,
+	required: ['name'],
+	optional: ['description']
+} as const;
 
 async function writeTranslations(
 	db: Db,
@@ -229,7 +216,7 @@ export const createAgreement = defineOperation({
 	}),
 	output: templateAdmin,
 	run: async (ctx, input) => {
-		const values = readTranslations(input.translations ?? {});
+		const values = readTranslationInput(input.translations ?? {}, TRANSLATED);
 		const names = namesFromInput(values, 'name');
 		const name = auditName(names);
 		const slug = await createSlug(ctx.db, ndaTemplate.slug, input.slug, name);
@@ -284,24 +271,27 @@ export const updateAgreement = defineOperation({
 export const setAgreementTranslations = defineOperation({
 	name: 'agreements.set_translations',
 	title: 'Set agreement translations',
-	summary:
-		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. When an admin has put agreements under review, a change to one with a published version waits for your person.",
+	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: templateAdmin,
-	current: (ctx, input) => templateCurrent(ctx, input.id),
+	current: async (ctx, input) => {
+		const row = await templateCurrent(ctx, input.id);
+		if (row) await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
+		return row;
+	},
 	review: { type: 'agreements', when: (_input, current) => !!current?.published },
 	describe: (input, current) =>
 		reviewedText(
 			`published agreement ${current?.label ?? input.id}`,
-			readTranslations(input.translations).keys()
+			readTranslationInput(input.translations, TRANSLATED).keys()
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
-		const values = readTranslations(input.translations);
+		const values = await readTranslationChange(ctx.db, input.id, input.translations, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {

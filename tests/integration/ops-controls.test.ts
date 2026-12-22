@@ -685,23 +685,6 @@ describe('control operations', () => {
 		});
 	});
 
-	// A control has one required field, so it cannot be half-filled: the
-	// console's rule skips a locale whose required fields are all empty, and a
-	// description alone is that. The half-filled refusal is pinned on answers,
-	// which require two fields.
-	it('set_translations skips a locale with no title, as the console does', async () => {
-		const id = await person();
-		const created = await newControl(inConsole(id));
-
-		const result = (await run('controls.set_translations', inConsole(id), {
-			id: created.id,
-			expectedUpdatedAt: created.updatedAt,
-			translations: { en: { title: 'Encryption at rest' }, de: { description: 'Nur Text' } }
-		})) as { titles: Record<string, string> };
-
-		expect(result.titles).toEqual({ en: 'Encryption at rest' });
-	});
-
 	it('set_translations writes control.translation.updated with the locales written', async () => {
 		const id = await person();
 		const created = await newControl(inConsole(id));

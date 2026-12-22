@@ -30,6 +30,12 @@ describe('textError', () => {
 		);
 	});
 
+	it('says a translation cannot be removed by emptying it', () => {
+		expect(textError({ field: 'title', message: 'not-removable' }, 'title', required)).toBe(
+			m.admin_error_not_removable()
+		);
+	});
+
 	it('calls only a field that must be filled required', () => {
 		expect(textError({ field: 'framework' }, 'framework', required)).toBe(m.admin_error_required());
 		expect(textError({ field: 'issuer' }, 'issuer', optional)).toBe(m.admin_error_invalid());
