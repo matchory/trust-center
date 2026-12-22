@@ -123,6 +123,7 @@ export default defineConfig({
 				// fetch mocked (tests/integration/branding-google-fonts.test.ts). The
 				// other servers run with the picker off.
 				GOOGLE_FONTS_ENABLED: 'true',
+				E2E_FIXTURES: 'true',
 				GOOGLE_FONTS_LIST_FIXTURE: fileURLToPath(
 					new URL('./tests/fixtures/google-fonts/list.json', import.meta.url)
 				),
