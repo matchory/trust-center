@@ -31,7 +31,8 @@ async function modules() {
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const pending = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, pending };
+	const groups = await import('../../src/lib/server/access/groups');
+	return { db: getDb(), schema, getOperation, runOperation, pending, groups };
 }
 
 const mark = `compat-${randomUUID().slice(0, 8)}`;
@@ -429,7 +430,21 @@ describe('a reorder to the order that stands', () => {
 					hidden: ids(rows.filter((row) => !row.published))
 				};
 			}
-		]
+		],
+		...(
+			[
+				['control_groups', 'control_group'],
+				['answer_categories', 'answer_category'],
+				['document_categories', 'document_category']
+			] as const
+		).map(([plural, type]): [string, string, () => Promise<Record<string, unknown>>] => [
+			plural,
+			type,
+			async () => {
+				await category(plural);
+				return { ids: await listed(plural) };
+			}
+		])
 	];
 
 	it.each(REORDERS)(
@@ -443,4 +458,24 @@ describe('a reorder to the order that stands', () => {
 			expect(await run(`${plural}.list`, {})).toEqual(before);
 		}
 	);
+
+	it('the document groups page does the same', async () => {
+		const { db, groups } = await modules();
+		await groups.createGroup(db, { slug: slug() });
+		const { actions } = await import('../../src/routes/(admin)/admin/groups/+page.server');
+		const form = new FormData();
+		for (const group of await groups.listGroups(db)) form.append('id', group.id);
+		const event = {
+			...fakeRequestEvent({
+				params: {},
+				locals: { staff: { id: staffId }, locale: 'de' } as never
+			}),
+			request: new Request('https://trust.example.com/', { method: 'POST', body: form })
+		};
+		const events = await eventCount('access_group.reordered');
+		expect(await (actions.reorder as (event: unknown) => Promise<unknown>)(event)).toEqual({
+			saved: true
+		});
+		expect(await eventCount('access_group.reordered')).toBe(events);
+	});
 });

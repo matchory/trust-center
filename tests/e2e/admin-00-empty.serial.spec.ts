@@ -33,6 +33,7 @@ const EMPTY_LISTS = [
 	{ path: '/de/admin/requests', testId: 'requests-empty', title: 'Noch keine Anfragen' },
 	{ path: '/de/admin/grants', testId: 'grants-empty', title: 'Noch keine Freigaben' },
 	{ path: '/de/admin/rules', testId: 'rules-empty', title: 'Noch keine Zugangsregeln' },
+	{ path: '/de/admin/groups', testId: 'groups-empty', title: 'Noch keine Dokumentgruppen' },
 	{ path: '/de/admin/agreements', testId: 'agreements-empty', title: 'Noch keine Vereinbarungen' },
 	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
 	{
@@ -46,9 +47,19 @@ const EMPTY_LISTS = [
 		title: 'Zuerst eine Kategorie anlegen'
 	},
 	{
+		path: '/de/admin/documents/categories',
+		testId: 'categories-empty',
+		title: 'Noch keine Kategorien'
+	},
+	{
 		path: '/de/admin/certifications',
 		testId: 'certifications-empty',
 		title: 'Noch keine Zertifizierungen'
+	},
+	{
+		path: '/de/admin/controls/groups',
+		testId: 'control-groups-empty',
+		title: 'Noch keine Maßnahmengruppen'
 	},
 	{ path: '/de/admin/posture', testId: 'posture-empty', title: 'Noch keine Aussagen' },
 	{
@@ -69,7 +80,22 @@ const EMPTY_LISTS = [
 	},
 	{ path: '/de/admin/faq/import', testId: 'import-no-categories', title: 'Noch keine Kategorie' },
 	{ path: '/de/admin/faq/new', testId: 'answer-no-categories', title: 'Noch keine Kategorie' },
+	{
+		path: '/de/admin/faq/categories',
+		testId: 'faq-categories-empty',
+		title: 'Noch keine Kategorien'
+	},
 	{ path: '/de/admin/updates', testId: 'updates-empty', title: 'Noch keine Beiträge' },
+	{ path: '/de/admin/labels', testId: 'labels-empty', title: 'Noch keine Merkmale' },
+	{ path: '/de/admin/facts', testId: 'facts-empty', title: 'Noch keine Angaben' },
+	{ path: '/de/admin/api-clients', testId: 'api-clients-empty', title: 'Noch keine API-Clients' },
+	{ path: '/de/admin/agents', testId: 'agents-empty', title: 'Noch keine Agenten verbunden' },
+	{ path: '/de/admin/agents', testId: 'agents-pending-empty', title: 'Nichts zu bestätigen' },
+	{
+		path: '/de/admin/settings/integrations',
+		testId: 'integrations-empty',
+		title: 'Noch keine Endpunkte'
+	},
 	{
 		path: '/de/admin/audit?action=nothing.matches.this',
 		testId: 'audit-no-matches',
@@ -120,6 +146,36 @@ test('every empty list says what it is for, with no table', async ({ page }) => 
 		// The state first, so the absence below is read from the rendered page.
 		await expect(page.getByTestId(list.testId), list.path).toContainText(list.title);
 		await expect(page.locator('table'), list.path).toHaveCount(0);
+	}
+});
+
+const FIRST_ACTION = [
+	{ path: '/de/admin/documents/categories', empty: 'categories-empty', prefix: 'category' },
+	{ path: '/de/admin/faq/categories', empty: 'faq-categories-empty', prefix: 'category' },
+	{ path: '/de/admin/controls/groups', empty: 'control-groups-empty', prefix: 'group' },
+	{ path: '/de/admin/groups', empty: 'groups-empty', prefix: 'group' }
+];
+
+test('an empty category or group list carries the first action, which opens the form', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	for (const list of FIRST_ACTION) {
+		await gotoAdmin(page, list.path);
+		await expect(page.getByTestId(`${list.prefix}-create-form`), list.path).toHaveCount(0);
+		await page.getByTestId(`${list.prefix}-empty-create`).click();
+		await expect(page.getByTestId(`${list.prefix}-create-form`), list.path).toBeVisible();
+		await expect(page.getByTestId(`${list.prefix}-name-de`), list.path).toBeVisible();
+	}
+
+	for (const [path, empty, field] of [
+		['/de/admin/labels', 'labels-empty', 'label-key'],
+		['/de/admin/settings/integrations', 'integrations-empty', 'endpoint-url']
+	] as const) {
+		await gotoAdmin(page, path);
+		await expect(page.getByTestId(field), path).toHaveCount(0);
+		await page.getByTestId(empty).getByRole('link').click();
+		await expect(page.getByTestId(field), path).toBeVisible();
 	}
 });
 

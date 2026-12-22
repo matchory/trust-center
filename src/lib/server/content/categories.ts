@@ -9,6 +9,7 @@ import {
 	documentCategory,
 	documentCategoryTranslation
 } from '../db/schema';
+import { lastPosition, writeOrder } from './positions';
 
 export type CategoryTable = typeof answerCategory | typeof documentCategory | typeof controlGroup;
 type TranslationTable =
@@ -32,6 +33,8 @@ export interface CategoryStore {
 	list(db: Db): Promise<CategoryRow[]>;
 	create(db: Db, input: { slug: string; position?: number }): Promise<string>;
 	update(db: Db, id: string, input: Partial<{ slug: string; position: number }>): Promise<boolean>;
+	/** No reorder touches `updatedAt`: a move must not make an open editor's save stale. */
+	reorder(db: Db, ids: readonly string[]): Promise<void>;
 	setTranslation(
 		db: Db,
 		id: string,
@@ -94,7 +97,10 @@ function categoryStore(spec: {
 		async create(db, input) {
 			const [row] = await db
 				.insert(table)
-				.values({ slug: input.slug, position: input.position ?? 0 })
+				.values({
+					slug: input.slug,
+					position: input.position ?? lastPosition(table.position)
+				})
 				.returning({ id: table.id });
 
 			if (!row) throw new Error('failed to insert a category');
@@ -109,6 +115,8 @@ function categoryStore(spec: {
 				.returning({ id: table.id });
 			return changed.length > 0;
 		},
+
+		reorder: (db, ids) => writeOrder(db, table, ids),
 
 		async setTranslation(db, id, locale, values) {
 			const set = {

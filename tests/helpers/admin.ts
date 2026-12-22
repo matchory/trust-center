@@ -107,15 +107,15 @@ export async function seedRequestForAgreement(
 	await gotoAdmin(page, agreementUrl);
 	await expect(page.getByTestId('agreement-state-sentence')).toContainText('Fassung 1');
 
-	await gotoAdmin(page, '/de/admin/groups');
-	await page.getByTestId('group-slug').fill(groupSlug);
+	await gotoAdmin(page, '/de/admin/groups?new');
+	await page.getByTestId('group-name-de').fill(groupSlug);
 	await submitAndWait(page, 'group-create', '?/create');
 	await page.getByTestId(`group-row-${groupSlug}`).getByRole('link').click();
 	await awaitHydration(page);
 	await page.getByTestId('group-agreement').selectOption({ label: `Vereinbarung ${stamp}` });
-	await submitAndWait(page, 'group-save-meta', '?/saveMeta');
+	await submitAndWait(page, 'save-bar-save', '?/save');
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');

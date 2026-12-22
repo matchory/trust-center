@@ -125,7 +125,8 @@ test('an admin revokes a secret and the API stops accepting it', async ({ page, 
 	expect((await request.get('/api/v2/activity', { headers: authorization })).status()).toBe(200);
 
 	await gotoAdmin(page, path);
-	await page.locator('[data-testid^="credential-revoke-"]').click();
+	await page.locator('summary[data-testid^="credential-revoke-"]').click();
+	await page.locator('[data-testid^="credential-revoke-"][data-testid$="-confirm"]').click();
 	await expect(page.locator('[data-testid^="credential-state-"]')).toHaveText('Widerrufen');
 
 	expect((await request.get('/api/v2/activity', { headers: authorization })).status()).toBe(401);

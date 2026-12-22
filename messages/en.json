@@ -27,19 +27,21 @@
 	"admin_agents_blocked_since": "disconnected {date}",
 	"admin_agents_confirm": "Confirm",
 	"admin_agents_connected": "Connected agents",
+	"admin_agents_empty_message": "An agent works in your name, with your role or less.",
+	"admin_agents_empty_title": "No agents connected yet",
 	"admin_agents_intro": "An agent acts in your name, with the role shown next to it, and never with more rights than you have.",
 	"admin_agents_intro_confirm": "Some changes, such as publishing or withdrawing, wait here until you confirm them.",
 	"admin_agents_issuer": "Connected automatically by your organisation's Claude workspace ({issuer})",
 	"admin_agents_last_used": "last used {date}",
 	"admin_agents_never_used": "never used",
-	"admin_agents_none": "No agents are connected.",
 	"admin_agents_pending": "Awaiting confirmation",
 	"admin_agents_pending_body": "Proposed text ({locale})",
+	"admin_agents_pending_empty_message": "Changes an agent may not make on its own wait here for you.",
 	"admin_agents_pending_field": "Proposed {field} ({locale})",
 	"admin_agents_pending_failed": "This change could not be made ({reason}). Ask the agent to try again.",
 	"admin_agents_pending_outdated": "This request was made before the Trust Center was updated and can no longer be carried out as it was asked. Nothing was changed. Ask the agent to make it again.",
 	"admin_agents_pending_from": "Asked by {host} on {date}",
-	"admin_agents_pending_none": "Nothing to confirm.",
+	"admin_agents_pending_none": "Nothing to confirm",
 	"admin_agents_reallow": "Allow again",
 	"admin_agents_reallow_admin_only": "You did not disconnect this, so only an admin can allow it again.",
 	"admin_agents_reject": "Reject",
@@ -160,7 +162,6 @@
 	"admin_api_client_limit": "A client can hold at most two live credentials. Revoke one first.",
 	"admin_api_client_live_credentials": "Live credentials",
 	"admin_api_client_name": "Name",
-	"admin_api_client_new": "New API client",
 	"admin_api_client_no_call": "No call yet",
 	"admin_api_client_no_delete": "An API client is never deleted: the audit log names it for good. Disable it instead.",
 	"admin_api_client_no_sign_in": "Not signed in yet",
@@ -172,7 +173,6 @@
 	"admin_api_client_scope_facts": "Report labels for domains, limited to the labels chosen below.",
 	"admin_api_client_secret_kind": "Kind of secret",
 	"admin_api_client_saved": "Saved",
-	"admin_api_client_scope_nothing": "No operations yet.",
 	"admin_api_client_scopes": "Scopes",
 	"admin_api_client_scopes_hint": "Changes to the scopes apply from the client's next call.",
 	"admin_api_client_secret_shown_once": "Copy it now. Only a fingerprint is stored, so it cannot be shown again; a lost secret has to be replaced with a new one.",
@@ -181,7 +181,9 @@
 	"admin_api_client_strong_unconfirmed": "Tick the box to confirm that this client may publish without anyone confirming it.",
 	"admin_api_clients_api_off": "The content API is turned off on this installation until API_ENABLED is set. Clients with a static secret can still read the activity feed and report labels.",
 	"admin_api_clients_api_off_title": "The content API is off",
-	"admin_api_clients_empty": "No API clients yet.",
+	"admin_api_clients_empty_action": "Create the first API client",
+	"admin_api_clients_empty_message": "An API client is how a system with no person behind it gets in, for example to report facts or read activity.",
+	"admin_api_clients_empty_title": "No API clients yet",
 	"admin_api_clients_intro": "Integrations that sign in on their own, with a secret or a key, and act within the scopes you give them.",
 	"admin_audit_empty_message": "Changes, decisions and downloads are recorded here.",
 	"admin_audit_empty_title": "No events yet",
@@ -190,6 +192,10 @@
 	"admin_certifications_empty_action": "Add the first certification",
 	"admin_certifications_empty_message": "Certifications show visitors which standards you are audited against.",
 	"admin_certifications_empty_title": "No certifications yet",
+	"admin_control_groups_empty_message": "Groups organise the controls on the portal.",
+	"admin_control_groups_empty_title": "No control groups yet",
+	"admin_document_categories_empty_message": "Categories organise the documents on the portal.",
+	"admin_document_categories_empty_title": "No categories yet",
 	"admin_documents_empty_action": "Create the first document",
 	"admin_documents_empty_message": "Documents are your evidence: public to download, or on request.",
 	"admin_documents_empty_title": "No documents yet",
@@ -208,6 +214,13 @@
 	"admin_documents_no_category_title": "Create a category first",
 	"admin_documents_no_category_message": "Every document sits in a category, and there is none yet. Categories group the documents on the portal.",
 	"admin_documents_no_category_action": "Create a category",
+	"admin_endpoints_empty_message": "An endpoint receives the events that match its patterns, for example in a Teams channel.",
+	"admin_endpoints_empty_title": "No endpoints yet",
+	"admin_facts_empty_action": "Create an API client",
+	"admin_facts_empty_message": "External systems report facts as API clients; a fact gives a domain a label.",
+	"admin_facts_empty_title": "No facts yet",
+	"admin_faq_categories_empty_message": "Categories organise the FAQ on the portal.",
+	"admin_faq_categories_empty_title": "No categories yet",
 	"admin_faq_empty_action": "Write the first answer",
 	"admin_faq_empty_message": "Answers serve the portal's FAQ and the questionnaires you fill in.",
 	"admin_faq_empty_title": "No answers yet",
@@ -241,6 +254,10 @@
 	"admin_grants_empty_action": "Invite someone",
 	"admin_grants_empty_message": "A grant gives a person access to protected documents, after a request or by invitation.",
 	"admin_grants_empty_title": "No grants yet",
+	"admin_groups_empty_message": "A document group bundles documents you grant together.",
+	"admin_groups_empty_title": "No document groups yet",
+	"admin_labels_empty_message": "A label marks a domain, for example as a customer, and an access rule can require it.",
+	"admin_labels_empty_title": "No labels yet",
 	"admin_library_empty_message": "Here you find your team's answers for filling in questionnaires.",
 	"admin_library_empty_title": "No answers yet",
 	"admin_menu": "Menu",
@@ -476,8 +493,82 @@
 	"admin_categories": "Categories",
 	"admin_category": "Category",
 	"admin_category_name_required": "Please enter a name in {language}.",
+	"admin_category_name_latin": "Use at least one Latin letter or digit in the {language} name.",
+	"admin_category_name_retry": "Somebody else has just created something with the same name. Please try again.",
 	"admin_category_unnamed": "This category has no name, so its documents are not listed on the portal.",
 	"admin_faq_category_unnamed": "This category has no name, so its answers are not listed on the portal.",
+	"admin_name_in": "Name in {language}",
+	"admin_description_in": "Description in {language}",
+	"admin_cancel": "Cancel",
+	"admin_category_holds": "Contains",
+	"admin_category_languages": "Translation",
+	"admin_category_name_missing": "No name in {languages}",
+	"admin_control_group_new": "New control group",
+	"admin_document_category_new": "New category",
+	"admin_answer_category_new": "New category",
+	"admin_placeholder_control_group_name": "Access control",
+	"admin_placeholder_document_category_name": "Certificates",
+	"admin_placeholder_answer_category_name": "Privacy",
+	"admin_control_group_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} control", "countPlural=other": "{count} controls" }
+		}
+	],
+	"admin_document_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} document", "countPlural=other": "{count} documents" }
+		}
+	],
+	"admin_answer_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} answer", "countPlural=other": "{count} answers" }
+		}
+	],
+	"admin_control_group_delete_sentence": "This deletes the group with its names and descriptions in every language.",
+	"admin_control_group_delete_confirm": "Delete the control group “{name}”? This cannot be undone.",
+	"admin_control_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This group holds {count} control. A group can only be deleted once it is empty: move the control to another group, or delete it.",
+				"countPlural=other": "This group holds {count} controls. A group can only be deleted once it is empty: move the controls to another group, or delete them."
+			}
+		}
+	],
+	"admin_control_group_delete_refused": "The group holds controls now, so it cannot be deleted.",
+	"admin_document_category_delete_sentence": "This deletes the category with its names in every language.",
+	"admin_document_category_delete_confirm": "Delete the category “{name}”? This cannot be undone.",
+	"admin_document_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This category holds {count} document. A category can only be deleted once it is empty: move the document to another category, or delete it.",
+				"countPlural=other": "This category holds {count} documents. A category can only be deleted once it is empty: move the documents to another category, or delete them."
+			}
+		}
+	],
+	"admin_document_category_delete_refused": "The category holds documents now, so it cannot be deleted.",
+	"admin_answer_category_delete_sentence": "This deletes the category with its names in every language.",
+	"admin_answer_category_delete_confirm": "Delete the category “{name}”? This cannot be undone.",
+	"admin_answer_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This category holds {count} answer. A category can only be deleted once it is empty: move the answer to another category, or delete it.",
+				"countPlural=other": "This category holds {count} answers. A category can only be deleted once it is empty: move the answers to another category, or delete them."
+			}
+		}
+	],
+	"admin_answer_category_delete_refused": "The category holds answers now, so it cannot be deleted.",
 	"admin_certificate": "Certificate",
 	"admin_certificate_document": "Certificate document",
 	"admin_certificate_document_hint": "The portal links it while the document is public and published and has a current file in the portal page’s language or in {language}.",
@@ -647,7 +738,6 @@
 	"admin_fact_asserted_at": "Reported",
 	"admin_fact_asserted_by": "Reported by",
 	"admin_fact_no_rule": "No access rule requires this label for this domain. acme.example and *.acme.example count as different domains.",
-	"admin_facts_empty": "No facts reported yet.",
 	"admin_facts_intro": "External systems report facts as API clients; they cannot be added here. Deleting one changes only requests decided afterwards. Access already granted stays.",
 	"admin_file_drop": "Drop a PDF here, or choose one",
 	"admin_file_pages": [
@@ -682,8 +772,34 @@
 	"admin_grants_ended": "Ended",
 	"admin_grants_expiring": "Expiring soon",
 	"admin_group_agreement": "Agreement for its documents",
-	"admin_group_description": "Description",
 	"admin_group_in_use": "This document group cannot be deleted while a grant includes it.",
+	"admin_group_new": "New document group",
+	"admin_placeholder_group_name": "Security evidence",
+	"admin_group_agreement_gone": "This agreement no longer exists. Please choose another.",
+	"admin_group_members_none": "This group holds no documents yet.",
+	"admin_group_member_gone": "“{name}” was deleted before you saved, so it is not in this group.",
+	"admin_group_member_gone_unnamed": "A document without a title was deleted before you saved, so it is not in this group.",
+	"admin_group_delete_sentence": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This deletes the group with its names and descriptions in every language. Its {count} document stays, just no longer in this group.",
+				"countPlural=other": "This deletes the group with its names and descriptions in every language. Its {count} documents stay, just no longer in this group."
+			}
+		}
+	],
+	"admin_group_delete_confirm": "Delete the document group “{name}”? This cannot be undone.",
+	"admin_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} grant includes this group. While a grant includes it, even one that has ended, the group cannot be deleted.",
+				"countPlural=other": "{count} grants include this group. While a grant includes it, even one that has ended, the group cannot be deleted."
+			}
+		}
+	],
 	"admin_group_members": "Documents in this group",
 	"admin_group_members_count": [
 		{
@@ -695,8 +811,19 @@
 			}
 		}
 	],
-	"admin_group_members_hint": "Assign documents to a group on each document's page.",
-	"admin_groups": "Document groups",
+	"admin_group_running_grants_none": "No running grant includes this group at the moment.",
+	"admin_group_running_grants": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} running grant includes this group. Your changes apply to it as soon as you save. It opens a published document you add once any agreement that document needs is accepted, and it no longer opens one you remove, unless it covers it in another way.",
+				"countPlural=other": "{count} running grants include this group. Your changes apply to them as soon as you save. They open a published document you add once any agreement that document needs is accepted, and they no longer open one you remove, unless they cover it in another way."
+			}
+		}
+	],
+	"admin_group_members_hint": "A document's groups can also be set on the document's own page.",
+	"admin_group_members_add": "Add a document",
 	"admin_hosting_provider": "Hosting provider",
 	"admin_integrations": "Integrations",
 	"admin_integrations_delete": "Delete endpoint",
@@ -778,8 +905,35 @@
 	"admin_label_description": "Description",
 	"admin_label_in_use": "An access rule still requires this label. Change the rule first.",
 	"admin_label_key": "Key",
+	"admin_label_new": "New label",
 	"admin_label_key_hint": "Lowercase letters, digits, hyphens and underscores. External systems send this key exactly as written.",
-	"admin_labels_empty": "No labels yet.",
+	"admin_label_delete_sentence": [
+		{
+			"declarations": ["input count", "input name", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "“{name}” is deleted, with the {count} fact API clients reported for it. This cannot be undone. An API client that still sends its key afterwards has the whole call refused.",
+				"countPlural=other": "“{name}” is deleted, with the {count} facts API clients reported for it. This cannot be undone. An API client that still sends its key afterwards has the whole call refused."
+			}
+		}
+	],
+	"admin_label_delete_confirm": "Delete for good",
+	"admin_label_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} access rule requires this label. While a rule requires it, it cannot be deleted.",
+				"countPlural=other": "{count} access rules require this label. While a rule requires it, it cannot be deleted."
+			}
+		}
+	],
+	"admin_label_name_required": "Please give the label a name.",
+	"admin_label_key_derived_hint": "Leave it empty to make it from the name. Lowercase letters, digits, hyphens and underscores; external systems send it exactly like this, and it cannot be changed later.",
+	"admin_label_key_taken": "Another label already has this key. Please give a different one.",
+	"admin_label_key_fixed": "External systems send this key, so it cannot be changed.",
+	"admin_placeholder_label_name": "Key account",
+	"admin_fact_label": "Label",
 	"admin_labels_intro": "External systems report labels for a domain, and an access rule can require one. Systems can report only the labels listed here.",
 	"admin_last_saved": "Last saved {at}",
 	"admin_library_search_label": "Search by question",
@@ -823,7 +977,6 @@
 	"admin_new_update_title": "New update",
 	"admin_no_entries": "No entries yet.",
 	"admin_no_matches": "Nothing matches {query}",
-	"admin_not_translated": "Not translated",
 	"admin_note": "Note",
 	"admin_oauth_consent_approve": "Allow",
 	"admin_oauth_consent_blocked": "Your connection with this agent was ended, and it cannot connect again until the connection is allowed again on the Agents page.",
@@ -872,14 +1025,15 @@
 	"admin_overview_waiting_oldest_hours": "Oldest: {hours} h",
 	"admin_overview_waiting_oldest_minutes": "Oldest: {minutes} min",
 	"admin_overview_waiting_oldest_moment": "Oldest: under a minute",
-	"admin_position": "Order",
 	"admin_placeholder_company": "Acme Inc.",
 	"admin_placeholder_contact_email": "contact@acme.example",
 	"admin_placeholder_dpa_url": "https://acme.example/dpa",
+	"admin_placeholder_endpoint_url": "https://hooks.acme.example/trust-center",
 	"admin_placeholder_framework": "ISO/IEC 27001",
 	"admin_placeholder_framework_ref": "EKM-01",
 	"admin_placeholder_hosting_provider": "Amazon Web Services",
 	"admin_placeholder_imprint_url": "https://acme.example/imprint",
+	"admin_placeholder_label_key": "key-account",
 	"admin_placeholder_legal_entity": "Acme Inc.",
 	"admin_placeholder_posture_label": "Hosting",
 	"admin_placeholder_posture_url": "https://acme.example/security",
@@ -1221,8 +1375,6 @@
 	"admin_saved": "Saved.",
 	"admin_scim_endpoint": "SCIM address",
 	"admin_scim_endpoint_hint": "Enter this address and a secret in your identity provider’s provisioning settings.",
-	"admin_scim_off": "Your identity provider cannot reach this installation through SCIM until SCIM_ENABLED is set.",
-	"admin_scim_off_title": "SCIM is turned off",
 	"admin_scim_secret_create": "Create secret",
 	"admin_scim_secret_last_used": "Last used",
 	"admin_scim_secret_limit": "Two secrets are already valid. Revoke one first.",
@@ -1244,7 +1396,7 @@
 	],
 	"admin_scope_empty": "Nothing",
 	"admin_search": "Search",
-	"admin_sign_in_description": "Let your identity provider switch off console access for people who leave.",
+	"admin_sign_in_description": "The identity provider that signs people in to the console and, through SCIM when it is on, ends access for people who leave.",
 	"admin_sign_in_settings": "Sign-in",
 	"admin_sign_out": "Sign out",
 	"admin_slug": "Web address",
@@ -1392,7 +1544,7 @@
 	"admin_token_done": "I have stored it",
 	"admin_token_expiry": "Expires",
 	"admin_token_labels": "Labels it may report",
-	"admin_token_labels_hint": "For facts:write. The client can report and withdraw only these.",
+	"admin_token_labels_hint": "The client can report and withdraw only these labels.",
 	"admin_token_no_expiry": "Never expires",
 	"admin_token_state_active": "Active",
 	"admin_translation_too_long": "The text in {locale} is too long. Shorten each field to at most 20,000 characters.",
@@ -1525,6 +1677,11 @@
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} accepted an agreement",
 	"audit_sentence_action_control_reordered": "{actor} reordered the controls of {subject}",
 	"audit_sentence_action_document_reordered": "{actor} reordered the documents of {subject}",
+	"audit_sentence_action_access_group_reordered": "{actor} changed the order of the document groups",
+	"audit_sentence_action_access_group_members_updated": "{actor} changed which documents {subject} holds",
+	"audit_sentence_action_control_group_reordered": "{actor} changed the order of the control groups",
+	"audit_sentence_action_document_category_reordered": "{actor} changed the order of the document categories",
+	"audit_sentence_action_answer_category_reordered": "{actor} changed the order of the FAQ categories",
 	"audit_sentence_action_posture_reordered": "{actor} set which statements the home page shows and in which order",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
 	"audit_sentence_action_subprocessor_reordered": "{actor} changed the order of the subprocessors",
@@ -1965,9 +2122,12 @@
 	"pending_publish": "Publish the {item}",
 	"pending_publish_everyone": "Publish the {item} to every visitor",
 	"pending_quoted": "“{name}”",
+	"pending_reorder_answer_categories": "Reorder the FAQ categories: {list}",
 	"pending_reorder_answers": "Reorder the FAQ answers of category {label}: {list}",
 	"pending_reorder_certifications": "Reorder the certifications: {list}",
+	"pending_reorder_control_groups": "Reorder the control groups: {list}",
 	"pending_reorder_controls": "Reorder the controls of group {label}: {list}",
+	"pending_reorder_document_categories": "Reorder the document categories: {list}",
 	"pending_reorder_documents": "Reorder the documents of category {label}: {list}",
 	"pending_reorder_subprocessors": "Reorder the subprocessors: {list}",
 	"pending_subprocessor_end": "End the {item} on {date}: from that day the portal lists it under former subprocessors",
@@ -2350,6 +2510,23 @@
 	"update_kind_certification": "Certification",
 	"update_kind_document": "Document",
 	"update_kind_subprocessor": "Subprocessor",
+	"admin_idp_title": "Identity provider",
+	"admin_idp_hint": "These values come from this installation’s environment (OIDC_ISSUER, OIDC_CLIENT_ID and the other OIDC_ variables) and are changed there, followed by a restart.",
+	"admin_idp_issuer": "Issuer",
+	"admin_idp_client_id": "Client ID",
+	"admin_idp_client_secret": "Client secret",
+	"admin_idp_client_secret_set": "Set (never shown)",
+	"admin_idp_redirect_uri": "Redirect URL",
+	"admin_idp_redirect_uri_hint": "Register this address as the redirect URL for the client at your identity provider.",
+	"admin_idp_scopes": "Requested scopes",
+	"admin_idp_username_claim": "Username claim",
+	"admin_idp_groups_claim": "Groups claim",
+	"admin_idp_roles": "Roles by group",
+	"admin_idp_roles_hint": "People get a role through the group your identity provider reports for them in the groups claim.",
+	"admin_idp_group_not_set": "Not set: nobody gets this role through the identity provider.",
+	"admin_scim_off_sentence": "SCIM is off on this installation. It is turned on by setting SCIM_ENABLED=true in the installation’s environment.",
+	"admin_scim_off_secrets": "These secrets are still valid: as soon as SCIM is turned on, they give access to the SCIM address again. Revoke any that are no longer needed.",
+	"admin_scim_title": "SCIM",
 	"admin_address_added": "Added {addresses}",
 	"admin_address_done": "Done",
 	"admin_address_duplicate": "{address} is already in the list.",
@@ -2365,6 +2542,29 @@
 	"admin_invite_known": "Already known, so the name and company on record are kept.",
 	"admin_placeholder_invite_email": "jane@acme.example",
 	"admin_placeholder_person_name": "Jane Doe",
+	"admin_integrations_format_generic": "Generic JSON (signed)",
+	"admin_integrations_format_teams": "Microsoft Teams",
+	"admin_auditsink_name_s3": "Object storage (S3)",
+	"admin_auditsink_name_syslog": "Syslog server",
+	"admin_integrations_delivery": "Delivery",
+	"admin_integrations_secret_panel": "Signature and test",
+	"admin_integrations_rotate_confirm": "The new signing key applies at once. Until the next rotation, messages also carry a signature made with the previous key; after that, a receiver still checking the previous key rejects them.",
+	"admin_integrations_delete_confirm": "“{name}” then receives no further events, and those not yet delivered are dropped. This cannot be undone.",
+	"admin_agents_revoke_confirm": "{host} loses this connection at once, and cannot connect for this person again until the connection is allowed again.",
+	"admin_api_client_scope_name_content_read": "Read content",
+	"admin_api_client_scope_name_content_write": "Edit content",
+	"admin_api_client_scope_name_content_publish": "Publish without confirmation",
+	"admin_api_client_scope_name_activity_read": "Read activity",
+	"admin_api_client_scope_name_facts_write": "Report labels",
+	"admin_api_client_scope_reads": "Reads {types}.",
+	"admin_api_client_scope_writes": "Creates, changes and deletes: {types}.",
+	"admin_api_client_scope_writes_only": "Creates and changes: {types}.",
+	"admin_api_client_scope_publishes": "Changes, without a person confirming, what visitors see, subscribers receive or requesters sign: {types}.",
+	"admin_api_client_scope_operations": "The individual operations ({count})",
+	"admin_api_client_type_answer_categories": "FAQ categories",
+	"admin_api_client_type_document_categories": "Document categories",
+	"admin_api_client_labels_create": "Create labels",
+	"admin_api_client_revoke_confirm": "Calls made with it are refused from now on, including with tokens already issued. This cannot be undone.",
 	"admin_rule_delete_confirm": "New requests from addresses matching {pattern} are then no longer decided by this rule: they go to the next matching rule, or to review. Requests already decided stay as they are. This cannot be undone.",
 	"admin_agreement_default_template_empty": "No agreement has been written yet.",
 	"admin_agreement_default_template_create": "Write an agreement",
@@ -2373,6 +2573,12 @@
 	"admin_file_choose": "Choose a file",
 	"admin_file_choose_other": "Choose another file",
 	"admin_file_none": "No file chosen yet",
+	"admin_scim_secret_revoke_confirm": "A directory using this secret cannot create or change any account from now on. This cannot be undone.",
+	"admin_fact_delete_confirm": "Addresses under {pattern} then no longer meet access rules that require the label {label} through this fact, until a client reports it again.",
+	"admin_agents_revoke_confirm_own": "{host} loses this connection at once. You can connect it again whenever you like; it then asks for your consent again.",
 	"admin_grant_revoke_confirm": "{email} can no longer download any document of this grant from now on. This cannot be undone; new access needs a new grant.",
-	"admin_grant_revoke_waiting_confirm": "The access approved for {email} will not begin. This cannot be undone; new access needs a new grant."
+	"admin_grant_revoke_waiting_confirm": "The access approved for {email} will not begin. This cannot be undone; new access needs a new grant.",
+	"admin_auditsink_gaps_off": "Archiving is off; the check covers only what was archived before.",
+	"admin_integrations_signature_panel": "Signature",
+	"admin_integrations_test_panel": "Test event"
 }

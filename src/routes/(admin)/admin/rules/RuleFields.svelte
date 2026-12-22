@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
+	import { labelOption } from '#lib/admin/labels.ts';
 	import { RULE_ACTION } from '#lib/admin/words.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -82,7 +83,7 @@
 		</option>
 		{#each labels as label (label.id)}
 			<option value={label.id} selected={label.id === rule?.requiredLabelId}>
-				{label.key}
+				{labelOption(label, labels)}
 			</option>
 		{/each}
 	</Select>

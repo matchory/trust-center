@@ -17,6 +17,7 @@ const HOLDS_NO_STORAGE_KEY: Record<string, string> = {
 		'META_KEYS declares what each action may write, and none of it is a storage key',
 	'oauth_client.metadata': "a client's fetched metadata document",
 	'service_principal_credential.public_jwk': 'a public JWK, never a storage key',
+	'pending_action.descriptions': 'what the action does, as a person reads it, by locale',
 	'pending_action.input': "an operation's input, and no operation takes a storage key"
 };
 

@@ -556,10 +556,10 @@ order:
 | `subprocessors.reorder` | `PUT /api/v2/subprocessors/order` | `subprocessors_reorder` |
 
 A control or an answer moved to another group or category goes last there.
-`posture.update` and `documents.update` lost `position` in the same way; they
-have notes of their own. `subprocessors.update` takes a new field, `domain`,
-the vendor's website as a hostname: left out, it is unchanged, and `null` clears
-it, so a client written before it goes on working.
+`posture.update`, `documents.update` and the category and group updates lost
+`position` in the same way; they have notes of their own. `subprocessors.update` takes
+a new field, `domain`, the vendor's website as a hostname: left out, it is
+unchanged, and `null` clears it, so a client written before it goes on working.
 `subprocessors.set_logo` is new. A logo set by an agent or an API client is
 recorded as `uploaded`, whatever `source` the call names.
 
@@ -613,6 +613,46 @@ category is `documents.reorder`
 another category goes last there. The migration writes no audit events: what
 it records is what the home page already showed. Pinning, unpinning and
 reordering the pins date the portal's "last updated" (migration `0061`).
+
+**Upgrading to the version where categories and groups are ordered by
+dragging** (no migration): `control_groups.update`,
+`document_categories.update` and `answer_categories.update` no longer take
+`position`, and their `create` no longer takes one either: a new one goes
+last. A `position` an older client sends is ignored. The order is
+`control_groups.reorder`, `document_categories.reorder` and
+`answer_categories.reorder` (`PUT /api/v2/control-groups/order`,
+`/api/v2/document-categories/order`, `/api/v2/answer-categories/order`; MCP
+tools `control_groups_reorder`, `document_categories_reorder`,
+`answer_categories_reorder`), each taking every id once, in the new order.
+
+**Upgrading to the version where labels have names** (migration `0062`): each
+label gets a display name, which every list and picker in the console shows;
+the key stays what an API client sends and what the audit log records, and it
+cannot be changed. The migration names every existing label by its key, so
+nothing reads differently until you rename them under **Labels**. A new
+label's key is made from its name unless you type one. While servers of the
+previous version still run, or after going back to one, creating a label fails
+there: that version does not write the name the table now requires.
+
+**Upgrading to the version where document groups have an editor of their own**
+(migration `0063`): a document group's editor saves its names, agreement and
+documents in one save against the group's version, and adds or removes
+documents from the group's side. For consumers of the activity feed or the
+audit sink: `access_group.created` no longer carries `ndaTemplateId` (a group
+is created from its names; the agreement is set in its editor, which records
+`access_group.updated` as before), and three events are new:
+`access_group.reordered` (`ids`), `access_group.members.updated` (`name`,
+`slug`, `added`, `removed`, document ids) and `label.updated` (`key`, `name`).
+Every `access_group.*` event about one group now carries its `name`, since the
+console no longer shows the `slug`: that is made from the first name and stays
+when the group is renamed.
+
+**Upgrading to the version where a document has a date of its own for visitors**
+(migration `0065`): the portal dates a document by its texts, files, category,
+address, tier and status, and no longer by the document groups it is put into or
+taken out of. Existing documents keep the date they show today. While servers of
+the previous version still run, or after going back to one, a text, category,
+address, tier or status changed there does not move that date; uploads do.
 
 **Upgrading to the version where a translation cannot be emptied** (no
 migration): the console, MCP and the JSON API used to accept two things and

@@ -89,7 +89,7 @@ describe('the acceptance path is label-blind (spec §5.6)', () => {
 		const domain = `${randomUUID().slice(0, 8)}.example`;
 		const [labelRow] = await db
 			.insert(label)
-			.values({ key: `customer-${randomUUID().slice(0, 8)}` })
+			.values({ key: `customer-${randomUUID().slice(0, 8)}`, name: 'Customer' })
 			.returning({ id: label.id });
 		createdLabelIds.push(labelRow!.id);
 

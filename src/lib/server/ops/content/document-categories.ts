@@ -9,7 +9,10 @@ const ops = categoryOperations({
 	type: 'document_category',
 	noun: 'document category',
 	nouns: 'document categories',
-	sentences: { item: m.pending_item_document_category },
+	sentences: {
+		item: m.pending_item_document_category,
+		reorder: m.pending_reorder_document_categories
+	},
 	short: 'category',
 	store: documentCategories,
 	holds: { column: document.categoryId, word: 'documents' },
@@ -21,11 +24,13 @@ const ops = categoryOperations({
 export const listDocumentCategoriesOp = ops.list;
 export const createDocumentCategoryOp = ops.create;
 export const updateDocumentCategoryOp = ops.update;
+export const reorderDocumentCategoriesOp = ops.reorder;
 export const deleteDocumentCategoryOp = ops.delete;
 
 export const DOCUMENT_CATEGORY_OPERATIONS = [
 	listDocumentCategoriesOp,
 	createDocumentCategoryOp,
 	updateDocumentCategoryOp,
+	reorderDocumentCategoriesOp,
 	deleteDocumentCategoryOp
 ];

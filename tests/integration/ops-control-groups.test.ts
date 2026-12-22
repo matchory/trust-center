@@ -117,9 +117,15 @@ async function addControl(groupId: string) {
 }
 
 describe('control group operations', () => {
-	it('create without a position puts the group first, as the console does', async () => {
+	it('a new group goes after every other, whatever position it is sent', async () => {
 		const id = await person();
-		expect(await newGroup(inConsole(id))).toMatchObject({ position: 0 });
+		const first = await newGroup(inConsole(id));
+		const second = (await run('control_groups.create', inConsole(id), {
+			position: 0,
+			translations: { de: { name: `Zweite ${randomUUID().slice(0, 8)}` } }
+		})) as AdminGroup;
+		groups.push(second.id);
+		expect(second.position).toBe(first.position + 1);
 	});
 
 	it('create writes control_group.created with the console meta and the names', async () => {
@@ -127,7 +133,6 @@ describe('control group operations', () => {
 		const created = await newGroup(inConsole(id), { en: { name: 'Access', description: 'Who' } });
 
 		expect(created).toMatchObject({
-			position: 0,
 			names: { en: 'Access' },
 			descriptions: { en: 'Who' }
 		});
@@ -160,32 +165,26 @@ describe('control group operations', () => {
 		const updated = (await run('control_groups.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			position: 3,
 			translations: { de: { name: 'Zugriff', description: '' }, en: { name: '', description: '' } }
 		})) as AdminGroup;
 
-		expect(updated).toMatchObject({ position: 3, names: { de: 'Zugriff' } });
+		expect(updated).toMatchObject({ names: { de: 'Zugriff' } });
 		expect(updated.names.en).toBeUndefined();
 		const [event] = await events('control_group.updated', created.id);
 		expect(event).toMatchObject({ actorId: id, subjectType: 'control_group' });
 		expect(event!.meta).toEqual({ name: 'Zugriff' });
 	});
 
-	it('an update without position keeps the position', async () => {
+	it("update ignores a position it is sent: the order is control_groups.reorder's", async () => {
 		const id = await person();
 		const created = await newGroup(inConsole(id));
-		const set = (await run('control_groups.update', inConsole(id), {
+		const updated = (await run('control_groups.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
 			position: 7,
-			translations: {}
+			translations: { de: { name: 'Zugriff' } }
 		})) as AdminGroup;
-		const kept = (await run('control_groups.update', inConsole(id), {
-			id: created.id,
-			expectedUpdatedAt: set.updatedAt,
-			translations: { en: { name: 'Access', description: '' } }
-		})) as AdminGroup;
-		expect(kept.position).toBe(7);
+		expect(updated.position).toBe(created.position);
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
@@ -194,7 +193,6 @@ describe('control group operations', () => {
 		await run('control_groups.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			position: 1,
 			translations: {}
 		});
 
@@ -203,13 +201,12 @@ describe('control group operations', () => {
 				run('control_groups.update', inConsole(id), {
 					id: created.id,
 					expectedUpdatedAt: created.updatedAt,
-					position: 9,
 					translations: {}
 				})
 			)
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 		expect(await events('control_group.updated', created.id)).toHaveLength(1);
-		expect((await current(inConsole(id), created.id)).position).toBe(1);
+		expect((await current(inConsole(id), created.id)).updatedAt).not.toBe(created.updatedAt);
 	});
 
 	it('update of a group that is gone is not_found', async () => {
@@ -273,34 +270,9 @@ describe('control group operations', () => {
 
 	it('an agent may run every group operation without confirmation', async () => {
 		const { getOperation } = await modules();
-		for (const name of ['list', 'create', 'update', 'delete']) {
+		for (const name of ['list', 'create', 'update', 'reorder', 'delete']) {
 			expect(getOperation(`control_groups.${name}`)?.agent).toBe('allowed');
 		}
-	});
-
-	it('a position outside the column is invalid on create and on update', async () => {
-		const id = await person();
-		expect(
-			await caught(
-				run('control_groups.create', inConsole(id), {
-					slug: `ops-bound-${randomUUID().slice(0, 8)}`,
-					position: 3_000_000_000,
-					translations: { de: { name: 'Zugriff' } }
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
-
-		const created = await newGroup(inConsole(id));
-		expect(
-			await caught(
-				run('control_groups.update', inConsole(id), {
-					id: created.id,
-					expectedUpdatedAt: created.updatedAt,
-					position: -3_000_000_000,
-					translations: {}
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
 	});
 });
 

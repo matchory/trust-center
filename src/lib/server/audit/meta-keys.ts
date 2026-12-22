@@ -85,7 +85,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'noteLength'
 	],
 
-	'label.created': ['key'],
+	'label.created': ['key', 'name'],
+	'label.updated': ['key', 'name'],
 	'label.deleted': [],
 	'api.fact.asserted': ['pattern', 'label'],
 	'api.fact.retracted': ['pattern', 'label'],
@@ -127,10 +128,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'api_v2.call_refused': ['operation', 'clientHost', 'scope'],
 	'pending_action.rejected': ['operation', 'reason'],
 
-	'access_group.created': ['slug', 'position', 'ndaTemplateId'],
-	'access_group.updated': ['slug', 'position', 'ndaTemplateId'],
-	'access_group.translation.updated': ['locales'],
-	'access_group.deleted': ['slug', 'documentCount'],
+	'access_group.created': ['name', 'slug', 'position'],
+	'access_group.updated': ['name', 'slug', 'position', 'ndaTemplateId'],
+	'access_group.translation.updated': ['name', 'locales'],
+	'access_group.deleted': ['name', 'slug', 'documentCount'],
+	'access_group.members.updated': ['name', 'slug', 'added', 'removed'],
+	// `*.reordered`: `ids` is the whole list in the order written.
+	'access_group.reordered': ['ids'],
 
 	'document.created': ['name', 'slug', 'tier'],
 	'document.updated': [
@@ -175,10 +179,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'document_category.created': ['name', 'slug'],
 	'document_category.updated': ['name'],
 	'document_category.deleted': ['name'],
+	'document_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'answer_category.created': ['name', 'slug'],
 	'answer_category.updated': ['name'],
 	'answer_category.deleted': ['name'],
+	'answer_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
 	'answer.updated': [
 		'name',
@@ -306,9 +312,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'control.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.created': ['name', 'slug'],
 	'control_group.updated': ['name'],
-	// `*.reordered`: `ids` is the whole list in the order written.
 	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
+	'control_group.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'subprocessor.created': ['name', 'slug', 'country', 'domain'],
 	'subprocessor.updated': [

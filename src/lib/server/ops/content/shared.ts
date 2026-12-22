@@ -85,9 +85,6 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 	return { ...input, expectedUpdatedAt: current.updatedAt.toISOString() };
 }
 
-/** int4: a larger integer would be a Postgres error, not a field's refusal. */
-export const positionField = z.int32();
-
 export { TRANSLATION_MAX, SHORT_TEXT_MAX };
 export const AGREEMENT_BODY_MAX = 200_000;
 export const ID_LIST_MAX = 200;

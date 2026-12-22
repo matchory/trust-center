@@ -8,6 +8,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -16,7 +17,7 @@
 
 <PageHeader title={m.admin_new_api_client_title()} />
 
-<form method="POST" action="?/create" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
+<form method="POST" action="?/create" use:enhance={guardSubmit} class="grid max-w-2xl gap-4">
 	<Panel>
 		<div class="grid gap-4">
 			<Field
@@ -39,13 +40,14 @@
 			<ApiClientScopes
 				coverage={data.coverage}
 				labels={data.labels}
+				labelsHref={localizePath('/admin/labels', data.locale)}
 				error={form?.field === 'scopes' && form?.message === 'strong_unconfirmed'
 					? m.admin_api_client_strong_unconfirmed()
 					: null}
 			/>
 
 			<Button variant="primary" data-testid="api-client-create" class="justify-self-start">
-				{m.admin_new()}
+				{m.admin_create()}
 			</Button>
 		</div>
 	</Panel>

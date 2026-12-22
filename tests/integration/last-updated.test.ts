@@ -60,7 +60,7 @@ async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 		});
 }
 
-async function insertDocument(tx: Db, status: 'draft' | 'published', updatedAt: Date) {
+async function insertDocument(tx: Db, status: 'draft' | 'published', contentChangedAt: Date) {
 	const [category] = await tx
 		.insert(documentCategory)
 		.values({ slug: `last-updated-${crypto.randomUUID()}` })
@@ -72,7 +72,7 @@ async function insertDocument(tx: Db, status: 'draft' | 'published', updatedAt: 
 			categoryId: category!.id,
 			tier: 'request',
 			status,
-			updatedAt
+			contentChangedAt
 		})
 		.returning({ id: document.id });
 	return row!.id;

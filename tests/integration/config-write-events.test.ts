@@ -112,14 +112,11 @@ async function post(actions: unknown, name: string, fields: Fields = {}, id?: st
 const newLabel = async () => {
 	const { db, labels } = await modules();
 	const key = `l-${mark}-${randomUUID().slice(0, 6)}`;
-	return { key, id: await labels.createLabel(db, { key, description: null }) };
+	return { key, id: await labels.createLabel(db, { key, name: key, description: null }) };
 };
 const newGroup = async () => {
 	const { db, groups } = await modules();
-	return groups.createGroup(db, {
-		slug: `g-${mark}-${randomUUID().slice(0, 6)}`,
-		position: 0
-	});
+	return groups.createGroup(db, { slug: `g-${mark}-${randomUUID().slice(0, 6)}` });
 };
 const ruleFields = (pattern: string) => ({
 	pattern,
@@ -157,6 +154,28 @@ const WRITES: Write[] = [
 			const id = await seedGrant(db, { requesterId });
 			seeded.grants.push(id);
 			return { act: () => post(actions, 'revoke', {}, id), state: () => row('accessGrant', id) };
+		}
+	},
+	...([true, false] as const).map((typed): Write => ({
+		name: `creating a label with a ${typed ? 'typed' : 'derived'} key`,
+		make: async () => {
+			const { db, schema } = await modules();
+			const { actions } = await import('../../src/routes/(admin)/admin/labels/+page.server');
+			const name = `n-${mark}-${typed}`;
+			return {
+				act: () => post(actions, 'create', { name, description: '', key: typed ? name : '' }),
+				state: () => db.select().from(schema.label).where(eq(schema.label.name, name))
+			};
+		}
+	})),
+	{
+		name: 'saving a label',
+		make: async () => {
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/labels/[id=uuid]/+page.server');
+			const { id, key } = await newLabel();
+			const fields = { name: 'Neu', description: '', _loadedName: key, _loadedDescription: '' };
+			return { act: () => post(actions, 'save', fields, id), state: () => row('label', id) };
 		}
 	},
 	{
@@ -328,6 +347,81 @@ const eventsOf = async (action: string, id: string) => {
 		and(eq(schema.auditEvent.subjectId, id), inArray(schema.auditEvent.action, [action]))
 	);
 };
+
+it('a label save over a change made since the page loaded is refused as stale', async () => {
+	const { actions } = await import('../../src/routes/(admin)/admin/labels/[id=uuid]/+page.server');
+	const { id, key } = await newLabel();
+	const loaded = { _loadedName: key, _loadedDescription: '' };
+	const describe = (fields: Fields) => post(actions, 'save', { ...loaded, ...fields }, id);
+
+	expect(await describe({ name: key, description: 'Zeile 1\nZeile 2' })).toEqual({ saved: true });
+	expect(await describe({ name: 'Partner', description: '' })).toMatchObject({
+		status: 409,
+		data: { message: 'stale' }
+	});
+	expect(await row('label', id)).toMatchObject([{ name: key, description: 'Zeile 1\nZeile 2' }]);
+	expect(await eventsOf('label.updated', id)).toBe(1);
+
+	expect(await post(actions, 'save', { name: 'Partner', description: '' }, id)).toMatchObject({
+		status: 409
+	});
+
+	const again = { _loadedName: key, _loadedDescription: 'Zeile 1\nZeile 2' };
+	expect(
+		await post(actions, 'save', { ...again, name: 'Partner', description: 'Neu' }, id)
+	).toEqual({ saved: true });
+});
+
+it('a label save of the values it loaded writes neither the row nor an event', async () => {
+	const { actions } = await import('../../src/routes/(admin)/admin/labels/[id=uuid]/+page.server');
+	const { db } = await modules();
+	const { id, key } = await newLabel();
+	// `xmin` moves on every write, even of equal values.
+	const version = async () =>
+		(await db.execute<{ x: string }>(sql`SELECT xmin::text AS x FROM label WHERE id = ${id}`))[0]!
+			.x;
+	const before = await version();
+
+	const loaded = { _loadedName: key, _loadedDescription: '' };
+	expect(await post(actions, 'save', { ...loaded, name: key, description: '' }, id)).toEqual({
+		saved: true
+	});
+	expect(
+		await post(actions, 'save', { ...loaded, name: ` ${key} `, description: ' ' }, id)
+	).toEqual({ saved: true });
+	expect(await version()).toBe(before);
+	expect(await eventsOf('label.updated', id)).toBe(0);
+
+	expect(
+		await post(actions, 'save', { ...loaded, name: `${key}-neu`, description: '' }, id)
+	).toEqual({ saved: true });
+	expect(await version()).not.toBe(before);
+	expect(await eventsOf('label.updated', id)).toBe(1);
+
+	const lines = { _loadedName: `${key}-neu`, _loadedDescription: 'Zeile 1\nZeile 2' };
+	await post(
+		actions,
+		'save',
+		{
+			_loadedName: `${key}-neu`,
+			_loadedDescription: '',
+			name: `${key}-neu`,
+			description: 'Zeile 1\nZeile 2'
+		},
+		id
+	);
+	const written = await version();
+	expect(
+		await post(
+			actions,
+			'save',
+			{ ...lines, name: `${key}-neu`, description: 'Zeile 1\nZeile 2' },
+			id
+		)
+	).toEqual({ saved: true });
+	expect(await version()).toBe(written);
+	expect(await eventsOf('label.updated', id)).toBe(2);
+});
 
 it('two deletes of one group at once are one deletion in the log', async () => {
 	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');

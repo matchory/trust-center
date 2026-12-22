@@ -65,10 +65,10 @@ export async function hasGatedDocuments(db: Db): Promise<boolean> {
 	return row !== undefined;
 }
 
-export const documentUpdatedAt = sql`greatest(${document.updatedAt}, (
+export const documentUpdatedAt = sql`greatest(${document.contentChangedAt}, (
 	select max(${documentFile.createdAt}) from ${documentFile}
 	where ${documentFile.documentId} = ${document.id} and ${documentFile.isCurrent}
-))`.mapWith(document.updatedAt);
+))`.mapWith(document.contentChangedAt);
 
 export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies readonly DocumentTier[];
 
@@ -395,11 +395,25 @@ export async function updateDocument(
 		status: DocumentStatus;
 	}>
 ): Promise<boolean> {
+	const now = new Date();
+	const visible = (
+		[
+			[document.slug, input.slug],
+			[document.categoryId, input.categoryId],
+			[document.tier, input.tier],
+			[document.status, input.status]
+		] as const
+	)
+		.filter(([, value]) => value !== undefined)
+		.map(([column, value]) => sql`${column} IS DISTINCT FROM ${sql.param(value, column)}`);
 	const changed = await db
 		.update(document)
 		.set({
 			...input,
-			updatedAt: new Date(),
+			updatedAt: now,
+			...(visible.length > 0 && {
+				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, document.contentChangedAt)} ELSE ${document.contentChangedAt} END`
+			}),
 			...(input.categoryId !== undefined && {
 				position: positionAfterMove(document.position, document.categoryId, input.categoryId)
 			})
@@ -603,9 +617,13 @@ export async function addDocumentFile(db: Db, input: NewDocumentFile): Promise<s
 	});
 }
 
-/** A pending publish is pinned to the document's version, so a file change must move it. */
-async function touchDocument(db: Pick<Db, 'update'>, documentId: string): Promise<void> {
-	await db.update(document).set({ updatedAt: new Date() }).where(eq(document.id, documentId));
+/** For its texts and files. A pending publish is pinned to the version, so both must move it. */
+export async function touchDocument(db: Pick<Db, 'update'>, documentId: string): Promise<void> {
+	const now = new Date();
+	await db
+		.update(document)
+		.set({ updatedAt: now, contentChangedAt: now })
+		.where(eq(document.id, documentId));
 }
 
 /** Returns the storage key for the caller to delete after its commit. */

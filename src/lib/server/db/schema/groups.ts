@@ -10,7 +10,9 @@ export const accessGroup = pgTable('access_group', {
 	ndaTemplateId: uuid('nda_template_id').references(() => ndaTemplate.id, {
 		onDelete: 'restrict'
 	}),
-	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	/** The version the group's editor saves against: a reorder must not move it. */
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 
 export const accessGroupTranslation = pgTable(

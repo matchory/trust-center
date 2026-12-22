@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { deleteApiClients } from '../helpers/api-client';
@@ -30,7 +30,8 @@ async function modules() {
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const review = await import('../../src/lib/server/ops/review');
-	return { db: getDb(), schema, getOperation, runOperation, review };
+	const groups = await import('../../src/lib/server/access/groups');
+	return { db: getDb(), schema, getOperation, runOperation, review, groups };
 }
 
 let staffId: string;
@@ -387,4 +388,33 @@ it("the control editor's save names the field, its language and the reason", asy
 		de: 'MFA',
 		en: 'MFA'
 	});
+});
+
+it("a document group's save, which is no operation, refuses it the same way", async () => {
+	const { db, schema, groups } = await modules();
+	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
+	const id = await groups.createGroup(db, { slug: `emptied-${randomUUID()}` });
+	created.push({ table: schema.accessGroup, id });
+	await groups.setGroupTranslation(db, id, 'de', { name: 'Kunden', description: null });
+	await groups.setGroupTranslation(db, id, 'en', { name: 'Customers', description: null });
+	const version = (await groups.getGroup(db, id))!.updatedAt.toISOString();
+
+	expect(
+		await save(actions, id, version, { 'name.de': 'Neu', 'name.en': '', 'description.en': '' })
+	).toMatchObject({
+		status: 400,
+		data: { field: 'name', locale: 'en', message: 'not-removable' }
+	});
+	const after = (await groups.getGroup(db, id))!;
+	expect(after.names).toEqual({ de: 'Kunden', en: 'Customers' });
+	expect(after.updatedAt.toISOString()).toBe(version);
+	expect(
+		await db.$count(
+			schema.auditEvent,
+			and(
+				eq(schema.auditEvent.subjectId, id),
+				inArray(schema.auditEvent.action, ['access_group.translation.updated'])
+			)
+		)
+	).toBe(0);
 });

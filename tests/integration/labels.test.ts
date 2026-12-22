@@ -2,13 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRule, domainLabel, label, staffUser } from '../../src/lib/server/db/schema';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { patternMatches } from '../../src/lib/server/access/rules';
 import { rejectionCause } from '../helpers/db';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 import {
 	createLabel,
+	createLabelFromName,
 	deleteLabel,
 	labelIdsForDomain,
 	labelsByKey,
@@ -41,7 +42,7 @@ afterAll(async () => {
 });
 
 async function seedLabel(key = `k-${randomUUID().slice(0, 8)}`): Promise<string> {
-	const [row] = await db.insert(label).values({ key }).returning({ id: label.id });
+	const [row] = await db.insert(label).values({ key, name: key }).returning({ id: label.id });
 	createdLabelIds.push(row!.id);
 	return row!.id;
 }
@@ -75,12 +76,90 @@ async function seedClient(): Promise<string> {
 	return principalId;
 }
 
+// The other insert is held uncommitted, so this one learns of it only when that commits.
+it('takes the next free key when another create wins the one made from the name', async () => {
+	const key = `race-${randomUUID().slice(0, 8)}`;
+	let commit!: () => void;
+	const released = new Promise<void>((resolve) => (commit = resolve));
+	let inserted!: () => void;
+	const isInserted = new Promise<void>((resolve) => (inserted = resolve));
+	const other = db.transaction(async (tx) => {
+		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }));
+		inserted();
+		await released;
+	});
+	await isInserted;
+
+	const mine = createLabelFromName(db, { key, name: 'Mine', description: null });
+	try {
+		await expect
+			.poll(async () => {
+				const [row] = await db.execute<{ n: string }>(sql`
+						SELECT count(*)::text AS n FROM pg_stat_activity
+						WHERE wait_event_type = 'Lock' AND datname = current_database()`);
+				return Number(row!.n);
+			})
+			.toBeGreaterThan(0);
+	} finally {
+		commit();
+		await other;
+	}
+
+	const created = await mine;
+	createdLabelIds.push(created.id);
+	expect(created.key).toBe(`${key}-2`);
+});
+
+it('retries inside a caller’s transaction, which stays usable and commits', async () => {
+	const key = `race-${randomUUID().slice(0, 8)}`;
+	let commit!: () => void;
+	const released = new Promise<void>((resolve) => (commit = resolve));
+	let inserted!: () => void;
+	const isInserted = new Promise<void>((resolve) => (inserted = resolve));
+	const other = db.transaction(async (tx) => {
+		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }));
+		inserted();
+		await released;
+	});
+	await isInserted;
+
+	const alsoKey = `also-${randomUUID().slice(0, 8)}`;
+	const outer = db.transaction(async (tx) => {
+		const created = await createLabelFromName(tx, { key, name: 'Mine', description: null });
+		createdLabelIds.push(created.id);
+		// Fails as "current transaction is aborted" if the refused insert outgrew its savepoint.
+		createdLabelIds.push(await createLabel(tx, { key: alsoKey, name: 'Also', description: null }));
+		return created;
+	});
+	try {
+		await expect
+			.poll(async () => {
+				const [row] = await db.execute<{ n: string }>(sql`
+						SELECT count(*)::text AS n FROM pg_stat_activity
+						WHERE wait_event_type = 'Lock' AND datname = current_database()`);
+				return Number(row!.n);
+			})
+			.toBeGreaterThan(0);
+	} finally {
+		commit();
+		await other;
+	}
+
+	const created = await outer;
+	expect(created.key).toBe(`${key}-2`);
+	const stored = await db
+		.select({ key: label.key })
+		.from(label)
+		.where(inArray(label.key, [`${key}-2`, alsoKey]));
+	expect(stored.map((row) => row.key).sort()).toEqual([alsoKey, `${key}-2`].sort());
+});
+
 describe('label schema', () => {
 	it('refuses two labels sharing a key', async () => {
 		const key = `dup-${randomUUID().slice(0, 8)}`;
 		await seedLabel(key);
 
-		const cause = await rejectionCause(db.insert(label).values({ key }));
+		const cause = await rejectionCause(db.insert(label).values({ key, name: key }));
 		expect(cause).toContain('violates unique constraint');
 		expect(cause).toContain('label_key_unique');
 	});

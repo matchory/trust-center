@@ -9,7 +9,7 @@ const ops = categoryOperations({
 	type: 'control_group',
 	noun: 'control group',
 	nouns: 'control groups',
-	sentences: { item: m.pending_item_control_group },
+	sentences: { item: m.pending_item_control_group, reorder: m.pending_reorder_control_groups },
 	short: 'group',
 	store: controlGroups,
 	holds: { column: control.groupId, word: 'controls' },
@@ -21,11 +21,13 @@ const ops = categoryOperations({
 export const listControlGroupsOp = ops.list;
 export const createControlGroupOp = ops.create;
 export const updateControlGroupOp = ops.update;
+export const reorderControlGroupsOp = ops.reorder;
 export const deleteControlGroupOp = ops.delete;
 
 export const CONTROL_GROUP_OPERATIONS = [
 	listControlGroupsOp,
 	createControlGroupOp,
 	updateControlGroupOp,
+	reorderControlGroupsOp,
 	deleteControlGroupOp
 ];

@@ -418,6 +418,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_rule.deleted': { kind: 'access_rule', name: meta('pattern') },
 
 	'label.created': { kind: 'label', name: meta('key') },
+	'label.updated': { kind: 'label', name: meta('name') },
 	'label.deleted': { kind: 'label', name: none },
 	'api.fact.asserted': { kind: 'label', name: meta('label'), detail: 'pattern' },
 	'api.fact.retracted': { kind: 'label', name: meta('label'), detail: 'pattern' },
@@ -470,10 +471,12 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'pending_action.failed': { kind: 'pending_action', name: meta('operation') },
 	'pending_action.rejected': { kind: 'pending_action', name: meta('operation') },
 
-	'access_group.created': { kind: 'access_group', name: meta('slug') },
-	'access_group.updated': { kind: 'access_group', name: meta('slug') },
-	'access_group.translation.updated': { kind: 'access_group', name: none, detail: 'locales' },
-	'access_group.deleted': { kind: 'access_group', name: meta('slug'), detail: 'documentCount' },
+	'access_group.created': { kind: 'access_group', name: named },
+	'access_group.updated': { kind: 'access_group', name: named },
+	'access_group.translation.updated': { kind: 'access_group', name: nameOnly, detail: 'locales' },
+	'access_group.deleted': { kind: 'access_group', name: named, detail: 'documentCount' },
+	'access_group.reordered': { kind: 'access_group', name: none },
+	'access_group.members.updated': { kind: 'access_group', name: named },
 
 	'document.created': { kind: 'document', name: named },
 	'document.updated': { kind: 'document', name: named },
@@ -493,10 +496,12 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document_category.created': { kind: 'document_category', name: named },
 	'document_category.updated': { kind: 'document_category', name: nameOnly },
 	'document_category.deleted': { kind: 'document_category', name: nameOnly },
+	'document_category.reordered': { kind: 'document_category', name: none },
 
 	'answer_category.created': { kind: 'answer_category', name: named },
 	'answer_category.updated': { kind: 'answer_category', name: nameOnly },
 	'answer_category.deleted': { kind: 'answer_category', name: nameOnly },
+	'answer_category.reordered': { kind: 'answer_category', name: none },
 	'answer.created': { kind: 'answer', name: named },
 	'answer.updated': { kind: 'answer', name: named },
 	'answer.published': { kind: 'answer', name: named },
@@ -527,6 +532,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control_group.updated': { kind: 'control_group', name: nameOnly },
 	'control.reordered': { kind: 'control_group', name: nameOnly },
 	'control_group.deleted': { kind: 'control_group', name: nameOnly },
+	'control_group.reordered': { kind: 'control_group', name: none },
 
 	'posture.created': { kind: 'posture_statement', name: named },
 	'posture.updated': { kind: 'posture_statement', name: named, detail: 'reason' },
@@ -609,7 +615,12 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'certification.reordered': m.audit_sentence_action_certification_reordered,
 	'subprocessor.reordered': m.audit_sentence_action_subprocessor_reordered,
 	'posture.reordered': m.audit_sentence_action_posture_reordered,
-	'document.reordered': m.audit_sentence_action_document_reordered
+	'document.reordered': m.audit_sentence_action_document_reordered,
+	'control_group.reordered': m.audit_sentence_action_control_group_reordered,
+	'document_category.reordered': m.audit_sentence_action_document_category_reordered,
+	'answer_category.reordered': m.audit_sentence_action_answer_category_reordered,
+	'access_group.reordered': m.audit_sentence_action_access_group_reordered,
+	'access_group.members.updated': m.audit_sentence_action_access_group_members_updated
 };
 
 const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {

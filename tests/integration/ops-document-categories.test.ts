@@ -135,9 +135,15 @@ async function addDocument(categoryId: string) {
 }
 
 describe('document category operations', () => {
-	it('create without a position puts the category first, as the console does', async () => {
+	it('a new category goes after every other, whatever position it is sent', async () => {
 		const id = await person();
-		expect(await newCategory(inConsole(id))).toMatchObject({ position: 0 });
+		const first = await newCategory(inConsole(id));
+		const second = (await run('document_categories.create', inConsole(id), {
+			position: 0,
+			translations: { de: { name: `Zweite ${randomUUID().slice(0, 8)}` } }
+		})) as AdminCategory;
+		categories.push(second.id);
+		expect(second.position).toBe(first.position + 1);
 	});
 
 	it('create writes document_category.created with the console meta and the names', async () => {
@@ -147,7 +153,7 @@ describe('document category operations', () => {
 			en: { name: 'Contracts' }
 		});
 
-		expect(created).toMatchObject({ position: 0, names: { de: 'Verträge', en: 'Contracts' } });
+		expect(created).toMatchObject({ names: { de: 'Verträge', en: 'Contracts' } });
 		const [event] = await events('document_category.created', created.id);
 		expect(event).toMatchObject({
 			actorId: id,
@@ -197,11 +203,10 @@ describe('document category operations', () => {
 		const updated = (await run('document_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			position: 3,
 			translations: { de: { name: 'Zertifikate' }, en: { name: '' } }
 		})) as AdminCategory;
 
-		expect(updated).toMatchObject({ position: 3, names: { de: 'Zertifikate' } });
+		expect(updated).toMatchObject({ names: { de: 'Zertifikate' } });
 		const [event] = await events('document_category.updated', created.id);
 		expect(event).toMatchObject({ actorId: id, subjectType: 'document_category' });
 		expect(event!.meta).toEqual({ name: 'Zertifikate' });
@@ -223,21 +228,16 @@ describe('document category operations', () => {
 		expect(await events('document_category.updated', created.id)).toHaveLength(0);
 	});
 
-	it('an update without position keeps the position', async () => {
+	it("update ignores a position it is sent: the order is document_categories.reorder's", async () => {
 		const id = await person();
 		const created = await newCategory(inConsole(id));
-		const set = (await run('document_categories.update', inConsole(id), {
+		const updated = (await run('document_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
 			position: 7,
-			translations: { de: { name: 'Verträge' } }
+			translations: { de: { name: 'Zugriff' } }
 		})) as AdminCategory;
-		const kept = (await run('document_categories.update', inConsole(id), {
-			id: created.id,
-			expectedUpdatedAt: set.updatedAt,
-			translations: { de: { name: 'Vereinbarungen' } }
-		})) as AdminCategory;
-		expect(kept.position).toBe(7);
+		expect(updated.position).toBe(created.position);
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
@@ -246,7 +246,6 @@ describe('document category operations', () => {
 		await run('document_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			position: 1,
 			translations: { de: { name: 'Verträge' } }
 		});
 
@@ -255,13 +254,12 @@ describe('document category operations', () => {
 				run('document_categories.update', inConsole(id), {
 					id: created.id,
 					expectedUpdatedAt: created.updatedAt,
-					position: 9,
 					translations: { de: { name: 'Verträge' } }
 				})
 			)
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 		expect(await events('document_category.updated', created.id)).toHaveLength(1);
-		expect((await current(inConsole(id), created.id)).position).toBe(1);
+		expect((await current(inConsole(id), created.id)).updatedAt).not.toBe(created.updatedAt);
 	});
 
 	it('update of a category that is gone is not_found', async () => {
@@ -329,34 +327,9 @@ describe('document category operations', () => {
 
 	it('an agent may run every category operation without confirmation', async () => {
 		const { getOperation } = await modules();
-		for (const name of ['list', 'create', 'update', 'delete']) {
+		for (const name of ['list', 'create', 'update', 'reorder', 'delete']) {
 			expect(getOperation(`document_categories.${name}`)?.agent).toBe('allowed');
 		}
-	});
-
-	it('a position outside the column is invalid on create and on update', async () => {
-		const id = await person();
-		expect(
-			await caught(
-				run('document_categories.create', inConsole(id), {
-					slug: `ops-bound-${randomUUID().slice(0, 8)}`,
-					position: 3_000_000_000,
-					translations: { de: { name: 'Zugriff' } }
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
-
-		const created = await newCategory(inConsole(id));
-		expect(
-			await caught(
-				run('document_categories.update', inConsole(id), {
-					id: created.id,
-					expectedUpdatedAt: created.updatedAt,
-					position: -3_000_000_000,
-					translations: {}
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
 	});
 });
 

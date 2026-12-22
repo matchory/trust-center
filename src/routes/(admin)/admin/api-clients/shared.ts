@@ -1,12 +1,18 @@
 import { z } from 'zod';
 import { isScope, STRONG_SCOPES, type Scope } from '#lib/scopes.ts';
 
-export const principalSchema = z.object({
-	name: z.string().trim().min(1).max(100),
-	description: z.string().trim().max(500),
-	scopes: z.array(z.string().refine(isScope)).transform((scopes) => scopes as Scope[]),
-	labelIds: z.array(z.string().uuid())
-});
+export const principalSchema = z
+	.object({
+		name: z.string().trim().min(1).max(100),
+		description: z.string().trim().max(500),
+		scopes: z.array(z.string().refine(isScope)).transform((scopes) => scopes as Scope[]),
+		labelIds: z.array(z.string().uuid())
+	})
+	.transform((principal) => ({
+		...principal,
+		// A box ticked and then hidden with its scope must not be stored for a client without it.
+		labelIds: principal.scopes.includes('facts:write') ? principal.labelIds : []
+	}));
 
 export function readPrincipalForm(form: FormData) {
 	return principalSchema.safeParse({

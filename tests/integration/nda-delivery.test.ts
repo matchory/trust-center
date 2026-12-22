@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { createGroup, setDocumentGroups, updateGroup } from '../../src/lib/server/access/groups';
+import {
+	createGroup,
+	setDocumentGroups,
+	setGroupAgreement
+} from '../../src/lib/server/access/groups';
 import { grantedDocuments, mayDownload } from '../../src/lib/server/access/grants';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
 import {
@@ -155,11 +159,7 @@ afterEach(async () => {
 });
 
 async function gateTheDocument(): Promise<void> {
-	await updateGroup(db, groupId, {
-		slug: `acme-${randomUUID().slice(0, 8)}`,
-		position: 0,
-		ndaTemplateId: acme
-	});
+	await setGroupAgreement(db, groupId, acme);
 	await setDocumentGroups(db, documentId, [groupId]);
 }
 

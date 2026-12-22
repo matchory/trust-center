@@ -13,10 +13,13 @@ import {
 	createGroup,
 	deleteGroup,
 	getGroup,
+	groupGrantCounts,
 	listGroups,
 	setDocumentGroups,
-	setGroupTranslation,
-	updateGroup
+	changeGroupMembers,
+	lockGroupVersion,
+	setGroupAgreement,
+	setGroupTranslation
 } from '../../src/lib/server/access/groups';
 import { ScopeGroupInUse, setGrantGroups } from '../../src/lib/server/access/scope';
 import { createTemplate } from '../../src/lib/server/nda/templates';
@@ -130,6 +133,30 @@ describe('access groups', () => {
 		expect(rows.map((row) => row.id)).toContain(documentId);
 	});
 
+	it('counts every grant for the delete, and the running ones apart', async () => {
+		const id = await createGroup(db, { slug: 'granted' });
+		const past = new Date(Date.now() - 60_000);
+		const running = await seedGrant(db);
+		const revoked = await seedGrant(db);
+		const ended = await seedGrant(db, { expiresAt: past });
+		const waiting = await seedGrant(db, {
+			expiresAt: null,
+			acceptanceDueAt: new Date(Date.now() + 86_400_000)
+		});
+		await db.update(accessGrant).set({ revokedAt: past }).where(eq(accessGrant.id, revoked));
+		for (const grant of [running, revoked, ended, waiting]) await setGrantGroups(db, grant, [id]);
+		expect(await groupGrantCounts(db, id)).toEqual({ all: 4, running: 1 });
+
+		const none = await createGroup(db, { slug: 'not-granted' });
+		expect(await groupGrantCounts(db, none)).toEqual({ all: 0, running: 0 });
+	});
+
+	it('a group at the largest position does not stop a new one', async () => {
+		await createGroup(db, { slug: 'last', position: 2_147_483_647 });
+		await createGroup(db, { slug: 'new' });
+		expect((await listGroups(db)).map((row) => row.slug)).toEqual(['last', 'new']);
+	});
+
 	it('orders by position, then slug', async () => {
 		await createGroup(db, { slug: 'zulu', position: 0 });
 		await createGroup(db, { slug: 'alpha', position: 0 });
@@ -139,23 +166,43 @@ describe('access groups', () => {
 		expect(rows.map((row) => row.slug)).toEqual(['first', 'alpha', 'zulu']);
 	});
 
-	it('renames a group without disturbing its membership', async () => {
-		const id = await createGroup(db, { slug: 'old', position: 0 });
-		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
-		await setDocumentGroups(db, documentId, [id]);
+	it('adds and removes members from the group, moving only those, and their version, but not the date visitors see', async () => {
+		const id = await createGroup(db, { slug: 'members', position: 0 });
+		const kept = await seedDocument(db, { slug: 'kept', tier: 'request' });
+		const gone = await seedDocument(db, { slug: 'gone', tier: 'request' });
+		const joins = await seedDocument(db, { slug: 'joins', tier: 'request' });
+		await setDocumentGroups(db, kept, [id]);
+		await setDocumentGroups(db, gone, [id]);
+		const [before] = await db
+			.select({ updatedAt: document.updatedAt, contentChangedAt: document.contentChangedAt })
+			.from(document)
+			.where(eq(document.id, joins));
 
-		await updateGroup(db, id, { slug: 'new', position: 5 });
+		expect(await changeGroupMembers(db, id, [joins, kept], [gone])).toEqual({
+			added: [joins],
+			removed: [gone]
+		});
+		expect((await getGroup(db, id))?.documentIds.sort()).toEqual([kept, joins].sort());
+		const [after] = await db
+			.select({ updatedAt: document.updatedAt, contentChangedAt: document.contentChangedAt })
+			.from(document)
+			.where(eq(document.id, joins));
+		expect(after!.updatedAt.getTime()).toBeGreaterThan(before!.updatedAt.getTime());
+		expect(after!.contentChangedAt).toEqual(before!.contentChangedAt);
+	});
 
-		const detail = await getGroup(db, id);
-		expect(detail?.slug).toBe('new');
-		expect(detail?.position).toBe(5);
-		expect(detail?.documentIds).toEqual([documentId]);
+	it('checks the version its editor loaded', async () => {
+		const id = await createGroup(db, { slug: 'versioned', position: 0 });
+		const loaded = (await getGroup(db, id))!.updatedAt.toISOString();
+		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('ok');
+		await setGroupAgreement(db, id, null);
+		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('stale');
 	});
 
 	it('refuses to delete a template a group still names', async () => {
 		const templateId = await createTemplate(db, { slug: 'partner' });
 		const groupId = await createGroup(db, { slug: 'partners', position: 0 });
-		await updateGroup(db, groupId, { slug: 'partners', position: 0, ndaTemplateId: templateId });
+		await setGroupAgreement(db, groupId, templateId);
 
 		// Drizzle wraps the driver error in `cause`.
 		await expect(
@@ -168,7 +215,7 @@ describe('access groups', () => {
 	it('carries the chosen agreement back out of the group', async () => {
 		const templateId = await createTemplate(db, { slug: 'reseller' });
 		const groupId = await createGroup(db, { slug: 'resellers', position: 0 });
-		await updateGroup(db, groupId, { slug: 'resellers', position: 0, ndaTemplateId: templateId });
+		await setGroupAgreement(db, groupId, templateId);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBe(templateId);
 	});
@@ -176,8 +223,8 @@ describe('access groups', () => {
 	it('lets an operator clear the agreement again', async () => {
 		const templateId = await createTemplate(db, { slug: 'temporary' });
 		const groupId = await createGroup(db, { slug: 'temp', position: 0 });
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: templateId });
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: null });
+		await setGroupAgreement(db, groupId, templateId);
+		await setGroupAgreement(db, groupId, null);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBeNull();
 	});

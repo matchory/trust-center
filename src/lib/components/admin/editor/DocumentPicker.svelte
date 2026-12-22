@@ -16,7 +16,8 @@
 		label = m.admin_evidence(),
 		none = m.admin_evidence_none(),
 		add: addLabel = m.admin_evidence_add(),
-		href = null
+		href = null,
+		baseName = null
 	}: {
 		name: 'evidence' | 'members';
 		options: { id: string; title: string; tier: string }[];
@@ -25,6 +26,8 @@
 		none?: string;
 		add?: string;
 		href?: ((id: string) => string) | null;
+		/** Posts what the choice started from, so the action can tell what was added and removed. */
+		baseName?: string | null;
 	} = $props();
 
 	const ids = kept(() => selected);
@@ -59,6 +62,11 @@
 </script>
 
 <div bind:this={root} class="grid gap-3">
+	{#if baseName}
+		{#each ids.base as id (id)}
+			<input type="hidden" name={baseName} value={id} />
+		{/each}
+	{/if}
 	{#if chosen.length > 0}
 		<ul class="flex flex-wrap gap-2">
 			{#each chosen as doc (doc.id)}

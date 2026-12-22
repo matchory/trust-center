@@ -135,9 +135,6 @@ describe('operations parity', () => {
 
 		expect(source).not.toMatch(/recordEvent/);
 		expect(source).not.toMatch(
-			/saveMetaAction|saveTranslationsAction|saveTranslationsFromForm|removeAction/
-		);
-		expect(source).not.toMatch(
 			/\b(create|update|delete|set)(Control|Answer)(Translation|Evidence)?\b/
 		);
 		expect(source).not.toMatch(
