@@ -21,7 +21,6 @@
 
 	let publishedCount = $derived(data.statements.filter((item) => item.published).length);
 
-	/** The default locale's label, falling back to whatever exists, then to the slug. */
 	const labelOf = (item: (typeof data.statements)[number]) =>
 		(
 			item.translations.find((translation) => translation.locale === data.defaultLocale) ??

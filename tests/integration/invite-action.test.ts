@@ -7,14 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
-/**
- * The invitation form's action, called as the route calls it: what it refuses
- * before `inviteRequester` is reached. Every submit here names a document
- * that does not exist, so one that passes those checks is refused, address by
- * address, for its scope and invites nobody — which is what lets this file
- * leave no requester behind. A count the limit has to start from is written
- * into its row (`charge`) rather than earned by inviting.
- */
+// Every submit names a document that does not exist, so one that passes the form's checks is still
+// refused for its scope and leaves no requester behind.
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -60,19 +54,13 @@ afterAll(async () => {
 
 type Failure = { status: number; data: Record<string, unknown> };
 
-/** The staff session's cookie, which the form's token is keyed by. */
 const SESSION = 'session-of-the-invite-action-test';
 
-/** A token as the page mints one for this staff member's form. */
 async function token(staffId: string, options: { session?: string; issuedAt?: number } = {}) {
 	const { mintInviteToken } = await import('../../src/lib/server/admin/invite-token');
 	return mintInviteToken(options.session ?? SESSION, staffId, options.issuedAt);
 }
 
-/**
- * Posts the form with these addresses and, unless `empty`, a scope naming a
- * document that does not exist: past every form-level check, refused per address.
- */
 async function invite(staffId: string, email: string, formToken?: string, empty = false) {
 	const { actions } = await import('../../src/routes/(admin)/admin/grants/new/+page.server');
 	const form = new FormData();
@@ -90,7 +78,6 @@ async function invite(staffId: string, email: string, formToken?: string, empty 
 	return (actions.default as (event: unknown) => Promise<unknown>)({ ...event, request, cookies });
 }
 
-/** How many addresses the hourly limit has counted for this staff member. */
 async function counted(staffId: string): Promise<number> {
 	const { db, schema } = await modules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
@@ -101,7 +88,6 @@ async function counted(staffId: string): Promise<number> {
 	return row?.count ?? 0;
 }
 
-/** Sets the hourly count, as earlier invitations this hour would have left it. */
 async function charge(staffId: string, count: number): Promise<void> {
 	const { db, schema } = await modules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
@@ -125,8 +111,7 @@ describe('the invitation form', () => {
 		const tooLong = (await invite(staffId, `someone@${domain}`.padStart(255, 'x'))) as Failure;
 		expect(tooLong).toMatchObject({ status: 400, data: { field: 'email' } });
 
-		// One that passes is refused for its scope, so the two fields tell the
-		// address check apart from everything after it.
+		// Refused for its scope, which shows it passed the address check.
 		const fine = (await invite(staffId, addresses(1))) as Failure;
 		expect(fine).toMatchObject({ status: 400, data: { field: 'scope' } });
 	});
@@ -136,7 +121,6 @@ describe('the invitation form', () => {
 		const staffId = await staffMember();
 		await charge(staffId, MAX_INVITES_PER_HOUR - 1);
 
-		// Counted in addresses, not in submits: two do not fit where one does.
 		const refused = (await invite(staffId, addresses(2))) as Failure;
 		expect(refused).toMatchObject({
 			status: 429,
@@ -145,7 +129,6 @@ describe('the invitation form', () => {
 		const one = (await invite(staffId, addresses(1))) as Failure;
 		expect(one).toMatchObject({ status: 400, data: { field: 'scope' } });
 
-		// A colleague's invitations are their own.
 		const colleague = (await invite(await staffMember(), addresses(2))) as { invited: unknown[] };
 		expect(colleague.invited).toHaveLength(2);
 	});
@@ -156,8 +139,6 @@ describe('the invitation form', () => {
 		const staffId = await staffMember();
 		await charge(staffId, MAX_INVITES_PER_HOUR - 10);
 
-		// A full paste does not fit; the answer says how many still do, and the
-		// count is where it was.
 		const refused = (await invite(staffId, addresses(MAX_BULK_INVITES))) as Failure;
 		expect(refused).toMatchObject({
 			status: 429,
@@ -165,7 +146,6 @@ describe('the invitation form', () => {
 		});
 		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR - 10);
 
-		// So the ten that remain can still be sent.
 		const fits = (await invite(staffId, addresses(10))) as { invited: unknown[] };
 		expect(fits.invited).toHaveLength(10);
 	});
@@ -180,7 +160,6 @@ describe('the invitation form', () => {
 		await seedGrant(db, { requesterId });
 		await charge(staffId, MAX_INVITES_PER_HOUR - 2);
 
-		// Three addresses, two counted: they fit only because the held one is not.
 		const answered = (await invite(staffId, `${held}\n${addresses(2)}`)) as {
 			invited: { status: string }[];
 		};
@@ -192,8 +171,6 @@ describe('the invitation form', () => {
 		const staffId = await staffMember();
 		await charge(staffId, MAX_INVITES_PER_HOUR - 2);
 
-		// Both refused for their scope, so nothing was sent and nothing is owed:
-		// the same two fit again.
 		const first = (await invite(staffId, addresses(2))) as { invited: { status: string }[] };
 		expect(first.invited.map((row) => row.status)).toEqual(['refused', 'refused']);
 		expect(await counted(staffId)).toBe(MAX_INVITES_PER_HOUR - 2);
@@ -210,7 +187,6 @@ describe('the invitation form', () => {
 		expect(empty).toMatchObject({ status: 400, data: { field: 'scope' } });
 		expect(await counted(staffId)).toBe(0);
 
-		// The same form, corrected, is not "already sent".
 		const corrected = (await invite(staffId, addresses(2), once)) as { invited: unknown[] };
 		expect(corrected.invited).toHaveLength(2);
 	});
@@ -227,7 +203,6 @@ describe('the invitation form', () => {
 		expect(again).toMatchObject({ status: 409, data: { field: 'token', message: 'already_sent' } });
 		expect(await counted(staffId)).toBe(spent);
 
-		// The answer carries a form that can be sent, for a person who means to.
 		const next = String(again.data.token);
 		expect(next).not.toBe(once);
 		const resent = (await invite(staffId, addresses(2), next)) as { invited: unknown[] };
@@ -238,8 +213,6 @@ describe('the invitation form', () => {
 		const staffId = await staffMember();
 		const once = await token(staffId);
 
-		// The single path is refused for its empty scope after the token is spent,
-		// and the refusal hands the form a fresh one.
 		const first = (await invite(staffId, addresses(1), once)) as Failure;
 		expect(first).toMatchObject({ status: 400, data: { field: 'scope' } });
 		expect(first.data.token).toEqual(expect.any(String));

@@ -7,12 +7,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The update page's refusals as the page reads them. The console never bounded
- * an update's text, so a post may already hold more than `TRANSLATION_MAX`; the
- * form sends every locale, and a refusal that names no field the page shows
- * would leave the operator with nothing saved and nothing said.
- */
+/** A stored text may exceed `TRANSLATION_MAX`: the console did not always bound it. */
 const LOCALES = ['de', 'en'];
 
 beforeAll(async () => {

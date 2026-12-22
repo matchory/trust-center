@@ -5,12 +5,7 @@ import { beforeAll, expect, it } from 'vitest';
 import { SCOPES, STRONG_SCOPES } from '../../src/lib/scopes';
 import type { AnyOperation } from '../../src/lib/server/ops/define';
 
-/**
- * What a service principal needs to call each operation is declared on the
- * operation, and this is where a forgotten declaration or a weakened one is
- * caught. The snapshot is the catalogue a reviewer reads when an operation is
- * added: a change to it is a change to what an integration may do.
- */
+/** A change to the snapshot is a change to what an integration may do. */
 let operations: AnyOperation[];
 
 beforeAll(async () => {
@@ -35,7 +30,6 @@ function catalogue() {
 			.map((op) => op.name)
 			.sort();
 	const result: Record<string, string[]> = {};
-	// From the scope list itself, so a scope added there is a key here.
 	for (const scope of [...SCOPES, null]) {
 		result[scope ?? 'none'] = names((op) => op.scope === scope);
 	}
@@ -47,7 +41,6 @@ function catalogue() {
 
 it('every operation declares a scope', () => {
 	expect(operations.length).toBeGreaterThan(0);
-	// `in` would pass a `scope: undefined` the type system was talked out of.
 	for (const op of operations) expect(op.scope, op.name).not.toBeUndefined();
 });
 

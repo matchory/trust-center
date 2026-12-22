@@ -23,8 +23,6 @@
 	back={{ href: localizePath('/admin/agreements', data.locale), label: m.nav_agreements() }}
 />
 
-<!-- Any of the page's forms refused because the agreement changed since this
-     page loaded: a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <section class="mb-8">
@@ -73,7 +71,6 @@
 						placeholder={m.admin_not_translated()}
 					/>
 				</Field>
-				<!-- Under the name: a description needs one, so its locale is refused, not dropped. -->
 				{#if form?.field === 'name' && form?.locale === locale}
 					<p data-testid="agreement-name-required-{locale}" class="text-sm text-danger">
 						{m.admin_error_required()}

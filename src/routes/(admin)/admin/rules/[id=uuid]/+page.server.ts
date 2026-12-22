@@ -17,11 +17,6 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-	// `access_rule` has no translations and no published state, so this is
-	// `saveMetaAction` at its plainest: parse, update, record
-	// `access_rule.updated` with the rule in `meta` — everything but the note
-	// body, for the reason `ruleAuditMeta` records. The explicit `meta` is what
-	// keeps a field added to `ruleSchema` out of a published column by default.
 	saveMeta: saveMetaAction({
 		type: 'access_rule',
 		schema: ruleSchema,
@@ -40,8 +35,6 @@ export const actions: Actions = {
 
 	remove: async (event) => {
 		const db = getDb();
-		// Read before the delete: the audit row is the only place a deleted rule
-		// survives, and "what did that rule say" is the question asked afterwards.
 		const rule = await getRule(db, event.params.id);
 		if (!rule) error(404, 'Rule not found');
 

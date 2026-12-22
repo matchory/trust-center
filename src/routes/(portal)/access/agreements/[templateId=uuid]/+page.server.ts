@@ -35,15 +35,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		.where(eq(ndaTemplate.id, params.templateId))
 		.limit(1);
 
-	// Not a 404 with a reason: which agreements exist is not this reader's
-	// business, and an id that names nothing looks the same as one they were
-	// never asked for — which is also what one they were never asked for gets.
+	// An unknown id and an agreement this person does not owe look the same.
 	if (!template || !(await agreementOwed(db, requester.id, template.id))) {
 		redirect(303, localizePath('/access/agreements', locals.locale));
 	}
 
-	// The reader's language first. Any one row stood here, so an English
-	// reader could be shown the German title above an English text.
 	const names = await db
 		.select({ locale: ndaTemplateTranslation.locale, name: ndaTemplateTranslation.name })
 		.from(ndaTemplateTranslation)
@@ -53,9 +49,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const effective = await effectiveVersion(db, template.id, config.locales);
 	const body = effective?.bodies[locals.locale];
 
-	// §5.2: the page refuses to render rather than falling back to another
-	// locale. Presenting somebody a contract in a language they did not choose
-	// is worse than telling them the page is unavailable.
+	// No fallback locale: nobody is shown a contract in a language they did not choose.
 	if (!effective || !body) {
 		return { slug: template.slug, name: name?.name ?? template.slug, agreement: null };
 	}
@@ -80,9 +74,6 @@ export const actions: Actions = {
 		const config = getConfig();
 		const ip = clientIp(event);
 
-		// A missing client address falls back to a shared bucket rather than
-		// skipping the check — the same choice every other requester-facing
-		// endpoint makes.
 		const limited = await consumeRateLimit(db, {
 			key: rateLimitKey('accept:ip', limiterAddress(ip)),
 			limit: 20,
@@ -90,7 +81,6 @@ export const actions: Actions = {
 		});
 		if (!limited.allowed) return fail<AcceptFailure>(429, { failed: true });
 
-		// Only an agreement a grant or an open request of theirs asks for (red-team F-02).
 		if (!(await agreementOwed(db, requester.id, event.params.templateId))) {
 			return fail<AcceptFailure>(403, { failed: true });
 		}
@@ -100,11 +90,7 @@ export const actions: Actions = {
 		const versionId = String(form.get('versionId') ?? '');
 		const sha256 = String(form.get('sha256') ?? '');
 
-		// A signature needs a name on it. Refused here rather than by a database
-		// constraint, so the reader is told which field to fix.
 		if (!typedName) return fail<AcceptFailure>(400, { failed: true, nameRequired: true });
-		// The name is printed on the record and listed in the company access
-		// report; a line break or a NUL is nothing a person signs with.
 		if (!singleLineText().safeParse(typedName).success) {
 			return fail<AcceptFailure>(400, { failed: true, nameControl: true });
 		}
@@ -123,23 +109,16 @@ export const actions: Actions = {
 				locales: config.locales
 			}));
 		} catch (cause) {
-			// The version moved while they were reading. Re-rendering is the whole
-			// remedy: they read the current text and accept that instead.
 			if (cause instanceof VersionMoved) {
 				return fail<AcceptFailure>(409, { failed: true, moved: true });
 			}
 			throw cause;
 		}
 
-		// Rendered inside this response rather than by a job (§12 deviation 12): a
-		// job would leave a window in which the acceptance exists as a row with no
-		// evidence behind it, while the requester has already been told otherwise.
-		// A re-submit is the same acceptance, so it renders nothing — a second
-		// render would orphan the first object and restamp the record's own date.
+		// Not in a job, which would leave an acceptance without its record for a while. Only when
+		// created: a second render would orphan the first object and restamp its date.
 		if (created) {
-			// The version `recordAcceptance` resolved inside its transaction, not a
-			// second lookup: it validated the submitted hash against exactly these
-			// bytes, and asking again out here invites a different answer.
+			// The version `recordAcceptance` resolved in its transaction; a second lookup could differ.
 			const body = effective.bodies[event.locals.locale];
 
 			if (body) {
@@ -178,11 +157,6 @@ export const actions: Actions = {
 					{ filename: 'acceptance.pdf', contentType: 'application/pdf', storageKey }
 				];
 
-				// §9.5: an unset STAFF_NOTIFICATION_EMAIL is a valid deployment. "Both
-				// parties get a copy" then degrades to one, and the operator's copy is
-				// the stored object and the admin view — the record never depends on
-				// mail having been configured. Each copy renders in its own reader's
-				// locale, which is why the operator's is not simply a second address.
 				const copies = [{ to: requester.email, locale: event.locals.locale }];
 				if (config.mail.staffNotificationEmail) {
 					copies.push({
@@ -201,16 +175,12 @@ export const actions: Actions = {
 			}
 		}
 
-		// One acceptance can complete several grants — a prospect who asked twice
-		// before signing once — so this is a set operation, not a call about the
-		// grant that happened to send them here.
 		await activateGrants(db, requester.id, {
 			scope: await acceptanceScope(db),
 			locales: config.locales
 		});
 
-		// The typed name and the address are the requester's own data, so neither
-		// reaches `meta` — §10 keeps that to the identifiers a reader needs.
+		// The typed name and address are personal data and stay out of `meta`.
 		await recordEvent(db, {
 			action: 'nda_acceptance.recorded',
 			actor: { type: 'requester', id: requester.id },

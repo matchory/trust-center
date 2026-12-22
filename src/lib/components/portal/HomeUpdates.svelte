@@ -21,13 +21,11 @@
 			id: string;
 			publishedAt: Date;
 			title: string;
-			/** The body's first sentence as plain text, derived in the load. */
 			excerpt: string;
 			translationLocale: string;
 			isTranslationFallback: boolean;
 		}[];
 		locale: string;
-		/** False without a mail server: a subscription could never be confirmed. */
 		subscribe?: boolean;
 	} = $props();
 
@@ -42,8 +40,6 @@
 		</a>
 	</div>
 
-	<!-- A timeline: the rule down the left and a marker per entry are drawn, the
-	     order is the list's. role="list" for the reason HomeControls gives. -->
 	<ol role="list" class={TIMELINE_LIST}>
 		{#each updates as update (update.id)}
 			<li class="{TIMELINE_ITEM} pb-[22px]">
@@ -60,9 +56,6 @@
 	</ol>
 
 	{#if subscribe}
-		<!-- A plain native POST to the subscribe page, so success and failure both
-		     render there and it works without JavaScript (spec §6.2). Every kind is
-		     sent, because the line above the field promises every change. -->
 		<form
 			method="POST"
 			action={localizePath('/subscribe', locale)}
@@ -92,8 +85,6 @@
 						{/snippet}
 					</PortalField>
 				</div>
-				<!-- h-12 is the field's own height (11px padding, a 24px line, two 1px
-				     borders), so the two read as one control on the shared baseline. -->
 				<Button type="submit" variant="secondary" class="h-12" data-testid="home-subscribe-send">
 					{m.subscribe_submit()}
 				</Button>

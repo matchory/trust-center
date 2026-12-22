@@ -23,13 +23,10 @@ export const actions: Actions = {
 		const parsed = readPrincipalForm(form);
 		if (!parsed.success) return invalidFail(parsed.error, 'name');
 
-		// A strong scope lets the client publish with nobody confirming it, so it
-		// is never granted by one checkbox alone.
 		if (addsStrongScope([], parsed.data.scopes) && form.get('confirmStrong') !== 'on') {
 			return fail<AdminActionFailure>(400, { field: 'scopes', message: 'strong_unconfirmed' });
 		}
 
-		// `createPrincipal` records the audit event itself.
 		const { id } = await createPrincipal(getDb(), { ...parsed.data, byStaffId: staff.id });
 
 		redirect(303, localizePath(`/admin/api-clients/${id}`, locals.locale));

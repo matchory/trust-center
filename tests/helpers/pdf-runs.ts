@@ -11,15 +11,11 @@ import {
 	type PDFPageLeaf
 } from 'pdf-lib';
 
-/** Readings `drawnText` does not give, of pdf-lib's own output only: run sizes and every string. */
-
 export interface SizedRun {
 	text: string;
-	/** The `Tf` size in effect, in points (the text matrix is identity or a rotation here). */
 	size: number;
 }
 
-/** Every text run drawn on one page, with the font size it was drawn at. */
 export function sizedRuns(pdf: PDFDocument, pageIndex = 0): SizedRun[] {
 	const node = pdf.getPage(pageIndex).node;
 	const fonts = fontMaps(node);
@@ -39,7 +35,6 @@ export function sizedRuns(pdf: PDFDocument, pageIndex = 0): SizedRun[] {
 	return runs;
 }
 
-/** Every text the file holds: drawn text, dictionary strings and decoded stream bytes. */
 export function everyText(pdf: PDFDocument): string {
 	const out: string[] = [];
 
@@ -110,7 +105,6 @@ function decodeRun(hex: string, cmap: Map<number, string> | undefined): string {
 	return text;
 }
 
-/** The first entry of the trailer's `/ID`, in hex: the file identifier a re-save keeps. */
 export function trailerId(pdf: PDFDocument): string | undefined {
 	const id = pdf.context.trailerInfo.ID;
 	const first = id instanceof PDFArray ? id.get(0) : undefined;

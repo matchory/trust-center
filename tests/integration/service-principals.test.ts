@@ -33,8 +33,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// Tokens, then credentials, then principals: nothing cascades. The audit
-	// rows stay, as they always do.
+	// Tokens, then credentials, then principals: nothing cascades.
 	if (created.length > 0) {
 		await db
 			.delete(servicePrincipalToken)
@@ -227,7 +226,6 @@ describe('service principals', () => {
 				.where(eq(servicePrincipal.id, id))
 		).toEqual(before);
 
-		// A changed description alone is a change.
 		await updatePrincipal(db, {
 			id,
 			name: 'CRM sync',

@@ -29,14 +29,11 @@
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
 
-	/** `<input type="datetime-local">` wants YYYY-MM-DDTHH:mm, no zone suffix. */
 	const dateTimeValue = (date: Date | null) => (date ? date.toISOString().slice(0, 16) : '');
 </script>
 
 <PageHeader title={data.breadcrumb} />
 
-<!-- Any of the page's forms refused because the update changed since this
-     page loaded: a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <div class="mb-8">
@@ -49,8 +46,6 @@
 </div>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.post.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
@@ -98,8 +93,6 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.post.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
@@ -130,7 +123,6 @@
 		{/snippet}
 	</LocaleTabs>
 
-	<!-- Outside the tabs: the locale at fault may be one the operator never opened. -->
 	{#if (form?.field === 'title' || form?.field === 'body') && form?.message === 'too-long'}
 		<p data-testid="translation-too-long" class="mt-3 text-sm text-danger">
 			{m.admin_translation_too_long({ locale: form.locale ?? '' })}

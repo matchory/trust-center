@@ -14,8 +14,6 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// Admin only, not approver: a label is what an access rule keys on, so creating
-// one edits the shape of the policy rather than working a queue.
 const MESSAGE = 'Labels are restricted to administrators.';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -35,10 +33,6 @@ export const actions: Actions = {
 		});
 
 		if (!parsed.success) {
-			// Typed against the shared failure shape: the `delete` action below
-			// also returns a `message`, and svelte-kit's `form` is a union across
-			// every action in the file, so an untyped literal here would drop the
-			// property from that union rather than leaving it optional.
 			return fail<AdminActionFailure>(400, {
 				field: String(parsed.error.issues[0]?.path[0] ?? 'key')
 			});
@@ -78,14 +72,11 @@ export const actions: Actions = {
 		try {
 			deleted = await deleteLabel(db, parsed.data);
 		} catch (cause) {
-			// The same shape a group in use uses: 409, and the form says why.
 			if (cause instanceof LabelInUse)
 				return fail<AdminActionFailure>(409, { field: 'label', message: 'in_use' });
 			throw cause;
 		}
 
-		// Nothing transitioned, so nothing is narrated — the log is append-only
-		// and an event describing a deletion that did not happen is permanent.
 		if (!deleted) return { deleted: false };
 
 		await recordEvent(db, {

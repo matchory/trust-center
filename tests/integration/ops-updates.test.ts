@@ -6,13 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The update operations (operations phase 2 spec): the console's actions, one
- * to one, so their audit events are the console's events, plus the concurrency
- * check and the agent modes. Any change of a publication date waits for the
- * person: setting one emails subscribers, and moving or clearing one changes
- * what the portal shows.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -45,8 +38,6 @@ const subprocessors: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Posts first: their subprocessor links cascade from either side, but the
-	// posts are this file's to remove.
 	if (posts.length > 0) {
 		await db.delete(schema.updatePost).where(inArray(schema.updatePost.id, posts));
 	}
@@ -221,7 +212,6 @@ describe('update operations', () => {
 			}
 		});
 
-		// An offset is the same instant; the meta spells it in UTC, as the console did.
 		const live = (await run(
 			'updates.update',
 			inConsole(id),
@@ -250,7 +240,6 @@ describe('update operations', () => {
 			updateInput(created, { publishedAt: PAST })
 		)) as AdminUpdate;
 
-		// The same instant written another way is no change of date.
 		const linked = await newSubprocessor(inConsole(id));
 		expect(
 			await run(
@@ -296,7 +285,6 @@ describe('update operations', () => {
 				)
 			).toMatchObject({ code: 'invalid', field: 'kind' });
 		}
-		// A date change keeps its own rule, and its own field.
 		expect(
 			await caught(
 				run('updates.update', agent, updateInput(live, { kind: 'document', publishedAt: null }))
@@ -381,14 +369,12 @@ describe('update operations', () => {
 		);
 		await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
 
-		// Scheduled, not live: the console's event for it is `update.updated`.
 		expect(await events('update.published', created.id)).toHaveLength(0);
 		const [scheduled] = await events('update.updated', created.id);
 		expect(scheduled).toMatchObject({
 			meta: { publishedAt: '2030-01-01T06:00:00.000Z', confirmedVia: 'console' }
 		});
 
-		// Moving a scheduled date is the same decision.
 		const current = (await run('updates.get', agent, { id: created.id })) as AdminUpdate;
 		const moved = (await caught(
 			run('updates.update', agent, updateInput(current, { publishedAt: '2030-02-01T06:00:00Z' }))
@@ -427,8 +413,6 @@ describe('update operations', () => {
 		const agent = await agentOf(id);
 		const created = await newUpdate(agent);
 
-		// A version the agent sends must be the current one: a made-up one is a
-		// conflict, not a request.
 		expect(
 			await caught(
 				run(
@@ -546,7 +530,6 @@ describe('update operations', () => {
 			expectedUpdatedAt: dated.updatedAt
 		});
 
-		// The post the person was asked about is not the post there now.
 		await run('updates.update', inConsole(id), updateInput(dated, { kind: 'document' }));
 
 		expect(
@@ -600,8 +583,6 @@ describe('update operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): an update is
-// created from its title, and every sentence about it quotes the title.
 describe('an update is named by its title', () => {
 	const title = () => `Planned maintenance ${randomUUID().slice(0, 8)}`;
 
@@ -658,7 +639,6 @@ describe('an update is named by its title', () => {
 		const refusal = (await caught(
 			run('updates.update', agent, updateInput(created, { publishedAt: PAST }))
 		)) as { pendingActionId: string };
-		// The caller's locale is `en` (see `run`).
 		expect((await pending(refusal.pendingActionId)).description).toBe(
 			`Publish the update “${name}” on 2026-12-01 09:30 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
 		);

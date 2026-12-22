@@ -23,8 +23,6 @@ import {
 let db: Db;
 let close: () => Promise<void>;
 
-// Every row this file creates is slugged with this prefix, so cleanup touches
-// nothing another file in the shared database owns.
 const prefix = `ps-${Date.now().toString(36)}`;
 const opts = { locale: 'de', defaultLocale: 'de' };
 
@@ -35,8 +33,6 @@ beforeAll(() => {
 });
 
 afterEach(async () => {
-	// Statements first: their document link is `set null`, but the translations
-	// cascade from them, and the category cascades the documents.
 	await db.delete(postureStatement).where(like(postureStatement.slug, `${prefix}%`));
 	await db.delete(documentCategory).where(like(documentCategory.slug, `${prefix}%`));
 });
@@ -71,7 +67,6 @@ const mine = <T extends { slug: string }>(items: T[]) =>
 describe('posture statements', () => {
 	it('returns at most six published statements, in position order', async () => {
 		for (let index = 0; index < 7; index++) {
-			// Descending positions, so a slug-ordered list would come back reversed.
 			await statement(`s${index}`, { position: 7 - index });
 		}
 
@@ -150,7 +145,6 @@ describe('posture statements', () => {
 
 			const [item] = mine(await listPublicPostureStatements(db, opts));
 
-			// A gated file's id is not page data: the documents list withholds it too.
 			expect(item?.link).toEqual({
 				kind: 'document',
 				documentId: doc,
@@ -189,7 +183,6 @@ describe('posture statements', () => {
 		const linked = async (locale: string) =>
 			mine(await listPublicPostureStatements(db, { locale, defaultLocale: 'de' }))[0]?.link;
 
-		// No English file: the German one, as the documents list offers it.
 		expect(await linked('en')).toMatchObject({ fileId: german });
 
 		const english = await file('en');

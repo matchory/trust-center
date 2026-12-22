@@ -51,7 +51,6 @@ describe('firstSentence', () => {
 				expect(noLoneSurrogate(result)).toBe(true);
 				expect(result.endsWith('…')).toBe(true);
 				expect(graphemes(result).length).toBeLessThanOrEqual(141);
-				// Every grapheme kept is one the body had, whole.
 				const kept = graphemes(result.slice(0, -1)).map((part) => part.segment);
 				const source = graphemes(body).map((part) => part.segment);
 				expect(kept).toEqual(source.slice(0, kept.length));
@@ -59,8 +58,6 @@ describe('firstSentence', () => {
 		}
 	});
 
-	// The home page's preview of an update whose body is only a heading: the
-	// heading is skipped, so there is no sentence to show rather than a fragment.
 	it('is empty for a body that is only a heading', () => {
 		expect(firstSentence('## Scheduled maintenance', 'en')).toBe('');
 	});

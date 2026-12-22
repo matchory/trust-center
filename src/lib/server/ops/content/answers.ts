@@ -74,13 +74,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The FAQ editor's actions as operations (operations spec §Operations), one
- * to one with `admin/faq/*`. Publishing or withdrawing an answer is the
- * change an agent must have confirmed; an unpublished answer is staff-only
- * whatever its tier.
- */
-
 const answerStateShape = z.object({
 	accepted: z.number(),
 	offered: z.number(),
@@ -92,10 +85,7 @@ const answerStateShape = z.object({
 	attention: z.number()
 });
 
-/**
- * A framework question number, upper case: the mapping's key is the question,
- * and EKM-01 and ekm-01 are one question however a spreadsheet spelled it.
- */
+/** Upper case, because spreadsheets spell a number either way and the mapping is keyed by it. */
 const frameworkRefField = z
 	.string()
 	.regex(/^[A-Za-z&]{2,6}-\d{2}(\.\d{1,2})?$/)
@@ -127,7 +117,6 @@ const answerAdmin = z.object({
 
 const byId = z.object({ id: z.string().uuid() });
 
-/** The admin shape's dates are Dates for the console; an operation's output is JSON. */
 function jsonShape(row: AdminAnswer) {
 	return {
 		...withIsoUpdatedAt(row),
@@ -142,16 +131,11 @@ async function adminShape(ctx: OpContext, id: string) {
 	return jsonShape(row);
 }
 
-/** An answer's question per locale: the name a person reads it by. */
 const questionsOf = (db: Db, id: string) =>
 	namesOf(db, answerTranslation.answerId, answerTranslation.question, id);
 
 const TRANSLATED = { required: ['question', 'answer'] } as const;
 
-/**
- * What a reader of a published answer sees, so changing it is reviewed; a call
- * that waits names every field it moves.
- */
 const REVIEWED = { slug: 'web address', categoryId: 'category', position: 'position' } as const;
 const DESCRIBED = {
 	...REVIEWED,
@@ -159,7 +143,6 @@ const DESCRIBED = {
 	reviewIntervalDays: 'review interval in days'
 } as const;
 
-/** Both fields are required (`TRANSLATED`), so every locale read carries both. */
 const answerTexts = (values: Map<string, Record<string, string | null>>) =>
 	new Map(
 		[...values].map(([locale, entry]) => [
@@ -176,7 +159,6 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-/** Locale check shared by the operations that take a questionnaire's locale. */
 function enabledLocale(locale: string) {
 	if (!getConfig().locales.includes(locale)) {
 		throw new OpError('invalid', {
@@ -187,10 +169,6 @@ function enabledLocale(locale: string) {
 	}
 }
 
-/**
- * Who wrote a variant or an outcome: a service principal, an agent through its
- * grant, else the person.
- */
 const sourceOf = (ctx: OpContext) =>
 	ctx.actor.kind === 'service' ? 'service' : ctx.actor.via.kind === 'oauth' ? 'agent' : 'staff';
 
@@ -227,8 +205,6 @@ export const createAnswerOp = defineOperation({
 		'Create an unpublished FAQ answer in a category, with its tier (default request) and its question and answer per locale. Without a slug, one is made from the question in the default locale.',
 	role: 'approver',
 	scope: 'content:write',
-	// An answer starts unpublished (the console's create form offers no
-	// publish), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	foreignKeyFields: { answer_category_id_answer_category_id_fk: 'categoryId' },
@@ -284,11 +260,7 @@ export const updateAnswerOp = defineOperation({
 		reviewIntervalDays: z.number().int().min(1).max(1095).nullable()
 	}),
 	output: answerAdmin,
-	// Publishing or withdrawing an answer, or moving a published one to another
-	// tier, is a person's decision, and what they confirm must be exactly that:
-	// one that also rewrites the answer is refused (see controls.update). So is
-	// the review interval of an answer approved for sending without review: a
-	// longer one turns an overdue review fresh, and with it the approval back on.
+	// A longer review interval can turn an overdue review fresh, and with it the approval to send.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -304,8 +276,6 @@ export const updateAnswerOp = defineOperation({
 			})
 			.from(answer)
 			.where(eq(answer.id, input.id))
-			// Locked: the runner decides the mode from this in the operation's own
-			// transaction, so an approval cannot arrive between the two reads.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
@@ -323,8 +293,6 @@ export const updateAnswerOp = defineOperation({
 				'reviewIntervalDays'
 			] as const
 		).filter((field) => input[field] !== current[field]);
-		// An unpublished answer's tier is staff-only bookkeeping; a published
-		// one's decides who is given it.
 		const waiting = changed.includes('published')
 			? 'published'
 			: changed.includes('tier') && current.published
@@ -358,7 +326,6 @@ export const updateAnswerOp = defineOperation({
 			current.autoSendApprovedAt !== null &&
 			input.reviewIntervalDays !== current.reviewIntervalDays
 		) {
-			// Waits only on an approved answer, and alone (see agent above).
 			const every = (days: number | null) =>
 				days === null
 					? `every ${DEFAULT_REVIEW_INTERVAL_DAYS} days (the default)`
@@ -366,7 +333,6 @@ export const updateAnswerOp = defineOperation({
 			return `Change how often the FAQ answer ${label} must be reviewed, from ${every(current.reviewIntervalDays)} to ${every(input.reviewIntervalDays)}. It is approved for sending without review, and that approval counts only while its review is not overdue`;
 		}
 		if (current && input.published === current.published && input.tier !== current.tier) {
-			// The sentence a person reads on the Agents page; as for documents.
 			if (input.tier === 'public') return `Make the published FAQ answer ${label} public`;
 			if (current.tier === 'public') {
 				return `Take the published FAQ answer ${label} out of the public tier, to ${input.tier}`;
@@ -380,17 +346,11 @@ export const updateAnswerOp = defineOperation({
 			);
 		}
 		if (!input.published) return `Withdraw the FAQ answer ${label}`;
-		// Publishing a public-tier answer opens it to every visitor, which the
-		// person must be able to tell from the wording alone: an unpublished
-		// answer's tier changes without confirmation, so the tier it is published
-		// at may be one an agent chose. A publish changes nothing else, so the
-		// input's tier is the one it is published at.
+		// The sentence must say "to every visitor": an agent may have chosen the tier unconfirmed.
 		return input.tier === 'public'
 			? `Publish the FAQ answer ${label} to every visitor`
 			: `Publish the FAQ answer ${label}`;
 	},
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
@@ -419,7 +379,6 @@ export const updateAnswerOp = defineOperation({
 	}
 });
 
-/** What a person confirms for review and auto-send: the answer, read as they read it. */
 async function stateCurrent(ctx: OpContext, id: string) {
 	const [row] = await ctx.db
 		.select({
@@ -430,8 +389,6 @@ async function stateCurrent(ctx: OpContext, id: string) {
 		})
 		.from(answer)
 		.where(eq(answer.id, id))
-		// Locked: the runner decides the mode from this in the operation's own
-		// transaction, so "already approved" cannot change between the two reads.
 		.for('update');
 	if (!row) return null;
 	return { ...row, label: named(await questionsOf(ctx.db, id), ctx.locale, row.slug) };
@@ -443,7 +400,6 @@ export const markAnswerReviewed = defineOperation({
 	summary:
 		'Record that someone has read this FAQ answer and it still holds. It waits for your person to confirm it: a review is a claim made in their name. Editing the text does not count as a review.',
 	role: 'approver',
-	// A person's judgement, never a service principal's (spec §Scopes, "Never for service principals").
 	scope: null,
 	current: (ctx, input) => stateCurrent(ctx, input.id),
 	agent: 'confirm',
@@ -481,13 +437,10 @@ export const setAnswerAutoSend = defineOperation({
 	summary:
 		'Approve this FAQ answer for sending without review, or take that approval back. It waits for your person to confirm it, unless the answer is already in that state. Only a published answer can be approved, and the approval counts only while the answer is published, its review is not overdue, and its text has not changed since that review.',
 	role: 'approver',
-	// A person's judgement, never a service principal's (spec §Scopes, "Never for service principals").
 	scope: null,
 	current: (ctx, input) => stateCurrent(ctx, input.id),
 	agent: (input, current) => {
 		if (!current) return 'allowed';
-		// Refused before anything waits, so no person is asked to confirm what
-		// could never be applied.
 		if (input.approved && !current.published) throw UNPUBLISHED_APPROVAL;
 		return input.approved === (current.autoSendApprovedAt !== null) ? 'allowed' : 'confirm';
 	},
@@ -503,8 +456,6 @@ export const setAnswerAutoSend = defineOperation({
 	run: async (ctx, input) => {
 		const row = await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		if (input.approved && !row.published) throw UNPUBLISHED_APPROVAL;
-		// Already in that state: nothing is written and, the log being
-		// append-only, no event either.
 		if (input.approved === (row.autoSendApprovedAt !== null)) return adminShape(ctx, input.id);
 		await updateAnswer(ctx.db, input.id, {
 			autoSendApprovedAt: input.approved ? new Date() : null,
@@ -524,9 +475,8 @@ export const setAnswerAutoSend = defineOperation({
 });
 
 /**
- * Counted under a lock on the answer, so two adds at once cannot both read one
- * below the cap and pass it together. `no key update` serialises the adders
- * without blocking the key-share locks other rows' foreign keys take.
+ * Locked, so two adds cannot both read one below the cap. `no key update` leaves other rows'
+ * foreign-key locks unblocked.
  */
 async function countAnswerVariants(db: Db, answerId: string): Promise<number> {
 	await db
@@ -547,7 +497,6 @@ export const addAnswerVariantOp = defineOperation({
 	summary: `Record another way this answer's question is asked, in a locale (up to ${VARIANT_QUESTION_MAX} characters; an answer holds at most ${VARIANTS_MAX}). It is matched without regard to case, spacing and a trailing question mark, so a variant that only differs in those is refused as a duplicate.`,
 	role: 'approver',
 	scope: 'content:write',
-	// A variant only helps find the answer; nothing a visitor reads changes.
 	agent: 'allowed',
 	input: z.object({
 		id: z.string().uuid(),
@@ -581,7 +530,6 @@ export const addAnswerVariantOp = defineOperation({
 		});
 		return shape;
 	},
-	// An id that names no answer is the foreign key's refusal, said as one.
 	foreignKeyFields: { answer_variant_answer_id_answer_id_fk: 'id' }
 });
 
@@ -624,7 +572,6 @@ export const setAnswerReferencesOp = defineOperation({
 	output: answerAdmin,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		// The same target twice is one citation.
 		const references = dedupeBy(input.references, (item) => `${item.kind}:${item.targetId}`);
 		if (await missingReferenceTargets(ctx.db, references)) {
 			throw new OpError('invalid', {
@@ -667,8 +614,7 @@ export const setAnswerFrameworkRefsOp = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const refs = dedupeBy(input.refs, (item) => `${item.framework}:${item.ref}`);
-		// Every answer's rows were deleted and rewritten in this transaction, so a
-		// refusal here rolls the whole replacement back.
+		// The refusal rolls back the rows already rewritten.
 		if (!(await setAnswerFrameworkRefs(ctx.db, input.id, refs))) {
 			throw new OpError('invalid', { field: 'refs', detail: 'duplicate' });
 		}
@@ -726,7 +672,6 @@ export const recordAnswerOutcomeOp = defineOperation({
 	summary: `Report what happened to a library answer for one questionnaire question: accepted, edited (used after a change), rejected_match (the answer does not fit this question; it is then left out of search for it until a later accepted or edited outcome, or a phrasing staff add, for the same question; a phrasing staff already had does not count until it is deleted and added again) or rejected_answer (it fits but is wrong or out of date). An accepted or edited answer keeps the question as another phrasing of it (while the answer has fewer than ${VARIANTS_MAX}) and closes a reported gap for it.`,
 	role: 'approver',
 	scope: 'content:write',
-	// A signal about the library, not a change to anything a visitor reads.
 	agent: 'allowed',
 	input: z.object({
 		answerId: z.string().uuid(),
@@ -738,8 +683,6 @@ export const recordAnswerOutcomeOp = defineOperation({
 	run: async (ctx, input) => {
 		enabledLocale(input.locale);
 		const normalized = normalizeQuestion(input.question);
-		// An outcome is a signal, not a decision, so it is no audit event: the row
-		// carries its actor. The source is by who asked; `buyer_agent` is M5's.
 		const source = sourceOf(ctx);
 		const { staffId, servicePrincipalId } = actorColumns(ctx.actor);
 		const [outcome] = await ctx.db
@@ -756,17 +699,10 @@ export const recordAnswerOutcomeOp = defineOperation({
 			})
 			.returning({ id: answerOutcome.id });
 		const none = { id: outcome!.id, variantAdded: false };
-		// A question of punctuation alone has no phrasing to keep or gap to close.
 		if (!normalized) return none;
 
 		if (input.outcome === 'rejected_match') {
-			// Only a phrasing an agent added goes with the rejection: one staff wrote
-			// or imported is their claim, and deleting it here would leave no audit
-			// event for it. A `service` phrasing stays too: an integration an
-			// operator configured wrote it, which makes it the operator's claim as
-			// much as staff's (S1b open question 3). Search leaves the answer out for
-			// this question either way, until something later says otherwise
-			// (`searchLibrary`).
+			// Only an agent's phrasing is deleted: staff's and an integration's are the operator's own claims.
 			await ctx.db
 				.delete(answerVariant)
 				.where(
@@ -795,9 +731,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 				)
 			);
 		if (canonical.some((row) => normalizeQuestion(row.question) === normalized)) return none;
-		// At the cap the outcome still counts; only the phrasing is not kept. An
-		// outcome is a signal an agent may send for every question it meets, and
-		// refusing it would lose the signal to protect a list that is full.
+		// At the cap the outcome still counts; only the phrasing is not kept.
 		if ((await countAnswerVariants(ctx.db, input.answerId)) >= VARIANTS_MAX) return none;
 		const variantAdded = await addAnswerVariant(ctx.db, {
 			answerId: input.answerId,
@@ -808,7 +742,6 @@ export const recordAnswerOutcomeOp = defineOperation({
 		});
 		return { id: outcome!.id, variantAdded };
 	},
-	// An id that names no answer is the foreign key's refusal, said as one.
 	foreignKeyFields: { answer_outcome_answer_id_answer_id_fk: 'answerId' }
 });
 
@@ -946,14 +879,11 @@ export const deleteAnswerOp = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,
-	// Deleting a published answer takes it from its readers (see controls.delete).
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({ slug: answer.slug, published: answer.published, updatedAt: answer.updatedAt })
 			.from(answer)
 			.where(eq(answer.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
@@ -967,13 +897,11 @@ export const deleteAnswerOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		}
-		// Read before the row goes: the event names what was deleted, as it read.
 		const name = auditName(await questionsOf(ctx.db, input.id));
 		if (!(await deleteAnswer(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'answer.deleted',
 			...audited(ctx, input.id),
-			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
 			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };
@@ -982,17 +910,10 @@ export const deleteAnswerOp = defineOperation({
 
 const CONFLICTS_SHOWN = 50;
 
-/** The advisory lock `answers.import` runs under; no job is named so. */
 const IMPORT_LOCK = 'op:answers.import';
 
-/**
- * How often the import chooses again for slugs taken under it. Each try reads
- * the slugs anew, so only a writer creating answers faster than that could
- * exhaust it; then the import fails whole rather than loop.
- */
 const SLUG_ATTEMPTS = 5;
 
-/** Two answers are the same answer when they differ only in whitespace. */
 const collapse = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 export const importAnswersOp = defineOperation({
@@ -1001,8 +922,6 @@ export const importAnswersOp = defineOperation({
 	summary: `Import rows of a past questionnaire (question and answer, up to ${IMPORT_ROWS_MAX}) as unpublished draft answers in a category, at a tier (default request), in one locale. A row whose question the library already has is never overwritten: it is a duplicate when the answer is the same, a conflict when it differs, and the conflicts are listed. With dryRun nothing is written and the result is what a real run would give.`,
 	role: 'approver',
 	scope: 'content:write',
-	// Everything it creates is unpublished, which is the same reason
-	// answers.create needs no confirmation.
 	agent: 'allowed',
 	foreignKeyFields: { answer_category_id_answer_category_id_fk: 'categoryId' },
 	input: z.object({
@@ -1013,7 +932,6 @@ export const importAnswersOp = defineOperation({
 			.array(
 				z.object({
 					row: z.number().int(),
-					// A NUL from a csv would otherwise reach Postgres as a 22021 fault.
 					question: textField(QUESTION_MAX),
 					answer: textField(TRANSLATION_MAX)
 				})
@@ -1035,19 +953,13 @@ export const importAnswersOp = defineOperation({
 			.select({ id: answerCategory.id })
 			.from(answerCategory)
 			.where(eq(answerCategory.id, input.categoryId));
-		// Checked for a dry run too: it must refuse what a real run would.
 		if (!category) throw new OpError('invalid', { field: 'categoryId', detail: 'not found' });
 
-		// One import at a time, until it commits: a second (a double submit of the
-		// form, say) then reads the first's answers below as the library's and
-		// counts them as duplicates, rather than creating each answer again.
+		// Held to the commit: a double submit then sees the first import's answers as duplicates.
 		if (!input.dryRun) {
 			await ctx.db.execute(sql`SELECT pg_advisory_xact_lock(${lockKey(IMPORT_LOCK)})`);
 		}
 
-		// What the library already says in this locale, by normalised question:
-		// canonical questions and variants alike, each as the answer they lead to.
-		// The answer's text is read later, for the answers a row collides with.
 		const known = new Map<string, string>();
 		const canonical = await ctx.db
 			.select({ answerId: answerTranslation.answerId, question: answerTranslation.question })
@@ -1058,7 +970,6 @@ export const importAnswersOp = defineOperation({
 			.select({ answerId: answerVariant.answerId, normalized: answerVariant.normalized })
 			.from(answerVariant)
 			.where(eq(answerVariant.locale, input.locale));
-		// A canonical question names its own answer, not one it is a variant of.
 		for (const row of variants) {
 			if (!known.has(row.normalized)) known.set(row.normalized, row.answerId);
 		}
@@ -1087,9 +998,6 @@ export const importAnswersOp = defineOperation({
 			else fresh.push({ question, answer: text });
 		}
 
-		// A collision is a duplicate when the library says the same, whitespace
-		// aside, and a conflict when it says something else (or nothing in this
-		// locale, for an answer found by a variant).
 		const texts = new Map(
 			colliding.length === 0
 				? []
@@ -1107,7 +1015,6 @@ export const importAnswersOp = defineOperation({
 							)
 					).map((row) => [row.answerId, row.text])
 		);
-		// Named after the loop, in one read for every conflict listed.
 		const conflicts: { row: number; answerId: string }[] = [];
 		for (const item of colliding) {
 			if (collapse(texts.get(item.answerId) ?? '') === collapse(item.text)) {
@@ -1122,11 +1029,8 @@ export const importAnswersOp = defineOperation({
 
 		result.created = fresh.length;
 		if (!input.dryRun && fresh.length > 0) {
-			// Made from the row's own question: the translation is in `locale`,
-			// which need not be the default one `createSlug` would read. A
-			// question with no letters in it (all CJK, say) still needs an address.
-			// A slug another transaction took after it was read (an answer created
-			// meanwhile) is chosen again from a fresh read, which sees it.
+			// Slugs come from the question in `locale`, which `createSlug` would not read; one taken meanwhile
+			// is chosen again from a fresh read.
 			const made: { slug: string; question: string; id: string }[] = [];
 			let pending = fresh;
 			for (let attempt = 0; pending.length > 0; attempt++) {
@@ -1155,7 +1059,6 @@ export const importAnswersOp = defineOperation({
 					...audited(ctx, item.id),
 					meta: {
 						slug: item.slug,
-						// Bounded like every audit name (a cell can hold 2000 characters).
 						name: auditName({ [input.locale]: item.question }),
 						categoryId: input.categoryId,
 						tier: input.tier,

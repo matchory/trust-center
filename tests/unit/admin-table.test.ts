@@ -13,12 +13,6 @@ const row: Row = {
 	createdAt: new Date('2026-09-01T00:00:00Z')
 };
 
-/**
- * `ColumnDef` is a union (display / accessor / group), so `accessorFn` is not a
- * property of every member. The defs this builds are accessor defs; reading
- * them through this shape keeps the assertions honest without widening the
- * function's return type to something `createTable` would not accept.
- */
 type Built = {
 	enableSorting?: boolean;
 	sortFn?: string;
@@ -37,9 +31,7 @@ describe('columnDefsFrom', () => {
 
 		expect(defs[0]!.enableSorting).toBe(false);
 		expect(defs[1]!.enableSorting).toBe(true);
-		// v9's `column_getCanSort` refuses a column with no `accessorFn`, so the
-		// sort value *is* the accessor. A sortable column without one renders a
-		// header button that silently does nothing.
+		// v9 silently refuses to sort a column that has no `accessorFn`.
 		expect(defs[1]!.accessorFn?.(row, 0)).toBe(row.createdAt.getTime());
 	});
 
@@ -57,11 +49,8 @@ describe('columnDefsFrom', () => {
 	});
 
 	it('gives every sortable column the console’s own comparator', () => {
-		// One comparator, not a built-in and not a per-column choice: it dispatches
-		// on the value, which is the only thing that knows whether it is a number.
-		// `alphanumeric` would put `01491…` after `1ccd…` (natural sort), `text`
-		// would order timestamps by digit count, and `basic` would rank `Zebra` above
-		// `acme`.
+		// `alphanumeric` puts `01491…` after `1ccd…`, `text` orders timestamps by digit count and
+		// `basic` ranks `Zebra` above `acme`.
 		const defs = columnDefsFrom<Row>(
 			[
 				{ key: 'requester', header: 'Requester', sortValue: (r) => r.email },
@@ -74,11 +63,7 @@ describe('columnDefsFrom', () => {
 	});
 
 	it('lets a sortable first column keep the search box working', () => {
-		// The global filter reads `searchText` itself — `globalFilterFn` ignores
-		// the cell value — so the first column's accessor exists only to satisfy
-		// v9's eligibility gate. A sort value taking its place must therefore not
-		// turn filtering off, which is what makes the queue's first column
-		// (requester) both searchable and sortable.
+		// v9 filters only a column with an accessor, though `globalFilterFn` reads `searchText` itself.
 		const defs = columnDefsFrom<Row>(
 			[{ key: 'requester', header: 'Requester', sortValue: (r) => r.email }],
 			(r) => r.email

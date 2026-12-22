@@ -13,24 +13,17 @@
 
 	let requestPath = $derived(localizePath('/request', data.locale));
 
-	// Whole hours read as hours; anything else stays in minutes rather than
-	// being rounded into a promise the link does not keep.
 	let lifetime = $derived(
 		data.linkTtlMinutes >= 60 && data.linkTtlMinutes % 60 === 0
 			? m.portal_request_hours({ count: data.linkTtlMinutes / 60 })
 			: m.portal_request_minutes({ count: data.linkTtlMinutes })
 	);
 
-	// Kit types `form` as every action's result with the others' keys optional,
-	// so the refusal is told apart by its own key having a value.
-	// The link sits inside the sentence, wherever the language puts it.
 	let retry = $derived(m.portal_request_help_retry({ link: '\u0001' }).split('\u0001'));
 
 	let refused = $derived(form?.field !== undefined ? form : null);
 	let resumeRefused = $derived(form?.resumeField ?? null);
 
-	// Spec §6.9: every duration here is a configured value, and the review step
-	// names a time only when the operator has set one.
 	function steps(sent: boolean) {
 		return [
 			{
@@ -44,8 +37,7 @@
 			},
 			{
 				title: m.portal_request_step_review(),
-				// No time set, no line: "we email you when it is decided" would be false
-				// for a request a rule declines at verification, which mails nobody.
+				// Promise nothing: a request that a rule declines is never emailed a decision.
 				detail:
 					data.responseDays === null
 						? undefined
@@ -61,9 +53,6 @@
 		];
 	}
 
-	// The form and the panel side by side from 900px, the panel level with the
-	// top of the page's own content (P2). Narrower, the panel follows the form:
-	// the form is the task.
 	const LAYOUT =
 		'grid items-start gap-12 pt-4 min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,360px)] min-[900px]:gap-[72px]';
 </script>
@@ -88,8 +77,6 @@
 {#if form?.submitted}
 	<div class={LAYOUT}>
 		<div>
-			<!-- "If … can receive mail" is deliberate: this page must not say
-			     whether the address is known (spec §6.9). -->
 			<RequestSubmitted
 				data-testid="request-submitted"
 				helpTestid="request-help"
@@ -100,8 +87,6 @@
 				contactEmail={data.branding.contactEmail}
 			>
 				{@render spamHelp()}
-				<!-- Sending again, not the resume form: that form helps only an address
-				     confirmed before, and a first request has confirmed nothing. -->
 				<li>
 					{retry[0]}<a href={requestPath} class="p-link">
 						{m.portal_request_help_retry_link()}
@@ -116,8 +101,6 @@
 		/>
 	</div>
 {:else if form?.resumed}
-	<!-- No steps panel: a returning visitor is signing back in, not starting
-	     the request the panel walks through. -->
 	<RequestSubmitted
 		data-testid="resume-submitted"
 		helpTestid="resume-help"
@@ -134,9 +117,6 @@
 		</li>
 	</RequestSubmitted>
 {:else if data.mailOff}
-	<!-- No mail server: every step after the form is a link by email, and an
-	     unconfirmed request never reaches the console. A form that cannot lead
-	     anywhere is not offered; the notice says why and whom to write to. -->
 	<header class="max-w-[620px]">
 		<h1 class="max-w-[18ch] p-title text-balance">{m.portal_request_title()}</h1>
 		<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
@@ -145,11 +125,6 @@
 	<div class={LAYOUT}>
 		<div class="grid gap-14">
 			{#if data.resume}
-				<!--
-					Arrived here from the /access redirect, so lead with the account of
-					what happened and with the form that fixes it. Filing a second
-					request is the answer to a different question, and it is still below.
-				-->
 				<div class="grid gap-8">
 					<header>
 						<h1 class="max-w-[18ch] p-title text-balance">{m.resume_notice_title()}</h1>
@@ -193,9 +168,6 @@
 	</div>
 
 	{#if !data.resume}
-		<!-- After the panel, not inside the form's column: narrow, the order is
-		     the form, what happens next, then this. Wide, the same grid keeps it
-		     under the form. -->
 		<div class={LAYOUT}>
 			<ResumeForm refusedField={resumeRefused} class="mt-14 border-t border-line pt-8" />
 		</div>

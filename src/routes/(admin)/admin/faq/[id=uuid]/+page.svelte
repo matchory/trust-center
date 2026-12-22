@@ -40,7 +40,6 @@
 	] as const);
 	const isCited = (kind: string, id: string) =>
 		data.answer.references.some((item) => item.kind === kind && item.targetId === id);
-	// The saved mappings, then two blank rows to add to; blank rows are no mapping.
 	const frameworkRows = $derived([
 		...data.answer.frameworkRefs,
 		{ framework: FRAMEWORKS[0], ref: '' },
@@ -56,8 +55,6 @@
 
 <PageHeader title={data.breadcrumb} />
 
-<!-- Either form refused because the record changed since this page loaded:
-     a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <div class="mb-8">
@@ -73,8 +70,6 @@
 	</DescriptionList>
 </div>
 
-<!-- Both change what the answer may be used for, so a page loaded before a
-     newer edit is refused rather than overwriting it. -->
 <div class="mb-8 grid max-w-lg gap-3">
 	<form method="POST" action="?/markReviewed" use:enhance={guardSubmit}>
 		<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
@@ -111,15 +106,11 @@
 </div>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<SlugField value={data.answer.slug} {form} />
 
-			<!-- The one way this field fails: the category was deleted after the page
-			     loaded, and the operation names the field (`foreignKeyFields`). -->
 			<Field
 				label={m.admin_category()}
 				error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
@@ -197,8 +188,6 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}
@@ -298,8 +287,6 @@
 	<input type="hidden" name="expectedUpdatedAt" value={data.answer.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
-			<!-- One way this fails: a target deleted after the page loaded, which the
-			     operation names as `references`. -->
 			<Field
 				label={m.admin_answer_references()}
 				error={form?.field === 'references' ? m.admin_error_missing_reference() : null}

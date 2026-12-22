@@ -5,10 +5,8 @@ import { recordEvent } from '../audit';
 import { scimSecret } from '../db/schema';
 import type { Db } from '../db';
 
-/** Two, so the secret can be replaced at the IdP without provisioning stopping. */
 export const LIVE_SECRET_LIMIT = 2;
 
-/** Returns the secret exactly once: only its SHA-256 is stored. */
 export async function createScimSecret(
 	db: Db,
 	input: { staffId: string }
@@ -16,8 +14,7 @@ export async function createScimSecret(
 	const secret = 'tcsc_' + randomBytes(32).toString('base64url');
 
 	return db.transaction(async (tx) => {
-		// There is no parent row to lock, and two creations that each counted one
-		// live secret would leave three. The mode conflicts with itself.
+		// No parent row to lock, and two concurrent creations could both pass the limit.
 		await tx.execute(sql`LOCK TABLE ${scimSecret} IN SHARE ROW EXCLUSIVE MODE`);
 		const live = await tx.$count(scimSecret, isNull(scimSecret.revokedAt));
 		if (live >= LIVE_SECRET_LIMIT) return 'limit';
@@ -37,7 +34,6 @@ export async function createScimSecret(
 	});
 }
 
-/** True when the secret exists; one already revoked records no second event. */
 export async function revokeScimSecret(
 	db: Db,
 	input: { id: string; staffId: string }
@@ -73,7 +69,6 @@ export async function listScimSecrets(db: Db) {
 		.orderBy(desc(scimSecret.createdAt));
 }
 
-/** The live secret presented, or null for one that is unknown or revoked alike. */
 export async function resolveScimSecret(db: Db, presented: string): Promise<{ id: string } | null> {
 	const [row] = await db
 		.select({ id: scimSecret.id })
@@ -81,7 +76,6 @@ export async function resolveScimSecret(db: Db, presented: string): Promise<{ id
 		.where(and(eq(scimSecret.secretHash, tokenDigest(presented)), isNull(scimSecret.revokedAt)));
 	if (!row) return null;
 
-	// Coarsened to five minutes: a sync cycle is many calls on one row.
 	await db
 		.update(scimSecret)
 		.set({ lastUsedAt: sql`now()` })

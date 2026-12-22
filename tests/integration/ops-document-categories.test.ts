@@ -6,11 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The document category operations (operations spec §Operations): the console's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check and the agent modes the console never needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -40,9 +35,6 @@ const documents: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Documents go first, whatever category they sit in: the file deletes only
-	// what it created, and a category's cascade must not be what removes them.
-	// Their files cascade from the document.
 	if (documents.length > 0) {
 		await db.delete(schema.document).where(inArray(schema.document.id, documents));
 	}
@@ -342,8 +334,6 @@ describe('document category operations', () => {
 		}
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
 	it('a position outside the column is invalid on create and on update', async () => {
 		const id = await person();
 		expect(
@@ -370,8 +360,6 @@ describe('document category operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a category
-// is created from its name, and its events name it.
 describe('a document category is named by its name', () => {
 	const unique = () => `Verträge ${randomUUID().slice(0, 8)}`;
 	const create = (actor: Actor, translations: Record<string, Record<string, string>>) =>

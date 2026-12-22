@@ -26,8 +26,6 @@
 
 <EgressOffNotice enabled={data.egressEnabled} />
 
-<!-- The operator chooses what their channel contains; they are told what they
-     are choosing (spec §9.1). -->
 {#each data.highFrequency as entry (entry.pattern)}
 	<p
 		data-testid="endpoint-high-frequency"
@@ -48,8 +46,6 @@
 				<Input data-testid="endpoint-name" name="name" value={data.endpoint.name} required />
 			</Field>
 
-			<!-- The full URL appears here and on no other page: this is the form that
-			     edits it (spec §11). -->
 			<Field label={m.admin_integrations_url()}>
 				<Input
 					data-testid="endpoint-url"
@@ -112,9 +108,6 @@
 					</p>
 				{/if}
 
-				<!-- Skip first: a channel flooded with a day of stale notices is worse
-				     than a gap (spec §5.5). No count beside it: a disabled endpoint is
-				     left out of fan-out, so the pending rows understate what is skipped. -->
 				<form
 					method="POST"
 					action="?/enable"
@@ -164,7 +157,6 @@
 			{/if}
 
 			{#if form?.secret}
-				<!-- Revealed by an action, never carried in the page's load payload. -->
 				<p data-testid="endpoint-secret" class="font-mono text-sm break-all">{form.secret}</p>
 			{:else if !data.signingKeyConfigured}
 				<p class="text-sm text-ink-muted">{m.admin_integrations_secret_missing()}</p>

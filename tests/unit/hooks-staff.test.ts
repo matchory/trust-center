@@ -2,7 +2,6 @@ import { isHttpError } from '@sveltejs/kit';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyHandleEnv, fakeEvent, fakeResolve } from '../helpers/hooks';
 
-// The session lookup is stubbed by token, so no database is needed.
 vi.mock('../../src/lib/server/auth/session', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/session')>()),
 	validateStaffSession: vi.fn(async (_db: unknown, token: string) =>

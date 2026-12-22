@@ -12,7 +12,6 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 			defaultLocale: getConfig().defaultLocale
 		})
 	]);
-	// An empty section is not a page (spec §6.1).
 	if (!sections.includes('faq')) error(404, 'Not found');
 
 	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });

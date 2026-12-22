@@ -24,11 +24,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 const secretId = z.string().uuid();
 
 export const actions: Actions = {
-	/**
-	 * A plain native POST from the page, never `use:enhance`, for the reason
-	 * `addSecret` on an API client's page records: the secret exists in this
-	 * response and nowhere else, and dismissing it must be a real navigation.
-	 */
 	createSecret: async ({ locals }) => {
 		const staff = requireAdmin(locals);
 
@@ -37,7 +32,6 @@ export const actions: Actions = {
 			return fail<AdminActionFailure>(400, { field: 'secret', message: 'limit' });
 		}
 
-		// Returned to the page, never persisted and never logged.
 		return { secret: created.secret };
 	},
 

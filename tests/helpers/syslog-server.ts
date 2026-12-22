@@ -17,24 +17,13 @@ const INSTALL_HINT =
 	'Install OpenSSL 1.1.1 or newer — `openssl req` must support `-addext` — and re-run. ' +
 	'See README.md, "Developing".';
 
-/** Checked once per worker: the probe costs a process spawn, and `selfSigned`
- * is called at module scope by every file that needs TLS material. */
 let opensslChecked = false;
 
-/**
- * `openssl` is a prerequisite of this file — not of the application, which
- * shells out to nothing. Declared here because `execFileSync` reports a
- * missing binary as a bare ENOENT spawn error attributed to whichever test
- * touched it first, which reads as a broken syslog adapter rather than as a
- * missing tool, and because a build old enough to lack `req -addext` (before
- * 1.1.1) still answers `openssl version` perfectly happily.
- */
+/** `openssl version` is not enough: builds before 1.1.1 lack `req -addext`. */
 function requireOpenssl(): void {
 	if (opensslChecked) return;
 
-	// spawnSync rather than execFileSync: `req -help` writes its flag list to
-	// *stderr*, and some builds exit non-zero for a help request, so neither
-	// the status nor stdout alone answers the question.
+	// `req -help` writes to stderr, and some builds exit non-zero.
 	const probe = spawnSync('openssl', ['req', '-help'], { encoding: 'utf8' });
 
 	if (probe.error) {
@@ -50,8 +39,6 @@ function requireOpenssl(): void {
 	opensslChecked = true;
 }
 
-/** A self-signed certificate that is also its own CA, so a test can pass it as
- * `ca` and exercise private-CA verification without a signing chain. */
 export function selfSigned(commonName: string): Material {
 	requireOpenssl();
 
@@ -82,40 +69,20 @@ export function selfSigned(commonName: string): Material {
 
 export interface SyslogServer {
 	port: number;
-	/** Complete RFC 6587 frames, unframed back into messages. */
 	messages: string[];
-	/** TCP connections accepted, counted before any handshake. An adapter that
-	 * rejects a batch without opening a socket is the only way this stays zero,
-	 * and unlike `messages` it cannot be zero merely because a discarded write
-	 * never reached the wire. */
+	/** Counted before any handshake, so zero proves that no socket was opened. */
 	connections: () => number;
-	/** Destroys the socket mid-stream once n complete frames have arrived, for
-	 * the write-failure test. Zero closes on the first byte, which for a TLS
-	 * client is its ClientHello — a receiver that refuses to negotiate. */
+	/** Zero closes on the first byte, which for a TLS client is its ClientHello. */
 	closeAfter: (frames: number) => void;
-	/** Closes the socket *gracefully* once n complete frames have arrived: a FIN
-	 * and no reset, which is how a receiver that hits a parse error gives up.
-	 * The client sees no error at all, so this is the shape a sink can most
-	 * easily record as delivered when it was not. */
+	/** A FIN and no reset: the client sees no error. */
 	endAfter: (frames: number) => void;
-	/** Resets the connection when the *client* half-closes, so the whole batch
-	 * has been taken and parsed first: a receiver ending the batch with
-	 * `SO_LINGER 0` or an abrupt `destroy()` instead of a clean `end()`, which
-	 * is §13's reset-*after*-the-write case. `closeAfter` is the reset during
-	 * it, and the two must map to the same reason for different reasons. */
 	resetOnClientEnd: () => void;
 	close: () => Promise<void>;
 }
 
-/**
- * A receiver on loopback that un-frames RFC 6587 octet counting, so the tests
- * assert what a real syslog server would parse rather than what the adapter
- * believes it wrote.
- */
 export async function startSyslogServer(
 	options: {
 		tls?: Material;
-		/** Set to require a client certificate, for the mutual-TLS test. */
 		requireClientCert?: Material;
 	} = {}
 ): Promise<SyslogServer> {
@@ -125,13 +92,8 @@ export async function startSyslogServer(
 	let closeAtFrame = Infinity;
 	let endAtFrame = Infinity;
 	let resetWhenClientEnds = false;
-	// The raw TCP socket, captured before any handshake. A TLSSocket's own
-	// `resetAndDestroy` throws ERR_INVALID_HANDLE_TYPE — an RST is a property of
-	// the transport, not of the TLS session — and the server's own `connection`
-	// event is the documented public way to hold the transport for both server
-	// kinds. Only the most recent one is kept, which is sound because the
-	// adapter opens one connection per batch and closes it: a test that ships
-	// two batches concurrently would have to pair them properly.
+	// A TLSSocket's own `resetAndDestroy` throws ERR_INVALID_HANDLE_TYPE, so the raw socket is
+	// kept. Only the latest: the adapter opens one connection per batch.
 	let transport: Socket | undefined;
 
 	const onConnection = (socket: NodeJS.ReadWriteStream & { destroy: () => void }) => {
@@ -167,9 +129,7 @@ export async function startSyslogServer(
 		});
 		socket.on('close', () => open.delete(socket));
 		socket.on('error', () => undefined);
-		// The client's FIN is the point at which every byte of the batch has
-		// arrived, so resetting here is unambiguously "after the write" — no
-		// dependence on socket buffer sizes or on scheduling.
+		// The client's FIN means every byte has arrived, so this reset is always after the write.
 		socket.on('end', () => (resetWhenClientEnds ? raw?.resetAndDestroy() : undefined));
 	};
 
@@ -186,8 +146,6 @@ export async function startSyslogServer(
 			)
 		: createTcpServer(onConnection);
 
-	// On the raw server rather than in the connection handler, so a TLS
-	// connection counts even when its handshake never completes.
 	server.on('connection', (socket: Socket) => {
 		accepted += 1;
 		transport = socket;
@@ -204,9 +162,7 @@ export async function startSyslogServer(
 		closeAfter: (frames) => (closeAtFrame = frames),
 		endAfter: (frames) => (endAtFrame = frames),
 		resetOnClientEnd: () => (resetWhenClientEnds = true),
-		// Sockets are destroyed rather than waited on: `close()` fires its
-		// callback only once every connection has ended, so a socket the adapter
-		// abandoned on a failed batch would hang the suite's afterEach.
+		// `close()` waits for every connection, and one a failed batch abandoned never ends.
 		close: () =>
 			new Promise((resolve) => {
 				for (const socket of open) socket.destroy();

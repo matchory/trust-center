@@ -12,9 +12,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Serial: publishes documents, changes branding and asserts absence. The discovery files name no
-// document and no console path beyond /admin; security.txt needs a contact saved within a year.
-
 const DAY = 24 * 60 * 60 * 1000;
 
 let db: Db;
@@ -65,7 +62,6 @@ test('robots.txt and the sitemap name sections only, and no console path beyond 
 		.filter((line) => line.startsWith('Disallow:'))
 		.map((line) => line.slice('Disallow:'.length).trim());
 	expect(disallowed).toContain('/admin');
-	// The staff area is named once, at its root, and nothing beneath it is.
 	expect(disallowed.filter((path) => path.startsWith('/admin'))).toEqual(['/admin']);
 
 	const sitemap = await request.get('/sitemap.xml');
@@ -73,14 +69,12 @@ test('robots.txt and the sitemap name sections only, and no console path beyond 
 	const body = await sitemap.text();
 	const locs = [...body.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1]!);
 	const hrefs = [...body.matchAll(/href="([^"]*)"/g)].map((match) => match[1]!);
-	// Always listed, so an empty sitemap fails rather than passes.
 	expect(locs).toContain(`${baseURL}/en`);
 	expect(locs).toContain(`${baseURL}/en/request`);
 
 	const section = new RegExp(
 		`^${baseURL}/(de|en)(/(documents|controls|subprocessors|faq|updates|subscribe|request))?$`
 	);
-	// The gated and unpublished first: a listed document is a leak by name.
 	for (const slug of [slugs.request, slugs.nda, slugs.draft, slugs.public]) {
 		expect(body).not.toContain(slug);
 	}
@@ -99,7 +93,6 @@ test('security.txt is served only while its contact was saved less than a year a
 		expect(left).toBeGreaterThan(0);
 		expect(left).toBeLessThanOrEqual(366 * DAY);
 
-		// The same contact saved thirteen months ago: an expired file is not served.
 		const [row] = await db.select().from(setting).where(eq(setting.key, BRANDING_SETTING_KEY));
 		const savedAt = new Date(Date.now() - 396 * DAY).toISOString();
 		await db

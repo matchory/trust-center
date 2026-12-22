@@ -29,10 +29,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs. The
-// audit meta, including `evidenceIds` rather than the form's `evidence`, is
-// the operation's, which kept the console's shape.
 export const actions: Actions = {
 	saveMeta: formAction(updateControlOp, {
 		read: (form, event) => ({
@@ -43,7 +39,6 @@ export const actions: Actions = {
 			status: form.get('status'),
 			position: Number(form.get('position') ?? 0),
 			published: form.get('published') === 'on',
-			// The complete set every time, so an empty selection clears it.
 			evidence: form.getAll('evidence').map(String)
 		}),
 		fallbackField: 'slug'
@@ -58,8 +53,6 @@ export const actions: Actions = {
 		fallbackField: 'title'
 	}),
 
-	// Either way the operator lands on the list: a second click, or a tab left
-	// open after somebody else deleted the control, records nothing.
 	remove: formAction(deleteControlOp, {
 		read: (_form, event) => ({ id: event.params.id }),
 		onSuccess: (_result, event) =>

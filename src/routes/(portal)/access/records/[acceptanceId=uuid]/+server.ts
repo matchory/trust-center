@@ -10,16 +10,6 @@ import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { getStorage, StorageObjectNotFound } from '#lib/server/storage/index.ts';
 import type { RequestHandler } from './$types';
 
-/**
- * A requester's own acceptance record (§10.3), on the same terms as a gated
- * document: the storage key never appears in a URL, the read is audited, and an
- * acceptance belonging to somebody else is not found rather than forbidden.
- *
- * It sits under `/{locale}/access` for the reason `serveDocumentFile` gives —
- * that is the path the requester cookie is scoped to. The subtree's layout
- * guard does not run for endpoints, so the ownership check here is the only one
- * there is.
- */
 export const GET: RequestHandler = async (event) => {
 	refuseForeignNavigation(event);
 	const { params, request, locals } = event;
@@ -53,8 +43,6 @@ export const GET: RequestHandler = async (event) => {
 		.where(
 			and(
 				eq(ndaAcceptance.id, params.acceptanceId),
-				// Ownership is part of the lookup, not a check after it: a record is
-				// the signatory's own and nobody else's.
 				eq(ndaAcceptance.requesterId, requester.id),
 				isNotNull(ndaAcceptance.recordPdfKey)
 			)
@@ -73,7 +61,6 @@ export const GET: RequestHandler = async (event) => {
 		size = stat.size;
 		body = await storage.stream(row.storageKey);
 	} catch (cause) {
-		// A row without its object is an operator problem, not a visitor one.
 		if (cause instanceof StorageObjectNotFound) error(404, 'Not found');
 		throw cause;
 	}

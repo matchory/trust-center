@@ -18,14 +18,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const [names, requirements, templates, blocked] = await Promise.all([
 		groupNames(db, locals.locale),
 		grantRequirements(db, grant.id),
-		// For the names and each agreement's renderability, so the list reads as
-		// agreements rather than as uuids.
 		listTemplates(db, config.locales),
-		// §4's shared predicate, asked for one grant. It reads every required
-		// requirement row to answer, which is more than this page needs — but a
-		// second, narrower implementation of effectiveness is precisely what §4
-		// forbids, and the badge here has to say the same thing as the tile on the
-		// Overview and the row on the list.
 		blockedGrants(db, config.locales)
 	]);
 
@@ -33,7 +26,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	return {
 		grant,
-		// The same string the <h1> shows (spec §7.3).
 		breadcrumb: grant.email,
 		blocked: blocked.get(grant.id) ?? [],
 		groupNames: names,

@@ -42,8 +42,6 @@ describe('parseBranding', () => {
 		});
 	});
 
-	// Per locale, each optional: a locale with no entry shows the product's own
-	// string. The limits are what the overflow sweep measures the home page at.
 	it('keeps the home title and lead per locale, within their limits', () => {
 		const branding = parseBranding({
 			homeTitle: { de: 'Sicherheit bei Nordwind' },
@@ -80,8 +78,7 @@ describe('parseBranding', () => {
 	});
 
 	it('rejects a colour that is not a six-digit hex value', () => {
-		// The value is interpolated into a stylesheet, so anything that could
-		// close a declaration block has to be refused at the boundary.
+		// Interpolated into a stylesheet, so nothing may close the declaration block.
 		expect(() => parseBranding({ primaryColor: 'red; } body { display:none' })).toThrow();
 		expect(() => parseBranding({ primaryColor: '#fff' })).toThrow();
 	});

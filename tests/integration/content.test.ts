@@ -196,7 +196,7 @@ describe('answers', () => {
 		return { id, slug };
 	}
 
-	// Every answer, not only this file's: the assertions read the whole FAQ.
+	// Every answer: the assertions read the whole FAQ.
 	async function cleanup() {
 		await db.delete(answer);
 		await deleteAnswerCategories(db, categories.splice(0));
@@ -209,8 +209,6 @@ describe('answers', () => {
 			de: 'Infrastruktur',
 			en: 'Infrastructure'
 		});
-		// Positioned first, and named only in the default locale: the English
-		// reader gets the German heading, marked as a fallback.
 		const general = await category('general', 0, { de: 'Allgemein' });
 
 		const first = await createAnswer(db, {
@@ -243,8 +241,6 @@ describe('answers', () => {
 	});
 
 	it('lists the answers of a category named only in another locale, under that name as a fallback', async () => {
-		// Neither the reader's locale nor the default: search and presence count
-		// the answer, so the page must not drop it for its heading.
 		const elsewhere = await category('elsewhere', 0, { fr: 'Général' });
 		const id = await createAnswer(db, {
 			slug: 'named-elsewhere',
@@ -276,8 +272,6 @@ describe('answers', () => {
 
 	it('shows only what is published on the public tier', async () => {
 		const { id: categoryId } = await category('general', 0, { de: 'Allgemein' });
-		// Unpublished is the default; published on a gated tier is for those
-		// granted it, never for the public page.
 		const drafted = await createAnswer(db, { slug: 'secret', categoryId, tier: 'public' });
 		const gated = await createAnswer(db, {
 			slug: 'gated',
@@ -316,8 +310,6 @@ describe('updates', () => {
 	});
 
 	it('fills a limit with posts it can list, not with ones nobody translated', async () => {
-		// The newest post has no German and no default-locale text, so it is not
-		// listed. Limited after the fetch it would still take one of two places.
 		for (const [slug, when, locale] of [
 			['oldest', '2026-01-01T00:00:00Z', 'de'],
 			['middle', '2026-03-01T00:00:00Z', 'de'],
@@ -376,8 +368,6 @@ describe('update post subprocessor links', () => {
 			[first, second].sort()
 		);
 
-		// The form submits the complete set every time, so an empty selection
-		// clears it — the same contract `setControlEvidence` already has.
 		await setUpdateSubprocessors(db, postId, []);
 		expect((await getUpdateForAdmin(db, postId))?.subprocessorIds).toEqual([]);
 
@@ -415,11 +405,6 @@ describe('update post subprocessor links', () => {
 });
 
 describe('notice coverage', () => {
-	// Rule 4 lives entirely in the covering-post query, not in `noticeCoverage`
-	// itself — the predicate trusts whatever dates it's handed. If someone
-	// later drops the query's live filter, only a test that goes through the
-	// database (draft, then scheduled, then actually live) can catch it; a
-	// unit test on the pure predicate never touches the query at all.
 	it('clears the addition warning only once the covering post is live', async () => {
 		const stamp = `${Date.now()}-coverage`;
 		const subId = await createSubprocessor(db, {
@@ -438,14 +423,11 @@ describe('notice coverage', () => {
 		const postId = await createUpdate(db, { slug: `link-${stamp}`, kind: 'subprocessor' });
 		await setUpdateSubprocessors(db, postId, [subId]);
 
-		// Draft: publishedAt is null, so nobody has been told anything yet.
 		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBe('addition-unannounced');
 
-		// Scheduled: publishedAt is set but in the future — still not live.
 		await updateUpdate(db, postId, { publishedAt: new Date(Date.now() + 86_400_000) });
 		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBe('addition-unannounced');
 
-		// Live: publishedAt in the past, on/after the subprocessor's startedAt.
 		await updateUpdate(db, postId, { publishedAt: new Date('2026-02-01T00:00:00Z') });
 		expect((await getSubprocessorForAdmin(db, subId))?.coverage).toBeNull();
 

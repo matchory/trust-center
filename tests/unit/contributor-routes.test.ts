@@ -24,9 +24,6 @@ describe('contributorMayReach', () => {
 		}
 	});
 
-	// The hook asks only for `/(admin)/` ids; anything else is not this
-	// function's to refuse, and saying so keeps a caller from mistaking a false
-	// for "outside the console".
 	it('is not a gate outside the console', () => {
 		expect(contributorMayReach('/(portal)/[[locale]]')).toBe(true);
 		expect(contributorMayReach('/(portal)/[[locale]]/documents')).toBe(true);

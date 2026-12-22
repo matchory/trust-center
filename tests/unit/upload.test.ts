@@ -38,9 +38,6 @@ describe('readUpload', () => {
 	});
 
 	it('strips any path from the reported filename', async () => {
-		// The filename is display metadata and a Content-Disposition value; it
-		// never reaches a filesystem path, but a browser-supplied "../" in it
-		// has no business surviving either.
 		const file = new File([new Uint8Array(4)], '../../etc/passwd.pdf', {
 			type: 'application/pdf'
 		});
@@ -55,16 +52,12 @@ describe('readPdfPageCount', () => {
 	});
 
 	it('rejects a document over the page limit', async () => {
-		// The cost of watermarking tracks page count, not bytes: at the
-		// MAX_UPLOAD_MB ceiling, 16,200 pages cost 9.1s and 1.4 GB of resident
-		// memory to serve once, while 100 pages of the same size cost 0.4s and
-		// 77 MB. A byte limit alone admits the first one.
+		// Watermarking costs by page, not by byte: 16,200 pages fit the byte limit and take 9 s and 1.4
+		// GB to serve once.
 		await expect(readPdfPageCount(await blankPdf(12), 10, 1024 * 1024)).rejects.toThrow(/pages/i);
 	});
 
 	it('rejects bytes it cannot parse as a PDF', async () => {
-		// A file we cannot open is one we cannot stamp, and an unstamped gated
-		// download is worse than a refused upload.
 		await expect(readPdfPageCount(new Uint8Array([1, 2, 3]), 10, 1024 * 1024)).rejects.toThrow(
 			/pdf/i
 		);

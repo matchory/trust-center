@@ -17,8 +17,6 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
-	// Neither read feeds the other, so they go together rather than one after
-	// the other — the picker is the larger of the two.
 	const [item, subprocessors] = await Promise.all([
 		getUpdateForAdmin(db, params.id),
 		listSubprocessorOptions(db)
@@ -33,12 +31,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-/**
- * An empty datetime-local means "not published", not an invalid date. A filled
- * one is read as the console always read it and handed on as ISO; one that is
- * no date at all goes through as typed, for the operation to refuse on
- * `publishedAt`.
- */
 function publishedAt(value: FormDataEntryValue | null): string | null {
 	const raw = String(value ?? '').trim();
 	if (!raw) return null;
@@ -46,14 +38,6 @@ function publishedAt(value: FormDataEntryValue | null): string | null {
 	return Number.isNaN(date.getTime()) ? raw : date.toISOString();
 }
 
-/**
- * A text past `TRANSLATION_MAX`, which the input's schema refuses on
- * `translations.<locale>.<field>`, as the page shows it: under the form,
- * naming its locale, since it may sit in a tab the operator never opened. The
- * console set no bound before the operation did, so a post may already hold
- * one; the default mapping would answer `translations`, which the page shows
- * nowhere.
- */
 function asTheUpdatePageReadsIt(cause: OpError) {
 	if (cause.code !== 'invalid' || cause.reason !== 'too_long' || !cause.field) return;
 	const [top, locale, field] = cause.field.split('.');
@@ -61,8 +45,6 @@ function asTheUpdatePageReadsIt(cause: OpError) {
 	return fail<AdminActionFailure>(400, { field, locale, message: 'too-long' });
 }
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
 	saveMeta: formAction(updateUpdateOp, {
 		read: (form, event) => ({
@@ -86,8 +68,6 @@ export const actions: Actions = {
 		fallbackField: 'title'
 	}),
 
-	// Either way the operator lands on the list: a second click, or a tab left
-	// open after somebody else deleted the update, records nothing.
 	remove: formAction(deleteUpdateOp, {
 		read: (_form, event) => ({ id: event.params.id }),
 		onSuccess: (_result, event) =>

@@ -28,10 +28,8 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
 	await db.delete(accessRule).where(like(accessRule.pattern, '%.e2e-rule.example'));
-	// The grant-duration setting is global: leaving it behind would silently
-	// shorten the default term for every other spec sharing this database.
+	// Global settings: every other spec shares them.
 	await db.delete(setting).where(eq(setting.key, GRANT_DEFAULT_DAYS_SETTING_KEY));
-	// The two portal settings are global as well; put them back as they were.
 	for (const key of PORTAL_SETTING_KEYS) await db.delete(setting).where(eq(setting.key, key));
 	if (previousPortalSettings.length > 0) {
 		await db.insert(setting).values(previousPortalSettings);
@@ -39,7 +37,6 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-/** A live grant held by a requester nobody else's fixture will collide with. */
 async function seedGrant(): Promise<{ grantId: string; email: string }> {
 	const email = `grant-${randomUUID()}@grants.example`;
 
@@ -86,15 +83,11 @@ test('a new rule appears in the list and is stored as written', async ({ page })
 	await expect(page.getByText(pattern)).toBeVisible();
 
 	const [row] = await db.select().from(accessRule).where(eq(accessRule.pattern, pattern));
-	// `nda` is storable and not yet granted, so an operator naming it must find
-	// it still named when they come back.
 	expect(row).toMatchObject({ action: 'auto_approve', priority: 10 });
 	expect(await ruleTiers(db, row!.id)).toEqual(['nda', 'request']);
 });
 
 test('a pattern that could never match is refused at entry', async ({ page }) => {
-	// Rejected here rather than discovered at decision time, when a stranger is
-	// being handed documents.
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/rules/new');
 
@@ -114,7 +107,6 @@ test('revoking a grant shows it as revoked and stamps the row', async ({ page })
 	await gotoAdmin(page, '/de/admin/grants');
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Aktiv');
 
-	// Behind the row's `…` since `REDESIGN-ROW-AFFORDANCES`.
 	await page.getByTestId(`grant-actions-${grantId}`).click();
 	await page.getByTestId(`grant-revoke-${grantId}`).click();
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Widerrufen');
@@ -123,15 +115,11 @@ test('revoking a grant shows it as revoked and stamps the row', async ({ page })
 	expect(row!.revokedAt).not.toBeNull();
 	expect(row!.revokedByStaffId).not.toBeNull();
 
-	// One action left, so the row shows it as itself rather than behind a menu.
 	await expect(page.getByTestId(`grant-open-${grantId}`)).toBeVisible();
 	await expect(page.getByTestId(`grant-actions-${grantId}`)).toHaveCount(0);
 });
 
 test('a row with several actions keeps them in a menu a keyboard can work', async ({ page }) => {
-	// `REDESIGN-ROW-AFFORDANCES`: an active grant has two actions, Open and
-	// Revoke, so they sit behind A4's `…`. The menu is a popover, so it is not
-	// clipped by the table's scrolling card and the browser does the keyboard.
 	const { grantId, email } = await seedGrant();
 
 	await signInAsAdmin(page);
@@ -147,10 +135,7 @@ test('a row with several actions keeps them in a menu a keyboard can work', asyn
 	await expect(open).toBeVisible();
 	await expect(page.getByTestId(`grant-revoke-${grantId}`)).toBeVisible();
 
-	// Placed against its own button, by an anchor named for this menu alone: a
-	// browser with `position-area` but no implicit popover anchor put it in the
-	// window's corner. Right edges aligned, and directly below the button, or
-	// directly above it where the window has no room below.
+	// Without an anchor named for this menu, some browsers put the popover in the window's corner.
 	const menu = page.locator(':popover-open');
 	await expect(trigger).toHaveCSS('anchor-name', /^--row-menu-/);
 	await expect(menu).toHaveCSS(
@@ -167,14 +152,10 @@ test('a row with several actions keeps them in a menu a keyboard can work', asyn
 		`menu at ${JSON.stringify(placed)} is not next to its button at ${JSON.stringify(button)}`
 	).toBe(true);
 
-	// Tab moves from the button into the menu, and each entry says which grant
-	// it is about.
 	await page.keyboard.press('Tab');
 	await expect(open).toBeFocused();
 	await expect(open).toHaveAccessibleName(`Open: ${email}`);
 
-	// The table with its menu open, checked where the menu lives. Scoped to the
-	// table: what is under test is the row action column, not the whole page.
 	const { violations } = await new AxeBuilder({ page })
 		.include('table')
 		.withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'])
@@ -194,7 +175,6 @@ test('the grant duration setting overrides the environment default', async ({ pa
 	await page.getByTestId('access-save').click();
 	await expect(page.getByTestId('access-saved')).toBeVisible();
 
-	// Reloaded from the setting, not from ACCESS_GRANT_DEFAULT_DAYS.
 	await page.reload();
 	await expect(page.getByTestId('access-grant-default-days')).toHaveValue('14');
 });
@@ -214,7 +194,6 @@ test('the response time and the personal-email notice persist across a reload', 
 	await expect(page.getByTestId('access-response-time')).toHaveValue('2');
 	await expect(page.getByTestId('access-refuses-personal-email')).toBeChecked();
 
-	// And back to none, which is a value of its own and not an absent field.
 	await page.getByTestId('access-response-time').selectOption('');
 	await page.getByTestId('access-refuses-personal-email').uncheck();
 	await page.getByTestId('access-save').click();

@@ -1,11 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
 
-	/**
-	 * Why nothing is being delivered. A configured endpoint that delivers
-	 * nothing otherwise looks like a bug, and both integrations pages have to
-	 * say so — one component so the two cannot come to say it differently.
-	 */
 	let { enabled }: { enabled: boolean } = $props();
 </script>
 

@@ -32,20 +32,8 @@ afterAll(async () => {
 });
 
 /**
- * Every mail an earlier file left pending is due *now*, and a drain in this
- * file claims it: one extra `mail send` span, one extra `sent`. That is the
- * whole of MAIL-SPAN-FLAKE — `recordingSpans()` already resets the exporter per
- * test, so the surplus span is a surplus *send*, not a stale recording. It
- * needed a file shuffle to put such a file first and a test shuffle to put the
- * telemetry case ahead of the `attachments` block whose sweep used to hide it:
- * seed 3 over the whole suite drained `expiry.test.ts`'s leftover
- * `grant_expiring` row and read two spans where the case asserts one.
- *
- * Backing those rows off rather than deleting rows this file did not create,
- * because a table-wide sweep here is what turned one file's leftovers into
- * another file's failure elsewhere in this suite. It is also the queue's own
- * idiom: `drainOutbox` moves `next_attempt_at` by five minutes to claim a row.
- * An hour, so a slow run cannot walk back into the window.
+ * Mail that earlier files left pending is due now, and a drain here would send it and break the
+ * exact counts. Backed off rather than deleted: the rows are not this file's.
  */
 beforeEach(async () => {
 	await db
@@ -131,8 +119,6 @@ describe('drainOutbox', () => {
 		});
 
 		expect(body).toContain('https://t.example/xyz');
-		// German, because that is what the row says — not the ambient locale of
-		// whatever request happened to run last.
 		expect(body).toContain('Trust Center');
 		expect(body).toMatch(/Bestätigen|einmalig/);
 	});
@@ -145,17 +131,13 @@ describe('drainOutbox', () => {
 		const row = await rowFor(to);
 		expect(row?.status).toBe('pending');
 		expect(row?.attempts).toBe(1);
-		// The reason, never the thrown message: that is the server's sentence,
-		// and a bounce's names its recipient (issue #11).
 		expect(row?.lastError).toBe('other');
-		// Backed off, so the next tick does not immediately retry it.
 		expect(row!.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
 	});
 
 	it('gives up after the attempt ceiling and marks the mail failed', async () => {
 		const to = await enqueueOne();
 
-		// Drive it to the ceiling rather than waiting out five backoffs.
 		await db.update(outboundEmail).set({ attempts: 4 }).where(eq(outboundEmail.to, to));
 
 		await drainOutbox(db, { limit: 50, mailer: mailerThat('fail').adapter, from: FROM, storage });
@@ -164,8 +146,6 @@ describe('drainOutbox', () => {
 	});
 
 	it('does not hand the same row to two concurrent drains', async () => {
-		// The whole point of FOR UPDATE SKIP LOCKED. Without it two replicas both
-		// send, and the recipient gets the same magic link twice.
 		const to = await enqueueOne();
 		const first = mailerThat('succeed');
 		const second = mailerThat('succeed');
@@ -180,14 +160,8 @@ describe('drainOutbox', () => {
 	});
 
 	/**
-	 * The claim stamp is what stops a drain that dies mid-send from having its
-	 * mail sent again by the very next tick. The seam is a mailer whose `send`
-	 * stays unsettled until the test lets it go: `drainOutbox` calls `send` only
-	 * after the claim transaction has committed, so while it hangs the row is in
-	 * exactly the state a crashed process leaves behind — claimed, committed,
-	 * unlocked, not yet marked sent. A second drain then runs against that state.
-	 * The first drain is released afterwards, so its row ends `sent` and nothing
-	 * is left in flight for a later test to claim.
+	 * `send` runs after the claim commits, so while it hangs the row is as a crashed process leaves
+	 * it. Released at the end, so no later test claims it.
 	 */
 	it('does not hand a claimed row to the next drain while its send is in flight', async () => {
 		const to = await enqueueOne();
@@ -232,10 +206,6 @@ describe('drainOutbox', () => {
 });
 
 describe('attachments', () => {
-	// These two assert on exact sent/failed counts. What makes that safe is the
-	// file-level `beforeEach` above, not a sweep here: it used to delete the
-	// whole table, which both reached rows this file never created and only
-	// worked while this block happened to run before the telemetry one.
 	it('sends a queued attachment by resolving its storage key at send time', async () => {
 		const key = newStorageKey();
 		await storage.put(key, new TextEncoder().encode('%PDF-1.7 fixture'));
@@ -271,8 +241,6 @@ describe('attachments', () => {
 	});
 
 	it('fails the row rather than the send when the object is gone', async () => {
-		// A record deleted by a purge between queueing and draining. The mail must
-		// not go out with a missing attachment and must not retry forever.
 		await enqueueEmail(db, {
 			to: `signer-${randomUUID()}@acme.example`,
 			template: 'nda_record',
@@ -308,8 +276,6 @@ describe('outbound_email.last_error', () => {
 		(error as { cause?: { constraint_name?: string } }).cause?.constraint_name ===
 			'outbound_email_last_error_check';
 
-	// The drain is one writer; the constraint is what holds for any other, a
-	// raw UPDATE included.
 	it('refuses a server sentence from any writer', async () => {
 		const to = await enqueueOne();
 
@@ -333,10 +299,6 @@ describe('outbound_email.last_error', () => {
 
 describe('mail drain telemetry', () => {
 	it('emits one span per send, naming the template and never the address', async () => {
-		// `access_link` is not a real MailTemplate (the file has no such id, and
-		// `renderTemplate`'s exhaustive switch would return undefined for it,
-		// failing the row before the mailer is ever called) — `sign_in` is the
-		// closest existing template with a matching `{ url }` payload shape.
 		await db.insert(outboundEmail).values({
 			to: 'telemetry-probe@example.test',
 			template: 'sign_in',
@@ -354,8 +316,6 @@ describe('mail drain telemetry', () => {
 		const sendSpans = spans().filter((span) => span.name === 'mail send');
 		expect(sendSpans).toHaveLength(1);
 		expect(sendSpans[0]?.attributes['mail.template']).toBe('sign_in');
-		// CLIENT rather than the SDK's default INTERNAL: SMTP is the application's
-		// only outbound egress, and a service map keys on the span kind.
 		expect(sendSpans[0]?.kind).toBe(SpanKind.CLIENT);
 		expectNoSensitiveAttributes(sendSpans[0]);
 	});
@@ -375,8 +335,6 @@ describe('a question past its seven days', () => {
 	}
 
 	it('is not sent, though the sweep that withdraws it has not run yet', async () => {
-		// The console says a question waits seven days and is then withdrawn;
-		// the sweep runs every six hours, so the drain is what keeps that exact.
 		const fresh = await question(6);
 		const stale = await question(8);
 		const { adapter, sent } = mailerThat('succeed');

@@ -22,7 +22,6 @@ export const actions: Actions = {
 		try {
 			id = await createGroup(db, parsed.data);
 		} catch (cause) {
-			// A value somebody already used is an operator typo, not a 500.
 			return duplicateFail(cause, 'slug');
 		}
 
@@ -32,8 +31,6 @@ export const actions: Actions = {
 			subjectType: 'access_group',
 			subjectId: id,
 			ip: clientIp(event) ?? undefined,
-			// Operator configuration, not requester data, so the whole thing belongs
-			// in meta — the same reasoning `access_rule.created` records.
 			meta: { ...parsed.data }
 		});
 

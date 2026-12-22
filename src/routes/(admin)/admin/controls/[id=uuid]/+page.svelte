@@ -24,14 +24,6 @@
 	const translationFor = (locale: string) =>
 		data.control.translations.find((translation) => translation.locale === locale) ?? null;
 
-	/**
-	 * `title` only. `description` is deliberately excluded: the column is
-	 * nullable (`db/schema/controls.ts:69` — `text('description')`, no
-	 * `.notNull()`), so a locale an operator chose to leave without a
-	 * description is *complete*, not one field short. Counting it left a
-	 * permanent amber "missing" on a finished translation, which on a compliance
-	 * console reads as unfinished work.
-	 */
 	const completenessFor = (locale: string) => {
 		const translation = translationFor(locale);
 		const fields = [translation?.title];
@@ -41,8 +33,6 @@
 
 <PageHeader title={data.breadcrumb} />
 
-<!-- Either form refused because the record changed since this page loaded:
-     a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <div class="mb-8">
@@ -57,16 +47,11 @@
 </div>
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
 			<SlugField value={data.control.slug} {form} />
 
-			<!-- A group or an evidence document fails one way: it was deleted
-			     after the page loaded, and the operation names the field
-			     (`foreignKeyFields`). -->
 			<Field
 				label={m.admin_group()}
 				error={form?.field === 'groupId' ? m.admin_error_missing_group() : null}
@@ -125,8 +110,6 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.control.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}

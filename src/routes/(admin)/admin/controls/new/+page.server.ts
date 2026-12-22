@@ -10,9 +10,6 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async () => ({ groups: await listControlGroups(getDb()) });
 
 export const actions: Actions = {
-	// `controls.create` from the title a visitor will read, in the default
-	// locale: the slug is made from it, so nobody has to invent an address to
-	// make a control. The new control starts unpublished.
 	default: formAction(createControlOp, {
 		read: (form) => ({
 			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title']),

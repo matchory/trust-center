@@ -19,10 +19,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Serial: the cases count rows and assert on absence, and the shot block
-// applies the global fixture theme. Everything seeded here is removed in
-// afterAll. Later portal pages add their cases to this file.
-
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
 let seed: PortalSeed | undefined;
@@ -32,8 +28,6 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
 	seed = await seedPortal(db);
-	// Multi-factor authentication cites the public certificate; the quarterly
-	// review cites nothing, so one group row has a linked document and one has none.
 	const mfa = seed.controlGroups[0]!.controls[0]!;
 	await db
 		.insert(controlEvidence)
@@ -102,7 +96,6 @@ test.describe('documents page', () => {
 		const download = publicRow.getByRole('link', { name: /^Download PDF, / });
 		await expect(download).toHaveAttribute('href', `/api/documents/${open.fileId}`);
 		await expect(download).toHaveAccessibleName('Download PDF, ISO/IEC 27001 certificate');
-		// The old page showed the size; it stays, beside the link.
 		await expect(publicRow).toContainText(/\d(\.\d)? ?(B|kB|MB)\b/);
 
 		const requestRow = page.getByTestId(`document-${request.slug}`);
@@ -150,13 +143,11 @@ test.describe('documents page', () => {
 		await expect(page.getByTestId(`document-${seed!.documents.nda.slug}`)).toBeVisible();
 		await expect(page.getByTestId(`document-${seed!.documents.public.slug}`)).toHaveCount(0);
 		await expect(page.getByTestId(`document-${seed!.documents.request.slug}`)).toHaveCount(0);
-		// The categories the other two documents sit in are left empty and dropped.
 		await expect(page.locator('[data-testid^="category-"]')).toHaveCount(1);
 
 		const nda = page.getByTestId('documents-filter-nda');
 		await expect(nda).toHaveAttribute('aria-current', 'true');
 		await expect(page.getByTestId('documents-filter-all')).not.toHaveAttribute('aria-current');
-		// Clicking the active filter takes it off again; All clears the rest.
 		await expect(nda).toHaveAttribute('href', '/en/documents');
 		await expect(page.getByTestId('documents-filter-all')).toHaveAttribute('href', '/en/documents');
 		await expect(page.getByTestId('documents-filter-request')).toHaveAttribute(
@@ -255,11 +246,7 @@ test.describe('documents page', () => {
 		await expect(publicRow.locator('time').filter({ visible: true })).toHaveText(
 			/^\d{2}\.\d{2}\.\d{4}$/
 		);
-		// Its only file is English and the default locale is German: the row is
-		// awaited above, and then it offers no action of any kind.
 		await expect(publicRow.getByRole('link')).toHaveCount(0);
-		// The seeded file is English only and the default locale is German, so the
-		// German page offers no download; the request link is what carries the verb.
 		await expect(
 			page
 				.getByTestId(`document-${seed!.documents.request.slug}`)
@@ -292,7 +279,6 @@ test.describe('security controls page', () => {
 		const resilienceBlock = page.getByTestId(`control-group-${resilience!.slug}`);
 		await expect(resilienceBlock).toContainText('0 of 1 in place');
 
-		// Four controls are seeded and one does not apply: it is neither shown nor counted.
 		const notApplicable = resilience!.controls.find((item) => item.status === 'not_applicable')!;
 		await expect(page.getByTestId(`control-${resilience!.controls[0]!.slug}`)).toBeVisible();
 		await expect(page.getByTestId(`control-${notApplicable.slug}`)).toHaveCount(0);
@@ -337,10 +323,8 @@ test.describe('security controls page', () => {
 			page.getByTestId(`control-${access!.controls[1]!.slug}`).getByText('No document linked')
 		).toHaveCount(1);
 
-		// No em dash stands in for nothing.
 		await expect(page.getByTestId(`control-${access!.controls[1]!.slug}`)).not.toContainText('—');
 
-		// A group where nothing is linked has no Evidence column at all.
 		const other = page.getByTestId(`control-group-${resilience!.slug}`);
 		await expect(other.getByRole('columnheader', { name: 'Evidence' })).toHaveCount(0);
 		await expect(other.getByText('No document linked')).toHaveCount(0);
@@ -399,12 +383,10 @@ test.describe('documents page, narrow', () => {
 				'datetime',
 				/^\d{4}-/
 			);
-			// A row with an action draws the narrow wrapper once.
 			await expect(page.getByTestId(`narrow-action-${request.slug}`)).toBeVisible();
 
 			await page.goto('/de/documents');
 			await expect(page.getByTestId(`document-${open.slug}`)).toBeVisible();
-			// English-only file under the German default: no action, so no wrapper.
 			await expect(page.getByTestId(`narrow-action-${open.slug}`)).toHaveCount(0);
 		} finally {
 			await db
@@ -451,7 +433,6 @@ test.describe('subprocessors page', () => {
 		await expect(row).toContainText('Germany');
 		await expect(row).toContainText('Frankfurt am Main');
 		await expect(row).toContainText(/Since [A-Z][a-z]{2} \d{1,2}, \d{4}/);
-		// Nothing internal reaches the page.
 		await expect(page.locator('main')).not.toContainText(
 			/subprocessor-|\b(tier|slug|grant|scope)\b/i
 		);
@@ -707,8 +688,6 @@ test.describe('updates page', () => {
 	});
 });
 
-// Not a test: the two pages, compared by eye with the home page. Run on demand
-// with SHOTS=1; `screenshots/` is git-ignored.
 test.describe('screenshots', () => {
 	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
 
@@ -739,8 +718,6 @@ test.describe('screenshots', () => {
 		}
 	}
 
-	// The pages of the second content pass. Questions with the second answer
-	// opened (by its fragment, as a result page will link it); the others as is.
 	const PASS_TWO = [
 		['subprocessors', '/en/subprocessors'],
 		['faq', '/en/faq'],

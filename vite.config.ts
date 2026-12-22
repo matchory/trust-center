@@ -6,15 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-	// @lucide/svelte ships its icons as raw `.svelte` source behind the package's `svelte`
-	// export condition — its `.js` entry points are thin wrappers that themselves
-	// `import ... from './icon-name.svelte'`. vite-plugin-svelte only auto-noExternals `svelte`
-	// itself, not third-party Svelte component packages, so in dev SvelteKit's SSR module
-	// loader leaves this package external and hands Node a raw `.svelte` file to `import()`,
-	// which Node's ESM loader rejects with ERR_UNKNOWN_FILE_EXTENSION. `vite build` bundles
-	// every SSR dependency regardless of externalization, so production was never affected —
-	// only `pnpm dev` 500s. noExternal forces Vite to process the package (and its `.svelte`
-	// files) through the Svelte plugin in dev too.
+	// Ships raw `.svelte` files, which Node cannot import when Vite externalizes them in dev.
 	ssr: {
 		noExternal: ['@lucide/svelte']
 	},
@@ -22,9 +14,7 @@ export default defineConfig({
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide'
-			// No `strategy`: hooks.server.ts and hooks.client.ts both overwrite Paraglide's locale
-			// resolver, so any strategy configured here is dead configuration.
-			// See src/lib/i18n/compiled.ts.
+			// No `strategy`: both hooks overwrite Paraglide's locale resolver.
 		}),
 		tailwindcss(),
 		sveltekit({
@@ -44,22 +34,14 @@ export default defineConfig({
 					'frame-ancestors': ['none']
 				}
 			},
-			// The framework's cross-site form check is off, and '*' is the only switch
-			// it has: it refuses every form POST without the app's own Origin, and
-			// an OAuth client posts a form to `/auth/oauth/token` from a terminal with no
-			// Origin at all. `hooks.server.ts` applies the same rule to every route
-			// but the token and revocation endpoints (`isCrossSiteFormRequest`).
-			// Removing that check without removing this line leaves every form
-			// action open to forgery.
+			// Off because OAuth clients post forms with no Origin. `isCrossSiteFormRequest` in
+			// `hooks.server.ts` replaces it: without that, every form action is open to forgery.
 			csrf: { trustedOrigins: ['*'] },
 			compilerOptions: {
-				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			// adapter-node: the product ships as one container behind whatever reverse proxy the operator
-			// already runs.
 			adapter: adapter()
 		})
 	]

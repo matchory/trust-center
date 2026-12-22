@@ -27,18 +27,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-/** An empty select or input submits '', which is "not set", not an invalid value. */
 const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() || null;
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
 	saveMeta: formAction(updatePostureOp, {
 		read: (form, event) => {
 			const kind = form.get('linkKind') ?? 'none';
-			// The operation refuses a link field the kind does not name; the
-			// console blanks them, so a stale value left in a hidden control is
-			// not an error here.
 			return {
 				id: event.params.id,
 				expectedUpdatedAt: form.get('expectedUpdatedAt'),
@@ -64,8 +58,6 @@ export const actions: Actions = {
 		fallbackField: 'label'
 	}),
 
-	// Either way the operator lands on the list: a second click, or a tab left
-	// open after somebody else deleted the statement, records nothing.
 	remove: formAction(deletePostureOp, {
 		read: (_form, event) => ({ id: event.params.id }),
 		onSuccess: (_result, event) =>

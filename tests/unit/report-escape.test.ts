@@ -4,7 +4,6 @@ import type { CompanyDetail } from '../../src/lib/server/analytics';
 import { reportBody } from '../../src/lib/server/analytics/report';
 import { parseAgreementBody } from '../../src/lib/markdown/subset';
 
-/** A company whose requesters are named as given; the other sections are empty. */
 function company(names: string[]): CompanyDetail {
 	return {
 		domain: 'acme.example',
@@ -28,7 +27,6 @@ function text(node: Root | RootContent): string {
 	return 'children' in node ? node.children.map(text).join('') : '';
 }
 
-/** The list items of the section under the heading `title`, as the reader sees them. */
 function itemsUnder(root: Root, title: string): string[] {
 	const start = root.children.findIndex((node) => node.type === 'heading' && text(node) === title);
 	const items: string[] = [];

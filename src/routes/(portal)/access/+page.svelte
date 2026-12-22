@@ -16,25 +16,15 @@
 	let requestHref = $derived(localizePath('/request', data.locale));
 	let hasRows = $derived(data.documents.length > 0 || data.waiting.length > 0);
 
-	// An invitation may carry an address and nothing else, so the sentences that
-	// name the person and their company are said only when both are known:
-	// "Shared with  at ." is what the page read otherwise.
 	let identified = $derived(
 		data.requester?.name && data.requester.company
 			? { name: data.requester.name, company: data.requester.company }
 			: null
 	);
-	// "Shared with" only once something is: a document still waiting on an
-	// agreement has not been, so a page of waiting rows alone does not say it.
 	let sharedWith = $derived(data.documents.length > 0 ? identified : null);
 
-	// A marker no translation contains, so the date can be drawn in its own
-	// weight wherever the language puts it.
 	const MARK = '\u0001';
 
-	// The soonest end across the requester's documents. "Your access ends" only
-	// when every one of them ends that day; otherwise the date is when some of
-	// them do, and the sentence says exactly that.
 	let ends = $derived(
 		(data.endsTogether ? m.portal_access_ends : m.portal_access_ends_some)({ date: MARK }).split(
 			MARK
@@ -44,8 +34,6 @@
 		m.portal_access_nothing_contact({ email: MARK }).split(MARK) as [string, string]
 	);
 
-	// Below 900px four columns leave the title a word per line, so the status,
-	// date and action move under the title, as on the documents page.
 	const WIDE = REGISTER_WIDE;
 	const STATUS = `${WIDE} min-[900px]:w-48`;
 	const UPDATED = `${WIDE} min-[900px]:w-36`;
@@ -82,10 +70,6 @@
 </header>
 
 {#if data.outstanding.length > 0}
-	<!-- §9.1: one step is left, said first and where the requester looks. The
-	     rule on the left is the action colour, the button's own, so the notice
-	     and what it asks for read as one thing (P4). Not a `.p-card`: in dark mode
-	     that class draws a full border, which would replace the rule. -->
 	<section
 		data-testid="grant-pending-acceptance"
 		aria-labelledby="access-todo-title"
@@ -139,8 +123,6 @@
 	>
 		{#each data.documents as doc (doc.documentId)}
 			{#snippet download(primary: boolean)}
-				<!-- Drawn twice, one copy per layout; the test id goes on the wide copy
-				     only, so a test id is never two elements. -->
 				{#if doc.fileId}
 					<ActionLink
 						href={localizePath(`/access/documents/${doc.fileId}`, data.locale)}
@@ -224,9 +206,7 @@
 		<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
 	</p>
 {:else}
-	<!-- One state for every reason there is nothing here — still under review,
-	     declined, or ended — and it says none of them: telling somebody on screen
-	     that a rule declined them would change the access flow (spec §6.9). -->
+	<!-- Names no reason: under review, declined and ended must look the same. -->
 	<section
 		data-testid="access-nothing"
 		aria-labelledby="access-nothing-title"
@@ -250,8 +230,6 @@
 {/if}
 
 {#if data.records.length > 0}
-	<!-- §10.3: the record reaches them by mail when mail is configured, and it is
-	     always here — a mailbox is not where evidence of a contract should live. -->
 	<section class="mt-14" aria-labelledby="access-records-title">
 		<h2 id="access-records-title" class="mb-4 p-group">{m.access_records_title()}</h2>
 		<Register

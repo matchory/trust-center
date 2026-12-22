@@ -26,8 +26,6 @@ test.beforeAll(() => {
 });
 
 test.afterAll(async () => {
-	// The posture test deletes its own row through the console; this is the
-	// backstop for a run that failed before it got there.
 	await db.delete(postureStatement).where(like(postureStatement.slug, `hosting-${suffix}%`));
 	await db.delete(certification).where(eq(certification.slug, `soc-2-${suffix}`));
 	await db.delete(control).where(like(control.slug, `taken-%-${suffix}`));
@@ -40,14 +38,11 @@ test('an id that is not an id is a page that does not exist, for every editor', 
 }) => {
 	await signInAsAdmin(page);
 
-	// Every record route is declared `[id=uuid]`. Before that, a malformed id
-	// reached a uuid column and the editor answered 500 with a cast error.
 	for (const section of ['faq', 'controls', 'documents', 'updates', 'rules', 'groups']) {
 		const response = await page.goto(`/en/admin/${section}/not-an-id`);
 		expect(response?.status(), section).toBe(404);
 	}
 
-	// And an id nothing has is the same answer.
 	const unknown = await page.goto('/en/admin/faq/00000000-0000-4000-8000-000000000000');
 	expect(unknown?.status()).toBe(404);
 });
@@ -57,11 +52,8 @@ test('a form for a record that is gone changes nothing and records nothing', asy
 	const gone = '00000000-0000-4000-8000-000000000001';
 	const headers = { origin: 'http://localhost:4173' };
 
-	// A second submit of a delete, or a tab left open after one. The log is
-	// append-only, so neither may add an event for something that did not happen.
 	const removed = await page.request.post(`/en/admin/faq/${gone}?/remove`, {
-		// As a browser's native form post asks: without it an action answers
-		// with its JSON envelope and a 200.
+		// Without this an action answers with its JSON envelope and a 200.
 		headers: { ...headers, accept: 'text/html' },
 		form: {},
 		maxRedirects: 0
@@ -86,7 +78,6 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/controls/groups');
-	// The group's address is made from its German name; nobody types a slug.
 	await page.getByTestId('group-name-de').fill(`Zugriffskontrolle ${suffix}`);
 	await submitAndWait(page, 'group-create', '?/create');
 	await expect(
@@ -98,8 +89,6 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await page.getByTestId('control-group').selectOption({ label: `Zugriffskontrolle ${suffix}` });
 	await page.getByTestId('control-create').click();
 	await expect(page).toHaveURL(/\/admin\/controls\/[0-9a-f-]{36}$/);
-	// The title given on create is the German translation, and a rename later
-	// leaves the address where it was.
 	await expect(page.getByTestId('translation-title-de')).toHaveValue(`ctl-${suffix}`);
 
 	await page.getByTestId('translation-title-de').fill('Mehr-Faktor-Authentifizierung');
@@ -108,7 +97,6 @@ test('an admin can publish a control and see it on the portal', async ({ page })
 	await page.getByTestId('control-status').selectOption('implemented');
 	await page.getByTestId('control-published').check();
 	await submitAndWait(page, 'control-save-meta', '?/saveMeta');
-	// Status is a word on the console too, never the stored `implemented`.
 	await expect(page.getByTestId('control-status-badge')).toHaveText('Umgesetzt');
 	await expect(
 		page.getByTestId('control-status').locator('option[value="not_applicable"]')
@@ -128,7 +116,6 @@ test('an admin can publish a certification and see its badge on the landing page
 	await signInAsAdmin(page);
 
 	await gotoAdmin(page, '/de/admin/certifications/new');
-	// The address is made from the framework: `iso-iec-27001-2022-<suffix>`.
 	await page.getByTestId('certification-framework').fill(`ISO/IEC 27001:2022 ${suffix}`);
 	await page.getByTestId('certification-issuer').fill('TÜV Süd');
 	await page.getByTestId('certification-create').click();
@@ -142,8 +129,6 @@ test('an admin can publish a certification and see its badge on the landing page
 
 	await page.goto('/de');
 	await expect(page.getByTestId(`certification-iso-iec-27001-2022-${suffix}`)).toBeVisible();
-	// The home page's panel names the auditor; the scope sentence stays with the
-	// documents and controls (spec §6.2).
 	await expect(page.getByTestId(`certification-iso-iec-27001-2022-${suffix}`)).toContainText(
 		'ISO/IEC 27001:2022'
 	);
@@ -152,8 +137,6 @@ test('an admin can publish a certification and see its badge on the landing page
 	);
 });
 
-// A document deleted after the page loaded: the save is refused beside the
-// field that named it, not as a form-level error (`OPS-FK-MISS-FIELD`).
 test('a certificate document that no longer exists is refused beside its field', async ({
 	page
 }) => {
@@ -163,7 +146,6 @@ test('a certificate document that no longer exists is refused beside its field',
 	await page.getByTestId('certification-create').click();
 	await expect(page).toHaveURL(/\/admin\/certifications\/[0-9a-f-]{36}$/);
 
-	// The option a page loaded before its document was deleted.
 	await page.getByTestId('certification-document').evaluate((select) => {
 		const option = document.createElement('option');
 		option.value = '00000000-0000-4000-8000-000000000000';
@@ -179,8 +161,6 @@ test('a certificate document that no longer exists is refused beside its field',
 	).toBeVisible();
 });
 
-// The same for a control's group: refused beside the group, where it used to
-// read as a malformed slug.
 test('a control group that no longer exists is refused beside its field', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/controls/new');
@@ -222,13 +202,11 @@ test('an admin can publish a subprocessor and see it on the portal', async ({ pa
 	const row = page.getByTestId(`subprocessor-hetzner-${suffix}`);
 	await expect(row).toBeVisible();
 	await expect(row).toContainText('Hosting der Anwendung');
-	// Rendered through Intl.DisplayNames in the visitor's locale, not as "DE".
 	await expect(row).toContainText('Deutschland');
 });
 
 test('an answer stays off the FAQ until it is published on the public tier', async ({ page }) => {
 	answerCategories.push(
-		// The slug is fixed: the portal's section is found by it below.
 		await insertAnswerCategory(db, `infrastructure-${suffix}`, {
 			slug: `infrastructure-${suffix}`,
 			names: { de: `Infrastruktur ${suffix}`, en: `Infrastructure ${suffix}` }
@@ -246,11 +224,9 @@ test('an answer stays off the FAQ until it is published on the public tier', asy
 		'In Deutschland, bei Hetzner.'
 	);
 
-	// Answers start unpublished, so a translated answer is still not on the portal.
 	await page.goto('/de/faq');
 	await expect(page.getByTestId(`answer-faq-${suffix}`)).toHaveCount(0);
 
-	// Published on a gated tier is still not on the public page.
 	await page.goBack();
 	const editor = page.url();
 	await page.getByTestId('answer-published').check();
@@ -258,8 +234,7 @@ test('an answer stays off the FAQ until it is published on the public tier', asy
 	await page.goto('/de/faq');
 	await expect(page.getByTestId(`answer-faq-${suffix}`)).toHaveCount(0);
 
-	// Loaded afresh rather than through history, which would offer the form as
-	// it was before the save, with the version that save made stale.
+	// Loaded afresh: history would offer the form with a version that save made stale.
 	await gotoAdmin(page, editor);
 	await page.getByTestId('answer-tier').selectOption('public');
 	await submitAndWait(page, 'answer-save-meta', '?/saveMeta');
@@ -285,7 +260,6 @@ test('an update reaches the feed only once it carries a publication date', async
 	await page.getByTestId('translation-title-de').fill('Neuer Unterauftragsverarbeiter');
 	await submitAndWait(page, 'translation-save', '?/saveTranslations');
 
-	// A translated post with no date is still a draft.
 	await page.goto('/de/updates');
 	await expect(page.getByTestId(`update-upd-${suffix}`)).toHaveCount(0);
 
@@ -299,9 +273,6 @@ test('an update reaches the feed only once it carries a publication date', async
 	);
 });
 
-// The console set no bound on an update's text before the operation did; a
-// refusal the page showed nowhere left the operator with nothing saved and
-// nothing said.
 test('an update text past the bound is refused with a message naming its locale', async ({
 	page
 }) => {
@@ -334,8 +305,6 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await page.getByTestId('posture-create').click();
 	await expect(page).toHaveURL(/\/admin\/posture\/[0-9a-f-]{36}$/);
 
-	// The address is made from the German label, and the edit form still
-	// refuses one that is not URL-safe rather than storing it.
 	const slugInput = page.locator('input[name="slug"]');
 	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
 	await slugInput.fill('Hosting Neu!');
@@ -345,7 +314,6 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await expect(slugInput).toHaveValue(`hosting-${suffix}`);
 
 	await expect(page.getByTestId('translation-label-de')).toHaveValue(label);
-	// A tab names its language in that language, not by its code.
 	await expect(page.getByTestId('locale-tab-en')).toContainText('English');
 	await page.getByTestId('locale-tab-en').click();
 	await page.getByTestId('translation-label-en').fill('Hosting');
@@ -358,8 +326,7 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await page.getByTestId('posture-published').check();
 	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
 
-	// An address `URL` parses but the database's `LIKE 'https://%'` refuses is a
-	// message beside the field, not a 500; the saved section link is untouched.
+	// `URL` parses this, but the database's `LIKE 'https://%'` refuses it.
 	await page.getByTestId('posture-link-kind').selectOption('url');
 	await page.getByTestId('posture-link-url').fill('HTTPS://example.com');
 	await submitAndWait(page, 'posture-save-meta', '?/saveMeta');
@@ -369,13 +336,11 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await gotoAdmin(page, page.url());
 	await expect(page.getByTestId('posture-link-section')).toHaveValue('faq');
 
-	// The list shows the label, the status and where the link points.
 	await gotoAdmin(page, '/de/admin/posture');
 	const row = page.getByRole('row').filter({ hasText: label });
 	await expect(row).toContainText('Aktuell');
 	await expect(row).toContainText('Ein Bereich des Portals: Häufige Fragen');
 
-	// A sentence naming the statement, not a subject type over a raw id.
 	await gotoAdmin(page, '/de/admin/audit?action=posture.published');
 	await expect(
 		page.getByTestId(/^audit-subject-/).filter({ hasText: `die Aussage „${label}“` })
@@ -389,8 +354,6 @@ test('an admin writes a posture statement and the audit log names it in words', 
 	await expect(page.getByRole('row').filter({ hasText: label })).toHaveCount(0);
 });
 
-// The edit form is the one place a person types an address now, so a refused
-// one says why there: taken is not the same mistake as malformed.
 test('an address another control already uses is refused beside the field, saying so', async ({
 	page
 }) => {

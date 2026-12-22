@@ -44,13 +44,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The posture statements editor's actions as operations (operations spec
- * §Operations), one to one with `admin/posture/*`, so their audit events are
- * the console's events. Every content section is open to approvers, so every
- * operation here needs `approver`.
- */
-
 const postureAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -73,13 +66,11 @@ async function adminShape(db: Db, id: string) {
 	return withIsoUpdatedAt(row);
 }
 
-/** A posture statement's label per locale: the name a person reads it by. */
 const labelsOf = (db: Db, id: string) =>
 	namesOf(db, postureStatementTranslation.statementId, postureStatementTranslation.label, id);
 
 const TRANSLATED = { required: ['label', 'statement'] } as const;
 
-/** What `posture.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
 	slug: 'web address',
 	status: 'status',
@@ -103,7 +94,6 @@ async function writeTranslations(
 	}
 }
 
-/** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType: 'posture_statement',
@@ -112,9 +102,7 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-// The prefix test is the database's own (`link_url LIKE 'https://%'`): `URL`
-// alone accepts `HTTPS://…` and `https:example.com`, which the constraint then
-// refuses as a 500 instead of a message beside the field.
+// `URL` alone accepts `HTTPS://…` and `https:example.com`, which the database constraint refuses.
 const isHttpsUrl = (raw: string) => {
 	if (!raw.startsWith('https://')) return false;
 	try {
@@ -157,8 +145,6 @@ export const createPostureOp = defineOperation({
 		'Create an unpublished posture statement, with its label and statement per locale. Without a slug, one is made from the label in the default locale.',
 	role: 'approver',
 	scope: 'content:write',
-	// A new statement is never public (the console's create form has no
-	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: z.object({ slug: slugField.optional(), translations: translationsInput.optional() }),
@@ -202,11 +188,7 @@ export const updatePostureOp = defineOperation({
 			position: positionField,
 			published: z.boolean()
 		})
-		// Exactly the field the kind names is filled in. Mirrors
-		// `posture_statement_link_consistency_check`, so a bad submission is a
-		// message beside a field rather than a 500. The console's `read` blanks
-		// the two the kind does not name, so a stale value left in a hidden
-		// control is not an error there; an agent that sends one is refused.
+		// Mirrors `posture_statement_link_consistency_check`.
 		.superRefine((data, ctx) => {
 			const named = (field: 'linkDocumentId' | 'linkSection' | 'linkUrl', kind: string) => {
 				if (data.linkKind !== kind && data[field] !== null) {
@@ -265,11 +247,8 @@ export const updatePostureOp = defineOperation({
 			field: 'published'
 		});
 		if (mode === 'confirm' || !current?.published) return mode;
-		// The portal shows the first six published statements by position, then
-		// slug (`listPublicPostureStatements`). Past six, a published statement's
-		// place decides which ones visitors see, so moving it is decided as a
-		// withdrawal is. Any move, not only one across the sixth place: which six
-		// a visitor gets also depends on which have a translation they can read.
+		// Past the cap, position and slug decide which statements visitors see. Any move counts, since the
+		// visible ones also depend on their translations.
 		const moves = input.position !== current.position || input.slug !== current.slug;
 		if (!moves || current.publishedCount <= MAX_PUBLIC_POSTURE_STATEMENTS) return 'allowed';
 		const nothingElse =
@@ -305,8 +284,6 @@ export const updatePostureOp = defineOperation({
 			input.slug === current.slug ? '' : ` and change its web address to ${input.slug}`;
 		return `Move the published posture statement ${current.label} to position ${input.position}${renamed}; more than ${MAX_PUBLIC_POSTURE_STATEMENTS} are published, so this can change which ${MAX_PUBLIC_POSTURE_STATEMENTS} the portal shows`;
 	},
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
@@ -386,8 +363,6 @@ export const deletePostureOp = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,
-	// Deleting a published statement takes it off the portal: a change of what
-	// visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -397,8 +372,6 @@ export const deletePostureOp = defineOperation({
 			})
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
@@ -413,13 +386,11 @@ export const deletePostureOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, postureStatement, input.id, input.expectedUpdatedAt);
 		}
-		// Read before the row goes: the event names what was deleted, as it read.
 		const name = auditName(await labelsOf(ctx.db, input.id));
 		if (!(await deletePosture(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'posture.deleted',
 			...audited(ctx, input.id),
-			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
 			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };

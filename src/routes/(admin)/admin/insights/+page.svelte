@@ -12,9 +12,6 @@
 
 	let { data }: { data: PageData } = $props();
 
-	// Rankings, not label/value pairs: `DescriptionList` sets its terms as small
-	// letter-spaced capitals, which suits a label and turns a document name or a
-	// domain into something it is not.
 	const RANKING = 'grid gap-2 text-sm';
 	const RANKING_ROW = 'flex items-baseline justify-between gap-4';
 </script>

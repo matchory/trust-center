@@ -111,7 +111,7 @@ async function load(as: { id: string; role: string }) {
 
 async function eventsBy(actorId: string) {
 	const { db, schema } = await modules();
-	// Ordered, or Postgres may return them in any order; CI once did.
+	// Without an order Postgres may return the events in any.
 	return db
 		.select({ meta: schema.auditEvent.meta })
 		.from(schema.auditEvent)

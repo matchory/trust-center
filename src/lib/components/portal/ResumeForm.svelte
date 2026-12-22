@@ -10,7 +10,6 @@
 		refusedField,
 		class: className = ''
 	}: {
-		/** The `resumeField` of a refused submission: `email` or `throttled`. */
 		refusedField: string | null;
 		class?: string;
 	} = $props();
@@ -18,10 +17,6 @@
 	const id = $props.id();
 </script>
 
-<!-- `id="resume"` is what "Email me a new link" points at, so the form is
-     reached by an in-page anchor and needs no script to open. The action
-     carries the same fragment: without script the response lands back on the
-     form, where a refusal is shown. -->
 <section
 	id="resume"
 	aria-labelledby="{id}-title"

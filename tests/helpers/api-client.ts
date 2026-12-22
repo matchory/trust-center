@@ -17,11 +17,9 @@ import {
 export interface TestClient {
 	principalId: string;
 	credentialId: string;
-	/** The static secret, presented as a bearer. */
 	secret: string;
 }
 
-/** An API client holding one static secret, made by the code the console calls. */
 export async function createApiClient(
 	db: Db,
 	input: {
@@ -50,10 +48,7 @@ export async function createApiClient(
 	return { principalId: id, credentialId: added.credentialId, secret: added.secret };
 }
 
-/**
- * Removes clients and every row that names them, children first: nothing about a
- * principal cascades. The facts they reported go before this, by label.
- */
+/** Children first: nothing cascades. Facts a client reported must already be gone. */
 export async function deleteApiClients(db: Db, ids: string[]): Promise<void> {
 	if (ids.length === 0) return;
 	await db.delete(servicePrincipalRead).where(inArray(servicePrincipalRead.principalId, ids));

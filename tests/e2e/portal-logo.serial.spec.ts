@@ -15,14 +15,12 @@ import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { blankPdf } from '../helpers/pdf';
 import { applyFixtureTheme, resetTheme, storage } from '../helpers/theme';
 
-/** Serial: these cases replace the logo every portal page reads. */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 
 let db: Db;
 let closeDb: () => Promise<void>;
 
-/** A storage key anywhere in a body, the shape `newStorageKey` makes. */
 const STORAGE_KEY =
 	/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -64,7 +62,6 @@ test('an uploaded SVG logo opened directly runs no script in the trust center or
 		);
 		uploadedKey = saved.logoStorageKey;
 
-		// Opened by the signed-in admin, the victim whose session a script would use.
 		const response = await page.goto('/api/branding/logo');
 		expect(response?.status()).toBe(200);
 		expect(response?.headers()['content-security-policy'] ?? '').toContain('sandbox');
@@ -125,7 +122,6 @@ test('no storage key reaches a portal page or a console page', async ({ page, re
 		const response = await page.request.get(consolePath);
 		expect(response.status()).toBe(200);
 		const body = await response.text();
-		// Its own key: the console's page data also carries the root layout's.
 		expect(body).toContain('keys.pdf');
 		expect.soft(body.includes(stored.key) ? stored.key : null, consolePath).toBeNull();
 	} finally {

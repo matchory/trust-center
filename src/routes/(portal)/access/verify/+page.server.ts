@@ -13,15 +13,9 @@ import {
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * GET only renders a confirmation page. Consuming the token here would let a
- * mail gateway's link scanner burn a single-use link before the person ever
- * sees it (spec §9.2).
- */
+/** The token is not consumed on GET: a mail scanner following the link would spend it. */
 export const load: PageServerLoad = async ({ url }) => {
-	// `no-store` comes from the subtree's layout, which owns it for everything
-	// under /access. Setting it here too makes SvelteKit throw: the same header
-	// may not be set twice for one response.
+	// `no-store` comes from the layout: setting a header twice throws.
 	return { token: url.searchParams.get('token') ?? '' };
 };
 
@@ -33,8 +27,6 @@ export const actions: Actions = {
 		const config = getConfig();
 		const ip = clientIp(event);
 
-		// A missing client address falls back to a shared bucket rather than
-		// skipping the check — the same choice the request form makes.
 		const limited = await consumeRateLimit(db, {
 			key: rateLimitKey('verify:ip', limiterAddress(ip)),
 			limit: 20,
@@ -47,7 +39,6 @@ export const actions: Actions = {
 			ip,
 			ua: event.request.headers.get('user-agent'),
 			locale: event.locals.locale,
-			// Auto-approval by rule uses the same term a human approval would.
 			grantTtlDays: await defaultGrantDays(db, config.accessGrantDefaultDays),
 			staffNotification: config.mail.staffNotificationEmail
 				? {
@@ -58,16 +49,13 @@ export const actions: Actions = {
 				: null
 		});
 
-		// One route, two kinds of link: the verification link a submission
-		// produces, and the sign-in link a staff decision produces. The purpose is
-		// part of the consuming UPDATE's predicate, so the first attempt cannot
-		// burn a token belonging to the second.
+		// The purpose is in the UPDATE's predicate, so the first attempt cannot spend the other's
+		// token.
 		const requesterId = outcome.ok
 			? outcome.requesterId
 			: ((await consumeSignInLink(db, { token, ip, ua: event.request.headers.get('user-agent') }))
 					?.requesterId ?? null);
 
-		// A spent, expired, or unknown token all end here, saying the same thing.
 		if (!requesterId) return { failed: true };
 
 		const { token: sessionToken, expiresAt } = await signInRequester(db, {

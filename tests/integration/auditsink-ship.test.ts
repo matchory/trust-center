@@ -52,19 +52,14 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	// audit_batch and audit_batch_shipment refuse DELETE and TRUNCATE by design
-	// (spec §2.1), so the fixture reset must cross that trigger explicitly, as
-	// tests/integration/auditsink-reader.test.ts already does.
+	// The batch tables refuse DELETE and TRUNCATE.
 	await db.execute(sql`ALTER TABLE audit_batch DISABLE TRIGGER USER`);
 	await db.execute(sql`ALTER TABLE audit_batch_shipment DISABLE TRIGGER USER`);
 	await db.execute(sql`TRUNCATE TABLE audit_batch_shipment, audit_batch`);
 	await db.execute(sql`ALTER TABLE audit_batch_shipment ENABLE TRIGGER USER`);
 	await db.execute(sql`ALTER TABLE audit_batch ENABLE TRIGGER USER`);
 
-	// Finding 12: the "is due when none has been written" test below only
-	// passed because it happened to run before the first markAttested in this
-	// file — clear the mark so every test starts from the same "never marked"
-	// state regardless of run order.
+	// The mark outlives a case, and one below needs it absent.
 	await db.execute(sql`DELETE FROM setting WHERE key = 'auditsink.attested_at'`);
 });
 
@@ -79,12 +74,6 @@ describe('claimShipments', () => {
 		expect(claimed[0]!.batchId).toBe(batch.id);
 	});
 
-	// RULING 2: the brief's unbounded INSERT … SELECT is fixed to scan only
-	// batches that have no shipment row yet for the sink, ordered by cursor and
-	// capped at the claim limit. The consequence is that a sink configured
-	// later catches up at `limit` batches per call rather than all at once, so
-	// this asserts catch-up over successive calls against a backlog larger than
-	// the limit, rather than one call seeing the full history.
 	it('gives a sink configured later the full history, catching up over successive calls', async () => {
 		await seedCursorAtHorizon(db);
 		await insertBatch(db);
@@ -92,8 +81,6 @@ describe('claimShipments', () => {
 		await insertBatch(db);
 		await claimShipments(db, ['s3'], 25);
 
-		// syslog has never run; it must see all three batches, with no backfill
-		// command — but bounded to 2 per call, so it takes two calls, not one.
 		const first = await claimShipments(db, ['syslog'], 2);
 		expect(first).toHaveLength(2);
 
@@ -133,7 +120,7 @@ describe('shipClaimed', () => {
 		const second = await insertBatch(db);
 		const claimed = await claimShipments(db, ['s3'], 25);
 
-		const adapter = failingAfter(1); // ships the first, throws on the second
+		const adapter = failingAfter(1);
 		await shipClaimed(db, claimed, [adapter], new Map());
 
 		const rows = await db.select().from(auditBatchShipment);
@@ -148,10 +135,6 @@ describe('shipClaimed', () => {
 	});
 
 	it('records the object key the adapter reports, and null from one that reports none', async () => {
-		// object_key is what points an auditor at the stored object. It comes
-		// from the adapter, because only the adapter knows the key it wrote; a
-		// transport with no addressable object reports null rather than a
-		// plausible-looking key this side invented.
 		await seedCursorAtHorizon(db);
 		const batch = await insertBatch(db);
 		const claimed = await claimShipments(db, ['s3', 'syslog'], 25);
@@ -182,16 +165,7 @@ describe('shipClaimed', () => {
 		expect(rows.find((r) => r.sink === 'syslog')!.shippedAt).not.toBeNull();
 	});
 
-	// Review finding (fix round 1): the rebuildBatch call in shipClaimed's loop
-	// used to sit outside the try/catch, so any failure other than a clean
-	// SinkError from ship() escaped classifyError, the attempts bump, and the
-	// backoff write, and rejected the whole adapter's Promise.all entry — the
-	// exact shape of spec §18's issue, which subsystem A already shipped and
-	// fixed once. This proves the guard: a batch outside `prebuilt` forces a
-	// rebuild, and the db handle's `select` always throws for it, standing in
-	// for "rebuildBatch fails for any reason" — while a sibling batch supplied
-	// through `prebuilt` (so it never calls rebuildBatch, and never touches the
-	// stubbed method) still ships in the same call.
+	// The proxy's `select` always throws, so any rebuild fails; the healthy batch comes from `prebuilt`.
 	it('catches a rebuildBatch failure through the same path as a ship failure, without losing a sibling shipment', async () => {
 		await seedCursorAtHorizon(db);
 		const healthy = await insertBatch(db);
@@ -221,9 +195,6 @@ describe('shipClaimed', () => {
 			]
 		]);
 
-		// select() always throws; update() is left alone so the catch block's
-		// own write still lands. The healthy shipment is served from `prebuilt`
-		// and so never calls select() at all.
 		const dbWithBrokenRebuild = new Proxy(db, {
 			get(target, prop, receiver) {
 				if (prop === 'select') {
@@ -245,8 +216,6 @@ describe('shipClaimed', () => {
 
 		expect(healthyRow.shippedAt).not.toBeNull();
 
-		// (b) — the point of this test: the failure is recorded, not swallowed
-		// by an unhandled rejection.
 		expect(brokenRow.shippedAt).toBeNull();
 		expect(brokenRow.attempts).toBe(1);
 		expect(brokenRow.lastError).toBe('network');
@@ -268,16 +237,12 @@ describe('shipClaimed', () => {
 
 		const [row] = await db.select().from(auditBatchShipment);
 		expect(row!.attempts).toBe(3);
-		expect(row!.shippedAt).toBeNull(); // never terminal — spec §2.2
+		expect(row!.shippedAt).toBeNull();
 	});
 });
 
 describe('rebuildBatch', () => {
-	// Finding 2: §4.3's two-digest design rests on same-tick digests being
-	// identical by construction, so a recorded mismatch means a genuine
-	// erasure. If the range predicate were systematically wrong, every
-	// later-tick retry (with nothing purged) would record a false mismatch,
-	// and only this assertion — not the purge test below — would catch it.
+	// A systematically wrong range would show here only: elsewhere a mismatch means an erasure.
 	it('reproduces the same digest and row_count with no purge in between', async () => {
 		await seedCursorAtHorizon(db);
 		for (let i = 0; i < 3; i++) {
@@ -292,9 +257,6 @@ describe('rebuildBatch', () => {
 		expect(rebuilt.manifest.row_count).toBe(batch!.manifest.row_count);
 	});
 
-	// The reader leaves rows above the horizon for a later tick, so a transaction
-	// open anywhere on the server hides a row a test just wrote. A test that
-	// expects that row in this tick waits with awaitHorizon first.
 	it('awaitHorizon waits out a transaction holding the horizon, so the row is batched', async () => {
 		const holder = await holdHorizon(process.env.TEST_DATABASE_URL!);
 		try {
@@ -321,10 +283,7 @@ describe('rebuildBatch', () => {
 	});
 
 	it('drops a purged row from the range, so the manifest disagrees on row_count', async () => {
-		// Spec §4.3: purgeRequester's UPDATE bumps the row's xmin above every
-		// batch cursor, so it leaves the half-open range entirely. This is the
-		// mechanism the first draft got wrong, and it is what a digest mismatch
-		// actually means.
+		// The purge's UPDATE bumps the row's xmin above the cursor, so it leaves the batch's range.
 		await seedCursorAtHorizon(db);
 		const { requesterId } = await seedRequesterWithAuditEvent(db);
 		await awaitHorizon(db);
@@ -364,17 +323,10 @@ describe('attestation', () => {
 		expect(attestation.event_count).toBe(row!.c);
 		expect(attestation.max_seq).toBe(row!.m);
 		expect(attestation.cursor.seq).toBe(String(head!.seq));
-		// Finding 10: last_batch_id and batches_since went unasserted, which is
-		// why finding 1 (max(id::text) instead of the true most-recent batch)
-		// survived review. seedCursorAtHorizon is the only batch in this test,
-		// and the setting was never marked, so it must be named and counted.
 		expect(attestation.last_batch_id).toBe(head!.id);
 		expect(attestation.batches_since).toBe(1);
 	});
 
-	// Finding 1, as a direct reproduction: three batches inserted out of UUID
-	// lexicographic order must still name the cursor-order head, not
-	// whichever id happens to sort last as text.
 	it('names the cursor-order head as last_batch_id, not the lexicographic max id', async () => {
 		await seedCursorAtHorizon(db);
 		await insertBatch(db);
@@ -390,12 +342,6 @@ describe('attestation', () => {
 		expect(await attestationDue(db, 24 * 60 * 60_000)).toBe(true);
 	});
 
-	// The round trip below is the coverage that matters: `setting.value` is
-	// jsonb, so nothing catches a write that stores the wrong shape unless
-	// something writes and reads the same row back. It is read through the
-	// query builder because that is what `attestationDue` does — asserting
-	// against a hand-written extraction would stop mirroring production the
-	// moment the two diverge.
 	it('is not due right after marking, for an interval comfortably longer than the elapsed time', async () => {
 		await markAttested(db, new Date());
 		expect(await attestationDue(db, 24 * 60 * 60_000)).toBe(false);

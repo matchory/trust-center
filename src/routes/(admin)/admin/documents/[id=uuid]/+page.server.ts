@@ -38,8 +38,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		listCategories(db),
 		listGroups(db),
 		documentGroupIds(db, params.id),
-		// A6's take-down warning. §4-live, so an inert grant's holder counts:
-		// they were invited to this document and would lose it.
 		documentGrantCount(db, params.id),
 		queryEvents(db, { subjectType: 'document', subjectId: params.id, limit: 5 })
 	]);
@@ -53,16 +51,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		groups,
 		groupIds,
 		liveGrantCount,
-		/**
-		 * A6's History block, projected by `auditHistory` so no `ip` or `ua`
-		 * reaches the browser.
-		 *
-		 * `subjectType: 'document'` deliberately, which means file uploads and
-		 * deletions are **not** here: those are recorded against
-		 * `document_file` with the document id in `meta`. The block is about the
-		 * document's own life — published, archived, retitled — and the file list
-		 * above it already says what files exist.
-		 */
 		history: await auditHistory(db, events)
 	};
 };
@@ -72,10 +60,6 @@ function optionalDate(value: FormDataEntryValue | null): string | null {
 }
 
 export const actions: Actions = {
-	// Every write but the files is an operation (operations spec §Transports):
-	// the checks, transaction and audit event are the ones an agent's MCP call
-	// runs. No `isPublished` on `saveMeta`: publication is `setStatus`'s
-	// business, and it already records document.published.
 	saveMeta: formAction(updateDocumentOp, {
 		read: (form, event) => ({
 			id: event.params.id,
@@ -107,11 +91,6 @@ export const actions: Actions = {
 		fallbackField: 'status'
 	}),
 
-	// Hand-written, because it must read multipart; everything after the read is
-	// the operation an agent's upload runs, with the bytes as base64 (operations
-	// spec §Transports). The notices stay what they always were: `readUpload`
-	// words the type and size, and the operation's refusal of the bytes is
-	// mapped back to the `file` field the pane renders.
 	uploadFile: async (event) => {
 		const form = await event.request.formData();
 		const locale = String(form.get('locale'));
@@ -119,9 +98,6 @@ export const actions: Actions = {
 			return fail<AdminActionFailure>(400, { field: 'locale' });
 
 		const rejected = (message: string) =>
-			// Carries the locale so the notice renders in the pane the operator
-			// uploaded from. Every pane is mounted now, so an unscoped notice
-			// appears once per locale.
 			fail<AdminActionFailure>(400, { field: 'file', locale, message });
 
 		let upload;
@@ -145,9 +121,6 @@ export const actions: Actions = {
 				validUntil: optionalDate(form.get('validUntil'))
 			});
 		} catch (cause) {
-			// Any refusal of the input renders in the pane the person uploaded
-			// from: a filename too long or a date that is not one has no field
-			// of its own in the form.
 			if (cause instanceof OpError && cause.code === 'invalid') {
 				return rejected(cause.detail ?? '');
 			}
@@ -158,19 +131,11 @@ export const actions: Actions = {
 	},
 
 	deleteFile: formAction(deleteDocumentFileOp, {
-		// Validated by the operation: an id that is not a uuid is a 400 on
-		// `fileId`, as it was, rather than a cast error from Postgres.
 		read: (form, event) => ({ documentId: event.params.id, fileId: form.get('fileId') }),
-		// A second submit of the same form (a double click, another tab) finds
-		// the file gone; that is the outcome the person asked for.
 		onNotFound: () => {},
 		fallbackField: 'fileId'
 	}),
 
-	// The ladder `DOC-TAKEDOWN-IS-DELETE` put on this screen is the operation's
-	// precondition, so the one screen this is reachable from is not the only
-	// thing standing in front of it. The answers stay what they were: a
-	// refusal is the page's 409, not a form message.
 	remove: formAction(deleteDocumentOp, {
 		read: (_form, event) => ({ id: event.params.id }),
 		onSuccess: (_result, event) =>

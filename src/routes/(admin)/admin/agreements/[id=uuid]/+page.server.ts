@@ -21,8 +21,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
 	saveMeta: formAction(updateAgreement, {
 		read: (form, event) => ({

@@ -38,13 +38,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The updates editor's actions as operations (operations phase 2 spec), one to
- * one with `admin/updates/*`, so their audit events are the console's events.
- * Every content section is open to approvers, so every operation here needs
- * `approver`.
- */
-
 const updateAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -69,13 +62,11 @@ async function adminShape(db: Db, id: string) {
 	return withIsoDates(row);
 }
 
-/** An update's title per locale: the name a person reads it by. */
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, updatePostTranslation.postId, updatePostTranslation.title, id);
 
 const TRANSLATED = { required: ['title', 'body'] } as const;
 
-/** What `updates.update` names when it waits under review; date and kind have their own rule. */
 const REVIEWED = { slug: 'web address', subprocessorIds: 'announced subprocessors' } as const;
 
 async function writeTranslations(
@@ -88,11 +79,7 @@ async function writeTranslations(
 	}
 }
 
-/**
- * The audit fields every event of an operation carries besides its meta. The
- * subject has always been `update_post` while the action reads `update.*`;
- * keeping both keeps continuity with existing rows.
- */
+/** `update_post`, although the action reads `update.*`: existing audit rows carry it. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType: 'update_post',
@@ -101,11 +88,9 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-/** Two publication dates are the same when both are none or both name the same millisecond. */
 const sameInstant = (a: string | null, b: string | null) =>
 	a === null || b === null ? a === b : Date.parse(a) === Date.parse(b);
 
-/** A date as the person reads it in a pending action: `YYYY-MM-DD HH:MM UTC`. */
 function readable(iso: string): string {
 	const utc = new Date(iso).toISOString();
 	return `${utc.slice(0, 10)} ${utc.slice(11, 16)} UTC`;
@@ -144,8 +129,6 @@ export const createUpdateOp = defineOperation({
 		'Create a draft update with no publication date, with its title and body per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
 	scope: 'content:write',
-	// A post is a draft until somebody dates it, and the create form has no
-	// date: creating one shows nobody anything.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: z.object({
@@ -201,8 +184,6 @@ export const updateUpdateOp = defineOperation({
 			})
 			.from(updatePost)
 			.where(eq(updatePost.id, input.id))
-			// Locked: the mode and the pinned version are decided from this in the
-			// operation's own transaction.
 			.for('update');
 		if (!row) return null;
 		const links = await ctx.db
@@ -216,14 +197,7 @@ export const updateUpdateOp = defineOperation({
 			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
 		};
 	},
-	// A publication date is a person's decision (spec §The table): setting one
-	// puts the post on the portal and in front of its subscribers, a future one
-	// does so later by itself with nobody asked again, and moving or clearing
-	// one changes what the portal shows. Subscribers follow a kind
-	// (`notifySubscribers`), so on a dated post a new kind can mail a new set
-	// of them, and is decided the same way. What the person confirms must be
-	// exactly what the description says, so either must be the only change, as
-	// in `controls.update`; a date change keeps its own rule and field.
+	// A future date publishes by itself later, and a new kind on a dated post can mail new subscribers.
 	agent: (input, current) => {
 		if (!current) return 'allowed';
 		const dating = !sameInstant(input.publishedAt, current.publishedAt);
@@ -243,9 +217,6 @@ export const updateUpdateOp = defineOperation({
 		}
 		return 'confirm';
 	},
-	// `notifySubscribers` mails only subscribers to the post's kind who have not
-	// yet been told of it, once it is live: "may be emailed" is what holds on
-	// every deployment, with or without a mail server.
 	review: {
 		type: 'updates',
 		when: (input, current) =>
@@ -268,18 +239,12 @@ export const updateUpdateOp = defineOperation({
 		}
 		return `Publish the update ${label} on ${readable(input.publishedAt)}; from then it can appear on the portal, and subscribers to ${input.kind} updates may be emailed about it`;
 	},
-	// An update's version moves with any edit, so a publish confirmed after the
-	// post changed fails as stale rather than publishing what nobody read.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
 		const publishedAt = input.publishedAt === null ? null : new Date(input.publishedAt);
 		await updateUpdate(ctx.db, input.id, { slug: input.slug, kind: input.kind, publishedAt });
-		// The complete set every time, as the console submits it.
 		await setUpdateSubprocessors(ctx.db, input.id, input.subprocessorIds);
-		// The id list, not a count (backlog META-ID-LISTS): which subprocessors a
-		// post named is what a customer asking about their own data wants. The
-		// date is an ISO string, as the console has always written it.
 		const meta = {
 			slug: input.slug,
 			kind: input.kind,
@@ -326,7 +291,6 @@ export const setUpdateTranslations = defineOperation({
 		if (!row) return null;
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
-	// A dated update is published, or will be by itself with nobody asked again.
 	review: { type: 'updates', when: (_input, current) => current?.publishedAt != null },
 	describe: (input, current) =>
 		reviewedText(
@@ -358,9 +322,6 @@ export const deleteUpdateOp = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,
-	// A dated post is published for this purpose whether or not its date has
-	// come (spec §Left to the builder): a scheduled one goes out by itself, so
-	// deleting it cancels an announcement, which is the person's to confirm.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -370,8 +331,6 @@ export const deleteUpdateOp = defineOperation({
 			})
 			.from(updatePost)
 			.where(eq(updatePost.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a date cannot slip in between.
 			.for('update');
 		if (!row) return null;
 		return {
@@ -390,13 +349,11 @@ export const deleteUpdateOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
 		}
-		// Read before the row goes: the event names what was deleted, as it read.
 		const name = auditName(await titlesOf(ctx.db, input.id));
 		if (!(await deleteUpdate(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'update.deleted',
 			...audited(ctx, input.id),
-			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
 			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };

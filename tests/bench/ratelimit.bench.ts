@@ -8,35 +8,10 @@ import * as schema from '../../src/lib/server/db/schema';
 import { consumeRateLimit, rateLimitKey } from '../../src/lib/server/ratelimit';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * What `consumeRateLimit` costs, measured rather than assumed — backlog item
- * `RATE-GUESS`. The published budget in the inbound API spec §3.6 was chosen
- * with no load test behind it; this is the load test, and §3.6 records what it
- * found.
- *
- * Not a test. It asserts nothing: every number here depends on the host, the
- * Docker runtime and the disk, so an assertion would be a flaky test on a CI
- * runner rather than a measurement. Run it by hand:
- *
- *   npx vitest run --config tests/bench/vitest.bench.config.ts
- *
- * Two questions, because they have different answers:
- *
- *  1. What does one call cost when nothing contends — the floor.
- *  2. What happens when many callers land on **one** key, which is the case
- *     that matters: the row is per key, one busy token is one row, and every
- *     concurrent call on that token therefore queues behind the same row lock.
- */
-
 const SCOPE = `bench-${randomUUID().slice(0, 8)}`;
 const WINDOW_SECONDS = 60;
-// Far above anything the sweep reaches, so every call performs the full upsert.
-// A refused call costs exactly the same statement — the limiter has no early
-// return — but pinning the limit high keeps the measured path the accepted one.
 const LIMIT = 10_000_000;
-// Calls per measured phase. 2,000 made each phase ~2s, and phase-to-phase
-// scatter at that length was ±25% — wide enough to read a trend that was not
-// there. 5,000 puts every phase above 4s of steady state.
+// At 2,000 calls the phases scattered by ±25%, wide enough to show a trend that was not there.
 const CALLS = 5000;
 
 let url: string;
@@ -65,11 +40,6 @@ function percentile(sorted: number[], p: number): number {
 	return sorted[Math.min(sorted.length - 1, Math.max(0, index))] ?? 0;
 }
 
-/**
- * `calls` upserts spread over `concurrency` in-flight callers, each awaiting
- * its own call before issuing the next — which is what an HTTP handler does.
- * `key(n)` decides whether they all land on one row or on distinct ones.
- */
 async function measure(
 	label: string,
 	options: { db: Db; concurrency: number; calls: number; key: (n: number) => string }
@@ -133,15 +103,7 @@ beforeAll(async () => {
 	if (!value) throw new Error('TEST_DATABASE_URL is unset — the pg globalSetup did not run');
 	url = value;
 
-	/**
-	 * A container that has just applied 30-odd migrations is still checkpointing
-	 * and autovacuuming, and the first measured phase pays for it: on the first
-	 * run of this file the opening phase reported 301/s and p95 9.9ms while
-	 * three later phases at the same concurrency all agreed at 890–1040/s and
-	 * p95 1.4–1.7ms. A per-phase warmup did not cover it, because what needed
-	 * warming was the database, not the plan cache. So the whole run is warmed
-	 * once, here, before anything is recorded.
-	 */
+	/** A freshly migrated container still checkpoints and vacuums, which slows the first phase. */
 	const { db, close } = connect(8);
 	await measure('global warmup (discarded)', {
 		db,
@@ -189,14 +151,10 @@ describe('consumeRateLimit cost', () => {
 		await close();
 	});
 
-	// The floor: one connection, one caller at a time, no contention possible.
-	// This is the number a single-token consumer polling in a loop would see.
 	it('sequential on one connection', async () => {
 		const { db, close } = connect(1);
 		const key = rateLimitKey(SCOPE, 'sequential-one-row');
 
-		// The row and this connection's plan cache; the database itself was
-		// warmed in beforeAll.
 		await measure('warmup (discarded)', { db, concurrency: 1, calls: 200, key: () => key });
 		samples.pop();
 
@@ -215,9 +173,6 @@ describe('consumeRateLimit cost', () => {
 		await close();
 	});
 
-	// The interesting case. Every caller updates the same row, so Postgres
-	// serialises them on that row's lock for the duration of each statement.
-	// Aggregate throughput is what one busy token can actually be charged at.
 	it('concurrent on one key', async () => {
 		for (const concurrency of [1, 2, 4, 8, 16, 32, 64]) {
 			const { db, close } = connect(concurrency);
@@ -233,9 +188,6 @@ describe('consumeRateLimit cost', () => {
 		}
 	});
 
-	// The contrast: the same concurrency spread across distinct rows, so the
-	// row lock is never the queue. The gap between this and the row above is
-	// the cost of contention specifically, rather than of the statement.
 	it('concurrent on distinct keys', async () => {
 		for (const concurrency of [1, 8, 32, 64]) {
 			const { db, close } = connect(concurrency);

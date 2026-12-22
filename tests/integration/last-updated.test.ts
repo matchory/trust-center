@@ -36,11 +36,7 @@ class Rollback extends Error {}
 const DAY = 86_400_000;
 const at = (days: number) => new Date(Date.UTC(2026, 0, 1) + days * DAY);
 
-/**
- * The answer is about the whole database, which the integration files share. As
- * in portal-presence.test.ts, each case withdraws every published row inside a
- * transaction it then rolls back, so it sees an empty portal and leaves nothing.
- */
+// The answer spans the shared database, so each case empties the portal in a transaction it rolls back.
 async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 	await db
 		.transaction(async (tx) => {
@@ -94,7 +90,6 @@ describe('portalLastUpdated', () => {
 				updatedAt: at(1)
 			});
 			await insertDocument(tx, 'published', at(3));
-			// Newer than everything published, and not published: must not count.
 			await insertDocument(tx, 'draft', at(30));
 			await tx.insert(updatePost).values({
 				slug: `last-updated-${crypto.randomUUID()}`,
@@ -103,7 +98,6 @@ describe('portalLastUpdated', () => {
 			});
 			expect(await portalLastUpdated(tx)).toEqual(at(3));
 
-			// An update counts from the day it went out, not from its last edit.
 			await tx.insert(updatePost).values({
 				slug: `last-updated-${crypto.randomUUID()}`,
 				kind: 'advisory',
@@ -121,7 +115,6 @@ describe('portalLastUpdated', () => {
 		state: { autoSend: boolean; changedSinceReview: boolean };
 	};
 
-	/** The answer operations, run by a person in the console inside `tx`. */
 	async function answerOps(tx: Db) {
 		Object.assign(process.env, {
 			DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -176,7 +169,6 @@ describe('portalLastUpdated', () => {
 			const published = await portalLastUpdated(tx);
 			expect(published).not.toBeNull();
 
-			// Neither is something a visitor reads.
 			current = await run('answers.mark_reviewed', {
 				id: current.id,
 				expectedUpdatedAt: current.updatedAt
@@ -225,7 +217,6 @@ describe('portalLastUpdated', () => {
 				return after;
 			};
 
-			// Reviewed while a draft, published afterwards: the review read this text.
 			let current = await run('answers.create', {
 				categoryId,
 				tier: 'request',
@@ -244,7 +235,6 @@ describe('portalLastUpdated', () => {
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			expect(await lastUpdated()).toBeNull();
 
-			// Into the public tier: a visitor sees it now, and the text is the reviewed one.
 			current = await run('answers.update', meta(current, {}));
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			let dated = await moved(null);
@@ -253,7 +243,6 @@ describe('portalLastUpdated', () => {
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			dated = await moved(dated);
 
-			// Withdrawn, the approval does not count; republished unchanged, it does again.
 			current = await run(
 				'answers.update',
 				meta(current, { categoryId: otherCategoryId, published: false })
@@ -264,7 +253,6 @@ describe('portalLastUpdated', () => {
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			dated = await moved(dated);
 
-			// The same text again, or no locale at all, is no change.
 			for (const translations of [{ en: { question, answer: 'Yes, with AES-256.' } }, {}]) {
 				current = await run('answers.set_translations', {
 					id: current.id,
@@ -275,7 +263,6 @@ describe('portalLastUpdated', () => {
 				expect(await lastUpdated()).toBe(dated);
 			}
 
-			// One character is.
 			current = await run('answers.set_translations', {
 				id: current.id,
 				expectedUpdatedAt: current.updatedAt,

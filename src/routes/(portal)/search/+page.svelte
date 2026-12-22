@@ -14,8 +14,6 @@
 
 	let { data }: PageProps = $props();
 
-	// Grouped and headed by the portal's own sections, in the navigation's
-	// order, so a result group is where the visitor expects the section to be.
 	let groups = $derived(
 		PORTAL_SECTIONS.map((section) => ({
 			heading: section.label(),
@@ -47,8 +45,6 @@
 {#if data.query === ''}
 	<p class="max-w-[62ch] text-ink-muted" data-testid="search-intro">{m.portal_search_lead()}</p>
 {:else}
-	<!-- The summary is the live region: when a client-side navigation swaps the
-	     results, the count is what a screen reader hears. -->
 	<div aria-live="polite" class="mb-6" data-testid="search-summary">
 		{#if data.hits.length === 0}
 			<p class="p-group" data-testid="search-empty-message">
@@ -67,8 +63,6 @@
 
 	{#if data.hits.length === 0}
 		<div data-testid="search-empty">
-			<!-- A list only when it has an item: with no documents section and no
-			     contact address there is nothing to suggest. -->
 			{#if showDocumentsLink || contactEmail}
 				<ul role="list" class="grid gap-2">
 					{#if showDocumentsLink}

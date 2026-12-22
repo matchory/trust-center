@@ -61,7 +61,6 @@ const templateIdField = z.preprocess(
 	z.string().uuid().nullable()
 );
 const scopeField = z.enum(ACCEPTANCE_SCOPES);
-// An empty choice is "no stated time", which is a value and not a missing field.
 const responseTimeField = z.preprocess(
 	(value) => (value === '' ? null : value),
 	z.coerce.number().pipe(responseTimeSchema).nullable()
@@ -90,7 +89,6 @@ export const actions: Actions = {
 		if (!parsedResponseTime.success)
 			return fail<AdminActionFailure>(400, { field: 'responseTimeDays' });
 
-		// A checkbox posts nothing when it is clear, so absence is the value.
 		const personalEmail = form.has('refusesPersonalEmail');
 
 		const db = getDb();
@@ -104,9 +102,6 @@ export const actions: Actions = {
 		await setAcceptanceScope(db, parsedScope.data);
 		await setAcceptanceDueDays(db, parsedDueDays.data);
 
-		// The values themselves, unlike branding's field-names-only rule: this is
-		// operator configuration, and "what did this deployment require, and for
-		// how long" is a question the log should be able to answer.
 		await recordEvent(db, {
 			action: 'settings.access.updated',
 			actor: { type: 'staff', id: event.locals.staff!.id },
@@ -121,8 +116,6 @@ export const actions: Actions = {
 			}
 		});
 
-		// One event per setting and only when it moved, so the log answers "when
-		// did the stated response time change" without a row per unrelated save.
 		const actor = { type: 'staff', id: event.locals.staff!.id } as const;
 
 		if (parsedResponseTime.data !== previousResponseTime) {

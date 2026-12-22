@@ -7,8 +7,7 @@ export const staffUser = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		oidcSub: text('oidc_sub').notNull().unique(),
 		email: text('email').notNull(),
-		// The OIDC_USERNAME_CLAIM value at the last login, which SCIM's `userName`
-		// is matched against. Null for a login whose IdP did not release it.
+		// OIDC_USERNAME_CLAIM at the last login; SCIM's `userName` is matched against it.
 		idpUsername: text('idp_username'),
 		name: text('name').notNull(),
 		role: text('role').notNull(),
@@ -18,7 +17,6 @@ export const staffUser = pgTable(
 	},
 	(table) => [
 		check('staff_user_role_check', sql`${table.role} IN ('admin', 'approver', 'contributor')`),
-		// Deactivation finds every row a SCIM userName names, case-insensitively.
 		index('staff_user_idp_username_idx').on(sql`lower(${table.idpUsername})`)
 	]
 );
@@ -39,8 +37,6 @@ export const staffSession = pgTable(
 	},
 	(table) => [
 		index('staff_session_user_idx').on(table.staffUserId),
-		// The cleanup job deletes by expiry. Without this it scans, and every
-		// session validation scans past the expired rows that accumulate.
 		index('staff_session_expires_idx').on(table.expiresAt)
 	]
 );

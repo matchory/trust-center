@@ -24,17 +24,9 @@
 		organizationName: string;
 		hasLogo: boolean;
 		hasDarkLogo: boolean;
-		/**
-		 * Inside `/access` only, from that subtree's own layout data: the portal's
-		 * layout load reads nothing about a visitor, and a public page never has a
-		 * requester, because the cookie is scoped to `/{locale}/access`.
-		 */
 		requesterEmail: string | null;
 	} = $props();
 
-	// Locale-free, because reroute strips the prefix and `/de/documents` is not
-	// a route id. The overview matches only exactly, or it would be current on
-	// every page.
 	let path = $derived(stripLocale(page.url.pathname, COMPILED_LOCALES).path);
 	const isCurrent = (target: string) =>
 		target === '/' ? path === '/' : path === target || path.startsWith(`${target}/`);
@@ -47,9 +39,6 @@
 	<div
 		class="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-7 gap-y-3 px-8 py-[18px] p-small"
 	>
-		<!-- `min-w-0` and `wrap-anywhere` below: an organisation name is the
-		     operator's free text, and one long word must wrap rather than widen the
-		     page at 390px. -->
 		<a href={localizePath('/', locale)} class="flex min-w-0 items-center gap-3 text-ink">
 			{#if hasLogo}
 				<PortalLogo
@@ -63,22 +52,14 @@
 				<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>
 			{:else}
 				<span class="min-w-0 p-group wrap-anywhere">{organizationName}</span>
-				<!-- An unnamed portal's stored name is the title; once is enough. -->
 				{#if organizationName !== DEFAULT_ORGANIZATION_NAME}
 					<span class="border-l border-line-strong pl-3 text-ink-muted">{m.site_title()}</span>
 				{/if}
 			{/if}
 		</a>
 
-		<!-- Below 900px one strip that scrolls sideways, as the console's navigation
-		     does (console spec §7.4), rather than wrapping into two or three rows
-		     above the page title; no menu button (spec §6.1). Every entry is a
-		     link, so Tab reaches each and the browser scrolls it into view. The
-		     strip is padded and pulled out by the same 4px so the focus ring
-		     (2px, offset 2px) is not clipped by the scroll box, with the text
-		     still aligned to the name above it. Chromium does not scroll a
-		     focused link that is partly in view, so Tab could land on a link
-		     with a sliver showing: the focus handler brings it fully in. -->
+		<!-- The 4px padding keeps the focus ring inside the scroll box. The handler is for
+		     Chromium, which does not scroll to a focused link that is partly in view. -->
 		<nav
 			aria-label={m.portal_nav_label()}
 			onfocusin={(event) =>
@@ -115,10 +96,6 @@
 		<div class="p-noprint flex flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:ml-auto">
 			<LocaleSwitcher {locales} current={locale} />
 			{#if requesterEmail}
-				<!-- Who is signed in, and the way out, where the main button would be:
-				     somebody holding documents is past asking for access (P4). A plain
-				     POST to an endpoint, so signing out works without script and after
-				     the session it ends has already lapsed. -->
 				<span data-testid="access-identity" class="min-w-0 break-all text-ink-muted">
 					<span class="sr-only">{m.portal_access_signed_in_as()}</span>
 					{requesterEmail}
@@ -133,8 +110,6 @@
 					</button>
 				</form>
 			{:else if path !== '/request'}
-				<!-- Not on the request page itself, where it would link to where the
-				     visitor already is. -->
 				<ActionLink
 					href={localizePath('/request', locale)}
 					variant="action"

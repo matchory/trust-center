@@ -12,7 +12,6 @@ export const load: PageServerLoad = async () => {
 
 	return {
 		statements,
-		// Only to name a linked document in the list; the editor loads its own.
 		documentTitles: Object.fromEntries(documents.map((doc) => [doc.id, doc.titles]))
 	};
 };

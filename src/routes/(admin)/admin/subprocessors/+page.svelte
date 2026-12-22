@@ -47,9 +47,6 @@
 		{:else if key === 'published'}{item.published ? '✓' : '—'}
 		{:else if key === 'coverage'}
 			{#if item.coverage}
-				<!-- Advisory only: it does not block publishing a subprocessor,
-				     because the system does not know the contract and must not
-				     pretend to (spec §7, P4.9). -->
 				<Badge tone="warn" data-testid="subprocessor-notice-{item.slug}">
 					{item.coverage === 'removal-unannounced'
 						? m.subprocessors_notice_removal()

@@ -7,11 +7,6 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { SeededRows, seedStaff } from '../setup/fixtures';
 
-/**
- * The version page's refusals as the page reads them: a publish or retire from
- * a tab opened before somebody else's change is refused as stale, and writes
- * nothing, as every other editor's save is.
- */
 const LOCALES = ['de', 'en'];
 
 beforeAll(async () => {
@@ -41,7 +36,6 @@ async function modules() {
 beforeAll(async () => {
 	const { db, schema } = await modules();
 	staffId = await seedStaff(db);
-	// `seedStaff` makes an approver; agreements are an admin's.
 	await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -75,7 +69,6 @@ async function post(
 	}
 }
 
-/** A template with one version holding a text in every locale, a draft unless `publish`. */
 async function seedVersion(publish: boolean) {
 	const { db, templates } = await modules();
 	const templateId = await templates.createTemplate(db, {

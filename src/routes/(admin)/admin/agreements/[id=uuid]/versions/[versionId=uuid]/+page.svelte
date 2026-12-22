@@ -18,10 +18,6 @@
 
 	let immutable = $derived(data.version.firstAcceptedAt !== null);
 
-	// One handle per locale so an import result can be pushed into the right
-	// editor. `bind:this` on a keyed each is how a parent reaches a child
-	// instance in runes mode; the record is state so the binding survives a
-	// form action's data invalidation.
 	let editors: Record<string, { setMarkdown: (markdown: string) => void }> = $state({});
 
 	$effect(() => {
@@ -38,8 +34,6 @@
 	}}
 />
 
-<!-- Any of the page's forms refused because the version changed since this
-     page loaded: a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <section class="mb-6">
@@ -149,14 +143,8 @@
 	</Panel>
 </form>
 
-<!--
-	One bare form per locale for the import controls to post to. They cannot sit
-	inside the `saveBody` form — nested forms are invalid HTML and the browser
-	drops the inner one — so the controls reach them by `form=` instead. Its id
-	is not the file input's: `form=` resolves against every element id, so a form
-	sharing an id with the input would silently associate the button with
-	nothing, and the button would do nothing at all when clicked.
--->
+<!-- Outside the `saveBody` form, because the parser drops a nested form. The id must differ from the
+     file input's: `form=` resolves against every element id. -->
 {#each data.locales as locale (locale)}
 	<form
 		id="import-form-{locale}"

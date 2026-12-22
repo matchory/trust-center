@@ -11,10 +11,8 @@ export interface AdminGroupRow {
 	id: string;
 	slug: string;
 	position: number;
-	/** Locale → name. A group with no translation in a locale is shown by slug. */
 	names: Record<string, string>;
 	documentCount: number;
-	/** The agreement this group carries, if any (§4.4 — one of the union's two inputs). */
 	ndaTemplateId: string | null;
 }
 
@@ -23,23 +21,15 @@ export interface AdminGroupDetail extends AdminGroupRow {
 	documentIds: string[];
 }
 
-/**
- * The same slug shape every other content type uses. Rejected at the form
- * rather than discovered later, for the reason `RULE_PATTERN` is: a slug that
- * cannot be typed into a URL is a defect at entry, not at read time.
- */
 export const groupSchema = z.object({
 	slug: slugField,
 	position: z.coerce.number().int().min(-10_000).max(10_000),
-	// Optional: the create form never sends it, and omitting the key on an
-	// update leaves the column untouched rather than clearing it. Only the
-	// group's own form sends an explicit value, including `null` to clear it.
+	// Omitted leaves the column untouched; `null` clears it.
 	ndaTemplateId: z.string().uuid().nullable().optional()
 });
 
 export type GroupInput = z.output<typeof groupSchema>;
 
-/** Ordered the way the admin list and every picker shows them. */
 export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
 	const rows = await db
 		.select()
@@ -77,11 +67,6 @@ export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
 	}));
 }
 
-/**
- * Group id → the name to show in `locale`, falling back to the slug. Every page
- * that renders a grant's scope needs exactly this, and resolving it in each
- * `load` is how two surfaces come to disagree about what a group is called.
- */
 export async function groupNames(db: Db, locale: string): Promise<Record<string, string>> {
 	const groups = await listGroups(db);
 	return Object.fromEntries(groups.map((group) => [group.id, group.names[locale] ?? group.slug]));
@@ -102,8 +87,6 @@ export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | n
 		position: row.position,
 		names: Object.fromEntries(translations.map((t) => [t.locale, t.name])),
 		ndaTemplateId: row.ndaTemplateId,
-		// Only locales that actually have one: an empty description is absence,
-		// not an empty string, and the form must not render `""` as content.
 		descriptions: Object.fromEntries(
 			translations.filter((t) => t.description).map((t) => [t.locale, t.description!])
 		),
@@ -127,21 +110,7 @@ export async function updateGroup(db: Db, id: string, input: GroupInput): Promis
 	return changed.length > 0;
 }
 
-/**
- * `access_grant_group.group_id` is ON DELETE RESTRICT, so a group a live grant
- * names cannot be removed. The Postgres error code is translated here rather
- * than in the route: which constraint fires is a fact about the tables, and a
- * route that has to know `23503` knows something it has no way to verify.
- *
- * This was written as `cause.code === '23503'` in 3a and was wrong twice over,
- * so deleting a group a live grant named returned a 500 rather than the message
- * the route has been rendering for it all along. Drizzle wraps the driver error,
- * so the code is not where `cause.code` looks for it — hence `pgErrorCode`. And
- * Postgres reports an explicit ON DELETE RESTRICT as 23001, not 23503; 23503 is
- * what NO ACTION raises. Both are the same fact — a row still references this
- * one — so both are matched, and neither reading depends on remembering which
- * clause a future column is declared with.
- */
+/** Postgres reports an explicit ON DELETE RESTRICT as 23001 and NO ACTION as 23503. */
 export async function deleteGroup(db: Db, id: string): Promise<void> {
 	try {
 		await db.delete(accessGroup).where(eq(accessGroup.id, id));
@@ -169,7 +138,6 @@ export async function setGroupTranslation(
 		});
 }
 
-/** The groups a document belongs to, beside the setter that writes them. */
 export async function documentGroupIds(db: Db, documentId: string): Promise<string[]> {
 	const rows = await db
 		.select({ groupId: documentGroup.groupId })
@@ -179,12 +147,6 @@ export async function documentGroupIds(db: Db, documentId: string): Promise<stri
 	return rows.map((row) => row.groupId);
 }
 
-/**
- * Membership is replaced wholesale rather than diffed, so removing a document
- * from a group means posting a shorter list. One transaction, because a
- * half-applied replacement would leave a document in neither the old set nor
- * the new one.
- */
 export async function setDocumentGroups(
 	db: Db,
 	documentId: string,

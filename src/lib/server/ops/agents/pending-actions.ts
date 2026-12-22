@@ -6,22 +6,12 @@ import { OpError } from '../errors';
 
 const state = z.enum(['waiting', 'confirmed', 'rejected', 'expired', 'failed']);
 
-/**
- * What became of a request an agent's call left waiting, read by the client
- * that made it: a 202 names the id, and this is how it finds out. REST only;
- * an MCP client is told by the elicitation or asks its person.
- *
- * Found by the grant, not the person: a pending action is the grant's, so a
- * second client of the same person, and the console (which has no grant),
- * get `not_found` rather than a view of what another client asked for.
- */
+/** Found by the grant, not the person: another client of the same person must not see it. */
 export const getPendingActionOp = defineOperation({
 	name: 'pending_actions.get',
 	title: 'Get pending action',
 	summary: 'Read what became of a request of yours that was waiting for your person to decide.',
-	// Every role may have caused one; the read is bounded by the grant below.
 	role: 'contributor',
-	// A principal never has a pending action: it is the grant's, and a principal has none.
 	scope: null,
 	readOnly: true,
 	agent: 'allowed',
@@ -48,9 +38,7 @@ export const getPendingActionOp = defineOperation({
 			id: row.id,
 			operation: row.operation,
 			description: row.description,
-			// A lapsed action nobody has swept yet has no outcome, but it can no
-			// longer be confirmed (`claim` requires `expiresAt > now`), so it reads
-			// as what it is.
+			// Lapsed but not yet swept: it can no longer be confirmed.
 			state:
 				row.outcome ?? (row.expiresAt <= ctx.now ? ('expired' as const) : ('waiting' as const)),
 			createdAt: row.createdAt.toISOString(),
@@ -60,5 +48,4 @@ export const getPendingActionOp = defineOperation({
 	}
 });
 
-/** Operations only an agent's client has any use for: the console has no grant. */
 export const AGENT_OPERATIONS = [getPendingActionOp];

@@ -9,8 +9,6 @@
 
 	let { data, form }: PageProps = $props();
 
-	// One message per language with the name or the host in it, split around
-	// it so that it alone is marked up, wherever the language puts it.
 	const MARK = '\u0000';
 	let heading = $derived(
 		(data.hasOrganizationName
@@ -30,12 +28,8 @@
 	{/if}
 </svelte:head>
 
-<!-- The client is named as its metadata document declares it: a name its
-     operator chose, cleaned of anything that could disguise it
-     (`oauth/clients.ts`). What the operator cannot choose stands beneath it:
-     the host approving sends the person to, in bold, and the redirect and the
-     client's own address in full, which is what tells two clients on one host
-     apart. No logo: the console loads no image from another origin. -->
+<!-- The client chooses its own name; the redirect and its address, which it cannot choose, must stay
+     visible in full. -->
 <div class="mx-auto max-w-lg py-10">
 	<Panel>
 		{#if form?.location}
@@ -46,7 +40,6 @@
 				</a>
 			</p>
 		{:else}
-			<!-- Decorative: the heading below names both parties. -->
 			<div class="mb-5 flex items-center justify-center gap-3" aria-hidden="true">
 				<span
 					class="grid size-12 place-items-center rounded-xl bg-accent-surface text-xl font-semibold text-accent"
@@ -108,8 +101,6 @@
 				</Notice>
 			{/if}
 
-			<!-- Native POSTs, not enhanced: each answer is a redirect to the client.
-			     Blocked, Cancel stays, so the agent hears the refusal. -->
 			<div class="mb-6 flex justify-end gap-3">
 				<form method="POST" action="?{data.request}&/deny">
 					<input type="hidden" name="request" value={data.request} />
@@ -140,8 +131,6 @@
 						{data.redirectHost}
 					</strong>{destination[1]}
 				</p>
-				<!-- Each in full and selectable: a long address wraps rather than
-				     hiding the part that tells it from a lookalike. -->
 				<dl class="mt-3 grid gap-1 text-sm">
 					<dt>{m.admin_oauth_consent_redirect_uri()}</dt>
 					<dd

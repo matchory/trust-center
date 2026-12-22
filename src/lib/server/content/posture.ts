@@ -17,18 +17,11 @@ import {
 } from '../db/schema';
 import type { PublicPostureStatement } from '../../portal/stand';
 
-/** On the portal at all; exported so the "last updated" date counts by the list's own rule. */
 export function publishedPosture() {
 	return eq(postureStatement.published, true);
 }
 
-/**
- * Published statements in operator order, at most six.
- *
- * A statement with no translation in either the visitor's or the default locale
- * is left out rather than returned blank, and the cap is applied after that, so
- * an untranslated row never takes one of the six places from a readable one.
- */
+/** The cap is applied after untranslated rows are dropped, so none of them takes a place. */
 export async function listPublicPostureStatements(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -60,9 +53,6 @@ export async function listPublicPostureStatements(
 			: db
 					.select({ id: document.id, tier: document.tier })
 					.from(document)
-					// A draft or archived document is not offered at all: the
-					// request tier's own page would 404 it, so a link to it is a
-					// dead end the visitor cannot tell from a working one.
 					.where(and(inArray(document.id, documentIds), publishedDocument())),
 		documentIds.length === 0
 			? Promise.resolve([])
@@ -122,10 +112,7 @@ function resolveLink(
 		const target = documents.find((item) => item.id === row.linkDocumentId);
 		if (!target) return null;
 
-		// A gated document's file id never leaves the server: the documents list
-		// withholds it, and this is public page data. For a public one it is null
-		// when there is no file in the visitor's locale or the default, and the
-		// panel then offers no link rather than a download that would 404.
+		// This is public page data: a gated document's file id must not reach it.
 		const file =
 			target.tier !== 'public'
 				? null
@@ -229,7 +216,6 @@ export async function updatePosture(
 	return changed.length > 0;
 }
 
-/** Whether a row went: the caller records the deletion only when one did. */
 export async function deletePosture(db: Db, id: string): Promise<boolean> {
 	const gone = await db
 		.delete(postureStatement)

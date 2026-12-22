@@ -34,7 +34,6 @@ describe('consumeRateLimit', () => {
 	});
 
 	it('counts a cost as that many attempts', async () => {
-		// A limit on how much one caller sends, rather than on how often it asks.
 		const key = randomUUID();
 		const spend = (cost: number) =>
 			consumeRateLimit(db, { key, limit: 100, windowSeconds: 60, cost });
@@ -70,8 +69,6 @@ describe('consumeRateLimit', () => {
 	});
 
 	it('counts concurrent attempts exactly once each', async () => {
-		// A read-then-write limiter lets several callers all observe "under the
-		// limit" and all proceed. One upsert cannot.
 		const key = randomUUID();
 
 		const results = await Promise.all(
@@ -116,7 +113,6 @@ describe('consumeRateLimitIfItFits', () => {
 		expect(refused.retryAfterSeconds).toBeGreaterThan(0);
 		expect(refused.retryAfterSeconds).toBeLessThanOrEqual(60);
 
-		// What was refused was not counted: all of what remains still fits.
 		expect(await spend(key, 40)).toMatchObject({ allowed: true, remaining: 0 });
 	});
 

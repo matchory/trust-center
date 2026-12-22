@@ -38,10 +38,6 @@ export const load: PageServerLoad = async () => {
 			.limit(1)
 	]);
 
-	// A7's last-saved line. Null before anything was ever saved, which is a real
-	// state on a fresh deployment and reads as "never" rather than as an epoch.
-	// Issues of the *stored* value: a theme saved before these rules existed
-	// keeps rendering, and the page warns until it is corrected.
 	return {
 		branding: pageBranding(branding),
 		locales: getConfig().locales,
@@ -54,11 +50,6 @@ export const load: PageServerLoad = async () => {
 const optionalText = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;
 
-/**
- * One field per enabled locale, `name.{locale}`. A locale the form did not post
- * (one disabled since it was written) keeps its stored text, and an emptied
- * field removes the entry so the portal falls back to the product's string.
- */
 function readPerLocale(
 	form: FormData,
 	name: string,
@@ -82,21 +73,14 @@ export const actions: Actions = {
 		const db = getDb();
 		const current = await getBranding(db);
 
-		// Every field is read from the form or carried from the stored value, never
-		// left to its default: a submission that omits a field (an older form, a
-		// script) must not reset what an operator set elsewhere.
 		const read = (name: string, carried: unknown) => (form.has(name) ? form.get(name) : carried);
 		const readText = (name: string, carried: string | null) =>
 			form.has(name) ? optionalText(form.get(name)) : carried;
 
-		// The asset work comes before the logo's so a refusal here has not yet
-		// replaced a logo that the saved setting still points at.
 		const outcome = await applyThemeAssets(form, current);
 		if (!outcome.ok) return outcome.failure;
 		const { assets, written, replaced, logoReplaced } = outcome;
 
-		// "Same as accent" is a value of its own: the colour input always posts a
-		// colour, so only the checkbox can say "none".
 		const actionColor = form.has('actionSameAsAccent')
 			? null
 			: read('actionColor', current.actionColor);
@@ -125,17 +109,10 @@ export const actions: Actions = {
 			});
 		} catch (cause) {
 			await discard(written);
-			// Not one of the theme's own rules (those are the issues below) but a
-			// value the stored shape refuses outright. The page words it; a code
-			// here used to be shown to the operator as the word "invalid".
 			if (cause instanceof z.ZodError) return invalidFail(cause, 'organizationName');
 			throw cause;
 		}
 
-		// A save always validates what was submitted, even when the stored value
-		// already has issues: the warning does not block other edits, but it does
-		// not let the same fault be saved again either. Every issue is returned so
-		// the page can mark each field; `field` and `message` name the first.
 		const issues = themeIssues(branding).map(issueView);
 		if (issues.length > 0) {
 			await discard(written);
@@ -152,9 +129,7 @@ export const actions: Actions = {
 		// Only now that the setting points at the replacements.
 		await discard(replaced);
 
-		// Field names only, never values: contactEmail is personal data, and an
-		// audit row can never be corrected once written. `savedAt` moves on every
-		// save and is not a change an operator made.
+		// Field names, never values: `contactEmail` is personal data.
 		const changed = (Object.keys(branding) as (keyof Branding)[]).filter(
 			(key) => key !== 'savedAt' && JSON.stringify(branding[key]) !== JSON.stringify(current[key])
 		);

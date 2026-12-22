@@ -7,11 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
-/**
- * The grants list's revoke action. The audit log is append-only, so an event
- * written for a revocation that changed nothing — a double submit, a form from
- * a stale tab, an id that names no grant — is permanent and false.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -42,8 +37,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// The requester's grant cascades from it. `audit_event` is append-only and
-	// is deliberately not swept.
 	const { db, schema } = await modules();
 	await db.delete(schema.requester).where(eq(schema.requester.id, requesterId));
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
@@ -85,7 +78,6 @@ describe('revoking a grant', () => {
 		expect(first!.revokedAt).toBeInstanceOf(Date);
 		expect(await revokedEvents(grantId)).toHaveLength(1);
 
-		// The same form again: a double submit, or a tab from before.
 		await revoke(grantId);
 		expect(await revokedEvents(grantId)).toHaveLength(1);
 	});
@@ -93,7 +85,6 @@ describe('revoking a grant', () => {
 	it('records nothing for an id that names no grant', async () => {
 		const missing = randomUUID();
 
-		// The answer arrives before its absence is asserted.
 		await expect(revoke(missing)).resolves.toBeDefined();
 		expect(await revokedEvents(missing)).toHaveLength(0);
 	});

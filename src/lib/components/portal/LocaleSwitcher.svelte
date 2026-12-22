@@ -6,15 +6,9 @@
 
 	let { locales, current }: { locales: readonly string[]; current: string } = $props();
 
-	// The locale-free path, so switching language keeps the visitor on the page
-	// they were reading rather than sending them back to the root.
 	let basePath = $derived(stripLocale(page.url.pathname, COMPILED_LOCALES).path);
 
-	// The gated subtree's session cookie is scoped to `/{locale}/access`, so a
-	// direct link to the other locale's copy arrives without it and signs the
-	// requester out. Going via the switch endpoint — which is under the locale
-	// being *left*, and so does receive the cookie — re-issues it at the target
-	// path first. See src/routes/(portal)/access/switch/+server.ts.
+	// Through the switch endpoint: the session cookie is scoped to the locale being left.
 	let gated = $derived(basePath === '/access' || basePath.startsWith('/access/'));
 
 	function href(locale: string): string {
@@ -28,8 +22,6 @@
 	{#each locales as locale, index (locale)}
 		{#if index > 0}<span aria-hidden="true" class="text-ink-muted">/</span>{/if}
 		{#if locale === current}
-			<!-- `lang` on each name: "Deutsch" on an English page is German, and a
-			     screen reader says it as German only when told (WCAG 3.1.2). -->
 			<span
 				data-testid="locale-switch-{locale}"
 				lang={locale}

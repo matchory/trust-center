@@ -6,11 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The posture statement operations (operations spec §Operations): the console's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check and the agent modes the console never needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -287,7 +282,6 @@ describe('posture statement operations', () => {
 		expect(current.position).toBe(1);
 	});
 
-	// The console marks the field that named the missing row, not the form.
 	it('a link document that does not exist is invalid on linkDocumentId', async () => {
 		const id = await person();
 		const created = await newStatement(inConsole(id));
@@ -313,9 +307,6 @@ describe('posture statement operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -420,8 +411,6 @@ describe('posture statement operations', () => {
 		expect(await run('posture.get', agent, { id: published.id })).toMatchObject({
 			published: true
 		});
-		// A confirmed delete is audited as the person's, naming the agent and the
-		// surface that confirmed (operations spec §Agent modes).
 		const { confirmPendingAction, db } = await modules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -462,8 +451,6 @@ describe('posture statement operations', () => {
 			updateInput(published, { published: true, slug: junk })
 		)) as AdminPosture;
 
-		// A version the agent sends must be the current one: a made-up one is a
-		// conflict, not a request. Sent none, the server's own read is pinned.
 		expect(
 			await caught(
 				run('posture.delete', agent, {
@@ -508,8 +495,6 @@ describe('posture statement operations', () => {
 		expect(await events('posture.deleted', created.id)).toHaveLength(0);
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
 	it('a position and a link address beyond their bounds are invalid', async () => {
 		const id = await person();
 		const created = await newStatement(inConsole(id));
@@ -525,9 +510,6 @@ describe('posture statement operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'linkUrl' });
 	});
 
-	// The portal shows the first six published statements in order
-	// (`listPublicPostureStatements`), so past six an order change decides which
-	// ones visitors see, as the published flag does.
 	it('reordering a published statement while more than six are published waits for confirmation', async () => {
 		const { db, schema, confirmPendingAction } = await modules();
 		const id = await person();
@@ -559,7 +541,6 @@ describe('posture statement operations', () => {
 			);
 			expect(await run('posture.get', agent, { id: moved.id })).toMatchObject({ position: 0 });
 
-			// What the person confirms is the move and nothing beside it.
 			expect(
 				await caught(
 					run(
@@ -570,7 +551,6 @@ describe('posture statement operations', () => {
 				)
 			).toMatchObject({ code: 'invalid', field: 'position' });
 
-			// A change that orders nothing still needs nobody.
 			const edited = (await run(
 				'posture.update',
 				agent,
@@ -578,7 +558,6 @@ describe('posture statement operations', () => {
 			)) as AdminPosture;
 			expect(edited.status).toBe('current');
 
-			// The edit moved the version, so the move asked for before it is stale.
 			expect(
 				await confirmPendingAction(db, { id: waiting!.id, staffId: id, via: 'console' })
 			).toMatchObject({ outcome: 'failed', error: { code: 'conflict' } });
@@ -595,8 +574,7 @@ describe('posture statement operations', () => {
 			).toMatchObject({ outcome: 'confirmed' });
 			expect(await run('posture.get', agent, { id: moved.id })).toMatchObject({ position: -5 });
 		} finally {
-			// The count is the table's: left published, these would put every later
-			// reorder in this database past the limit.
+			// Left published, these would put every later reorder in this database past the limit.
 			await db
 				.update(schema.postureStatement)
 				.set({ published: false })
@@ -610,8 +588,6 @@ describe('posture statement operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a posture
-// statement is created from its label, and every sentence about it quotes it.
 describe('a posture statement is named by its label', () => {
 	const label = () => `Data stays in the EU ${randomUUID().slice(0, 8)}`;
 
@@ -676,7 +652,6 @@ describe('a posture statement is named by its label', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		// The caller's locale is `en` (see `run`).
 		expect(pending?.description).toBe(`Publish the posture statement “${name}”`);
 	});
 

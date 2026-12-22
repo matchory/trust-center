@@ -17,13 +17,6 @@ export interface UploadLimits {
 	allowedTypes: readonly string[];
 }
 
-/**
- * Validates one multipart field into bytes. The platform has already buffered
- * the file by the time a form is parsed, so reading it adds no exposure; type
- * and size are checked by `checkUploadBytes`, and the filename is reduced to
- * its basename — it is display metadata and a Content-Disposition value, never
- * a path.
- */
 export async function readUpload(
 	form: FormData,
 	field: string,
@@ -42,16 +35,10 @@ export async function readUpload(
 	return file;
 }
 
-/** A client-supplied filename reduced to its last path segment. */
 export function baseName(name: string): string {
 	return name.split(/[\\/]/).pop() || 'file';
 }
 
-/**
- * The size and type rules of an upload, on bytes already in hand. The console
- * reads a multipart file and an agent decodes base64; both are judged by this
- * one function, so the wording an operator sees is the wording an agent gets.
- */
 export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void {
 	if (file.bytes.length === 0) {
 		throw new UploadRejected('No file was uploaded.');
@@ -70,24 +57,7 @@ export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void
 	}
 }
 
-/**
- * Reads a PDF's page count, refusing one with more pages than the deployment
- * will watermark.
- *
- * `MAX_UPLOAD_MB` bounds bytes, which is not the dimension the cost tracks.
- * Measured at that ceiling: 25 MB across 16,200 pages takes 9.1s and 1.4 GB of
- * resident memory to stamp once, while the same 25 MB across 100 pages takes
- * 0.4s and 77 MB — gated delivery buffers the whole document because pdf-lib
- * does (see `stampPdf`), so a page count is the only bound that limits what one
- * download can cost. Two concurrent downloads of the first file would exhaust a
- * 2 GB container.
- *
- * Bytes that will not parse are refused here too: a document we cannot open is
- * one we cannot prove we stamped, and an unstamped gated download is worse than
- * a refused upload.
- *
- * pdf-lib inflates every object stream on load, so the load is bounded by `maxInflatedBytes`.
- */
+/** Pages, not bytes, are what stamping costs. An unreadable file could not be watermarked. */
 export async function readPdfPageCount(
 	bytes: Uint8Array,
 	maxPages: number,
@@ -110,10 +80,7 @@ export async function readPdfPageCount(
 	return pages;
 }
 
-/**
- * The bound pdfjs needs beyond pdf-lib's load: it finds objects by offset and decodes more
- * streams, so it gets the conservative check, which refuses encodings it cannot count.
- */
+/** pdfjs decodes more streams than pdf-lib, so it needs the stricter check. */
 export async function assertPdfjsWithinBounds(
 	bytes: Uint8Array,
 	maxInflatedBytes: number

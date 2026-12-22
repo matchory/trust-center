@@ -15,13 +15,8 @@
 
 	let { data }: PageProps = $props();
 
-	// The row type comes from the load through `$types`, never from
-	// `#lib/server/**`: a component may not import a server module.
 	type Row = PageData['requests'][number];
 
-	// Pending first, because that is the only status carrying work; within a
-	// status the newest is the one most likely being asked about. It still matters
-	// under `all`, which is the segment that mixes them.
 	const ORDER = ['pending', 'info_requested', 'approved', 'denied'];
 	let rows = $derived(
 		[...data.requests].sort(
@@ -31,21 +26,11 @@
 		)
 	);
 
-	/**
-	 * §9.1: *a pending request turns amber once it has waited more than one
-	 * working day.* Computed here rather than in the load because the threshold is
-	 * a day — the milliseconds between the server's render and the browser's
-	 * cannot move the answer, so there is nothing for a serialised value to buy.
-	 */
 	function waitingHours(row: Row): number {
 		return (Date.now() - row.createdAt.getTime()) / 3_600_000;
 	}
 </script>
 
-<!-- A2 stacks the cell: the address on its own line, and who they are under
-     it. Side by side, the name reads as part of the address at a glance, and
-     the column's width is set by the longest of the two strings rather than by
-     the address alone. -->
 {#snippet requesterCell(row: Row)}
 	<IdentityCell
 		primary={row.email}
@@ -55,14 +40,9 @@
 	/>
 {/snippet}
 
-<!-- A2 shows the *domain*, not the company, and mono because it is an
-     identifier: it is what an access rule matches on, so it is the column that
-     says why a row was decided the way it was — or why no rule touched it. The
-     company moved into the requester cell above rather than being dropped. -->
 {#snippet domainCell(row: Row)}<span class="mono">{row.companyDomain}</span>{/snippet}
 
 {#snippet scopeCell(row: Row)}
-	<!-- A request carries no groups: §4.2 keeps them off the public form. -->
 	<ScopeSummary tiers={row.tiers} documentCount={row.documentCount} />
 {/snippet}
 
@@ -75,9 +55,6 @@
 		data-testid="request-status-{row.id}"
 	/>
 	{#if rule}
-		<!-- The rule as the *decision* named it (spec §9.1). `text-xs` is the
-		     micro-label step under the retuned ladder, which is what a sub-line
-		     under a badge is. -->
 		<span data-testid="request-rule-{row.id}" class="mt-1 block text-xs text-ink-muted">
 			{rule.pattern
 				? m.admin_request_decided_by_rule({ pattern: rule.pattern })
@@ -86,17 +63,10 @@
 	{/if}
 {/snippet}
 
-<!-- Date *and* time, as A2 draws it. A queue is read by how long something has
-     been waiting, and two requests on the same day are indistinguishable
-     without the clock. -->
 {#snippet requestedAtCell(row: Row)}{formatDateTime(row.createdAt, data.locale)}{/snippet}
 
 <PageHeader title={m.nav_requests()} description={m.admin_requests_intro()}>
 	{#snippet actions()}
-		<!-- The current query string, not just the segment: what downloads must
-		     match what is on screen (the audit export's own rule). `secondary`,
-		     because the work on this screen is deciding a request and A10 allows
-		     one filled button per page — §11 asserts it. -->
 		<Button
 			href={`${localizePath('/admin/requests/export', data.locale)}${page.url.search}`}
 			size="sm"

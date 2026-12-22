@@ -31,9 +31,7 @@
 	use:enhance={guardSubmit}
 	class="grid max-w-lg gap-4 rounded-md border border-line bg-panel p-4"
 >
-	<!-- The default locale always: the slug is made from its question, so an answer
-	     reported in another locale cannot be created from that locale alone. The
-	     reported question's own locale is added when it differs. -->
+	<!-- The default locale is always asked for: the slug is made from its question. -->
 	{#each locales as locale (locale)}
 		{@const suffix = locale === data.defaultLocale ? '' : '-gap'}
 		{@const failed = (form?.locale ?? data.defaultLocale) === locale}
@@ -64,8 +62,6 @@
 		</Field>
 	{/each}
 
-	<!-- The one way this field fails: the category was deleted after the page
-	     loaded, and the operation names the field (`foreignKeyFields`). -->
 	<Field
 		label={m.admin_category()}
 		error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}

@@ -16,8 +16,7 @@ import {
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
-	// The layout guard already sent an anonymous visitor to the request form.
-	// This is that guarantee restated for the type checker, not a second policy.
+	// Loads run in parallel, so the layout's guard does not stop this one.
 	const requester = locals.requester;
 	if (!requester) redirect(303, localizePath('/request', locals.locale));
 
@@ -28,17 +27,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		locales: config.locales
 	});
 
-	// What they still owe. Without this a requester whose grant is waiting on an
-	// acceptance lands here, sees an empty page, and has no way to learn that one
-	// step is left — the approval mail is the only place it was ever said.
 	const outstanding = await outstandingAgreements(db, requester.id, {
 		locales: config.locales,
 		locale: locals.locale,
 		scope: await acceptanceScope(db)
 	});
 
-	// Listed whatever the state of their grants: a record is evidence of what
-	// they signed, and it outlives the access it was signed for.
 	const records = await db
 		.select({
 			acceptanceId: ndaAcceptance.id,
@@ -62,8 +56,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const acceptanceRecords = records.map((row) => ({ ...row, name: row.name ?? row.slug }));
 
-	// Listed only while something is left to sign: these rows link to the
-	// agreements page, and with nothing outstanding that page has nothing on it.
 	const waiting =
 		outstanding.length > 0
 			? await waitingDocumentList(db, requester.id, {
@@ -72,27 +64,18 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				})
 			: [];
 
-	// What `readyFileIds` zips: the rows with a file in this locale.
 	const ready = granted.documents.filter((row) => row.fileId !== null);
 	const storedBytes = ready.reduce((sum, row) => sum + (row.sizeBytes ?? 0), 0);
 
 	return {
 		expiresAt: granted.expiresAt,
-		// A waiting document's access has not started, so it does not end on the
-		// granted ones' date: with any listed, the date is when *some* end.
 		endsTogether: granted.endsTogether && waiting.length === 0,
 		outstanding,
 		records: acceptanceRecords,
 		documents: granted.documents,
 		waiting,
 		readyCount: ready.length,
-		// The route refuses past the ceiling on the stamped sizes; the stored ones
-		// are known here without stamping anything, and a link that answers 404
-		// is worse than no link. A bundle within a few kilobytes of the ceiling
-		// can still pass here and be refused there, and then the single
-		// downloads are still on the page.
 		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES,
-		// Set by the archive route when it is already building as many as it may.
 		bundleBusy: url.searchParams.get('bundle') === 'busy'
 	};
 };

@@ -16,9 +16,7 @@ if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example'
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
 
-// An empty section answers 404 (portal design spec §6.1), so the documents page
-// these cases read needs a published document of their own rather than one
-// another spec happened to leave. Deleting the category cascades to it.
+// An empty section answers 404, so the documents page needs a document of its own.
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
 	const categoryId = await createCategory(db, { slug: 'seo-fixture', position: 99 });
@@ -48,8 +46,6 @@ test('every portal page carries a canonical URL and one alternate per locale', a
 		'href',
 		/\/en\/documents$/
 	);
-	// x-default points at the deployment's default locale, so a crawler with
-	// no language preference is sent somewhere deterministic.
 	await expect(page.locator('link[rel="alternate"][hreflang="x-default"]')).toHaveAttribute(
 		'href',
 		/\/de\/documents$/
@@ -65,8 +61,6 @@ test('portal pages carry Open Graph metadata', async ({ page }) => {
 });
 
 test('the admin area is noindex', async ({ page }) => {
-	// Signed in, because an anonymous visitor is redirected to `/auth/sso/login` and
-	// would be asserted against the wrong page.
 	await page.goto('/auth/sso/login');
 	await page.getByPlaceholder('Enter any login').fill('admin');
 	await page.getByPlaceholder('and password').fill('any-password');

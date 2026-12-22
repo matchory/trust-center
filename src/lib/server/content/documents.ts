@@ -33,18 +33,10 @@ export interface PublicDocument {
 	tier: DocumentTier;
 	title: string;
 	summary: string | null;
-	/** The locale the title and summary were actually taken from. */
 	translationLocale: string;
 	isTranslationFallback: boolean;
-	/** Always `null` for a gated tier — see `listDocumentsByTier`. */
 	file: PublicDocumentFile | null;
 	isFileFallback: boolean;
-	/**
-	 * The later of the document's last edit and its newest current file. An
-	 * upload stamps the document row too (`addDocumentFile`), but a file row
-	 * written any other way does not, and a new version is the change a reviewer
-	 * most wants dated. Carried for gated rows too: a date is not a download URL.
-	 */
 	updatedAt: Date;
 }
 
@@ -52,58 +44,28 @@ export interface PublicDocumentCategory {
 	id: string;
 	slug: string;
 	name: string;
-	/** The locale the name was actually taken from — the portal labels fallbacks. */
 	nameLocale: string;
 	isNameFallback: boolean;
 	documents: PublicDocument[];
 }
 
-/**
- * What makes a document public at all: a draft or archived one is neither listed
- * nor searchable. Exported so the search reads the same predicate the list does
- * rather than a copy that could drift.
- */
 export function publishedDocument() {
 	return eq(document.status, 'published');
 }
 
-/**
- * The latest of the document's own edit and its current file. One expression,
- * so a document reads the same date on the public list and on `/access`.
- */
 export const documentUpdatedAt = sql`greatest(${document.updatedAt}, (
 	select max(${documentFile.createdAt}) from ${documentFile}
 	where ${documentFile.documentId} = ${document.id} and ${documentFile.isCurrent}
 ))`.mapWith(document.updatedAt);
 
-/** The tiers the documents page lists: every one, gated included. */
 export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies readonly DocumentTier[];
 
-/**
- * A document the documents page lists: published and in a listed tier. The tier
- * is a listed condition, not an omission, and `PORTAL_TIERS` is written out
- * rather than derived: a tier added later is neither listed nor searched until
- * it is added here (CLAUDE.md: a new tier never widens access by omission). The
- * search reads this predicate.
- */
+/** Listed tiers are named, not derived, so a new tier is never shown by omission. */
 export function portalDocument() {
 	return and(publishedDocument(), inArray(document.tier, [...PORTAL_TIERS]));
 }
 
-/**
- * The portal read model, filtered to published documents in the given tiers in
- * the query rather than in the caller — the guarantee a gated document's file
- * never reaches public HTML, JSON, or the sitemap (spec §12) is only as good as
- * the narrowest place it is enforced.
- *
- * Files are fetched for public-tier documents only, so a gated document's file
- * id never leaves the database. A gated row therefore carries its title and
- * tier — enough for the portal to offer the request affordance — and nothing
- * that could be turned into a download URL.
- *
- * An entity with no translation in the requested locale and none in the
- * default locale is omitted rather than rendered untitled.
- */
+/** Files are fetched for the public tier only, so a gated document's file id never leaves the database. */
 async function listDocumentsByTier(
 	db: Db,
 	visible: SQL | undefined,
@@ -235,7 +197,6 @@ async function listDocumentsByTier(
 	return result;
 }
 
-/** Published, public-tier documents. The sitemap and every public surface use this. */
 export function listPublicDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -243,11 +204,6 @@ export function listPublicDocuments(
 	return listDocumentsByTier(db, and(publishedDocument(), eq(document.tier, 'public')), opts);
 }
 
-/**
- * Every published document the documents page shows, gated ones included, so a
- * visitor can see that a report exists and ask for it. Gated rows carry a tier
- * and no file.
- */
 export function listPortalDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -255,7 +211,6 @@ export function listPortalDocuments(
 	return listDocumentsByTier(db, portalDocument(), opts);
 }
 
-/** One published, public-tier document by slug, or null. */
 export async function getPublicDocument(
 	db: Db,
 	slug: string,
@@ -285,7 +240,6 @@ export interface AdminDocumentFile {
 	filename: string;
 	contentType: string;
 	sizeBytes: number;
-	/** Null for a non-PDF file and for every row stored before page counts were. */
 	pageCount: number | null;
 	sha256: string;
 	validFrom: Date | null;
@@ -410,13 +364,8 @@ export async function updateDocument(
 }
 
 /**
- * Deletes a document with its files and records the event, inside the
- * caller's transaction, and returns the storage keys of the files. Their
- * objects are the caller's to delete once that transaction has committed:
- * deleted inside it, a rollback after the delete (a later statement, the
- * COMMIT, a confirmation around the operation) leaves rows naming objects
- * that are gone. Deleted after it, a store that fails leaves an object no row
- * names, which the storage sweep collects.
+ * Returns storage keys the caller deletes after its commit: deleted inside the transaction, a
+ * rollback would leave rows naming objects that are gone.
  */
 export async function deleteDocument(
 	db: Db,
@@ -425,7 +374,6 @@ export async function deleteDocument(
 		actor: AuditActor;
 		ip: string | undefined;
 		ua?: string;
-		/** The title as it read, for the event: the row is gone once it is written. */
 		name?: string;
 	}
 ): Promise<string[]> {
@@ -483,25 +431,14 @@ export interface NewDocumentFile {
 	sizeBytes: number;
 	filename: string;
 	contentType: string;
-	/** What the upload guard counted; omitted by a caller that has no count. */
 	pageCount?: number | null;
 	validFrom: Date | null;
 	validUntil: Date | null;
 	uploadedByStaffId: string | null;
-	/** Set instead of the staff id when a service principal uploaded it. */
 	uploadedByServicePrincipalId?: string | null;
 }
 
-/**
- * Adds the next version for a (document, locale), makes it current, and moves
- * the document's version (`touchDocument`).
- *
- * The order inside the transaction matters: the previous current row is
- * cleared *before* the new one is inserted, because the partial unique index
- * permits only one current file per (document, locale) at any instant. Two
- * concurrent uploads for the same pair race on the version unique index and
- * the loser is rejected — the right outcome for an operation a human performs.
- */
+/** The current row is cleared before the insert: a partial unique index allows only one at a time. */
 export async function addDocumentFile(db: Db, input: NewDocumentFile): Promise<string> {
 	return db.transaction(async (tx) => {
 		const [highest] = await tx
@@ -533,24 +470,12 @@ export async function addDocumentFile(db: Db, input: NewDocumentFile): Promise<s
 	});
 }
 
-/**
- * A document's files are part of what its version stands for: a person
- * confirming a pending publish has read the draft's files, and the publish is
- * checked against the version it was asked under. A file added or removed
- * without moving that version would go live, or be missing, under a
- * confirmation given for something else.
- */
+/** A pending publish is pinned to the document's version, so a file change must move it. */
 async function touchDocument(db: Pick<Db, 'update'>, documentId: string): Promise<void> {
 	await db.update(document).set({ updatedAt: new Date() }).where(eq(document.id, documentId));
 }
 
-/**
- * Removes a file row and records the event, in one transaction, and returns
- * the row's storage key, whose object is the caller's to delete once its
- * transaction has committed, for the reason `deleteDocument` gives. Returns
- * null when the file did not exist on that document, and records nothing then,
- * so a double submit does not log a second deletion.
- */
+/** Returns the storage key for the caller to delete after its commit. */
 export async function deleteDocumentFile(
 	db: Db,
 	input: {
@@ -559,15 +484,12 @@ export async function deleteDocumentFile(
 		actor: AuditActor;
 		ip: string | undefined;
 		ua?: string;
-		/** Set when a person confirmed an agent's pending deletion. */
 		confirmation?: Confirmation;
 	}
 ): Promise<string | null> {
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.delete(documentFile)
-			// Scoped to the document in the path, so a file id from another
-			// document deletes nothing and records no event under the wrong one.
 			.where(and(eq(documentFile.id, input.fileId), eq(documentFile.documentId, input.documentId)))
 			.returning({ storageKey: documentFile.storageKey });
 		if (!row) return null;

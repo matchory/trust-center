@@ -21,8 +21,6 @@ const escapeXml = (value: string) =>
 export const GET: RequestHandler = async ({ setHeaders }) => {
 	const { baseUrl, locales, defaultLocale } = getConfig();
 	const db = getDb();
-	// Asked once per locale, as the layout asks it: a section whose content
-	// exists in one language only is a page in that language only.
 	const present = new Map(
 		await Promise.all(
 			locales.map(
@@ -31,22 +29,12 @@ export const GET: RequestHandler = async ({ setHeaders }) => {
 		)
 	);
 
-	// A section appears only when it has something published, by the same
-	// answer the navigation and the section's own 404 use, so the sitemap can
-	// never list a URL that answers 404. It lists section paths only: no
-	// document, gated or not, has a URL of its own here.
 	const paths: { path: string; locales: readonly string[] }[] = [
 		{ path: '/', locales },
 		...PORTAL_SECTIONS.map((section) => ({
 			path: section.path,
 			locales: locales.filter((locale) => present.get(locale)?.has(section.key))
 		})),
-		// Unconditional, unlike the content sections: the subscribe and request
-		// forms exist whether or not anything has been published, and they are
-		// the portal pages a visitor might search for by name ("… SOC 2 report
-		// request"). The token-bearing pages beside them stay out — they are
-		// `noindex`, and a sitemap entry for a page carrying a credential in its
-		// query string would be the worst of both.
 		{ path: '/subscribe', locales },
 		{ path: '/request', locales }
 	];

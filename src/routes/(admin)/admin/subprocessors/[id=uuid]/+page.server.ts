@@ -17,11 +17,8 @@ export const load: PageServerLoad = async ({ params }) => {
 	return { subprocessor: item, breadcrumb: item.name };
 };
 
-/** An empty input is "none": no hosting provider, no DPA link, no date. */
 const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() || null;
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
 	saveMeta: formAction(updateSubprocessorOp, {
 		read: (form, event) => ({
@@ -30,8 +27,6 @@ export const actions: Actions = {
 			slug: form.get('slug'),
 			name: form.get('name'),
 			legalEntity: form.get('legalEntity'),
-			// The operation takes the code as written; the console is the lenient
-			// transport, so a lower-case "de" typed into the form still saves.
 			country: String(form.get('country') ?? '').toUpperCase(),
 			region: form.get('region'),
 			position: Number(form.get('position') ?? 0),
@@ -53,8 +48,6 @@ export const actions: Actions = {
 		fallbackField: 'purpose'
 	}),
 
-	// Either way the operator lands on the list: a second click, or a tab left
-	// open after somebody else deleted the subprocessor, records nothing.
 	remove: formAction(deleteSubprocessorOp, {
 		read: (_form, event) => ({ id: event.params.id }),
 		onSuccess: (_result, event) =>

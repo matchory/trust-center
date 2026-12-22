@@ -26,19 +26,14 @@
 		return { missing: fields.filter((field) => !field).length, total: fields.length };
 	};
 
-	/** `<input type="date">` wants YYYY-MM-DD, and only ever means a UTC day here. */
 	const dateValue = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : '');
 </script>
 
 <PageHeader title={data.certification.framework} />
 
-<!-- Either form refused because the record changed since this page loaded:
-     a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input
 		type="hidden"
 		name="expectedUpdatedAt"
@@ -64,8 +59,6 @@
 				<Input type="date" name="validUntil" value={dateValue(data.certification.validUntil)} />
 			</Field>
 
-			<!-- The one way this field fails: the document was deleted after the page
-			     loaded, and the operation names the field (`foreignKeyFields`). -->
 			<Field
 				label={m.admin_certificate()}
 				error={form?.field === 'certificateDocumentId' ? m.admin_error_missing_document() : null}
@@ -102,8 +95,6 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input
 		type="hidden"
 		name="expectedUpdatedAt"

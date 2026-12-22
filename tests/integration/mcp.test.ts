@@ -10,11 +10,6 @@ import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * Operations as MCP tools (operations spec §Transports), driven by the
- * official SDK client against the route handler itself. Stateless: every
- * request is authenticated and served on its own.
- */
 const BASE = 'https://trust.example.com';
 const RATE_LIMIT = 30;
 
@@ -69,7 +64,6 @@ beforeAll(async () => {
 	clientRowId = row!.id;
 	groupId = await createControlGroup(db, { slug: `mcp-${randomUUID().slice(0, 8)}` });
 
-	// An admin-only operation, so an approver's call to it is a refusal.
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');
 	registerOperation(
@@ -85,8 +79,6 @@ beforeAll(async () => {
 			run: async () => ({})
 		})
 	);
-	// Tool names are listed by hand, so a test operation reaches MCP only by
-	// being added here; the next one is registered and left out on purpose.
 	const { MCP_TOOLS } = await import('../../src/lib/server/mcp/tools');
 	(MCP_TOOLS as Record<string, string>)['test_mcp.admin_only'] = 'test_mcp_admin_only';
 	registerOperation(
@@ -129,11 +121,6 @@ afterAll(async () => {
 
 type Role = 'admin' | 'approver';
 
-/**
- * A connected agent for a fresh person, an approver unless `role` says
- * otherwise, who consented to the role they hold: their grant and an access
- * token. `staffId` connects another agent for a person who already has one.
- */
 async function connected(input: { role?: Role; staffId?: string; resource?: string } = {}) {
 	const { db, schema, createGrant, issueCode, exchangeCode } = await modules();
 	const staffId = input.staffId ?? (await seedStaff(db));
@@ -170,7 +157,6 @@ async function connected(input: { role?: Role; staffId?: string; resource?: stri
 	return { staffId, grantId, token: tokens.access_token };
 }
 
-/** The route, called as SvelteKit calls it. */
 async function route(request: Request): Promise<Response> {
 	const { POST, GET } = await import('../../src/routes/mcp/+server');
 	const event = {
@@ -228,8 +214,6 @@ describe('/mcp', () => {
 		expect(response.headers.get('www-authenticate')).toMatch(/error="invalid_token"/);
 	});
 
-	// As at the JSON API: a token this server issued is recorded when refused,
-	// a string it never issued is not.
 	it('a refused token this server issued is recorded, a forged one is not', async () => {
 		const { db, schema } = await modules();
 		const agent = await connected();
@@ -290,7 +274,6 @@ describe('/mcp', () => {
 		]) {
 			expect(names).toContain(name);
 		}
-		// The role decides the list: an approver is not shown an admin's tools.
 		expect(names).not.toContain('test_mcp_admin_only');
 		const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
 		expect(byName.controls_get!.annotations).toMatchObject({ readOnlyHint: true });
@@ -311,11 +294,7 @@ describe('/mcp', () => {
 	});
 
 	it("every tool's annotations follow its operation", async () => {
-		// The expectation is by operation name, not from the definitions' own
-		// `readOnly` and `destructive`, which the server copies: a write whose
-		// definition said `readOnly: true` would otherwise pass. The destructive
-		// set is exactly the deletes and `agreements.retire_version`, which
-		// withdraws what requesters sign; there is no other exception.
+		// By name: the server copies the definitions, so a wrong flag there would pass.
 		const isRead = (name: string) => /\.(list|get|search|list_gaps)$/.test(name);
 		const isDestructive = (name: string) => /\.(delete|delete_file|retire_version)$/.test(name);
 
@@ -324,7 +303,6 @@ describe('/mcp', () => {
 		const callable = listOperations().filter((op) => op.agent !== 'never' && toolName(op));
 		expect(callable.length).toBeGreaterThan(0);
 
-		// An admin sees every tool an agent may call.
 		const sdk = await client((await connected({ role: 'admin' })).token);
 		const { tools } = await sdk.listTools();
 		const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -427,7 +405,6 @@ describe('/mcp', () => {
 				expectedUpdatedAt: created.updatedAt,
 				slug: created.slug,
 				groupId,
-				// The control as created, published: a publish asks for nothing else.
 				status: 'planned',
 				position: 0,
 				published: true,
@@ -474,7 +451,6 @@ describe('/mcp', () => {
 			const { db, schema } = await modules();
 			await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, staffId));
 		}
-		/** The role the Agents page shows the connection acting with. */
 		async function shownRole(agent: { staffId: string; grantId: string }) {
 			const { db } = await modules();
 			const { listGrants } = await import('../../src/lib/server/oauth/grants');
@@ -528,9 +504,6 @@ describe('/mcp', () => {
 	});
 
 	describe('protocol versions', () => {
-		// Clients on 2026-07-28 send no `initialize`: they probe with
-		// `server/discover` and carry the version on every request. The 1.x SDK
-		// refused them with a 400 naming the version.
 		it('a client on 2026-07-28 is served the same tools and results', async () => {
 			const { token } = await connected();
 			const sdk = new Client(
@@ -594,7 +567,6 @@ describe('/mcp', () => {
 
 		describe('a request in the 2026-07-28 shape', () => {
 			const V = '2026-07-28';
-			/** A request as a 2026-07-28 client sends it: the envelope in the body, mirrored in headers. */
 			const modern = (token: string | null, method: string, params: Record<string, unknown> = {}) =>
 				route(
 					new Request(`${BASE}/mcp`, {
@@ -627,8 +599,7 @@ describe('/mcp', () => {
 				return parsed(result);
 			};
 
-			// The answer is whole when the handler returns: in SSE mode a call that
-			// sent anything before its result would be cut off by the handler's close.
+			// In SSE mode the handler's close would cut a call off before its result.
 			it('a tool call is answered with a JSON body, and the SDK does not warn per request', async () => {
 				const { token } = await connected();
 				const warn = vi.spyOn(console, 'warn');
@@ -865,8 +836,7 @@ describe('/mcp', () => {
 		) as { id: string };
 		documents.push(created.id);
 
-		// A readable PDF with 5 MiB of trailing bytes: more than the transport's
-		// 4 MiB default once encoded, well under the console's ceiling.
+		// Over the transport's 4 MiB default once encoded.
 		const doc = await PDFDocument.create();
 		doc.addPage();
 		const head = await doc.save();
@@ -920,8 +890,6 @@ describe('/mcp', () => {
 		expect(wait).toBeLessThanOrEqual(30);
 	});
 
-	// The transport takes up to a hundred messages in one request, so a limit
-	// counted per request is a limit a hundred times the one configured.
 	it('each message of a batch counts against the limit', async () => {
 		const { token } = await connected();
 		const post = (body: unknown) =>
@@ -938,7 +906,6 @@ describe('/mcp', () => {
 			);
 		const ping = (id: number) => ({ jsonrpc: '2.0', id, method: 'ping' });
 
-		// One short of the allowance in a single request: answered, every one.
 		const batch = await post(Array.from({ length: RATE_LIMIT - 1 }, (_, i) => ping(i + 1)));
 		expect(batch.status).toBe(200);
 		expect(await batch.json()).toHaveLength(RATE_LIMIT - 1);

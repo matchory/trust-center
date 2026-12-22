@@ -3,7 +3,6 @@ import { answerCategories } from '../../content/categories';
 import { answer } from '../../db/schema';
 import { categoryOperations } from './categories';
 
-/** The FAQ categories page's actions (`admin/faq/categories`) as operations. */
 const ops = categoryOperations({
 	plural: 'answer_categories',
 	type: 'answer_category',

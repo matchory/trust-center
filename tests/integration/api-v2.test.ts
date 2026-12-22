@@ -9,12 +9,6 @@ import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The REST API at `/api/v2`, driven through the route handler itself with real
- * tokens. It shares the runner with MCP and the console, so these tests are
- * about what the transport adds: the token's resource, paths and methods,
- * statuses and problems, the version in `ETag` and `If-Match`, the limit.
- */
 const BASE = 'https://trust.example.com';
 const RATE_LIMIT = 30;
 const PROBLEM = 'tag:matchory.com,2026:trust-center/problem/';
@@ -71,8 +65,6 @@ beforeAll(async () => {
 	clientRowId = row!.id;
 	groupId = await createControlGroup(db, { slug: `api2-${randomUUID().slice(0, 8)}` });
 
-	// An admin-only operation the OpenAPI document below describes. The REST
-	// cases need none: a contributor's grant is refused the controls.
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');
 	registerOperation(
@@ -116,7 +108,6 @@ afterAll(async () => {
 	}
 });
 
-/** A connected agent for a fresh approver, holding a token for `resource`. */
 async function connected(
 	resource = `${BASE}/api/v2`,
 	consentedRole: 'admin' | 'approver' | 'contributor' = 'admin'
@@ -151,11 +142,6 @@ async function connected(
 	return { staffId, grantId, token: tokens.access_token };
 }
 
-/**
- * The route, called as SvelteKit calls it: `path` is as written after
- * `/api/v2`. A method the route does not export goes to `handleRest` itself,
- * which is how a 405 of its own is reached past the framework's.
- */
 async function rest(
 	method: string,
 	path: string,
@@ -212,7 +198,6 @@ async function createControl(token: string) {
 	return created;
 }
 
-/** A full replacement of a control, as `PUT /controls/{id}` takes it. */
 const controlBody = (slug: string, change: Record<string, unknown> = {}) => ({
 	slug,
 	groupId,
@@ -243,8 +228,6 @@ describe('/api/v2', () => {
 		);
 	});
 
-	// A token is for the resource it was granted for: one an agent holds for
-	// MCP opens nothing here.
 	it('a token for /mcp is 401 invalid_token', async () => {
 		const { token } = await connected(`${BASE}/mcp`);
 		const response = await rest('GET', '/controls', { token });
@@ -460,8 +443,6 @@ describe('/api/v2', () => {
 		expectProblem(await rest('GET', '/nothing/here', { token }), 404, 'not-found');
 		expectProblem(await rest('GET', '', { token }), 404, 'not-found');
 		expectProblem(await rest('GET', '/', { token }), 404, 'not-found');
-		// An escaped slash is part of its segment, never a separator; a broken
-		// escape names nothing.
 		expectProblem(await rest('GET', '/controls%2Fx', { token }), 404, 'not-found');
 		expectProblem(await rest('GET', '/controls/%E0%A4%A', { token }), 404, 'not-found');
 	});
@@ -552,7 +533,7 @@ describe('/api/v2', () => {
 		const call = () => rest('GET', '/controls', { token });
 		for (let i = 0; i < RATE_LIMIT; i++) expect((await call()).status).not.toBe(429);
 
-		// Half the window gone, so the wait left is distinct from the window.
+		// Half the window gone, so the wait left differs from the window.
 		await db
 			.update(schema.rateLimit)
 			.set({ windowStart: sql`now() - interval '30 seconds'` })
@@ -566,10 +547,6 @@ describe('/api/v2', () => {
 	});
 });
 
-/**
- * A service principal's token (S1b): no person behind it, so no staff lookup,
- * no pending action, and what it may do is its scopes, read fresh on every call.
- */
 describe('a service principal', () => {
 	const principals: string[] = [];
 
@@ -710,8 +687,6 @@ describe('a service principal', () => {
 });
 
 describe('/api/v2/openapi.json', () => {
-	// The document's content is held in tests/unit/rest-openapi.test.ts; here
-	// only that the route serves it for the configured origin.
 	it('serves the document built from the bindings', async () => {
 		const { GET } = await import('../../src/routes/api/v2/openapi.json/+server');
 		const { REST_BINDINGS } = await import('../../src/lib/server/rest/bindings');
@@ -731,12 +706,6 @@ describe('/api/v2/openapi.json', () => {
 	});
 });
 
-/**
- * A bearer token this server issued, refused (operations spec §Audit): worth
- * a record, as a refused code or refresh token is, and bounded as those are.
- * A string it never issued says nothing about any connection and records
- * nothing.
- */
 describe('a refused bearer token', () => {
 	async function refusals(ua: string) {
 		const { db, schema } = await modules();
@@ -835,7 +804,6 @@ describe('a refused bearer token', () => {
 		expect((await rest('GET', '/controls', { token: 'tca_forged', ua })).status).toBe(401);
 		expect((await rest('GET', '/controls', { token: agent.token, ua })).status).toBe(401);
 
-		// The forged one came first; only the issued one is in the log.
 		expect(await refusals(ua)).toMatchObject([{ subjectId: agent.grantId }]);
 	});
 

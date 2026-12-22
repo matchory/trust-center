@@ -22,15 +22,9 @@
 
 	let { data, form }: PageProps = $props();
 
-	// The addresses as the action will read them, for the preview under the
-	// field: a paste reaching the wrong company shows up as an unexpected domain
-	// before anything is sent (`INVITE-BULK`). Client state, so a browser without
-	// JavaScript sends without the preview and still gets the result list.
 	let emailText = $state('');
 	let pasted = $derived(parseInviteAddresses(emailText));
 
-	// An entry with no `@` has no domain to show; it is refused on its own line
-	// of the result instead.
 	const byDomain = (addresses: readonly string[]) =>
 		domainCounts(addresses)
 			.filter(({ domain }) => domain)
@@ -48,10 +42,6 @@
 	back={{ href: localizePath('/admin/grants', data.locale), label: m.nav_grants() }}
 />
 
-<!-- The per-address answer to a bulk invitation. Above the form, because it is
-     the page's answer to the last submit, and it names every address: partial
-     failure is the normal case, and this list is the only place that says which
-     of the pasted addresses now hold access. -->
 {#if form?.invited}
 	<div class="mb-4 max-w-2xl">
 		<Panel title={m.admin_invite_results_title()}>
@@ -81,8 +71,6 @@
 										? m.admin_invite_result_invited()
 										: m.admin_invite_result_invited_no_mail()}
 								{:else if row.status === 'skipped'}
-									<!-- Not an error: the person already has what the invitation
-									     would give, or is waiting for a decision on it. -->
 									<span data-testid="invite-skipped-{row.reason}">
 										{row.reason === 'holds_grant'
 											? m.admin_invite_skipped_grant()
@@ -116,14 +104,10 @@
 	onreset={() => (emailText = '')}
 	class="grid max-w-2xl gap-4"
 >
-	<!-- Spent by the first submit: the same form posted twice sends once. A
-	     refusal carries the next one, as the page keeps its data then. -->
 	<input type="hidden" name="token" value={form?.token ?? data.token} />
 
 	<Panel>
 		<div class="grid gap-4">
-			<!-- One field for one address or many: one is the single invitation as
-			     it always was, several are each invited on their own. -->
 			<Field
 				label={m.admin_invite_email()}
 				hint={m.admin_invite_email_hint({ max: MAX_BULK_INVITES })}
@@ -184,8 +168,6 @@
 					</label>
 				{/each}
 
-				<!-- The gate is the same one a staff approval passes through: nothing
-				     here excuses an invitation from an agreement the scope carries. -->
 				<span class="mt-1 text-sm text-ink-muted">{m.admin_invite_agreement_hint()}</span>
 
 				{#if data.noDefaultAgreement}
@@ -226,11 +208,6 @@
 				/>
 			</Field>
 
-			<!-- A colleague wrote a rule that denies this domain. The invitation is
-			     still the operator's to send — §9.3's rules route submissions to a
-			     human and they are that human — but not without seeing the block.
-			     The checkbox carries the rule's id, so a confirmation cannot clear
-			     a different rule written since. -->
 			{#if form?.deny}
 				<div
 					data-testid="invite-deny-warning"
@@ -265,8 +242,6 @@
 					{m.admin_invite_error_expired()}
 				</p>
 			{:else if form?.field === 'email' && form.message === 'throttled'}
-				<!-- Its own test id: nothing else on the page tells this refusal from
-				     a mistyped address. -->
 				<p data-testid="invite-throttled" class="text-sm text-danger">
 					{m.admin_invite_error_throttled({
 						max: MAX_INVITES_PER_HOUR,
@@ -284,8 +259,6 @@
 					{m.admin_invite_error_name_bulk()}
 				</p>
 			{:else if form?.field && form.field !== 'deny'}
-				<!-- `deny` is not something the operator typed wrong, so it gets the
-				     warning above and no error line under it. -->
 				<p data-testid="invite-error" class="text-sm text-danger">
 					{form.message === 'unrenderable'
 						? m.admin_invite_unrenderable()

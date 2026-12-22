@@ -44,21 +44,13 @@ export interface PublicControlGroup {
 	nameLocale: string;
 	isNameFallback: boolean;
 	controls: PublicControl[];
-	/** How many of `controls` are implemented: the "{n} of {m} in place" count. */
 	inPlace: number;
 }
 
-/** On the portal at all; exported for the search, which must agree with the list. */
 export function publishedControl() {
 	return eq(control.published, true);
 }
 
-/**
- * A control the controls page draws a row for: published and not "not
- * applicable". Listing one would invite the question of why it is missing, and
- * counting it would make "{n} of {m} in place" unreachable (spec §5.5). The
- * list, the search and the section's presence all read this one.
- */
 export function shownControl() {
 	return and(publishedControl(), inArray(control.status, [...SHOWN_CONTROL_STATUSES]));
 }
@@ -96,9 +88,7 @@ export async function listPublicControlGroups(
 			.from(controlGroupTranslation)
 			.where(inArray(controlGroupTranslation.groupId, groupIds)),
 		db.select().from(controlTranslation).where(inArray(controlTranslation.controlId, controlIds)),
-		// Evidence is filtered to publicly visible documents here, in the query.
-		// A control may cite a gated document internally; naming one on the
-		// portal would leak both its existence and its title.
+		// Naming a gated document here would leak its existence and title.
 		db
 			.select({
 				controlId: controlEvidence.controlId,
@@ -119,8 +109,6 @@ export async function listPublicControlGroups(
 			)
 	]);
 
-	// Looked up by key rather than filtered per group and per control, so the
-	// page's work grows with the rows read rather than with their square.
 	const rowsByGroup = groupByKey(rows, (row) => row.groupId);
 	const namesByGroup = groupByKey(groupNames, (row) => row.groupId);
 	const titlesByControl = groupByKey(titles, (row) => row.controlId);
@@ -209,7 +197,6 @@ export interface AdminControl {
 	translations: { locale: string; title: string; description: string | null }[];
 	titles: Record<string, string>;
 	evidenceDocumentIds: string[];
-	/** What an operation's `expectedUpdatedAt` is compared with. */
 	updatedAt: Date;
 }
 
@@ -307,7 +294,6 @@ export async function setControlTranslation(
 		});
 }
 
-/** Replaces the evidence set wholesale — the form submits the complete list. */
 export async function setControlEvidence(
 	db: Db,
 	controlId: string,

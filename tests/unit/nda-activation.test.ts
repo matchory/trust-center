@@ -27,17 +27,12 @@ describe('the activation predicate', () => {
 	});
 
 	it('does not resurrect a grant past its acceptance deadline', () => {
-		// A grant approved in March and never accepted still has expires_at NULL
-		// and its requirement rows. Without this clause a click-through in
-		// September for an unrelated request would find it "complete" and make an
-		// approval that lapsed five months earlier live again.
+		// A lapsed approval keeps a null `expires_at`, so a later acceptance would make it live again.
 		expect(isActivatable({ ...inert, acceptanceDueAt: past }, new Set(['acme']), now)).toBe(false);
 	});
 
 	it('does not resurrect a revoked grant', () => {
-		// Otherwise activation writes an expiry onto a revoked inert grant,
-		// producing a row grantState() reports as `revoked` while it carries an
-		// active clock.
+		// Activation would write an expiry onto a revoked grant.
 		expect(isActivatable({ ...inert, revokedAt: past }, new Set(['acme']), now)).toBe(false);
 	});
 

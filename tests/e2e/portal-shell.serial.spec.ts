@@ -26,16 +26,11 @@ test.describe.configure({ mode: 'serial' });
 
 const NOWHERE = '/en/this-page-does-not-exist';
 
-/**
- * The designed answer for an address no route matches: a 404, the root error
- * page rather than SvelteKit's bare default, no cookie, and a way back.
- */
 async function expectDesignedNotFound(page: Page, path: string) {
 	const response = await page.goto(path);
 	expect(response?.status()).toBe(404);
 	await expect(page.getByTestId('root-error')).toBeVisible();
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Page not found');
-	// A 404 is never stored as the page a shared cache hands the next visitor.
 	expect(response?.headers()['cache-control']).toBe('no-store');
 	expect(await page.context().cookies()).toHaveLength(0);
 }
@@ -76,9 +71,6 @@ test.describe('default theme', () => {
 		}
 	});
 
-	// PORTAL-NARROW-HEADER-HEIGHT: below 900px the navigation is one strip that
-	// scrolls sideways (the console's pattern) instead of wrapping into rows
-	// above the title, and every entry is still reached from the keyboard.
 	test('at 390px the navigation is one row that scrolls, and Tab reaches every entry', async ({
 		page
 	}) => {
@@ -93,7 +85,6 @@ test.describe('default theme', () => {
 		);
 		expect(new Set(tops).size, `rows at ${tops.join(', ')}`).toBe(1);
 		expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-		// The strip scrolls inside itself; the page does not.
 		expect(
 			await page.evaluate(
 				() => document.documentElement.scrollWidth <= document.documentElement.clientWidth
@@ -153,7 +144,6 @@ test.describe('default theme', () => {
 
 	test('the header does not link the request page to itself', async ({ page }) => {
 		await page.goto('/en/request');
-		// The header has arrived, so the absence below is the page's.
 		await expect(page.getByTestId('nav-overview')).toBeVisible();
 		await expect(page.getByTestId('header-request-access')).toHaveCount(0);
 
@@ -169,7 +159,6 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('sign-in')).toHaveCount(0);
 		await expect(page.getByTestId('admin-link-label')).toHaveCount(0);
 		await expect(page.locator('a[href*="/admin"], a[href*="/auth/"]')).toHaveCount(0);
-		// No security contact is configured by default, so neither entry exists.
 		await expect(page.getByTestId('footer-security')).toHaveCount(0);
 		await expect(page.getByTestId('footer-status')).toHaveCount(0);
 	});
@@ -195,7 +184,6 @@ test.describe('default theme', () => {
 	test('an unprefixed unknown address is given a locale first, then the same 404', async ({
 		page
 	}) => {
-		// The browser asks for German (playwright.config.ts), so that is the prefix.
 		const response = await page.goto('/this-page-does-not-exist');
 		expect(response?.status()).toBe(404);
 		await expect(page).toHaveURL(/\/de\/this-page-does-not-exist$/);
@@ -207,7 +195,6 @@ test.describe('default theme', () => {
 		page
 	}) => {
 		await expectDesignedNotFound(page, '/en/admin/this-page-does-not-exist');
-		// Nothing of the console: no navigation, no link into it.
 		await expect(page.locator('[data-testid^="admin-nav-"]')).toHaveCount(0);
 		await expect(page.locator('a[href*="/admin"]')).toHaveCount(0);
 
@@ -226,7 +213,6 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('header-request-access')).toBeHidden();
 		await expect(page.getByRole('navigation', { name: 'Sections' })).toBeHidden();
 		await expect(page.getByTestId('footer-subscribe')).toBeHidden();
-		// The page itself still prints.
 		await expect(page.getByTestId('certifications')).toBeVisible();
 	});
 });
@@ -298,8 +284,6 @@ test.describe('fixture theme', () => {
 	});
 
 	test('the theme files and security.txt set no cookie', async ({ request }) => {
-		// Here rather than in security.spec.ts's list, which asserts a 200: these
-		// routes only answer once a theme and a security contact exist.
 		for (const path of [
 			'/api/branding/font/400',
 			'/api/branding/logo',
@@ -323,8 +307,6 @@ test.describe('fixture theme', () => {
 		const seen: string[] = [];
 		page.on('request', (request) => seen.push(request.url()));
 
-		// A gated page and a token page too: both render the theme, and the gated
-		// one is the only page that holds a visitor's documents.
 		const holder: AccessSeed = await seedAccess(db, { ready: 2, waiting: 0 });
 		const manageToken = `shell-manage-${randomUUID()}`;
 		const [row] = await db
@@ -370,10 +352,8 @@ test.describe('fixture theme', () => {
 			await cleanupAccess(db, holder);
 		}
 
-		// The theme really was loaded, or "nothing foreign" would prove little.
 		expect(seen.some((url) => url.startsWith(`${origin}/api/branding/font/`))).toBe(true);
 		expect(seen.some((url) => url.startsWith(`${origin}/api/branding/logo`))).toBe(true);
-		// data: and blob: are the page's own bytes, not a third party.
 		const foreign = seen.filter((url) => {
 			const parsed = new URL(url);
 			return !['data:', 'blob:'].includes(parsed.protocol) && parsed.origin !== origin;
@@ -411,7 +391,6 @@ test.describe('an operator with only a light-ground logo', () => {
 			await page.goto('/en');
 			const header = page.getByTestId('header-logo');
 			await expect(header).toHaveAccessibleName(FIXTURE_THEME.organizationName);
-			// No dark-ground source to swap to: the light logo is what is drawn.
 			await expect
 				.poll(() => header.evaluate((image: HTMLImageElement) => image.currentSrc))
 				.toMatch(/\/api\/branding\/logo$/);
@@ -428,7 +407,6 @@ test.describe('an operator with only a light-ground logo', () => {
 				probe.remove();
 				return [light, dark];
 			});
-			// The page really is dark, or a light chip would prove nothing.
 			expect(
 				await page.locator('.portal-shell').evaluate((el) => getComputedStyle(el).backgroundColor)
 			).toBe(darkCanvas);
@@ -446,7 +424,6 @@ test.describe('an operator with only a light-ground logo', () => {
 test.describe('security.txt', () => {
 	test('is a 404 while no security contact is set', async ({ page, request }) => {
 		await page.goto('/en');
-		// The portal has rendered, so the 404 below is the file's, not an outage.
 		await expect(page.getByTestId('footer-subscribe')).toBeVisible();
 
 		const response = await request.get('/.well-known/security.txt', { maxRedirects: 0 });
@@ -491,8 +468,6 @@ test.describe('security.txt', () => {
 	});
 });
 
-// Not a test: a look at the shell, run on demand with SHOTS=1 and compared by eye
-// against docs/design/portal/P1-home.png. `screenshots/` is git-ignored.
 test.describe('screenshots', () => {
 	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
 

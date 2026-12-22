@@ -30,10 +30,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-	// `access_grant_group.group_id` is ON DELETE RESTRICT, so a grant left
-	// behind here makes every later file's `delete from access_group` fail.
-	// Files run serially and share one container, so cleaning up is this file's
-	// job, not the next one's.
+	// `access_grant_group.group_id` is RESTRICT: a grant left here fails another file's cleanup.
 	await db.delete(accessGrant);
 	await close();
 });
@@ -79,8 +76,6 @@ describe('grant resolution over sets', () => {
 			termDays: 90
 		});
 
-		// Published after the grant was made. "Including documents published
-		// later" is what a blanket means.
 		const documentId = await seedDocument(db, { slug: 'later', tier: 'request' });
 		expect(await mayDownload(db, requesterId, documentId, { locales: LOCALES })).toBe(true);
 	});
@@ -140,8 +135,6 @@ describe('grant resolution over sets', () => {
 			termDays: 90
 		});
 
-		// Storable, not yet honoured. Phase 3b is what makes this true, and
-		// this assertion is what stops it becoming true by accident.
 		expect(await mayDownload(db, requesterId, documentId, { locales: LOCALES })).toBe(false);
 	});
 
@@ -160,10 +153,6 @@ describe('grant resolution over sets', () => {
 			termDays: 90
 		});
 
-		// countGrantDocuments never filtered expiry or revocation. Its one
-		// caller pre-filtered, so it was safe by accident; the expiry reminder
-		// would otherwise tell somebody how many documents an expired grant
-		// covers.
 		expect(await countGrantDocuments(db, grantId, { locales: LOCALES })).toBe(0);
 	});
 

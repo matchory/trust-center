@@ -17,12 +17,8 @@
 
 	let { data, form }: PageProps = $props();
 
-	// A decided request is read-only: `decideRequest` refuses a second decision,
-	// so offering the form would only produce a 409.
 	let decided = $derived(data.request.status === 'approved' || data.request.status === 'denied');
 
-	// The proposed set, resolved to what an operator can read. A template the
-	// proposal names is always in `templates` — both come from the same tables.
 	let requirements = $derived(
 		data.proposed.flatMap((id) => {
 			const template = data.templates.find((row) => row.id === id);
@@ -30,27 +26,11 @@
 		})
 	);
 
-	// Waiving is a per-row choice the form has to reflect before it is submitted,
-	// because the reason field is only meaningful for a waived row.
 	let waived: string[] = $state([]);
 
-	// The default lives in `data`; only an operator's edit is local state, so
-	// the term stays derived rather than a copy that goes stale on navigation.
 	let termOverride: number | null = $state(null);
 	let termDays = $derived(termOverride ?? data.defaultTermDays);
 
-	/**
-	 * A3's header is a sentence of provenance rather than a name and a date:
-	 * *Received … · email verified … · waiting 2 d 4 h · no matching access rule,
-	 * so it came to review.* Each clause answers a question an approver asks
-	 * before deciding, and the last one is why this request reached a human at
-	 * all.
-	 *
-	 * The waiting clause is dropped once a decision exists: a decided request has
-	 * stopped waiting, and the DECIDED row below says when. The whole line falls
-	 * back to the received date alone if no arrival event can be found, which is
-	 * the shape of a request verified before this event carried `ruleId`.
-	 */
 	let provenance = $derived.by(() => {
 		const parts = [
 			m.admin_request_received_at({ at: formatDateTime(data.request.createdAt, data.locale) })
@@ -86,9 +66,6 @@
 		return parts.join(' · ');
 	});
 
-	// §7.2: the resolved date is shown only when it is knowable. With something
-	// outstanding the clock starts at acceptance, and a date that will not be
-	// the date is worse than no date.
 	let outstanding = $derived(requirements.filter((row) => !waived.includes(row.id)).length);
 	let resolvedExpiry = $derived(
 		Number.isInteger(termDays) && termDays > 0
@@ -105,11 +82,6 @@
 
 <div class="mb-8">
 	<DescriptionList>
-		<!-- The person and the company moved here when the header became A3's
-		     provenance sentence. A3 carries them in its "What was asked for"
-		     definition list, which is a screen this phase files rather than
-		     rebuilds (`REDESIGN-STRUCTURAL-GAPS`) — so they land in the list that
-		     exists, instead of leaving the page with no name on it. -->
 		<dt>{m.admin_requester()}</dt>
 		<dd>{data.request.name} · {data.request.company}</dd>
 
@@ -127,7 +99,6 @@
 			<ScopeSummary tiers={data.request.tiers} documentCount={data.request.documentCount} />
 		</dd>
 
-		<!-- Said rather than left out, so an erased purpose is not read as none given. -->
 		{#if data.request.requesterPurged}
 			<dt>{m.admin_justification()}</dt>
 			<dd class="text-ink-muted" data-testid="request-detail-purpose-erased">
@@ -143,8 +114,6 @@
 			<dd>{data.request.reason}</dd>
 		{/if}
 
-		<!-- The confirmation a follow-up question otherwise lacks: the status
-		     already read "waiting for information" before it was sent. -->
 		{#if data.request.questionAskedAt}
 			<dt>{m.admin_request_question_asked_at()}</dt>
 			<dd data-testid="request-detail-question-asked">
@@ -161,8 +130,6 @@
 
 <div class="mb-8 max-w-prose">
 	<Panel title={m.admin_request_history()}>
-		<!-- The ledger's reading: the sentence, then the permanent action name an
-		     auditor matches against the export (see `AuditActionName`). -->
 		<ul class="grid gap-2 text-sm" data-testid="request-history">
 			{#each data.history as event (event.id)}
 				<li class="grid gap-0.5">
@@ -240,9 +207,6 @@
 						<p class="text-sm text-ink-muted">{m.admin_no_entries()}</p>
 					{/if}
 
-					<!-- Not pre-checked from the request: nobody asked for a group. They are
-				     the approver's own instrument, and §4.2 keeps them off the public
-				     form entirely. -->
 					{#each data.groups as group (group.id)}
 						<label class="flex items-center gap-2">
 							<input
@@ -271,9 +235,6 @@
 
 					{#each requirements as row (row.id)}
 						<div data-testid="requirement-row" class="mb-3 rounded border border-line p-3">
-							<!-- Posted for every proposed row. The checkbox beside it names
-						     only the waived subset, because an unchecked box posts
-						     nothing at all. -->
 							<input type="hidden" name="requirements" value={row.id} />
 
 							<p class="text-sm font-medium">
@@ -314,13 +275,7 @@
 			</div>
 		</Panel>
 
-		<!-- A3's right rail, three labelled blocks.
-
-		     Approve is the **first submit button in DOM order**, which is what
-		     makes Enter mean "approve" wherever the cursor is — A3's annotation
-		     says "inside the approve block", and with one form that is not what
-		     the browser does. Reordering these blocks for visual reasons would
-		     silently move what Enter submits. -->
+		<!-- Approve must stay the first submit button in DOM order: that is the one Enter presses. -->
 		<div class="grid gap-4">
 			<div data-testid="decision-approve-block">
 				<Panel title={m.admin_decision_approve()}>
@@ -351,9 +306,6 @@
 				</Panel>
 			</div>
 
-			<!-- A3 puts the qualifier *beside* the heading, right-aligned — "Reason
-			     is sent to the requester", "Stays pending" — not as a sentence under
-			     it, which is what §9.2 guessed at before the figure was readable. -->
 			<Panel title={m.admin_decision_deny()}>
 				{#snippet actions()}
 					<span class="text-sm text-ink-muted">
@@ -361,10 +313,6 @@
 					</span>
 				{/snippet}
 				<div class="grid gap-3">
-					<!-- A10: destructive is outlined until pressed, filling only on
-					     :active, so it can never be hit by muscle memory aimed at a
-					     filled button. Approve stays the page's only filled one, which
-					     is what §11 asserts. -->
 					<Button variant="danger" formaction="?/deny" data-testid="decision-deny">
 						{m.admin_decision_deny()}
 					</Button>
@@ -376,11 +324,7 @@
 					<span class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</span>
 				{/snippet}
 				<div class="grid gap-3">
-					<!-- Its own box, not the reason field beside the scope: that one is
-					     what a denial sends. Not `required` either — one form serves all
-					     three submits, and a required box here would block Approve. -->
-					<!-- What this page saw, so a second submit of it — a double click,
-					     or a tab opened before a colleague asked — sends nothing. -->
+					<!-- The box below is not `required`: one form serves all three submits, so that would block Approve. -->
 					<input
 						type="hidden"
 						name="questionAskedAt"
@@ -397,9 +341,6 @@
 							data-testid="decision-question"
 						/>
 					</label>
-					<!-- What happens, stated for this deployment: whether a mail goes at
-					     all, and where the answer lands. Nothing comes back into the
-					     console, and the rail says so rather than implying it does. -->
 					<p data-testid="decision-question-hint" class="text-sm text-ink-muted">
 						{#if data.mailOff}
 							{m.admin_decision_request_info_mail_off()}

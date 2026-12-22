@@ -22,53 +22,21 @@ import {
 import { blankPdf } from '../helpers/pdf';
 import { awaitHydration } from '../helpers/hydration';
 
-/**
- * Not a test — a capture harness for phase 6's screenshot pass (spec §12).
- *
- * Here in `tests/e2e/` rather than in a standalone script because the built
- * server, the throwaway database and the OIDC sign-in already exist here, and
- * `playwright.config.ts`'s webServer block must not be duplicated: it carries
- * ORIGIN, BODY_SIZE_LIMIT and ADDRESS_HEADER, each for a reason a second copy
- * would lose.
- *
- * Skipped unless SHOTS=1, so a normal `pnpm test:e2e` neither pays for it nor
- * forgets it is here.
- */
 test.skip(!process.env.SHOTS, 'a capture harness, not an assertion — set SHOTS=1 to run it');
 
-/**
- * Three passes, matched to what the figures actually are rather than to a
- * viewport list. A1–A8 and A10 are drawn in **English at 1440×900**; A9 is
- * drawn in **German at 900×900** and says so in its caption bar. So the
- * comparison pass is English-wide, the A9 pass is German-narrow, and
- * German-wide is the third — §13's stress case, where a long German label
- * meets a layout measured against an English one.
- *
- * The 900px height is not incidental: §7.2 accepts a scrolling nav, and 900px
- * against 21 entries in five groups is the fit that acceptance was for.
- */
 const PASSES = [
 	{ label: '1440x900-en', width: 1440, height: 900, locale: 'en' },
 	{ label: '1440x900-de', width: 1440, height: 900, locale: 'de' },
 	{ label: '900x900-de', width: 900, height: 900, locale: 'de' }
 ];
 
-/**
- * Every console route that needs no record id, **unprefixed** — each pass
- * prefixes its own locale, because the same route has to be photographed in
- * both and a hardcoded `/de` would make the English comparison impossible.
- *
- * The screens a figure covers are marked; the rest are photographed for the
- * defect sweep — overflow, a clipped label, a table that escapes its panel —
- * which is worth having even where no figure exists to compare against.
- */
 const ROUTES: [slug: string, path: string][] = [
-	['overview', '/admin'], // A1, A1d
+	['overview', '/admin'],
 	['insights', '/admin/insights'],
-	['requests', '/admin/requests'], // A2
-	['grants', '/admin/grants'], // A4, and A9 in the narrow pass
+	['requests', '/admin/requests'],
+	['grants', '/admin/grants'],
 	['grants-new', '/admin/grants/new'],
-	['audit', '/admin/audit'], // A5
+	['audit', '/admin/audit'],
 	['documents', '/admin/documents'],
 	['documents-new', '/admin/documents/new'],
 	['documents-categories', '/admin/documents/categories'],
@@ -93,11 +61,11 @@ const ROUTES: [slug: string, path: string][] = [
 	['requesters', '/admin/requesters'],
 	['api-clients', '/admin/api-clients'],
 	['api-clients-new', '/admin/api-clients/new'],
-	['settings-branding', '/admin/settings/branding'], // A7
+	['settings-branding', '/admin/settings/branding'],
 	['settings-access', '/admin/settings/access'],
 	['settings-sign-in', '/admin/settings/sign-in'],
 	['settings-integrations', '/admin/settings/integrations'],
-	['states', '/admin/_states'] // A10
+	['states', '/admin/_states']
 ];
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -105,20 +73,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-/**
- * Submits and verifies one request against an already-published document,
- * under a **realistic** address.
- *
- * `seedRequestForAgreement` mints `nda-<epoch>-<uuid>@nomatch-<epoch>-<uuid>`,
- * which is right for a test asserting on a row and wrong for a photograph: a
- * 60-character address squeezes every other column, wraps the SCOPE cell and
- * the ACCESS EXPIRES header, and a comparison against a figure drawn with
- * `j.moreau@acme.example` would then report the fixture as a layout defect.
- * The rows below exist so the tables photograph at a realistic rhythm.
- *
- * Left pending on purpose: A2's figure is mostly a queue, and the Overview's
- * "Open requests" tile needs something to count.
- */
 async function seedRealisticRequest(
 	page: Page,
 	db: Parameters<typeof seedRequestForAgreement>[1],
@@ -136,8 +90,6 @@ async function seedRealisticRequest(
 	await page.click('button[type="submit"]');
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 
-	// Read the magic link out of the queue rather than out of Mailpit, the way
-	// `seedRequestForAgreement` already does — mail is queued, not sent inline.
 	const [queued] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, email));
 	const linkUrl = String((queued?.payload as { url?: string } | null)?.url ?? '');
 	const token = new URL(linkUrl).searchParams.get('token');
@@ -147,10 +99,7 @@ async function seedRealisticRequest(
 	await awaitHydration(page);
 	await page.getByTestId('verify-confirm').click();
 
-	// The id, so a caller can photograph this request's detail page. Joined to
-	// `requester` rather than read off the request: `submitted_email` is nulled
-	// by the verification transaction above, so after this point the address
-	// lives in exactly one place.
+	// Verification clears `submitted_email`, so the address is on the requester only.
 	const [row] = await db
 		.select({ id: accessRequest.id })
 		.from(accessRequest)
@@ -160,24 +109,12 @@ async function seedRealisticRequest(
 	return row.id;
 }
 
-/**
- * Creates a client with a static secret through the real pages, leaving the
- * browser on the one response that shows the secret. It cannot be a manifest
- * entry: the walk's own `goto` is exactly what dismisses it.
- */
+/** Leaves the browser on the one response that shows the secret: any `goto` dismisses it. */
 async function revealSecret(page: Page, locale: string): Promise<void> {
 	await createApiClientViaAdmin(page, ['activity:read'], { locale });
 }
 
-/**
- * A published `request`-tier document behind **no** group, and therefore behind
- * no agreement. Returns its id.
- *
- * The distinction matters for what it makes possible downstream: §9.2's term
- * "begins with acceptance", so a grant carrying an NDA requirement has a null
- * `expires_at` until the requester signs. Only a grant with nothing to sign can
- * be active with a date on it, which is what "Expiring in 7 days" counts.
- */
+/** Behind no agreement, so a grant on it is active at once and has an expiry date. */
 async function seedPlainDocument(page: Page): Promise<string> {
 	const stamp = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 
@@ -198,28 +135,6 @@ async function seedPlainDocument(page: Page): Promise<string> {
 	return documentId;
 }
 
-/**
- * Puts a row on each of the screens a figure covers, by driving the forms an
- * operator would drive. Returns the manifest entries whose ids only exist once
- * the seed has run.
- *
- * An approval rather than an inserted grant, and a minted token rather than an
- * inserted one, because a screenshot's job here is to show a console somebody
- * could have produced — a hand-inserted row can be in a state the forms cannot
- * reach, and then the figure is compared against a screen that does not exist.
- *
- * Everything below also writes audit events, which is A5's corpus at no extra
- * cost: the ledger photographs itself as a side effect of the seed.
- */
-/**
- * Opens a verified request from the queue by its holder's address and approves
- * it, optionally setting the term first.
- *
- * By address rather than by id because `seedRealisticRequest` does not return
- * one: verification moves the address onto the requester and clears
- * `submitted_email`, so the window in which a row is identifiable by what was
- * typed into the form has already closed by the time this is called.
- */
 async function approveFromQueue(page: Page, email: string, termDays?: string): Promise<void> {
 	await gotoAdmin(page, '/de/admin/requests');
 	await page.getByRole('link', { name: email, exact: true }).click();
@@ -231,29 +146,11 @@ async function approveFromQueue(page: Page, email: string, termDays?: string): P
 async function seedConsole(page: Page): Promise<[slug: string, path: string][]> {
 	const { db, close } = createDb(databaseUrl!);
 	try {
-		// The order below is constrained in three ways, and every one of them was
-		// found by running it:
-		//
-		// 1. **Four public submissions, not five.** `/request` allows five per
-		//    client address per hour, and the walk gets its own address from
-		//    `tests/e2e/fixtures.ts` — so four leaves a margin and five does not.
-		// 2. **Every approval happens while the agreement still renders.** §4:
-		//    `recordRequirements` refuses a decision whose required agreement has
-		//    no renderable version, so the retirement that blocks a grant has to
-		//    come last. Retiring earlier silently refuses the approvals after it.
-		// 3. **Only an `active` grant can be revoked** — the list renders the
-		//    control under `row.state === 'active'` — and a grant carrying an NDA
-		//    requirement is `pending_acceptance` until somebody signs. So the row
-		//    that gets revoked has to hang off the agreement-free document.
+		// The order matters: /request takes five submissions an hour, so four; an approval needs a
+		// renderable agreement, so its retirement comes last; only an active grant, one without an
+		// agreement, can be revoked.
 		const seeded = await seedRequestForAgreement(page, db);
 
-		// A2's queue needs something in it, under an address that photographs
-		// like the figures'. `seedRequestForAgreement` mints a 60-character
-		// `nda-<epoch>-<uuid>@nomatch-<epoch>-<uuid>`, which is right for a row
-		// assertion and wrong for a photograph: it squeezes every other column
-		// and wraps both the SCOPE cell and the ACCESS EXPIRES header, so a
-		// comparison against a figure drawn with `j.moreau@acme.example` would
-		// report the fixture as a layout defect.
 		const pendingRequestId = await seedRealisticRequest(
 			page,
 			db,
@@ -263,33 +160,19 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 			'Acme Industrie SA'
 		);
 
-		// Approve the NDA-backed request. The proposal names an agreement, so the
-		// grant waits on acceptance — §4's reading, and what A4 draws.
 		await gotoAdmin(page, `/de/admin/requests/${seeded.requestId}`);
 		await submitAndWait(page, 'decision-approve', '?/approve');
 
-		// A6's subject is the File panel — the current file, its version, its size
-		// — and a document with none photographs an empty panel that compares
-		// against nothing. The agreement-backed document is the one A6 is compared
-		// against, so the file goes there rather than on the plain one.
 		await gotoAdmin(page, `/de/admin/documents/${seeded.documentId}`);
 		await uploadFile(page, 'de', {
 			name: `report-${Date.now().toString(36)}.pdf`,
 			buffer: Buffer.from(await blankPdf(2))
 		});
 
-		// A8 needs a token on the list, minted through the form rather than
-		// inserted so the row reads as one an operator produced.
 		await revealSecret(page, 'de');
 
-		// Two grants that are live *now*, which needs a document with no
-		// agreement behind it: §9.2's term "begins with acceptance", so a grant
-		// still awaiting an NDA has a null `expires_at` and can be neither
-		// expiring nor revocable.
 		const plain = await seedPlainDocument(page);
 
-		// One expiring inside the week — A1's "Expiring in 7 days" tile and A4's
-		// "Expiring soon" segment.
 		await seedRealisticRequest(
 			page,
 			db,
@@ -300,7 +183,6 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		);
 		await approveFromQueue(page, 's.oyelaran@zollern.example', '3');
 
-		// One revoked, for A4's struck-through row.
 		await seedRealisticRequest(
 			page,
 			db,
@@ -317,17 +199,9 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 			.locator('[data-testid^="grant-revoke-"]');
 		const revokeId = await revoke.getAttribute('data-testid');
 		if (!revokeId) throw new Error('no revoke control on the grant just approved');
-		// Revoke sits behind the row's `…` menu.
 		await page.getByTestId(revokeId.replace('grant-revoke-', 'grant-actions-')).click();
 		await submitAndWait(page, revokeId, '?/revoke');
 
-		// Block the NDA-backed grant, last. §4: a grant cannot be born blocked,
-		// it can only become blocked, and the first of its two drifts is the
-		// effective *version* being retired.
-		//
-		// Written straight to `nda_template_version.retired_at`, as
-		// `blocked-grants.test.ts`, `overview.test.ts` and `nda-templates.test.ts`
-		// do. The operator's path is `?/retire` on the version page.
 		const [template] = await db
 			.select({ id: ndaTemplate.id })
 			.from(ndaTemplate)
@@ -338,22 +212,16 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 			.set({ retiredAt: new Date() })
 			.where(eq(ndaTemplateVersion.templateId, template.id));
 
-		// `testIdPrefix="grant"` composes as `grant-{row.id}` with no `-row-`
-		// segment — read what DataTable emits, not what the call site intends.
 		await gotoAdmin(page, '/de/admin/grants?segment=all');
 		const grantTestId = await page
 			.locator('[data-testid^="grant-"]')
 			.first()
 			.getAttribute('data-testid');
 
-		// Unprefixed, like ROUTES — each pass adds its own locale.
 		const entries: [string, string][] = [
-			// **The pending one, not `seeded.requestId`.** That request is approved
-			// during the seed so a grant exists to photograph, and a decided request
-			// renders no decision rail at all — which is A3's entire subject. This
-			// one is also the address A3 itself draws.
-			['request-detail', `/admin/requests/${pendingRequestId}`], // A3
-			['document-detail', `/admin/documents/${seeded.documentId}`] // A6
+			// The pending one: a decided request renders no decision rail.
+			['request-detail', `/admin/requests/${pendingRequestId}`],
+			['document-detail', `/admin/documents/${seeded.documentId}`]
 		];
 		if (grantTestId) {
 			entries.push(['grant-detail', `/admin/grants/${grantTestId.slice('grant-'.length)}`]);
@@ -365,22 +233,14 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 }
 
 test('photograph the console', async ({ page }) => {
-	// Three passes over thirty-odd routes, behind a sign-in. The 30s default is
-	// for an assertion, not a walk.
 	test.setTimeout(15 * 60 * 1000);
 
-	// But a *locator* still gets seconds, not the whole budget. Playwright's
-	// per-action default is the test timeout, so one unresolvable selector in
-	// the seed spends all fifteen minutes waiting and reports a timeout rather
-	// than the selector — which is exactly how this file's first extended run
-	// was debugged the slow way.
+	// Playwright's per-action default is the test timeout, so one bad selector would spend all of it.
 	page.setDefaultTimeout(15_000);
 
 	await signInAsAdmin(page);
 	const seeded = await seedConsole(page);
 
-	// Collected across every pass and reported once at the end, so one wide page
-	// does not stop the walk that would have found the other four.
 	const overflows: string[] = [];
 
 	for (const pass of PASSES) {
@@ -389,31 +249,19 @@ test('photograph the console', async ({ page }) => {
 
 		for (const [slug, path] of [...ROUTES, ...seeded]) {
 			await gotoAdmin(page, `/${pass.locale}${path}`);
-			// Viewport-clipped, not `fullPage`: a mockup is a fixed frame, and a
-			// full-page capture of the audit log compares against nothing.
 			await page.screenshot({ path: `screenshots/${pass.label}/${slug}.png` });
 
-			// The defect sweep, done by measurement rather than by eye. Twenty-six of
-			// these screens have no figure to compare against, and the failure worth
-			// catching on them is the one a screenshot hides: a page wider than its
-			// viewport crops in the capture and looks fine.
-			//
-			// 1px of slack, because sub-pixel layout rounding reports a 900.5px body
-			// in a 900px viewport on screens nobody would call broken.
 			const overflow = await page.evaluate(
 				() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 			);
 			if (overflow > 1) overflows.push(`${pass.label}/${slug} by ${overflow}px`);
 		}
 
-		// Outside the manifest loop, because the reveal does not survive a
-		// navigation and the loop's next `goto` is a navigation.
+		// Outside the loop: its next `goto` would dismiss the reveal.
 		await revealSecret(page, pass.locale);
 		await page.screenshot({ path: `screenshots/${pass.label}/tokens-reveal.png` });
 	}
 
-	// Printed rather than asserted: this file is a harness, and a horizontal
-	// scrollbar is a finding to triage against a figure, not a red build.
 	console.log(
 		overflows.length === 0
 			? 'no horizontal overflow on any captured route'

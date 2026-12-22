@@ -6,13 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The agreement operations (operations phase 2 spec): the agreement editor's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check every update carries and the agent modes. What
- * requesters are asked to sign waits for the person: publishing, retiring, and
- * the text of a published version.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -44,8 +37,7 @@ const clients: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Versions first: they reference their template under RESTRICT. Bodies
-	// cascade from their version, translations from their template.
+	// Versions first: they reference their template under RESTRICT.
 	if (templates.length > 0) {
 		await db
 			.delete(schema.ndaTemplateVersion)
@@ -63,7 +55,6 @@ afterAll(async () => {
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-// `seedStaff` makes an approver; agreements are an admin's.
 async function person(role: 'admin' | 'approver' = 'admin'): Promise<string> {
 	const { db, schema } = await modules();
 	const id = await seedStaff(db);
@@ -164,7 +155,6 @@ type Version = {
 	bodies: Record<string, { bodyMd: string }>;
 };
 
-/** A template with one draft version, read back as `agreements.get` shows it. */
 async function newDraft(actor: Actor): Promise<{ template: AdminTemplate; version: Version }> {
 	const template = await newTemplate(actor);
 	const { versionId } = (await run('agreements.create_version', actor, {
@@ -182,7 +172,6 @@ async function versionOf(templateId: string, versionId: string): Promise<Version
 
 const BODIES = { en: '# Mutual NDA\n\nKeep it secret.', de: '# NDA\n\nGeheim halten.' };
 
-/** A template whose one version is published in every enabled locale. */
 async function newPublished(actor: Actor): Promise<{ template: AdminTemplate; version: Version }> {
 	const { template, version } = await newDraft(inConsole(actor.staffId));
 	const written = (await run('agreements.set_body', inConsole(actor.staffId), {
@@ -317,7 +306,6 @@ describe('agreement operations', () => {
 		expect(event).toMatchObject({
 			actorId: id,
 			subjectType: 'nda_template',
-			// The name in the default locale (de), as it read after the write.
 			meta: { name: 'NDA', locales: ['de', 'en'] }
 		});
 	});
@@ -384,7 +372,6 @@ describe('agreement operations', () => {
 		const written = (await run('agreements.set_body', agent, {
 			versionId: version.id,
 			expectedUpdatedAt: version.updatedAt,
-			// An empty locale is skipped, as the console skips an empty textarea.
 			bodies: { en: `  ${BODIES.en}  `, de: ' ' }
 		})) as Version;
 		expect(written.bodies).toEqual({ en: { bodyMd: BODIES.en } });
@@ -399,7 +386,6 @@ describe('agreement operations', () => {
 			meta: { locales: ['en'] }
 		});
 
-		// The text a caller last read is the one it overwrites.
 		expect(
 			await caught(
 				run('agreements.set_body', agent, {
@@ -459,15 +445,12 @@ describe('agreement operations', () => {
 		const id = await person();
 		const agent = await agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
-		// A person's edit lands after the agent read the version.
 		const edited = (await run('agreements.set_body', inConsole(id), {
 			versionId: version.id,
 			expectedUpdatedAt: version.updatedAt,
 			bodies: { en: '# Mutual NDA\n\nThe person’s text.' }
 		})) as Version;
 
-		// Queued, the stale request would carry the server's newer version and,
-		// confirmed, overwrite the person's edit with text written before it.
 		for (const stale of [version.updatedAt, '2999-01-01T00:00:00.000Z']) {
 			expect(
 				await caught(
@@ -516,8 +499,6 @@ describe('agreement operations', () => {
 		const agent = await agentOf(id);
 		const { template, version } = await newPublished(inConsole(id));
 
-		// What the console's save with every textarea blank does: no text, and
-		// the event it has always written.
 		const result = (await run('agreements.set_body', agent, {
 			versionId: version.id,
 			expectedUpdatedAt: version.updatedAt,
@@ -547,9 +528,7 @@ describe('agreement operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 
-		// What `recordAcceptance` writes on a version's first acceptance. It does
-		// not move `updated_at`, so the pinned version still matches: the refusal
-		// is the immutability of what somebody signed, not a stale read.
+		// A first acceptance leaves `updated_at` alone, so this refusal is no stale read.
 		await db
 			.update(schema.ndaTemplateVersion)
 			.set({ firstAcceptedAt: new Date() })
@@ -568,7 +547,6 @@ describe('agreement operations', () => {
 		});
 		expect(await events('nda_template_version.updated', version.id)).toHaveLength(before.length);
 
-		// Asked again, it is refused at once: nothing a person could confirm.
 		expect(
 			await caught(
 				run('agreements.set_body', agent, {
@@ -589,7 +567,6 @@ describe('agreement operations', () => {
 				run('agreements.set_body', inConsole(id), {
 					versionId: version.id,
 					expectedUpdatedAt: version.updatedAt,
-					// `de` first in the enabled order, and valid; `en` is not.
 					bodies: { de: BODIES.de, en: '# NDA\n\n<script>alert(1)</script>' }
 				})
 			)
@@ -632,7 +609,6 @@ describe('agreement operations', () => {
 			meta: { confirmedVia: 'console' }
 		});
 
-		// From the console, the event's meta stays the console's `{}`.
 		const other = await newPublished(inConsole(id));
 		const [fromConsole] = await events('nda_template_version.published', other.version.id);
 		expect(fromConsole).toMatchObject({ actorId: id, actorGrantId: null, meta: {} });
@@ -649,8 +625,6 @@ describe('agreement operations', () => {
 			bodies: { en: BODIES.en }
 		});
 
-		// Refused for the agent as for the console, not put to a person who
-		// could only confirm a refusal.
 		for (const actor of [inConsole(id), agent]) {
 			expect(
 				await caught(run('agreements.publish_version', actor, { versionId: version.id }))
@@ -683,7 +657,6 @@ describe('agreement operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 
-		// The person confirms a publish of the text they read, not of this one.
 		const changed = '# Mutual NDA\n\nKeep it secret, mostly.';
 		await run('agreements.set_body', inConsole(id), {
 			versionId: version.id,
@@ -743,8 +716,6 @@ describe('agreement operations', () => {
 			meta: { version: 1, confirmedVia: 'console' }
 		});
 
-		// A double submit, or a form from a stale tab: the version is returned
-		// as it is and the append-only log gains nothing.
 		for (const actor of [inConsole(id), agent]) {
 			expect(
 				await run('agreements.retire_version', actor, { versionId: version.id })
@@ -752,7 +723,6 @@ describe('agreement operations', () => {
 		}
 		expect(await events('nda_template_version.retired', version.id)).toHaveLength(1);
 
-		// A draft was never in force, so there is nothing to retire.
 		const draft = await newDraft(inConsole(id));
 		expect(
 			await caught(run('agreements.retire_version', inConsole(id), { versionId: draft.version.id }))
@@ -782,8 +752,6 @@ describe('an approver and agreements', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): an agreement
-// is created from its name, and every sentence about it quotes the name.
 describe('an agreement is named by its name', () => {
 	const title = () => `Mutual NDA ${randomUUID().slice(0, 8)}`;
 
@@ -860,7 +828,6 @@ describe('an agreement is named by its name', () => {
 		const refusal = (await caught(run('agreements.publish_version', agent, { versionId }))) as {
 			pendingActionId: string;
 		};
-		// The caller's locale is `en` (see `run`).
 		expect((await pending(refusal.pendingActionId)).description).toBe(
 			`Publish version 1 of the agreement “${name}”: requesters are asked to sign it from now on`
 		);

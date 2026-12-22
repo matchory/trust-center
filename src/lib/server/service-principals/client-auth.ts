@@ -12,7 +12,6 @@ import { liveCredential } from './store';
 
 export const CLIENT_ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 
-/** What the token endpoint read from the request, each `null` when absent. */
 export interface ClientAuthInput {
 	authorization: string | null;
 	clientId: string | null;
@@ -29,23 +28,12 @@ export interface AuthenticatedClient {
 	scopes: Scope[];
 }
 
-/** How far ahead an assertion's `exp` may be: a client mints one per request. */
 const MAX_LIFETIME_S = 300;
 
-/**
- * Per claimed client id and per address. Ten guesses in five minutes is far
- * past what a client that holds its credential needs, as a success is given
- * back; a refusal for either reason is the same `invalid_client`.
- */
 const LIMIT = 10;
 const WINDOW_S = 300;
 
-/**
- * Every description is for the log only: the caller answers every
- * `invalid_client` with the same body, so a client cannot tell an unknown id
- * from a wrong secret or a throttled one. None quotes a secret, an assertion
- * or a claim.
- */
+// For the log only: every `invalid_client` gets the same body, so nothing tells the cases apart.
 function refuse(description: string): never {
 	throw new OAuthError('invalid_client', description);
 }
@@ -76,11 +64,7 @@ type Method =
 	| { kind: 'secret'; clientId: string | null; secret: string | null }
 	| { kind: 'key'; claimedIss: string | null; assertion: string | null };
 
-/**
- * Which method the request uses, decided by what is present. More than one is
- * refused (RFC 6749 §2.3) rather than settled by whichever is read first: a
- * request carrying two must not authenticate by the weaker of them.
- */
+/** More than one is refused (RFC 6749 §2.3), so none authenticates by the weaker. */
 function methodOf(input: ClientAuthInput): Method {
 	const hasBasic = input.authorization !== null && /^basic /i.test(input.authorization);
 	const hasBody = input.clientSecret !== null;
@@ -92,7 +76,6 @@ function methodOf(input: ClientAuthInput): Method {
 	if (hasBasic) {
 		const parsed = parseBasic(input.authorization!);
 		if (!parsed) return { kind: 'secret', clientId: null, secret: null };
-		// A body `client_id` alongside Basic must name the same client.
 		if (input.clientId !== null && input.clientId !== parsed.clientId) {
 			return { kind: 'secret', clientId: parsed.clientId, secret: null };
 		}
@@ -120,12 +103,7 @@ function methodOf(input: ClientAuthInput): Method {
 	return { kind: 'key', claimedIss, assertion };
 }
 
-/**
- * One unit from each bucket the attempt counts against (see the caller), all
- * spent before anything is looked up, so a guess costs the same whether the
- * client exists or not. All are spent even when one already refuses, so
- * the address cannot dodge its own count by naming a throttled client.
- */
+/** All are spent even when one refuses, so an address cannot dodge its own count. */
 async function consume(db: Db, keys: string[]): Promise<void> {
 	const results = await Promise.all(
 		keys.map((key) => consumeRateLimit(db, { key, limit: LIMIT, windowSeconds: WINDOW_S }))
@@ -133,12 +111,6 @@ async function consume(db: Db, keys: string[]): Promise<void> {
 	if (results.some((result) => !result.allowed)) refuse('throttled');
 }
 
-/**
- * Authenticates a service principal at the token endpoint by a client secret
- * (Basic or body) or a `private_key_jwt` assertion (RFC 7523). Every step is in
- * this one function so no path skips the throttle, and an assertion's `jti` is
- * spent only once its signature and claims have passed.
- */
 export async function authenticateClient(
 	db: Db,
 	input: ClientAuthInput,
@@ -148,28 +120,19 @@ export async function authenticateClient(
 	const method = methodOf(input);
 
 	const claimed = method.kind === 'secret' ? method.clientId : method.claimedIss;
-	// The client bucket is for secrets only. It is what stops a secret being
-	// guessed, and a signature cannot be guessed, so for an assertion it would
-	// protect nothing and enable only a lockout: anyone who knows a client id
-	// could send ten unsigned assertions naming it as `iss` every five minutes
-	// and keep that client out for good. An assertion therefore spends only the
-	// address's unit. A secret client stays open to the same lockout, from
-	// anyone who knows its id; that is accepted, and the console recommends key
-	// credentials for this reason.
+	// Secrets only: signatures cannot be guessed, and anyone could lock out a client whose id they
+	// know.
 	const keys: string[] = [];
 	if (method.kind === 'secret' && claimed !== null && claimed !== '') {
 		keys.push(rateLimitKey('sp-auth:client', claimed));
 	}
-	// Always counted: a request with no readable address shares one bucket
-	// (`limiterAddress`), or an assertion, which spends no client unit, would be
-	// throttled by nothing. An IPv6 address counts by its /64.
+	// Always counted, or an assertion from an unreadable address would be throttled by nothing.
 	keys.push(rateLimitKey('sp-auth:ip', limiterAddress(input.ip ?? null)));
 	await consume(db, keys);
 
 	if (method.kind === 'secret' && method.secret === null) refuse('malformed client secret');
 	if (method.kind === 'key' && method.assertion === null) refuse('malformed client assertion');
 	if (claimed === null || claimed === '') refuse('no client id');
-	// A body `client_id` with an assertion must be the assertion's issuer.
 	if (method.kind === 'key' && input.clientId !== null && input.clientId !== claimed) {
 		refuse('client_id differs from the assertion issuer');
 	}
@@ -209,8 +172,6 @@ export async function authenticateClient(
 	await Promise.all(
 		keys.map((key) => refundRateLimit(db, { key, windowSeconds: WINDOW_S, cost: 1 }))
 	);
-	// Coarsened to five minutes, as every `last_used_at` is, in one
-	// statement with the window in the predicate.
 	await db
 		.update(servicePrincipalCredential)
 		.set({ lastUsedAt: sql`now()` })
@@ -232,11 +193,7 @@ export async function authenticateClient(
 	};
 }
 
-/**
- * Every live secret is compared, in constant time on equal-length digests,
- * with no early return: which of two credentials matched, or that none did,
- * takes the same time.
- */
+/** No early return, so the time taken does not tell which credential matched. */
 function matchSecret(secret: string, credentials: { id: string; secretHash: string | null }[]) {
 	const presented = tokenDigest(secret);
 	let matched: string | null = null;
@@ -261,8 +218,7 @@ async function verifyAssertion(
 	for (const credential of credentials) {
 		if (credential.alg === null || credential.publicJwk === null) continue;
 		try {
-			// The algorithm is the stored one, never the header's: `none`, `HS256`
-			// and a key confused for another type all fail here.
+			// The stored algorithm, never the header's, which could name `none` or `HS256`.
 			const key = await importJWK(credential.publicJwk as JWK, credential.alg);
 			const { payload } = await jwtVerify(assertion, key, {
 				algorithms: [credential.alg],
@@ -281,8 +237,7 @@ async function verifyAssertion(
 	if (!verified) refuse('assertion did not verify against a live key');
 	const { payload } = verified;
 
-	// Exactly the issuer, as one string: `jose`'s audience check accepts this
-	// server anywhere in an array, and a token endpoint URL is not the issuer.
+	// `jose` accepts this server anywhere in an `aud` array; it must be the only audience.
 	if (typeof payload.aud !== 'string' || payload.aud !== issuer) {
 		refuse('assertion audience is not the issuer');
 	}
@@ -290,10 +245,7 @@ async function verifyAssertion(
 	if (payload.exp! > nowS + MAX_LIFETIME_S + SKEW_S) refuse('assertion expires too far ahead');
 	if (typeof payload.jti !== 'string' || payload.jti === '') refuse('assertion jti is not valid');
 
-	// Only now, with the signature and every claim passed: a forged assertion
-	// must not be able to spend a `jti` the genuine client has yet to use. Kept
-	// until `exp` plus the skew, so the existing sweep clears it once a replay
-	// could no longer verify anyway.
+	// Only after every check, so a forged assertion cannot spend the genuine client's `jti`.
 	const spent = await db
 		.insert(oauthAssertionJti)
 		.values({

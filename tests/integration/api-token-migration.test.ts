@@ -18,11 +18,6 @@ import {
 } from '../../src/lib/server/db/schema';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The migration that turns API tokens into API clients (#163), against tokens
- * written before it, in a database of its own: what an integration reported and
- * read must still name it, and no old secret may open anything.
- */
 const BEFORE = '0053_scim_secret';
 
 let admin: postgres.Sql;
@@ -120,7 +115,6 @@ it('keeps every token as a client of the same id, with what it reported and read
 	]);
 	expect(new Set(clients.map((client) => client.clientId)).size).toBe(5);
 
-	// The old credential is a record and no way in: revoked, with no digest kept.
 	const credentials = await db.select().from(servicePrincipalCredential);
 	expect(credentials).toHaveLength(5);
 	for (const credential of credentials) {
@@ -140,7 +134,6 @@ it('keeps every token as a client of the same id, with what it reported and read
 		{ principalId: siem, day: '2026-02-01', count: 3, firstSeq: 10n, lastSeq: 20n }
 	]);
 
-	// The log is not rewritten, and its old actor still resolves to a name.
 	const [event] = await queryEvents(db, { action: 'api.fact.asserted' });
 	expect(event).toMatchObject({ actorType: 'api-token', actorId: crm });
 	expect(await resolveAuditNames(db, [event!])).toMatchObject({

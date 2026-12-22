@@ -12,11 +12,6 @@ import { SUBPROCESSOR_OPERATIONS } from './content/subprocessors';
 import { UPDATE_OPERATIONS } from './content/updates';
 import { listOperations, registerOperation } from './registry';
 
-/**
- * Every operation the product exposes, registered once on first import
- * (operations spec §Operations). The console, MCP and later the JSON API read
- * the same registry, so an operation exists in all of them or in none.
- */
 for (const op of [
 	...CONTROL_OPERATIONS,
 	...CONTROL_GROUP_OPERATIONS,

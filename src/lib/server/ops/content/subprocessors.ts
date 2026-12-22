@@ -36,13 +36,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The subprocessors editor's actions as operations (operations spec
- * §Operations), one to one with `admin/subprocessors/*`, so their audit
- * events are the console's events. Every content section is open to
- * approvers, so every operation here needs `approver`.
- */
-
 const subprocessorAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -65,7 +58,6 @@ const subprocessorAdmin = z.object({
 
 const byId = z.object({ id: z.string().uuid() });
 
-/** The day an operation speaks of; the columns hold midnight UTC. */
 const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
 
 const withDays = <T extends { startedAt: Date | null; endedAt: Date | null; updatedAt: Date }>(
@@ -78,7 +70,6 @@ async function adminShape(db: Db, id: string) {
 	return withDays(row);
 }
 
-/** The name of one subprocessor, or null when there is no such row. */
 async function nameOf(db: Db, id: string) {
 	const [row] = await db
 		.select({ name: subprocessor.name })
@@ -102,7 +93,6 @@ async function writeTranslations(
 	}
 }
 
-/** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType: 'subprocessor',
@@ -111,7 +101,6 @@ const audited = (ctx: OpContext, id: string) => ({
 	ua: ctx.ua
 });
 
-/** ISO 3166-1 alpha-2, which Intl.DisplayNames resolves on the portal. */
 const country = z
 	.string()
 	.trim()
@@ -150,8 +139,6 @@ export const createSubprocessorOp = defineOperation({
 		'Create an unpublished subprocessor. The country is an upper-case ISO 3166-1 alpha-2 code. It takes its purpose and data categories per locale. Without a slug, one is made from the name.',
 	role: 'approver',
 	scope: 'content:write',
-	// A new subprocessor is never public (the console's create form has no
-	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: z.object({
@@ -189,7 +176,6 @@ export const createSubprocessorOp = defineOperation({
 
 const toDate = (value: string | null) => (value ? new Date(value) : null);
 
-/** Every field `subprocessors.update` writes besides the published flag. */
 const UPDATE_COMPARED = [
 	'slug',
 	'name',
@@ -203,7 +189,6 @@ const UPDATE_COMPARED = [
 	'endedAt'
 ] as const;
 
-/** What `subprocessors.update` names when it waits under review. */
 const REVIEWED = {
 	slug: 'web address',
 	name: 'name',
@@ -269,12 +254,7 @@ export const updateSubprocessorOp = defineOperation({
 				}
 			: null;
 	},
-	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
-	// so is the end date of a published subprocessor: the portal lists one whose
-	// end date has passed under the former subprocessors
-	// (`listPublicSubprocessors`), so setting, moving or clearing it moves the
-	// entry between the two lists as the flag does. Either must be the only
-	// change, as in `controls.update`.
+	// An end date moves the entry between the portal's two lists, so it is decided as the flag is.
 	agent: (input, current) => {
 		if (!current) return 'allowed';
 		const publishing = input.published !== current.published;
@@ -307,8 +287,6 @@ export const updateSubprocessorOp = defineOperation({
 			? `End the published subprocessor ${label} on ${input.endedAt}: from that day the portal lists it under former subprocessors`
 			: `Remove the end date of the published subprocessor ${label}: the portal lists it under current subprocessors, with no end date`;
 	},
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
@@ -387,8 +365,6 @@ export const deleteSubprocessorOp = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,
-	// Deleting a published subprocessor takes it off the portal: a change of
-	// what visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -399,8 +375,6 @@ export const deleteSubprocessorOp = defineOperation({
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: quoted(row.name, row.slug) };
@@ -414,13 +388,11 @@ export const deleteSubprocessorOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		}
-		// Read before the row goes: the event names what was deleted, as it read.
 		const name = await nameOf(ctx.db, input.id);
 		if (!(await deleteSubprocessor(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',
 			...audited(ctx, input.id),
-			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
 			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };

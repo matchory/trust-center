@@ -7,11 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The request detail page's decision actions, called as the route calls them.
- * What is at stake is that the request, the audit log and the mail queue agree
- * about a question: asked, recorded and queued, or none of the three.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -34,7 +29,6 @@ async function modules() {
 
 const STAFF_EMAIL = 'asker@matchory.example';
 let staffId: string;
-/** Every requester this file created; the request cascades from it. */
 const emails: string[] = [];
 
 beforeAll(async () => {
@@ -43,7 +37,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// `audit_event` is append-only and is deliberately not swept.
 	const { db, schema } = await modules();
 	if (emails.length > 0) {
 		await db.delete(schema.outboundEmail).where(inArray(schema.outboundEmail.to, emails));
@@ -52,7 +45,6 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-/** A verified request no rule decided, waiting on staff. */
 async function pendingRequest(): Promise<{ requestId: string; email: string }> {
 	const { db } = await modules();
 	const { submitRequest } = await import('../../src/lib/server/access/requests');
@@ -90,7 +82,6 @@ type Outcome =
 	| { kind: 'failure'; status: number; data: Record<string, unknown> }
 	| { kind: 'done' };
 
-/** Posts the decision form to one of its three actions. */
 async function submit(
 	action: 'approve' | 'deny' | 'requestInfo',
 	requestId: string,
@@ -160,8 +151,6 @@ describe('send a question', () => {
 		const { db } = await modules();
 		const { requestId, email } = await pendingRequest();
 
-		// The queue refuses this one address, in the database, so the failure is
-		// the real statement's and reaches the action however it holds its handle.
 		const name = `refuse_question_${randomUUID().replaceAll('-', '')}`;
 		await db.execute(
 			sql.raw(`
@@ -180,14 +169,11 @@ describe('send a question', () => {
 			await db.execute(sql.raw(`DROP TRIGGER ${name} ON outbound_email; DROP FUNCTION ${name}()`));
 		}
 
-		// Nothing went out, so nothing may say a question was asked: a marked
-		// request would refuse the operator's retry as "already asked".
 		const untouched = await requestRow(requestId);
 		expect(untouched.status).toBe('pending');
 		expect(untouched.questionAskedAt).toBeNull();
 		expect(await questionEvents(requestId)).toHaveLength(0);
 
-		// The retry of the same form, as a reload re-sends it.
 		const retried = await submit('requestInfo', requestId, {
 			question: 'Which entity signs?',
 			questionAskedAt: ''
@@ -209,8 +195,6 @@ describe('send a question', () => {
 			.set({ reason: 'stored before' })
 			.where(eq(schema.accessRequest.id, requestId));
 
-		// One form posts every field, so a denial reason drafted beside the scope
-		// arrives with the question. Nothing sent it to anybody.
 		const asked = await submit('requestInfo', requestId, {
 			question: 'Which entity signs?',
 			questionAskedAt: '',
@@ -237,8 +221,7 @@ describe('send a question', () => {
 		});
 		expect((await requestRow(requestId)).status).toBe('pending');
 
-		// A browser counts a line break as one character against `maxlength` and
-		// submits it as two, so a box the browser let somebody fill must pass.
+		// A browser counts a line break as one character against `maxlength` and submits it as two.
 		const full = await submit('requestInfo', requestId, {
 			question: `${'x'.repeat(1990)}${'\r\n'.repeat(9)}x`,
 			questionAskedAt: ''
@@ -255,8 +238,6 @@ describe('send a question', () => {
 			await submit('requestInfo', requestId, { question: 'First.', questionAskedAt: '' })
 		).toMatchObject({ kind: 'redirect' });
 
-		// A colleague's tab from before that question: refused, and the text
-		// somebody wrote in it is not thrown away with the refusal.
 		const stale = await submit('requestInfo', requestId, { question: typed, questionAskedAt: '' });
 		expect(stale).toEqual({
 			kind: 'failure',
@@ -278,8 +259,6 @@ describe('send a question', () => {
 });
 
 describe('deciding a request', () => {
-	// With no `SMTP_URL` a queued question waits for a mail server that may be
-	// configured months later; it must not then ask about a request long decided.
 	it.each([
 		['deny', 'denied'],
 		['approve', 'approved']
@@ -298,13 +277,10 @@ describe('deciding a request', () => {
 		});
 		expect((await requestRow(decided.requestId)).status).toBe(status);
 
-		// Settled as a purge settles one: out of the drain's reach, and the
-		// question's only copy gone with it.
 		const [withdrawn] = await questionMails(decided.email);
 		expect(withdrawn).toMatchObject({ status: 'failed', lastError: null, attempts: 0 });
 		expect(withdrawn!.payload).toEqual({});
 
-		// Somebody else's open request keeps its question.
 		const [kept] = await questionMails(other.email);
 		expect(kept).toMatchObject({ status: 'pending', payload: { question: 'Which entity?' } });
 	});

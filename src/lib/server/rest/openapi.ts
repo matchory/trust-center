@@ -26,12 +26,9 @@ type JsonSchema = {
 const KINDS = Object.keys(PROBLEM_STATUS) as ProblemKind[];
 const BODY_KINDS: ProblemKind[] = ['malformed-body', 'payload-too-large', 'unsupported-media-type'];
 
-// Kinds sharing a status share one response and are all named in its
-// description, so a client keys on the problem's `type`, not the number.
 function problemResponses(options: { body: boolean; version: 'none' | 'optional' | 'required' }) {
 	const responses: Record<string, { description: string; [key: string]: unknown }> = {};
 	for (const kind of KINDS) {
-		// Only the activity feed answers it, and says so itself.
 		if (kind === 'unavailable') continue;
 		if (kind === 'stale' && options.version === 'none') continue;
 		if (kind === 'precondition-required' && options.version !== 'required') continue;
@@ -58,9 +55,7 @@ function problemResponses(options: { body: boolean; version: 'none' | 'optional'
 	return responses;
 }
 
-// The operation's own summary is MCP's text and tells a client to send base64
-// in `contentBase64`; over HTTP the bytes are a multipart part, so the binding
-// says that instead of repeating a sentence that is false for it.
+// The operation's summary tells MCP clients to send base64, which is wrong over HTTP.
 const UPLOAD_DESCRIPTION =
 	'Upload a file to a document as multipart/form-data: the file is the part named file, ' +
 	'its filename is taken from that part, and locale, validFrom and validUntil are optional ' +
@@ -78,10 +73,7 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 		Object.entries(properties).filter(([name]) => !sourced.has(name))
 	);
 	const bodyRequired = shape.requiredFields.filter(
-		(name) =>
-			!sourced.has(name) &&
-			// A text part cannot carry null, so decode reads a missing one as null.
-			!(binding.upload && shape.nullable.has(name))
+		(name) => !sourced.has(name) && !(binding.upload && shape.nullable.has(name))
 	);
 
 	const parameters: unknown[] = [...params].map((name) => ({
@@ -158,7 +150,6 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 		summary: op.title,
 		description: binding.upload ? UPLOAD_DESCRIPTION : op.summary,
 		'x-required-role': op.role,
-		// An empty list is an operation no service principal may call (`scope: null`).
 		security: op.scope === null ? [{ oauth: [] }] : [{ oauth: [op.scope] }, { bearer: [] }],
 		...(op.strongScope !== undefined && { 'x-strong-scope': op.strongScope }),
 		...(parameters.length > 0 && { parameters }),
@@ -184,10 +175,6 @@ const query = (name: string, type: string, description: string, required = false
 	schema: { type }
 });
 
-/**
- * The two endpoints that are no operations (`client-endpoint.ts`), written by
- * hand because there is no binding to generate them from.
- */
 const CLIENT_PATHS: Record<string, Record<string, unknown>> = {
 	'/activity': {
 		get: {
@@ -238,15 +225,8 @@ const CLIENT_PATHS: Record<string, Record<string, unknown>> = {
 	}
 };
 
-/** The operation ids `CLIENT_PATHS` adds, for the tests that count what the document names. */
 export const CLIENT_OPERATION_IDS = ['activity.read', 'facts.read', 'facts.assert'];
 
-/**
- * The REST API's OpenAPI 3.1 document. The operations are generated from the
- * bindings, so it cannot describe a path the route does not serve or miss one
- * it does. One operation per binding; an operation with no binding is not over
- * HTTP.
- */
 export function openApiDocument(baseUrl: string, operations: AnyOperation[]) {
 	const byName = new Map(operations.map((op) => [op.name, op]));
 	const paths: Record<string, Record<string, unknown>> = { ...CLIENT_PATHS };

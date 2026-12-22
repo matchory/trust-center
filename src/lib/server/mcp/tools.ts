@@ -1,11 +1,6 @@
 import type { AnyOperation } from '../ops/define';
 
-/**
- * Operation name to MCP tool name: the adapter's own binding list. A tool name
- * is permanent once a client has it, so the names are written out rather than
- * derived, and an operation with no entry here (`pending_actions.get` is the
- * first) is neither listed nor callable over MCP, however it is registered.
- */
+/** A tool name is permanent once a client has it. An operation not listed here is not callable over MCP. */
 export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'controls.list': 'controls_list',
 	'controls.get': 'controls_get',
@@ -87,7 +82,6 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'agreements.retire_version': 'agreements_retire_version'
 };
 
-/** The registered operations that have a tool, in registry order. */
 export function mcpTools(operations: AnyOperation[]): { op: AnyOperation; tool: string }[] {
 	return operations.flatMap((op) => {
 		const tool = Object.hasOwn(MCP_TOOLS, op.name) ? MCP_TOOLS[op.name] : undefined;

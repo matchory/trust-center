@@ -107,8 +107,6 @@ describe('audit log', () => {
 		expect(row?.ip).toBeNull();
 		expect(row?.ua).toBeNull();
 		expect(row?.actorId).toBeNull();
-		// The occurrence itself survives the purge — that is the whole point of
-		// pseudonymizing rather than deleting.
 		expect(row?.action).toBe('test.pseudonymize');
 	});
 
@@ -149,9 +147,6 @@ describe('audit log', () => {
 		).toMatch(/append-only/);
 	});
 
-	// The agent columns (operations spec §Audit attribution) say who acted
-	// through which agent. Neither holds requester data, so neither is on the
-	// erasure list: both are as immutable as `action`.
 	it('recordEvent stores via in actor_grant_id and actor_client_host', async () => {
 		const grantId = crypto.randomUUID();
 		await recordEvent(db, {
@@ -255,18 +250,13 @@ describe('audit log', () => {
 	});
 
 	it('rejects truncation, which row-level delete triggers do not catch', async () => {
-		// CASCADE, or the foreign key from `audit_event_xid` refuses first and the
-		// trigger this test is about never runs.
+		// CASCADE, or the foreign key from `audit_event_xid` refuses before the trigger runs.
 		expect(await rejectionCause(db.execute(sql`TRUNCATE TABLE "audit_event" CASCADE`))).toMatch(
 			/audit_event is append-only: the table cannot be truncated/
 		);
 	});
 
-	// Keyed by `AuditActor['type']`, so a variant added to the union without a
-	// case here does not compile — and then does not pass, until the migration
-	// widens `audit_event_actor_type_check` to permit it. That is the whole
-	// point: the union is a TypeScript claim about a value the database has the
-	// final say on, and `recordEvent` writes `actor.type` verbatim.
+	// Keyed by the union, so a new actor type does not compile until it has a case here.
 	it('accepts every actor the AuditActor union defines', async () => {
 		const actors: Record<AuditActor['type'], AuditActor> = {
 			staff: { type: 'staff', id: '7c2c4f4e-0000-4000-8000-000000000001' },

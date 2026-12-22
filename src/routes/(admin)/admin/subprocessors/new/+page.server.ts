@@ -9,8 +9,6 @@ export const actions: Actions = {
 		read: (form) => ({
 			name: form.get('name'),
 			legalEntity: form.get('legalEntity'),
-			// The operation takes the code as written; the console is the lenient
-			// transport, so a lower-case "de" typed into the form still saves.
 			country: String(form.get('country') ?? '').toUpperCase(),
 			region: form.get('region')
 		}),

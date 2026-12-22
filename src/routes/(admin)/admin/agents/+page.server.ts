@@ -24,12 +24,6 @@ import {
 import { REVIEW_TYPES, reviewedTypes, setReviewedTypes } from '#lib/server/ops/review.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * A person's agents and what they are waiting on (operations spec §Identity
- * and OAuth, Console). Each person sees their own; an admin sees everyone's
- * and may end any of them. These are console decisions about agents, not
- * operations exposed to them: an agent cannot confirm its own request.
- */
 export const load: PageServerLoad = async ({ locals }) => {
 	const db = getDb();
 	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
@@ -44,8 +38,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 		db,
 		pending.map(({ id }) => id)
 	);
-	// Every block is listed, liftable or not, so the person knows why Claude
-	// cannot connect; one they may not lift says who can instead of a button.
 	return {
 		grants,
 		blocked: blocked.map(({ revokedByStaffId, ...row }) => ({
@@ -65,10 +57,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 const storedBodies = z.record(z.string(), z.string());
 const storedTranslations = z.record(z.string(), z.record(z.string(), z.string()));
 
-/**
- * The person confirms the text itself, not a description of it. It is the
- * agent's, so the page prints it as text and never renders it.
- */
 async function proposedText(db: Db, ids: string[]) {
 	const result = new Map<
 		string,
@@ -111,7 +99,6 @@ async function proposedText(db: Db, ids: string[]) {
 
 const id = z.string().uuid();
 
-/** A refusal from the pending-action functions, as the page can say it. */
 function decisionFailure(cause: unknown) {
 	if (!(cause instanceof OpError)) throw cause;
 	if (cause.code === 'forbidden') error(403, 'Forbidden');
@@ -133,10 +120,6 @@ export const actions: Actions = {
 		return { saved: true };
 	},
 
-	// An admin any block; the owner only one they made themselves on this
-	// page (`mayReallow`). A revocation by an admin, by SCIM or by a refused
-	// sign-in is not the person's to overrule. `reallowGrant` holds the same
-	// rule in its own condition.
 	reallow: async ({ request, locals }) => {
 		const grantId = id.safeParse((await request.formData()).get('grantId'));
 		if (!grantId.success) error(404, 'Not found');
@@ -164,8 +147,6 @@ export const actions: Actions = {
 				staffId: locals.staff!.id,
 				via: 'console'
 			});
-			// It ran and refused (a stale version, a taken slug): recorded as
-			// failed, and the person is told why rather than shown a success.
 			if (result.outcome === 'failed') {
 				return fail(409, { message: result.error?.code ?? 'failed', pendingId: pendingId.data });
 			}

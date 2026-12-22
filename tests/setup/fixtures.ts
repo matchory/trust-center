@@ -60,12 +60,6 @@ export async function seedRequester(db: Db, input: { email?: string } = {}): Pro
 	return row!.id;
 }
 
-/**
- * A live grant by default: a requester, and an expiry far enough out that a
- * test asserting on scope never trips over the clock. Pass `expiresAt: null`
- * (with an `acceptanceDueAt`) to seed an inert grant instead, without
- * hand-rolling one.
- */
 export async function seedGrant(
 	db: Db,
 	input: {
@@ -91,7 +85,6 @@ export async function seedGrant(
 	return row!.id;
 }
 
-/** An approver, for the columns that record who decided something. */
 export async function seedStaff(db: Db): Promise<string> {
 	const [row] = await db
 		.insert(staffUser)
@@ -106,12 +99,6 @@ export async function seedStaff(db: Db): Promise<string> {
 	return row!.id;
 }
 
-/**
- * A grant waiting on an acceptance: no expiry, a deadline, and its frozen
- * requirement set. The pairing is what `access_grant_inert_check` enforces, so
- * building one by hand is how a test comes to describe a grant the database
- * would refuse.
- */
 export async function seedInertGrant(
 	db: Db,
 	input: { requesterId: string; requires: readonly string[]; dueInDays?: number }
@@ -137,11 +124,6 @@ export async function seedInertGrant(
 	return row!.id;
 }
 
-/**
- * A verified request. `unverified` is deliberately not the default shape:
- * `access_request_verification_check` makes the two states mutually exclusive,
- * so a request carrying a requester is the one a scope set can hang off.
- */
 export async function seedRequest(
 	db: Db,
 	input: { requesterId?: string; status?: string } = {}
@@ -155,11 +137,6 @@ export async function seedRequest(
 	return row!.id;
 }
 
-/**
- * A rule and the tier set that scopes it. The two are one fact — a rule with no
- * tiers auto-approves no blanket — so seeding them apart is how a fixture comes
- * to describe a rule an operator could not have created.
- */
 export async function seedRule(
 	db: Db,
 	input: {
@@ -185,11 +162,6 @@ export async function seedRule(
 	return row!.id;
 }
 
-/**
- * A template with one published, locale-complete version — the shape every
- * later task's tests need and the only one a requester can ever be asked to
- * sign. Returns the hash so a test can pin what the form rendered.
- */
 export async function seedAgreement(
 	db: Db,
 	input: { slug: string; locales: readonly string[] }
@@ -206,20 +178,11 @@ export async function seedAgreement(
 	return { templateId, versionId, sha256 };
 }
 
-/** `n` days from now, the offset every expiry fixture is written in terms of. */
 export function inDays(n: number): Date {
 	return new Date(Date.now() + n * 24 * 60 * 60 * 1000);
 }
 
-/**
- * Rows a test created, so its cleanup can name them.
- *
- * The ordering knowledge lives here rather than in each file: `access_grant_nda`
- * references both a grant and a template, and `nda_template_version.template_id`
- * is ON DELETE RESTRICT — a version left behind fails a *later* file's template
- * cleanup, not the one that leaked it, which is the shape CLAUDE.md records
- * costing three sessions.
- */
+/** A leftover version (RESTRICT) fails a later file's cleanup, not the one that leaked it. */
 export class SeededRows {
 	readonly grants: string[] = [];
 	readonly requesters: string[] = [];
@@ -253,14 +216,7 @@ export class SeededRows {
 	}
 }
 
-/**
- * A live grant requiring one agreement that is renderable in `locales` today.
- *
- * The starting point for both of §4's drifts: retire its versions, or ask
- * `blockedGrants` for a locale set the version has no body for. A grant cannot
- * be *created* blocked — `recordRequirements` refuses that — so a test for the
- * blocked reading has to build a healthy one and then break the world around it.
- */
+/** For a blocked grant, break this one's agreement: `recordRequirements` refuses to make one. */
 export async function seedGrantRequiringAgreement(
 	db: Db,
 	seeded: SeededRows,

@@ -34,8 +34,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 export const actions: Actions = {
-	// The meta half is `saveMetaAction` at its plainest — slug and position, no
-	// published state — exactly as `/admin/rules/[id]` uses it.
 	saveMeta: saveMetaAction({
 		type: 'access_group',
 		schema: groupSchema,
@@ -61,16 +59,12 @@ export const actions: Actions = {
 
 	remove: async (event) => {
 		const db = getDb();
-		// Read before the delete: the audit row is the only place a deleted group
-		// survives, and "what was in that group" is asked afterwards.
 		const group = await getGroup(db, event.params.id);
 		if (!group) error(404, 'Group not found');
 
 		try {
 			await deleteGroup(db, event.params.id);
 		} catch (cause) {
-			// A grant still names this group, and deleting it would silently
-			// narrow that grant. The operator revokes or re-scopes first.
 			if (cause instanceof ScopeGroupInUse)
 				return fail<AdminActionFailure>(409, { field: 'group', message: 'in_use' });
 			throw cause;

@@ -13,15 +13,12 @@ describe('noticeCoverage', () => {
 		).toBe('addition-unannounced');
 	});
 
-	// The negative matters as much as the positive: a badge that also fires on
-	// announced changes is noise, and noise is what P4.10 is about.
 	it('does not warn when a covering post went live after the start date', () => {
 		expect(
 			noticeCoverage({ published: true, startedAt: JAN, endedAt: null, coveringPublishedAt: [FEB] })
 		).toBeNull();
 	});
 
-	// P4.22: the anchor. Unanchored, any linked post would clear this.
 	it('warns when the only covering post predates the start date', () => {
 		expect(
 			noticeCoverage({ published: true, startedAt: FEB, endedAt: null, coveringPublishedAt: [JAN] })
@@ -48,10 +45,6 @@ describe('noticeCoverage', () => {
 		).toBe('removal-unannounced');
 	});
 
-	// A single post can no longer clear both conditions once there is an end
-	// date: the addition's window is upper-bounded by `endedAt` (P4.22), so a
-	// post at or after the end covers only the removal. Covering both here
-	// needs two separate posts, one inside each window.
 	it('does not warn when the addition and the removal each have their own covering post', () => {
 		expect(
 			noticeCoverage({
@@ -63,20 +56,13 @@ describe('noticeCoverage', () => {
 		).toBeNull();
 	});
 
-	// The case the condition exists for: added silently, and the only covering
-	// post is the one announcing the REMOVAL. Without the upper bound this
-	// clears the addition warning on the strength of a post announcing the
-	// opposite fact (P4.22).
 	it('reports the unannounced addition when only the removal was announced', () => {
 		expect(
 			noticeCoverage({ published: true, startedAt: FEB, endedAt: MAR, coveringPublishedAt: [APR] })
 		).toBe('addition-unannounced');
 	});
 
-	// Rule 2: the removal is checked first because it is the live obligation and
-	// only one badge is shown. This is the only shape where the order is
-	// observable — both conditions true at once — so without it, swapping the
-	// two `if` branches passes the whole suite.
+	// Both conditions at once is the only shape in which the order of the checks shows.
 	it('reports the removal when the addition is also unannounced', () => {
 		expect(
 			noticeCoverage({ published: true, startedAt: FEB, endedAt: MAR, coveringPublishedAt: [] })

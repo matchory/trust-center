@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { applyHandleEnv, fakeEvent, fakeResolve } from '../helpers/hooks';
 
-/**
- * CORS on the bearer-only agent surface, as `handle` applies it by the route
- * the router matched (operations spec §Transports): any origin, never
- * credentials, and nothing at all on a route a cookie authenticates.
- */
 const SELF = 'https://trust.example.com';
 const FOREIGN = 'https://agent-ui.example';
 
@@ -106,8 +101,6 @@ describe('with agents on', () => {
 		expect(response.headers.has('access-control-allow-credentials')).toBe(false);
 	});
 
-	// The consent page and the authorization endpoint are a person's browser
-	// on this origin, signed in by cookie: no other origin may read them.
 	it.each([
 		['the authorization endpoint', '/auth/oauth/authorize', '/auth/oauth/authorize'],
 		['the consent page', '/de/admin/oauth/consent', '/(admin)/admin/oauth/consent'],
@@ -123,8 +116,7 @@ describe('with agents on', () => {
 			event: request(path, routeId, { method: 'GET', headers: { origin: FOREIGN } }),
 			resolve
 		});
-		// A console route answers any other method with no session by sending
-		// it to the sign-in, thrown as a redirect, which carries no header at all.
+		// A redirect to the sign-in is thrown, so it carries no header at all.
 		const asked = await Promise.resolve(handle({ event: preflight(path, routeId), resolve })).then(
 			(response) => response,
 			(thrown: { status: number }) => new Response(null, { status: thrown.status })

@@ -21,11 +21,7 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 const ROLLBACK = Symbol('rollback');
 
-/**
- * Every case inserts raw rows and rolls them back, so no file leaves a row for
- * the next to find. A refused statement aborts its transaction, so each refusal
- * runs in a savepoint (`tx.transaction`) and the case carries on afterwards.
- */
+/** A refused statement aborts its transaction, so each refusal runs in a savepoint. */
 async function rolledBack(body: (tx: Tx) => Promise<void>): Promise<void> {
 	try {
 		await db.transaction(async (tx) => {

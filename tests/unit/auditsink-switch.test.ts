@@ -1,17 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * `AUDIT_SINK_ENABLED` off means **no batch is ever cut**: the reader does not
- * run, no shipment row is created, and nothing is attested. Spec §11 makes that
- * safe to switch back on — `audit_event` is never swept on the sink's account
- * and the cursor's `(0,0)` default ships the whole history — but only if the
- * off state genuinely does nothing, which is what this file asserts.
- *
- * Mocked rather than driven through a database, on the same reasoning as
- * `egress-switch.test.ts`: the property under test is which calls are NOT made,
- * and a test that proves absence has to control every collaborator.
- */
 const sinkEnabled = vi.fn(() => false);
 const s3Configured = vi.fn(() => true);
 const syslogConfigured = vi.fn(() => false);
@@ -105,9 +94,8 @@ describe('the audit sink kill switch', () => {
 	});
 
 	it('does nothing when enabled with no sink configured', async () => {
-		// The config parser refuses this pairing at boot (config.test.ts), so
-		// this is the defence in depth: a future sink added to SINK_NAMES but
-		// not wired here must not silently batch into a void.
+		// The config parser refuses this pairing, but a sink not wired here must still not batch into a
+		// void.
 		sinkEnabled.mockReturnValue(true);
 		s3Configured.mockReturnValue(false);
 
@@ -151,9 +139,6 @@ describe('the audit sink kill switch', () => {
 	});
 
 	it('stamps the attestation even when the sink rejected it', async () => {
-		// One dead sink must not make the attestation series retry forever, and
-		// a failed attestation is recorded nowhere: the next interval covers the
-		// same ground (spec §8).
 		sinkEnabled.mockReturnValue(true);
 		attestationDue.mockResolvedValueOnce(true);
 		attest.mockRejectedValueOnce(new Error('down'));
@@ -194,11 +179,7 @@ describe('the audit sink kill switch', () => {
 		await runAuditSinkBatch(db);
 		await runAuditSinkShip(db);
 
-		// One call, two adapters — shipClaimed fans out internally, and the
-		// property here is that both were passed to it. Asserting only the call
-		// count would pass just as well with S3-only wiring, so the adapters
-		// argument (index 2 of the call, see auditsink/index.ts's `shipClaimed(db,
-		// claimed, active, prebuilt)`) is what actually proves both reached it.
+		// The adapters themselves: the call count alone would pass with only S3 wired.
 		expect(shipClaimed).toHaveBeenCalledTimes(1);
 		const active = shipClaimed.mock.calls[0]?.[2] as { name: string }[];
 		expect(active.map((adapter) => adapter.name)).toEqual(expect.arrayContaining(['s3', 'syslog']));

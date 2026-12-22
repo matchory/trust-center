@@ -21,13 +21,6 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-/**
- * `INVITE-BULK`. The invitation form takes several addresses; each is invited
- * or refused on its own, and the page answers with a line per address. The
- * backlog's warning was one paste mailing a document set to the wrong company,
- * so the form shows the pasted domains before the send and the invited ones
- * after it.
- */
 test('several addresses are invited one by one, and the page says what happened to each', async ({
 	page
 }) => {
@@ -39,7 +32,6 @@ test('several addresses are invited one by one, and the page says what happened 
 	await gotoAdmin(page, '/en/admin/grants/new');
 
 	await page.getByTestId('invite-email').fill(`${first}\n${second}, not-an-address`);
-	// Before anything is sent: which companies this paste reaches.
 	await expect(page.getByTestId('invite-preview')).toHaveText(
 		`Recipients by domain: first-${stamp}.example (1), second-${stamp}.example (1)`
 	);
@@ -58,7 +50,6 @@ test('several addresses are invited one by one, and the page says what happened 
 		/not-an-address\s*Not a valid email address\./
 	);
 
-	// One grant each, as two single invitations would have made.
 	const people = await db
 		.select({ id: requester.id })
 		.from(requester)
@@ -77,9 +68,6 @@ test('several addresses are invited one by one, and the page says what happened 
 });
 
 test('the send button says it is busy while an invitation is being sent', async ({ page }) => {
-	// Fifty transactions take seconds, and a second click in that time would
-	// send every invitation again. The answer is held back here so the state in
-	// between can be looked at.
 	const stamp = randomUUID().slice(0, 8);
 	const addresses = [
 		`slow-a-${stamp}@slow-${stamp}.example`,
@@ -101,9 +89,7 @@ test('the send button says it is busy while an invitation is being sent', async 
 	await page.getByTestId('invite-tier-request').check();
 	const send = page.getByTestId('invite-send');
 	await send.click();
-	// The pressed button is busy, not disabled: `disabled` would mute its fill
-	// for the length of every send, the flash the guard exists to avoid. A second
-	// click is refused by the guard, which is what the busy mark tells.
+	// Busy, not disabled: `disabled` would mute the button's fill on every send.
 	await expect(send).toHaveAttribute('aria-busy', 'true');
 	await expect(send).not.toHaveAttribute('disabled');
 
@@ -227,10 +213,7 @@ test('the same form posted twice without JavaScript sends once', async ({ page }
 	await gotoAdmin(page, '/en/admin/grants/new');
 	const token = await page.locator('input[name="token"]').inputValue();
 
-	// Two native posts of one rendering of the form, as a double click without
-	// JavaScript sends them: same fields, same token, the session's cookie.
-	// A browser's form post asks for HTML; with the request API's `*/*` the
-	// framework answers an action with its JSON envelope instead of the page.
+	// As a double click without scripts sends them; for `*/*` SvelteKit would answer in JSON.
 	const post = () =>
 		page.request.post('/en/admin/grants/new', {
 			form: { email: addresses.join('\n'), tiers: 'request', termDays: '30', token },

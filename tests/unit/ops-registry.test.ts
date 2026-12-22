@@ -16,9 +16,6 @@ const op = (name: string) =>
 		run: async () => ({})
 	});
 
-// One name, one operation: the name is the MCP tool's name and, in phase 1c,
-// the JSON API's route, so two definitions under one name would make which one
-// runs depend on import order (operations spec §Operations).
 describe('operation registry', () => {
 	it('registering a duplicate name throws', () => {
 		registerOperation(op('registry_test.duplicate'));

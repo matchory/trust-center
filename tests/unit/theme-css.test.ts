@@ -49,7 +49,7 @@ describe('brandingCss theme output', () => {
 	});
 
 	it('emits no action overrides when the saved action colour has no legible ink', () => {
-		// Mid-grey on mid-grey ink: neither ink nor white reaches 4.5:1.
+		// Neither ink nor white reaches 4.5:1 here.
 		const css = brandingCss(parseBranding({ actionColor: '#808080', inkColor: '#8a8a8a' }));
 		expect(css).not.toContain('--ui-light-action');
 		expect(css).not.toContain('--ui-dark-action');

@@ -25,7 +25,6 @@
 </header>
 
 {#if data.agreements.length === 0}
-	<!-- Also where accepting the last one lands, so the way on is right here. -->
 	<div data-testid="agreements-none" class="max-w-[62ch]">
 		<p class="p-lead text-ink-muted">{m.portal_agreement_none()}</p>
 		<p class="mt-5">
@@ -45,8 +44,6 @@
 						<p class="mt-1 p-small text-ink-muted">{agreement.description}</p>
 					{/if}
 				</div>
-				<!-- The page's one main action when there is one agreement; beside
-				     others each is an equal choice, so none is the main button. -->
 				<ActionLink
 					href={localizePath(`/access/agreements/${agreement.templateId}`, data.locale)}
 					variant={data.agreements.length === 1 ? 'action' : 'outline'}

@@ -15,19 +15,7 @@
 	{/if}
 </svelte:head>
 
-<!-- `portal-shell` is the hook app.css hangs `color-scheme` and the focus ring
-     on, which is also why the skip link lives inside it rather than beside it.
-     The colours themselves are plain token utilities now: /branding.css
-     redirects the light ramp's canvas and ink at the operator's two colours
-     and overrides both accent ramps with one derived from their primary, so
-     this markup neither names --tc-* nor needs to know an operator exists.
-     Dark mode is the token layer's, deliberately — see brandingCss(). -->
 <div class="portal-shell flex min-h-screen flex-col bg-canvas text-ink">
-	<!-- Tailwind preflight makes `a` inherit colour, so without an explicit
-	     colour pair this went to ~1.05:1 against a hardcoded white background
-	     under OS dark mode — the keyboard affordance disappeared for every
-	     dark-mode visitor. focus:bg-panel/focus:text-ink track the theme in both
-	     directions instead. -->
 	<a
 		data-testid="skip-to-content"
 		href="#content"

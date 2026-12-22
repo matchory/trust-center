@@ -11,7 +11,6 @@
 
 	let { data, form }: PageProps = $props();
 
-	// A readable measure for a contract: about 68 characters a line.
 	const MEASURE = 'max-w-[68ch]';
 </script>
 
@@ -35,26 +34,16 @@
 		{m.agreement_unavailable()}
 	</p>
 {:else}
-	<!-- The same renderer the admin preview uses. A second implementation is how
-	     the thing an operator approved and the thing a requester signs come to
-	     differ. The test id lives on the renderer, not here: two elements
-	     carrying it resolve to two matches. An <article>, not a panel component:
-	     this is a self-contained document. -->
 	<article class="p-card {MEASURE} bg-panel px-8 py-7 p-body">
 		<AgreementBody root={data.agreement.root} />
 	</article>
 
 	<form method="POST" use:enhance class="mt-10 grid {MEASURE} gap-5">
-		<!-- What was rendered, carried back so the record pins the bytes this
-		     person actually saw rather than whatever is current at POST time. -->
+		<!-- Pins what this person saw, not what is current when they submit. -->
 		<input type="hidden" name="versionId" value={data.agreement.versionId} />
 		<input type="hidden" name="sha256" value={data.agreement.sha256} />
 
-		<!-- §10.2: versioned with the application, above the button and outside
-		     the body. An operator authoring their own agreement will not include
-		     it and nothing would check, so putting it in the template body would
-		     evaporate the guarantee for every deployment but ours. It is also the
-		     sentence that says what accepting records. -->
+		<!-- Outside the body: an operator's own agreement would not include it. -->
 		<p data-testid="agreement-erasure-notice" class="p-small text-ink-muted">
 			{m.agreement_erasure_notice()}
 		</p>
@@ -84,8 +73,6 @@
 			</PortalField>
 		</div>
 
-		<!-- Form-level, not the field's: the text moved, or the record could not
-		     be made. Each keeps its own test id. -->
 		{#if form?.moved}
 			<FieldError data-testid="agreement-moved">
 				{m.agreement_moved()}

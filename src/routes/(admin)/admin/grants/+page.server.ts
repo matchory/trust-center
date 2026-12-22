@@ -16,17 +16,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const config = getConfig();
 	const segment = parseGrantSegment(url.searchParams.get('segment'));
 
-	// Independent reads, so they go together: the group names are for the scope
-	// summary and have nothing to say about which grants exist.
 	const [grants, names, blocked] = await Promise.all([
 		listGrantsForAdmin(db),
 		groupNames(db, locals.locale),
-		// §5.2's second control, and the same reading A1's Overview tile shows
-		// (spec §4): approval already refuses to *create* a requirement nobody
-		// could be shown, but a version can stop being renderable afterwards — a
-		// locale added to LOCALES, a version retired — and then nothing else in
-		// the system would say so: the requester sits on an unavailable page
-		// while `acceptance_due_at` ticks down.
 		blockedGrants(db, config.locales)
 	]);
 
@@ -35,17 +27,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		return {
 			...grant,
 			blocked: problems,
-			// The badge's state, not the column's. `blockedGrants` reports live
-			// grants only (spec §4), so a revoked or lapsed grant keeps its own
-			// state — "Blocked" over a revocation date would be a screen arguing
-			// with itself.
 			displayState: problems.length > 0 ? ('blocked' as const) : grant.state
 		};
 	});
 
-	// Counted from the unfiltered list, so a pill cannot disagree with the rows
-	// it filters to, and server-side because §5.1 requires it: TanStack's
-	// faceted counts exist only once JS has run.
 	return {
 		grants: rows.filter((row) => matchesGrantSegment(row, segment)),
 		counts: {
@@ -65,18 +50,11 @@ export const actions: Actions = {
 	revoke: async (event) => {
 		const form = await event.request.formData();
 		const parsed = grantId.safeParse(form.get('grantId'));
-		// Validated rather than passed through: an id that is not a uuid reaches
-		// Postgres as a cast error and 500s a page that should have said no.
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'grantId' });
 
 		const db = getDb();
-		// The log is append-only, so the event is written only for a revocation
-		// that happened: a double submit, or a form from a stale tab, must not
-		// add a second one for a grant that was already revoked.
 		if (!(await revokeGrant(db, parsed.data, event.locals.staff!.id))) return { revoked: true };
 
-		// Nothing derived from the requester: spec §10 keeps their personal data
-		// out of meta, and the grant id already names the row.
 		await recordEvent(db, {
 			action: 'access_grant.revoked',
 			actor: { type: 'staff', id: event.locals.staff!.id },

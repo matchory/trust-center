@@ -11,45 +11,18 @@
 		children
 	}: {
 		locales: readonly string[];
-		/**
-		 * Which tab opens. Read once, on purpose — see `active` below. Callers pass
-		 * their loaded locale and never hold the selection themselves.
-		 */
 		initial: string;
-		/**
-		 * How much of a locale is filled in. Replaces the old `translated`
-		 * boolean: A10 distinguishes "empty" from "2 fields missing", and a
-		 * boolean cannot say which — a locale one field short looked identical to
-		 * one nobody had opened.
-		 */
 		completeness: (locale: string) => { missing: number; total: number };
-		/**
-		 * `tabs` shows one pane at a time; `stacked` shows every pane and turns
-		 * the chips into status-and-anchor (spec §9.5, as adopted).
-		 *
-		 * Opt-in, and `tabs` stays the default, because A6 is the only one of this
-		 * component's six call sites with a mockup. Making `stacked` universal
-		 * would redesign faq, certifications, controls, subprocessors and updates
-		 * with no annotation behind it and no assertion to catch the difference.
-		 * One component with two behaviours is the deliberate cost.
-		 */
 		layout?: 'tabs' | 'stacked';
 		children: import('svelte').Snippet<[string]>;
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
-	// Seeded once, deliberately not tracking `initial`: the tab a person has
-	// clicked must survive a form action's `data` invalidation, which is exactly
-	// what this warning describes and exactly what is wanted. Owning the
-	// selection here rather than at six call sites means one suppression instead
-	// of six, and `pnpm check` stays silent enough to be worth reading.
+	// Seeded once: the chosen tab must survive a form action's invalidation.
 	let active = $state(initial);
 </script>
 
 {#snippet chip(locale: string, state: { missing: number; total: number })}
-	<!-- The language's own name, as the invite form and the portal's switcher
-	     show it: "de" is a code an operator has to decode. `lang` so a screen
-	     reader says "Deutsch" as German (WCAG 3.1.2). -->
 	<span lang={locale}>{endonym(locale)}</span>
 	{#if state.missing === 0}
 		<CircleCheck size={12} class="ml-1 text-ok" aria-hidden="true" />
@@ -66,9 +39,6 @@
 	{#each locales as locale (locale)}
 		{@const state = completeness(locale)}
 		{#if layout === 'stacked'}
-			<!-- An anchor, not a tab: every pane is on screen, so the chip's job is
-			     to say how complete a locale is and to jump to it. `locale-tab-`
-			     stays as the id — the element moved, the contract did not (§10). -->
 			<a
 				href="#locale-pane-{locale}"
 				data-testid="locale-tab-{locale}"
@@ -92,20 +62,9 @@
 </div>
 
 {#each locales as locale (locale)}
-	<!-- Every pane stays mounted under both layouts, and only visibility
-	     changes. Rendering just the active one was right while each locale had
-	     its own form; with one form spanning every locale, an unmounted pane
-	     posts no fields at all and saving would blank the locales nobody had
-	     opened. -->
+	<!-- Every pane stays mounted: one that is not posts no fields, and saving would blank its
+	     locale. -->
 	{@const state = completeness(locale)}
-	<!-- A6 tints an incomplete pane and heads it with the locale and its state.
-	     Stacked, every pane is on screen at once and they were indistinguishable
-	     — so the one an operator has to act on looked exactly like the one they
-	     had finished, which is the whole reason A6 stacks them.
-	     `warn` rather than `danger`: an untranslated document is not broken, it
-	     falls back (`pickTranslation` reports `isFallback` and the portal labels
-	     it). Tabs keep their plain pane: there is only ever one on screen, and
-	     its chip above already carries the state. -->
 	<div
 		id="locale-pane-{locale}"
 		hidden={layout === 'tabs' && locale !== active}

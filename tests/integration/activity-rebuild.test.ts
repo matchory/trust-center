@@ -24,19 +24,8 @@ import { fakeRequestEvent } from '../helpers/request-event';
 import { createApiClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The operator's rebuild after a restore or a move (docs/self-hosting.md §6),
- * against the failure it exists for: stored ids from a server that had counted
- * further than this one, which hide the whole ledger from `/api/v2/activity`.
- *
- * **In a database of its own**, created here and dropped at the end. A restore
- * is simulated by moving stored ids past the table's guard, and one id above
- * the server's count is enough for the reader to refuse the whole ledger: in
- * the database the suite shares, a worker killed between the move and the
- * rebuild would leave every later file unable to read the activity log. Only
- * the transaction counter is shared with the other files, and nothing here
- * changes it.
- */
+// A database of its own: one id above the server's count makes the reader refuse the whole ledger,
+// so a worker killed mid-case would break every later file in the shared one.
 let admin: postgres.Sql;
 let name: string;
 let url: string;
@@ -60,9 +49,7 @@ beforeAll(async () => {
 	await migrate(db, { migrationsFolder: './drizzle' });
 	client = postgres(url, { max: 1, onnotice: () => {} });
 
-	// For the route, whose `getDb()` reads the environment on first call: this
-	// file's database, so the route is asked about the ids this file breaks.
-	// The file runs in its own fork, so owning `process.env` affects no other.
+	// The route's `getDb()` reads the environment on first call.
 	Object.assign(process.env, {
 		DATABASE_URL: url,
 		BASE_URL: 'https://trust.example.com',
@@ -82,11 +69,7 @@ afterAll(async () => {
 	await admin.end();
 });
 
-/**
- * A handle that has not been asked whether the ids fit. `activityIdsFit`
- * remembers a yes per handle, as the application's one handle should; a case
- * that breaks the ids afterwards needs one that has no answer yet.
- */
+// `activityIdsFit` remembers a yes per handle, so a case that breaks the ids needs a new one.
 async function freshly<T>(run: (fresh: Db) => Promise<T>): Promise<T> {
 	const handle = createDb(url);
 	try {
@@ -96,7 +79,6 @@ async function freshly<T>(run: (fresh: Db) => Promise<T>): Promise<T> {
 	}
 }
 
-/** Rewrites the stored ids as a restore from a server `ahead` transactions further on would leave them. */
 async function restoreFromAheadServer(ahead: bigint): Promise<void> {
 	await db.transaction(async (tx) => {
 		await tx.execute(sql`ALTER TABLE audit_event_xid DISABLE TRIGGER audit_event_xid_forbid_write`);
@@ -126,7 +108,6 @@ async function rebuiltEvents(): Promise<{ seq: string; actorType: string; meta: 
 	`)) as unknown as { seq: string; actorType: string; meta: unknown }[];
 }
 
-/** Every `seq` a fresh consumer reads, paging from no cursor until a page is empty. */
 async function readEverything(): Promise<{ seqs: string[]; cursor: string | null }> {
 	const seqs: string[] = [];
 	let cursor: string | null = null;
@@ -149,8 +130,7 @@ async function record(action: string): Promise<void> {
 	await recordEvent(db, { action, actor: { type: 'system', id: null } });
 }
 
-// In file order, so a shuffled run keeps it: the first case needs a database no
-// rebuild has touched, and every later case, in either suite, rebuilds.
+// In file order: the first case needs a database no rebuild has touched.
 describe('activity ids', { shuffle: false }, () => {
 	describe('rebuildActivityIds', () => {
 		it('lets a cursor without a generation resume until the first rebuild, and never after', async () => {
@@ -159,11 +139,9 @@ describe('activity ids', { shuffle: false }, () => {
 			await record(`${marker}.second`);
 			await awaitHorizon(db);
 
-			// The premise: no rebuild has happened, so this is generation zero.
 			expect(await storedGeneration()).toBeNull();
 			const first = await readActivity(db, { cursor: null, action: marker, limit: 1 });
 			const position = decodeCursor(first.cursor)!;
-			// The two values a consumer holds from before cursors carried a third.
 			const legacy = Buffer.from(`${position.xid}:${position.seq}`).toString('base64url');
 
 			const resumed = await readActivity(db, { cursor: decodeCursor(legacy), action: marker });
@@ -181,7 +159,6 @@ describe('activity ids', { shuffle: false }, () => {
 
 		it('refuses to serve a ledger restored from a server further on, until it is rebuilt', async () => {
 			const marker = `restored-${crypto.randomUUID()}`;
-			// Three transactions, so the restored ids are three distinct numbers.
 			for (let index = 0; index < 3; index++) await record(marker);
 			await awaitHorizon(db);
 			expect((await readActivity(db, { cursor: null, action: marker })).events).toHaveLength(3);
@@ -189,8 +166,6 @@ describe('activity ids', { shuffle: false }, () => {
 			await restoreFromAheadServer(1n << 40n);
 			await awaitHorizon(db);
 
-			// Every restored event sits above the horizon. Served, this would be an
-			// empty page and a 200; the reader says what is wrong instead.
 			await freshly(async (fresh) => {
 				expect(await activityIdsFit(fresh)).toBe(false);
 				await expect(readActivity(fresh, { cursor: null, limit: 500 })).rejects.toThrow(
@@ -200,8 +175,6 @@ describe('activity ids', { shuffle: false }, () => {
 				expect(await rebuildActivityIds(client)).toMatchObject({ status: 'rebuilt' });
 				await awaitHorizon(db);
 
-				// The same handle: a refusal is not remembered, so the rebuild is
-				// noticed without a restart.
 				const page = await readActivity(fresh, { cursor: null, action: marker });
 				expect(page.events).toHaveLength(3);
 			});
@@ -220,7 +193,6 @@ describe('activity ids', { shuffle: false }, () => {
 			await record(marker);
 			await awaitHorizon(db);
 
-			// A consumer that had read the rebuilt ledger resumes and gets the new event.
 			const next = await readActivity(db, { cursor: decodeCursor(cursor), limit: 500 });
 			expect(next.events.map((event) => event.action)).toEqual([marker]);
 		});
@@ -239,7 +211,6 @@ describe('activity ids', { shuffle: false }, () => {
 			await expect(
 				readActivity(db, { cursor: decodeCursor(before.cursor), action: marker })
 			).rejects.toThrow(CursorSuperseded);
-			// Starting over is what the refusal asks for, and it works.
 			const again = await readActivity(db, { cursor: null, action: marker });
 			expect(again.events).toHaveLength(1);
 			expect(decodeCursor(again.cursor)!.generation).not.toBe(
@@ -248,16 +219,11 @@ describe('activity ids', { shuffle: false }, () => {
 		});
 
 		it('refuses a cursor from further on than this server has counted', async () => {
-			// A database put back to an earlier moment: its ids fit, its generation
-			// is the one the cursor carries, and the cursor was issued at an id this
-			// server has not reached. Kept, it would hide every event until the
-			// count passed it.
 			const marker = `ahead-${crypto.randomUUID()}`;
 			await record(marker);
 			await awaitHorizon(db);
 			const page = await readActivity(db, { cursor: null, action: marker });
 			const position = decodeCursor(page.cursor)!;
-			// The premise: the cursor as issued is good.
 			expect((await readActivity(db, { cursor: position, action: marker })).events).toEqual([]);
 
 			const ahead = encodeCursor({ ...position, xid: position.xid + (1n << 40n) });
@@ -267,8 +233,6 @@ describe('activity ids', { shuffle: false }, () => {
 		});
 
 		it('fills ids for events a data-only restore loaded without them', async () => {
-			// A dump taken without this table's rows, or loaded with triggers off,
-			// leaves events with no id: the counts disagree even though no id is high.
 			await db.transaction(async (tx) => {
 				await tx.execute(
 					sql`ALTER TABLE audit_event_xid DISABLE TRIGGER audit_event_xid_forbid_write`
@@ -281,7 +245,6 @@ describe('activity ids', { shuffle: false }, () => {
 				);
 			});
 
-			// An event with no id is one the reader would never deliver.
 			await freshly(async (fresh) => {
 				await expect(readActivity(fresh, { cursor: null })).rejects.toThrow(ActivityIdsUnfit);
 			});
@@ -328,7 +291,6 @@ describe('activity ids', { shuffle: false }, () => {
 			if (result.status !== 'rebuilt') throw new Error(`expected a rebuild, got ${result.status}`);
 
 			const recorded = (await rebuiltEvents()).slice(before.length);
-			// Counts and the generation, and nothing else: `meta` is published.
 			expect(recorded).toEqual([
 				{
 					seq: expect.any(String),
@@ -338,8 +300,6 @@ describe('activity ids', { shuffle: false }, () => {
 			]);
 			expect(await storedGeneration()).toBe(result.generation);
 
-			// Through the insert trigger, so the API delivers it, after every event
-			// the rebuild renumbered.
 			await awaitHorizon(db);
 			const { seqs } = await readEverything();
 			expect(seqs).toEqual(await ledger());
@@ -382,8 +342,7 @@ describe('activity ids', { shuffle: false }, () => {
 			const generation = await storedGeneration();
 			const recorded = await rebuiltEvents();
 
-			// Fails the refill: after the guard is off and the table emptied, which
-			// is the point with the most to put back.
+			// Fails after the guard is off and the table is emptied, where there is most to put back.
 			await db.execute(sql`
 				CREATE FUNCTION activity_rebuild_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$
 				BEGIN
@@ -413,7 +372,6 @@ describe('activity ids', { shuffle: false }, () => {
 				'append-only'
 			);
 
-			// And the next run does the whole job.
 			expect(await rebuildActivityIds(client)).toMatchObject({ status: 'rebuilt' });
 		});
 
@@ -423,7 +381,6 @@ describe('activity ids', { shuffle: false }, () => {
 			const released = new Promise<void>((resolve) => (release = resolve));
 			let locked!: () => void;
 			const lock = new Promise<void>((resolve) => (locked = resolve));
-			// What an audit write in a long transaction holds on the table.
 			const holding = holder.begin(async (tx) => {
 				await tx`LOCK TABLE audit_event IN ROW EXCLUSIVE MODE`;
 				locked();
@@ -450,7 +407,6 @@ describe('activity ids', { shuffle: false }, () => {
 	});
 
 	describe('GET /api/v2/activity around a restore', () => {
-		/** What the route answered: a status, and the body or the refusal's message. */
 		async function get(
 			credential: string,
 			cursor: string | null
@@ -485,7 +441,6 @@ describe('activity ids', { shuffle: false }, () => {
 
 			const unfit = await get(token, null);
 			expect(unfit.status).toBe(503);
-			// The cause and the command, so the consumer's operator knows whom to ask.
 			expect(unfit.message).toContain('tools/rebuild-activity-ids.js');
 
 			await rebuildActivityIds(client);

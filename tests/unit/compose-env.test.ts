@@ -6,11 +6,6 @@ function read(path: string): string {
 	return readFileSync(fileURLToPath(new URL(`../../${path}`, import.meta.url)), 'utf8');
 }
 
-/**
- * The app service's `environment` entries, as name → whether a value is given.
- * Read line by line rather than parsed: the file is ours, its shape is fixed
- * (two-space nesting, map syntax), and no YAML parser is a dependency.
- */
 function composeEnvironment(): Map<string, boolean> {
 	const lines = read('compose.yaml').split('\n');
 	const start = lines.indexOf('    environment:', lines.indexOf('  app:'));
@@ -26,13 +21,11 @@ function composeEnvironment(): Map<string, boolean> {
 	return entries;
 }
 
-/** Every variable named in a table row of the self-hosting guide. */
 function documentedVariables(): Set<string> {
 	const names = read('docs/self-hosting.md').matchAll(/^\| `([A-Z][A-Z0-9_]*)` \|/gm);
 	return new Set([...names].map((match) => match[1]!));
 }
 
-/** The variables the runtime image sets with ENV. */
 function imageVariables(): Set<string> {
 	const dockerfile = read('Dockerfile');
 	const runtime = dockerfile.slice(dockerfile.lastIndexOf('\nFROM '));
@@ -42,10 +35,6 @@ function imageVariables(): Set<string> {
 }
 
 describe('compose.yaml', () => {
-	// The shipped stack once passed only the variables needed to boot, so
-	// SMTP_URL, ADDRESS_HEADER and every optional subsystem set in .env never
-	// reached the container: a deployment that followed the guide sent no mail,
-	// and nothing said so.
 	it('passes every variable the self-hosting guide documents', () => {
 		const environment = composeEnvironment();
 		// Fixed by the image and by the volume and port compose.yaml declares.
@@ -56,9 +45,7 @@ describe('compose.yaml', () => {
 		expect(missing).toEqual([]);
 	});
 
-	// An entry with no value makes Docker remove the variable from the
-	// container, the image's own ENV included. BODY_SIZE_LIMIT went that way
-	// and fell back to adapter-node's 512K default.
+	// An entry with no value makes Docker remove the variable, the image's own ENV included.
 	it('gives a value to every variable the image sets', () => {
 		const environment = composeEnvironment();
 		const erased = [...imageVariables()].filter((name) => environment.get(name) === false);

@@ -38,8 +38,7 @@ describe('endpointSecret', () => {
 });
 
 describe('signBody', () => {
-	// The signed input is `${t}.${body}`, not the body alone: without the
-	// timestamp in the signed material a captured body replays forever.
+	// Without the timestamp signed, a captured body replays forever.
 	it('covers the timestamp as well as the body', () => {
 		const secret = endpointSecret(ROOT, ID, 1);
 		expect(signBody(secret, 1756900000, '{"a":1}')).not.toBe(
@@ -62,9 +61,7 @@ describe('signatureHeader', () => {
 	});
 
 	/**
-	 * The rotation overlap. Without it a rotation makes every consumer return
-	 * 401, which §5.3 makes terminal on the first attempt — so a routine key
-	 * bump would fail every queued delivery (spec §7.2).
+	 * A consumer's 401 is terminal, so a rotation without overlap would fail every queued delivery.
 	 */
 	it('emits both signatures during a rotation overlap', () => {
 		const current = endpointSecret(ROOT, ID, 2);
@@ -77,13 +74,6 @@ describe('signatureHeader', () => {
 	});
 });
 
-/**
- * `signatureHeader` above proves the overlap is emitted when it is HANDED two
- * secrets. These prove the caller decides to hand it two, which is the half
- * that had drifted: the delivery path derived the previous version and the
- * test send did not, so the tool an operator reaches for right after rotating
- * a key was the one that could not prove the rotation worked (spec §7.2).
- */
 describe('eventHeaders', () => {
 	const base = {
 		action: 'access_request.approved',
@@ -99,8 +89,6 @@ describe('eventHeaders', () => {
 		expect(headers['x-trust-center-delivery']).toBe(base.deliveryId);
 	});
 
-	// Whether an unsigned delivery is ALLOWED is `requiresSigning`'s question,
-	// asked before this is called — a header builder does not refuse.
 	it('omits the signature entirely when no key is configured', () => {
 		const headers = eventHeaders({ ...base, secretVersion: 1, signingKey: undefined });
 
@@ -117,15 +105,12 @@ describe('eventHeaders', () => {
 	it('carries the previous secret alongside the current one after a bump', () => {
 		const headers = eventHeaders({ ...base, secretVersion: 2, signingKey: ROOT });
 		const signature = headers['x-trust-center-signature'];
-		// Narrowed by throwing rather than defaulted to '', so a header that went
-		// missing entirely fails here instead of further down as an empty list.
 		if (signature === undefined) throw new Error('no signature header was emitted');
 
 		const [stamp = '', ...signatures] = signature.split(',');
 		const timestamp = Number(stamp.slice('t='.length));
 
-		// Asserted as the two derived secrets rather than as "two v1 parts", so a
-		// header that signed twice with the SAME secret would still fail.
+		// The two derived secrets: two `v1` parts could also be one secret twice.
 		expect(signatures).toEqual([
 			`v1=${signBody(endpointSecret(ROOT, ID, 2), timestamp, base.body)}`,
 			`v1=${signBody(endpointSecret(ROOT, ID, 1), timestamp, base.body)}`

@@ -6,12 +6,7 @@
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
-	// What answers an address no route matches (`/en/no-such-page`,
-	// `/en/admin/typo`), and any error outside a group with its own page. Only
-	// the root layout has run, so there is no portal navigation and no console
-	// chrome: a signed-out visitor learns nothing about either. The root load
-	// normally supplies the locale and branding; it is read defensively all the
-	// same, because an error page that throws becomes the bare static fallback.
+	// Read defensively: an error page that throws becomes the bare static fallback.
 	type RootData = {
 		locale?: string;
 		branding?: {
@@ -31,8 +26,6 @@
 	let hasLogo = $derived(data.branding?.hasLogo ?? false);
 	let hasDarkLogo = $derived(data.branding?.hasDarkLogo ?? false);
 	let notFound = $derived(page.status === 404);
-	// A sign-in that ended without a session (`/auth/sso/failed`). The way out is
-	// another attempt, so that is the first action offered.
 	let signInFailed = $derived(page.error?.code === 'sign-in-failed');
 	let title = $derived(
 		signInFailed
@@ -41,10 +34,6 @@
 				? m.portal_error_not_found_title()
 				: m.portal_error_title()
 	);
-	// The console has no error page of its own, so its refusals land here too
-	// ("The audit log is restricted to administrators."). A 4xx message is one a
-	// route chose to say; a 5xx one is SvelteKit's "Internal Error", which says
-	// less than the product's own sentence.
 	let body = $derived(
 		notFound
 			? m.portal_error_not_found_body()
@@ -88,7 +77,7 @@
 			</p>
 			<div class="mt-8 flex flex-wrap gap-3">
 				{#if signInFailed}
-					<!-- The login endpoint is unprefixed: its flow cookies are scoped to `/auth`. -->
+					<!-- Unprefixed: the login's flow cookies are scoped to `/auth`. -->
 					<ActionLink
 						href="/auth/sso/login"
 						variant="action"

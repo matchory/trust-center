@@ -32,7 +32,6 @@
 {/if}
 
 {#if form?.secret}
-	<!-- Renders only on the `?/createSecret` POST's own response: see the action. -->
 	<div class="mb-6 max-w-prose">
 		<Notice tone="warn" title={m.admin_scim_secret_title()} data-testid="scim-secret">
 			<div class="grid gap-2">
@@ -108,7 +107,6 @@
 		{/if}
 		<p class="mt-3 text-sm text-ink-muted">{m.admin_scim_secrets_hint()}</p>
 
-		<!-- Native, never `use:enhance`: `createSecret` in `+page.server.ts` says why. -->
 		<form method="POST" action="?/createSecret" class="mt-4 grid gap-2">
 			{#if form?.field === 'secret'}
 				<span data-testid="error-secret" class="text-sm text-danger">

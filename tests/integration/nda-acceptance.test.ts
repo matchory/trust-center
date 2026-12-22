@@ -57,9 +57,7 @@ beforeAll(() => {
 	({ db, close } = createDb(url));
 });
 
-// Children before parents: `nda_acceptance.version_id` is ON DELETE RESTRICT,
-// so an acceptance left behind here makes every later file's version cleanup
-// fail.
+// Children first: a leftover acceptance (RESTRICT) fails later files' cleanup.
 afterAll(async () => {
 	await db.delete(accessGrant);
 	await db.delete(ndaAcceptance);
@@ -109,17 +107,11 @@ describe('recording an acceptance', () => {
 
 		const [row] = await db.select().from(ndaAcceptance).where(eq(ndaAcceptance.id, acceptanceId));
 		expect(row?.templateSha256).toBe(bodySha);
-		// Denormalized at acceptance time so the record survives a purge intact.
 		expect(row?.email).toBe(requesterEmail);
 		expect(row?.companyDomain).toBe('fixture.example');
 	});
 
 	it('writes nothing when the version moved between render and POST', async () => {
-		// Without this, a version published while somebody is reading produces a
-		// record whose template_sha256 pins bytes the signatory demonstrably never
-		// saw — a hash that lies with the full authority of the record. The
-		// (requester_id, version_id) constraint gives no protection: it is a
-		// different version and inserts cleanly.
 		const stale = await createVersion(db, templateId);
 
 		await expect(
@@ -232,10 +224,6 @@ describe('whose acceptance covers whom', () => {
 			})
 		).not.toBeNull();
 
-		// Nothing in the schema distinguishes a corporate domain from gmail.com,
-		// and `decideFromRules` returns `review` for an unmatched domain rather
-		// than denying it. Without this bound, one hand-approved free-mail
-		// requester satisfies the requirement for an unbounded population.
 		expect(
 			await validAcceptance(db, {
 				requesterId: strangerId,
@@ -270,9 +258,6 @@ describe('whose acceptance covers whom', () => {
 	});
 
 	it('stops counting an acceptance of a superseded version', async () => {
-		// §6.2: a new effective version is a new agreement. An acceptance of the
-		// old one is still a true record of what that person signed, and is still
-		// not an acceptance of what the document now requires.
 		await recordAcceptance(db, {
 			requesterId,
 			versionId,
@@ -324,8 +309,6 @@ describe('what a requester still owes', () => {
 	});
 
 	it('lists nothing for a waived requirement', async () => {
-		// The disposition filter is the whole of the bypass, which is why §7.3
-		// needs the waiver recorded as a row rather than omitted.
 		const grantId = await seedGrant(db, { requesterId });
 		await recordRequirements(
 			db,
@@ -361,7 +344,6 @@ describe('the acceptance record', () => {
 		expect(drawn).toContain('Łukasz Nowak');
 		expect(drawn).toContain('keep it quiet');
 		expect(drawn).toContain('a'.repeat(64));
-		// The metadata is what makes the signature enforceable (§10.2).
 		expect(drawn).toContain('203.0.113.9');
 	});
 

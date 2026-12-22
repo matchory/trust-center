@@ -12,7 +12,6 @@
 
 	let { data }: PageProps = $props();
 
-	// From the load through `$types`, never from `#lib/server/**`.
 	type Row = PageData['principals'][number];
 </script>
 

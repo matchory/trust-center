@@ -21,8 +21,6 @@
 
 <PageHeader title={m.admin_groups()} />
 
-<!-- A row refused because it changed since this page loaded: one notice for
-     the list, whichever row was saved. -->
 <StaleNotice {form} />
 
 <form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid gap-3">
@@ -38,7 +36,6 @@
 				</Field>
 			{/each}
 
-			<!-- `slug` when no locale had a name to make the address from. -->
 			{#if form?.field === 'name' || form?.field === 'slug'}
 				<p data-testid="error-group-name" class="text-sm text-danger">
 					{m.admin_category_name_required({

@@ -7,12 +7,6 @@ import { z } from 'zod';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * A fault inside an operation, as an agent sees it (operations spec
- * §Transports): drizzle's message carries the failed SQL and its parameters,
- * and the MCP SDK answers a thrown error with its message. The agent is told
- * that something failed and under which id; the operator's log has the rest.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -47,7 +41,6 @@ it('a database fault reaches the agent as an internal error and the operator as 
 	const schema = await import('../../src/lib/server/db/schema');
 	const db = getDb();
 	staffId = await seedStaff(db);
-	// A real grant: the runner reads the role its person consented to from it.
 	const [clientRow] = await db
 		.insert(schema.oauthClient)
 		.values({
@@ -70,8 +63,6 @@ it('a database fault reaches the agent as an internal error and the operator as 
 		})
 		.returning();
 	grantId = grant!.id;
-	// MCP lists only the operations its own table names, so a test operation
-	// is given a tool there as well as registered.
 	const { MCP_TOOLS } = await import('../../src/lib/server/mcp/tools');
 	Object.assign(MCP_TOOLS, { 'test_mcp_faults.divide': 'test_mcp_faults_divide' });
 	registerOperation(
@@ -107,7 +98,6 @@ it('a database fault reaches the agent as an internal error and the operator as 
 	await client.connect(clientSide);
 	const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-	// Whatever the transport made of it: a tool result, or a protocol error.
 	const answer = await client
 		.callTool({ name: 'test_mcp_faults_divide', arguments: { secret: 'hunter2-parameter' } })
 		.catch((error: Error) => ({ thrown: error.message }));

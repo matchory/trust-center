@@ -5,14 +5,12 @@ export const subprocessor = pgTable('subprocessor', {
 	slug: text('slug').notNull().unique(),
 	name: text('name').notNull(),
 	legalEntity: text('legal_entity').notNull(),
-	/** ISO 3166-1 alpha-2, rendered through Intl.DisplayNames per locale. */
 	country: text('country').notNull(),
 	region: text('region').notNull(),
 	hostingProvider: text('hosting_provider'),
 	dpaUrl: text('dpa_url'),
 	startedAt: timestamp('started_at', { withTimezone: true }),
-	/** Set rather than deleted: a removed subprocessor is a disclosure, not an
-	 * absence, and DACH data processing agreements frequently require notice. */
+	/** Set rather than deleted: a removed subprocessor still has to be disclosed. */
 	endedAt: timestamp('ended_at', { withTimezone: true }),
 	published: boolean('published').notNull().default(false),
 	position: integer('position').notNull().default(0),

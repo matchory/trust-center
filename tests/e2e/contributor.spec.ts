@@ -10,11 +10,6 @@ import { gotoAdmin, signInAsApprover, signInAsContributor } from '../helpers/adm
 import { adminRouteIds } from '../helpers/admin-routes';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
-/**
- * The contributor role (M2.1): the library and their own agents, and no other
- * console route, by default. An `app` spec, not a serial one: it seeds one
- * answer of its own and asserts nothing about what else the portal holds.
- */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 
@@ -23,8 +18,6 @@ let closeDb: () => Promise<void>;
 let categoryId: string;
 let answerId: string;
 let clientId: string;
-// A word nothing else in the library holds, so a search for it can only
-// find this file's answer.
 const word = `zorbex${randomUUID().slice(0, 8)}`;
 
 test.beforeAll(async () => {
@@ -74,15 +67,13 @@ test.afterAll(async () => {
 	}
 });
 
-/** The console routes the gate must refuse: all but the allow-list and `/admin`. */
 function refusedRoutes() {
 	return adminRouteIds().filter(({ routeId }) => !CONTRIBUTOR_ROUTE_IDS.has(routeId));
 }
 
 /**
- * The console layout's `openRequests` from a `__data.json` answer. SvelteKit
- * sends each node flattened by devalue: the node's first entry maps each key
- * to the index of its value, and `null` is stored as itself.
+ * SvelteKit flattens each node with devalue: its first entry maps each key to the index of its
+ * value, and `null` is stored as itself.
  */
 async function openRequestsIn(page: Page): Promise<unknown> {
 	const response = await page.request.get('/en/admin/library/__data.json');
@@ -103,9 +94,6 @@ test('lands on the library after signing in', async ({ page }) => {
 	await expect(page.getByTestId('library')).toBeVisible();
 });
 
-// The GET and POST halves are separate cases so that a gate refusing one
-// method cannot hide one that lets the other through; soft, so a failure names
-// every route that answered, not only the first.
 test('reaches no other console route by GET', async ({ page }) => {
 	await signInAsContributor(page);
 
@@ -113,7 +101,6 @@ test('reaches no other console route by GET', async ({ page }) => {
 	expect(response.status()).toBe(303);
 	expect(response.headers()['location']).toBe('/en/admin/library');
 
-	// Each request is independent of the others, so they go out together.
 	await Promise.all(
 		refusedRoutes()
 			.filter(({ routeId }) => routeId !== '/(admin)/admin')
@@ -124,9 +111,7 @@ test('reaches no other console route by GET', async ({ page }) => {
 	);
 });
 
-// With the browser's own Origin: without one the hook's cross-site form check
-// answers 403 before the contributor gate is reached, which would prove
-// nothing about the gate.
+// With an Origin: without one the cross-site check answers 403 before the gate is reached.
 test('reaches no other console route by POST', async ({ page }) => {
 	await signInAsContributor(page);
 	const origin = new URL(page.url()).origin;
@@ -168,8 +153,7 @@ test('carries no request count in its page data', async ({ page }) => {
 	expect(await openRequestsIn(page)).toBeNull();
 });
 
-// The positive control for the case above: the same read finds the count for
-// an approver, so a null there is the role and not a parse that finds nothing.
+// The control for the case above: a null there is the role, not a parse that finds nothing.
 test("an approver's page data carries the request count", async ({ page }) => {
 	await signInAsApprover(page);
 
@@ -178,7 +162,6 @@ test("an approver's page data carries the request count", async ({ page }) => {
 
 test('sees only Library and Agents in the nav', async ({ page }) => {
 	await signInAsContributor(page);
-	// In English for the names below; sign-in negotiates the locale.
 	await gotoAdmin(page, '/en/admin/library');
 	await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
 
@@ -205,7 +188,6 @@ test('switches the theme', async ({ page }) => {
 test('is not promised that publishing waits for them on the agents page', async ({ page }) => {
 	await signInAsContributor(page);
 	await gotoAdmin(page, '/en/admin/agents');
-	// The intro first: an absence alone passes on a page still loading.
 	await expect(page.getByTestId('agents-intro')).toContainText('An agent acts in your name');
 	await expect(page.getByTestId('agents-intro-confirm')).toHaveCount(0);
 });
@@ -255,8 +237,6 @@ test('sees only their own agents', async ({ page }) => {
 		const theirs = await grant(someone!.id, 'approver');
 
 		await gotoAdmin(page, '/en/admin/agents');
-		// Their own first, so the page has rendered before the other's absence
-		// is asserted (an absence alone passes on a page still loading).
 		await expect(page.getByTestId(`agent-grant-${mine.id}`)).toBeVisible();
 		await expect(page.getByTestId(`pending-${mine.pendingId}`)).toBeVisible();
 		await expect(page.getByTestId(`agent-grant-${theirs.id}`)).toHaveCount(0);
@@ -275,11 +255,6 @@ test('sees only their own agents', async ({ page }) => {
 	}
 });
 
-// The role is read from `staff_user` on every request, not carried by the
-// session: a person demoted at sign-in is refused on the very next request.
-// The row is written here rather than by a second sign-in through another
-// group, which the dev IdP's fixed accounts cannot do; restored afterwards, and
-// rewritten by the next sign-in in any case.
 test('an approver demoted to contributor loses approver routes on the next request', async ({
 	page
 }) => {

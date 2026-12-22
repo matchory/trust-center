@@ -5,33 +5,17 @@ import { accessGrantGroup, accessGrantTier, accessRequestTier, accessRuleTier } 
 import type { ScopeTier } from '../../access-types';
 import type { Db } from '../db';
 
-/**
- * What this phase honours. 3b honours both: the `nda` tier is reachable because
- * an acceptance can now be recorded, and a grant that needs one waits inert
- * until it is.
- *
- * Kept as a named constant rather than deleted — `honouredTiers` keeps its
- * meaning, no call site changes, and "which tiers does this deployment gate?"
- * still has exactly one answer.
- */
 export const PHASE_TIERS: readonly ScopeTier[] = SCOPE_TIERS;
 
-/** `PHASE_TIERS ⊆ SCOPE_TIERS`, so filtering the phase set is the whole test. */
 export function honouredTiers(tiers: readonly string[]): ScopeTier[] {
 	return PHASE_TIERS.filter((tier) => tiers.includes(tier));
 }
 
-/** Raised when a group cannot be deleted because a grant still names it. */
 export class ScopeGroupInUse extends Error {}
 
 /**
- * The four sets are read the same way, so the read is written once. The
- * *writes* are not, and deliberately: Drizzle's `.values()` is keyed by the
- * TypeScript property name (`grantId`), while a `PgColumn` carries the database
- * name (`grant_id`). A generic writer has to build that payload from a column
- * object, which typechecks and then inserts `default` — this exact bug, caught
- * by the round-trip tests rather than the compiler. It is the same hazard
- * `content/translations.ts` names when it refuses to go generic over tables.
+ * Reads only: `.values()` is keyed by property name and a column carries the database name,
+ * so a generic write would typecheck and insert `default`.
  */
 async function readSet(
 	db: Db,
@@ -45,10 +29,6 @@ async function readSet(
 	return rows.map((row) => String(row.value));
 }
 
-/**
- * The database CHECK admits only `SCOPE_TIERS`, so this narrows the type rather
- * than filtering: a value it dropped could not have been stored.
- */
 function asTiers(values: readonly string[]): ScopeTier[] {
 	return values.filter((value): value is ScopeTier =>
 		(SCOPE_TIERS as readonly string[]).includes(value)
@@ -83,18 +63,6 @@ export async function ruleTiers(db: Db, ruleId: string): Promise<ScopeTier[]> {
 	);
 }
 
-/**
- * Every setter replaces wholesale rather than diffing, in one transaction, for
- * the reason `setDocumentGroups` does: a half-applied replacement would leave a
- * scope that is neither what it was nor what was asked for.
- *
- * The setters deliberately do NOT filter through `honouredTiers`. What an
- * operator chose is what gets stored; what this phase grants is decided at read
- * time. Storing the filtered set would lose the operator's intent permanently
- * and silently rewrite it when 3b widened the filter. Every current caller
- * happens to filter first — that is the caller's choice about its own form, not
- * a property of these functions.
- */
 export async function setRequestTiers(
 	db: Db,
 	requestId: string,

@@ -16,23 +16,11 @@ export interface PublicUpdate {
 	isTranslationFallback: boolean;
 }
 
-/**
- * One column answers both "is it published" and "is it scheduled": a null date
- * is a draft, a future date is scheduled, and neither is public yet. Exported
- * because notice coverage decides the same thing about the same posts, and a
- * post that has told nobody anything must mean that in both places.
- */
 export function livePost() {
 	return and(isNotNull(updatePost.publishedAt), lte(updatePost.publishedAt, new Date()));
 }
 
-/**
- * `limit` is for the home page, which shows the newest few: without it every
- * post's whole body crossed the wire to be cut to a sentence. The limit is
- * applied in SQL, so the translation a post needs to be listed at all is asked
- * for there too; counted afterwards, a post nobody translated would take one
- * of the places and the page would show fewer than it has.
- */
+/** The translation is required in SQL, or an untranslated post would use up a place in the limit. */
 export async function listPublicUpdates(
 	db: Db,
 	opts: { locale: string; defaultLocale: string; limit?: number }
@@ -214,16 +202,12 @@ export async function setUpdateTranslation(
 		});
 }
 
-/** Replaces the link set wholesale — the form submits the complete list, the
- * same contract `setControlEvidence` has. */
 export async function setUpdateSubprocessors(
 	db: Db,
 	postId: string,
 	subprocessorIds: readonly string[]
 ): Promise<void> {
-	// Deduped here rather than in the editor's form schema, for the same reason
-	// `replaceTopics` dedupes: the join table has a composite primary key, so a
-	// repeated id raises a violation the caller cannot see coming.
+	// A repeated id would violate the join table's primary key.
 	const unique = [...new Set(subprocessorIds)];
 	await db.transaction(async (tx) => {
 		await tx.delete(updatePostSubprocessor).where(eq(updatePostSubprocessor.postId, postId));
