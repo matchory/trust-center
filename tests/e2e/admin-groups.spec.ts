@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
-import { createGroup, deleteGroup } from '../../src/lib/server/access/groups';
+import {
+	createGroup,
+	deleteGroup,
+	getGroup,
+	setDocumentGroups
+} from '../../src/lib/server/access/groups';
 import {
 	createCategory,
 	createDocument,
@@ -167,6 +172,48 @@ test.describe('admin document groups', () => {
 			);
 			await expect(page.getByTestId(`members-chip-${kept}`)).toBeVisible();
 			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+		} finally {
+			await deleteGroup(db, groupId);
+			await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
+			await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+			await close();
+		}
+	});
+
+	// A document's own editor changes a group's members without moving the
+	// group's version, so nothing refuses the next save here. A save reloads
+	// what the page compares with; the chips have to follow it, or the next
+	// change to them would take the other document out unseen.
+	test('a document added elsewhere is shown after a save and survives the next one', async ({
+		page
+	}) => {
+		const { db, close } = createDb(process.env.DATABASE_URL!);
+		const suffix = randomUUID().slice(0, 8);
+		const groupId = await createGroup(db, { slug: `mit-${suffix}` });
+		const categoryId = await createCategory(db, { slug: `mit-${suffix}` });
+		try {
+			const [first, elsewhere, picked] = [
+				await createDocument(db, { slug: `erst-${suffix}`, categoryId }),
+				await createDocument(db, { slug: `anderswo-${suffix}`, categoryId }),
+				await createDocument(db, { slug: `gewaehlt-${suffix}`, categoryId })
+			];
+			await setDocumentGroups(db, first, [groupId]);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/groups/${groupId}`);
+			await expect(page.getByTestId(`members-chip-${first}`)).toBeVisible();
+
+			await setDocumentGroups(db, elsewhere, [groupId]);
+			await page.getByTestId('group-name-de').fill(`Gruppe ${suffix}`);
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId(`members-chip-${elsewhere}`)).toBeVisible();
+
+			await page.getByTestId('members-add').click();
+			await page.getByTestId(`members-option-${picked}`).click();
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+			expect([...(await getGroup(db, groupId))!.documentIds].sort()).toEqual(
+				[first, elsewhere, picked].sort()
+			);
 		} finally {
 			await deleteGroup(db, groupId);
 			await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));

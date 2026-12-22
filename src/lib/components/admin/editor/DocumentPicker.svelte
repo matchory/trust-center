@@ -52,10 +52,18 @@
 	} = $props();
 
 	// svelte-ignore state_referenced_locally
-	// Seeded once: the editor's discard remounts this component, which is what
-	// puts the loaded selection back, and a save reloads the page's data into a
-	// selection that already matches it.
+	// Seeded from the loaded set. The editor's discard remounts this component;
+	// a save reloads the set as stored, which can hold a document somebody else
+	// added meanwhile, so it is drawn from that again. Left as it was, the next
+	// change here would submit that document as taken out.
 	let ids = $state([...selected]);
+	// svelte-ignore state_referenced_locally
+	let loaded = selected;
+	$effect.pre(() => {
+		if (selected === loaded) return;
+		loaded = selected;
+		ids = [...selected];
+	});
 	let open = $state(false);
 	let query = $state('');
 	let root: HTMLElement;
