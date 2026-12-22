@@ -111,6 +111,12 @@ describe('reportBody', () => {
 		expect(body).not.toContain('due by');
 	});
 
+	it('says a running grant gives no access while everything in it is blocked', () => {
+		const running = withGrant({ expiresAt: new Date('2026-03-01'), acceptanceDueAt: null });
+		const body = reportBody(running, GENERATED_AT, BASE_URL, new Map([['g1', 'blocked']]));
+		expect(body).toContain('but conferring no access at the time of this report');
+	});
+
 	it('states that erasure removes attribution without removing the event', () => {
 		const body = render();
 

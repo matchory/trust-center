@@ -264,6 +264,62 @@ describe('a group’s agreement changes after the grant was decided', () => {
 	});
 });
 
+describe('the badge of a running grant one of whose agreements cannot be shown', () => {
+	const shown = async (grantId: string) =>
+		(await grantDisplayStates(db, [{ id: grantId, state: 'active' }], LOCALES)).get(grantId);
+
+	/** Another published document in the grant's scope, behind `templateId` or nothing. */
+	async function alsoCovers(grantId: string, templateId: string | null) {
+		const documentId = await seedDocument(db, { slug: `more-${short()}`, tier: 'request' });
+		created.documents.push(documentId);
+		const groupId = await createGroup(db, { slug: `more-${short()}`, ndaTemplateId: templateId });
+		created.groups.push(groupId);
+		await setDocumentGroups(db, documentId, [groupId]);
+		await db.insert(accessGrantDocument).values({ grantId, documentId });
+		return documentId;
+	}
+
+	it('is blocked only while none of its documents can be delivered', async () => {
+		const broken = await agreement();
+		const { requesterId, grantId } = await world(broken.templateId);
+		await retireVersion(db, broken.templateId, broken.versionId);
+		expect(await shown(grantId)).toBe('blocked');
+
+		// One that asks for nothing: the holder downloads it, so the grant works.
+		const open = await alsoCovers(grantId, null);
+		expect(await mayDownload(db, requesterId, open, options)).toBe(true);
+		expect(await shown(grantId)).toBe('active');
+		// The problem is still named, for the notice and the Overview.
+		expect((await blockedGrants(db, LOCALES)).get(grantId)?.map((row) => row.id)).toEqual([
+			broken.templateId
+		]);
+
+		await setPublished(open, false);
+		expect(await shown(grantId)).toBe('blocked');
+	});
+
+	it('is not blocked while the holder can still accept their way to a document', async () => {
+		const broken = await agreement();
+		const { grantId } = await world(broken.templateId);
+		await retireVersion(db, broken.templateId, broken.versionId);
+		await alsoCovers(grantId, (await agreement()).templateId);
+		expect(await shown(grantId)).toBe('active');
+	});
+
+	it('stays blocked on a grant that has not begun, whatever else it covers', async () => {
+		const broken = await agreement();
+		const { grantId } = await world(broken.templateId, { inert: true });
+		await retireVersion(db, broken.templateId, broken.versionId);
+		await alsoCovers(grantId, null);
+		const states = await grantDisplayStates(
+			db,
+			[{ id: grantId, state: 'pending_acceptance' }],
+			LOCALES
+		);
+		expect(states.get(grantId)).toBe('blocked');
+	});
+});
+
 describe('a waiver', () => {
 	it('owes nothing while the mapping asks for what was waived, under every reading', async () => {
 		const waivedAgreement = await agreement();

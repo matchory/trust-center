@@ -301,6 +301,8 @@ export const domainScopeWidens = domainIsRuleMatched;
 /** What a grant owes now, with where each agreement stands (`grantAgreements`). */
 export interface GrantAgreements {
 	deliverable: number;
+	/** Of those, the documents no agreement that cannot be accepted stands before. */
+	reachable: number;
 	unresolvable: number;
 	/** `acceptanceId` names the acceptance `acceptedAt` is the time of. */
 	owed: (OwedAgreement & { acceptanceId: string | null })[];
@@ -361,6 +363,7 @@ export async function grantAgreements(
 		}
 		result.set(grantId, {
 			deliverable: grant.deliverable,
+			reachable: grant.owedByDocument.filter((asks) => asks.every((id) => signable.has(id))).length,
 			unresolvable: grant.unresolvable,
 			owed
 		});
