@@ -258,7 +258,9 @@ test('a status badge stays on one line in German at 900px', async ({ page }) => 
 	// "Widerrufen" beside its dates, the fullest credential row the console draws.
 	const { path } = await createApiClientViaAdmin(page, ['activity:read']);
 	await gotoAdmin(page, path);
-	await page.locator('[data-testid^="credential-revoke-"]').click();
+	// Revoking confirms first: the summary opens it, the button inside revokes.
+	await page.locator('summary[data-testid^="credential-revoke-"]').click();
+	await page.locator('[data-testid^="credential-revoke-"][data-testid$="-confirm"]').click();
 
 	const badge = page.locator('[data-testid^="credential-state-"]').first();
 	await expect(badge).toHaveText('Widerrufen');

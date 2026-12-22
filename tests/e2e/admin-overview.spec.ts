@@ -2,40 +2,52 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
+import { eq } from 'drizzle-orm';
 import { createDb } from '../../src/lib/server/db';
+import { accessRequest, outboundEmail, requester } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 /**
  * One verified request, so the embedded table has a queue to segment: with no
  * request at all it gives way to the queue's empty state, and which other
  * spec has made one by the time this runs is not something to rely on.
+ * Returns its own cleanup: the requester goes, and with it the request
+ * (cascade), and the mail queued to the address, which the drain would
+ * otherwise send under another spec's watch.
  */
-async function seedRequest(): Promise<void> {
+async function seedRequest(): Promise<() => Promise<void>> {
 	const databaseUrl = process.env.DATABASE_URL;
 	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
 	const { db, close } = createDb(databaseUrl);
-	try {
-		const { magicLinkToken } = await submitRequest(db, {
-			email: `overview-${randomUUID()}@nomatch-${Date.now()}.example`,
-			name: 'E2E Person',
-			company: 'Acme',
-			justification: null,
-			documentIds: [],
-			tiers: ['request'],
-			locale: 'de',
-			linkTtlMinutes: 60
-		});
-		const outcome = await verifyRequest(db, {
-			token: magicLinkToken,
-			ip: null,
-			ua: null,
-			locale: 'de',
-			grantTtlDays: 30
-		});
-		if (!outcome.ok) throw new Error(`fixture request not verified: ${JSON.stringify(outcome)}`);
-	} finally {
+	const email = `overview-${randomUUID()}@nomatch-${Date.now()}.example`;
+	const { requestId, magicLinkToken } = await submitRequest(db, {
+		email,
+		name: 'E2E Person',
+		company: 'Acme',
+		justification: null,
+		documentIds: [],
+		tiers: ['request'],
+		locale: 'de',
+		linkTtlMinutes: 60
+	});
+	const outcome = await verifyRequest(db, {
+		token: magicLinkToken,
+		ip: null,
+		ua: null,
+		locale: 'de',
+		grantTtlDays: 30
+	});
+	if (!outcome.ok) throw new Error(`fixture request not verified: ${JSON.stringify(outcome)}`);
+
+	return async () => {
+		const [row] = await db
+			.select({ requesterId: accessRequest.requesterId })
+			.from(accessRequest)
+			.where(eq(accessRequest.id, requestId));
+		if (row?.requesterId) await db.delete(requester).where(eq(requester.id, row.requesterId));
+		await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
 		await close();
-	}
+	};
 }
 
 test('the console opens on the Overview, with its four tiles', async ({ page }) => {
@@ -93,28 +105,36 @@ test('the Overview says the archive is off, not up to date, on the default deplo
 test('the embedded table keeps its segment across a reload', async ({ page }) => {
 	// §11: segment state lives in the query string, which is the point of
 	// putting it there — the view is shareable and survives a reload.
-	await seedRequest();
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/en/admin');
+	const cleanup = await seedRequest();
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/en/admin');
 
-	await page.getByTestId('overview-requests-segment-decided').click();
-	await expect(page).toHaveURL(/\?requests=decided$/);
+		await page.getByTestId('overview-requests-segment-decided').click();
+		await expect(page).toHaveURL(/\?requests=decided$/);
 
-	await page.reload();
-	// `true`, not `page`: `SegmentedFilter` marks its selected pill
-	// `aria-current="true"`, and the assertion follows the component rather
-	// than what the call site intended.
-	await expect(page.getByTestId('overview-requests-segment-decided')).toHaveAttribute(
-		'aria-current',
-		'true'
-	);
+		await page.reload();
+		// `true`, not `page`: `SegmentedFilter` marks its selected pill
+		// `aria-current="true"`, and the assertion follows the component rather
+		// than what the call site intended.
+		await expect(page.getByTestId('overview-requests-segment-decided')).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
+	} finally {
+		await cleanup();
+	}
 });
 
 test('the embedded table links out to the full queue', async ({ page }) => {
-	await seedRequest();
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/en/admin');
+	const cleanup = await seedRequest();
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/en/admin');
 
-	await page.getByTestId('overview-requests-all').click();
-	await expect(page).toHaveURL(/\/en\/admin\/requests$/);
+		await page.getByTestId('overview-requests-all').click();
+		await expect(page).toHaveURL(/\/en\/admin\/requests$/);
+	} finally {
+		await cleanup();
+	}
 });

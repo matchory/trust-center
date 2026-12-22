@@ -1,6 +1,12 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { deleteRule, getRule, ruleSchema, updateRule } from '#lib/server/access/rules.ts';
+import {
+	deleteRule,
+	getRule,
+	postedTiers,
+	ruleSchema,
+	updateRule
+} from '#lib/server/access/rules.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
 import { saveMetaAction } from '#lib/server/admin/actions.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
@@ -28,7 +34,7 @@ export const actions: Actions = {
 		read: (form) => ({
 			pattern: form.get('pattern'),
 			action: form.get('action'),
-			tiers: form.getAll('tiers').map(String),
+			tiers: postedTiers(form.get('action'), form.getAll('tiers').map(String)),
 			priority: form.get('priority') ?? 100,
 			requiredLabelId: form.get('requiredLabelId') ?? '',
 			note: form.get('note') ?? ''
