@@ -8,6 +8,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { document } from '#lib/server/db/schema/index.ts';
 import {
 	formAction,
+	translationFailure,
 	translationsFromForm,
 	expectedOrderFrom,
 	staleOrder
@@ -37,6 +38,7 @@ export const actions: Actions = {
 		onSuccess: (_result, event) =>
 			redirect(303, localizePath('/admin/documents/categories', event.locals.locale)),
 		echo: true,
+		onFailure: translationFailure,
 		fallbackField: 'name'
 	}),
 

@@ -7,7 +7,11 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { controlGroups } from '#lib/server/content/categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { control } from '#lib/server/db/schema/index.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	translationFailure,
+	translationsFromForm
+} from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteControlGroupOp,
 	updateControlGroupOp
@@ -41,6 +45,7 @@ export const actions: Actions = {
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			translations: translationsFromForm(form, getConfig().locales, ['name', 'description'])
 		}),
+		onFailure: translationFailure,
 		fallbackField: 'name'
 	}),
 
