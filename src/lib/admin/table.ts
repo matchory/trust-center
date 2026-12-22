@@ -59,7 +59,12 @@ export type RowAction = {
 			href: string;
 			kind?: 'button' | 'link';
 	  }
-	| { action: string; fields: Record<string, string>; tone?: 'danger' }
+	| {
+			action: string;
+			fields: Record<string, string>;
+			tone?: 'danger';
+			confirm?: string;
+	  }
 );
 
 /** Static strings: Tailwind cannot see a class assembled at runtime. */
@@ -68,6 +73,17 @@ export const HIDE_BELOW: Record<'sm' | 'md' | 'lg', string> = {
 	md: 'hidden md:table-cell',
 	lg: 'hidden lg:table-cell'
 };
+
+export const STACKED = {
+	block: 'max-sm:block',
+	head: 'max-sm:hidden',
+	row: 'max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-y-1 max-sm:px-4 max-sm:py-3',
+	lead: 'max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0 max-sm:pr-2',
+	first: 'max-sm:col-start-2 max-sm:row-start-1 max-sm:min-w-0 max-sm:p-0 max-sm:wrap-anywhere',
+	rest: 'max-sm:col-start-2 max-sm:col-end-4 max-sm:min-w-0 max-sm:p-0 max-sm:wrap-anywhere max-sm:data-label:before:mr-2 max-sm:data-label:before:text-ink-muted max-sm:data-label:before:content-[attr(data-label)]',
+	menu: 'max-sm:col-start-3 max-sm:row-start-1 max-sm:p-0 max-sm:pl-2',
+	action: 'max-sm:col-start-2 max-sm:col-end-4 max-sm:p-0 max-sm:pt-1 max-sm:text-left'
+} as const;
 
 /** The first column always gets an accessor: the global filter skips columns without one. */
 export function columnDefsFrom<Row extends RowData>(

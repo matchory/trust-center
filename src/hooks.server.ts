@@ -1,4 +1,4 @@
-import { error, isHttpError, redirect } from '@sveltejs/kit';
+import { error, isHttpError, isRedirect, redirect } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
@@ -18,6 +18,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { agentRefused } from '#lib/server/http/agent-surface.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
+import { staticErrorResponse } from '#lib/server/http/static-error.ts';
 import { formBodyTooLarge } from '#lib/server/http/form-limit.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
 import { onShutdown } from '#lib/server/shutdown.ts';
@@ -123,6 +124,34 @@ function isStaffRoute(routeId: string | null): boolean {
 	return routeId !== null && (routeId.startsWith('/(admin)/') || routeId.startsWith('/auth/'));
 }
 
+/** Redirects a page: an error thrown in `handle` renders only the bare `src/error.html`. */
+function refuseRole(event: Parameters<Handle>[0]['event'], message: string): never {
+	const method = event.request.method;
+	if (
+		(method === 'GET' || method === 'HEAD') &&
+		!event.isDataRequest &&
+		(event.request.headers.get('accept') ?? '').includes('text/html')
+	) {
+		// The matched route's id: the path as written would echo text a link's author chose.
+		const from = (event.route.id ?? '')
+			.replace(/^\/\(admin\)\/admin\/?/, '')
+			.split('/')
+			.filter((segment) => !segment.includes('['))
+			.join('/');
+		redirect(
+			303,
+			`${localizePath('/admin/refused', event.locals.locale)}${from ? `?from=${from}` : ''}`
+		);
+	}
+	error(403, { message, code: 'role' });
+}
+
+function acceptsJson(request: Request): boolean {
+	return (request.headers.get('accept') ?? '')
+		.split(',')
+		.some((type) => type.split(';')[0]!.trim().toLowerCase() === 'application/json');
+}
+
 function isAccessRoute(routeId: string | null): boolean {
 	return routeId === '/(portal)/access' || (routeId?.startsWith('/(portal)/access/') ?? false);
 }
@@ -139,7 +168,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		})
 	) {
 		const message = `Cross-site ${event.request.method} form submissions are forbidden`;
-		return event.request.headers.get('accept') === 'application/json'
+		return acceptsJson(event.request)
 			? Response.json({ message }, { status: 403 })
 			: new Response(message, { status: 403 });
 	}
@@ -147,9 +176,14 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	const { locales, defaultLocale } = getConfig();
 	const route = classifyPath(event.url.pathname, COMPILED_LOCALES, locales);
 
-	// Otherwise `/en/avv` would become a lookup for a document slugged "en".
+	// Otherwise `/en/avv` would become a lookup for a document slugged "en". Returned, not thrown: a
+	// thrown error skips the `no-store` set after `resolve` below.
 	if (route.kind === 'unknown-locale') {
-		error(404, `Locale "${route.locale}" is not enabled on this deployment.`);
+		return staticErrorResponse(
+			404,
+			`Locale "${route.locale}" is not enabled on this deployment.`,
+			event.isDataRequest || acceptsJson(event.request)
+		);
 	}
 
 	if (agentRefused(route.path, event.route.id, getConfig())) {
@@ -235,11 +269,13 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		if (event.route.id === '/(admin)/admin' && (method === 'GET' || method === 'HEAD')) {
 			redirect(303, localizePath('/admin/library', event.locals.locale));
 		}
-		if (!contributorMayReach(event.route.id)) error(403, 'Forbidden');
+		if (!contributorMayReach(event.route.id)) {
+			refuseRole(event, 'This page is not open to contributors.');
+		}
 	}
 
 	if (event.locals.staff?.role === 'approver' && !approverMayReach(event.route.id)) {
-		error(403, 'This page is restricted to administrators.');
+		refuseRole(event, 'This page is restricted to administrators.');
 	}
 
 	event.locals.requester = null;
@@ -294,7 +330,24 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 
 		if (corsMethods) applyAgentCors(response.headers);
 
-		// Or a shared cache may keep an empty section's 404 after its first item is published.
+		// The page carries the signed-in person's address, so no shared cache may keep it.
+		const rendered =
+			event.isDataRequest ||
+			(response.headers.get('content-type')?.startsWith('text/html') ?? false);
+		if (rendered && event.locals.staff && !isStaffRoute(event.route.id)) {
+			response.headers.set('cache-control', 'private, no-store');
+		}
+
+		// SvelteKit applies a load's `setHeaders`, a shared-cache directive included, to the error too.
+		if (
+			rendered &&
+			response.status >= 400 &&
+			!response.headers.get('cache-control')?.includes('no-store')
+		) {
+			response.headers.set('cache-control', 'no-store');
+		}
+
+		// Without a directive a shared cache may keep a 404 by heuristic (RFC 9111 §4.2.2).
 		if (response.status === 404 && !response.headers.has('cache-control')) {
 			response.headers.set('cache-control', 'no-store');
 		}
@@ -324,7 +377,7 @@ export const handle: Handle = async (input) => {
 				record(response.status);
 				return response;
 			} catch (cause) {
-				record(isHttpError(cause) ? cause.status : 500);
+				record(isHttpError(cause) || isRedirect(cause) ? cause.status : 500);
 				throw cause;
 			}
 		},

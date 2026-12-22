@@ -2,7 +2,10 @@ import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { formAction } from '#lib/server/ops/adapters/form.ts';
 import { createCertificationOp } from '#lib/server/ops/content/certifications.ts';
-import type { Actions } from './$types';
+import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
+
+export const load: PageServerLoad = () => ({ breadcrumb: m.admin_new_certification_title() });
 
 export const actions: Actions = {
 	default: formAction(createCertificationOp, {

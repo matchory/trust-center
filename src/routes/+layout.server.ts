@@ -19,6 +19,8 @@ export const load: LayoutServerLoad = async ({ locals, url }) => {
 		locale: locals.locale,
 		locales,
 		defaultLocale,
-		branding: pageBranding(await getBranding(getDb()))
+		branding: pageBranding(await getBranding(getDb())),
+		// Per person: `handle` must send every page that carries it as `private, no-store`.
+		staffEmail: locals.staff?.email ?? null
 	};
 };

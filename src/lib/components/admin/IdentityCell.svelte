@@ -18,7 +18,7 @@
 	} = $props();
 </script>
 
-<span class="flex min-w-0 items-center gap-3">
+<span class="flex min-w-44 lg:min-w-60 items-center gap-3">
 	{#if avatar}<Avatar {name} email={email ?? primary} />{/if}
 	<span class="grid min-w-0">
 		{#if href}

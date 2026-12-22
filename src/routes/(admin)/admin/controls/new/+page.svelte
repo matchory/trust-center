@@ -16,7 +16,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageHeader title={m.admin_new()} />
+<PageHeader title={m.admin_new_control_title()} />
 
 <form
 	method="POST"

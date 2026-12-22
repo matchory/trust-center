@@ -14,9 +14,10 @@
 	} & HTMLAttributes<HTMLDivElement> = $props();
 </script>
 
+<!-- The scroller clips what is outside it, so the focus ring is drawn inside the pill. -->
 <div
 	{...rest}
-	class="inline-flex items-center gap-1 rounded-full border border-line bg-panel p-1{className
+	class="inline-flex h-9 max-w-full items-stretch gap-1 overflow-x-auto rounded-full border border-line bg-panel p-0.5{className
 		? ` ${className}`
 		: ''}"
 >
@@ -26,8 +27,10 @@
 			href={segment.href}
 			data-testid="{testIdPrefix}-{segment.value}"
 			aria-current={selected ? 'true' : undefined}
-			class="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium
-				{selected ? 'bg-accent text-accent-ink' : 'text-ink-muted hover:bg-panel-muted'}"
+			class="flex items-center gap-1.5 rounded-full px-3.5 text-base font-medium whitespace-nowrap focus-visible:outline-offset-[-4px]
+				{selected
+				? 'bg-accent text-accent-ink focus-visible:outline-accent-ink'
+				: 'text-ink-muted hover:bg-panel-muted'}"
 		>
 			{segment.label}
 			{#if segment.count !== null && segment.count !== undefined}

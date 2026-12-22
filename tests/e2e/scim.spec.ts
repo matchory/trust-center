@@ -100,7 +100,7 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 	// The IdP session is still live and signs them back in; the callback refuses that login.
 	await leaverPage.goto('/de/admin');
 	await expect(leaverPage).toHaveURL(/\/auth\/sso\/failed\?reason=scim_inactive$/);
-	await expect(leaverPage.getByTestId('root-error-sign-in')).toBeVisible();
+	await expect(leaverPage.getByTestId('root-error-ask-admin')).toBeVisible();
 	await expect(leaverPage).not.toHaveURL(/\/admin$/);
 
 	const after = await request.get(`/auth/scim/Users/${user.id}`, { headers });

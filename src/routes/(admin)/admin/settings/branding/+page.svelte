@@ -303,8 +303,7 @@
 					<div class="flex flex-wrap items-stretch gap-3">
 						<div
 							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
-								px-3 py-4"
-							style="background: var(--ui-dark-canvas)"
+								bg-[var(--ui-dark-canvas)] px-3 py-4"
 						>
 							{#if data.branding.hasDarkLogo}
 								<img
@@ -313,7 +312,7 @@
 									class="max-h-10 w-auto"
 								/>
 							{:else}
-								<span class="text-sm" style="color: var(--ui-dark-ink-muted)">
+								<span class="text-sm text-[color:var(--ui-dark-ink-muted)]">
 									{m.admin_branding_logo_none()}
 								</span>
 							{/if}

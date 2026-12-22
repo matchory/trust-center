@@ -48,6 +48,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const highFrequency = highFrequencyPatterns(endpoint.patterns, rates);
 
 	return {
+		breadcrumb: endpoint.name,
 		endpoint,
 		formats: EGRESS_FORMATS,
 		highFrequency,

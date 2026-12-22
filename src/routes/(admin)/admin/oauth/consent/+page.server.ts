@@ -90,7 +90,10 @@ async function decide(event: Parameters<Actions[string]>[0]) {
 	const request = String(form.get('request') ?? '');
 	const presented = String(form.get('token') ?? '');
 	if (!tokenMatches(event.cookies.get(SESSION_COOKIE), request, staff.role, presented)) {
-		error(403, 'This consent form was not issued to you. Start again from your agent.');
+		error(403, {
+			message: 'This consent form was not issued to you. Start again from your agent.',
+			code: 'consent-not-yours'
+		});
 	}
 	return validated(request);
 }
@@ -113,7 +116,8 @@ export const actions: Actions = {
 			if (cause instanceof ConnectionBlocked) return { blocked: true };
 			throw cause;
 		}
-		if (code === null) error(403, 'Your account has been disabled.');
+		if (code === null)
+			error(403, { message: 'Your account has been disabled.', code: 'account-disabled' });
 		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };
 	},
 

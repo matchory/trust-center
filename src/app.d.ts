@@ -3,7 +3,11 @@ declare global {
 		interface Error {
 			message: string;
 			id?: string;
-			code?: 'search-throttled' | 'sign-in-failed';
+			code?:
+				'search-throttled' | 'sign-in-failed' | 'role' | 'consent-not-yours' | 'account-disabled';
+			/** With `code: 'role'`: an `ADMIN_SECTIONS` path or a `REFUSED_PAGES` key. */
+			section?: string;
+			retry?: boolean;
 		}
 		interface Locals {
 			locale: string;
@@ -18,7 +22,8 @@ declare global {
 			requester: { id: string; email: string; name: string; company: string } | null;
 		}
 		interface PageData {
-			breadcrumb?: string;
+			/** An array is a trail that ends with the page itself; each `path` is locale-free. */
+			breadcrumb?: string | readonly { label: string; path?: string }[];
 		}
 	}
 }

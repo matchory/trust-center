@@ -46,11 +46,14 @@ test('an operator purges a requester and the record shows it', async ({ page }) 
 	await expect(page.getByTestId(`requester-state-${person.id}`)).toHaveText('Aktiv');
 
 	await gotoAdmin(page, `/de/admin/requesters/${person.id}`);
-	// Playwright dismisses dialogs by default, which would cancel the purge.
-	page.on('dialog', (dialog) => dialog.accept());
 	await page.getByTestId('requester-purge').click();
+	await expect(
+		page.getByText('Jetzt löschen? Das lässt sich nicht rückgängig machen.')
+	).toBeVisible();
+	await page.getByTestId('requester-purge-confirm').click();
 
 	await expect(page.getByTestId('requester-detail-state')).toHaveText('Gelöscht');
+	await expect(page.locator('main')).not.toContainText('·');
 	await expect(page.getByTestId('requester-purge')).toHaveCount(0);
 
 	const [after] = await db.select().from(requester).where(eq(requester.id, person.id));

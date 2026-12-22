@@ -4,13 +4,13 @@
 
 	// `children` is omitted: Svelte declares it non-nullable, which the optional snippet contradicts.
 	let {
-		message,
+		message = null,
 		icon = null,
 		title = null,
 		children = null,
 		...rest
 	}: {
-		message: string;
+		message?: string | null;
 		icon?: Component | null;
 		title?: string | null;
 		children?: import('svelte').Snippet | null;
@@ -23,6 +23,6 @@
 		<Glyph size={24} class="text-ink-muted" aria-hidden="true" />
 	{/if}
 	{#if title}<p class="text-lg text-ink">{title}</p>{/if}
-	<p class="max-w-sm text-base text-ink-muted">{message}</p>
+	{#if message}<p class="max-w-sm text-base text-ink-muted">{message}</p>{/if}
 	{#if children}{@render children()}{/if}
 </div>

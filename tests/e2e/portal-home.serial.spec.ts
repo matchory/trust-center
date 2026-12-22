@@ -56,7 +56,7 @@ test.describe('default theme', () => {
 		await page.goto('/en');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
 		await expect(page.locator('h1')).toHaveCount(1);
-		await expect(page).toHaveTitle('Overview · Trust Center');
+		await expect(page).toHaveTitle('Overview – Trust Center');
 		await expect(page.getByTestId('home-lead')).toHaveCount(0);
 		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
 			'content',
@@ -391,7 +391,7 @@ test.describe('the operator’s title and lead', () => {
 			await page.goto('/en');
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Security at Nordwind');
 			await expect(page.getByTestId('home-lead')).toHaveText('What our customers ask us first.');
-			await expect(page).toHaveTitle(/^Security at Nordwind · /);
+			await expect(page).toHaveTitle(/^Security at Nordwind – /);
 			await expect(page.locator('meta[name="description"]')).toHaveAttribute(
 				'content',
 				'What our customers ask us first.'
@@ -431,7 +431,7 @@ test.describe('fixture theme', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(
 			`${FIXTURE_THEME.organizationName} Trust Center`
 		);
-		await expect(page).toHaveTitle(`Overview · ${FIXTURE_THEME.organizationName}`);
+		await expect(page).toHaveTitle(`Overview – ${FIXTURE_THEME.organizationName}`);
 		const panel = page.getByTestId('stand-panel');
 		for (const item of seed!.certifications) {
 			await expect(panel.getByTestId(`certification-${item.slug}`)).toBeVisible();

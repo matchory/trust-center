@@ -10,8 +10,12 @@ import {
 import { fail } from '@sveltejs/kit';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async () => ({ categories: await listCategories(getDb()) });
+export const load: PageServerLoad = async () => ({
+	categories: await listCategories(getDb()),
+	breadcrumb: m.admin_categories()
+});
 
 const names = (form: FormData) => translationsFromForm(form, getConfig().locales, ['name']);
 

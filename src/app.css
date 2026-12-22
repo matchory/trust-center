@@ -199,6 +199,19 @@
 		color: var(--ui-ink);
 	}
 
+	/* Stands in for the inline style vite.config.ts strips: the CSP refuses it. */
+	#svelte-announcer {
+		position: absolute;
+		left: 0;
+		top: 0;
+		clip: rect(0 0 0 0);
+		clip-path: inset(50%);
+		overflow: hidden;
+		white-space: nowrap;
+		width: 1px;
+		height: 1px;
+	}
+
 	.admin-shell :focus-visible,
 	.portal-shell :focus-visible {
 		outline: 2px solid var(--ui-accent);
@@ -210,6 +223,11 @@
 		accent-color: var(--ui-accent);
 		width: 1rem;
 		height: 1rem;
+	}
+
+	.admin-shell input::-webkit-calendar-picker-indicator {
+		padding: 0;
+		margin-inline-end: -2px;
 	}
 
 	/* macOS overlay scrollbars appear only on scroll, hiding that more entries exist. */
@@ -399,6 +417,16 @@
 		padding: 6px 10px;
 		border-radius: var(--ui-radius);
 		background-color: var(--ui-light-panel);
+	}
+}
+
+/* In `base`: the reset's `[hidden]` is `!important` there, and an important
+   rule in an earlier layer wins. */
+@layer base {
+	@media (scripting: none) {
+		.locale-pane[hidden] {
+			display: block !important;
+		}
 	}
 }
 

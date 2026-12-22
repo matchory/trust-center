@@ -15,28 +15,32 @@
 
 <PageHeader title={data.detail.domain} />
 
-<div class="grid gap-4 md:grid-cols-2">
+<div class="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">
 	<Panel title={m.admin_company_requesters()}>
 		{#if data.detail.requesters.length === 0}
 			<EmptyState message={m.admin_company_empty()} />
 		{:else}
-			<DescriptionList>
+			<ul class="grid gap-3">
 				{#each data.detail.requesters as person (person.id)}
-					<dt>
+					<li class="grid gap-0.5 text-sm">
 						{#if data.staff.role === 'admin'}
 							<a
 								href={localizePath(`/admin/requesters/${person.id}`, data.locale)}
-								class="underline underline-offset-4"
+								class="justify-self-start text-base font-medium underline underline-offset-4"
 							>
 								{person.name}
 							</a>
 						{:else}
-							{person.name}
+							<span class="text-base font-medium">{person.name}</span>
 						{/if}
-					</dt>
-					<dd>{person.email} · {formatDay(person.firstSeenAt, data.locale)}</dd>
+						<span class="wrap-anywhere">{person.email}</span>
+						<span class="text-ink-muted">
+							{m.admin_first_seen_at()}
+							{formatDay(person.firstSeenAt, data.locale)}
+						</span>
+					</li>
 				{/each}
-			</DescriptionList>
+			</ul>
 		{/if}
 	</Panel>
 
@@ -50,7 +54,10 @@
 					<dd>
 						<GrantStateBadge state={grant.state} />
 						{#if grant.expiresAt}
-							· {formatDay(grant.expiresAt, data.locale)}
+							<span class="ml-2 text-sm text-ink-muted">
+								{m.admin_expires_at()}
+								{formatDay(grant.expiresAt, data.locale)}
+							</span>
 						{/if}
 					</dd>
 				{/each}
@@ -65,11 +72,13 @@
 			<DescriptionList>
 				<!-- All three parts: "Download all" records every file at one `at`, and Svelte throws on a duplicate key. -->
 				{#each data.detail.downloads as download (`${download.requesterId}-${download.documentId}-${download.at.toISOString()}`)}
-					<dt>{download.slug}</dt>
+					<dt>{download.name}</dt>
 					<dd>
-						{download.requesterName} · {formatDateTime(download.at, data.locale)}
-						{#if download.version !== null}
-							· {m.documents_version({ version: download.version })}
+						{download.requesterName}, {formatDateTime(
+							download.at,
+							data.locale
+						)}{#if download.version !== null},
+							{m.documents_version({ version: download.version })}
 						{/if}
 					</dd>
 				{/each}
@@ -79,10 +88,8 @@
 </div>
 
 {#if data.canGenerateReport}
-	<div class="mt-8 max-w-prose">
-		<Panel>
-			<h2 class="text-lg font-semibold">{m.admin_company_report()}</h2>
-			<p class="mt-1 mb-4 text-sm text-ink-muted">{m.admin_company_report_hint()}</p>
+	<div class="mt-6 max-w-2xl">
+		<Panel title={m.admin_company_report()} description={m.admin_company_report_hint()}>
 			<Button
 				href={localizePath(`/admin/companies/${data.detail.domain}/report`, data.locale)}
 				data-testid="company-report"

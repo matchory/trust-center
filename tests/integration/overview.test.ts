@@ -12,6 +12,8 @@ import {
 	oauthClient,
 	oauthGrant,
 	pendingAction,
+	postureStatement,
+	postureStatementTranslation,
 	staffUser
 } from '../../src/lib/server/db/schema';
 import {
@@ -161,6 +163,25 @@ it('does not count a record translated into every enabled locale', async () => {
 
 	const after = await overviewSnapshot(db, { locales: LOCALES });
 	expect(after.portal.untranslated - before.portal.untranslated).toBe(0);
+});
+
+it('counts a posture statement missing a translation', async () => {
+	const before = await overviewSnapshot(db, { locales: LOCALES });
+
+	const [statement] = await db
+		.insert(postureStatement)
+		.values({ slug: `overview-${randomUUID().slice(0, 8)}` })
+		.returning({ id: postureStatement.id });
+	try {
+		await db
+			.insert(postureStatementTranslation)
+			.values({ statementId: statement!.id, locale: 'en', label: 'Label', statement: 'Text' });
+
+		const after = await overviewSnapshot(db, { locales: LOCALES });
+		expect(after.portal.untranslated - before.portal.untranslated).toBe(1);
+	} finally {
+		await db.delete(postureStatement).where(eq(postureStatement.id, statement!.id));
+	}
 });
 
 it('ignores a translation in a locale nobody enabled', async () => {

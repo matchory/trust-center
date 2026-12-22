@@ -24,8 +24,10 @@ import {
 } from '#lib/server/upload.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { nameOf } from '#lib/admin/names.ts';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
 	const template = await getTemplate(db, params.id, getConfig().locales);
 	if (!template) error(404, 'Agreement not found');
@@ -42,7 +44,15 @@ export const load: PageServerLoad = async ({ params }) => {
 		rows.map((row) => [row.locale, { bodyMd: row.bodyMd, root: parseAgreementBody(row.bodyMd) }])
 	);
 
-	return { template, version, bodies, locales: getConfig().locales };
+	const breadcrumb = [
+		{
+			label: nameOf(template.names, locals.locale, getConfig().defaultLocale) ?? template.slug,
+			path: `/admin/agreements/${template.id}`
+		},
+		{ label: m.admin_agreement_version_heading({ version: version.version }) }
+	];
+
+	return { template, version, bodies, locales: getConfig().locales, breadcrumb };
 };
 
 function asTheVersionPageReadsIt(cause: OpError) {

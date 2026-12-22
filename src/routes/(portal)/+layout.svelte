@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import PortalFooter from '#lib/components/portal/PortalFooter.svelte';
 	import PortalHeader from '#lib/components/portal/PortalHeader.svelte';
+	import StaffBar from '#lib/components/portal/StaffBar.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
 
@@ -23,6 +24,10 @@
 	>
 		{m.portal_skip_to_content()}
 	</a>
+
+	{#if data.staffEmail}
+		<StaffBar email={data.staffEmail} locale={data.locale} />
+	{/if}
 
 	<PortalHeader
 		locale={data.locale}

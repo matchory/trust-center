@@ -56,6 +56,11 @@ describe('the audit sentence vocabulary', () => {
 		);
 	});
 
+	it('names the languages a change touched, never their codes', () => {
+		expect(DETAIL.locales.render(['de', 'en'], DE)).toBe('Deutsch, Englisch');
+		expect(DETAIL.locales.render(['de', 'en'], { locale: 'en' })).toBe('German, English');
+	});
+
 	it('names the meta key every detail clause reads', () => {
 		for (const [key, detail] of Object.entries(DETAIL)) {
 			expect(detail.metaKey, key).toBeTruthy();
@@ -492,7 +497,7 @@ describe('the audit sentence', () => {
 	it('renders an action it has never seen rather than throwing', () => {
 		// The append-only log still holds rows whose action a later release stopped declaring.
 		expect(auditSubjectSentence(row({ action: 'something.invented' }), STAFF, EN)).toBe(
-			'l.reiter · something.invented'
+			'l.reiter: something.invented'
 		);
 	});
 

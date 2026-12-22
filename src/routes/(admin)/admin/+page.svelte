@@ -46,7 +46,7 @@
 	let requestColumns = $derived([
 		{ key: 'requester', header: m.admin_requester() },
 		{ key: 'status', header: m.admin_status() },
-		{ key: 'created', header: m.admin_requested_at() }
+		{ key: 'created', header: m.admin_requested_at(), hideBelow: 'md' as const }
 	]);
 </script>
 
@@ -55,7 +55,7 @@
 <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
 	<StatCard
 		data-testid="overview-tile-waiting"
-		tone="accent"
+		tone={data.tiles.waiting.count > 0 ? 'accent' : 'neutral'}
 		icon={ArrowUpRight}
 		label={m.admin_overview_waiting()}
 		value={data.tiles.waiting.count}
@@ -195,6 +195,14 @@
 	</div>
 </div>
 
+{#snippet requestsEmpty()}
+	<EmptyState
+		data-testid="overview-requests-empty"
+		title={m.admin_requests_empty_title()}
+		message={m.admin_requests_empty_message()}
+	/>
+{/snippet}
+
 <div class="mt-6">
 	<DataTable
 		rows={data.requests}
@@ -206,6 +214,7 @@
 			href: segmentHref(value)
 		}))}
 		activeSegment={data.segment}
+		empty={data.anyRequest ? null : requestsEmpty}
 		actions={(row) => [requestRowAction(row, data.locale, 'overview-requests')]}
 	>
 		{#snippet aside()}

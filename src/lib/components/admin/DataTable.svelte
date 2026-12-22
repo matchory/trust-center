@@ -7,6 +7,7 @@
 		columnDefsFrom,
 		TABLE_FEATURES,
 		HIDE_BELOW,
+		STACKED,
 		type AdminColumn,
 		type RowAction
 	} from '#lib/admin/table.ts';
@@ -31,7 +32,8 @@
 		aside = null,
 		rowClass = () => '',
 		density = 'default',
-		actions = null
+		actions = null,
+		empty = null
 	}: {
 		rows: readonly Row[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -52,6 +54,8 @@
 		rowClass?: (row: Row) => string;
 		density?: 'default' | 'dense';
 		actions?: ((row: Row) => readonly RowAction[]) | null;
+		/** Also replaces the bar, so a segmented list passes it only when every segment is empty. */
+		empty?: import('svelte').Snippet | null;
 	} = $props();
 
 	let query = $state('');
@@ -102,7 +106,7 @@
 
 	let hasBar = $derived(Boolean(segments || searchText || aside));
 
-	let revealClass = $derived(expand ? 'reveals-next:table-row' : '');
+	let revealClass = $derived(expand ? 'sm:reveals-next:table-row max-sm:reveals-next:block' : '');
 
 	// One label, not a hidden span: whitespace between the two would end up in the name.
 	const named = (item: RowAction) => (item.context ? `${item.label}: ${item.context}` : undefined);
@@ -151,6 +155,38 @@
 {#snippet menuItem(item: RowAction)}
 	{#if 'href' in item}
 		<a href={item.href} data-testid={item.testId} aria-label={named(item)}>{item.label}</a>
+	{:else if item.confirm}
+		<details class="max-w-72 !p-0">
+			<summary
+				data-testid={item.testId}
+				aria-label={named(item)}
+				class="cursor-pointer list-none px-3 py-2 [&::-webkit-details-marker]:hidden {item.tone ===
+				'danger'
+					? 'text-danger'
+					: ''}"
+			>
+				{item.label}
+			</summary>
+			<form
+				method="POST"
+				action={item.action}
+				use:enhance={guardSubmit}
+				class="grid gap-2 px-3 pb-2"
+			>
+				{#each Object.entries(item.fields) as [name, value] (name)}
+					<input type="hidden" {name} {value} />
+				{/each}
+				<p class="text-ink-muted">{item.confirm}</p>
+				<Button
+					size="sm"
+					variant="danger"
+					class="justify-self-start"
+					data-testid="{item.testId}-confirm"
+				>
+					{item.label}
+				</Button>
+			</form>
+		</details>
 	{:else}
 		<form method="POST" action={item.action} use:enhance={guardSubmit} class="!p-0">
 			{#each Object.entries(item.fields) as [name, value] (name)}
@@ -179,7 +215,8 @@
 		{#if searchText}
 			<Input
 				data-testid="{testIdPrefix}-search"
-				bind:value={query}
+				value={query}
+				oninput={(event) => (query = event.currentTarget.value)}
 				placeholder={m.admin_search()}
 				class="w-64"
 			/>
@@ -191,137 +228,158 @@
 	</div>
 {/snippet}
 
-{#if !aside && hasBar}
-	{@render bar()}
-{/if}
-
-<!-- The radius is on the wrapper: a <table> does not clip its children. -->
-<div class="overflow-x-auto rounded-xl border border-line bg-panel">
-	{#if aside && hasBar}
+{#if rows.length === 0 && empty}
+	{@render empty()}
+{:else}
+	{#if !aside && hasBar}
 		{@render bar()}
 	{/if}
-	<table class="w-full text-left text-sm">
-		<thead class="bg-panel-muted">
-			<tr>
-				{#if expand}
-					<th class="w-8 {CELL_X[density]} py-2.5">
-						<span class="sr-only">{m.admin_row_details()}</span>
-					</th>
-				{/if}
-				{#each columns as column (column.key)}
-					{@const sortable = column.sortValue ? table.getColumn(column.key) : undefined}
-					{@const sorted = sortable?.getIsSorted() ?? false}
-					<th
-						aria-sort={sorted ? ARIA_SORT[sorted] : sortable ? 'none' : undefined}
-						class="{CELL_X[density]} py-2.5 text-sm font-medium text-ink-muted
-							{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
-					>
-						{#if sortable}
-							{@const Glyph = sorted ? SORT_GLYPH[sorted] : ArrowUpDown}
-							<button
-								type="button"
-								data-testid="{testIdPrefix}-sort-{column.key}"
-								onclick={sortable.getToggleSortingHandler()}
-								class="inline-flex items-center gap-1"
-							>
-								{column.header}
-								<Glyph size={12} aria-hidden="true" />
-							</button>
-						{:else}
-							{column.header}
+
+	<!-- `relative` contains the headers' `sr-only` labels, which would otherwise widen the
+	     page on a phone. -->
+	<div class="relative overflow-x-auto rounded-xl border border-line bg-panel">
+		{#if aside && hasBar}
+			{@render bar()}
+		{/if}
+		{#if rows.length === 0}
+			<EmptyState data-testid="{testIdPrefix}-none" message={m.admin_view_empty()} />
+		{:else}
+			<table class="w-full text-left text-sm {STACKED.block}">
+				<thead class="bg-panel-muted {STACKED.head}">
+					<tr>
+						{#if expand}
+							<th class="w-8 {CELL_X[density]} py-2.5">
+								<span class="sr-only">{m.admin_row_details()}</span>
+							</th>
 						{/if}
-					</th>
-				{/each}
-				{#if actions}
-					<th class="{CELL_X[density]} py-2.5">
-						<span class="sr-only">{m.admin_row_actions_header()}</span>
-					</th>
-				{/if}
-			</tr>
-		</thead>
-		<tbody>
-			{#each visible as row (row.id)}
-				<tr
-					data-testid="{testIdPrefix}-{row.id}"
-					class="border-t border-line hover:bg-panel-muted/60 {revealClass} {rowClass(
-						row.original
-					)}"
-				>
-					{#if expand}
-						<td class={CELL_PADDING[density]}>
-							<details data-testid="{testIdPrefix}-details-{row.id}">
-								<summary
-									class="cursor-pointer list-none text-ink-muted
-										[&::-webkit-details-marker]:hidden"
-								>
-									<ChevronRight
-										size={14}
-										aria-hidden="true"
-										class="inline shrink-0 transition-transform [[open]_&]:rotate-90"
-									/>
-									<span class="sr-only">{m.admin_row_details()}</span>
-								</summary>
-							</details>
-						</td>
-					{/if}
-					{#each columns as column (column.key)}
-						<td
-							class="{CELL_PADDING[density]} align-middle text-ink
-								{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+						{#each columns as column (column.key)}
+							{@const sortable = column.sortValue ? table.getColumn(column.key) : undefined}
+							{@const sorted = sortable?.getIsSorted() ?? false}
+							<th
+								aria-sort={sorted ? ARIA_SORT[sorted] : sortable ? 'none' : undefined}
+								class="{CELL_X[density]} py-2.5 text-sm font-medium text-ink-muted
+									{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
+							>
+								{#if sortable}
+									{@const Glyph = sorted ? SORT_GLYPH[sorted] : ArrowUpDown}
+									<button
+										type="button"
+										data-testid="{testIdPrefix}-sort-{column.key}"
+										onclick={sortable.getToggleSortingHandler()}
+										class="inline-flex items-center gap-1 text-left"
+									>
+										{column.header}
+										<Glyph size={12} aria-hidden="true" />
+									</button>
+								{:else if column.header}
+									{column.header}
+								{:else}
+									<span class="sr-only">{m.admin_row_actions_header()}</span>
+								{/if}
+							</th>
+						{/each}
+						{#if actions}
+							<th class="{CELL_X[density]} py-2.5">
+								<span class="sr-only">{m.admin_row_actions_header()}</span>
+							</th>
+						{/if}
+					</tr>
+				</thead>
+				<tbody class={STACKED.block}>
+					{#each visible as row (row.id)}
+						<tr
+							data-testid="{testIdPrefix}-{row.id}"
+							class="border-t border-line hover:bg-panel-muted/60 {STACKED.row} {revealClass} {rowClass(
+								row.original
+							)}"
 						>
-							{#if column.cell}{@render column.cell(row.original)}
-							{:else if cell}{@render cell(row.original, column.key)}{/if}
-						</td>
-					{/each}
-					{#if actions}
-						{@const list = actions(row.original)}
-						<td class="{CELL_PADDING[density]} text-right align-middle whitespace-nowrap">
-							{#if list.length === 1}
-								{@render lone(list[0]!)}
-							{:else if list.length > 1}
-								<RowMenu testId="{testIdPrefix}-actions-{row.id}">
-									{#each list as item (item.testId)}{@render menuItem(item)}{/each}
-								</RowMenu>
+							{#if expand}
+								<td class="{CELL_PADDING[density]} {STACKED.lead}">
+									<details data-testid="{testIdPrefix}-details-{row.id}">
+										<summary
+											class="cursor-pointer list-none text-ink-muted
+												[&::-webkit-details-marker]:hidden"
+										>
+											<ChevronRight
+												size={14}
+												aria-hidden="true"
+												class="inline shrink-0 transition-transform [[open]_&]:rotate-90"
+											/>
+											<span class="sr-only">{m.admin_row_details()}</span>
+										</summary>
+									</details>
+								</td>
 							{/if}
-						</td>
-					{/if}
-				</tr>
-				{#if expand}
-					<!-- The class, not the attribute: the rule that reveals the row sets `table-row`. -->
-					<tr data-testid="{testIdPrefix}-{row.id}-expanded" class="hidden border-t border-line">
-						<td colspan={columnSpan} class="bg-panel-muted/40 px-3 py-2.5">
-							{@render expand(row.original)}
-						</td>
-					</tr>
-				{/if}
-				{#if problem && hasProblem(row.original)}
-					<tr data-testid="{testIdPrefix}-{row.id}-problem" class="border-t border-line">
-						<td colspan={columnSpan} class="px-3 py-2.5">{@render problem(row.original)}</td>
-					</tr>
-				{/if}
-			{:else}
-				<tr class="border-t border-line">
-					<td colspan={columnSpan}>
-						{#if rows.length > 0}
-							<p
-								data-testid="{testIdPrefix}-no-matches"
-								class="px-4 py-6 text-center text-base text-ink-muted"
-							>
-								{m.admin_no_matches({ query })}
-								<button
-									type="button"
-									class="text-accent underline underline-offset-4"
-									onclick={() => (query = '')}
+							{#each columns as column, index (column.key)}
+								<td
+									data-label={(index > 0 && column.header) || undefined}
+									class="{CELL_PADDING[density]} align-middle text-ink
+										{index === 0 ? STACKED.first : STACKED.rest}
+										{column.hideBelow ? HIDE_BELOW[column.hideBelow] : ''}"
 								>
-									{m.admin_clear_search()}
-								</button>
-							</p>
-						{:else}
-							<EmptyState message={m.admin_no_entries()} />
+									{#if column.cell}{@render column.cell(row.original)}
+									{:else if cell}{@render cell(row.original, column.key)}{/if}
+								</td>
+							{/each}
+							{#if actions}
+								{@const list = actions(row.original)}
+								{@const menu = list.length > 1 || list.some((item) => 'confirm' in item)}
+								<td
+									class="{CELL_PADDING[density]} text-right align-middle whitespace-nowrap
+										{menu ? STACKED.menu : list.length === 1 ? STACKED.action : 'max-sm:hidden'}"
+								>
+									{#if menu}
+										<RowMenu testId="{testIdPrefix}-actions-{row.id}">
+											{#each list as item (item.testId)}{@render menuItem(item)}{/each}
+										</RowMenu>
+									{:else if list.length === 1}
+										{@render lone(list[0]!)}
+									{/if}
+								</td>
+							{/if}
+						</tr>
+						{#if expand}
+							<!-- The class, not the attribute: the rule that reveals the row sets `table-row`. -->
+							<tr
+								data-testid="{testIdPrefix}-{row.id}-expanded"
+								class="hidden border-t border-line"
+							>
+								<td colspan={columnSpan} class="bg-panel-muted/40 px-3 py-2.5 {STACKED.block}">
+									{@render expand(row.original)}
+								</td>
+							</tr>
 						{/if}
-					</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-</div>
+						{#if problem && hasProblem(row.original)}
+							<tr
+								data-testid="{testIdPrefix}-{row.id}-problem"
+								class="border-t border-line {STACKED.block}"
+							>
+								<td colspan={columnSpan} class="px-3 py-2.5 {STACKED.block}">
+									{@render problem(row.original)}
+								</td>
+							</tr>
+						{/if}
+					{:else}
+						<tr class="border-t border-line {STACKED.block}">
+							<td colspan={columnSpan} class={STACKED.block}>
+								<p
+									data-testid="{testIdPrefix}-no-matches"
+									class="px-4 py-6 text-center text-base text-ink-muted"
+								>
+									{m.admin_no_matches({ query })}
+									<button
+										type="button"
+										class="text-accent underline underline-offset-4"
+										onclick={() => (query = '')}
+									>
+										{m.admin_clear_search()}
+									</button>
+								</p>
+							</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+	</div>
+{/if}

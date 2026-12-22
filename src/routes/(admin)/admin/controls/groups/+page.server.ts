@@ -8,8 +8,12 @@ import {
 	updateControlGroupOp
 } from '#lib/server/ops/content/control-groups.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async () => ({ groups: await listControlGroups(getDb()) });
+export const load: PageServerLoad = async () => ({
+	groups: await listControlGroups(getDb()),
+	breadcrumb: m.admin_control_groups()
+});
 
 const names = (form: FormData) =>
 	translationsFromForm(form, getConfig().locales, ['name', 'description']);

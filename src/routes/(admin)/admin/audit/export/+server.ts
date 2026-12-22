@@ -41,6 +41,8 @@ export const GET: RequestHandler = async ({ locals, url }) => {
 		meta: {
 			filterAction: filter.action ?? null,
 			filterActorType: filter.actorType ?? null,
+			// Without its id, which for a requester is personal data.
+			filterSubjectType: filter.subjectType ?? null,
 			from: filter.from?.toISOString() ?? null,
 			to: filter.to?.toISOString() ?? null,
 			rowCount: rows.length

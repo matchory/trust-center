@@ -74,11 +74,7 @@
 	);
 </script>
 
-<PageHeader
-	title={data.request.email}
-	description={provenance}
-	back={{ href: localizePath('/admin/requests', data.locale), label: m.nav_requests() }}
-/>
+<PageHeader title={data.request.email} description={provenance} />
 
 <div class="mb-8">
 	<DescriptionList>

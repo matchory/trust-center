@@ -9,9 +9,10 @@ import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import { ruleAuditMeta } from '../audit-meta';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async () => {
-	return { labels: await listLabels(getDb()) };
+	return { labels: await listLabels(getDb()), breadcrumb: m.admin_new_rule_title() };
 };
 
 export const actions: Actions = {
