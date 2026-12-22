@@ -93,7 +93,7 @@
 						<!-- Plain text, never markdown: the Questions page is the surface most
 						     likely to be pasted into from a questionnaire, and rendering markup
 						     would mean shipping a sanitiser or an XSS hole. -->
-						<div class="max-w-[62ch] px-5 pr-14 pb-5 whitespace-pre-line">{item.answer}</div>
+						<div class="max-w-[62ch] px-5 pt-2 pr-14 pb-5 whitespace-pre-line">{item.answer}</div>
 					</details>
 				{/each}
 			</div>

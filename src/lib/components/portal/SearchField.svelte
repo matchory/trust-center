@@ -77,7 +77,7 @@
 				<kbd
 					aria-hidden="true"
 					data-testid="search-shortcut"
-					class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded border border-line-strong px-1.5 font-sans p-small text-ink-muted"
+					class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 rounded border border-line-strong px-1.5 font-sans p-small text-ink-muted pointer-coarse:hidden"
 				>
 					/
 				</kbd>

@@ -49,10 +49,10 @@
 	// Fixed widths for every column but the document, so the same column starts
 	// at the same place in each category's register instead of wherever that
 	// table's longest cell put it.
-	const ACCESS = `${WIDE} min-[900px]:w-36`;
+	const ACCESS = `${WIDE} min-[900px]:w-44`;
 	const VALIDITY = `${WIDE} min-[900px]:w-48`;
 	const UPDATED = `${WIDE} min-[900px]:w-36`;
-	const ACTION = `${WIDE} min-[900px]:w-48`;
+	const ACTION = `${WIDE} min-[900px]:w-60`;
 </script>
 
 <Seo
@@ -160,6 +160,7 @@
 
 		<Register
 			caption={category.name}
+			fixed
 			columns={[
 				{ key: 'document', label: m.portal_home_col_document() },
 				{ key: 'access', label: m.portal_home_col_access(), class: ACCESS },

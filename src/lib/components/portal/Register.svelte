@@ -5,6 +5,7 @@
 	let {
 		caption,
 		columns,
+		fixed = false,
 		class: className = '',
 		children,
 		...rest
@@ -19,6 +20,12 @@
 		 * same class.
 		 */
 		columns: { key: string; label: string; hidden?: boolean; align?: 'end'; class?: string }[];
+		/**
+		 * Holds the columns to the widths their classes give, from where the page
+		 * has its full width: without it one long title moves every column of its
+		 * table, and registers under one another stop lining up.
+		 */
+		fixed?: boolean;
 		/** The `<tr>` rows. Cell rhythm is applied from here. */
 		children: Snippet;
 	} & HTMLAttributes<HTMLDivElement> = $props();
@@ -62,7 +69,7 @@
 	tabindex={scrolls ? 0 : undefined}
 	class="p-card p-register relative overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
 >
-	<table class="w-full border-collapse">
+	<table class="w-full border-collapse{fixed ? ' min-[1120px]:table-fixed' : ''}">
 		<caption class="sr-only">{caption}</caption>
 		<thead>
 			<tr>

@@ -21,7 +21,7 @@
 	// Fixed widths for the status and evidence columns, so each group's table
 	// starts them at the same x when the tables are stacked, rather than wherever
 	// that group's longest title put them (the documents page does the same).
-	const STATUS = 'min-[900px]:w-44';
+	const STATUS = 'min-[600px]:w-40 min-[900px]:w-44';
 	const EVIDENCE = `${WIDE} min-[900px]:w-64`;
 </script>
 

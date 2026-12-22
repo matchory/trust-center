@@ -149,12 +149,12 @@
 				-->
 				<div class="grid gap-8">
 					<header>
-						<h1 class="max-w-[18ch] p-title text-balance">{m.resume_notice_title()}</h1>
+						<h1 class="max-w-[26ch] p-title text-balance">{m.resume_notice_title()}</h1>
 						<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
 							{m.resume_notice_body()}
 						</p>
 					</header>
-					<ResumeForm refusedField={resumeRefused} />
+					<ResumeForm refusedField={resumeRefused} introduced />
 				</div>
 				<header class="-mb-2 border-t border-line pt-10">
 					<h2 class="p-section">{m.portal_request_title()}</h2>
