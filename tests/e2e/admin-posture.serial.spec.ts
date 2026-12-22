@@ -201,7 +201,7 @@ test.describe('posture list', () => {
 
 			// Refused again, it is announced again: a live region is read only when
 			// its text changes.
-			const announced = page.locator('p.sr-only[aria-live="polite"]').filter({ hasText: 'alle 6' });
+			const announced = page.getByTestId('posture-announcement');
 			const before = await announced.evaluate((node) => node.textContent);
 			await page
 				.getByTestId(`posture-handle-${extra}`)

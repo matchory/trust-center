@@ -8,6 +8,7 @@
 		draggable,
 		dropTargetForElements
 	} from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
+	import { reworded } from '#lib/admin/announcer.svelte.ts';
 	import { guarded, submitGuard } from '#lib/admin/submit-guard.svelte.ts';
 	import { moveBefore, moveBy } from '#lib/admin/reorder.ts';
 	import {
@@ -186,13 +187,6 @@
 
 	let announcement = $state('');
 
-	// A live region is read when its text changes, so the same sentence twice (a
-	// full section refusing a second row) would be silent the second time. The
-	// trailing space changes the text and not what is read.
-	function announce(text: string) {
-		announcement = text === announcement ? `${text}\u00a0` : text;
-	}
-
 	let over = $state<{ id: string; edge: 'top' | 'bottom'; refused?: boolean } | null>(null);
 
 	// A move a full section refused: said where everyone sees it, since a drop
@@ -222,29 +216,33 @@
 	// Linked sections share one form, registered under this key.
 	const ALL = '*';
 
-	// Which form's order is on its way to the server.
+	// Which form's order is on its way to the server. Set only where the guard
+	// has let the submit go, so it cannot outlive one that sent nothing.
 	let posting: string | null = null;
 
 	function submitFor(formKey: string) {
-		return guarded(() => async ({ result, update }) => {
-			// The announcement said where the row landed; a refused or failed
-			// save means it did not, and the refusal notice says so instead.
-			if (result.type !== 'success') announcement = '';
-			try {
-				// A failure reloads the page's data too, which it does not by itself:
-				// the order on screen may be one the server has moved past (a stale
-				// tab), and the refusal has to stand beside the order as it is. Part
-				// of the submit, so every refusal reloads once, a repeated one too,
-				// and no move can start from the old order meanwhile.
-				await update({ refreshAll: true });
-			} finally {
-				posting = null;
-				if (formKey === ALL) pending = {};
-				else delete pending[formKey];
-				await tick();
-				if (refocus) handles[refocus]?.focus();
-				refocus = null;
-			}
+		return guarded(() => {
+			posting = formKey;
+			return async ({ result, update }) => {
+				// The announcement said where the row landed; a refused or failed
+				// save means it did not, and the refusal notice says so instead.
+				if (result.type !== 'success') announcement = '';
+				try {
+					// A failure reloads the page's data too, which it does not by itself:
+					// the order on screen may be one the server has moved past (a stale
+					// tab), and the refusal has to stand beside the order as it is. Part
+					// of the submit, so every refusal reloads once, a repeated one too,
+					// and no move can start from the old order meanwhile.
+					await update({ refreshAll: true });
+				} finally {
+					posting = null;
+					if (formKey === ALL) pending = {};
+					else delete pending[formKey];
+					await tick();
+					if (refocus) handles[refocus]?.focus();
+					refocus = null;
+				}
+			};
 		});
 	}
 
@@ -277,7 +275,7 @@
 		);
 		if (overfull && linked) {
 			fullNotice = linked.full(overfull[0]);
-			announce(fullNotice);
+			announcement = reworded(announcement, fullNotice);
 			return;
 		}
 		fullNotice = '';
@@ -306,19 +304,17 @@
 		await tick();
 		if (keepFocus) handles[id]?.focus();
 		const formKey = linked ? ALL : place.sectionId;
-		// Another submit took the page's one turn since this move was allowed. If
-		// it was this form's, it was sent with this move in it. If not, the guard
-		// would drop this one and nothing would clear it: the row would stand in
-		// an order nobody saved, so the move is taken back.
-		if (submitGuard.busy) {
-			if (posting !== formKey) {
-				for (const sectionId of Object.keys(next)) delete pending[sectionId];
-				announcement = '';
-			}
-			return;
-		}
-		posting = formKey;
-		forms[formKey]?.requestSubmit();
+		if (!submitGuard.busy) forms[formKey]?.requestSubmit();
+		// Now under way with this move in it, unless another submit took the
+		// page's one turn since the move was allowed, or nothing was sent at all.
+		// Nothing would then clear the move: the row would stand in an order
+		// nobody saved, so it is taken back, and that is said.
+		if (posting === formKey) return;
+		for (const sectionId of Object.keys(next)) delete pending[sectionId];
+		announcement = reworded(announcement, m.admin_reorder_taken_back({ name: name(row) }));
+		// Putting the row back drops focus as moving it did.
+		await tick();
+		if (keepFocus) handles[id]?.focus();
 	}
 
 	/** Every section's order as it stands, to change one or two of. */
@@ -505,7 +501,7 @@
 	function foreignDrop(id: string, sectionId: string, beforeId: string | null) {
 		if (foreign!.accepts(id) === 'full') {
 			fullNotice = foreign!.full();
-			announce(fullNotice);
+			announcement = reworded(announcement, fullNotice);
 			return;
 		}
 		fullNotice = '';
@@ -742,7 +738,9 @@
 
 	<!-- A live region outside the table, so a screen reader hears where a row
 	     landed whichever way it was moved. -->
-	<p aria-live="polite" class="sr-only">{announcement}</p>
+	<p aria-live="polite" class="sr-only" data-testid="{testIdPrefix}-announcement">
+		{announcement}
+	</p>
 
 	<!-- One form per section, carrying its whole order: the operation takes the
 	     parent and every id under it, never a single move. Native POSTs, enhanced

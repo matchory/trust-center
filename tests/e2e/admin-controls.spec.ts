@@ -191,6 +191,28 @@ test.describe('controls list', () => {
 			);
 			expect(await orderIn(page, one.groupId)).toEqual([one.ids[0], one.ids[2], one.ids[1]]);
 			expect(await orderIn(page, two.groupId)).toEqual(two.ids);
+			await expect(page.getByTestId('control-announcement')).toHaveText(
+				`Maßnahme 3 ${two.suffix} wurde nicht verschoben. Bitte versuchen Sie es noch einmal.`
+			);
+
+			// A submit that sends nothing is taken back too, and holds up no later move.
+			const section = page.getByTestId(`control-section-${two.groupId}`);
+			await page.evaluate(() => {
+				const real = HTMLFormElement.prototype.requestSubmit;
+				HTMLFormElement.prototype.requestSubmit = function () {
+					HTMLFormElement.prototype.requestSubmit = real;
+				};
+			});
+			await section.getByTestId(`control-handle-${two.ids[1]}`).press('Alt+ArrowUp');
+			await expect(page.getByTestId('control-announcement')).toContainText(
+				`Maßnahme 2 ${two.suffix} wurde nicht verschoben.`
+			);
+			await expect(page.getByTestId(`control-handle-${two.ids[1]}`)).toBeFocused();
+			expect(await orderIn(page, two.groupId)).toEqual(two.ids);
+			await moved(page, () =>
+				section.getByTestId(`control-handle-${two.ids[1]}`).press('Alt+ArrowUp')
+			);
+			expect(await orderIn(page, two.groupId)).toEqual([two.ids[1], two.ids[0], two.ids[2]]);
 		} finally {
 			await fx.close();
 		}
@@ -531,6 +553,7 @@ test.describe('controls editor', () => {
 			await page.getByTestId('save-bar-discard').click();
 			await expect(bar).toHaveCount(0);
 			await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+			await expect(page.getByTestId('admin-announcement')).toHaveText('Änderungen verworfen.');
 		} finally {
 			await fx.close();
 		}
