@@ -9,9 +9,12 @@
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { forgetParam } from '#lib/portal/forget-param.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	forgetParam('confirmed');
 
 	let agreementsHref = $derived(localizePath('/access/agreements', data.locale));
 	let requestHref = $derived(localizePath('/request', data.locale));
@@ -55,6 +58,15 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_access_title()}</h1>
+	{#if data.confirmed}
+		<p
+			role="status"
+			data-testid="access-confirmed"
+			class="mt-3 max-w-[62ch] p-lead font-medium text-ink"
+		>
+			{m.portal_access_confirmed()}
+		</p>
+	{/if}
 	{#if hasRows && (sharedWith || data.expiresAt)}
 		<p data-testid="access-lead" class={PAGE_LEAD}>
 			{#if sharedWith}
@@ -226,7 +238,9 @@
 
 	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
 		{identified ? m.portal_access_watermark() : m.portal_access_watermark_address()}
-		<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
+		{#if data.hasGatedDocuments}
+			<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
+		{/if}
 	</p>
 {:else}
 	<!-- Names no reason: under review, declined and ended must look the same. -->
@@ -239,9 +253,11 @@
 		<p data-testid="access-empty" class="mt-2 max-w-[56ch] text-ink-muted">
 			{m.portal_access_nothing_body()}
 		</p>
-		<p class="mt-5">
-			<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
-		</p>
+		{#if data.hasGatedDocuments}
+			<p class="mt-5">
+				<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
+			</p>
+		{/if}
 		{#if data.branding.contactEmail}
 			<p data-testid="access-nothing-contact" class="mt-3 p-small text-ink-muted">
 				<ContactSentence email={data.branding.contactEmail} />

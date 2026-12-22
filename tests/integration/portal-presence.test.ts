@@ -3,6 +3,8 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
 	answerTranslation,
+	certification,
+	certificationTranslation,
 	control,
 	controlGroup,
 	controlGroupTranslation,
@@ -15,6 +17,7 @@ import {
 	updatePost,
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
+import { hasPublicCertification } from '../../src/lib/server/content/certifications';
 import { presentSections } from '../../src/lib/server/content/presence';
 import { insertAnswerCategory } from '../helpers/answers';
 
@@ -192,6 +195,32 @@ describe('presentSections', () => {
 				new Set(['documents'])
 			);
 			expect(await presentSections(tx, { locale: 'en', defaultLocale: 'en' })).toEqual(new Set());
+		});
+	});
+});
+
+describe('hasPublicCertification', () => {
+	it('counts a published certification only with a scope the page can show', async () => {
+		await inEmptyPortal(async (tx) => {
+			await tx.update(certification).set({ published: false });
+			const [row] = await tx
+				.insert(certification)
+				.values({
+					slug: `presence-${crypto.randomUUID()}`,
+					framework: 'ISO 27001',
+					published: true
+				})
+				.returning({ id: certification.id });
+			const scope = (locale: string) =>
+				tx
+					.insert(certificationTranslation)
+					.values({ certificationId: row!.id, locale, scope: 'Everything' });
+
+			expect(await hasPublicCertification(tx, LOCALES)).toBe(false);
+			await scope('fr');
+			expect(await hasPublicCertification(tx, LOCALES)).toBe(false);
+			await scope('en');
+			expect(await hasPublicCertification(tx, LOCALES)).toBe(true);
 		});
 	});
 });

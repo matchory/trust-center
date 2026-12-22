@@ -1,15 +1,15 @@
 <script lang="ts">
 	let {
 		name,
-		hasLogo,
-		hasDarkLogo,
+		logoUrl,
+		darkLogoUrl,
 		ground,
 		class: className,
 		testid
 	}: {
 		name: string;
-		hasLogo: boolean;
-		hasDarkLogo: boolean;
+		logoUrl: string | null;
+		darkLogoUrl: string | null;
 		ground: 'page' | 'dark';
 		class: string;
 		testid: string;
@@ -17,26 +17,21 @@
 </script>
 
 {#if ground === 'dark'}
-	{#if hasDarkLogo}
-		<img data-testid={testid} src="/api/branding/logo-dark" alt={name} class="block {className}" />
-	{:else if hasLogo}
-		<img
-			data-testid={testid}
-			src="/api/branding/logo"
-			alt={name}
-			class="p-logo-chip block {className}"
-		/>
+	{#if darkLogoUrl}
+		<img data-testid={testid} src={darkLogoUrl} alt={name} class="block {className}" />
+	{:else if logoUrl}
+		<img data-testid={testid} src={logoUrl} alt={name} class="p-logo-chip block {className}" />
 	{/if}
-{:else if hasLogo}
+{:else if logoUrl}
 	<picture>
-		{#if hasDarkLogo}
-			<source media="(prefers-color-scheme: dark)" srcset="/api/branding/logo-dark" />
+		{#if darkLogoUrl}
+			<source media="(prefers-color-scheme: dark)" srcset={darkLogoUrl} />
 		{/if}
 		<img
 			data-testid={testid}
-			src="/api/branding/logo"
+			src={logoUrl}
 			alt={name}
-			class="block {className}{hasDarkLogo ? '' : ' p-logo-chip-dark'}"
+			class="block {className}{darkLogoUrl ? '' : ' p-logo-chip-dark'}"
 		/>
 	</picture>
 {/if}

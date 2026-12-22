@@ -4,7 +4,12 @@ declare global {
 			message: string;
 			id?: string;
 			code?:
-				'search-throttled' | 'sign-in-failed' | 'role' | 'consent-not-yours' | 'account-disabled';
+				| 'search-throttled'
+				| 'subscription-link'
+				| 'sign-in-failed'
+				| 'role'
+				| 'consent-not-yours'
+				| 'account-disabled';
 			/** With `code: 'role'`: an `ADMIN_SECTIONS` path or a `REFUSED_PAGES` key. */
 			section?: string;
 			retry?: boolean;

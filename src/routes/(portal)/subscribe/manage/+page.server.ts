@@ -16,7 +16,8 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ setHeaders, url }) => {
-	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+	// Not `no-referrer`: a form then posts `Origin: null`, which is refused.
+	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'same-origin' });
 
 	// Before the token lookup: after `unsubscribe` redirects here the row is gone.
 	if (url.searchParams.get('gone') === '1' && !url.searchParams.has('token')) {
@@ -25,13 +26,17 @@ export const load: PageServerLoad = async ({ setHeaders, url }) => {
 
 	const token = url.searchParams.get('token') ?? '';
 	const found = await subscriptionByManageToken(getDb(), token);
-	if (!found) error(404, 'Not found');
+	// The same answer for an unknown token and a removed subscription, so a token says
+	// nothing about an address.
+	if (!found) error(404, { message: 'Not found', code: 'subscription-link' });
 
 	const config = getConfig();
 	return {
 		gone: false as const,
 		token,
-		topics: found.topics,
+		// Not `topics`: that key is the layout's.
+		chosen: found.topics,
+		saved: url.searchParams.get('saved') === '1',
 		selectedLocale: subscriptionLocale(found.locale, config.locales, config.defaultLocale),
 		availableLocales: [...config.locales]
 	};
@@ -46,7 +51,7 @@ export const actions: Actions = {
 	save: async (event) => {
 		const form = await event.request.formData();
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
-		if (!found) error(404, 'Not found');
+		if (!found) error(404, { message: 'Not found', code: 'subscription-link' });
 
 		const parsed = saveSchema.safeParse({
 			topics: form.getAll('topics').map(String),
@@ -69,13 +74,13 @@ export const actions: Actions = {
 			meta: { topicCount: parsed.data.topics.length, locale }
 		});
 
-		redirect(303, managePath(found.manageToken, locale));
+		redirect(303, `${managePath(found.manageToken, locale)}&saved=1`);
 	},
 
 	unsubscribe: async (event) => {
 		const form = await event.request.formData();
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
-		if (!found) error(404, 'Not found');
+		if (!found) redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));
 
 		await unsubscribe(getDb(), found.id);
 

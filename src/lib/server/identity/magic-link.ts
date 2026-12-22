@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { localizePath } from '../../i18n/locale';
 import { magicLink } from '../db/schema';
 import type { MagicLinkPurpose } from '../db/schema';
 import type { Db } from '../db';
@@ -29,6 +30,18 @@ export async function issueMagicLink(
 	});
 
 	return { token, expiresAt };
+}
+
+/** The purpose is for the page's wording only: `consumeMagicLink` matches on the stored one. */
+export function magicLinkUrl(
+	baseUrl: string,
+	locale: string,
+	link: { token: string; purpose: MagicLinkPurpose }
+): string {
+	return `${baseUrl}${localizePath(
+		`/access/verify?token=${encodeURIComponent(link.token)}&purpose=${link.purpose}`,
+		locale
+	)}`;
 }
 
 /** One conditional UPDATE: SELECT-then-UPDATE would let two requests consume the same token. */

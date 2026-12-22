@@ -84,7 +84,7 @@
 								class="mt-0.5 shrink-0 text-ink-muted group-open:rotate-180"
 							/>
 						</summary>
-						<div class="max-w-[62ch] px-5 pr-14 pb-5 whitespace-pre-line">{item.answer}</div>
+						<div class="max-w-[62ch] px-5 pt-2 pr-14 pb-5 whitespace-pre-line">{item.answer}</div>
 					</details>
 				{/each}
 			</div>

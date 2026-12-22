@@ -1,7 +1,5 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
-import type { DocumentTier } from '#lib/content-types.ts';
-import { localizePath } from '#lib/i18n/locale.ts';
 import { defaultGrantDays } from '#lib/server/access/grants.ts';
 import { refusesPersonalEmail, responseTimeDays } from '#lib/server/access/portal-settings.ts';
 import {
@@ -10,16 +8,19 @@ import {
 	submitRequest
 } from '#lib/server/access/requests.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { magicLinkUrl } from '#lib/server/identity/magic-link.ts';
 import { requestSignInLink } from '#lib/server/identity/requester.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { listPortalDocuments } from '#lib/server/content/documents.ts';
+import { hasGatedDocuments, listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
+import type { RequestGroup } from '#lib/portal/request-groups.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -28,7 +29,7 @@ const PRIVATE = { 'cache-control': 'private, no-store' };
 export const load: PageServerLoad = async ({ locals, request, setHeaders, url }) => {
 	// Not after a POST: the action has already set this header, and setting it twice throws.
 	if (request.method === 'GET' || request.method === 'HEAD') {
-		setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+		setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 	}
 
 	const db = getDb();
@@ -43,41 +44,45 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 
 	// `requestableDocuments` is what `submitRequest` accepts; `listed` only lends order and titles.
 	const byId = new Map(requestable.map((doc) => [doc.id, doc]));
-	const ordered = listed
-		.flatMap((category) => category.documents)
-		.filter((doc) => byId.has(doc.id));
-	const placed = new Set(ordered.map((doc) => doc.id));
-	const documents: {
-		id: string;
-		slug: string;
-		title: string;
-		summary: string | null;
-		tier: DocumentTier;
-	}[] = [
-		...ordered.map((doc) => ({
-			id: doc.id,
-			slug: doc.slug,
-			title: doc.title,
-			summary: doc.summary,
-			tier: doc.tier
-		})),
-		...requestable
-			.filter((doc) => !placed.has(doc.id))
-			.map((doc) => ({
+	const groups: RequestGroup[] = listed
+		.map((category) => ({
+			id: category.id,
+			name: category.name,
+			lang: category.isNameFallback ? category.nameLocale : null,
+			documents: category.documents
+				.filter((doc) => byId.has(doc.id))
+				.map((doc) => ({
+					id: doc.id,
+					slug: doc.slug,
+					title: doc.title,
+					summary: doc.summary,
+					tier: doc.tier
+				}))
+		}))
+		.filter((group) => group.documents.length > 0);
+	const placed = new Set(groups.flatMap((group) => group.documents.map((doc) => doc.id)));
+	const unplaced = requestable.filter((doc) => !placed.has(doc.id));
+	if (unplaced.length > 0) {
+		groups.push({
+			id: 'other',
+			name: null,
+			lang: null,
+			documents: unplaced.map((doc) => ({
 				id: doc.id,
 				slug: doc.slug,
 				title: doc.title,
 				summary: null,
 				tier: doc.requiresAgreement ? ('nda' as const) : ('request' as const)
 			}))
-	];
+		});
+	}
 
 	const asked = url.searchParams.getAll('document');
 	const preselected = asked.length === 1 && byId.has(asked[0]!) ? asked[0]! : null;
 
 	return {
 		resume: url.searchParams.get('resume') === '1',
-		documents,
+		groups,
 		preselected,
 		linkTtlMinutes: config.magicLinkTtlMinutes,
 		grantDays,
@@ -163,6 +168,11 @@ export const actions: Actions = {
 			if (!limited.allowed) return fail<RequestFailure>(429, { field: 'throttled', ...echo });
 		}
 
+		// After the limiters, so posting this in a loop still spends the budget.
+		if (!(await hasGatedDocuments(db))) {
+			return fail<RequestFailure>(409, { field: 'none', ...echo });
+		}
+
 		try {
 			const { requestId, magicLinkToken } = await submitRequest(db, {
 				email: parsed.data.email,
@@ -175,16 +185,16 @@ export const actions: Actions = {
 				linkTtlMinutes: config.magicLinkTtlMinutes
 			});
 
-			const url = `${config.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(magicLinkToken)}`,
-				event.locals.locale
-			)}`;
+			const url = magicLinkUrl(config.baseUrl, event.locals.locale, {
+				token: magicLinkToken,
+				purpose: 'verify_request'
+			});
 
 			await enqueueEmail(db, {
 				to: parsed.data.email,
 				template: 'verify_request',
 				locale: event.locals.locale,
-				payload: { url }
+				payload: { url, linkTtlMinutes: config.magicLinkTtlMinutes }
 			});
 
 			await recordEvent(db, {
@@ -241,16 +251,16 @@ export const actions: Actions = {
 		});
 
 		if (issued) {
-			const url = `${config.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(issued.token)}`,
-				issued.locale
-			)}`;
+			const url = magicLinkUrl(config.baseUrl, issued.locale, {
+				token: issued.token,
+				purpose: 'sign_in'
+			});
 
 			await enqueueEmail(db, {
 				to: parsed.data.email,
 				template: 'sign_in',
 				locale: issued.locale,
-				payload: { url }
+				payload: { url, linkTtlMinutes: config.magicLinkTtlMinutes }
 			});
 		}
 

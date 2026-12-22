@@ -7,9 +7,8 @@
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import { PAGE_HEADER, PAGE_LEAD, PORTAL_INPUT_CLASS } from '#lib/components/portal/styles.ts';
 	import Button from '#lib/components/ui/Button.svelte';
-	import { UPDATE_KINDS } from '#lib/content-types.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { updateKindDescription, updateKindLabel } from '#lib/portal/words.ts';
+	import { updateKindDescription, updateKindTopic } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -50,7 +49,11 @@
 		{/if}
 	</header>
 
-	{#if !data.mailOff}
+	{#if !data.mailOff && data.topics.length === 0}
+		<p data-testid="subscribe-nothing" class="max-w-[62ch] p-lead text-ink-muted">
+			{m.portal_subscribe_nothing()}
+		</p>
+	{:else if !data.mailOff}
 		<form method="POST" use:enhance class="mb-12 grid max-w-[624px] gap-10">
 			<section>
 				<h2 id="{id}-topics" class="p-group">{m.portal_subscribe_topics_title()}</h2>
@@ -63,12 +66,12 @@
 					aria-describedby="{id}-topics-hint{form?.field === 'topics' ? ` ${id}-topics-error` : ''}"
 					class="grid gap-2"
 				>
-					{#each UPDATE_KINDS as topic (topic)}
+					{#each data.topics as topic (topic)}
 						<ChoiceCard
 							name="topics"
 							value={topic}
-							checked={(refused?.topics ?? UPDATE_KINDS).includes(topic)}
-							title={updateKindLabel(topic)}
+							checked={(refused?.topics ?? data.topics).includes(topic)}
+							title={updateKindTopic(topic)}
 							description={updateKindDescription(topic)}
 							data-testid="subscribe-topic-{topic}"
 						/>

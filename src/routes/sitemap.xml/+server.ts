@@ -1,8 +1,8 @@
 import { getConfig } from '#lib/server/config/index.ts';
-import { presentSections } from '#lib/server/content/presence.ts';
-import { getDb } from '#lib/server/db/instance.ts';
+import { portalShell } from '#lib/server/content/portal-shell.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
+import type { PortalShell } from '#lib/portal/shell.ts';
 import type { RequestHandler } from './$types';
 
 const escapeXml = (value: string) =>
@@ -19,24 +19,25 @@ const escapeXml = (value: string) =>
 	);
 
 export const GET: RequestHandler = async ({ setHeaders }) => {
-	const { baseUrl, locales, defaultLocale } = getConfig();
-	const db = getDb();
-	const present = new Map(
-		await Promise.all(
-			locales.map(
-				async (locale) => [locale, await presentSections(db, { locale, defaultLocale })] as const
-			)
-		)
+	const { baseUrl, locales } = getConfig();
+	const shells = await Promise.all(
+		locales.map(async (locale) => ({ locale, ...(await portalShell(locale)) }))
 	);
+	const localesWhere = (offered: (shell: PortalShell) => boolean) =>
+		shells.filter(offered).map((shell) => shell.locale);
 
+	// The token-bearing pages stay out: they carry a credential in their query string.
 	const paths: { path: string; locales: readonly string[] }[] = [
 		{ path: '/', locales },
 		...PORTAL_SECTIONS.map((section) => ({
 			path: section.path,
-			locales: locales.filter((locale) => present.get(locale)?.has(section.key))
+			locales: localesWhere((shell) => shell.sections.includes(section.key))
 		})),
-		{ path: '/subscribe', locales },
-		{ path: '/request', locales }
+		{
+			path: '/subscribe',
+			locales: localesWhere((shell) => !shell.mailOff && shell.topics.length > 0)
+		},
+		{ path: '/request', locales: localesWhere((shell) => shell.hasGatedDocuments) }
 	];
 
 	const urls = paths

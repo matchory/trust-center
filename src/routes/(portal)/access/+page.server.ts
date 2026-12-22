@@ -81,6 +81,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		unavailable,
 		readyCount: ready.length,
 		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES,
-		bundleBusy: url.searchParams.get('bundle') === 'busy'
+		bundleBusy: url.searchParams.get('bundle') === 'busy',
+		confirmed: url.searchParams.get('confirmed') === '1'
 	};
 };

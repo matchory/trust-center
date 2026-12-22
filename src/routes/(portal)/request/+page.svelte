@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ContactSentence from '#lib/components/portal/ContactSentence.svelte';
 	import MailOffNotice from '#lib/components/portal/MailOffNotice.svelte';
 	import RequestForm from '#lib/components/portal/RequestForm.svelte';
 	import RequestSubmitted from '#lib/components/portal/RequestSubmitted.svelte';
@@ -6,6 +7,7 @@
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StepsPanel from '#lib/components/portal/StepsPanel.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { linkLifetime } from '#lib/portal/lifetime.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -13,14 +15,13 @@
 
 	let requestPath = $derived(localizePath('/request', data.locale));
 
-	let lifetime = $derived(
-		data.linkTtlMinutes >= 60 && data.linkTtlMinutes % 60 === 0
-			? m.portal_request_hours({ count: data.linkTtlMinutes / 60 })
-			: m.portal_request_minutes({ count: data.linkTtlMinutes })
-	);
+	let lifetime = $derived(linkLifetime(data.linkTtlMinutes));
 
 	let retry = $derived(m.portal_request_help_retry({ link: '\u0001' }).split('\u0001'));
 
+	// The list on screen can be older than the refusal: the page is cached.
+	let noneLeft = $derived(form?.field === 'none');
+	let offered = $derived(data.groups.length > 0 && !noneLeft);
 	let refused = $derived(form?.field !== undefined ? form : null);
 	let resumeRefused = $derived(form?.resumeField ?? null);
 
@@ -122,19 +123,22 @@
 		<div class="mt-4"><MailOffNotice contactEmail={data.branding.contactEmail} /></div>
 	</header>
 {:else}
+	{#if data.resume}
+		<div class="mb-14 grid gap-8 border-b border-line pt-4 pb-14">
+			<header>
+				<h1 class="max-w-[26ch] p-title text-balance">{m.resume_notice_title()}</h1>
+				<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
+					{m.resume_notice_body()}
+					{#if offered}{m.resume_notice_otherwise()}{/if}
+				</p>
+			</header>
+			<ResumeForm refusedField={resumeRefused} introduced />
+		</div>
+	{/if}
 	<div class={LAYOUT}>
 		<div class="grid gap-14">
 			{#if data.resume}
-				<div class="grid gap-8">
-					<header>
-						<h1 class="max-w-[18ch] p-title text-balance">{m.resume_notice_title()}</h1>
-						<p data-testid="resume-notice" class="mt-4 max-w-[50ch] p-lead text-ink-muted">
-							{m.resume_notice_body()}
-						</p>
-					</header>
-					<ResumeForm refusedField={resumeRefused} />
-				</div>
-				<header class="-mb-2 border-t border-line pt-10">
+				<header class="-mb-2">
 					<h2 class="p-section">{m.portal_request_title()}</h2>
 				</header>
 			{:else}
@@ -143,28 +147,48 @@
 				</header>
 			{/if}
 
-			<RequestForm
-				documents={data.documents}
-				preselected={data.preselected}
-				{refused}
-				refusesPersonalEmail={data.refusesPersonalEmail}
-				privacyUrl={data.branding.privacyUrl}
-			/>
-		</div>
-
-		<div class="grid gap-5">
-			<StepsPanel
-				data-testid="request-steps"
-				title={m.portal_request_steps_title()}
-				steps={steps(false)}
-			/>
-			{#if !data.resume}
-				<p class="px-1 p-small text-ink-muted">
-					{m.portal_request_again()}
-					<a href="#resume" class="p-link">{m.portal_request_again_link()}</a>
-				</p>
+			{#if offered}
+				<RequestForm
+					groups={data.groups}
+					preselected={data.preselected}
+					{refused}
+					refusesPersonalEmail={data.refusesPersonalEmail}
+					privacyUrl={data.branding.privacyUrl}
+				/>
+			{:else}
+				<div
+					data-testid="request-none"
+					tabindex="-1"
+					class="grid gap-3"
+					{@attach (node) => {
+						if (noneLeft) node.focus();
+					}}
+				>
+					<p class="max-w-[56ch] p-lead text-ink-muted">{m.portal_request_none_body()}</p>
+					{#if data.branding.contactEmail}
+						<p class="p-small text-ink-muted">
+							<ContactSentence email={data.branding.contactEmail} />
+						</p>
+					{/if}
+				</div>
 			{/if}
 		</div>
+
+		{#if offered}
+			<div class="grid gap-5">
+				<StepsPanel
+					data-testid="request-steps"
+					title={m.portal_request_steps_title()}
+					steps={steps(false)}
+				/>
+				{#if !data.resume}
+					<p class="px-1 p-small text-ink-muted">
+						{m.portal_request_again()}
+						<a href="#resume" class="p-link">{m.portal_request_again_link()}</a>
+					</p>
+				{/if}
+			</div>
+		{/if}
 	</div>
 
 	{#if !data.resume}

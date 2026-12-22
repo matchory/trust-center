@@ -14,10 +14,11 @@ import {
 	subscribe,
 	subscriptionLocale
 } from '#lib/server/subscriptions/index.ts';
+import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ setHeaders }) => {
-	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
+	setHeaders({ 'cache-control': PORTAL_CACHE_CONTROL });
 };
 
 type SubscribeFailure = { field: string; topics: UpdateKind[]; email: string };
@@ -90,7 +91,8 @@ export const actions: Actions = {
 				url: `${config.baseUrl}${localizePath(
 					`/subscribe/confirm?token=${encodeURIComponent(result.confirmToken)}`,
 					event.locals.locale
-				)}`
+				)}`,
+				linkTtlMinutes: config.magicLinkTtlMinutes
 			}
 		});
 

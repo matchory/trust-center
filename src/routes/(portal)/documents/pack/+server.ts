@@ -22,7 +22,12 @@ export const POST: RequestHandler = async (event) => {
 	const fileIds = await packFileIds(event, ip);
 
 	const release = claimPublicPackSlot();
-	if (!release) redirect(303, `${localizePath('/', locals.locale)}?pack=busy`);
+	if (!release) {
+		// A named page, never a path from the form: that would be an open redirect.
+		const from = (await request.formData().catch(() => null))?.get('from');
+		const back = from === 'documents' ? '/documents' : '/';
+		redirect(303, `${localizePath(back, locals.locale)}?pack=busy`);
+	}
 
 	let bundle;
 	try {

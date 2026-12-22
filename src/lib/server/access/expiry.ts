@@ -4,9 +4,8 @@ import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
 import { grantAgreements } from '../nda/acceptance';
 import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
-import { issueMagicLink } from '../identity/magic-link';
+import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
-import { localizePath } from '../../i18n/locale';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
 
@@ -301,10 +300,7 @@ export async function announceStartedGrant(
 		template: grant.requestId ? 'request_approved' : 'access_started',
 		locale: grant.locale,
 		payload: {
-			url: `${options.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(token)}`,
-				grant.locale
-			)}`,
+			url: magicLinkUrl(options.baseUrl, grant.locale, { token, purpose: 'sign_in' }),
 			documentCount: await countGrantDocuments(db, grantId, { locales: options.locales }),
 			expiresAt: grant.expiresAt.toISOString().slice(0, 10),
 			linkTtlMinutes: options.linkTtlMinutes

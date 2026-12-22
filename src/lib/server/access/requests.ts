@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
-import { localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import { groupByKey } from '../collections';
 import {
@@ -14,7 +13,7 @@ import {
 	requester,
 	staffUser
 } from '../db/schema';
-import { issueMagicLink } from '../identity/magic-link';
+import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { domainOf, findOrCreateInvitedRequester, unlessPurged } from '../identity/requester';
 import { activateGrants } from '../nda/activation';
 import { defaultTemplateId } from '../nda/settings';
@@ -730,10 +729,10 @@ export async function inviteRequester(
 			template: 'invite',
 			locale: input.locale,
 			payload: {
-				url: `${input.baseUrl}${localizePath(
-					`/access/verify?token=${encodeURIComponent(outcome.token)}`,
-					input.locale
-				)}`,
+				url: magicLinkUrl(input.baseUrl, input.locale, {
+					token: outcome.token,
+					purpose: 'sign_in'
+				}),
 				organization: input.organizationName,
 				documentCount,
 				linkTtlMinutes: input.linkTtlMinutes

@@ -94,7 +94,7 @@ test("a requester's name, company, address and justification stay out of audit m
 
 	await page.goto(await lastMailUrl(db, EMAIL, 'verify_request'));
 	await page.getByTestId('verify-confirm').click();
-	await page.waitForURL(/\/en\/access$/);
+	await page.waitForURL(/\/en\/access(\?confirmed=1)?$/);
 
 	const href = await page.getByTestId(`access-download-${SLUG}`).getAttribute('href');
 	expect(href).toBeTruthy();

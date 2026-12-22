@@ -38,7 +38,7 @@
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_search_title()}</h1>
 	<div class="mt-6 max-w-[560px]" data-testid="search-form">
-		<SearchField action={localizePath('/search', data.locale)} value={data.query} />
+		<SearchField action={localizePath('/search', data.locale)} value={data.query} hideLabel />
 	</div>
 </header>
 

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -51,12 +52,21 @@ const schema = z.object({
 
 export type Branding = z.infer<typeof schema>;
 
+/** A digest of the storage key, never the key itself: page data must not carry one. */
+export function logoVersion(storageKey: string): string {
+	return createHash('sha256').update(storageKey).digest('hex').slice(0, 12);
+}
+
+function logoUrl(path: string, storageKey: string | null): string | null {
+	return storageKey === null ? null : `${path}?v=${logoVersion(storageKey)}`;
+}
+
 export function pageBranding(branding: Branding) {
 	const { logoStorageKey, darkLogoStorageKey, fonts, ...rest } = branding;
 	return {
 		...rest,
-		hasLogo: logoStorageKey !== null,
-		hasDarkLogo: darkLogoStorageKey !== null,
+		logoUrl: logoUrl('/api/branding/logo', logoStorageKey),
+		darkLogoUrl: logoUrl('/api/branding/logo-dark', darkLogoStorageKey),
 		fontWeights: FONT_WEIGHTS.filter((weight) => fonts[weight] !== undefined)
 	};
 }

@@ -12,6 +12,7 @@ import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import { expect, test, type Page } from './fixtures';
 import { awaitHydration } from '../helpers/hydration';
+import { publishRequestableDocument } from '../helpers/access';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -21,12 +22,20 @@ if (!databaseUrl) {
 let db: Db;
 let closeDb: () => Promise<void>;
 
-test.beforeAll(() => {
+let unpublish: (() => Promise<void>) | undefined;
+
+// The request form is offered only while a gated document is published.
+test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	unpublish = await publishRequestableDocument(db);
 });
 
 test.afterAll(async () => {
-	await closeDb();
+	try {
+		await unpublish?.();
+	} finally {
+		await closeDb();
+	}
 });
 
 async function fillAndSubmit(page: Page, email: string) {

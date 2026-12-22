@@ -132,7 +132,7 @@ async function signIn(
 	await page.getByTestId('verify-confirm').click();
 
 	// A caller's `page.goto` would cancel the pending verification POST and arrive with no session.
-	await page.waitForURL(new RegExp(`/${locale}/access$`));
+	await page.waitForURL(new RegExp(`/${locale}/access(\\?confirmed=1)?$`));
 
 	return email;
 }
@@ -148,7 +148,7 @@ test('a verified requester lands on the portal and sees the granted document', a
 }) => {
 	const email = await signIn(page, AUTO_DOMAIN);
 
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 	await expect(page.getByTestId('access-identity')).toContainText(email);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toBeVisible();
 	await expect(page.getByTestId('access-download-portal-gated-fixture')).toBeVisible();
@@ -162,7 +162,7 @@ test('a verified requester lands on the portal and sees the granted document', a
 
 test('switching locale keeps the requester signed in', async ({ page, context }) => {
 	await signIn(page, AUTO_DOMAIN);
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.getByTestId('locale-switch-en').click();
 
@@ -186,8 +186,17 @@ test('the gated portal is never cached', async ({ page }) => {
 test('a requester whose request is still pending sees no documents', async ({ page }) => {
 	await signIn(page, `portal-pending-${Date.now()}.example`, 'de', { track: true });
 
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
+	await expect(page.getByTestId('access-confirmed')).toHaveText(
+		'Ihre E-Mail-Adresse ist bestätigt.'
+	);
+	await expect(page.getByTestId('access-empty')).toHaveText(
+		'Sobald ein Dokument für Sie verfügbar ist, erscheint es hier.'
+	);
 	await expect(page).toHaveURL(/\/de\/access$/);
+	await page.reload();
 	await expect(page.getByTestId('access-empty')).toBeVisible();
+	await expect(page.getByTestId('access-confirmed')).toHaveCount(0);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toHaveCount(0);
 });
 
@@ -225,7 +234,7 @@ test('a spent verification link cannot be replayed', async ({ page }) => {
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
@@ -620,12 +629,12 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 		locale: 'en',
 		linkTtlMinutes: 60
 	});
-	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}`;
+	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}&purpose=verify_request`;
 
 	await page.goto(url);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm your email address');
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/en\/access$/);
+	await expect(page).toHaveURL(/\/en\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();

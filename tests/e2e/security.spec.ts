@@ -261,9 +261,10 @@ test('the token-bearing pages are not cacheable, and the subscribe form still is
 	for (const path of ['/de/subscribe/confirm?token=x', '/de/subscribe/manage?token=x']) {
 		const response = await request.get(path);
 		expect(response.headers()['cache-control'], `${path} must be no-store`).toContain('no-store');
-		expect(response.headers()['referrer-policy'], `${path} must send no referrer`).toBe(
-			'no-referrer'
-		);
+		expect(
+			response.headers()['referrer-policy'],
+			`${path} must tell no other site its address`
+		).toBe('same-origin');
 	}
 
 	// Without this, `no-store` on the whole subtree would pass.

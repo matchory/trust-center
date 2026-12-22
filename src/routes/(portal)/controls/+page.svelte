@@ -14,6 +14,8 @@
 	let documentsPath = $derived(localizePath('/documents', data.locale));
 
 	const WIDE = REGISTER_WIDE;
+	const STATUS = 'min-[600px]:w-40 min-[900px]:w-44';
+	const EVIDENCE = `${WIDE} min-[900px]:w-64`;
 </script>
 
 <Seo
@@ -31,7 +33,7 @@
 </header>
 
 {#each data.groups as group (group.id)}
-	<section class="mb-12" data-testid="control-group-{group.slug}">
+	<section id="group-{group.slug}" class="mb-12" data-testid="control-group-{group.slug}">
 		<div class="mb-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
 			<h2 class="flex flex-wrap items-baseline gap-x-3 p-group">
 				{group.name}
@@ -54,9 +56,9 @@
 			caption={group.name}
 			columns={[
 				{ key: 'control', label: m.portal_controls_col_control() },
-				{ key: 'status', label: m.portal_controls_col_status() },
+				{ key: 'status', label: m.portal_controls_col_status(), class: STATUS },
 				...(group.hasEvidence
-					? [{ key: 'evidence', label: m.portal_controls_col_evidence(), class: WIDE }]
+					? [{ key: 'evidence', label: m.portal_controls_col_evidence(), class: EVIDENCE }]
 					: [])
 			]}
 		>
@@ -80,13 +82,13 @@
 							</span>
 						{/if}
 					</td>
-					<td class="whitespace-nowrap">
+					<td class="whitespace-nowrap {STATUS}">
 						<StatusPill tone={CONTROL_STATUS_TONE[item.status]}>
 							{controlStatusLabel(item.status)}
 						</StatusPill>
 					</td>
 					{#if group.hasEvidence}
-						<td class={WIDE}>
+						<td class={EVIDENCE}>
 							{#each item.evidence as evidence (evidence.id)}
 								<a href="{documentsPath}#document-{evidence.slug}" class="p-link block">
 									{evidence.title}

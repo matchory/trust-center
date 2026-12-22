@@ -319,8 +319,10 @@
 	a[data-variant][data-size='md'],
 	button[data-variant][data-size='md'] {
 		gap: 8px;
-		padding: 10px 18px;
+		min-height: 44px;
+		padding: 9px 18px;
 		font-size: 15px;
+		line-height: 24px;
 	}
 
 	.p-card {
