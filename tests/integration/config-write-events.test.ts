@@ -367,7 +367,7 @@ it('a label save over a change made since the page loaded is refused as stale', 
 		status: 409,
 		data: { message: 'stale' }
 	});
-	expect(await row('label', id)).toMatchObject([{ name: key, description: 'Zeile 1\r\nZeile 2' }]);
+	expect(await row('label', id)).toMatchObject([{ name: key, description: 'Zeile 1\nZeile 2' }]);
 	expect(await eventsOf('label.updated', id)).toBe(1);
 
 	// A form without what it loaded is not this page's, and cannot be checked.
