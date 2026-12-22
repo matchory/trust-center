@@ -67,25 +67,25 @@ export const actions: Actions = {
 		// and is refused when taken, never changed.
 		const typed = String(form.get('key') ?? '').trim() !== '';
 
-		let id: string;
-		let key = parsed.data.key;
 		try {
-			if (typed) id = await createLabel(db, parsed.data);
-			else ({ id, key } = await createLabelFromName(db, parsed.data));
+			await db.transaction(async (tx) => {
+				const { id, key } = typed
+					? { id: await createLabel(tx, parsed.data), key: parsed.data.key }
+					: await createLabelFromName(tx, parsed.data);
+				await recordEvent(tx, {
+					action: 'label.created',
+					actor: { type: 'staff', id: staff.id },
+					subjectType: 'label',
+					subjectId: id,
+					ip: clientIp(event) ?? undefined,
+					meta: { key, name: parsed.data.name }
+				});
+			});
 		} catch (cause) {
 			const failure = duplicateFail(cause, 'key');
 			failure.data.values = typedValues(form);
 			return failure;
 		}
-
-		await recordEvent(db, {
-			action: 'label.created',
-			actor: { type: 'staff', id: staff.id },
-			subjectType: 'label',
-			subjectId: id,
-			ip: clientIp(event) ?? undefined,
-			meta: { key, name: parsed.data.name }
-		});
 
 		// The list without `?new`: the form closes and the new label is in it.
 		redirect(303, localizePath('/admin/labels', event.locals.locale));
@@ -102,7 +102,19 @@ export const actions: Actions = {
 
 		let deleted: boolean;
 		try {
-			deleted = await deleteLabel(db, parsed.data);
+			deleted = await db.transaction(async (tx) => {
+				// Nothing transitioned, so nothing is narrated — the log is append-only
+				// and an event describing a deletion that did not happen is permanent.
+				if (!(await deleteLabel(tx, parsed.data))) return false;
+				await recordEvent(tx, {
+					action: 'label.deleted',
+					actor: { type: 'staff', id: staff.id },
+					subjectType: 'label',
+					subjectId: parsed.data,
+					ip: clientIp(event) ?? undefined
+				});
+				return true;
+			});
 		} catch (cause) {
 			// The same shape a group in use uses: 409, and the form says why.
 			if (cause instanceof LabelInUse)
@@ -110,18 +122,6 @@ export const actions: Actions = {
 			throw cause;
 		}
 
-		// Nothing transitioned, so nothing is narrated — the log is append-only
-		// and an event describing a deletion that did not happen is permanent.
-		if (!deleted) return { deleted: false };
-
-		await recordEvent(db, {
-			action: 'label.deleted',
-			actor: { type: 'staff', id: staff.id },
-			subjectType: 'label',
-			subjectId: parsed.data,
-			ip: clientIp(event) ?? undefined
-		});
-
-		return { deleted: true };
+		return { deleted };
 	}
 };

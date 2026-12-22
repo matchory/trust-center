@@ -94,60 +94,64 @@ export const actions: Actions = {
 		const personalEmail = form.has('refusesPersonalEmail');
 
 		const db = getDb();
-		const [previousResponseTime, previousPersonalEmail] = await Promise.all([
-			responseTimeDays(db),
-			refusesPersonalEmail(db)
-		]);
+		// Every setting and its event in one transaction: a save that failed half
+		// way would leave access deciding by a rule nobody is on record as setting.
+		await db.transaction(async (tx) => {
+			const [previousResponseTime, previousPersonalEmail] = await Promise.all([
+				responseTimeDays(tx),
+				refusesPersonalEmail(tx)
+			]);
 
-		await setDefaultGrantDays(db, grantDefaultDays.data);
-		await setDefaultTemplateId(db, parsedTemplateId.data);
-		await setAcceptanceScope(db, parsedScope.data);
-		await setAcceptanceDueDays(db, parsedDueDays.data);
+			await setDefaultGrantDays(tx, grantDefaultDays.data);
+			await setDefaultTemplateId(tx, parsedTemplateId.data);
+			await setAcceptanceScope(tx, parsedScope.data);
+			await setAcceptanceDueDays(tx, parsedDueDays.data);
 
-		// The values themselves, unlike branding's field-names-only rule: this is
-		// operator configuration, and "what did this deployment require, and for
-		// how long" is a question the log should be able to answer.
-		await recordEvent(db, {
-			action: 'settings.access.updated',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'access',
-			ip: clientIp(event) ?? undefined,
-			meta: {
-				grantDefaultDays: grantDefaultDays.data,
-				defaultTemplateId: parsedTemplateId.data,
-				acceptanceScope: parsedScope.data,
-				acceptanceDueDays: parsedDueDays.data
+			// The values themselves, unlike branding's field-names-only rule: this is
+			// operator configuration, and "what did this deployment require, and for
+			// how long" is a question the log should be able to answer.
+			await recordEvent(tx, {
+				action: 'settings.access.updated',
+				actor: { type: 'staff', id: event.locals.staff!.id },
+				subjectType: 'setting',
+				subjectId: 'access',
+				ip: clientIp(event) ?? undefined,
+				meta: {
+					grantDefaultDays: grantDefaultDays.data,
+					defaultTemplateId: parsedTemplateId.data,
+					acceptanceScope: parsedScope.data,
+					acceptanceDueDays: parsedDueDays.data
+				}
+			});
+
+			// One event per setting and only when it moved, so the log answers "when
+			// did the stated response time change" without a row per unrelated save.
+			const actor = { type: 'staff', id: event.locals.staff!.id } as const;
+
+			if (parsedResponseTime.data !== previousResponseTime) {
+				await setResponseTimeDays(tx, parsedResponseTime.data);
+				await recordEvent(tx, {
+					action: 'settings.access.response_time_set',
+					actor,
+					subjectType: 'setting',
+					subjectId: 'access',
+					ip: clientIp(event) ?? undefined,
+					meta: { responseTimeDays: parsedResponseTime.data }
+				});
+			}
+
+			if (personalEmail !== previousPersonalEmail) {
+				await setRefusesPersonalEmail(tx, personalEmail);
+				await recordEvent(tx, {
+					action: 'settings.access.personal_email_notice_set',
+					actor,
+					subjectType: 'setting',
+					subjectId: 'access',
+					ip: clientIp(event) ?? undefined,
+					meta: { refusesPersonalEmail: personalEmail }
+				});
 			}
 		});
-
-		// One event per setting and only when it moved, so the log answers "when
-		// did the stated response time change" without a row per unrelated save.
-		const actor = { type: 'staff', id: event.locals.staff!.id } as const;
-
-		if (parsedResponseTime.data !== previousResponseTime) {
-			await setResponseTimeDays(db, parsedResponseTime.data);
-			await recordEvent(db, {
-				action: 'settings.access.response_time_set',
-				actor,
-				subjectType: 'setting',
-				subjectId: 'access',
-				ip: clientIp(event) ?? undefined,
-				meta: { responseTimeDays: parsedResponseTime.data }
-			});
-		}
-
-		if (personalEmail !== previousPersonalEmail) {
-			await setRefusesPersonalEmail(db, personalEmail);
-			await recordEvent(db, {
-				action: 'settings.access.personal_email_notice_set',
-				actor,
-				subjectType: 'setting',
-				subjectId: 'access',
-				ip: clientIp(event) ?? undefined,
-				meta: { refusesPersonalEmail: personalEmail }
-			});
-		}
 
 		return { saved: true };
 	}

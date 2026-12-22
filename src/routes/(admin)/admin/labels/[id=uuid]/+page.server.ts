@@ -37,19 +37,30 @@ export const actions: Actions = {
 			});
 		}
 
-		const db = getDb();
-		const label = await getLabel(db, event.params.id);
-		if (!label) error(404, 'Not found');
-		// Only a row that is still there is recorded: the log is append-only.
-		if (!(await updateLabel(db, event.params.id, parsed.data))) error(404, 'Not found');
-		await recordEvent(db, {
-			action: 'label.updated',
-			actor: { type: 'staff', id: staff.id },
-			subjectType: 'label',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: { key: label.key, name: parsed.data.name }
+		// What the page loaded, which a label is checked by in place of a version.
+		// A form without it is not this page's, and is refused as a stale one is.
+		const stale = () =>
+			fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });
+		const name = form.get('_loadedName');
+		const description = form.get('_loadedDescription');
+		if (typeof name !== 'string' || typeof description !== 'string') return stale();
+
+		const saved = await getDb().transaction(async (tx) => {
+			const label = await updateLabel(tx, event.params.id, parsed.data, { name, description });
+			// Only a save that happened is recorded: the log is append-only.
+			if (typeof label === 'string') return label;
+			await recordEvent(tx, {
+				action: 'label.updated',
+				actor: { type: 'staff', id: staff.id },
+				subjectType: 'label',
+				subjectId: event.params.id,
+				ip: clientIp(event) ?? undefined,
+				meta: { key: label.key, name: parsed.data.name }
+			});
+			return 'saved';
 		});
+		if (saved === 'missing') error(404, 'Not found');
+		if (saved === 'stale') return stale();
 		return { saved: true };
 	}
 };

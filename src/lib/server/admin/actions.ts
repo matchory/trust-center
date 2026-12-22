@@ -157,7 +157,19 @@ export function saveMetaAction<S extends z.ZodType>(opts: SaveMetaOptions<S>) {
 
 		let found: boolean;
 		try {
-			found = await opts.update(db, event.params.id, data);
+			// The write and its event stand or fall together.
+			found = await db.transaction(async (tx) => {
+				if (!(await opts.update(tx, event.params.id, data))) return false;
+				await recordEvent(tx, {
+					action: resolveMetaAction(opts.type, data, opts.isPublished),
+					actor: { type: 'staff', id: event.locals.staff!.id },
+					subjectType: opts.subjectType ?? opts.type,
+					subjectId: event.params.id,
+					ip: clientIp(event) ?? undefined,
+					meta: opts.meta?.(data) ?? (data as Record<string, unknown>)
+				});
+				return true;
+			});
 		} catch (cause) {
 			// Renaming one row's slug onto another's is the same operator mistake
 			// as typing a taken one on a create form, and `fallbackField` already
@@ -165,15 +177,6 @@ export function saveMetaAction<S extends z.ZodType>(opts: SaveMetaOptions<S>) {
 			return duplicateFail(cause, opts.fallbackField);
 		}
 		if (!found) error(404, 'Not found');
-
-		await recordEvent(db, {
-			action: resolveMetaAction(opts.type, data, opts.isPublished),
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: opts.subjectType ?? opts.type,
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: opts.meta?.(data) ?? (data as Record<string, unknown>)
-		});
 
 		return { saved: true };
 	};

@@ -185,13 +185,21 @@ export const actions: Actions = {
 
 	remove: async (event) => {
 		const db = getDb();
-		// Read before the delete: the audit row is the only place a deleted group
-		// survives, and "what was in that group" is asked afterwards.
-		const group = await getGroup(db, event.params.id);
-		if (!group) redirect(303, localizePath(LIST, event.locals.locale));
-
 		try {
-			await deleteGroup(db, event.params.id);
+			await db.transaction(async (tx) => {
+				// Read before the delete: the audit row is the only place a deleted
+				// group survives, and "what was in that group" is asked afterwards.
+				const group = await getGroup(tx, event.params.id);
+				if (!group || !(await deleteGroup(tx, event.params.id))) return;
+				await recordEvent(tx, {
+					action: 'access_group.deleted',
+					actor: { type: 'staff', id: event.locals.staff!.id },
+					subjectType: 'access_group',
+					subjectId: event.params.id,
+					ip: clientIp(event) ?? undefined,
+					meta: { slug: group.slug, documentCount: group.documentCount }
+				});
+			});
 		} catch (cause) {
 			// A grant still names this group, and deleting it would silently
 			// narrow that grant. The operator revokes or re-scopes first.
@@ -199,15 +207,6 @@ export const actions: Actions = {
 				return fail<AdminActionFailure>(409, { field: 'id', message: 'precondition' });
 			throw cause;
 		}
-
-		await recordEvent(db, {
-			action: 'access_group.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_group',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: { slug: group.slug, documentCount: group.documentCount }
-		});
 
 		redirect(303, localizePath(LIST, event.locals.locale));
 	}

@@ -301,10 +301,17 @@ export async function groupGrantCount(db: Db, id: string): Promise<number> {
  * what NO ACTION raises. Both are the same fact — a row still references this
  * one — so both are matched, and neither reading depends on remembering which
  * clause a future column is declared with.
+ *
+ * Answers whether this call deleted it, so a caller records the deletion only
+ * then: of two at once, the second waits for the first and finds nothing.
  */
-export async function deleteGroup(db: Db, id: string): Promise<void> {
+export async function deleteGroup(db: Db, id: string): Promise<boolean> {
 	try {
-		await db.delete(accessGroup).where(eq(accessGroup.id, id));
+		const deleted = await db
+			.delete(accessGroup)
+			.where(eq(accessGroup.id, id))
+			.returning({ id: accessGroup.id });
+		return deleted.length > 0;
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {

@@ -27,7 +27,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { setting } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { themeIssueMessage } from '#lib/theme-issue-message.ts';
-import type { Actions, PageServerLoad } from './$types';
+import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 const issueView = (issue: ThemeIssue) => ({
 	field: issue.field,
@@ -127,6 +127,27 @@ function expectedVersion(form: FormData): Date | null | undefined {
 
 const stale = () => fail<AdminActionFailure>(409, { field: 'version', message: 'stale' });
 
+/** Writes what a removal leaves, with its event, or null when the page was stale. */
+const recordedRemoval = (
+	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
+	branding: Branding,
+	expectedUpdatedAt: Date | null,
+	{ changed, logoReplaced }: { changed: string[]; logoReplaced?: boolean }
+) =>
+	getDb().transaction(async (tx) => {
+		const updatedAt = await setBranding(tx, branding, { expectedUpdatedAt, renew: false });
+		if (updatedAt === null) return null;
+		await recordEvent(tx, {
+			action: 'settings.branding.updated',
+			actor: { type: 'staff', id: event.locals.staff!.id },
+			subjectType: 'setting',
+			subjectId: 'branding',
+			ip: clientIp(event) ?? undefined,
+			meta: { changed, logoReplaced }
+		});
+		return updatedAt;
+	});
+
 const LOGO_SLOTS = {
 	logo: { key: 'logoStorageKey', type: 'logoContentType' },
 	logoDark: { key: 'darkLogoStorageKey', type: 'darkLogoContentType' }
@@ -205,7 +226,26 @@ export const actions: Actions = {
 
 		let updatedAt: Date | null;
 		try {
-			updatedAt = await setBranding(db, branding, { expectedUpdatedAt: expected });
+			updatedAt = await db.transaction(async (tx) => {
+				const saved = await setBranding(tx, branding, { expectedUpdatedAt: expected });
+
+				// A save that changed nothing is still written, because saving is how
+				// security.txt is renewed (the page says so), but it is not an event: the
+				// log read "changed the appearance settings, 0 changes" for every such
+				// press, a record of something that did not happen.
+				const changed = changedFields(branding, current);
+				if (saved && (changed.length > 0 || logoReplaced)) {
+					await recordEvent(tx, {
+						action: 'settings.branding.updated',
+						actor: { type: 'staff', id: locals.staff!.id },
+						subjectType: 'setting',
+						subjectId: 'branding',
+						ip: clientIp(event) ?? undefined,
+						meta: { changed, logoReplaced }
+					});
+				}
+				return saved;
+			});
 		} catch (cause) {
 			await discard(written);
 			throw cause;
@@ -218,23 +258,6 @@ export const actions: Actions = {
 
 		// Only now that the setting points at the replacements.
 		await discard(replaced);
-
-		const changed = changedFields(branding, current);
-
-		// A save that changed nothing is still written, because saving is how
-		// security.txt is renewed (the page says so), but it is not an event: the
-		// log read "changed the appearance settings, 0 changes" for every such
-		// press, a record of something that did not happen.
-		if (changed.length > 0 || logoReplaced) {
-			await recordEvent(db, {
-				action: 'settings.branding.updated',
-				actor: { type: 'staff', id: locals.staff!.id },
-				subjectType: 'setting',
-				subjectId: 'branding',
-				ip: clientIp(event) ?? undefined,
-				meta: { changed, logoReplaced }
-			});
-		}
 
 		return { saved: true };
 	},
@@ -263,22 +286,13 @@ export const actions: Actions = {
 		const branding: Branding = { ...current, [fields.key]: null, [fields.type]: null };
 		// Not a save of the page, so security.txt is not renewed (the page says a
 		// save renews it).
-		const updatedAt = await setBranding(db, branding, {
-			expectedUpdatedAt: expected,
-			renew: false
+		const updatedAt = await recordedRemoval(event, branding, expected, {
+			changed: changedFields(branding, current),
+			logoReplaced: slot.data === 'logo'
 		});
 		if (updatedAt === null) return stale();
 		// Only now that the setting no longer points at it.
 		await discard([storageKey]);
-
-		await recordEvent(db, {
-			action: 'settings.branding.updated',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'branding',
-			ip: clientIp(event) ?? undefined,
-			meta: { changed: changedFields(branding, current), logoReplaced: slot.data === 'logo' }
-		});
 
 		// What the page needs to stay true without reloading its own data, which
 		// would drop the unsaved edits in the rest of the form: the new version,
@@ -313,21 +327,11 @@ export const actions: Actions = {
 			fontFaces: outcome.fontFaces,
 			googleFont: outcome.googleFont
 		};
-		const updatedAt = await setBranding(db, branding, {
-			expectedUpdatedAt: expected,
-			renew: false
+		const updatedAt = await recordedRemoval(event, branding, expected, {
+			changed: changedFields(branding, current)
 		});
 		if (updatedAt === null) return stale();
 		await discard(outcome.removed.map((face) => face.storageKey));
-
-		await recordEvent(db, {
-			action: 'settings.branding.updated',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'branding',
-			ip: clientIp(event) ?? undefined,
-			meta: { changed: changedFields(branding, current) }
-		});
 
 		return { removedFace: key, updatedAt };
 	}
