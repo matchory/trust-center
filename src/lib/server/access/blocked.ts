@@ -55,8 +55,8 @@ export async function blockedGrants(
 		owedAgreements(db, grantIsLive(now)),
 		listTemplates(db, locales)
 	]);
-	const requirements = [...owed].flatMap(([grantId, templateIds]) =>
-		templateIds.map((templateId) => ({ grantId, templateId }))
+	const requirements = [...owed].flatMap(([grantId, grant]) =>
+		grant.owed.map((templateId) => ({ grantId, templateId }))
 	);
 
 	const blockedById = new Map(

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessGrant, ndaTemplateVersion } from '../../src/lib/server/db/schema';
+import { accessGrant, accessGroup, ndaTemplateVersion } from '../../src/lib/server/db/schema';
 import { gateGrantBehind, seedAgreement, seedInertGrant, seedRequester } from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
@@ -50,7 +50,7 @@ async function inertGrant(): Promise<{ grantId: string; templateId: string; emai
 test('a grant has a detail view, and it holds what the narrow table sheds', async ({ page }) => {
 	// `GRANT-DETAIL-MISSING`: A9 sheds Firma and Erteilt "into the detail view",
 	// and until this route existed they were shed into nowhere.
-	const { grantId, email } = await inertGrant();
+	const { grantId, templateId, email } = await inertGrant();
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/grants/${grantId}`);
@@ -65,6 +65,16 @@ test('a grant has a detail view, and it holds what the narrow table sheds', asyn
 	// The frozen set, with each agreement's disposition — the half of a decision
 	// an auditor asks about.
 	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Erforderlich');
+	// And what it asks for now, from its documents rather than from that record.
+	await expect(page.getByTestId('grant-detail-current')).toContainText('Noch nicht zugestimmt');
+
+	await db
+		.update(accessGroup)
+		.set({ ndaTemplateId: null })
+		.where(eq(accessGroup.ndaTemplateId, templateId));
+	await gotoAdmin(page, `/en/admin/grants/${grantId}`);
+	await expect(page.getByTestId('grant-detail-current')).toHaveText('No agreement is needed.');
+	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Required');
 });
 
 test('a grant id that is not a uuid is a 404, not a 500', async ({ page }) => {

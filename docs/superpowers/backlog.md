@@ -200,6 +200,11 @@ derivation.
   decision (the list, the accept check, activation, the blocked badge and the gate agree) and a
   waiver under both mappings. Fixtures that recorded a requirement with no document behind it now
   put one behind it (`gateGrantBehind`).
+- A grant that can deliver nothing right now (its documents unpublished, or at the NDA tier with no
+  default agreement) owes nothing either, and is told apart: its term does not start, and
+  `grants:remind` sends no mail about it, does not close it and moves its deadline on
+  (`postponeUnaskedDeadlines`). The job also starts the grants that stopped owing anything. Each
+  start is an `access_grant.activated` event.
 
 ### Closed 2026-12-20
 

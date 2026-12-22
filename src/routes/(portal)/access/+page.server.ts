@@ -72,15 +72,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		name: titles.get(row.templateId)!
 	}));
 
-	// Listed only while something is left to sign: these rows link to the
-	// agreements page, and with nothing outstanding that page has nothing on it.
-	const waiting =
-		outstanding.length > 0
-			? await waitingDocumentList(db, requester.id, {
-					locale: locals.locale,
-					granted: granted.documents
-				})
-			: [];
+	const waiting = await waitingDocumentList(db, requester.id, {
+		locale: locals.locale,
+		locales: config.locales,
+		granted: granted.documents
+	});
 
 	// What `readyFileIds` zips: the rows with a file in this locale.
 	const ready = granted.documents.filter((row) => row.fileId !== null);

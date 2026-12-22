@@ -657,7 +657,7 @@ describe('the ready set', () => {
 		const handle = await db();
 		const holder = await seedHolder();
 		const ready = await seedFile({ position: 0 });
-		const waiting = await seedFile({ position: 1, tier: 'nda' });
+		const waiting = await seedFile({ position: 1, tier: 'request' });
 		await grant(holder, [ready.documentId]);
 
 		const { templateId } = await seedAgreement(handle, {
@@ -670,6 +670,16 @@ describe('the ready set', () => {
 		await handle
 			.insert(accessGrantDocument)
 			.values({ grantId: inert, documentId: waiting.documentId });
+		// What makes it wait: its group asks for the agreement now.
+		const { accessGroup, documentGroup } = await import('../../src/lib/server/db/schema');
+		const [group] = await handle
+			.insert(accessGroup)
+			.values({ slug: `bundle-gate-${randomUUID().slice(0, 8)}`, ndaTemplateId: templateId })
+			.returning({ id: accessGroup.id });
+		seeded.groups.push(group!.id);
+		await handle
+			.insert(documentGroup)
+			.values({ documentId: waiting.documentId, groupId: group!.id });
 
 		const granted = await grantedDocumentList(handle, holder.id, {
 			locale: 'de',
@@ -678,7 +688,11 @@ describe('the ready set', () => {
 		expect(readyFileIds(granted.documents)).toEqual([ready.fileId]);
 		expect(
 			(
-				await waitingDocumentList(handle, holder.id, { locale: 'de', granted: granted.documents })
+				await waitingDocumentList(handle, holder.id, {
+					locale: 'de',
+					locales: ['de', 'en'],
+					granted: granted.documents
+				})
 			).map((row) => row.documentId)
 		).toEqual([waiting.documentId]);
 	});

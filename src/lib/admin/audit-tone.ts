@@ -26,6 +26,8 @@ export type BadgeTone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
  */
 export const AUDIT_VERB_TONE = {
 	// Something came into being, was granted, or succeeded.
+	// A grant's term started.
+	activated: 'ok',
 	approved: 'ok',
 	asserted: 'ok',
 	auto_send_approved: 'ok',

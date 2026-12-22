@@ -102,6 +102,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedDenyRuleId'
 	],
 	'access_grant.revoked': [],
+	// The term started: `reason` is `agreements_accepted` or `no_agreement_needed`,
+	// and `templateIds` the agreements accepted, by the ids the console links.
+	'access_grant.activated': ['termDays', 'reason', 'templateIds'],
 	// No keys at all: the address that asked is the whole payload, and it is
 	// requester personal data, which §10 confines to ip/ua/actor_id — the three
 	// columns erasure can clear.

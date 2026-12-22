@@ -196,15 +196,8 @@ export const actions: Actions = {
 			}
 		}
 
-		// One acceptance can complete several grants — a prospect who asked twice
-		// before signing once — so this is a set operation, not a call about the
-		// grant that happened to send them here.
-		await activateGrants(db, requester.id, {
-			scope: await acceptanceScope(db),
-			locales: config.locales
-		});
-
-		// The typed name and the address are the requester's own data, so neither
+		// Before the activation it causes, so the log reads in that order. The
+		// typed name and the address are the requester's own data, so neither
 		// reaches `meta` — §10 keeps that to the identifiers a reader needs.
 		await recordEvent(db, {
 			action: 'nda_acceptance.recorded',
@@ -214,6 +207,14 @@ export const actions: Actions = {
 			ip: ip ?? undefined,
 			ua: event.request.headers.get('user-agent') ?? undefined,
 			meta: { templateId: event.params.templateId, versionId }
+		});
+
+		// One acceptance can complete several grants — a prospect who asked twice
+		// before signing once — so this is a set operation, not a call about the
+		// grant that happened to send them here.
+		await activateGrants(db, requester.id, {
+			scope: await acceptanceScope(db),
+			locales: config.locales
 		});
 
 		redirect(303, localizePath('/access/agreements', event.locals.locale));

@@ -1,26 +1,35 @@
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { createGroup, setDocumentGroups, updateGroup } from '../../src/lib/server/access/groups';
-import { agreementOwed, mayDownload } from '../../src/lib/server/access/grants';
+import {
+	agreementOwed,
+	documentsAwaitingAcceptance,
+	mayDownload
+} from '../../src/lib/server/access/grants';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessGrantAcceptance,
 	accessGrantDocument,
 	accessGroup,
+	auditEvent,
 	document,
 	documentCategory,
 	ndaAcceptance,
 	ndaTemplate,
 	ndaTemplateVersion,
+	outboundEmail,
 	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { outstandingAgreements, recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { grantRequirements, recordRequirements } from '../../src/lib/server/nda/requirements';
+import { settleWaitingGrants } from '../../src/lib/server/jobs';
+import { closeUnacceptedGrants, sendAcceptanceReminders } from '../../src/lib/server/access/expiry';
+import { defaultTemplateId, setDefaultTemplateId } from '../../src/lib/server/nda/settings';
 import { retireVersion } from '../../src/lib/server/nda/templates';
 import {
 	seedAgreement,
@@ -66,6 +75,16 @@ afterEach(async () => {
 		.delete(accessGrantAcceptance)
 		.where(inArray(accessGrantAcceptance.grantId, created.grants));
 	await db.delete(ndaAcceptance).where(inArray(ndaAcceptance.requesterId, created.requesters));
+	const people = await db
+		.select({ email: requester.email })
+		.from(requester)
+		.where(inArray(requester.id, created.requesters));
+	await db.delete(outboundEmail).where(
+		inArray(
+			outboundEmail.to,
+			people.map((row) => row.email)
+		)
+	);
 	await db.delete(accessGrant).where(inArray(accessGrant.id, created.grants));
 	const categories = await db
 		.select({ id: document.categoryId })
@@ -268,4 +287,271 @@ it('keeps the decision’s rows as its record', async () => {
 	expect((await grantRequirements(db, grantId)).map((row) => row.templateId)).toEqual([
 		first.templateId
 	]);
+});
+
+const activate = (requesterId: string) =>
+	activateGrants(db, requesterId, { scope: 'person', locales: LOCALES });
+
+async function setPublished(documentId: string, published: boolean) {
+	await db
+		.update(document)
+		.set({ status: published ? 'published' : 'draft' })
+		.where(eq(document.id, documentId));
+}
+
+async function grantRow(grantId: string) {
+	const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
+	return row!;
+}
+
+const events = (grantId: string) =>
+	db
+		.select()
+		.from(auditEvent)
+		.where(and(eq(auditEvent.subjectId, grantId), eq(auditEvent.action, 'access_grant.activated')));
+
+/** The deployment's default is one global setting, so whatever stood is put back. */
+async function withDefaultAgreement(templateId: string | null, body: () => Promise<void>) {
+	const previous = await defaultTemplateId(db);
+	await setDefaultTemplateId(db, templateId);
+	try {
+		await body();
+	} finally {
+		await setDefaultTemplateId(db, previous);
+	}
+}
+
+describe('a term starts only when something can be downloaded', () => {
+	it('waits while nothing the grant covers is published, and starts when it is back', async () => {
+		const { templateId } = await agreement();
+		const { requesterId, documentId, groupId, grantId } = await world(templateId, { inert: true });
+		await setPublished(documentId, false);
+
+		expect((await activate(requesterId)).activated).toEqual([]);
+		expect((await grantRow(grantId)).expiresAt).toBeNull();
+
+		// Back, and still asking for the agreement: owed as before.
+		await setPublished(documentId, true);
+		expect(await owed(requesterId)).toEqual([templateId]);
+		expect((await activate(requesterId)).activated).toEqual([]);
+
+		// Back, and asking for nothing: now there is something to open.
+		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		expect((await activate(requesterId)).activated).toEqual([grantId]);
+		expect(await mayDownload(db, requesterId, documentId, options)).toBe(true);
+	});
+
+	it('waits while every document is at the nda tier with no default agreement', async () => {
+		const first = await agreement();
+		const standard = await agreement();
+		const { requesterId, documentId, groupId, grantId } = await world(first.templateId, {
+			inert: true
+		});
+		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		await db.update(document).set({ tier: 'nda' }).where(eq(document.id, documentId));
+
+		await withDefaultAgreement(null, async () => {
+			expect((await activate(requesterId)).activated).toEqual([]);
+			expect(await owed(requesterId)).toEqual([]);
+			// No agreement would open it, so it is not listed as waiting on one.
+			expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([]);
+
+			// One document that can be opened is enough.
+			const free = await seedDocument(db, { slug: `live-free-${short()}`, tier: 'request' });
+			created.documents.push(free);
+			await db.insert(accessGrantDocument).values({ grantId, documentId: free });
+			expect((await activate(requesterId)).activated).toEqual([grantId]);
+		});
+
+		await withDefaultAgreement(standard.templateId, async () => {
+			expect(await owed(requesterId)).toEqual([standard.templateId]);
+			await accept(requesterId, standard);
+			expect(await mayDownload(db, requesterId, documentId, options)).toBe(true);
+		});
+	});
+});
+
+describe('what the portal lists as waiting', () => {
+	it('keeps a document an active grant lost to a new agreement, beside the ones still open', async () => {
+		const later = await agreement();
+		const { requesterId, documentId, groupId, grantId } = await world(later.templateId, {
+			disposition: 'waived'
+		});
+		const open = await seedDocument(db, { slug: `live-open-${short()}`, tier: 'request' });
+		created.documents.push(open);
+		await db.insert(accessGrantDocument).values({ grantId, documentId: open });
+		expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([]);
+
+		const newer = await agreement();
+		await moveGroup(groupId, newer.templateId);
+		expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([documentId]);
+		expect(await mayDownload(db, requesterId, open, options)).toBe(true);
+
+		await accept(requesterId, newer);
+		expect(await documentsAwaitingAcceptance(db, requesterId, options)).toEqual([]);
+	});
+
+	it('lists every document of a grant whose term has not started', async () => {
+		const { templateId } = await agreement();
+		const { requesterId, documentId, grantId } = await world(templateId, { inert: true });
+		const free = await seedDocument(db, { slug: `live-free-${short()}`, tier: 'request' });
+		created.documents.push(free);
+		await db.insert(accessGrantDocument).values({ grantId, documentId: free });
+
+		expect((await documentsAwaitingAcceptance(db, requesterId, options)).sort()).toEqual(
+			[documentId, free].sort()
+		);
+	});
+});
+
+describe('the activation event', () => {
+	it('is written once, by the call that started the term, and says why', async () => {
+		const seededAgreement = await agreement();
+		const { requesterId, grantId } = await world(seededAgreement.templateId, { inert: true });
+		await accept(requesterId, seededAgreement);
+
+		// Two at once, as a page load and the job may be: one of them starts it.
+		const both = await Promise.all([activate(requesterId), activate(requesterId)]);
+		expect(both.flatMap((result) => result.activated)).toEqual([grantId]);
+		await activate(requesterId);
+
+		expect(await events(grantId)).toMatchObject([
+			{
+				actorType: 'system',
+				actorId: null,
+				ip: null,
+				ua: null,
+				meta: {
+					termDays: 30,
+					reason: 'agreements_accepted',
+					templateIds: [seededAgreement.templateId]
+				}
+			}
+		]);
+	});
+
+	it('says so when no agreement is needed', async () => {
+		const { templateId } = await agreement();
+		const { requesterId, grantId } = await world(templateId, {
+			inert: true,
+			disposition: 'waived'
+		});
+		await activate(requesterId);
+		expect(await events(grantId)).toMatchObject([
+			{ meta: { reason: 'no_agreement_needed', templateIds: [] } }
+		]);
+	});
+});
+
+describe('the job, around the acceptance deadline', () => {
+	const DAY = 86_400_000;
+	const settle = () => settleWaitingGrants(db, { reminderDays: 3, dueDays: 14, locales: LOCALES });
+	const direct = async () => {
+		await sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES });
+		await closeUnacceptedGrants(db, { locales: LOCALES });
+	};
+
+	async function due(grantId: string, inDays: number) {
+		await db
+			.update(accessGrant)
+			.set({ acceptanceDueAt: new Date(Date.now() + inDays * DAY) })
+			.where(eq(accessGrant.id, grantId));
+	}
+
+	async function mails(requesterId: string) {
+		const [person] = await db.select().from(requester).where(eq(requester.id, requesterId));
+		return db.select().from(outboundEmail).where(eq(outboundEmail.to, person!.email));
+	}
+
+	for (const [when, inDays] of [
+		['soon', 1],
+		['just past', -0.1]
+	] as const) {
+		it(`starts a grant that stopped asking for anything, its deadline ${when}`, async () => {
+			const { templateId } = await agreement();
+			const { requesterId, groupId, grantId } = await world(templateId, { inert: true });
+			await updateGroup(db, groupId, {
+				slug: `live-${short()}`,
+				position: 0,
+				ndaTemplateId: null
+			});
+			await due(grantId, inDays);
+
+			// Neither of the two acts on it by itself, whatever ran before them.
+			await direct();
+			expect(await mails(requesterId)).toEqual([]);
+			expect((await grantRow(grantId)).closedAt).toBeNull();
+
+			await settle();
+			expect((await grantRow(grantId)).expiresAt).not.toBeNull();
+			expect(await mails(requesterId)).toEqual([]);
+			expect(await events(grantId)).toHaveLength(1);
+		});
+
+		it(`keeps an approval that can deliver nothing, its deadline ${when}`, async () => {
+			const seededAgreement = await agreement();
+			const { requesterId, documentId, grantId } = await world(seededAgreement.templateId, {
+				inert: true
+			});
+			await setPublished(documentId, false);
+			await due(grantId, inDays);
+			await db
+				.update(accessGrant)
+				.set({ acceptanceReminderSentAt: new Date() })
+				.where(eq(accessGrant.id, grantId));
+
+			await settle();
+			const kept = await grantRow(grantId);
+			expect(kept).toMatchObject({
+				closedAt: null,
+				expiresAt: null,
+				acceptanceReminderSentAt: null
+			});
+			expect(kept.acceptanceDueAt!.getTime()).toBeGreaterThan(Date.now() + 13 * DAY);
+			expect(await mails(requesterId)).toEqual([]);
+
+			// The document comes back asking for the agreement, and is in time.
+			await setPublished(documentId, true);
+			expect(await owed(requesterId)).toEqual([seededAgreement.templateId]);
+			await accept(requesterId, seededAgreement);
+			expect((await activate(requesterId)).activated).toEqual([grantId]);
+		});
+	}
+
+	it('neither keeps nor starts access for somebody who was erased', async () => {
+		const { templateId } = await agreement();
+		const { requesterId, groupId, grantId } = await world(templateId, { inert: true });
+		await updateGroup(db, groupId, { slug: `live-${short()}`, position: 0, ndaTemplateId: null });
+		await due(grantId, 1);
+		const before = await grantRow(grantId);
+		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, requesterId));
+
+		await settle();
+		expect(await grantRow(grantId)).toEqual(before);
+	});
+
+	it('does not hold a holder to an agreement with no version in force', async () => {
+		const broken = await agreement();
+		const { requesterId, grantId } = await world(broken.templateId, { inert: true });
+		await retireVersion(db, broken.templateId, broken.versionId);
+		await due(grantId, -0.1);
+
+		await settle();
+		expect(await grantRow(grantId)).toMatchObject({ closedAt: null, expiresAt: null });
+		expect(await mails(requesterId)).toEqual([]);
+	});
+
+	it('still reminds about an agreement they can accept, and closes at the deadline', async () => {
+		const { templateId } = await agreement();
+		const { requesterId, grantId } = await world(templateId, { inert: true });
+		await due(grantId, 1);
+		await settle();
+		expect((await mails(requesterId)).map((mail) => mail.template)).toEqual([
+			'acceptance_expiring'
+		]);
+
+		await due(grantId, -0.1);
+		await settle();
+		expect((await grantRow(grantId)).closedAt).not.toBeNull();
+	});
 });

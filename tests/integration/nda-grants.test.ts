@@ -12,6 +12,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessGrantAcceptance,
+	accessGrantDocument,
 	accessGroup,
 	document,
 	documentCategory,
@@ -492,6 +493,10 @@ describe('activating what an acceptance completes', () => {
 		// grants — which is why activation is a set operation.
 		const first = await seedInertGrant(db, { requesterId, requires: [templateId] });
 		const second = await seedInertGrant(db, { requesterId, requires: [templateId] });
+		const documentId = await documentCarrying(templateId);
+		await db
+			.insert(accessGrantDocument)
+			.values([first, second].map((grantId) => ({ grantId, documentId })));
 		await accept();
 
 		const { activated } = await activateGrants(db, requesterId, {
@@ -507,6 +512,9 @@ describe('activating what an acceptance completes', () => {
 		// The clause that stops an unrelated click-through in September making an
 		// approval that lapsed in March live again.
 		const lapsed = await seedInertGrant(db, { requesterId, requires: [templateId], dueInDays: -1 });
+		await db
+			.insert(accessGrantDocument)
+			.values({ grantId: lapsed, documentId: await documentCarrying(templateId) });
 		await accept();
 
 		const { activated } = await activateGrants(db, requesterId, {

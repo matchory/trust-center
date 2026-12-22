@@ -84,10 +84,46 @@
 	</DescriptionList>
 </div>
 
-<div class="max-w-prose">
+<div class="grid max-w-prose gap-6">
+	{#if data.current}
+		<Panel title={m.admin_grant_current_title()} description={m.admin_grant_current_hint()}>
+			<div class="grid gap-3" data-testid="grant-detail-current">
+				{#if data.current.owed.length > 0}
+					<ul class="grid gap-3">
+						{#each data.current.owed as agreement (agreement.templateId)}
+							<li class="grid gap-0.5" data-testid="grant-current-{agreement.slug}">
+								<span class="text-sm font-medium">
+									{nameOf(agreement.names, data.locale, data.defaultLocale) ?? agreement.slug}
+								</span>
+								{#if agreement.accepted}
+									<span class="text-sm text-ink-muted">{m.admin_grant_current_accepted()}</span>
+								{:else if agreement.signable}
+									<span class="text-sm text-ink-muted">{m.admin_grant_current_outstanding()}</span>
+								{:else}
+									<span class="text-sm text-danger">
+										{m.admin_agreement_no_effective_version()}
+									</span>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{:else if data.current.deliverable > 0}
+					<p class="text-sm text-ink-muted">{m.admin_requirement_none()}</p>
+				{:else if data.current.unresolvable === 0}
+					<p class="text-sm text-ink-muted">{m.admin_grant_current_nothing()}</p>
+				{/if}
+				{#if data.current.unresolvable > 0}
+					<p class="text-sm text-danger" data-testid="grant-current-unresolvable">
+						{m.admin_grant_current_unresolvable({ count: data.current.unresolvable })}
+					</p>
+				{/if}
+			</div>
+		</Panel>
+	{/if}
+
 	<!-- The decision's record, not what the grant asks for now: that follows the
-	     agreements its documents carry today (AGREEMENT-OWED-VS-GATE), and the
-	     blocked notice above reads it. -->
+	     agreements its documents carry today (AGREEMENT-OWED-VS-GATE), which the
+	     panel and the blocked notice above read. -->
 	<Panel title={m.admin_grant_requirements_title()} description={m.admin_grant_requirements_hint()}>
 		<ul class="grid gap-3" data-testid="grant-detail-requirements">
 			{#each data.requirements as row (row.templateId)}

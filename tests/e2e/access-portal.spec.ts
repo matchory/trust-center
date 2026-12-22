@@ -26,7 +26,13 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
-import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
+import {
+	cleanupAccess,
+	gateReadyDocument,
+	seedAccess,
+	signInAs,
+	type AccessSeed
+} from '../helpers/access';
 import { blankPdf, drawnText } from '../helpers/pdf';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -340,6 +346,53 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agreement');
 		await expect(page).toHaveTitle(/^Agreement/);
 		await expect(page.getByTestId('agreement-typed-name')).toHaveValue('Julie Moreau');
+	});
+
+	test('a document that gains an agreement mid-term waits for it, and opens again', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 2, waiting: 0 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		const [gated, open] = seed.ready;
+		await page.goto('/en/access');
+		await expect(page.getByTestId(`access-download-${gated!.slug}`)).toBeVisible();
+
+		await gateReadyDocument(db, seed, gated!.id);
+		await page.reload();
+		await expect(page.getByTestId(`access-waiting-${gated!.slug}`)).toContainText(
+			'Agreement pending'
+		);
+		await expect(page.getByTestId(`access-download-${open!.slug}`)).toBeVisible();
+		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
+			'1 document needs your acceptance of an agreement'
+		);
+
+		await page.getByTestId(`access-waiting-sign-${gated!.slug}`).click();
+		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
+		await page.getByTestId('agreement-accept').click();
+		await expect(page.getByTestId('agreements-none')).toBeVisible();
+		await page.goto('/en/access');
+		await expect(page.getByTestId(`access-download-${gated!.slug}`)).toBeVisible();
+		await expect(page.getByTestId(`access-waiting-${gated!.slug}`)).toHaveCount(0);
+	});
+
+	test('losing the only document to an agreement is not "nothing shared"', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+		seeds.push(seed);
+		await gateReadyDocument(db, seed, seed.ready[0]!.id);
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		await expect(page.getByTestId(`access-waiting-sign-${seed.ready[0]!.slug}`)).toHaveAttribute(
+			'href',
+			'/en/access/agreements'
+		);
+		await expect(page.getByTestId('access-nothing')).toHaveCount(0);
 	});
 
 	test('nobody accepts an agreement that none of their grants asks for', async ({

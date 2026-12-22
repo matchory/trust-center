@@ -1,7 +1,8 @@
-import { and, asc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import { countGrantDocuments } from './grants';
 import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
+import { grantAgreements } from '../nda/acceptance';
 import type { Db } from '../db';
 
 export interface ExpiringGrant {
@@ -97,6 +98,94 @@ export async function sendExpiryReminders(
 	return { queued: due.length };
 }
 
+/** Approved, waiting on an acceptance, and not ended by anybody. */
+function grantIsWaiting(): SQL {
+	return and(
+		isNull(accessGrant.expiresAt),
+		isNull(accessGrant.revokedAt),
+		isNull(accessGrant.closedAt)
+	)!;
+}
+
+/**
+ * Which of these grants wait on their holder: at least one agreement is owed
+ * now, is not accepted, and can be accepted. The reminder and the closing sweep
+ * both act on exactly these, because both speak to the holder about an
+ * agreement: a grant whose documents ask for nothing, are unpublished, or need
+ * an agreement with no version in force is waiting on the operator.
+ */
+async function waitingOnHolder(
+	db: Db,
+	grantIds: readonly string[],
+	locales: readonly string[]
+): Promise<Set<string>> {
+	if (grantIds.length === 0) return new Set();
+
+	const agreements = await grantAgreements(db, inArray(accessGrant.id, [...grantIds]), {
+		locales
+	});
+	return new Set(
+		[...agreements].flatMap(([grantId, { owed }]) =>
+			owed.some((agreement) => agreement.signable && !agreement.accepted) ? [grantId] : []
+		)
+	);
+}
+
+/**
+ * Moves the acceptance deadline of a grant that is not waiting on its holder to
+ * a full window from now, once it comes within the reminder window (or has just
+ * passed).
+ *
+ * The deadline exists to end an approval nobody took up. Nobody can take up an
+ * agreement that is not asked for or cannot be read, so letting it run out
+ * would end somebody's access for not doing something they were never asked to.
+ * Closing at the deadline is therefore wrong, and leaving a passed deadline in
+ * place is no better: activation refuses such a grant, so documents published
+ * again a day later would find the approval dead. So the grant stays approved,
+ * its term unstarted, and when its documents ask for an agreement again the
+ * holder still has at least the reminder window to accept it. The reminder's
+ * stamp goes with the old deadline, or the new one would pass unannounced.
+ * Staff end such a grant by revoking it, and a purged requester's is left to
+ * lapse: there is nobody to keep it for.
+ *
+ * Runs before activation, so a grant that came to owe nothing between two ticks,
+ * around its deadline, starts instead of being refused as too late.
+ */
+export async function postponeUnaskedDeadlines(
+	db: Db,
+	options: { reminderDays: number; dueDays: number; locales: readonly string[] }
+): Promise<{ postponed: number }> {
+	const due = await db
+		.select({ id: accessGrant.id })
+		.from(accessGrant)
+		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
+		.where(
+			and(
+				grantIsWaiting(),
+				isNull(requester.purgedAt),
+				lte(
+					accessGrant.acceptanceDueAt,
+					sql`now() + make_interval(days => ${options.reminderDays})`
+				)
+			)
+		);
+	const ids = due.map((row) => row.id);
+	const waiting = await waitingOnHolder(db, ids, options.locales);
+	const unasked = ids.filter((id) => !waiting.has(id));
+	if (unasked.length === 0) return { postponed: 0 };
+
+	const postponed = await db
+		.update(accessGrant)
+		.set({
+			acceptanceDueAt: sql`now() + make_interval(days => ${options.dueDays})`,
+			acceptanceReminderSentAt: null
+		})
+		.where(and(grantIsWaiting(), inArray(accessGrant.id, unasked)))
+		.returning({ id: accessGrant.id });
+
+	return { postponed: postponed.length };
+}
+
 /**
  * §7.4's nudge: one reminder before an inert grant's acceptance deadline, to a
  * requester who was approved and has not signed yet.
@@ -110,12 +199,15 @@ export async function sendExpiryReminders(
  * inert; `sendExpiryReminders` filters on that column being null, so access
  * would later end with no warning — for every grant that went through an
  * agreement, with nothing failing and nothing logged.
+ *
+ * Only to a holder who owes an agreement they can accept now (`waitingOnHolder`):
+ * the mail says one still needs their consent.
  */
 export async function sendAcceptanceReminders(
 	db: Db,
-	options: { reminderDays: number }
+	options: { reminderDays: number; locales: readonly string[] }
 ): Promise<{ queued: number }> {
-	const due = await db
+	const candidates = await db
 		.select({
 			grantId: accessGrant.id,
 			acceptanceDueAt: accessGrant.acceptanceDueAt,
@@ -126,10 +218,7 @@ export async function sendAcceptanceReminders(
 		.innerJoin(requester, eq(accessGrant.requesterId, requester.id))
 		.where(
 			and(
-				// Inert: waiting on an acceptance, no clock started.
-				isNull(accessGrant.expiresAt),
-				isNull(accessGrant.revokedAt),
-				isNull(accessGrant.closedAt),
+				grantIsWaiting(),
 				isNull(accessGrant.acceptanceReminderSentAt),
 				// Still open — a nudge after the deadline is noise...
 				gt(accessGrant.acceptanceDueAt, sql`now()`),
@@ -143,6 +232,13 @@ export async function sendAcceptanceReminders(
 				isNull(requester.purgedAt)
 			)
 		);
+
+	const waiting = await waitingOnHolder(
+		db,
+		candidates.map((row) => row.grantId),
+		options.locales
+	);
+	const due = candidates.filter((row) => waiting.has(row.grantId));
 
 	for (const row of due) {
 		await enqueueEmail(db, {
@@ -175,20 +271,30 @@ export async function sendAcceptanceReminders(
  * one with no expiry. What the column buys is a fact Phase 5 can count:
  * "approved and never accepted" is a funnel signal, and reconstructing it later
  * from the absence of other rows is not the same thing.
+ *
+ * Only a grant still waiting on its holder is closed: "approved and never
+ * accepted" is untrue of one that nobody could accept. What happens to those is
+ * `postponeUnaskedDeadlines`.
  */
-export async function closeUnacceptedGrants(db: Db): Promise<{ closed: number }> {
+export async function closeUnacceptedGrants(
+	db: Db,
+	options: { locales: readonly string[] }
+): Promise<{ closed: number }> {
+	// Not re-closed (`grantIsWaiting`): the first sweep is when the approval
+	// actually ended.
+	const lapsed = and(grantIsWaiting(), lte(accessGrant.acceptanceDueAt, sql`now()`));
+	const candidates = await db.select({ id: accessGrant.id }).from(accessGrant).where(lapsed);
+	const waiting = await waitingOnHolder(
+		db,
+		candidates.map((row) => row.id),
+		options.locales
+	);
+	if (waiting.size === 0) return { closed: 0 };
+
 	const closed = await db
 		.update(accessGrant)
 		.set({ closedAt: new Date() })
-		.where(
-			and(
-				isNull(accessGrant.expiresAt),
-				isNull(accessGrant.revokedAt),
-				// Not re-closed: the first sweep is when the approval actually ended.
-				isNull(accessGrant.closedAt),
-				lte(accessGrant.acceptanceDueAt, sql`now()`)
-			)
-		)
+		.where(and(lapsed, inArray(accessGrant.id, [...waiting])))
 		.returning({ id: accessGrant.id });
 
 	return { closed: closed.length };

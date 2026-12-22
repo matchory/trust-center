@@ -10,7 +10,8 @@ const inert = {
 	revokedAt: null,
 	closedAt: null,
 	acceptanceDueAt: future,
-	required: ['acme']
+	required: ['acme'],
+	deliverable: 1
 };
 
 describe('the activation predicate', () => {
@@ -43,6 +44,12 @@ describe('the activation predicate', () => {
 
 	it('does not resurrect a closed grant', () => {
 		expect(isActivatable({ ...inert, closedAt: past }, new Set(['acme']), now)).toBe(false);
+	});
+
+	it('does not start a term in which nothing can be downloaded', () => {
+		// Owing nothing because every document is unpublished or unresolvable
+		// reads the same as owing nothing because none asks for an agreement.
+		expect(isActivatable({ ...inert, required: [], deliverable: 0 }, new Set(), now)).toBe(false);
 	});
 
 	it('ignores a waived requirement, because it is not required', () => {

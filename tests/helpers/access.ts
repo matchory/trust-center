@@ -185,6 +185,38 @@ export async function seedAccess(
 	};
 }
 
+/**
+ * Puts one of the seed's documents behind an agreement after its grant started,
+ * as an operator filing it in another group does. Set on the seed, so
+ * `cleanupAccess` removes the agreement and its group.
+ */
+export async function gateReadyDocument(
+	db: Db,
+	seed: AccessSeed,
+	documentId: string
+): Promise<void> {
+	const { templateId } = await seedAgreement(db, {
+		slug: seed.agreementSlug,
+		locales: ['de', 'en']
+	});
+	await db.insert(ndaTemplateTranslation).values([
+		{ templateId, locale: 'en', name: 'Mutual non-disclosure agreement', description: null },
+		{
+			templateId,
+			locale: 'de',
+			name: 'Gegenseitige Geheimhaltungsvereinbarung',
+			description: null
+		}
+	]);
+	const groupId = await createGroup(db, {
+		slug: `gate-${seed.agreementSlug}`,
+		position: 97,
+		ndaTemplateId: templateId
+	});
+	await setDocumentGroups(db, documentId, [groupId]);
+	seed.templateId = templateId;
+}
+
 /** Signs the seeded requester in at `/{locale}/access`, the path the real cookie is scoped to. */
 export async function signInAs(
 	db: Db,

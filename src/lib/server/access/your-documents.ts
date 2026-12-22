@@ -109,16 +109,16 @@ export interface WaitingDocument {
 }
 
 /**
- * Documents an outstanding agreement will open (`documentsAwaitingAcceptance`),
+ * Documents an outstanding agreement holds back (`documentsAwaitingAcceptance`),
  * less any the requester can already download through another grant.
  */
 export async function waitingDocumentList(
 	db: Db,
 	requesterId: string,
-	options: { locale: string; granted: readonly GrantedDocument[] }
+	options: DeliveryOptions & { locale: string; granted: readonly GrantedDocument[] }
 ): Promise<WaitingDocument[]> {
 	const downloadable = new Set(options.granted.map((row) => row.documentId));
-	const ids = (await documentsAwaitingAcceptance(db, requesterId)).filter(
+	const ids = (await documentsAwaitingAcceptance(db, requesterId, options)).filter(
 		(id) => !downloadable.has(id)
 	);
 	if (ids.length === 0) return [];

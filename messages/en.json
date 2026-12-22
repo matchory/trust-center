@@ -169,7 +169,22 @@
 	"admin_faq_review_due": "Review due, last {date}",
 	"admin_faq_review_stale": "Review overdue, last {date}",
 	"admin_faq_review_changed": "Changed since its review on {date}",
-	"admin_grant_requirements_hint": "What the grant asks for today follows the agreements its documents carry now. A waiver recorded here still applies wherever they ask for that agreement.",
+	"admin_grant_current_accepted": "Accepted",
+	"admin_grant_current_hint": "From the agreements its documents carry today, without the waived ones.",
+	"admin_grant_current_nothing": "No document this grant covers is published for requesters right now.",
+	"admin_grant_current_outstanding": "Not accepted yet",
+	"admin_grant_current_title": "Agreements needed now",
+	"admin_grant_current_unresolvable": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 document cannot be opened by anyone: it is at the NDA tier, and no standard agreement is set. Choose one under Settings → Access.",
+				"countPlural=other": "{count} documents cannot be opened by anyone: they are at the NDA tier, and no standard agreement is set. Choose one under Settings → Access."
+			}
+		}
+	],
+	"admin_grant_requirements_hint": "Kept as a record. A waiver still applies wherever a document asks for that agreement.",
 	"admin_grant_requirements_title": "Agreements when it was decided",
 	"admin_grants_empty_action": "Invite someone",
 	"admin_grants_empty_message": "A grant gives a person access to protected documents, after a request or by invitation.",
@@ -1429,6 +1444,7 @@
 	"audit_sentence_action_posture_reordered": "{actor} set which statements the home page shows and in which order",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
 	"audit_sentence_action_subprocessor_reordered": "{actor} changed the order of the subprocessors",
+	"audit_sentence_activated": "{actor} activated {subject}",
 	"audit_sentence_agent_assertion_exchanged": "{actor} exchanged an identity assertion for an access token",
 	"audit_sentence_agent_call_refused": "{actor} made a call and was refused",
 	"audit_sentence_agent_code_exchanged": "{actor} collected its first tokens",

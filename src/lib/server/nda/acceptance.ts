@@ -1,4 +1,4 @@
-import { and, eq, isNull, inArray, or } from 'drizzle-orm';
+import { and, eq, isNull, inArray, or, type SQL } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessRule,
@@ -13,6 +13,7 @@ import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
 import { effectiveVersion } from './templates';
 import { agreementTitles } from './names';
+import { acceptanceScope } from './settings';
 import { grantIsLive, owedAgreements } from '../access/grants';
 import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
@@ -291,6 +292,81 @@ export async function ruleMatchedDomains(db: Db, domains: readonly string[]): Pr
  */
 export const domainScopeWidens = domainIsRuleMatched;
 
+/** What a grant owes now, with where each agreement stands (`grantAgreements`). */
+export interface GrantAgreements {
+	deliverable: number;
+	unresolvable: number;
+	owed: {
+		templateId: string;
+		/** A valid acceptance is on file, by this person or their company (§5.4). */
+		accepted: boolean;
+		/** It has a version in force in every enabled language, so it can be accepted. */
+		signable: boolean;
+	}[];
+}
+
+/**
+ * `owedAgreements` with the two facts that decide what may be said about a
+ * grant: whether each agreement is already accepted, and whether it can be
+ * accepted at all. A grant covering nothing published is absent, as there.
+ */
+export async function grantAgreements(
+	db: Db,
+	where: SQL | undefined,
+	options: { locales: readonly string[] }
+): Promise<Map<string, GrantAgreements>> {
+	const obligations = await owedAgreements(db, where);
+	const requesterIds = [...new Set([...obligations.values()].map((grant) => grant.requesterId))];
+	if (requesterIds.length === 0) return new Map();
+
+	const [scope, people] = await Promise.all([
+		acceptanceScope(db),
+		db
+			.select({ id: requester.id, companyDomain: requester.companyDomain })
+			.from(requester)
+			.where(inArray(requester.id, requesterIds))
+	]);
+	const domains = new Map(people.map((row) => [row.id, row.companyDomain]));
+
+	// Grants routinely share an agreement, so each question is asked once.
+	const signable = new Map<string, boolean>();
+	const accepted = new Map<string, boolean>();
+	const result = new Map<string, GrantAgreements>();
+
+	for (const [grantId, grant] of obligations) {
+		const owed: GrantAgreements['owed'] = [];
+		for (const templateId of grant.owed) {
+			if (!signable.has(templateId)) {
+				const version = await effectiveVersion(db, templateId, options.locales);
+				signable.set(templateId, version !== null);
+			}
+			const key = `${grant.requesterId}:${templateId}`;
+			if (!accepted.has(key)) {
+				const held = await validAcceptance(db, {
+					requesterId: grant.requesterId,
+					companyDomain: domains.get(grant.requesterId)!,
+					templateId,
+					scope,
+					locales: options.locales
+				});
+				accepted.set(key, held !== null);
+			}
+			owed.push({
+				templateId,
+				accepted: accepted.get(key)!,
+				signable: signable.get(templateId)!
+			});
+		}
+		result.set(grantId, {
+			deliverable: grant.deliverable,
+			unresolvable: grant.unresolvable,
+			owed
+		});
+	}
+
+	return result;
+}
+
 export interface OutstandingAgreement {
 	templateId: string;
 	slug: string;
@@ -335,9 +411,11 @@ export async function outstandingAgreements(
 		db,
 		and(eq(accessGrant.requesterId, requesterId), grantIsLive(options.now ?? new Date()))
 	);
-	const required = [...new Set([...owed.values()].flat())].sort().map((templateId) => ({
-		templateId
-	}));
+	const required = [...new Set([...owed.values()].flatMap((grant) => grant.owed))]
+		.sort()
+		.map((templateId) => ({
+			templateId
+		}));
 
 	if (required.length === 0) return [];
 

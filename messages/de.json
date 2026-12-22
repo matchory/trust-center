@@ -169,7 +169,22 @@
 	"admin_faq_review_due": "Prüfung fällig, zuletzt {date}",
 	"admin_faq_review_stale": "Prüfung überfällig, zuletzt {date}",
 	"admin_faq_review_changed": "Seit der Prüfung am {date} geändert",
-	"admin_grant_requirements_hint": "Was der Zugang heute verlangt, richtet sich nach den Vereinbarungen, die seine Dokumente jetzt tragen. Ein hier vermerkter Verzicht gilt weiter, wo sie diese Vereinbarung verlangen.",
+	"admin_grant_current_accepted": "Zugestimmt",
+	"admin_grant_current_hint": "Ergibt sich aus den aktuellen Vereinbarungen der Dokumente, ohne die nicht verlangten.",
+	"admin_grant_current_nothing": "Kein Dokument dieser Freigabe ist derzeit für Anfragende veröffentlicht.",
+	"admin_grant_current_outstanding": "Noch nicht zugestimmt",
+	"admin_grant_current_title": "Derzeit nötige Vereinbarungen",
+	"admin_grant_current_unresolvable": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 Dokument kann niemand öffnen: Es hat die Zugangsstufe „Nach NDA“, aber es ist keine Standardvereinbarung festgelegt. Legen Sie unter Einstellungen → Zugang eine fest.",
+				"countPlural=other": "{count} Dokumente kann niemand öffnen: Sie haben die Zugangsstufe „Nach NDA“, aber es ist keine Standardvereinbarung festgelegt. Legen Sie unter Einstellungen → Zugang eine fest."
+			}
+		}
+	],
+	"admin_grant_requirements_hint": "Bleibt als Nachweis erhalten. Ein Verzicht gilt weiter, wo ein Dokument diese Vereinbarung verlangt.",
 	"admin_grant_requirements_title": "Vereinbarungen bei der Entscheidung",
 	"admin_grants_empty_action": "Jemanden einladen",
 	"admin_grants_empty_message": "Eine Freigabe gibt einer Person Zugang zu geschützten Dokumenten, nach einer Anfrage oder auf Einladung.",
@@ -1429,6 +1444,7 @@
 	"audit_sentence_action_posture_reordered": "{actor} legte fest, welche Aussagen die Startseite zeigt und in welcher Reihenfolge",
 	"audit_sentence_action_staff_login_denied": "{actor} versuchte sich anzumelden und wurde abgewiesen",
 	"audit_sentence_action_subprocessor_reordered": "{actor} änderte die Reihenfolge der Unterauftragsverarbeiter",
+	"audit_sentence_activated": "{actor} aktivierte {subject}",
 	"audit_sentence_agent_assertion_exchanged": "{actor} tauschte eine Identitätszusicherung gegen ein Zugriffstoken",
 	"audit_sentence_agent_call_refused": "{actor} versuchte einen Aufruf und wurde abgewiesen",
 	"audit_sentence_agent_code_exchanged": "{actor} holte seine ersten Tokens ab",
