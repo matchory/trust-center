@@ -33,7 +33,13 @@ import {
 	uploadDocumentFile
 } from '#lib/server/ops/content/documents.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
-import { readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { pdfInflatedMax } from '#lib/server/pdf/inflation.ts';
+import {
+	readPdfPageCount,
+	readUpload,
+	UploadRejected,
+	type UploadReason
+} from '#lib/server/upload.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -72,6 +78,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		.sort((a, b) => a.pinPosition! - b.pinPosition!);
 
 	return {
+		maxUploadMb: Math.floor(getConfig().maxUploadBytes / (1024 * 1024)),
+		maxPdfPages: getConfig().maxPdfPages,
 		document: doc,
 		breadcrumb:
 			nameOf(namesFrom(doc.translations, 'title'), locals.locale, defaultLocale) ?? doc.slug,
@@ -165,16 +173,15 @@ export const actions: Actions = {
 
 	// Hand-written, because it must read multipart; everything after the read is
 	// the operation an agent's upload runs, with the bytes as base64 (operations
-	// spec §Transports). The notices stay what they always were: `readUpload`
-	// words the type and size, and the operation's refusal of the bytes is
-	// mapped back to the `file` field the pane renders.
+	// spec §Transports). A refusal is a reason the page words, not the English
+	// sentence an agent gets, on the `file` field the pane renders.
 	uploadFile: async (event) => {
 		const form = await readForm(event.request);
 		const locale = String(form.get('locale'));
 		if (!getConfig().locales.includes(locale))
 			return fail<AdminActionFailure>(400, { field: 'locale' });
 
-		const rejected = (message: string) =>
+		const rejected = (message: UploadReason | 'filename' | 'dates') =>
 			// Carries the locale so the notice renders in the pane the operator
 			// uploaded from. Every pane is mounted, so an unscoped notice
 			// appears once per locale.
@@ -187,7 +194,7 @@ export const actions: Actions = {
 				allowedTypes: ALLOWED_UPLOAD_TYPES
 			});
 		} catch (cause) {
-			if (cause instanceof UploadRejected) return rejected(cause.message);
+			if (cause instanceof UploadRejected) return rejected(cause.reason);
 			throw cause;
 		}
 
@@ -203,9 +210,18 @@ export const actions: Actions = {
 		} catch (cause) {
 			// Any refusal of the input renders in the pane the person uploaded
 			// from: a filename too long or a date that is not one has no field
-			// of its own in the form.
+			// of its own in the form. The type and size were judged above, so the
+			// bytes were refused for their pages, or could not be read.
 			if (cause instanceof OpError && cause.code === 'invalid') {
-				return rejected(cause.detail ?? '');
+				if (cause.field === 'filename') return rejected('filename');
+				if (cause.field?.startsWith('valid')) return rejected('dates');
+				const { maxPdfPages, maxUploadBytes } = getConfig();
+				const readable = await readPdfPageCount(
+					upload.bytes,
+					Number.MAX_SAFE_INTEGER,
+					pdfInflatedMax(maxUploadBytes)
+				).catch(() => 0);
+				return rejected(readable > maxPdfPages ? 'pages' : 'unreadable');
 			}
 			return formFailure(cause, 'file');
 		}

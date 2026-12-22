@@ -622,11 +622,15 @@
 		</Panel>
 
 		{#if form?.field && !refusedIssues && form.message !== 'stale' && !fontRefusal}
-			<!-- An upload's refusal arrives as its own sentence; anything else is a
+			<!-- A logo's refusal arrives as a reason; anything else is a
 			     value the stored shape would not take. The typeface's refusals are
 			     said beside it, not here. -->
 			<p data-testid="branding-error" class="text-sm text-danger">
-				{form.message ?? m.admin_branding_error_invalid()}
+				{form.message === 'type'
+					? m.admin_branding_logo_type_refused()
+					: form.message === 'too-large'
+						? m.admin_branding_logo_size_refused({ limit: uploadLimit })
+						: m.admin_branding_error_invalid()}
 			</p>
 		{/if}
 

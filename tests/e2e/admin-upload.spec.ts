@@ -76,7 +76,7 @@ test('an operator uploads a PDF and it becomes the current file', async ({ page 
 	expect(files[0]!.version).toBe(1);
 
 	await gotoAdmin(page, `/de/admin/documents/${documentId}`);
-	await expect(page.getByText('report.pdf')).toBeVisible();
+	await expect(page.getByText('report.pdf', { exact: true })).toBeVisible();
 });
 
 /**
@@ -146,7 +146,9 @@ test('an over-cap page count is refused with the reason, not a 500', async ({ pa
 
 	// The form says why. A 500 here would tell an operator nothing and look like
 	// the application is broken rather than the file being wrong.
-	await expect(page.getByText(/too many pages/i)).toBeVisible();
+	await expect(page.getByTestId('file-refused')).toHaveText(
+		`Dieses PDF hat mehr als ${MAX_PAGES} Seiten.`
+	);
 	expect(
 		await db.select().from(documentFile).where(eq(documentFile.documentId, documentId))
 	).toHaveLength(0);
@@ -165,7 +167,7 @@ test('an over-size file is refused the same way', async ({ page }) => {
 
 	await upload(page, 'too-large.pdf', padded);
 
-	await expect(page.getByText(/too large/i)).toBeVisible();
+	await expect(page.getByTestId('file-refused')).toHaveText('Diese Datei ist größer als 1 MB.');
 	expect(
 		await db.select().from(documentFile).where(eq(documentFile.documentId, documentId))
 	).toHaveLength(0);

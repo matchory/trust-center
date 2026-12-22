@@ -122,7 +122,7 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 			// The stored type comes from the bytes, never the declared one: it is
 			// served verbatim under `nosniff`.
 			const contentType = sniffLogoType(upload.bytes);
-			if (!contentType) throw new UploadRejected('This file is not an SVG, PNG or WebP image.');
+			if (!contentType) throw new UploadRejected('not an SVG, PNG or WebP image', 'type');
 
 			const key = newStorageKey();
 			await getStorage().put(key, upload.bytes);
@@ -140,7 +140,7 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 			}
 		} catch (cause) {
 			if (cause instanceof UploadRejected) {
-				return refuse(fail<AdminActionFailure>(400, { field: slot, message: cause.message }));
+				return refuse(fail<AdminActionFailure>(400, { field: slot, message: cause.reason }));
 			}
 			await discard(written);
 			throw cause;
