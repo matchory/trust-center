@@ -131,6 +131,15 @@ async function moved(page: Page, move: () => Promise<unknown>) {
 	await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
 }
 
+/** Counts the page's data reloads from here on. */
+function countReloads(page: Page) {
+	let count = 0;
+	page.on('request', (request) => {
+		if (request.url().includes('__data.json')) count++;
+	});
+	return () => count;
+}
+
 for (const kind of KINDS) {
 	test.describe(kind.name, () => {
 		test('are listed by name, and reordered from the keyboard menu', async ({ page }) => {
@@ -200,6 +209,17 @@ for (const kind of KINDS) {
 
 				// The list reloads the order as it stands: theirs, untouched.
 				await expect.poll(() => orderOf(page, kind, own)).toEqual([own[1], own[0], own[2]]);
+
+				// Refused again on the same page: it reloads again, and once.
+				await fx.db.update(kind.table).set({ position: 10_000 }).where(eq(kind.table.id, own[2]!));
+				const reloads = countReloads(page);
+				await page.getByTestId(`${kind.testId}-menu-${own[0]}`).click();
+				await moved(page, () =>
+					page.getByTestId(`${kind.testId}-${own[0]}`).getByTestId('move-up').click()
+				);
+				await expect(page.getByTestId('reorder-refused')).toBeVisible();
+				await expect.poll(() => orderOf(page, kind, own)).toEqual([own[2], own[1], own[0]]);
+				expect(reloads()).toBe(1);
 			} finally {
 				await fx.close();
 			}

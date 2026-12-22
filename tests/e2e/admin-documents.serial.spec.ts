@@ -249,14 +249,30 @@ test.describe('documents list', () => {
 			// Somebody pins b after the page loaded.
 			await fx.db.update(documentTable).set({ pinPosition: 0 }).where(eq(documentTable.id, b));
 
+			let reloads = 0;
+			page.on('request', (request) => {
+				if (request.url().includes('__data.json')) reloads++;
+			});
 			await page.getByTestId(`document-menu-${a}`).click();
 			await moved(page, '?/pin', () =>
 				page.getByTestId(`document-${a}`).getByTestId('pin').click()
 			);
 			await expect(page.getByTestId('reorder-refused')).toBeVisible();
 			expect(await pins(fx)).toEqual([b]);
-			// The server's pins are what the page shows now.
+			// The server's pins are what the page shows now, after one reload.
 			await expect(page.getByTestId(`document-pinned-${b}`)).toBeVisible();
+			expect(reloads).toBe(1);
+
+			// Refused a second time on the same page, it reloads again.
+			await fx.db.update(documentTable).set({ pinPosition: null }).where(eq(documentTable.id, b));
+			await page.getByTestId(`document-menu-${a}`).click();
+			await moved(page, '?/pin', () =>
+				page.getByTestId(`document-${a}`).getByTestId('pin').click()
+			);
+			await expect(page.getByTestId('reorder-refused')).toBeVisible();
+			await expect(page.getByTestId(`document-pinned-${b}`)).toHaveCount(0);
+			expect(await pins(fx)).toEqual([]);
+			expect(reloads).toBe(2);
 		} finally {
 			await fx.close();
 		}

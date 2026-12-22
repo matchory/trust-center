@@ -1,6 +1,5 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import { GripVertical } from '@lucide/svelte';
 	import { createTable } from '@tanstack/svelte-table';
@@ -154,13 +153,6 @@
 		});
 	});
 
-	// A refused order reloads nothing by itself, and the order on screen may be
-	// one the server has since moved past (a stale tab): read it again, so the
-	// list shows the order as it stands while the refusal says why.
-	$effect(() => {
-		if (refused) void invalidateAll();
-	});
-
 	let canMove = $derived(interactive && !filterActive && !submitGuard.busy);
 
 	// TanStack owns the row model, as in `DataTable`, over every section's rows
@@ -228,7 +220,12 @@
 			// save means it did not, and the refusal notice says so instead.
 			if (result.type !== 'success') announcement = '';
 			try {
-				await update();
+				// A failure reloads the page's data too, which it does not by itself:
+				// the order on screen may be one the server has moved past (a stale
+				// tab), and the refusal has to stand beside the order as it is. Part
+				// of the submit, so every refusal reloads once, a repeated one too,
+				// and no move can start from the old order meanwhile.
+				await update({ refreshAll: true });
 			} finally {
 				if (formKey === ALL) pending = {};
 				else delete pending[formKey];
