@@ -2391,6 +2391,7 @@
 	"admin_fact_delete_confirm": "Addresses under {pattern} then no longer meet access rules that require the label {label}, until a client reports it again.",
 	"admin_agents_revoke_confirm_own": "{host} loses this connection at once. You can connect it again whenever you like; it then asks for your consent again.",
 	"admin_grant_revoke_confirm": "{email} can no longer download any document of this grant from now on. This cannot be undone; new access needs a new grant.",
+	"admin_grant_revoke_waiting_confirm": "The access approved for {email} will not begin. This cannot be undone; new access needs a new grant.",
 	"admin_auditsink_gaps_off": "Archiving is off; the check covers only what was archived before.",
 	"admin_integrations_signature_panel": "Signature",
 	"admin_integrations_test_panel": "Test event"

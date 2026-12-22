@@ -767,15 +767,24 @@ export async function mayDownload(
 
 /**
  * Answers whether this call revoked the grant, so a caller records the event
- * only then: a second submit, or an id naming no grant, revokes nothing.
+ * only then: a second submit, a grant that ended by itself, or an id naming no
+ * grant revokes nothing. A grant whose term has not begun can be revoked.
  */
 export async function revokeGrant(db: Db, grantId: string, staffUserId: string): Promise<boolean> {
 	// The `revoked_at IS NULL` predicate keeps a second revocation from moving
-	// the timestamp — the first one is when access actually ended.
+	// the timestamp — the first one is when access actually ended. The other two
+	// keep a form from a stale tab from rewriting how an ended grant ended.
 	const revoked = await db
 		.update(accessGrant)
 		.set({ revokedAt: new Date(), revokedByStaffId: staffUserId })
-		.where(and(eq(accessGrant.id, grantId), isNull(accessGrant.revokedAt)))
+		.where(
+			and(
+				eq(accessGrant.id, grantId),
+				isNull(accessGrant.revokedAt),
+				isNull(accessGrant.closedAt),
+				or(isNull(accessGrant.expiresAt), gt(accessGrant.expiresAt, sql`now()`))
+			)
+		)
 		.returning({ id: accessGrant.id });
 
 	return revoked.length > 0;

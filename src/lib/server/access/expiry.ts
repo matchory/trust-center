@@ -5,12 +5,14 @@ import { enqueueEmail } from '../mail/queue';
 import { grantAgreements } from '../nda/acceptance';
 import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
 import { issueMagicLink } from '../identity/magic-link';
+import { unlessPurged } from '../identity/requester';
 import { localizePath } from '../../i18n/locale';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
 
 export interface ExpiringGrant {
 	grantId: string;
+	requesterId: string;
 	expiresAt: Date;
 	email: string;
 	name: string;
@@ -38,6 +40,7 @@ export async function expiringSoon(
 	const rows = await db
 		.select({
 			grantId: accessGrant.id,
+			requesterId: accessGrant.requesterId,
 			expiresAt: accessGrant.expiresAt,
 			email: requester.email,
 			name: requester.name,
@@ -80,26 +83,31 @@ export async function sendExpiryReminders(
 	// this job's alone: a grant already written to must not be written to twice.
 	const due = await expiringSoon(db, { days: options.reminderDays, unremindedOnly: true });
 
+	let queued = 0;
 	for (const row of due) {
-		await enqueueEmail(db, {
-			to: row.email,
-			template: 'grant_expiring',
-			locale: row.locale,
-			payload: {
-				expiresAt: row.expiresAt.toISOString().slice(0, 10),
-				documentCount: await countGrantDocuments(db, row.grantId, { locales: options.locales })
-			}
-		});
+		const sent = await unlessPurged(db, row.requesterId, async (tx) => {
+			await enqueueEmail(tx, {
+				to: row.email,
+				template: 'grant_expiring',
+				locale: row.locale,
+				payload: {
+					expiresAt: row.expiresAt.toISOString().slice(0, 10),
+					documentCount: await countGrantDocuments(tx, row.grantId, { locales: options.locales })
+				}
+			});
 
-		// Stamped per grant, immediately after queueing, so a crash mid-loop
-		// resends at most one reminder rather than all of them.
-		await db
-			.update(accessGrant)
-			.set({ expiryReminderSentAt: new Date() })
-			.where(eq(accessGrant.id, row.grantId));
+			// Stamped with the mail, in one transaction: a crash mid-loop leaves
+			// nobody reminded twice or stamped without a mail.
+			await tx
+				.update(accessGrant)
+				.set({ expiryReminderSentAt: new Date() })
+				.where(eq(accessGrant.id, row.grantId));
+			return true;
+		});
+		if (sent) queued++;
 	}
 
-	return { queued: due.length };
+	return { queued };
 }
 
 /** Approved, waiting on an acceptance, and not ended by anybody. */
@@ -266,6 +274,7 @@ export async function sendAcceptanceReminders(
 	const candidates = await db
 		.select({
 			grantId: accessGrant.id,
+			requesterId: accessGrant.requesterId,
 			acceptanceDueAt: accessGrant.acceptanceDueAt,
 			email: requester.email,
 			locale: requester.locale
@@ -296,26 +305,31 @@ export async function sendAcceptanceReminders(
 	);
 	const due = candidates.filter((row) => verdict.get(row.grantId) === 'wait');
 
+	let queued = 0;
 	for (const row of due) {
-		await enqueueEmail(db, {
-			to: row.email,
-			template: 'acceptance_expiring',
-			locale: row.locale,
-			payload: {
-				// The `gt(acceptanceDueAt, now())` filter guarantees this row has one.
-				dueAt: row.acceptanceDueAt!.toISOString().slice(0, 10)
-			}
-		});
+		const sent = await unlessPurged(db, row.requesterId, async (tx) => {
+			await enqueueEmail(tx, {
+				to: row.email,
+				template: 'acceptance_expiring',
+				locale: row.locale,
+				payload: {
+					// The `gt(acceptanceDueAt, now())` filter guarantees this row has one.
+					dueAt: row.acceptanceDueAt!.toISOString().slice(0, 10)
+				}
+			});
 
-		// Stamped per grant, immediately after queueing, so a crash mid-loop
-		// resends at most one nudge rather than all of them.
-		await db
-			.update(accessGrant)
-			.set({ acceptanceReminderSentAt: new Date() })
-			.where(eq(accessGrant.id, row.grantId));
+			// Stamped with the mail, in one transaction: a crash mid-loop leaves
+			// nobody reminded twice or stamped without a mail.
+			await tx
+				.update(accessGrant)
+				.set({ acceptanceReminderSentAt: new Date() })
+				.where(eq(accessGrant.id, row.grantId));
+			return true;
+		});
+		if (sent) queued++;
 	}
 
-	return { queued: due.length };
+	return { queued };
 }
 
 /**

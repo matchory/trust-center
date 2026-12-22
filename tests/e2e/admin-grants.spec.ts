@@ -181,3 +181,55 @@ test('an invitation to an address longer than a mail server accepts is refused',
 	await expect(page.getByTestId('invite-email-problem')).toBeVisible();
 	await expect(page.getByTestId('invite-email-chip')).toHaveCount(0);
 });
+
+test('a grant whose term has not begun can be revoked, in the list and on its page', async ({
+	page
+}) => {
+	const inList = await inertGrant();
+	const onPage = await inertGrant();
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, '/en/admin/grants');
+	await page.getByTestId(`grant-actions-${inList.grantId}`).click();
+	await page.getByTestId(`grant-revoke-${inList.grantId}`).click();
+	// Nothing has begun, so the sentence does not speak of downloads that end.
+	await expect(
+		page.getByText(`The access approved for ${inList.email} will not begin.`)
+	).toBeVisible();
+	await page.getByTestId(`grant-revoke-${inList.grantId}-confirm`).click();
+	await expect(page.getByTestId(`grant-state-${inList.grantId}`)).toHaveText('Revoked');
+
+	await gotoAdmin(page, `/de/admin/grants/${onPage.grantId}`);
+	await page.getByTestId('grant-revoke').click();
+	await expect(
+		page.getByText(`Der für ${onPage.email} genehmigte Zugang beginnt nicht.`)
+	).toBeVisible();
+	await page.getByTestId('grant-revoke-confirm').click();
+	await expect(page.getByTestId(`grant-state-${onPage.grantId}`)).toHaveText('Widerrufen');
+	await expect(page.getByTestId('grant-revoke')).toHaveCount(0);
+
+	for (const { grantId } of [inList, onPage]) {
+		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
+		expect(row!.revokedAt).not.toBeNull();
+	}
+});
+
+test('a grant that will still start is not listed as ended', async ({ page }) => {
+	const { grantId, templateId } = await inertGrant();
+	// Past its deadline, asked for nothing any more: the job starts it.
+	await db
+		.update(accessGroup)
+		.set({ ndaTemplateId: null })
+		.where(eq(accessGroup.ndaTemplateId, templateId));
+	await db
+		.update(accessGrant)
+		.set({ acceptanceDueAt: new Date(Date.now() - 60_000) })
+		.where(eq(accessGrant.id, grantId));
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Ready to start');
+	await gotoAdmin(page, '/en/admin/grants?segment=ended');
+	await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
+	await expect(page.getByTestId(`grant-${grantId}`)).toHaveCount(0);
+});

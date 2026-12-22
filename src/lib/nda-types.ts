@@ -53,3 +53,13 @@ export type GrantState = (typeof GRANT_STATES)[number];
  */
 export const GRANT_DISPLAY_STATES = [...GRANT_STATES, 'blocked', 'undeliverable', 'ready'] as const;
 export type GrantDisplayState = (typeof GRANT_DISPLAY_STATES)[number];
+
+/**
+ * Whether a grant is over: it confers nothing and never will. Asked of what the
+ * row says, not of `GrantState`: for up to one job run after a deadline the
+ * columns read `unaccepted` while the grant may still start or be kept, and
+ * only the display state knows that.
+ */
+export function grantHasEnded(state: GrantDisplayState): boolean {
+	return state === 'revoked' || state === 'expired' || state === 'unaccepted';
+}

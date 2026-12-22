@@ -31,7 +31,11 @@ import { outstandingAgreements, recordAcceptance } from '../../src/lib/server/nd
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { grantRequirements, recordRequirements } from '../../src/lib/server/nda/requirements';
 import { settleWaitingGrants } from '../../src/lib/server/jobs';
-import { closeUnacceptedGrants, sendAcceptanceReminders } from '../../src/lib/server/access/expiry';
+import {
+	closeUnacceptedGrants,
+	sendAcceptanceReminders,
+	sendExpiryReminders
+} from '../../src/lib/server/access/expiry';
 import {
 	acceptanceScope,
 	defaultTemplateId,
@@ -557,6 +561,47 @@ describe('the job, around the acceptance deadline', () => {
 
 		await settle();
 		expect(await grantRow(grantId)).toEqual(before);
+	});
+
+	/** Erases somebody after the job has read its list, and before it reaches them. */
+	async function purgedDuring(requesterId: string, run: () => Promise<unknown>) {
+		let reached!: () => void;
+		const locked = new Promise<void>((resolve) => (reached = resolve));
+		const purge = db.transaction(async (tx) => {
+			await tx.select().from(requester).where(eq(requester.id, requesterId)).for('update');
+			reached();
+			// Long enough for the run to read its candidates, which this lock does
+			// not hold up, and to arrive at this person, which it does.
+			await new Promise((resolve) => setTimeout(resolve, 1000));
+			await tx.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, requesterId));
+		});
+		await locked;
+		await Promise.all([purge, run()]);
+	}
+
+	it('starts nothing and mails nobody who is erased while it runs', async () => {
+		const { templateId } = await agreement();
+		const ready = await world(templateId, { inert: true, disposition: 'waived' });
+		await purgedDuring(ready.requesterId, settle);
+		expect((await grantRow(ready.grantId)).expiresAt).toBeNull();
+		expect(await mails(ready.requesterId)).toEqual([]);
+
+		const asked = await world(templateId, { inert: true });
+		await due(asked.grantId, 1);
+		await purgedDuring(asked.requesterId, () =>
+			sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES })
+		);
+		expect(await mails(asked.requesterId)).toEqual([]);
+
+		const ending = await world(templateId, { disposition: 'waived' });
+		await db
+			.update(accessGrant)
+			.set({ expiresAt: new Date(Date.now() + DAY) })
+			.where(eq(accessGrant.id, ending.grantId));
+		await purgedDuring(ending.requesterId, () =>
+			sendExpiryReminders(db, { reminderDays: 3, locales: LOCALES })
+		);
+		expect(await mails(ending.requesterId)).toEqual([]);
 	});
 
 	it('does not hold a holder to an agreement with no version in force', async () => {

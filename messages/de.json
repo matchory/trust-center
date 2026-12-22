@@ -2391,6 +2391,7 @@
 	"admin_fact_delete_confirm": "Adressen unter {pattern} erfüllen Zugangsregeln, die das Merkmal {label} verlangen, danach nicht mehr, bis ein Client die Angabe erneut meldet.",
 	"admin_agents_revoke_confirm_own": "{host} verliert diese Verbindung sofort. Sie können ihn danach jederzeit neu verbinden; er fragt dann wieder um Ihre Zustimmung.",
 	"admin_grant_revoke_confirm": "{email} kann ab sofort keine Dokumente dieser Freigabe mehr herunterladen. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
+	"admin_grant_revoke_waiting_confirm": "Der für {email} genehmigte Zugang beginnt nicht. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
 	"admin_auditsink_gaps_off": "Die Archivierung ist ausgeschaltet; die Prüfung betrifft nur, was früher archiviert wurde.",
 	"admin_integrations_signature_panel": "Signatur",
 	"admin_integrations_test_panel": "Testereignis"

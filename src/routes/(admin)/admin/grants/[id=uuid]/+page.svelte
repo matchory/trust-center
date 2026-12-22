@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { nameOf } from '#lib/admin/names.ts';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
@@ -8,6 +9,7 @@
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { formatDay } from '#lib/format.ts';
 	import { languageName, localizePath } from '#lib/i18n/locale.ts';
+	import { grantHasEnded } from '#lib/nda-types.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -149,4 +151,15 @@
 			{/each}
 		</ul>
 	</Panel>
+
+	{#if !grantHasEnded(data.displayState)}
+		<ConfirmAction
+			action="?/revoke"
+			testId="grant-revoke"
+			label={m.admin_revoke()}
+			sentence={data.grant.expiresAt
+				? m.admin_grant_revoke_confirm({ email: data.grant.email })
+				: m.admin_grant_revoke_waiting_confirm({ email: data.grant.email })}
+		/>
+	{/if}
 </div>

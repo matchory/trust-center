@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
 import { accessGrant, accessGrantAcceptance, requester } from '../db/schema';
 import { recordEvent } from '../audit';
+import { unlessPurged } from '../identity/requester';
 import { grantAgreements } from './acceptance';
 import { acceptanceScope } from './settings';
 import { isActivatable } from './waiting';
@@ -156,7 +157,9 @@ export async function activateGrants(
  * `activateGrants` for everybody with a grant still waiting: the job's call,
  * so a grant that stopped owing anything, or whose agreement was accepted in
  * time and noticed only now, starts without its holder having to look. A passed
- * deadline therefore does not leave a grant out; `isActivatable` judges it. A purged requester is nobody to start access for.
+ * deadline therefore does not leave a grant out; `isActivatable` judges it. A
+ * purged requester is nobody to start access for, and is asked about again in
+ * the transaction (`unlessPurged`), since the list is read once for everybody.
  *
  * `onStarted` runs in the transaction that started the grant, so what it queues
  * and the start stand or fall together. One requester whose grants cannot be
@@ -191,7 +194,7 @@ export async function activateWaitingGrants(
 	const activated: string[] = [];
 	for (const { requesterId } of waiting) {
 		try {
-			const started = await db.transaction(async (tx) => {
+			const started = await unlessPurged(db, requesterId, async (tx) => {
 				const result = await activateGrants(tx, requesterId, {
 					scope,
 					locales: options.locales,
@@ -200,7 +203,7 @@ export async function activateWaitingGrants(
 				for (const grantId of result.activated) await options.onStarted(tx, grantId);
 				return result.activated;
 			});
-			activated.push(...started);
+			activated.push(...(started ?? []));
 		} catch (cause) {
 			// The id and the error's kind, not its message: a failed query's
 			// message carries its parameters, and this one may name a person.

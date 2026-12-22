@@ -1,5 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
+import { grantHasEnded } from '#lib/nda-types.ts';
+import { revokeGrantAction } from '#lib/server/admin/revoke-grant.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { getGrantForAdmin } from '#lib/server/access/grants.ts';
@@ -10,7 +12,7 @@ import { accessGrant } from '#lib/server/db/schema/index.ts';
 import { grantAgreements } from '#lib/server/nda/acceptance.ts';
 import { grantRequirements } from '#lib/server/nda/requirements.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
@@ -51,7 +53,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		blocked: blocked.get(grant.id) ?? [],
 		groupNames: names,
 		// Null once the grant has ended: it asks nobody for anything then.
-		current: !['revoked', 'expired', 'unaccepted'].includes(displayState)
+		current: !grantHasEnded(displayState)
 			? {
 					...now,
 					owed: now.owed.map((agreement) => {
@@ -76,4 +78,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			};
 		})
 	};
+};
+
+export const actions: Actions = {
+	revoke: (event) => revokeGrantAction(event, event.params.id)
 };

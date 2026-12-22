@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { GrantState } from './nda-types';
+import { grantHasEnded, type GrantDisplayState } from './nda-types';
 
 /**
  * The Overview's embedded queue segments (spec §8.4), here rather than in
@@ -93,25 +93,18 @@ export function parseGrantSegment(value: string | null): GrantSegment {
 }
 
 /**
- * The two states in which a grant can still confer access, or come to — §4's
- * "live", as `grantState` names it. Shared with the server's own reading in
- * `blocked.ts`, which expresses the same two branches as SQL.
- */
-export const LIVE_GRANT_STATES: readonly GrantState[] = ['active', 'pending_acceptance'];
-
-/**
  * Whether a row belongs in a segment. Here rather than in the load because the
  * pills' counts and the rows they filter to must agree, and one predicate is
  * how that is guaranteed.
  */
 export function matchesGrantSegment(
-	row: { state: GrantState; expiresAt: Date | null },
+	row: { displayState: GrantDisplayState; expiresAt: Date | null },
 	segment: GrantSegment,
 	now: Date = new Date()
 ): boolean {
 	if (segment === 'all') return true;
 
-	const live = LIVE_GRANT_STATES.includes(row.state);
+	const live = !grantHasEnded(row.displayState);
 	if (segment === 'ended') return !live;
 	if (segment === 'active') return live;
 
