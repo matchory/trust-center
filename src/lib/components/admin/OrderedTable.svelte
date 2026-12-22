@@ -220,13 +220,17 @@
 	// has let the submit go, so it cannot outlive one that sent nothing.
 	let posting: string | null = null;
 
+	// What was said of the last move taken back.
+	let takenBack = '';
+
 	function submitFor(formKey: string) {
 		return guarded(() => {
 			posting = formKey;
 			return async ({ result, update }) => {
 				// The announcement said where the row landed; a refused or failed
-				// save means it did not, and the refusal notice says so instead.
-				if (result.type !== 'success') announcement = '';
+				// save means it did not, and the refusal notice says so instead. Only
+				// that one: another move taken back meanwhile is still so.
+				if (result.type !== 'success' && announcement !== takenBack) announcement = '';
 				try {
 					// A failure reloads the page's data too, which it does not by itself:
 					// the order on screen may be one the server has moved past (a stale
@@ -311,7 +315,8 @@
 		// nobody saved, so it is taken back, and that is said.
 		if (posting === formKey) return;
 		for (const sectionId of Object.keys(next)) delete pending[sectionId];
-		announcement = reworded(announcement, m.admin_reorder_taken_back({ name: name(row) }));
+		takenBack = reworded(announcement, m.admin_reorder_taken_back({ name: name(row) }));
+		announcement = takenBack;
 		// Putting the row back drops focus as moving it did.
 		await tick();
 		if (keepFocus) handles[id]?.focus();

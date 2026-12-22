@@ -219,6 +219,43 @@ test.describe('controls list', () => {
 		}
 	});
 
+	// The other move fails after this one was taken back: both are said.
+	test('a move taken back is still said when the one before it is refused', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const one = await seedGroup(fx);
+			const two = await seedGroup(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/de/admin/controls');
+			await createControl(fx.db, {
+				slug: `order-${one.suffix}-4`,
+				groupId: one.groupId,
+				position: 3
+			});
+
+			await moved(page, () =>
+				page.evaluate(
+					(testIds) => {
+						for (const testId of testIds) {
+							document
+								.querySelector(`[data-testid="${testId}"]`)!
+								.dispatchEvent(
+									new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })
+								);
+						}
+					},
+					[`control-handle-${one.ids[2]}`, `control-handle-${two.ids[2]}`]
+				)
+			);
+			await expect(page.getByTestId('reorder-refused')).toBeVisible();
+			await expect(page.getByTestId('control-announcement')).toContainText(
+				`Maßnahme 3 ${two.suffix} wurde nicht verschoben.`
+			);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('a stale reorder is refused', async ({ page }) => {
 		const fx = openDb();
 		try {
@@ -397,6 +434,28 @@ test.describe('controls editor', () => {
 					and(eq(controlTranslation.controlId, controlId), eq(controlTranslation.locale, 'en'))
 				);
 			expect(row?.title).toBe(`Changed ${suffix}`);
+		} finally {
+			await fx.close();
+		}
+	});
+
+	// The page's `maxlength` counts a line break as one character and the form
+	// sends two, so a text that just fits was once refused.
+	test('a text that fills its field with line breaks is saved', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { ids } = await seedGroup(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
+			const text = `${'Zeile\n'.repeat(3_333)}xx`;
+			await page.getByTestId('translation-description-de').fill(text);
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+			const [row] = await fx.db
+				.select({ description: controlTranslation.description })
+				.from(controlTranslation)
+				.where(eq(controlTranslation.controlId, ids[0]!));
+			expect(row!.description).toBe(text);
 		} finally {
 			await fx.close();
 		}
