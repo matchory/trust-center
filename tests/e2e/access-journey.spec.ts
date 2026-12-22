@@ -150,7 +150,7 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 
 	// 6. The POST is what consumes it.
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	const cookies = await context.cookies();
 	expect(cookies).toHaveLength(1);

@@ -50,25 +50,6 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
-- **`AGREEMENT-OWED-VS-GATE` — what a grant owes is read from stored rows, what it may download
-  from the live mapping.** At a decision `recordRequirements` (`src/lib/server/nda/requirements.ts`)
-  freezes the agreements a grant requires into `access_grant_nda` (`required` or `waived`).
-  `agreementOwed` (`src/lib/server/access/grants.ts`) and `blockedGrants`
-  (`src/lib/server/access/blocked.ts`) read those `required` rows, so a live grant keeps owing an
-  agreement after an operator moves its documents' group, or the NDA-tier default, to another one.
-  The download gate, `narrowByAgreements` (same file as `agreementOwed`), instead re-derives what
-  each document *currently* requires through `proposeFrom` and reads only the `waived` rows: after
-  the same change, downloads ask for the new agreement (which the grant never recorded and so never
-  waived) and stop asking for the old one, while the requester is still told to sign the old one
-  and the console still shows the grant blocked on it. Found reviewing the agreement editor's
-  "why agreements are not deleted" sentence (2026-12-21), which now claims only what holds either
-  way. Two directions, a decision rather than a fix: **stored wins** — the gate reads the grant's
-  `required` rows (plus `waived`), so a mapping change applies to grants decided from then on and
-  existing grants are changed deliberately (a grant-level waive or re-require action); or **live
-  wins** — owed and blocked re-derive from the current mapping as the gate does, and the stored rows
-  become a record of the decision only. The gate's comment rules out widening a past decision, so
-  "live wins" must keep a newly required agreement narrowing-only, as it does today.
-
 - **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
   (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
   `refuseEmptied` in `agreements.ts` for a version's text), because it
@@ -96,11 +77,20 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   not reproduced. What to do: read the links again under the document's lock, and start over when
   one is new.
 
+- **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
+  day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with
+  the deadline, but reads the mapping, the version in force and the acceptance scope as they are when
+  it runs, at most one `grants:remind` run (6 hours) after the deadline. If an operator publishes a
+  new version, moves a group to another agreement or narrows the scope in between, a grant accepted
+  in time is closed; if they take the agreement away, one never accepted starts. Decided 2026-12-22:
+  none of the three keeps a history to read. What to do, if it ever matters: record the verdict's
+  inputs when the deadline passes, or activate at acceptance for everybody a colleague's acceptance
+  covers.
+
 - **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
   waiver is a choice on the decision (`src/lib/server/access/requests.ts`); a live grant that owes
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
-  request. `AGREEMENT-OWED-VS-GATE` above needs the same action if "stored wins", so decide them
-  together.
+  request.
 
 ---
 
@@ -232,6 +222,36 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-22
+
+**`AGREEMENT-OWED-VS-GATE` — what a grant owes now follows the current mapping, everywhere.**
+Decided with the owner: "the current mapping wins". `owedAgreements` (`access/grants.ts`) gives
+what each grant owes now: every agreement its covered documents currently require (`proposeFrom`
+over their groups and the current default), less the agreements waived on that grant. It shares
+`currentRequirements` with the download gate (`narrowByAgreements`), so both run the one
+derivation.
+- Readers changed: `outstandingAgreements`, `agreementOwed`, `blockedGrants` and
+  `activateGrants`. An inert grant now activates on accepting the agreement its documents require
+  today. `/access` also runs activation, for a grant whose documents stopped asking for anything.
+- The `required` rows in `access_grant_nda` stay as the record of the decision; nothing reads them
+  to decide any more. The console's grant page heads them "Agreements when it was decided".
+- `waived` rows still decide: a waiver holds wherever the mapping asks for the agreement it
+  waived. A newly required agreement only narrows access, as the gate's comment requires.
+- Tests: `agreement-owed-live.test.ts` covers a group moved to another agreement after the
+  decision (the list, the accept check, activation, the blocked badge and the gate agree) and a
+  waiver under both mappings. Fixtures that recorded a requirement with no document behind it now
+  put one behind it (`gateGrantBehind`).
+- A grant that can deliver nothing right now (its documents unpublished, or at the NDA tier with no
+  default agreement) owes nothing either, and is told apart: its term does not start, and
+  `grants:remind` sends no mail about it, does not close it and moves its deadline on
+  (`postponeUnaskedDeadlines`). The job also starts the grants that stopped owing anything. Each
+  start is an `access_grant.activated` event, and one the job makes is mailed.
+- An agreement with no version in force is asked of nobody: no to-do, no link, no reminder. The
+  documents behind it show as not available right now, and the console says "Blocked".
+- A passed deadline is judged by when each agreement was accepted (`waitingVerdict` in
+  `nda/waiting.ts`): accepted in time, the grant starts whenever that is noticed; an agreement that
+  could be accepted and was not, in time, closes it; otherwise the deadline moves on.
 
 ### Closed 2026-12-20
 

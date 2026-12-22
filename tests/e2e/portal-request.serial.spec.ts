@@ -78,47 +78,21 @@ async function fillIdentity(page: Page, email: string) {
 // provisioned database, and every serial spec before this one has removed what
 // it published, so nothing is requestable.
 test.describe('with no requestable document', () => {
-	test('offers only "everything", already chosen, and says why', async ({ page }) => {
+	// Nothing gated is published, so a request would be filed, confirmed and
+	// approved for nothing: the page says so and offers no form, and keeps the
+	// sign-in form for somebody who already holds an invitation or a grant.
+	test('offers no form, and says why', async ({ page }) => {
 		await page.goto('/en/request');
 
-		const everything = page.getByTestId('request-everything');
-		await expect(everything).toBeChecked();
-		await expect(page.getByTestId('request-no-documents')).toHaveText(
-			'No documents can be selected individually right now. You can still request everything available to your company.'
+		await expect(page.getByTestId('request-none')).toContainText(
+			'There are no documents to request at the moment.'
 		);
-		// Absence, asserted after the group above has arrived.
-		await expect(page.locator('[data-testid^="request-document-"]')).toHaveCount(0);
-		await expect(page.getByTestId('request-nda-note')).toHaveCount(0);
+		await expect(page.getByTestId('resume-email')).toBeVisible();
+		// Absence, asserted after the notice above has arrived.
+		await expect(page.getByTestId('request-everything')).toHaveCount(0);
+		await expect(page.getByTestId('request-submit')).toHaveCount(0);
 
 		await expectAccessible(page);
-	});
-
-	test('screenshot of the ask state with nothing listed', async ({ page }) => {
-		test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await page.goto('/en/request');
-		await expect(page.getByTestId('request-no-documents')).toBeVisible();
-		await page.evaluate(async () => {
-			await document.fonts.ready;
-		});
-		await page.screenshot({
-			path: 'screenshots/portal/request-ask-none-default-light-1440.png',
-			fullPage: true
-		});
-	});
-
-	test('still accepts a request for everything', async ({ page }) => {
-		const email = address('none');
-		await page.goto('/en/request');
-		await fillIdentity(page, email);
-		await page.getByTestId('request-submit').click();
-		await expect(page.getByTestId('request-submitted')).toBeVisible();
-
-		const [row] = await db
-			.select({ id: accessRequest.id })
-			.from(accessRequest)
-			.where(eq(accessRequest.submittedEmail, email));
-		expect(await requestTiers(db, row!.id)).toEqual(['nda', 'request']);
 	});
 });
 
@@ -210,11 +184,11 @@ test.describe('with the seed', () => {
 		const review = page.getByTestId('request-step-review');
 		// No time set: the step is its title alone, with no promise beneath it.
 		await expect(review).toBeVisible();
-		await expect(review).toHaveText('We review your request');
+		await expect(review).toHaveText('Your request is checked');
 		expect(await review.innerText()).not.toMatch(/\d/);
 		// The whole item is the drawn marker and the title: no detail line at all.
 		await expect(page.getByTestId('request-steps').getByRole('listitem').nth(2)).toHaveText(
-			/^\s*3\s*We review your request\s*$/
+			/^\s*3\s*Your request is checked\s*$/
 		);
 
 		await setResponseTimeDays(db, 2);

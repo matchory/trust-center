@@ -57,4 +57,9 @@ export const VALIDITY_PILL: Record<
 };
 
 // One source for update-kind labels: the portal pages already read them from there.
-export { updateKindDescription, updateKindLabel } from './update-kinds';
+export {
+	offeredTopics,
+	updateKindDescription,
+	updateKindLabel,
+	updateKindTopic
+} from './update-kinds';

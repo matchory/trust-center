@@ -73,7 +73,8 @@ test('robots.txt and the sitemap name sections only, and no console path beyond 
 	const body = await sitemap.text();
 	const locs = [...body.matchAll(/<loc>([^<]*)<\/loc>/g)].map((match) => match[1]!);
 	const hrefs = [...body.matchAll(/href="([^"]*)"/g)].map((match) => match[1]!);
-	// Always listed, so an empty sitemap fails rather than passes.
+	// Always listed, so an empty sitemap fails rather than passes; the request
+	// form too, because this file publishes a gated document.
 	expect(locs).toContain(`${baseURL}/en`);
 	expect(locs).toContain(`${baseURL}/en/request`);
 

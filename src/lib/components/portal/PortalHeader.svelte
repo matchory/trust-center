@@ -24,7 +24,10 @@
 		locale: string;
 		locales: readonly string[];
 		sections: readonly PortalSectionKey[];
-		/** Whether any published document is gated, from the portal layout's load. */
+		/**
+		 * Whether any published document is gated, from the portal layout's load: then
+		 * "Your documents" can hold something, and a request can ask for something.
+		 */
 		hasGatedDocuments: boolean;
 		organizationName: string;
 		logoUrl: string | null;
@@ -240,7 +243,9 @@
 						{m.access_sign_out()}
 					</button>
 				</form>
-			{:else if !inRequestFlow}
+			{:else if !inRequestFlow && hasGatedDocuments}
+				<!-- Not when nothing gated is published: a request would then be filed,
+				     confirmed and approved for nothing. -->
 				<ActionLink
 					href={localizePath('/request', locale)}
 					variant="action"

@@ -8,11 +8,12 @@
 	let { data, form }: PageProps = $props();
 
 	let requestHref = $derived(localizePath('/request', data.locale));
+	let contact = $derived(m.portal_access_nothing_contact({ email: '\u0001' }).split('\u0001'));
 </script>
 
 <Seo
 	baseUrl={data.baseUrl}
-	title={m.portal_verify_title()}
+	title={data.confirming ? m.portal_verify_title() : m.portal_verify_sign_in_title()}
 	description={m.portal_verify_why()}
 	siteName={data.branding.organizationName}
 	locale={data.locale}
@@ -37,22 +38,34 @@
 						{m.portal_verify_failed_resume()}
 					</a>
 				</li>
-				<li>
-					<a href={requestHref} data-testid="verify-failed-new" class="p-link">
-						{m.portal_verify_failed_new()}
-					</a>
-				</li>
+				<!-- A new request only while there is something to request; otherwise
+				     the one other way on is a person. -->
+				{#if data.hasGatedDocuments}
+					<li>
+						<a href={requestHref} data-testid="verify-failed-new" class="p-link">
+							{m.portal_verify_failed_new()}
+						</a>
+					</li>
+				{:else if data.branding.contactEmail}
+					<li data-testid="verify-failed-contact">
+						{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">
+							{data.branding.contactEmail}
+						</a>{contact[1]}
+					</li>
+				{/if}
 			</ul>
 		</section>
 	{:else}
-		<h1 class="p-title">{m.portal_verify_title()}</h1>
+		<h1 class="p-title text-balance">
+			{data.confirming ? m.portal_verify_title() : m.portal_verify_sign_in_title()}
+		</h1>
 		<p class="mt-4 p-lead text-ink-muted">{m.portal_verify_why()}</p>
 		<!-- POST, not GET: a link scanner following the URL must not be able to
 		     consume the token before the person reading the mail does. -->
 		<form method="POST" class="mt-8">
 			<input type="hidden" name="token" value={data.token} />
 			<Button type="submit" variant="action" data-testid="verify-confirm">
-				{m.portal_verify_confirm()}
+				{data.confirming ? m.portal_verify_confirm() : m.portal_verify_sign_in()}
 			</Button>
 		</form>
 	{/if}

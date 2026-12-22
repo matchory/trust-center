@@ -8,6 +8,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, accessRule, requester, setting } from '../../src/lib/server/db/schema';
 import AxeBuilder from '@axe-core/playwright';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { seedDocument } from '../setup/fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -42,7 +43,8 @@ test.afterAll(async () => {
 
 /** A live grant held by a requester nobody else's fixture will collide with. */
 async function seedGrant(): Promise<{ grantId: string; email: string }> {
-	const email = `grant-${randomUUID()}@grants.example`;
+	const slug = `grant-${randomUUID()}`;
+	const email = `${slug}@grants.example`;
 
 	const [person] = await db
 		.insert(requester)
@@ -58,8 +60,10 @@ async function seedGrant(): Promise<{ grantId: string; email: string }> {
 	const { grantId } = await createGrant(db, {
 		requesterId: person!.id,
 		requestId: null,
-		documentIds: [],
-		tiers: ['request'],
+		// A document of its own, not the whole tier: that would cover the gated
+		// documents other specs publish meanwhile, and read as blocked by theirs.
+		documentIds: [await seedDocument(db, { slug, tier: 'request', status: 'draft' })],
+		tiers: [],
 		groupIds: [],
 		termDays: 30,
 		expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),

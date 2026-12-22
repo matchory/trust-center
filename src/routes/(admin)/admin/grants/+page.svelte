@@ -11,6 +11,7 @@
 	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '#lib/admin-types.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { languageName, localizePath } from '#lib/i18n/locale.ts';
+	import { grantHasEnded } from '#lib/nda-types.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
 
@@ -138,18 +139,22 @@
 			testId: `grant-open-${row.id}`,
 			context: row.email
 		},
-		// Only an active grant: revoking an expired one changes nothing a
-		// download path reads, and offering it suggests otherwise. Behind A4's
+		// Until the grant has ended, begun or not: revoking an expired one changes
+		// nothing a download path reads, and offering it suggests otherwise, while
+		// one still waiting ends no other way when its documents never come back
+		// (`postponeUnaskedDeadlines`). Behind A4's
 		// `…` with Open, so ending somebody's access is never one stray click
 		// from a row's badge; red in the menu for the same reason.
-		...(row.state === 'active'
+		...(!grantHasEnded(row.displayState)
 			? [
 					{
 						label: m.admin_revoke(),
 						action: '?/revoke',
 						fields: { grantId: row.id },
 						tone: 'danger' as const,
-						confirm: m.admin_grant_revoke_confirm({ email: row.email }),
+						confirm: row.expiresAt
+							? m.admin_grant_revoke_confirm({ email: row.email })
+							: m.admin_grant_revoke_waiting_confirm({ email: row.email }),
 						testId: `grant-revoke-${row.id}`,
 						context: row.email
 					}

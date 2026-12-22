@@ -1,6 +1,8 @@
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { formatDay } from '../../format';
+import { localizePath } from '../../i18n/locale';
+import { linkLifetime } from '../../portal/lifetime';
 import type { MailAttachment } from './index';
 
 export const MAIL_TEMPLATES = [
@@ -20,6 +22,11 @@ export const MAIL_TEMPLATES = [
 	// arrives from an organisation the reader never contacted, so a bare link
 	// with no sender, no scope and no term is indistinguishable from phishing.
 	'invite',
+	// The term of an invited person's grant began with nobody signing anything:
+	// its documents stopped asking for an agreement, or came back. Not `invite`,
+	// which speaks of an agreement still to come, nor `request_approved`: there
+	// was no request.
+	'access_started',
 	'grant_expiring',
 	// The nudge for an approval still waiting on a signature. Distinct from
 	// `grant_expiring`: one says access is ending, the other says it never
@@ -60,6 +67,41 @@ export type MailPayload = Record<
 >;
 
 /**
+ * What every mail knows about the deployment that sends it, resolved by the
+ * drain at send time rather than stored in each row: a rename of the
+ * organisation reaches mail not yet sent, and rows queued before a field
+ * existed still render with it.
+ */
+export interface MailContext {
+	/** The branding's organisation name, which names the sender in every subject. */
+	organization: string;
+	/** `BASE_URL`, for the signature and the links a reminder carries. */
+	baseUrl: string;
+	/**
+	 * `MAGIC_LINK_TTL_MINUTES`, for a row that does not carry the lifetime its
+	 * link was issued with. A row's own `linkTtlMinutes` wins.
+	 */
+	linkTtlMinutes: number;
+	/**
+	 * Whether a gated document is published now, so a reminder may point the
+	 * reader at the request form: with nothing to request, "ask again" leads
+	 * to a page that says so.
+	 */
+	canRequest: boolean;
+}
+
+/**
+ * The templates whose reader is not staff. Each names the organisation in its
+ * subject and closes with a signature, because a procurement person with
+ * requests open at several suppliers cannot otherwise tell which one wrote, and
+ * a mail from an unnamed sender reads as phishing. `invite` names it already;
+ * `staff_new_request` goes to the operator's own people.
+ */
+const EXTERNAL: ReadonlySet<MailTemplate> = new Set(
+	MAIL_TEMPLATES.filter((id) => id !== 'staff_new_request')
+);
+
+/**
  * A date in the mail's own language. Payloads carry an ISO day (`2027-01-08`),
  * which is what a queued row should hold: it stays correct whichever locale
  * renders it, and a wording or format change reaches mail not yet sent. A
@@ -81,7 +123,26 @@ function mailDay(value: unknown, locale: string): string {
 export function renderTemplate(
 	id: MailTemplate,
 	locale: string,
-	payload: MailPayload
+	payload: MailPayload,
+	context: MailContext
+): RenderedMail {
+	const rendered = renderBody(id, locale, payload, context);
+	if (!EXTERNAL.has(id)) return rendered;
+
+	const portalUrl = `${context.baseUrl}${localizePath('/', locale)}`;
+	return {
+		// The invitation's subject already leads with the organisation.
+		subject: id === 'invite' ? rendered.subject : `${context.organization}: ${rendered.subject}`,
+		// "-- " is the signature delimiter mail clients recognise and fold away.
+		text: `${rendered.text}\n\n-- \n${context.organization}\n${portalUrl}`
+	};
+}
+
+function renderBody(
+	id: MailTemplate,
+	locale: string,
+	payload: MailPayload,
+	context: MailContext
 ): RenderedMail {
 	// Narrowed rather than cast: `locale` arrives from an outbound_email row, and
 	// a row naming a locale this build has no catalog for is a real problem. The
@@ -100,30 +161,45 @@ export function renderTemplate(
 	// means "the title of an agreement" and `expiresAt` "when access ends", and
 	// an invitation needs neither. A value smuggled through either would render
 	// correctly in the one template that reads it and wrongly in the other.
-	const organization = String(payload.organization ?? '');
-	const linkTtlMinutes = String(payload.linkTtlMinutes ?? '');
+	const organization = String(payload.organization ?? context.organization);
+	// The lifetime the link was issued with, carried by the row where the caller
+	// knew it, so the mail states it exactly rather than "expires shortly".
+	// In the words the page that promised the link uses (`linkLifetime`).
+	const lifetime = linkLifetime(
+		Number(payload.linkTtlMinutes ?? context.linkTtlMinutes),
+		options.locale
+	);
+	// The reminders carry no link of their own: what they point at is a public
+	// page, the same for every reader, so it is built here in the row's locale.
+	const portalPath = (path: string) => `${context.baseUrl}${localizePath(path, locale)}`;
 
 	switch (id) {
 		case 'verify_request':
 			return {
 				subject: m.mail_verify_request_subject({}, options),
-				text: m.mail_verify_request_body({ url }, options)
+				text: m.mail_verify_request_body({ url, lifetime }, options)
 			};
 		case 'request_approved':
 			return {
 				subject: m.mail_request_approved_subject({}, options),
-				text: m.mail_request_approved_body({ url, documentCount, expiresAt }, options)
+				text: m.mail_request_approved_body({ url, documentCount, expiresAt, lifetime }, options)
 			};
 		case 'request_acceptance_required':
 			return {
 				subject: m.mail_request_acceptance_required_subject({}, options),
-				text: m.mail_request_acceptance_required_body({ url, agreementCount }, options)
+				text: m.mail_request_acceptance_required_body({ url, agreementCount, lifetime }, options)
 			};
-		case 'request_denied':
+		case 'request_denied': {
+			// Two bodies, as `request_question` has: a decision saved without a
+			// reason would otherwise end the mail in an empty paragraph.
+			const reason = String(payload.reason ?? '').trim();
 			return {
 				subject: m.mail_request_denied_subject({}, options),
-				text: m.mail_request_denied_body({ reason: String(payload.reason ?? '') }, options)
+				text: reason
+					? m.mail_request_denied_body({ reason }, options)
+					: m.mail_request_denied_body_no_reason({}, options)
 			};
+		}
 		case 'request_question':
 			// Two bodies rather than one with a clause: without a reply address a
 			// reply goes to the sending address, which may be one nobody reads, so
@@ -141,7 +217,7 @@ export function renderTemplate(
 		case 'sign_in':
 			return {
 				subject: m.mail_sign_in_subject({}, options),
-				text: m.mail_sign_in_body({ url }, options)
+				text: m.mail_sign_in_body({ url, lifetime }, options)
 			};
 		case 'invite':
 			// No staff name anywhere in it. The invitee has a relationship with the
@@ -149,17 +225,42 @@ export function renderTemplate(
 			// in this list exposes staff identity to a requester.
 			return {
 				subject: m.mail_invite_subject({ organization }, options),
-				text: m.mail_invite_body({ organization, documentCount, url, linkTtlMinutes }, options)
+				text: m.mail_invite_body({ organization, documentCount, url, lifetime }, options)
+			};
+		case 'access_started':
+			return {
+				subject: m.mail_access_started_subject({}, options),
+				text: m.mail_access_started_body(
+					{
+						organization,
+						documentCount,
+						expiresAt,
+						url,
+						lifetime,
+						signInUrl: portalPath('/request?resume=1')
+					},
+					options
+				)
 			};
 		case 'grant_expiring':
 			return {
 				subject: m.mail_grant_expiring_subject({}, options),
-				text: m.mail_grant_expiring_body({ documentCount, expiresAt }, options)
+				text: context.canRequest
+					? m.mail_grant_expiring_body(
+							{ documentCount, expiresAt, url: portalPath('/request') },
+							options
+						)
+					: m.mail_grant_expiring_body_no_request({ documentCount, expiresAt }, options)
 			};
 		case 'acceptance_expiring':
 			return {
 				subject: m.mail_acceptance_expiring_subject({}, options),
-				text: m.mail_acceptance_expiring_body({ dueAt }, options)
+				text: m.mail_acceptance_expiring_body(
+					// The sign-in form, not the request form: this reader has an
+					// approval already and only needs a link to reach the agreement.
+					{ dueAt, url: portalPath('/request?resume=1') },
+					options
+				)
 			};
 		case 'staff_new_request':
 			return {
@@ -174,7 +275,7 @@ export function renderTemplate(
 		case 'subscription_confirm':
 			return {
 				subject: m.mail_subscription_confirm_subject({}, options),
-				text: m.mail_subscription_confirm_body({ url }, options)
+				text: m.mail_subscription_confirm_body({ url, lifetime }, options)
 			};
 		case 'subscription_notice': {
 			// Composed here rather than by the notify job, so the payload column

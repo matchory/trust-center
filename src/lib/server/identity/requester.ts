@@ -421,3 +421,24 @@ export async function getRequesterForAdmin(
 
 	return { ...row, grantCount: grants.length, requests, grants };
 }
+
+/**
+ * Runs `body` only for somebody who has not been erased, in one transaction that
+ * holds their row `FOR SHARE`: a purge takes it `FOR UPDATE`, so it either came
+ * first, and nothing runs, or waits and then settles what `body` queued. For the
+ * jobs, whose list of people is read long before the last of them is reached.
+ */
+export async function unlessPurged<T>(
+	db: Db,
+	requesterId: string,
+	body: (tx: Db) => Promise<T>
+): Promise<T | null> {
+	return db.transaction(async (tx) => {
+		const [person] = await tx
+			.select({ id: requester.id })
+			.from(requester)
+			.where(and(eq(requester.id, requesterId), isNull(requester.purgedAt)))
+			.for('share');
+		return person ? body(tx) : null;
+	});
+}

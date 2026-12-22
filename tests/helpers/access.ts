@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
 import { eq, inArray } from 'drizzle-orm';
 import { createGrant } from '../../src/lib/server/access/grants';
+import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import {
 	addDocumentFile,
 	createCategory,
@@ -11,6 +12,7 @@ import {
 } from '../../src/lib/server/content/documents';
 import {
 	accessGrantDocument,
+	accessGroup,
 	document,
 	documentCategory,
 	ndaTemplate,
@@ -152,8 +154,18 @@ export async function seedAccess(
 		]);
 
 		const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+		// What a grant owes follows the documents' current agreements
+		// (AGREEMENT-OWED-VS-GATE), so the waiting documents sit in a group that
+		// carries this one. Request tier, so nothing turns on the deployment's
+		// default agreement, which other specs set.
+		const groupId = await createGroup(db, {
+			slug: `access-gate-${suffix}`,
+			position: 97,
+			ndaTemplateId: templateId
+		});
 		for (let index = 0; index < opts.waiting; index++) {
-			const doc = await seedDocument(opts.ready + index, 'nda');
+			const doc = await seedDocument(opts.ready + index, 'request');
+			await setDocumentGroups(db, doc.id, [groupId]);
 			waiting.push({ id: doc.id, slug: doc.slug, title: doc.title });
 			await db.insert(accessGrantDocument).values({ grantId, documentId: doc.id });
 		}
@@ -171,6 +183,38 @@ export async function seedAccess(
 		agreementSlug,
 		storageKeys
 	};
+}
+
+/**
+ * Puts one of the seed's documents behind an agreement after its grant started,
+ * as an operator filing it in another group does. Set on the seed, so
+ * `cleanupAccess` removes the agreement and its group.
+ */
+export async function gateReadyDocument(
+	db: Db,
+	seed: AccessSeed,
+	documentId: string
+): Promise<void> {
+	const { templateId } = await seedAgreement(db, {
+		slug: seed.agreementSlug,
+		locales: ['de', 'en']
+	});
+	await db.insert(ndaTemplateTranslation).values([
+		{ templateId, locale: 'en', name: 'Mutual non-disclosure agreement', description: null },
+		{
+			templateId,
+			locale: 'de',
+			name: 'Gegenseitige Geheimhaltungsvereinbarung',
+			description: null
+		}
+	]);
+	const groupId = await createGroup(db, {
+		slug: `gate-${seed.agreementSlug}`,
+		position: 97,
+		ndaTemplateId: templateId
+	});
+	await setDocumentGroups(db, documentId, [groupId]);
+	seed.templateId = templateId;
 }
 
 /** Signs the seeded requester in at `/{locale}/access`, the path the real cookie is scoped to. */
@@ -203,6 +247,8 @@ export async function signInAs(
 export async function cleanupAccess(db: Db, seed: AccessSeed): Promise<void> {
 	await db.delete(requester).where(eq(requester.id, seed.requesterId));
 	if (seed.templateId) {
+		// The group carrying it first: `access_group.nda_template_id` is RESTRICT.
+		await db.delete(accessGroup).where(eq(accessGroup.ndaTemplateId, seed.templateId));
 		await db.delete(ndaTemplateVersion).where(eq(ndaTemplateVersion.templateId, seed.templateId));
 		await db.delete(ndaTemplate).where(eq(ndaTemplate.id, seed.templateId));
 	}
@@ -210,4 +256,33 @@ export async function cleanupAccess(db: Db, seed: AccessSeed): Promise<void> {
 	if (ids.length > 0) await db.delete(document).where(inArray(document.id, ids));
 	await db.delete(documentCategory).where(eq(documentCategory.id, seed.categoryId));
 	for (const key of seed.storageKeys) await storage().delete(key);
+}
+
+/**
+ * Publishes one gated document and returns its undo. The request form is
+ * offered only while something is requestable, and nothing in the `app`
+ * project promises that, so a spec that fills the form publishes its own. The
+ * undo assumes the spec asks by tier, as "everything" does: no scope row then
+ * names the document.
+ */
+export async function publishRequestableDocument(db: Db): Promise<() => Promise<void>> {
+	const suffix = randomUUID().slice(0, 8);
+	const [category] = await db
+		.insert(documentCategory)
+		.values({ slug: `requestable-${suffix}` })
+		.returning({ id: documentCategory.id });
+	const [doc] = await db
+		.insert(document)
+		.values({
+			slug: `requestable-${suffix}`,
+			categoryId: category!.id,
+			tier: 'request',
+			status: 'published'
+		})
+		.returning({ id: document.id });
+
+	return async () => {
+		await db.delete(document).where(eq(document.id, doc!.id));
+		await db.delete(documentCategory).where(eq(documentCategory.id, category!.id));
+	};
 }

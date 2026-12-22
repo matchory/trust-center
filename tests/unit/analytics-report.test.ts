@@ -105,6 +105,12 @@ describe('reportBody', () => {
 	 * per-person figures do not sum to the total, and concludes the record is
 	 * unreliable — when it is behaving exactly as designed.
 	 */
+	it('names no agreement for a grant that waits on something else', () => {
+		const body = reportBody(detail, GENERATED_AT, BASE_URL, new Map([['g1', 'undeliverable']]));
+		expect(body).toContain('not yet in force — it confers no access until its term starts');
+		expect(body).not.toContain('due by');
+	});
+
 	it('states that erasure removes attribution without removing the event', () => {
 		const body = render();
 

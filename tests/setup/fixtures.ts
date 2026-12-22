@@ -2,11 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import {
 	accessGrant,
+	accessGrantDocument,
 	accessGrantNda,
+	accessGroup,
 	accessRequest,
 	accessRule,
 	document,
 	documentCategory,
+	documentGroup,
 	documentTranslation,
 	ndaTemplate,
 	ndaTemplateVersion,
@@ -138,6 +141,33 @@ export async function seedInertGrant(
 }
 
 /**
+ * Puts a document behind `templateId` into the grant's scope: a published
+ * document in a group that carries the agreement. What a grant owes follows the
+ * current mapping (`owedAgreements`, AGREEMENT-OWED-VS-GATE), so a `required`
+ * row with no document asking for the agreement owes nothing; this is the
+ * mapping a recorded requirement stands for. The rows are returned for the
+ * caller's cleanup, and the group must go before the template (RESTRICT).
+ */
+export async function gateGrantBehind(
+	db: Db,
+	input: { grantId: string; templateId: string }
+): Promise<{ groupId: string; documentId: string; categoryId: string }> {
+	const suffix = randomUUID().slice(0, 8);
+	const [group] = await db
+		.insert(accessGroup)
+		.values({ slug: `gate-${suffix}`, position: 0, ndaTemplateId: input.templateId })
+		.returning({ id: accessGroup.id });
+	const documentId = await seedDocument(db, { slug: `gated-${suffix}`, tier: 'request' });
+	const [doc] = await db
+		.select({ categoryId: document.categoryId })
+		.from(document)
+		.where(inArray(document.id, [documentId]));
+	await db.insert(documentGroup).values({ documentId, groupId: group!.id });
+	await db.insert(accessGrantDocument).values({ grantId: input.grantId, documentId });
+	return { groupId: group!.id, documentId, categoryId: doc!.categoryId };
+}
+
+/**
  * A verified request. `unverified` is deliberately not the default shape:
  * `access_request_verification_check` makes the two states mutually exclusive,
  * so a request carrying a requester is the one a scope set can hang off.
@@ -226,11 +256,16 @@ export class SeededRows {
 	readonly templates: string[] = [];
 	readonly documents: string[] = [];
 	readonly categories: string[] = [];
+	readonly groups: string[] = [];
 
 	async cleanUp(db: Db): Promise<void> {
 		if (this.grants.length > 0) {
 			await db.delete(accessGrantNda).where(inArray(accessGrantNda.grantId, this.grants));
 			await db.delete(accessGrant).where(inArray(accessGrant.id, this.grants));
+		}
+		// Before the templates: `access_group.nda_template_id` is RESTRICT.
+		if (this.groups.length > 0) {
+			await db.delete(accessGroup).where(inArray(accessGroup.id, this.groups));
 		}
 		if (this.templates.length > 0) {
 			await db
@@ -277,6 +312,11 @@ export async function seedGrantRequiringAgreement(
 
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
 	seeded.grants.push(grantId);
+
+	const gate = await gateGrantBehind(db, { grantId, templateId });
+	seeded.groups.push(gate.groupId);
+	seeded.documents.push(gate.documentId);
+	seeded.categories.push(gate.categoryId);
 
 	return { grantId, templateId };
 }

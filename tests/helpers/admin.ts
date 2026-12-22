@@ -258,7 +258,7 @@ export async function seedRequestForAgreement(
 	await page.goto(`/de/access/verify?token=${encodeURIComponent(token)}`);
 	await awaitHydration(page);
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	const [request] = await db
 		.select({ status: accessRequest.status })

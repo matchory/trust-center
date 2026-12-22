@@ -1,16 +1,17 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { parseAgreementBody } from '#lib/markdown/subset.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { agreementOwed } from '#lib/server/access/grants.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { ndaTemplate, ndaTemplateTranslation } from '#lib/server/db/schema/index.ts';
+import { ndaTemplate } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { recordAcceptance, VersionMoved } from '#lib/server/nda/acceptance.ts';
 import { activateGrants } from '#lib/server/nda/activation.ts';
+import { agreementTitles, recordFilename } from '#lib/server/nda/names.ts';
 import { acceptanceScope } from '#lib/server/nda/settings.ts';
 import { renderRecord, storeRecord } from '#lib/server/nda/record.ts';
 import { effectiveVersion } from '#lib/server/nda/templates.ts';
@@ -38,17 +39,13 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// Not a 404 with a reason: which agreements exist is not this reader's
 	// business, and an id that names nothing looks the same as one they were
 	// never asked for — which is also what one they were never asked for gets.
-	if (!template || !(await agreementOwed(db, requester.id, template.id))) {
+	if (!template || !(await agreementOwed(db, requester.id, template.id, config))) {
 		redirect(303, localizePath('/access/agreements', locals.locale));
 	}
 
-	// The reader's language first. Any one row stood here, so an English
-	// reader could be shown the German title above an English text.
-	const names = await db
-		.select({ locale: ndaTemplateTranslation.locale, name: ndaTemplateTranslation.name })
-		.from(ndaTemplateTranslation)
-		.where(eq(ndaTemplateTranslation.templateId, template.id));
-	const name = names.find((row) => row.locale === locals.locale) ?? names[0];
+	// The reader's language first, then any other, then the generic word: never
+	// the slug, which is the operator's internal name.
+	const name = (await agreementTitles(db, [template.id], locals.locale)).get(template.id)!;
 
 	const effective = await effectiveVersion(db, template.id, config.locales);
 	const body = effective?.bodies[locals.locale];
@@ -57,12 +54,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	// locale. Presenting somebody a contract in a language they did not choose
 	// is worse than telling them the page is unavailable.
 	if (!effective || !body) {
-		return { slug: template.slug, name: name?.name ?? template.slug, agreement: null };
+		return { slug: template.slug, name, agreement: null };
 	}
 
 	return {
 		slug: template.slug,
-		name: name?.name ?? template.slug,
+		name,
 		agreement: {
 			versionId: effective.versionId,
 			sha256: body.sha256,
@@ -91,7 +88,7 @@ export const actions: Actions = {
 		if (!limited.allowed) return fail<AcceptFailure>(429, { failed: true });
 
 		// Only an agreement a grant or an open request of theirs asks for (red-team F-02).
-		if (!(await agreementOwed(db, requester.id, event.params.templateId))) {
+		if (!(await agreementOwed(db, requester.id, event.params.templateId, config))) {
 			return fail<AcceptFailure>(403, { failed: true });
 		}
 
@@ -143,18 +140,11 @@ export const actions: Actions = {
 			const body = effective.bodies[event.locals.locale];
 
 			if (body) {
-				const [name] = await db
-					.select({ name: ndaTemplateTranslation.name })
-					.from(ndaTemplateTranslation)
-					.where(
-						and(
-							eq(ndaTemplateTranslation.templateId, event.params.templateId),
-							eq(ndaTemplateTranslation.locale, event.locals.locale)
-						)
-					)
-					.limit(1);
-
-				const agreement = name?.name ?? event.params.templateId;
+				// The title the page showed, so the record, its mail and the page
+				// name the agreement alike; never the template's id.
+				const agreement = (
+					await agreementTitles(db, [event.params.templateId], event.locals.locale)
+				).get(event.params.templateId)!;
 				const storageKey = await storeRecord(
 					db,
 					getStorage(),
@@ -175,7 +165,12 @@ export const actions: Actions = {
 				);
 
 				const attachments = [
-					{ filename: 'acceptance.pdf', contentType: 'application/pdf', storageKey }
+					{
+						// In the reader's language, as the record itself is.
+						filename: recordFilename(agreement, effective.version, event.locals.locale),
+						contentType: 'application/pdf',
+						storageKey
+					}
 				];
 
 				// §9.5: an unset STAFF_NOTIFICATION_EMAIL is a valid deployment. "Both
@@ -201,15 +196,8 @@ export const actions: Actions = {
 			}
 		}
 
-		// One acceptance can complete several grants — a prospect who asked twice
-		// before signing once — so this is a set operation, not a call about the
-		// grant that happened to send them here.
-		await activateGrants(db, requester.id, {
-			scope: await acceptanceScope(db),
-			locales: config.locales
-		});
-
-		// The typed name and the address are the requester's own data, so neither
+		// Before the activation it causes, so the log reads in that order. The
+		// typed name and the address are the requester's own data, so neither
 		// reaches `meta` — §10 keeps that to the identifiers a reader needs.
 		await recordEvent(db, {
 			action: 'nda_acceptance.recorded',
@@ -219,6 +207,14 @@ export const actions: Actions = {
 			ip: ip ?? undefined,
 			ua: event.request.headers.get('user-agent') ?? undefined,
 			meta: { templateId: event.params.templateId, versionId }
+		});
+
+		// One acceptance can complete several grants — a prospect who asked twice
+		// before signing once — so this is a set operation, not a call about the
+		// grant that happened to send them here.
+		await activateGrants(db, requester.id, {
+			scope: await acceptanceScope(db),
+			locales: config.locales
 		});
 
 		redirect(303, localizePath('/access/agreements', event.locals.locale));

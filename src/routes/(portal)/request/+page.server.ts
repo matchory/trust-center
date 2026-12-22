@@ -13,7 +13,7 @@ import { PHASE_TIERS } from '#lib/server/access/scope.ts';
 import { requestSignInLink } from '#lib/server/identity/requester.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { listPortalDocuments } from '#lib/server/content/documents.ts';
+import { hasGatedDocuments, listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
@@ -204,6 +204,13 @@ export const actions: Actions = {
 			if (!limited.allowed) return fail<RequestFailure>(429, { field: 'throttled', ...echo });
 		}
 
+		// The page offers no form while nothing gated is published; a request
+		// posted anyway would be filed, confirmed and approved for nothing. After
+		// the limiters, so a client posting it in a loop still spends its budget.
+		if (!(await hasGatedDocuments(db))) {
+			return fail<RequestFailure>(409, { field: 'none', ...echo });
+		}
+
 		try {
 			const { requestId, magicLinkToken } = await submitRequest(db, {
 				email: parsed.data.email,
@@ -217,7 +224,7 @@ export const actions: Actions = {
 			});
 
 			const url = `${config.baseUrl}${localizePath(
-				`/access/verify?token=${encodeURIComponent(magicLinkToken)}`,
+				`/access/verify?token=${encodeURIComponent(magicLinkToken)}&purpose=confirm`,
 				event.locals.locale
 			)}`;
 
@@ -225,7 +232,8 @@ export const actions: Actions = {
 				to: parsed.data.email,
 				template: 'verify_request',
 				locale: event.locals.locale,
-				payload: { url }
+				// The lifetime the link was just issued with, so the mail states it.
+				payload: { url, linkTtlMinutes: config.magicLinkTtlMinutes }
 			});
 
 			await recordEvent(db, {
@@ -318,7 +326,7 @@ export const actions: Actions = {
 				// language they last identified themselves in, and it is what the
 				// approval and expiry mails already use.
 				locale: issued.locale,
-				payload: { url }
+				payload: { url, linkTtlMinutes: config.magicLinkTtlMinutes }
 			});
 		}
 

@@ -9,7 +9,8 @@ import {
 	document as documentTable,
 	documentCategory,
 	domainLabel,
-	label
+	label,
+	requester
 } from '../../src/lib/server/db/schema';
 import { domainScopeWidens } from '../../src/lib/server/nda/acceptance';
 import { submitRequest } from '../../src/lib/server/access/requests';
@@ -23,6 +24,8 @@ import { seedRule, seedStaff } from '../setup/fixtures';
 let db: Db;
 let close: () => Promise<void>;
 let docId: string;
+/** Every address a case submitted for; the person, their requests and grants go with it. */
+const emails: string[] = [];
 
 beforeAll(async () => {
 	// `TEST_DATABASE_URL`, not `DATABASE_URL`: the global setup mints a fresh
@@ -78,6 +81,14 @@ afterAll(async () => {
 	// `access_rule` before `cleanupCreated()` — see the comment on `beforeEach`.
 	await db.delete(accessRule);
 	await cleanupCreated();
+	// The grants a rule approved here are of a whole tier: left behind, each one
+	// covers every document a later file publishes, and owes its agreement.
+	await db.delete(requester).where(inArray(requester.email, emails));
+	const [doc] = await db
+		.delete(documentTable)
+		.where(eq(documentTable.id, docId))
+		.returning({ categoryId: documentTable.categoryId });
+	await db.delete(documentCategory).where(eq(documentCategory.id, doc!.categoryId));
 	await close();
 });
 
@@ -166,8 +177,10 @@ async function submitFrom(
 	tiers: readonly string[] = [],
 	documentIds: readonly string[] = [docId]
 ) {
+	const email = `person-${randomUUID()}@${domain}`;
+	emails.push(email);
 	return submitRequest(db, {
-		email: `person-${randomUUID()}@${domain}`,
+		email,
 		name: 'A Person',
 		company: 'Acme',
 		justification: null,

@@ -1,7 +1,6 @@
-import { and, eq, isNull, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, inArray, or, type SQL } from 'drizzle-orm';
 import {
 	accessGrant,
-	accessGrantNda,
 	accessRule,
 	accessRuleTier,
 	ndaAcceptance,
@@ -12,7 +11,11 @@ import {
 } from '../db/schema';
 import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
-import { effectiveVersion } from './templates';
+import { effectiveVersion, signableAgreements } from './templates';
+import { agreementTitles } from './names';
+import { acceptanceScope } from './settings';
+import type { OwedAgreement } from './waiting';
+import { grantIsLive, owedAgreements } from '../access/grants';
 import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -173,7 +176,7 @@ export async function validAcceptance(
 		scope: AcceptanceScope;
 		locales: readonly string[];
 	}
-): Promise<{ acceptanceId: string; versionId: string } | null> {
+): Promise<{ acceptanceId: string; versionId: string; acceptedAt: Date } | null> {
 	const effective = await effectiveVersion(db, input.templateId, input.locales);
 	if (!effective) return null;
 
@@ -181,7 +184,7 @@ export async function validAcceptance(
 	const widen = input.scope === 'domain' && (await domainIsRuleMatched(db, input.companyDomain));
 
 	const [row] = await db
-		.select({ id: ndaAcceptance.id })
+		.select({ id: ndaAcceptance.id, acceptedAt: ndaAcceptance.acceptedAt })
 		.from(ndaAcceptance)
 		.where(
 			and(
@@ -194,9 +197,14 @@ export async function validAcceptance(
 					: eq(ndaAcceptance.requesterId, input.requesterId)
 			)
 		)
+		// The earliest that counts: a deadline is judged by it (`waitingVerdict`), and
+		// a colleague's later acceptance must not hide one given in time.
+		.orderBy(asc(ndaAcceptance.acceptedAt), asc(ndaAcceptance.id))
 		.limit(1);
 
-	return row ? { acceptanceId: row.id, versionId: effective.versionId } : null;
+	return row
+		? { acceptanceId: row.id, versionId: effective.versionId, acceptedAt: row.acceptedAt }
+		: null;
 }
 
 /**
@@ -290,21 +298,94 @@ export async function ruleMatchedDomains(db: Db, domains: readonly string[]): Pr
  */
 export const domainScopeWidens = domainIsRuleMatched;
 
+/** What a grant owes now, with where each agreement stands (`grantAgreements`). */
+export interface GrantAgreements {
+	deliverable: number;
+	unresolvable: number;
+	/** `acceptanceId` names the acceptance `acceptedAt` is the time of. */
+	owed: (OwedAgreement & { acceptanceId: string | null })[];
+}
+
+/**
+ * `owedAgreements` with the two facts that decide what may be said about a
+ * grant: whether each agreement is already accepted, and whether it can be
+ * accepted at all. A grant covering nothing published is absent, as there.
+ */
+export async function grantAgreements(
+	db: Db,
+	where: SQL | undefined,
+	options: { locales: readonly string[]; scope?: AcceptanceScope }
+): Promise<Map<string, GrantAgreements>> {
+	const obligations = await owedAgreements(db, where);
+	const requesterIds = [...new Set([...obligations.values()].map((grant) => grant.requesterId))];
+	if (requesterIds.length === 0) return new Map();
+
+	const [scope, people] = await Promise.all([
+		options.scope ?? acceptanceScope(db),
+		db
+			.select({ id: requester.id, companyDomain: requester.companyDomain })
+			.from(requester)
+			.where(inArray(requester.id, requesterIds))
+	]);
+	const domains = new Map(people.map((row) => [row.id, row.companyDomain]));
+
+	// Grants routinely share an agreement, so each question is asked once.
+	const signable = await signableAgreements(
+		db,
+		[...obligations.values()].flatMap((grant) => grant.owed),
+		options.locales
+	);
+	const accepted = new Map<string, Awaited<ReturnType<typeof validAcceptance>>>();
+	const result = new Map<string, GrantAgreements>();
+
+	for (const [grantId, grant] of obligations) {
+		const owed: GrantAgreements['owed'] = [];
+		for (const templateId of grant.owed) {
+			const key = `${grant.requesterId}:${templateId}`;
+			if (!accepted.has(key)) {
+				const held = await validAcceptance(db, {
+					requesterId: grant.requesterId,
+					companyDomain: domains.get(grant.requesterId)!,
+					templateId,
+					scope,
+					locales: options.locales
+				});
+				accepted.set(key, held);
+			}
+			owed.push({
+				templateId,
+				acceptedAt: accepted.get(key)?.acceptedAt ?? null,
+				acceptanceId: accepted.get(key)?.acceptanceId ?? null,
+				signable: signable.has(templateId)
+			});
+		}
+		result.set(grantId, {
+			deliverable: grant.deliverable,
+			unresolvable: grant.unresolvable,
+			owed
+		});
+	}
+
+	return result;
+}
+
 export interface OutstandingAgreement {
 	templateId: string;
 	slug: string;
-	name: string | null;
+	/** What the reader reads it as; never the slug (`agreementTitles`). */
+	name: string;
 	description: string | null;
 }
 
 /**
- * What this requester still owes: every agreement a live grant of theirs
- * records as `required` and which they hold no valid acceptance of. The
- * click-through's list, and the acceptance nudge's count.
+ * What this requester still owes: every agreement a live grant of theirs owes
+ * under the current mapping (`owedAgreements`) and which they hold no valid
+ * acceptance of. The click-through's list, and the acceptance nudge's count.
  *
- * Waived rows are not here by construction — the disposition filter is the
- * whole of the bypass, which is why §7.3 needs the waiver recorded rather than
- * omitted.
+ * A waived agreement is not owed, exactly as the download gate does not ask
+ * for it — which is why §7.3 needs the waiver recorded rather than omitted.
+ * One with no version in force is not listed: there is nothing to read and
+ * nothing to accept, and the documents behind it show as unavailable instead.
  */
 export async function outstandingAgreements(
 	db: Db,
@@ -315,6 +396,7 @@ export async function outstandingAgreements(
 		/** The one to name the agreements in — the reader's, not the operator's. */
 		locale: string;
 		scope: AcceptanceScope;
+		now?: Date;
 	}
 ): Promise<OutstandingAgreement[]> {
 	const [person] = await db
@@ -325,18 +407,25 @@ export async function outstandingAgreements(
 
 	if (!person) return [];
 
-	const required = await db
-		.selectDistinct({ templateId: accessGrantNda.ndaTemplateId })
-		.from(accessGrantNda)
-		.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
-		.where(
-			and(
-				eq(accessGrant.requesterId, requesterId),
-				eq(accessGrantNda.disposition, 'required'),
-				// A revoked grant is over; nobody owes an agreement for it.
-				isNull(accessGrant.revokedAt)
-			)
-		);
+	// What their live grants owe under the current mapping — the derivation the
+	// download gate uses, so the list never asks for an agreement the documents
+	// stopped requiring, nor omits one they require now. Live, as
+	// `agreementOwed` reads it: the accept page refuses anything else.
+	const owed = await owedAgreements(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(options.now ?? new Date()))
+	);
+	const required = [
+		...(await signableAgreements(
+			db,
+			[...owed.values()].flatMap((grant) => grant.owed),
+			options.locales
+		))
+	]
+		.sort()
+		.map((templateId) => ({
+			templateId
+		}));
 
 	if (required.length === 0) return [];
 
@@ -387,10 +476,17 @@ export async function outstandingAgreements(
 		outstanding.push({
 			templateId: row.templateId,
 			slug: slugs.get(row.templateId) ?? row.templateId,
-			name: translation?.name ?? null,
+			name: '',
 			description: translation?.description ?? null
 		});
 	}
 
-	return outstanding;
+	// Named as the agreement page and the record name them, by the one rule:
+	// the reader's language, another, then the generic word.
+	const titles = await agreementTitles(
+		db,
+		outstanding.map((row) => row.templateId),
+		options.locale
+	);
+	return outstanding.map((row) => ({ ...row, name: titles.get(row.templateId)! }));
 }

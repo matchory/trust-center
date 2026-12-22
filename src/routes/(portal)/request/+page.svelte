@@ -6,6 +6,7 @@
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StepsPanel from '#lib/components/portal/StepsPanel.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { linkLifetime } from '#lib/portal/lifetime.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -13,13 +14,8 @@
 
 	let requestPath = $derived(localizePath('/request', data.locale));
 
-	// Whole hours read as hours; anything else stays in minutes rather than
-	// being rounded into a promise the link does not keep.
-	let lifetime = $derived(
-		data.linkTtlMinutes >= 60 && data.linkTtlMinutes % 60 === 0
-			? m.portal_request_hours({ count: data.linkTtlMinutes / 60 })
-			: m.portal_request_minutes({ count: data.linkTtlMinutes })
-	);
+	// The same words the mail uses for the same link.
+	let lifetime = $derived(linkLifetime(data.linkTtlMinutes));
 
 	// Kit types `form` as every action's result with the others' keys optional,
 	// so the refusal is told apart by its own key having a value.
@@ -27,6 +23,7 @@
 	let retry = $derived(m.portal_request_help_retry({ link: '\u0001' }).split('\u0001'));
 
 	let refused = $derived(form?.field !== undefined ? form : null);
+	let contact = $derived(m.portal_access_nothing_contact({ email: '\u0001' }).split('\u0001'));
 	let resumeRefused = $derived(form?.resumeField ?? null);
 
 	// Spec §6.9: every duration here is a configured value, and the review step
@@ -168,28 +165,46 @@
 				</header>
 			{/if}
 
-			<RequestForm
-				documents={data.documents}
-				preselected={data.preselected}
-				{refused}
-				refusesPersonalEmail={data.refusesPersonalEmail}
-				privacyUrl={data.branding.privacyUrl}
-			/>
-		</div>
-
-		<div class="grid gap-5">
-			<StepsPanel
-				data-testid="request-steps"
-				title={m.portal_request_steps_title()}
-				steps={steps(false)}
-			/>
-			{#if !data.resume}
-				<p class="px-1 p-small text-ink-muted">
-					{m.portal_request_again()}
-					<a href="#resume" class="p-link">{m.portal_request_again_link()}</a>
-				</p>
+			{#if data.documents.length > 0}
+				<RequestForm
+					documents={data.documents}
+					preselected={data.preselected}
+					{refused}
+					refusesPersonalEmail={data.refusesPersonalEmail}
+					privacyUrl={data.branding.privacyUrl}
+				/>
+			{:else}
+				<!-- Nothing gated is published, so a request would be filed, confirmed
+				     and approved for nothing. The sign-in form below still serves
+				     anybody who already holds an invitation or a grant. -->
+				<div data-testid="request-none" class="grid gap-3">
+					<p class="max-w-[56ch] p-lead text-ink-muted">{m.portal_request_none_body()}</p>
+					{#if data.branding.contactEmail}
+						<p class="p-small text-ink-muted">
+							{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">
+								{data.branding.contactEmail}
+							</a>{contact[1]}
+						</p>
+					{/if}
+				</div>
 			{/if}
 		</div>
+
+		{#if data.documents.length > 0}
+			<div class="grid gap-5">
+				<StepsPanel
+					data-testid="request-steps"
+					title={m.portal_request_steps_title()}
+					steps={steps(false)}
+				/>
+				{#if !data.resume}
+					<p class="px-1 p-small text-ink-muted">
+						{m.portal_request_again()}
+						<a href="#resume" class="p-link">{m.portal_request_again_link()}</a>
+					</p>
+				{/if}
+			</div>
+		{/if}
 	</div>
 
 	{#if !data.resume}

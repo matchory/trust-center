@@ -21,11 +21,19 @@ import {
 	documentCategory,
 	document,
 	ndaAcceptance,
+	ndaTemplateTranslation,
+	ndaTemplateVersion,
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
-import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
+import {
+	cleanupAccess,
+	gateReadyDocument,
+	seedAccess,
+	signInAs,
+	type AccessSeed
+} from '../helpers/access';
 import { blankPdf, drawnText } from '../helpers/pdf';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -141,7 +149,7 @@ async function signIn(
 	// cookie yet, which bounces to the *public* request form — and asserting on
 	// that response's headers fails on cache-control rather than on the sign-in
 	// that actually did not happen.
-	await page.waitForURL(new RegExp(`/${locale}/access$`));
+	await page.waitForURL(new RegExp(`/${locale}/access(\\?confirmed=1)?$`));
 
 	return email;
 }
@@ -157,7 +165,7 @@ test('a verified requester lands on the portal and sees the granted document', a
 }) => {
 	const email = await signIn(page, AUTO_DOMAIN);
 
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 	await expect(page.getByTestId('access-identity')).toContainText(email);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toBeVisible();
 	await expect(page.getByTestId('access-download-portal-gated-fixture')).toBeVisible();
@@ -172,7 +180,7 @@ test('a verified requester lands on the portal and sees the granted document', a
 
 test('switching locale keeps the requester signed in', async ({ page, context }) => {
 	await signIn(page, AUTO_DOMAIN);
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.getByTestId('locale-switch-en').click();
 
@@ -202,8 +210,20 @@ test('a requester whose request is still pending sees no documents', async ({ pa
 	// "everything else becomes pending". The session exists; the grant does not.
 	await signIn(page, `portal-pending-${Date.now()}.example`, 'de', { track: true });
 
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
+	// The confirmation worked, said in words that hold whatever the request's
+	// outcome; and the empty state promises no approval.
+	await expect(page.getByTestId('access-confirmed')).toHaveText(
+		'Ihre E-Mail-Adresse ist bestätigt.'
+	);
+	await expect(page.getByTestId('access-empty')).toHaveText(
+		'Sobald ein Dokument für Sie verfügbar ist, erscheint es hier.'
+	);
+	// Said once: the marker leaves the address, so a reload does not repeat it.
 	await expect(page).toHaveURL(/\/de\/access$/);
+	await page.reload();
 	await expect(page.getByTestId('access-empty')).toBeVisible();
+	await expect(page.getByTestId('access-confirmed')).toHaveCount(0);
 	await expect(page.getByTestId('access-document-portal-gated-fixture')).toHaveCount(0);
 });
 
@@ -243,7 +263,7 @@ test('a spent verification link cannot be replayed', async ({ page }) => {
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/de\/access$/);
+	await expect(page).toHaveURL(/\/de\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();
@@ -305,6 +325,99 @@ test.describe('your documents (P4)', () => {
 		// The waiting row arrives first, so the lead's absence is read on a drawn page.
 		await expect(page.getByTestId(`access-waiting-${seed.waiting[0]!.slug}`)).toBeVisible();
 		await expect(page.getByTestId('access-lead')).toHaveCount(0);
+	});
+
+	test('an agreement with no name in any language reads as "Agreement", never its slug', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		await db
+			.delete(ndaTemplateTranslation)
+			.where(eq(ndaTemplateTranslation.templateId, seed.templateId!));
+		await signInAs(db, context, seed.requesterId, 'en');
+
+		await page.goto('/en/access/agreements');
+		const card = page.getByTestId(`agreement-${seed.agreementSlug}`);
+		await expect(card.getByRole('heading', { level: 2 })).toHaveText('Agreement');
+		await expect(page.getByTestId('agreement-back')).toHaveAttribute('href', '/en/access');
+
+		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agreement');
+		await expect(page).toHaveTitle(/^Agreement/);
+		await expect(page.getByTestId('agreement-typed-name')).toHaveValue('Julie Moreau');
+	});
+
+	test('a document that gains an agreement mid-term waits for it, and opens again', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 2, waiting: 0 });
+		seeds.push(seed);
+		await signInAs(db, context, seed.requesterId, 'en');
+		const [gated, open] = seed.ready;
+		await page.goto('/en/access');
+		await expect(page.getByTestId(`access-download-${gated!.slug}`)).toBeVisible();
+
+		await gateReadyDocument(db, seed, gated!.id);
+		await page.reload();
+		await expect(page.getByTestId(`access-waiting-${gated!.slug}`)).toContainText(
+			'Agreement pending'
+		);
+		await expect(page.getByTestId(`access-download-${open!.slug}`)).toBeVisible();
+		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
+			'1 document needs your acceptance of an agreement'
+		);
+
+		await page.getByTestId(`access-waiting-sign-${gated!.slug}`).click();
+		await page.getByTestId(`agreement-open-${seed.agreementSlug}`).click();
+		await page.getByTestId('agreement-accept').click();
+		await expect(page.getByTestId('agreements-none')).toBeVisible();
+		await page.goto('/en/access');
+		await expect(page.getByTestId(`access-download-${gated!.slug}`)).toBeVisible();
+		await expect(page.getByTestId(`access-waiting-${gated!.slug}`)).toHaveCount(0);
+	});
+
+	test('an agreement with no version in force gives nothing to do, and the document says so', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		await db
+			.update(ndaTemplateVersion)
+			.set({ retiredAt: new Date() })
+			.where(eq(ndaTemplateVersion.templateId, seed.templateId!));
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		const row = page.getByTestId(`access-unavailable-${seed.waiting[0]!.slug}`);
+		await expect(row).toContainText('Not available right now');
+		await expect(row.getByRole('link')).toHaveCount(0);
+		await expect(page.getByTestId('grant-pending-acceptance')).toHaveCount(0);
+		await expect(page.getByTestId('access-nothing')).toHaveCount(0);
+
+		await page.goto(`/en/access/agreements/${seed.templateId}`);
+		await expect(page).toHaveURL(/\/en\/access\/agreements$/);
+		await expect(page.getByTestId('agreements-none')).toBeVisible();
+	});
+
+	test('losing the only document to an agreement is not "nothing shared"', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+		seeds.push(seed);
+		await gateReadyDocument(db, seed, seed.ready[0]!.id);
+		await signInAs(db, context, seed.requesterId, 'en');
+		await page.goto('/en/access');
+
+		await expect(page.getByTestId(`access-waiting-sign-${seed.ready[0]!.slug}`)).toHaveAttribute(
+			'href',
+			'/en/access/agreements'
+		);
+		await expect(page.getByTestId('access-nothing')).toHaveCount(0);
 	});
 
 	test('nobody accepts an agreement that none of their grants asks for', async ({
@@ -373,7 +486,7 @@ test.describe('your documents (P4)', () => {
 		);
 
 		await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-			'1 document requires an NDA'
+			'1 document needs your acceptance of an agreement'
 		);
 		await expect(page.getByTestId('access-open-agreements')).toHaveText('Read and accept');
 
@@ -381,7 +494,9 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId(`access-download-${first!.slug}`)).toHaveAccessibleName(
 			`Download PDF, ${first!.title}`
 		);
-		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText('NDA pending');
+		await expect(page.getByTestId(`access-waiting-${waiting!.slug}`)).toContainText(
+			'Agreement pending'
+		);
 		await expect(page.getByTestId(`access-waiting-sign-${waiting!.slug}`)).toHaveAttribute(
 			'href',
 			'/en/access/agreements'
@@ -449,7 +564,7 @@ test.describe('your documents (P4)', () => {
 
 		const nothing = page.getByTestId('access-nothing');
 		await expect(nothing).toBeVisible();
-		await expect(nothing).toContainText('Keine Dokumente für Sie freigegeben');
+		await expect(nothing).toContainText('Derzeit sind keine Dokumente für Sie verfügbar');
 
 		const text = (await page.locator('main').innerText()).toLowerCase();
 		for (const word of [
@@ -484,7 +599,7 @@ test.describe('your documents (P4)', () => {
 		const declined = await nothingText(async () => {
 			await signIn(page, DENY_DOMAIN, 'en');
 		});
-		expect(declined).toContain('No documents shared with you');
+		expect(declined).toContain('No documents available to you right now');
 
 		const pending = await nothingText(async () => {
 			// No rule matches, so the request waits for a person.
@@ -531,12 +646,13 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 		locale: 'en',
 		linkTtlMinutes: 60
 	});
-	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}`;
+	// As the confirmation mail writes it: the purpose names the page's action.
+	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}&purpose=confirm`;
 
 	await page.goto(url);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm your email address');
 	await page.getByTestId('verify-confirm').click();
-	await expect(page).toHaveURL(/\/en\/access$/);
+	await expect(page).toHaveURL(/\/en\/access(\?confirmed=1)?$/);
 
 	await page.goto(url);
 	await page.getByTestId('verify-confirm').click();

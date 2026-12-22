@@ -251,32 +251,33 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 				acceptanceDueDays: dueDays,
 				locales: config.locales,
 				acceptanceScope: scope,
-				questionAskedAt
-			});
-
-			await recordEvent(tx, {
-				action: `access_request.${decided.status}`,
-				actor: { type: 'staff', id: staff.id },
-				subjectType: 'access_request',
-				subjectId: request.id,
-				ip: clientIp(event) ?? undefined,
-				ua: event.request.headers.get('user-agent') ?? undefined,
-				// No email, name, or company: spec §10 keeps requester personal data out
-				// of meta. The domain is the company's, and it is what rules match on.
-				meta: {
-					domain: request.companyDomain,
-					grantId: decided.grantId,
-					tiers,
-					groupIds,
-					termDays,
-					documentCount: documentIds.length,
-					// Which agreements were required and which excused is the part of a
-					// decision an auditor asks about. Template ids are the company's own
-					// objects, not the requester's data. What the decision froze, not what
-					// the form posted: the two differ for a stale form.
-					requirements: decided.requirements.map(
-						(entry) => `${entry.templateId}:${entry.disposition}`
-					)
+				questionAskedAt,
+				record: async (tx, decided) => {
+					await recordEvent(tx, {
+						action: `access_request.${decided.status}`,
+						actor: { type: 'staff', id: staff.id },
+						subjectType: 'access_request',
+						subjectId: request.id,
+						ip: clientIp(event) ?? undefined,
+						ua: event.request.headers.get('user-agent') ?? undefined,
+						// No email, name, or company: spec §10 keeps requester personal data out
+						// of meta. The domain is the company's, and it is what rules match on.
+						meta: {
+							domain: request.companyDomain,
+							grantId: decided.grantId,
+							tiers,
+							groupIds,
+							termDays,
+							documentCount: documentIds.length,
+							// Which agreements were required and which excused is the part of a
+							// decision an auditor asks about. Template ids are the company's own
+							// objects, not the requester's data. What the decision froze, not what
+							// the form posted: the two differ for a stale form.
+							requirements: decided.requirements.map(
+								(entry) => `${entry.templateId}:${entry.disposition}`
+							)
+						}
+					});
 				}
 			});
 

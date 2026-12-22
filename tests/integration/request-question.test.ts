@@ -21,6 +21,7 @@ import { drainOutbox } from '../../src/lib/server/mail/queue';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import type { MailAdapter, OutgoingMail } from '../../src/lib/server/mail';
 import type { StorageAdapter } from '../../src/lib/server/storage';
+import { MAIL_CONTEXT } from '../helpers/mail-context';
 
 /**
  * `REQUEST-INFO-BRANCH`: "Send a question" mails the requester the text staff
@@ -78,7 +79,13 @@ async function askAndDrain(replyTo: string | null, locale = 'en') {
 
 	const [row] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, to));
 	const mailer = capturingMailer();
-	await drainOutbox(db, { limit: 10, mailer: mailer.adapter, from: FROM, storage });
+	await drainOutbox(db, {
+		limit: 10,
+		mailer: mailer.adapter,
+		from: FROM,
+		storage,
+		context: MAIL_CONTEXT
+	});
 
 	return { row: row!, mail: mailer.sent.find((mail) => mail.to === to) };
 }
@@ -138,7 +145,7 @@ describe('a queued question', () => {
 	it('renders in the requester’s language', async () => {
 		const { mail } = await askAndDrain('asker@matchory.example', 'de');
 
-		expect(mail!.subject).toBe('Eine Frage zu Ihrer Dokumentenanfrage');
+		expect(mail!.subject).toBe('Acme Test: Eine Frage zu Ihrer Dokumentenanfrage');
 		expect(mail!.text).toContain('Bitte antworten Sie auf diese E-Mail.');
 	});
 });

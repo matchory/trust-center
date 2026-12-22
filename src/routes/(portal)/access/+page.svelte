@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import { Download } from '@lucide/svelte';
+	import { afterNavigate, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
@@ -12,9 +14,26 @@
 
 	let { data }: PageProps = $props();
 
+	// Said once: the marker leaves the address after the page has shown it, so a
+	// reload does not say it again. Without script it stays, which is harmless.
+	afterNavigate(() => {
+		if (!page.url.searchParams.has('confirmed')) return;
+		const url = new URL(page.url.href);
+		url.searchParams.delete('confirmed');
+		// The page's own address, locale prefix and all: resolve() takes route ids,
+		// and a prefixed path is not one (CLAUDE.md, locale routing).
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		replaceState(url, page.state);
+	});
+
 	let agreementsHref = $derived(localizePath('/access/agreements', data.locale));
 	let requestHref = $derived(localizePath('/request', data.locale));
-	let hasRows = $derived(data.documents.length > 0 || data.waiting.length > 0);
+	// One row either way; only a waiting one has something its reader can do.
+	let heldBack = $derived([
+		...data.waiting.map((doc) => ({ ...doc, waiting: true })),
+		...data.unavailable.map((doc) => ({ ...doc, waiting: false }))
+	]);
+	let hasRows = $derived(data.documents.length > 0 || heldBack.length > 0);
 
 	// An invitation may carry an address and nothing else, so the sentences that
 	// name the person and their company are said only when both are known:
@@ -65,6 +84,15 @@
 
 <header class={PAGE_HEADER}>
 	<h1 class="p-title">{m.portal_access_title()}</h1>
+	{#if data.confirmed}
+		<p
+			role="status"
+			data-testid="access-confirmed"
+			class="mt-3 max-w-[62ch] p-lead font-medium text-ink"
+		>
+			{m.portal_access_confirmed()}
+		</p>
+	{/if}
 	{#if hasRows && (sharedWith || data.expiresAt)}
 		<p data-testid="access-lead" class={PAGE_LEAD}>
 			{#if sharedWith}
@@ -180,7 +208,7 @@
 				<td class="text-right whitespace-nowrap {ACTION}">{@render download(true)}</td>
 			</tr>
 		{/each}
-		{#each data.waiting as doc (doc.documentId)}
+		{#each heldBack as doc (doc.documentId)}
 			{#snippet sign(primary: boolean)}
 				<a
 					href={agreementsHref}
@@ -191,12 +219,16 @@
 					{m.portal_access_read_and_sign()}
 				</a>
 			{/snippet}
-			<tr data-testid="access-waiting-{doc.slug}">
+			<tr data-testid="access-{doc.waiting ? 'waiting' : 'unavailable'}-{doc.slug}">
 				<td>
 					<span class="block font-medium text-ink-muted">{doc.title}</span>
 					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
-						<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
+						<StatusPill tone="neutral">
+							{doc.waiting
+								? m.portal_access_status_waiting()
+								: m.portal_access_status_unavailable()}
+						</StatusPill>
 						<span class="p-small text-ink-muted">
 							{m.portal_home_col_updated()}
 							<time datetime={doc.updatedAt.toISOString()}>
@@ -204,29 +236,38 @@
 							</time>
 						</span>
 					</span>
-					<span class="mt-2 block min-[900px]:hidden">{@render sign(false)}</span>
+					{#if doc.waiting}<span class="mt-2 block min-[900px]:hidden">
+							{@render sign(false)}
+						</span>{/if}
 				</td>
 				<td class={WIDE}>
-					<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
+					<StatusPill tone="neutral">
+						{doc.waiting ? m.portal_access_status_waiting() : m.portal_access_status_unavailable()}
+					</StatusPill>
 				</td>
 				<td class="whitespace-nowrap text-ink-muted {WIDE}">
 					<time datetime={doc.updatedAt.toISOString()}>
 						{formatDay(doc.updatedAt, data.locale)}
 					</time>
 				</td>
-				<td class="text-right whitespace-nowrap {ACTION}">{@render sign(true)}</td>
+				<td class="text-right whitespace-nowrap {ACTION}">
+					{#if doc.waiting}{@render sign(true)}{/if}
+				</td>
 			</tr>
 		{/each}
 	</Register>
 
 	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
 		{identified ? m.portal_access_watermark() : m.portal_access_watermark_address()}
-		<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
+		{#if data.hasGatedDocuments}
+			<a href={requestHref} class="p-link">{m.portal_access_request_more()}</a>
+		{/if}
 	</p>
 {:else}
 	<!-- One state for every reason there is nothing here — still under review,
-	     declined, or ended — and it says none of them: telling somebody on screen
-	     that a rule declined them would change the access flow (spec §6.9). -->
+	     declined, ended, or invited with nothing left — and it says none of them:
+	     telling somebody on screen that a rule declined them would change the
+	     access flow (spec §6.9). -->
 	<section
 		data-testid="access-nothing"
 		aria-labelledby="access-nothing-title"
@@ -236,9 +277,11 @@
 		<p data-testid="access-empty" class="mt-2 max-w-[56ch] text-ink-muted">
 			{m.portal_access_nothing_body()}
 		</p>
-		<p class="mt-5">
-			<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
-		</p>
+		{#if data.hasGatedDocuments}
+			<p class="mt-5">
+				<a href={requestHref} class="p-link">{m.portal_access_nothing_request()}</a>
+			</p>
+		{/if}
 		{#if data.branding.contactEmail}
 			<p data-testid="access-nothing-contact" class="mt-3 p-small text-ink-muted">
 				{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">
