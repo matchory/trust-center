@@ -125,7 +125,7 @@ refusal is recorded in the audit log.
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
-| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
+| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. The branding page sends up to 30 MB of font files in one save, beside its logos; under a lower limit, a save past it is refused with a bare error. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
@@ -995,7 +995,8 @@ picker then disappears and upload is the only way.
 
 **Upload.** Drop any number of `woff2`, `woff`, `ttf` or `otf` files at once,
 each at most 4 MB as uploaded and 1 MB once re-wrapped as WOFF2 (a TrueType
-file shrinks to about a third), up to twelve per typeface. Each file's weight and style are
+file shrinks to about a third), up to twelve per typeface and 30 MB in one
+save; more than that goes in two saves. Each file's weight and style are
 read from the file itself (`OS/2` and, for a variable font, its `wght` axis),
 so a variable font covers its whole weight range and an italic is used for
 italic text. A file whose weight cannot be read, or that covers a weight and

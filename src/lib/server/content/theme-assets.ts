@@ -3,6 +3,7 @@ import { LOGO_CONTENT_TYPES } from '../../content-types';
 import {
 	coversRegular,
 	fontFaceKey,
+	fontFilesTooLarge,
 	MAX_FONT_BYTES,
 	MAX_FONT_FACES,
 	MAX_FONT_SOURCE_BYTES,
@@ -55,6 +56,7 @@ export type FontRefusal = {
 		| 'font-both'
 		| 'font-not-font'
 		| 'font-file-too-large'
+		| 'font-total-too-large'
 		| 'font-unreadable'
 		| 'font-duplicate'
 		| 'font-too-many'
@@ -214,6 +216,10 @@ async function applyTypeface(form: FormData, current: Branding): Promise<Typefac
 			replaced: []
 		};
 	}
+
+	// The page refuses this before sending; a submission without JavaScript, or
+	// under a raised BODY_SIZE_LIMIT, still arrives.
+	if (fontFilesTooLarge(files)) return refusal('fontFiles', 'font-total-too-large');
 
 	const kept = current.googleFont ? [] : current.fontFaces;
 	const added: (FontMetadata & { bytes: Uint8Array; fileName: string })[] = [];

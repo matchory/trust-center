@@ -480,6 +480,29 @@ test('a font file that repeats a stored weight is refused in a sentence naming b
 	await expect(page.getByTestId('branding-font-files')).toHaveAttribute('aria-invalid', 'true');
 });
 
+test('font files past one save’s limit are refused as they are chosen, not sent', async ({
+	page
+}) => {
+	await clearTypeface();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+	await page.getByTestId('branding-font-upload-toggle').click();
+	const files = page.getByTestId('branding-font-files');
+	await files.setInputFiles(
+		Array.from({ length: 8 }, (_, index) => ({
+			name: `face-${index}.ttf`,
+			mimeType: 'font/ttf',
+			buffer: Buffer.alloc(4_000_000)
+		}))
+	);
+
+	await expect(page.getByTestId('branding-font-error')).toContainText('zusammen größer als 30 MB');
+	await expect(files).toHaveValue('');
+	await files.setInputFiles([font('fixture-serif-400.woff2')]);
+	await expect(page.getByTestId('branding-font-files-chosen')).toContainText('fixture-serif-400');
+	await expect(page.getByTestId('branding-font-error')).toHaveCount(0);
+});
+
 async function currentBranding() {
 	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
 	return (row?.value ?? {}) as { logoStorageKey?: string | null };

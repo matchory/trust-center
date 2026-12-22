@@ -480,6 +480,18 @@ describe('branding action: fonts and dark logo', () => {
 		});
 	});
 
+	it('refuses files that are together past what one request may carry, unread', async () => {
+		// Eight files of 4 MB pass the limit for each and not the one for all.
+		const files = Array.from(
+			{ length: 8 },
+			(_, index) => new File([new Uint8Array(4_000_000)], `face-${index}.ttf`)
+		);
+		expect(await submit({ fontFiles: files })).toMatchObject({
+			status: 400,
+			data: { field: 'fontFiles', message: 'font-total-too-large' }
+		});
+	});
+
 	it('refuses two files of one weight and style, naming both, and stores neither', async () => {
 		await setBrandingTo({});
 		let result: unknown;
