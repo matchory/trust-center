@@ -35,7 +35,7 @@ export const ndaTemplateTranslation = pgTable(
 	(table) => [primaryKey({ columns: [table.templateId, table.locale] })]
 );
 
-/** `effective_from` is null until published. After `first_accepted_at` the text may not change. */
+/** `effective_from` is null until published. After that the text may not change. */
 export const ndaTemplateVersion = pgTable(
 	'nda_template_version',
 	{

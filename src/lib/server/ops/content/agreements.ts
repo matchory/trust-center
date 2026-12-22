@@ -26,13 +26,14 @@ import {
 	setVersionBody,
 	templateSchema,
 	updateTemplate,
-	VersionImmutable,
 	VersionIncomplete,
 	type AdminTemplateDetail
 } from '../../nda/templates';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
+	EMPTIED,
+	NOT_REMOVABLE,
 	AGREEMENT_BODY_MAX,
 	auditName,
 	changesOf,
@@ -43,10 +44,12 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
+	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
 	reviewedText,
 	textField,
+	storedLocales,
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
@@ -109,6 +112,8 @@ const namesOfTemplate = (db: Db, id: string) =>
 	namesOf(db, ndaTemplateTranslation.templateId, ndaTemplateTranslation.name, id);
 
 const TRANSLATED = {
+	table: ndaTemplate,
+	owner: ndaTemplateTranslation.templateId,
 	required: ['name'],
 	optional: ['description']
 } as const;
@@ -251,14 +256,17 @@ export const updateAgreement = defineOperation({
 export const setAgreementTranslations = defineOperation({
 	name: 'agreements.set_translations',
 	title: 'Set agreement translations',
-	summary:
-		"Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. When an admin has put agreements under review, a change to one with a published version waits for your person.",
+	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
 	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 	output: templateAdmin,
-	current: (ctx, input) => templateCurrent(ctx, input.id),
+	current: async (ctx, input) => {
+		const row = await templateCurrent(ctx, input.id);
+		if (row) await readTranslationChange(ctx.db, input, TRANSLATED);
+		return row;
+	},
 	review: { type: 'agreements', when: (_input, current) => !!current?.published },
 	describe: (input, current, locale) =>
 		reviewedText(
@@ -268,8 +276,7 @@ export const setAgreementTranslations = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
-		const values = readTranslationInput(input.translations, TRANSLATED);
+		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -288,11 +295,11 @@ export const createAgreementVersion = defineOperation({
 	name: 'agreements.create_version',
 	title: 'Create agreement version',
 	summary:
-		'Start the next version of an agreement template, numbered after the highest so far, as an empty draft.',
+		'Start the next version of an agreement template, numbered after the highest so far, as a draft: empty, or with the text of copyFrom, a version of the same agreement.',
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
-	input: z.object({ templateId: z.string().uuid() }),
+	input: z.object({ templateId: z.string().uuid(), copyFrom: z.string().uuid().optional() }),
 	output: z.object({ versionId: z.string(), version: z.number() }),
 	run: async (ctx, input) => {
 		// Without this a missing template surfaces as the version's foreign key.
@@ -301,11 +308,43 @@ export const createAgreementVersion = defineOperation({
 			.from(ndaTemplate)
 			.where(eq(ndaTemplate.id, input.templateId));
 		if (!template) throw new OpError('not_found');
+
+		let source: { id: string; version: number } | undefined;
+		if (input.copyFrom) {
+			[source] = await ctx.db
+				.select({ id: ndaTemplateVersion.id, version: ndaTemplateVersion.version })
+				.from(ndaTemplateVersion)
+				.where(
+					and(
+						eq(ndaTemplateVersion.id, input.copyFrom),
+						eq(ndaTemplateVersion.templateId, input.templateId)
+					)
+				);
+			if (!source) {
+				throw new OpError('invalid', {
+					field: 'copyFrom',
+					detail: 'not a version of this agreement'
+				});
+			}
+		}
+
 		const created = await createVersion(ctx.db, input.templateId);
+		if (source) {
+			// Copied with its hash: the same bytes already passed the subset check.
+			const bodies = await ctx.db
+				.select()
+				.from(ndaTemplateBody)
+				.where(eq(ndaTemplateBody.versionId, source.id));
+			if (bodies.length > 0) {
+				await ctx.db
+					.insert(ndaTemplateBody)
+					.values(bodies.map((body) => ({ ...body, versionId: created.versionId })));
+			}
+		}
 		await recordEvent(ctx.db, {
 			action: 'nda_template_version.created',
 			...audited(ctx, 'nda_template_version', created.versionId),
-			meta: { version: created.version }
+			meta: { version: created.version, copiedFrom: source?.version ?? null }
 		});
 		return created;
 	}
@@ -326,7 +365,6 @@ async function lockedVersion(db: Db, versionId: string) {
 			templateId: ndaTemplateVersion.templateId,
 			version: ndaTemplateVersion.version,
 			effectiveFrom: ndaTemplateVersion.effectiveFrom,
-			firstAcceptedAt: ndaTemplateVersion.firstAcceptedAt,
 			retiredAt: ndaTemplateVersion.retiredAt,
 			updatedAt: ndaTemplateVersion.updatedAt,
 			slug: ndaTemplate.slug
@@ -390,6 +428,15 @@ function submittedBodies(bodies: Record<string, string>) {
 	return submitted;
 }
 
+/** A stored text sent empty would be skipped, yet reported as saved. */
+async function refuseEmptied(db: Db, versionId: string, bodies: Record<string, string>) {
+	const stored = await storedLocales(db, ndaTemplateBody.versionId, versionId);
+	const locale = getConfig().locales.find(
+		(code) => stored.includes(code) && bodies[code]?.trim() === ''
+	);
+	if (locale) throw new OpError('invalid', { field: 'body', locale, ...EMPTIED });
+}
+
 const versionInput = z.object({
 	versionId: z.string().uuid(),
 	expectedUpdatedAt: expectedUpdatedAt.optional()
@@ -399,44 +446,30 @@ export const setAgreementBody = defineOperation({
 	name: 'agreements.set_body',
 	title: 'Set agreement version text',
 	summary:
-		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out or empty is unchanged. The text of a published version waits for your person; a version somebody has accepted cannot change.",
+		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out is unchanged, and one with no text yet may be sent empty. A text cannot be removed: one that exists is refused when sent empty. The text of a published version cannot change: start a new version with agreements.create_version, with copyFrom to begin from its text.",
 	role: 'admin',
 	scope: 'content:write',
-	strongScope: 'content:publish',
+	agent: 'allowed',
 	input: z.object({
 		versionId: z.string().uuid(),
 		expectedUpdatedAt,
 		bodies: z.record(z.string(), textField(AGREEMENT_BODY_MAX))
 	}),
 	output: versionAdmin,
-	current: (ctx, input) => labelledVersion(ctx, input.versionId),
-	agent: (input, current: LockedVersion) => {
-		const submitted = submittedBodies(input.bodies);
-		return current?.effectiveFrom && !current.firstAcceptedAt && submitted.length > 0
-			? 'confirm'
-			: 'allowed';
-	},
-	describe: (_input, current, locale) =>
-		m.pending_agreement_text({ item: versionItem(current!, locale) }, { locale }),
-	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
+		const row = await lockedVersion(ctx.db, input.versionId);
+		if (!row) throw new OpError('not_found');
+		// Before the version check: publishing moves `updated_at`, and "stale" would hide the reason.
+		if (row.effectiveFrom) {
+			throw new OpError('precondition', { field: 'body', detail: 'published' });
+		}
 		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
 		const submitted = submittedBodies(input.bodies);
-		// Acceptance does not move `updated_at`, so the version check above cannot see it.
-		const row = (await lockedVersion(ctx.db, input.versionId))!;
-		if (row.firstAcceptedAt) {
-			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
-		}
+		await refuseEmptied(ctx.db, input.versionId, input.bodies);
+		if (submitted.length === 0) return versionShape(ctx.db, row.templateId, input.versionId);
 
 		for (const entry of submitted) {
-			try {
-				await setVersionBody(ctx.db, input.versionId, entry.locale, entry.body);
-			} catch (cause) {
-				if (cause instanceof VersionImmutable) {
-					throw new OpError('precondition', { field: 'body', detail: 'immutable' });
-				}
-				throw cause;
-			}
+			await setVersionBody(ctx.db, input.versionId, entry.locale, entry.body);
 		}
 
 		await recordEvent(ctx.db, {
@@ -455,7 +488,7 @@ export const publishAgreementVersion = defineOperation({
 	name: 'agreements.publish_version',
 	title: 'Publish agreement version',
 	summary:
-		'Publish a version once it has a text in every enabled locale: requesters are asked to sign it from then on. Waits for your person.',
+		'Publish a version once it has a text in every enabled locale: requesters are asked to sign it from then on, those who signed another version included. Its text can no longer change after that. Waits for your person.',
 	role: 'admin',
 	scope: 'content:write',
 	strongScope: 'content:publish',

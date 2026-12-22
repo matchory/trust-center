@@ -26,9 +26,6 @@ importers:
       '@milkdown/preset-commonmark':
         specifier: ^7.22.1
         version: 7.25.0(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)
-      '@milkdown/theme-nord':
-        specifier: ^7.22.1
-        version: 7.25.0
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -940,9 +937,6 @@ packages:
 
   '@milkdown/prose@7.25.0':
     resolution: {integrity: sha512-t/jk0oXoUd1rKJg78Ff4GrsdUIVa5eSqNE1oIcgu+g+K1fRSOFQesZoQdpQqR28rOrVfmtcwp9LRecnfDRl5AQ==}
-
-  '@milkdown/theme-nord@7.25.0':
-    resolution: {integrity: sha512-b6CP3Lz+DXNlbxGbOUUZI0j8k9ShstSZHkUcPzjU1DEYIMC0l1Jh/q6GbqFPMjdKM/Ozg9LSKiG+oZ0eBCkv2Q==}
 
   '@milkdown/transformer@7.25.0':
     resolution: {integrity: sha512-a7E9xbyJxrIgy5cdhhBU70fmGoDgIYkq/Kn7nqoRoISUl0TPOaymDj7DzRgpJgUfQSHaHQDxcTufgPysFBCcYw==}
@@ -4672,15 +4666,6 @@ snapshots:
       prosemirror-tables: 1.8.5
       prosemirror-transform: 1.12.8
       prosemirror-view: 1.44.3
-
-  '@milkdown/theme-nord@7.25.0':
-    dependencies:
-      '@milkdown/core': 7.25.0
-      '@milkdown/ctx': 7.25.0
-      '@milkdown/prose': 7.25.0
-      clsx: 2.1.1
-    transitivePeerDependencies:
-      - supports-color
 
   '@milkdown/transformer@7.25.0':
     dependencies:

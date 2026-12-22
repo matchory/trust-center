@@ -50,6 +50,15 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
+  (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
+  `refuseEmptied` in `agreements.ts` for a version's text), because it
+  used to be dropped under a "saved"; nothing else can take a language off an item, in the console,
+  over MCP or in the JSON API. What to do: a removal of its own on the language tab, behind a
+  confirmation, over an operation per type. On a published item it changes what a visitor in that
+  language reads (the fallback, labelled as one), and a removed default-locale name can take a
+  document category off the page, so for an agent it waits for the person.
+
 - **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
   day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with
   the deadline, but reads the mapping, the version in force and the acceptance scope as they are when
@@ -197,6 +206,15 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-22
+
+**`AGREEMENT-TEXT-LOCK` — a version's text is fixed once it is published, not only once accepted.**
+Decided by the owner. `agreements.set_body` refuses a published version for the console, agents and
+API clients alike (`precondition`, `body`, `published`), so nothing about a text waits for a person
+any more, and `setVersionBody` refuses it under the version's row lock. A correction is a new
+version, which everybody accepts again; the publish question and the agent's request say so. This
+replaces what "Operations phase 2" below says about the text of a published, unaccepted version. The
+Agents page still shows the proposed text of a request stored before the upgrade; that display can
+go one release later.
 
 **`DOCUMENT-DELETE-CASCADE-RACE` — the deadlock is reproduced and gone.** `lockDocumentForDelete`
 reads the links again under the document's lock and starts over, from a savepoint, when one is new.

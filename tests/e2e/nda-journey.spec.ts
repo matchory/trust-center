@@ -249,5 +249,5 @@ test('refuses an import into a version somebody has already accepted', async ({ 
 	const result = (await response.json()) as { type: string; status: number; data: string };
 	expect(result.type).toBe('failure');
 	expect(result.status).toBe(409);
-	expect(result.data).toContain('immutable');
+	expect(result.data).toContain('published');
 });

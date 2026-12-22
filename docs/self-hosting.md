@@ -239,7 +239,9 @@ language:
   than failing every request.
 
 So switching a running deployment from `de,en` to `de` is a setting. **Adding a
-language is a rebuild**, because it needs a catalog a human has translated:
+language is a rebuild**, because it needs a catalog a human has translated. If
+you use agreements, read "Writing one" in §7c first: adding a language takes
+them out of force until you publish new versions.
 
 ```bash
 # 1. Add the catalog, translating every key present in messages/en.json.
@@ -616,17 +618,28 @@ reordering the pins date the portal's "last updated" (migration `0061`).
 migration): the console, MCP and the JSON API used to accept two things and
 store nothing. A language that has a translation, sent with its required texts
 empty, is now refused as `invalid` with the reason `not_removable`, on the
-first required field and that language: no translation can be removed yet. This
-holds for `controls.set_translations`, `answers.set_translations`,
-`certifications.set_translations`, `posture.set_translations`,
-`subprocessors.set_translations`, `updates.set_translations`,
-`documents.set_translations`,
-`control_groups.update`, `document_categories.update` and
-`answer_categories.update`. A language sent with only an optional text (a
-control's description without its title) is refused as `invalid` on the missing
-field, for every type. A client that sends every language on each call must
-leave out the ones it has no text for, or send what is stored. A language never
-filled and sent empty is still accepted.
+first required field and that language: no translation can be removed yet. A
+language sent with only an optional text (a control's description without its
+title) is refused as `invalid` on the missing field. This holds for every
+`*.set_translations`, for `control_groups.update`,
+`document_categories.update` and `answer_categories.update`, and, for the
+optional text alone, for each type's `create`. `agreements.set_body` refuses a
+draft's stored text sent empty in the same way, on the field `body`; it used
+to leave the text as it was. A client that sends every
+language on each call must leave out the ones it has no text for, or send what
+is stored. A language never filled and sent empty is still accepted.
+
+**Upgrading to the version where a published agreement's text is fixed** (no
+migration): `agreements.set_body`
+(`PUT /api/v2/agreement-versions/{versionId}/body`, MCP tool
+`agreements_set_body`) refuses a published version as a failed `precondition` on
+the field `body`, for agents, API clients and the console. Before, it was
+refused only once somebody had accepted the version. Correct one with a new
+version (`agreements.create_version`, with `copyFrom` to begin from its text)
+and publish that; everybody who needs the agreement must accept it again. The
+call now needs the scope `content:write`: `content:publish` alone no longer
+opens it. A request of an agent to change a published text that is still waiting
+at the upgrade fails when it is confirmed, and changes nothing.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
@@ -831,15 +844,22 @@ locale is blocking.
 
 The **effective version** is the newest published, non-retired one that is
 complete in every enabled locale. That is what a requester is shown and what an
-approver may require. Enabling a new locale can therefore un-publish an
-agreement in practice: the version stays published but stops being effective
-until it has a body in the new language. The agreement page says so.
+approver may require. **Enabling a new locale therefore takes your agreements
+out of force**: a version published without a body in the new language stops
+being effective, and cannot be given one, because a published text is fixed.
+Nobody can accept until you publish a new version, and the documents that need the agreement stay closed
+until then, except to people you waived it for. The agreement page says so, and
+its "New version" starts from the text published last, so only the new language
+is left to write. Everyone who accepted before has to accept the new version, so
+have the translation ready before you add the locale to `LOCALES`.
 
-**A version becomes immutable the moment somebody accepts it.** After that you
-cannot edit its body — you publish a new version instead, and the new version is
-a *new agreement* for the purposes of coverage: someone who accepted version 2
-does not thereby hold version 3. Everyone who needs the new one will be asked to
-accept it. Weigh that before publishing over a wording tweak.
+**A version becomes immutable the moment it is published**, whether or not
+anybody has accepted it. After that nobody can edit its body, in the console,
+through an agent or through the API — you publish a new version instead, and the
+new version is a *new agreement* for the purposes of coverage: someone who
+accepted version 2 does not thereby hold version 3. Everyone who needs the new
+one will be asked to accept it. Weigh that before publishing over a wording
+tweak, and read a draft through before you publish it.
 
 **Versions retire; nothing is deleted.** Retiring a published version, from its
 own page, takes it out of force: the newest published version that is still in
@@ -896,7 +916,7 @@ mailed to `STAFF_NOTIFICATION_EMAIL` if you have set one, and downloadable from
 their access page afterwards.
 
 The hash is what makes it evidence: the record pins the exact bytes that person
-saw, and a version already accepted can no longer be edited, so the two agree
+saw, and a published version can no longer be edited, so the two agree
 permanently.
 
 **An erasure request does not erase the acceptance.** The name, address, company
@@ -2726,20 +2746,17 @@ library and report gaps, and no other tool is offered to it.
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
   - deleting an update that has a publication date, scheduled ones included;
-  - publishing or retiring an agreement version, and changing the text of a
-    published version that nobody has accepted, because requesters sign
-    whatever it says.
+  - publishing or retiring an agreement version, because requesters sign
+    whatever is in force.
 
-  A request to publish or withdraw, to change a document's tier or groups, to
-  date or re-kind an update, or to change a
-  published agreement version's text, must change nothing else, so what the
+  A request to publish or withdraw, to change a document's tier or groups, or
+  to date or re-kind an update, must change nothing else, so what the
   person confirms is exactly what it says. Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
   refused or change nothing (a version already published, already retired, a
-  draft being retired, or one that does not exist) is answered at once. A text
-  call that carries no text runs at once; a text outside the agreement
-  Markdown subset is refused before anything is queued, and a version somebody
-  has accepted cannot change at all. A request is confirmed against the record
+  draft being retired, or one that does not exist) is answered at once. The
+  text of a draft is the agent's to write; a published version's text cannot
+  change at all. A request is confirmed against the record
   as it was when the agent asked: if the record changed since, or a file was
   added to or deleted from the document, confirming it fails and nothing is
   done. One connection may leave 50 requests waiting; a further one
@@ -2762,6 +2779,10 @@ library and report gaps, and no other tool is offered to it.
   holds for a change that waits as well: an agent that sends an out-of-date
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
+- **A translation can be changed, not removed.** A language left out of a call
+  is unchanged. One that has a translation and is sent with its required texts
+  empty is refused (reason `not_removable`), for agents, API clients and the
+  console alike.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
   through MCP, and `API_RATE_LIMIT_PER_MINUTE` through the JSON API; each message of an MCP batch sent in one
   request counts as one.

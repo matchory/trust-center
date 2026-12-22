@@ -101,7 +101,6 @@ exports[`the catalogue 1`] = `
   "strong:content:publish": [
     "agreements.publish_version",
     "agreements.retire_version",
-    "agreements.set_body",
     "answers.delete",
     "answers.reorder",
     "answers.update",

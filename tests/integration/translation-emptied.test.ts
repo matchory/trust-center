@@ -198,6 +198,13 @@ const KINDS: Kind[] = [
 		extra: async () => ({ kind: 'advisory' })
 	},
 	{
+		plural: 'agreements',
+		write: 'set_translations',
+		table: 'ndaTemplate',
+		required: { name: 'NDA' },
+		optional: 'description'
+	},
+	{
 		plural: 'control_groups',
 		write: 'update',
 		table: 'controlGroup',
