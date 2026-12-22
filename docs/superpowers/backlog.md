@@ -50,6 +50,15 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`DESIGN-PASS-LEFTOVERS` — six things the 2026-12-22 visual pass found and did not decide.** Each
+  needs a design decision first. (1) The portal's sign-in page shows the steps of an access
+  *request* beside the sign-in form. (2) A held-back document says "Derzeit nicht verfügbar" and
+  neither why nor whom to ask. (3) A 404 for an address no route matches has no navigation and no
+  language switch, unlike a missing section's. (4) The request form lists every document in one
+  column, about 3,800 px tall with 30 of them. (5) An agent's pending change is described in English
+  on the German console (`describe` returns one language). (6) Console lists scroll sideways inside
+  their box at 390 px.
+
 - **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
   (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
   `refuseEmptied` in `agreements.ts` for a version's text), because it
