@@ -35,7 +35,7 @@ CI (`.github/workflows/ci.yml`) runs lint → check → build → unit → integ
 
 ## Architecture
 
-SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and `docs/superpowers/backlog.md` is the single list of known open work. Code comments cite sections of the design documents the build was written from (`spec §6.5` and the like); those specs and plans are not in the repository, so the comment is the record: read what it says rather than looking for the section.
+SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and `docs/superpowers/backlog.md` is the single list of known open work. Older comments cite sections of design documents (`spec §6.5` and the like) that are not in the repository: do not look for them, and do not add new references.
 
 ### Layout
 
@@ -141,7 +141,9 @@ Three properties of the surface are easy to undo by accident:
 ## Conventions
 
 - Tabs, single quotes, no trailing commas, 100-column print width (`.prettierrc`).
-- Comments in this codebase explain _why a decision was made_, often naming the failure mode it prevents or a spec section. Match that: prefer a comment recording the reason over one restating the code.
+- **Write almost no comments.** The default is none. One is justified only when the code cannot be understood without it, or when it is written this way instead of a more obvious one and the reason is not visible: a lock order, a security limit, a framework, browser or Postgres trap. Keep it to a line, two at most.
+- Never comment what the code, a name, a type or a test already says. No history, no design or product rationale, no spec or review references, no pointers to sibling files, no section labels. If code needs explaining, first try to make it clearer. That reasoning belongs in the commit message or the pull request.
+- When you edit code, delete the comments around it that fail this test. Older files still hold many; they are not the style to match.
 - CSP is configured in `vite.config.ts` in `auto` mode with no third-party origins — the public portal makes no external requests and sets no cookies. Keep it that way; the e2e security spec enforces it.
 
 ## Things that have already cost somebody a day
