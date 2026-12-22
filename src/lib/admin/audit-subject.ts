@@ -93,6 +93,9 @@ export const AUDIT_VERB_SENTENCE = {
 	references_set: m.audit_sentence_references_set,
 	framework_refs_set: m.audit_sentence_framework_refs_set,
 	logo_set: m.audit_sentence_logo_set,
+	pinned: m.audit_sentence_pinned,
+	unpinned: m.audit_sentence_unpinned,
+	pins_set: m.audit_sentence_pins_set,
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
@@ -482,6 +485,10 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
+	'document.reordered': { kind: 'document_category', name: nameOnly },
+	'document.pinned': { kind: 'document', name: named },
+	'document.unpinned': { kind: 'document', name: named },
+	'document.pins_set': { kind: 'document', name: none },
 	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
 	'document_category.created': { kind: 'document_category', name: named },
 	'document_category.updated': { kind: 'document_category', name: nameOnly },
@@ -601,7 +608,8 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'answer.reordered': m.audit_sentence_action_answer_reordered,
 	'certification.reordered': m.audit_sentence_action_certification_reordered,
 	'subprocessor.reordered': m.audit_sentence_action_subprocessor_reordered,
-	'posture.reordered': m.audit_sentence_action_posture_reordered
+	'posture.reordered': m.audit_sentence_action_posture_reordered,
+	'document.reordered': m.audit_sentence_action_document_reordered
 };
 
 const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {

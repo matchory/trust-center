@@ -394,6 +394,15 @@ describe('a reorder to the order that stands', () => {
 			}
 		],
 		[
+			'documents',
+			'document',
+			async () => {
+				const categoryId = (await category('document_categories')).id;
+				const one = () => run('documents.create', { slug: slug(), categoryId, tier: 'public' });
+				return { categoryId, ids: [(await one()).id, (await one()).id] };
+			}
+		],
+		[
 			'certifications',
 			'certification',
 			async () => {

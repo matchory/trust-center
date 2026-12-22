@@ -600,7 +600,6 @@ describe('document file operations', () => {
 				slug,
 				categoryId: published.categoryId,
 				tier: 'request',
-				position: 0,
 				groupIds: []
 			}) as Promise<AdminDocument>;
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
@@ -753,7 +752,6 @@ describe('document file operations', () => {
 				slug,
 				categoryId: published.categoryId,
 				tier: 'request',
-				position: 0,
 				groupIds: []
 			}) as Promise<AdminDocument>;
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;

@@ -82,7 +82,7 @@ async function saveTranslations(
 		...fakeRequestEvent({ params: { id }, locals: { staff: { id: staffId } } as never }),
 		request: new Request('https://trust.example.com/', { method: 'POST', body: form })
 	};
-	return (actions.save ?? actions.saveTranslations)!(event);
+	return actions.save!(event);
 }
 
 it('moves a document’s date when only its translation changed', async () => {

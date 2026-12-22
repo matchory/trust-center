@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createControl, createControlGroup } from '../../src/lib/server/content/controls';
-import { createCategory, createDocument } from '../../src/lib/server/content/documents';
+import {
+	createCategory,
+	createDocument,
+	setCategoryTranslation
+} from '../../src/lib/server/content/documents';
 import { createUpdate } from '../../src/lib/server/content/updates';
 import { createDb } from '../../src/lib/server/db';
 import {
@@ -93,33 +97,32 @@ test('a publish clicked while a save is still in flight waits for it, then publi
 	const { db, close } = createDb(databaseUrl);
 	const suffix = randomUUID().slice(0, 8);
 	const categoryId = await createCategory(db, { slug: `inflight-${suffix}` });
+	// Named, or the published document would not be listed.
+	await setCategoryTranslation(db, categoryId, 'de', { name: `Im Flug ${suffix}` });
 	const documentId = await createDocument(db, { slug: `inflight-${suffix}`, categoryId });
 	try {
 		await signInAsAdmin(page);
 		await gotoAdmin(page, `/en/admin/documents/${documentId}`);
-		await expect(page.getByTestId('document-status')).toHaveText('Draft');
+		await expect(page.getByTestId('editor-state')).toHaveText('Draft');
 
 		let release!: () => void;
 		const held = new Promise<void>((resolve) => (release = resolve));
 		await page.route(
-			(url) => url.search.startsWith('?/saveTranslations'),
+			(url) => url.search.startsWith('?/save'),
 			async (route) => {
 				await held;
 				await route.continue();
 			}
 		);
 
+		await page.getByTestId('locale-tab-de').click();
 		await page.getByTestId('translation-title-de').fill(`Im Flug ${suffix}`);
+		await page.getByTestId('locale-tab-en').click();
 		await page.getByTestId('translation-title-en').fill(`In flight ${suffix}`);
-		const save = page.getByTestId('translation-save');
-		await save.click();
+		await page.getByTestId('save-bar-save').click();
 
-		const publish = page.getByTestId('document-publish');
-		await expect(publish).toHaveAttribute('aria-disabled', 'true');
+		const publish = page.getByTestId('publish-toggle');
 		await expect(publish).toBeDisabled();
-		await expect(publish).not.toHaveAttribute('disabled');
-		await expect(save).toHaveAttribute('aria-busy', 'true');
-		await expect(save).not.toHaveAttribute('aria-disabled');
 
 		// Not awaited: Playwright holds a click on an `aria-disabled` button until the reload enables
 		// it.
@@ -127,8 +130,8 @@ test('a publish clicked while a save is still in flight waits for it, then publi
 		release();
 		await clicked;
 
-		await expect(page.getByTestId('document-status')).toHaveText('Published');
-		await expect(publish).toBeEnabled();
+		await expect(page.getByTestId('editor-state')).toHaveText('Published');
+		await expect(page.getByTestId('translation-title-en')).toHaveValue(`In flight ${suffix}`);
 
 		const [row] = await db
 			.select({ status: document.status })

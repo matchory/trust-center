@@ -22,8 +22,8 @@ import { hasTranslation } from './translated';
 import { livePost } from './updates';
 
 /**
- * Each type counts by its public list's own predicate, so a draft edit cannot move the date. The
- * home page's order counts by `home_changed_at`, since it moves no version.
+ * Each type counts by its public list's own predicate, so a draft edit cannot move the date. Pins
+ * and order count by `home_changed_at`, since they move no version.
  */
 export async function portalLastUpdated(
 	db: Db,
@@ -43,6 +43,10 @@ export async function portalLastUpdated(
 	const sources = [
 		db
 			.select({ at: max(document.updatedAt) })
+			.from(document)
+			.where(portalDocument()),
+		db
+			.select({ at: max(document.homeChangedAt) })
 			.from(document)
 			.where(portalDocument()),
 		db

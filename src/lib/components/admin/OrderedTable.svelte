@@ -34,7 +34,6 @@
 		menu = null,
 		dragGroup = null,
 		foreign = null,
-		hidden = [],
 		expectedField = null
 	}: {
 		sections: readonly Section[];
@@ -58,7 +57,6 @@
 			moveInto: Record<string, () => string>;
 			emptySection: Record<string, () => string>;
 		} | null;
-		hidden?: readonly { name: string; value: string }[];
 		expectedField?: string | null;
 		menu?: import('svelte').Snippet<[Row, string]> | null;
 		dragGroup?: string | null;
@@ -97,11 +95,24 @@
 	let over = $state<{ id: string; edge: 'top' | 'bottom'; refused?: boolean } | null>(null);
 
 	let fullNotice = $state('');
+	let turnedAway = $state<string | null>(null);
+
+	$effect(() => {
+		if (turnedAway === null || foreign?.accepts(turnedAway) === 'full') return;
+		turnedAway = null;
+		fullNotice = '';
+	});
 
 	const forms: Record<string, HTMLFormElement> = {};
 	const handles: Record<string, HTMLButtonElement> = {};
 
 	const hintId = $props.id();
+
+	/** False when the row is not shown, or its handle is off. */
+	export function focusRow(id: string): boolean {
+		handles[id]?.focus();
+		return document.activeElement === handles[id];
+	}
 
 	const register = (sectionId: string) => (form: HTMLFormElement) => {
 		forms[sectionId] = form;
@@ -339,6 +350,7 @@
 
 	function foreignDrop(id: string, sectionId: string, beforeId: string | null) {
 		if (foreign!.accepts(id) === 'full') {
+			turnedAway = id;
 			fullNotice = foreign!.full();
 			announcement = reworded(announcement, fullNotice);
 			return;
@@ -562,9 +574,6 @@
 			{#if sectionField && !linked}
 				<input type="hidden" name={sectionField} value={form.key} />
 			{/if}
-			{#each hidden as input, index (index)}
-				<input type="hidden" name={input.name} value={input.value} />
-			{/each}
 			{#each form.parts as section (section.id)}
 				{@const field = linked?.fields[section.id]}
 				{#if expectedField}

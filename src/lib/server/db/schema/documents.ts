@@ -48,13 +48,18 @@ export const document = pgTable(
 		tier: text('tier').notNull().default('public'),
 		status: text('status').notNull().default('draft'),
 		position: integer('position').notNull().default(0),
+		// Null when not pinned. Every pin counts against the home page's limit, whatever the status.
+		pinPosition: integer('pin_position'),
+		// Not `updated_at`: moving that would turn every open editor's save stale.
+		homeChangedAt: timestamp('home_changed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
 		index('document_category_idx').on(table.categoryId),
 		check('document_tier_check', sql`${table.tier} IN ('public', 'request', 'nda')`),
-		check('document_status_check', sql`${table.status} IN ('draft', 'published', 'archived')`)
+		check('document_status_check', sql`${table.status} IN ('draft', 'published', 'archived')`),
+		check('document_pin_position_check', sql`${table.pinPosition} >= 0`)
 	]
 );
 

@@ -138,7 +138,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'categoryId',
 		'tier',
-		'position',
 		'groupIds',
 		'confirmedVia',
 		'confirmedBy',
@@ -168,6 +167,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'pendingActionId'
 	],
 	'document_file.deleted': ['documentId', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.pinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.unpinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.pins_set': ['pinned', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],
 	'document_category.updated': ['name'],

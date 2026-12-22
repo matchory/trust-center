@@ -219,7 +219,9 @@ test.describe('default theme', () => {
 				categoryId: seed!.categories[0]!.id,
 				tier: 'public',
 				status: 'published',
-				position: 0
+				position: 0,
+				// After the seed's three pins.
+				pinPosition: 3
 			})
 			.returning({ id: documentTable.id, slug: documentTable.slug });
 		try {
