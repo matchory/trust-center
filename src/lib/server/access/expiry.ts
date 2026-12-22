@@ -202,7 +202,7 @@ async function updateWaiting(
  * place is no better: activation refuses such a grant, so documents published
  * again a day later would find the approval dead. So the grant stays approved,
  * its term unstarted. Staff end it by revoking it, and a purged requester's is
- * left to lapse: there is nobody to keep it for.
+ * left to its deadline, which closes it: there is nobody to keep it for.
  *
  * Only that verdict (`waitingVerdict`): a grant that may start is started, and
  * one whose holder let the deadline pass is ended by `closeUnacceptedGrants`.
@@ -345,6 +345,10 @@ export async function sendAcceptanceReminders(
  * Only a grant whose holder let the deadline pass (`waitingVerdict`'s `close`):
  * "approved and never accepted" is untrue of one that nobody could accept. What
  * happens to those is `postponeUnaskedDeadlines`.
+ *
+ * An erased requester's grant is closed whatever the verdict. Starting and
+ * postponing both leave erased people out, so any other verdict on theirs would
+ * never be acted on, and the console would show it as about to start for good.
  */
 export async function closeUnacceptedGrants(
 	db: Db,
@@ -353,15 +357,20 @@ export async function closeUnacceptedGrants(
 	// Not re-closed (`grantIsWaiting`): the first sweep is when the approval
 	// actually ended.
 	const passed = await db
-		.select({ id: accessGrant.id, acceptanceDueAt: accessGrant.acceptanceDueAt })
+		.select({
+			id: accessGrant.id,
+			acceptanceDueAt: accessGrant.acceptanceDueAt,
+			purgedAt: requester.purgedAt
+		})
 		.from(accessGrant)
+		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
 		.where(and(grantIsWaiting(), lte(accessGrant.acceptanceDueAt, sql`now()`)));
 	const verdict = await verdicts(db, passed, options);
 
 	return {
 		closed: await updateWaiting(
 			db,
-			passed.flatMap((row) => (verdict.get(row.id) === 'close' ? [row.id] : [])),
+			passed.flatMap((row) => (row.purgedAt || verdict.get(row.id) === 'close' ? [row.id] : [])),
 			{ closedAt: new Date() }
 		)
 	};

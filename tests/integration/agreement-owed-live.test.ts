@@ -184,6 +184,8 @@ async function world(
 	return { requesterId, documentId, groupId, grantId };
 }
 
+type World = Awaited<ReturnType<typeof world>>;
+
 async function moveGroup(groupId: string, ndaTemplateId: string | null) {
 	await db.update(accessGroup).set({ ndaTemplateId }).where(eq(accessGroup.id, groupId));
 }
@@ -561,6 +563,35 @@ describe('the job, around the acceptance deadline', () => {
 
 		await settle();
 		expect(await grantRow(grantId)).toEqual(before);
+	});
+
+	// Nobody will ever take it up, so its deadline ends it, whether it could
+	// have started, had nothing to deliver, or was waiting on them.
+	it.each([
+		['could have started', async (w: World) => moveGroup(w.groupId, null)],
+		['could deliver nothing', async (w: World) => setPublished(w.documentId, false)],
+		['was waiting on them', async () => {}]
+	])('closes a passed approval of somebody erased that %s', async (_what, arrange) => {
+		const { templateId } = await agreement();
+		const waiting = await world(templateId, { inert: true });
+		await arrange(waiting);
+		await due(waiting.grantId, -0.1);
+		await db
+			.update(requester)
+			.set({ purgedAt: new Date() })
+			.where(eq(requester.id, waiting.requesterId));
+
+		await settle();
+		expect(await grantRow(waiting.grantId)).toMatchObject({
+			expiresAt: null,
+			closedAt: expect.any(Date)
+		});
+		const shown = await grantDisplayStates(
+			db,
+			[{ id: waiting.grantId, state: 'unaccepted' }],
+			LOCALES
+		);
+		expect(shown.get(waiting.grantId)).toBe('unaccepted');
 	});
 
 	/** Erases somebody after the job has read its list, and before it reaches them. */
