@@ -5,6 +5,7 @@ import { grantedDocumentList, waitingDocumentList } from '#lib/server/access/you
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
+import { activateGrants } from '#lib/server/nda/activation.ts';
 import { agreementTitles } from '#lib/server/nda/names.ts';
 import { acceptanceScope } from '#lib/server/nda/settings.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -19,6 +20,17 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const db = getDb();
 	const config = getConfig();
+
+	// What a grant owes follows the current mapping (AGREEMENT-OWED-VS-GATE), so
+	// an inert grant whose documents stopped requiring the agreement it waited on
+	// owes nothing now. Activation runs on acceptance and at the decision; asked
+	// here as well, such a grant starts its clock when its holder next looks,
+	// instead of waiting out its deadline with nothing left to sign.
+	await activateGrants(db, requester.id, {
+		scope: await acceptanceScope(db),
+		locales: config.locales
+	});
+
 	const granted = await grantedDocumentList(db, requester.id, {
 		locale: locals.locale,
 		locales: config.locales

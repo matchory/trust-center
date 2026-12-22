@@ -181,6 +181,26 @@ The specs they cite are not in the repository; the entry is the record.
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
 
+### Closed 2026-12-22
+
+**`AGREEMENT-OWED-VS-GATE` — what a grant owes now follows the current mapping, everywhere.**
+Decided with the owner: "the current mapping wins". `owedAgreements` (`access/grants.ts`) gives
+what each grant owes now: every agreement its covered documents currently require (`proposeFrom`
+over their groups and the current default), less the agreements waived on that grant. It shares
+`currentRequirements` with the download gate (`narrowByAgreements`), so both run the one
+derivation.
+- Readers changed: `outstandingAgreements`, `agreementOwed`, `blockedGrants` and
+  `activateGrants`. An inert grant now activates on accepting the agreement its documents require
+  today. `/access` also runs activation, for a grant whose documents stopped asking for anything.
+- The `required` rows in `access_grant_nda` stay as the record of the decision; nothing reads them
+  to decide any more. The console's grant page heads them "Agreements when it was decided".
+- `waived` rows still decide: a waiver holds wherever the mapping asks for the agreement it
+  waived. A newly required agreement only narrows access, as the gate's comment requires.
+- Tests: `agreement-owed-live.test.ts` covers a group moved to another agreement after the
+  decision (the list, the accept check, activation, the blocked badge and the gate agree) and a
+  waiver under both mappings. Fixtures that recorded a requirement with no document behind it now
+  put one behind it (`gateGrantBehind`).
+
 ### Closed 2026-12-20
 
 **`ONE-API` — one API, and one place for sign-in (issue #163).** `/api/v1` is gone. Activity and

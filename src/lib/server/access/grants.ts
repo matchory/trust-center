@@ -235,7 +235,7 @@ interface ConferredRow {
  * fold back into one entry per (grant, document) — the same shape
  * `scopedDocuments` folds into, for the same reason.
  */
-function conferredSelect(db: Db, where: SQL | undefined) {
+function conferredSelect(db: Db, where: SQL | undefined, covers: SQL = grantConfersDocument()) {
 	return db
 		.select({
 			grantId: accessGrant.id,
@@ -246,7 +246,7 @@ function conferredSelect(db: Db, where: SQL | undefined) {
 			groupTemplateId: accessGroup.ndaTemplateId
 		})
 		.from(accessGrant)
-		.innerJoin(document, grantConfersDocument())
+		.innerJoin(document, covers)
 		.leftJoin(documentGroup, eq(documentGroup.documentId, document.id))
 		.leftJoin(accessGroup, eq(accessGroup.id, documentGroup.groupId))
 		.where(where);
@@ -273,6 +273,114 @@ function foldConferred(rows: readonly ConferredSelectRow[]): ConferredRow[] {
 			groupTemplateIds: bucket.map((entry) => entry.groupTemplateId)
 		};
 	});
+}
+
+/** Whether anything these rows confer can require an agreement at all. */
+function rowsAreGated(rows: readonly ConferredRow[]): boolean {
+	return rows.some((row) => row.tier === 'nda' || row.groupTemplateIds.some((id) => id !== null));
+}
+
+/**
+ * What each document *currently* requires, and which (grant, agreement) pairs
+ * are waived: the one derivation behind both the download gate and what a
+ * grant owes (`owedAgreements`). The owner's decision of 2026-12-22 for
+ * `AGREEMENT-OWED-VS-GATE` is that the current mapping wins everywhere, so the
+ * requester's list, the console's blocked badge, activation and the gate all
+ * read this rather than the `required` rows frozen at the decision.
+ *
+ * "Currently requires" is `proposeFrom`, the rule the approver's proposal used,
+ * over each document's current groups and the current default; restating it
+ * would be a second implementation of a rule that gates access. A waiver is the
+ * stored `waived` row, exactly as before: an approver's waiver is a decision
+ * about the grant, and it holds for as long as the mapping still asks for that
+ * agreement. An `nda`-tier document with no default agreement is
+ * `unresolvable`: undeliverable (§4.4 fails closed), and owing nothing anyone
+ * could sign.
+ */
+async function currentRequirements(
+	db: Db,
+	rows: readonly ConferredRow[]
+): Promise<{ required: Map<string, string[]>; unresolvable: Set<string>; waived: Set<string> }> {
+	const [defaultTemplate, waivers] = await Promise.all([
+		defaultTemplateId(db),
+		db
+			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
+			.from(accessGrantNda)
+			.where(
+				and(
+					inArray(accessGrantNda.grantId, [...new Set(rows.map((row) => row.grantId))]),
+					eq(accessGrantNda.disposition, 'waived')
+				)
+			)
+	]);
+
+	const required = new Map<string, string[]>();
+	const unresolvable = new Set<string>();
+
+	for (const row of rows) {
+		if (required.has(row.documentId) || unresolvable.has(row.documentId)) continue;
+
+		try {
+			required.set(
+				row.documentId,
+				proposeFrom(
+					[{ id: row.documentId, tier: row.tier, groupTemplateIds: row.groupTemplateIds }],
+					{ defaultTemplateId: defaultTemplate }
+				)
+			);
+		} catch (cause) {
+			if (!(cause instanceof DefaultTemplateMissing)) throw cause;
+			unresolvable.add(row.documentId);
+		}
+	}
+
+	// One flat set rather than a map of sets: the question asked is always about
+	// a (grant, template) pair, never about a grant's waivers as a group.
+	return {
+		required,
+		unresolvable,
+		waived: new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`))
+	};
+}
+
+/**
+ * What each grant owes right now: every agreement a document it covers
+ * currently requires, less the ones waived on it — the gate's own derivation
+ * (`currentRequirements`), per grant rather than per document. Whether the
+ * requester already holds an acceptance is the caller's question.
+ *
+ * Coverage ignores the clock, so an inert grant (approved, waiting on an
+ * acceptance) owes what its documents require now: accepting the agreement
+ * the documents ask for today is what activates it. Which grants are asked
+ * about is the caller's `where`; a grant that covers nothing owes nothing and
+ * is absent from the map.
+ */
+export async function owedAgreements(
+	db: Db,
+	where: SQL | undefined
+): Promise<Map<string, string[]>> {
+	const rows = foldConferred(
+		await conferredSelect(
+			db,
+			where,
+			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())!
+		)
+	);
+	if (!rowsAreGated(rows)) return new Map();
+
+	const { required, waived } = await currentRequirements(db, rows);
+	const owed = new Map<string, Set<string>>();
+
+	for (const row of rows) {
+		for (const templateId of required.get(row.documentId) ?? []) {
+			if (waived.has(`${row.grantId}:${templateId}`)) continue;
+			const set = owed.get(row.grantId) ?? new Set<string>();
+			set.add(templateId);
+			owed.set(row.grantId, set);
+		}
+	}
+
+	return new Map([...owed].map(([grantId, set]) => [grantId, [...set].sort()]));
 }
 
 /**
@@ -309,27 +417,12 @@ async function narrowByAgreements(
 	// carrying an agreement means nothing here is gated, which is every
 	// deployment until an operator configures one. This used to cost five
 	// queries to discover.
-	const gated = rows.some(
-		(row) => row.tier === 'nda' || row.groupTemplateIds.some((id) => id !== null)
-	);
-	if (!gated) return [...rows];
+	if (!rowsAreGated(rows)) return [...rows];
 
-	// These four are independent of each other, and this is the gated download
-	// path — they go together rather than one round trip at a time.
-	const [defaultTemplate, waivers, scope, people] = await Promise.all([
-		defaultTemplateId(db),
-		db
-			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
-			.from(accessGrantNda)
-			.where(
-				and(
-					inArray(
-						accessGrantNda.grantId,
-						rows.map((row) => row.grantId)
-					),
-					eq(accessGrantNda.disposition, 'waived')
-				)
-			),
+	// Independent of each other, and this is the gated download path — they go
+	// together rather than one round trip at a time.
+	const [{ required, unresolvable, waived }, scope, people] = await Promise.all([
+		currentRequirements(db, rows),
 		acceptanceScope(db),
 		db
 			.select({ id: requester.id, companyDomain: requester.companyDomain })
@@ -337,35 +430,6 @@ async function narrowByAgreements(
 			.where(inArray(requester.id, [...new Set(rows.map((row) => row.requesterId))]))
 	]);
 
-	// `proposeFrom` rather than `requirementsByDocument`: the read that helper
-	// performs is now the join above, and the rule itself is the one the
-	// approver's proposal used. Restating it here would be the second
-	// implementation `domainIsRuleMatched`'s comment warns about.
-	const required = new Map<string, string[]>();
-	const unresolvable = new Set<string>();
-
-	for (const row of rows) {
-		if (required.has(row.documentId) || unresolvable.has(row.documentId)) continue;
-
-		try {
-			required.set(
-				row.documentId,
-				proposeFrom(
-					[{ id: row.documentId, tier: row.tier, groupTemplateIds: row.groupTemplateIds }],
-					{ defaultTemplateId: defaultTemplate }
-				)
-			);
-		} catch (cause) {
-			// §4.4 fails closed: an `nda`-tier document with no default agreement
-			// is undeliverable, not ungated.
-			if (!(cause instanceof DefaultTemplateMissing)) throw cause;
-			unresolvable.add(row.documentId);
-		}
-	}
-
-	// One flat set rather than a map of sets: the question asked below is always
-	// about a (grant, template) pair, never about a grant's waivers as a group.
-	const waived = new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`));
 	const domains = new Map(people.map((row) => [row.id, row.companyDomain]));
 
 	// One lookup per (person, agreement), not per row: a requester's grants
@@ -550,7 +614,8 @@ export async function documentsAwaitingAcceptance(
 
 /**
  * Whether a live grant or an open request of this requester requires this agreement, so the
- * agreement step is asked of a person rather than self-service (red-team F-02).
+ * agreement step is asked of a person rather than self-service (red-team F-02). A grant's part
+ * is `owedAgreements`: the current mapping, as the gate reads it.
  */
 export async function agreementOwed(
 	db: Db,
@@ -558,62 +623,19 @@ export async function agreementOwed(
 	templateId: string,
 	now = new Date()
 ): Promise<boolean> {
-	const [frozen] = await db
-		.select({ grantId: accessGrantNda.grantId })
-		.from(accessGrantNda)
-		.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
-		.where(
-			and(
-				eq(accessGrant.requesterId, requesterId),
-				eq(accessGrantNda.ndaTemplateId, templateId),
-				eq(accessGrantNda.disposition, 'required'),
-				grantIsLive(now)
-			)
-		)
-		.limit(1);
-	if (frozen) return true;
-
-	const defaultTemplate = await defaultTemplateId(db);
-	const requires = (scoped: Parameters<typeof proposeFrom>[0]): boolean => {
-		try {
-			return proposeFrom(scoped, { defaultTemplateId: defaultTemplate }).includes(templateId);
-		} catch (cause) {
-			// Nobody can be asked to sign an agreement that is not configured.
-			if (cause instanceof DefaultTemplateMissing) return false;
-			throw cause;
-		}
-	};
-
-	const conferred = foldConferred(
-		await conferredSelect(db, eq(accessGrant.requesterId, requesterId))
+	// What the requester's live grants owe under the current mapping, the same
+	// answer their list and the download gate give: an agreement a grant was
+	// decided under but its documents no longer ask for is not owed, and one
+	// they ask for now is.
+	const owed = await owedAgreements(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
 	);
-	if (conferred.length > 0) {
-		const waived = new Set(
-			(
-				await db
-					.select({ grantId: accessGrantNda.grantId })
-					.from(accessGrantNda)
-					.where(
-						and(
-							inArray(
-								accessGrantNda.grantId,
-								conferred.map((row) => row.grantId)
-							),
-							eq(accessGrantNda.ndaTemplateId, templateId),
-							eq(accessGrantNda.disposition, 'waived')
-						)
-					)
-			).map((row) => row.grantId)
-		);
+	if ([...owed.values()].some((templates) => templates.includes(templateId))) return true;
 
-		const owed = conferred.some(
-			(row) =>
-				!waived.has(row.grantId) &&
-				requires([{ id: row.documentId, tier: row.tier, groupTemplateIds: row.groupTemplateIds }])
-		);
-		if (owed) return true;
-	}
-
+	// An open request has no grant yet: what it would owe is the proposal an
+	// approver would be shown for it.
+	const defaultTemplate = await defaultTemplateId(db);
 	const open = await db
 		.select({ id: accessRequest.id })
 		.from(accessRequest)

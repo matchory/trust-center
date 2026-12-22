@@ -85,7 +85,10 @@
 </div>
 
 <div class="max-w-prose">
-	<Panel title={m.admin_requirements()}>
+	<!-- The decision's record, not what the grant asks for now: that follows the
+	     agreements its documents carry today (AGREEMENT-OWED-VS-GATE), and the
+	     blocked notice above reads it. -->
+	<Panel title={m.admin_grant_requirements_title()} description={m.admin_grant_requirements_hint()}>
 		<ul class="grid gap-3" data-testid="grant-detail-requirements">
 			{#each data.requirements as row (row.templateId)}
 				<li class="grid gap-0.5">

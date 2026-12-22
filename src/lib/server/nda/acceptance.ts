@@ -1,7 +1,6 @@
 import { and, eq, isNull, inArray, or } from 'drizzle-orm';
 import {
 	accessGrant,
-	accessGrantNda,
 	accessRule,
 	accessRuleTier,
 	ndaAcceptance,
@@ -14,6 +13,7 @@ import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
 import { effectiveVersion } from './templates';
 import { agreementTitles } from './names';
+import { grantIsLive, owedAgreements } from '../access/grants';
 import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -300,13 +300,12 @@ export interface OutstandingAgreement {
 }
 
 /**
- * What this requester still owes: every agreement a live grant of theirs
- * records as `required` and which they hold no valid acceptance of. The
- * click-through's list, and the acceptance nudge's count.
+ * What this requester still owes: every agreement a live grant of theirs owes
+ * under the current mapping (`owedAgreements`) and which they hold no valid
+ * acceptance of. The click-through's list, and the acceptance nudge's count.
  *
- * Waived rows are not here by construction — the disposition filter is the
- * whole of the bypass, which is why §7.3 needs the waiver recorded rather than
- * omitted.
+ * A waived agreement is not owed, exactly as the download gate does not ask
+ * for it — which is why §7.3 needs the waiver recorded rather than omitted.
  */
 export async function outstandingAgreements(
 	db: Db,
@@ -317,6 +316,7 @@ export async function outstandingAgreements(
 		/** The one to name the agreements in — the reader's, not the operator's. */
 		locale: string;
 		scope: AcceptanceScope;
+		now?: Date;
 	}
 ): Promise<OutstandingAgreement[]> {
 	const [person] = await db
@@ -327,18 +327,17 @@ export async function outstandingAgreements(
 
 	if (!person) return [];
 
-	const required = await db
-		.selectDistinct({ templateId: accessGrantNda.ndaTemplateId })
-		.from(accessGrantNda)
-		.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
-		.where(
-			and(
-				eq(accessGrant.requesterId, requesterId),
-				eq(accessGrantNda.disposition, 'required'),
-				// A revoked grant is over; nobody owes an agreement for it.
-				isNull(accessGrant.revokedAt)
-			)
-		);
+	// What their live grants owe under the current mapping — the derivation the
+	// download gate uses, so the list never asks for an agreement the documents
+	// stopped requiring, nor omits one they require now. Live, as
+	// `agreementOwed` reads it: the accept page refuses anything else.
+	const owed = await owedAgreements(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(options.now ?? new Date()))
+	);
+	const required = [...new Set([...owed.values()].flat())].sort().map((templateId) => ({
+		templateId
+	}));
 
 	if (required.length === 0) return [];
 

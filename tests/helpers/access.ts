@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
 import { eq, inArray } from 'drizzle-orm';
 import { createGrant } from '../../src/lib/server/access/grants';
+import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import {
 	addDocumentFile,
 	createCategory,
@@ -11,6 +12,7 @@ import {
 } from '../../src/lib/server/content/documents';
 import {
 	accessGrantDocument,
+	accessGroup,
 	document,
 	documentCategory,
 	ndaTemplate,
@@ -152,8 +154,18 @@ export async function seedAccess(
 		]);
 
 		const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+		// What a grant owes follows the documents' current agreements
+		// (AGREEMENT-OWED-VS-GATE), so the waiting documents sit in a group that
+		// carries this one. Request tier, so nothing turns on the deployment's
+		// default agreement, which other specs set.
+		const groupId = await createGroup(db, {
+			slug: `access-gate-${suffix}`,
+			position: 97,
+			ndaTemplateId: templateId
+		});
 		for (let index = 0; index < opts.waiting; index++) {
-			const doc = await seedDocument(opts.ready + index, 'nda');
+			const doc = await seedDocument(opts.ready + index, 'request');
+			await setDocumentGroups(db, doc.id, [groupId]);
 			waiting.push({ id: doc.id, slug: doc.slug, title: doc.title });
 			await db.insert(accessGrantDocument).values({ grantId, documentId: doc.id });
 		}
@@ -203,6 +215,8 @@ export async function signInAs(
 export async function cleanupAccess(db: Db, seed: AccessSeed): Promise<void> {
 	await db.delete(requester).where(eq(requester.id, seed.requesterId));
 	if (seed.templateId) {
+		// The group carrying it first: `access_group.nda_template_id` is RESTRICT.
+		await db.delete(accessGroup).where(eq(accessGroup.ndaTemplateId, seed.templateId));
 		await db.delete(ndaTemplateVersion).where(eq(ndaTemplateVersion.templateId, seed.templateId));
 		await db.delete(ndaTemplate).where(eq(ndaTemplate.id, seed.templateId));
 	}

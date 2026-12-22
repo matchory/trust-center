@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, ndaTemplateVersion } from '../../src/lib/server/db/schema';
-import { seedAgreement, seedInertGrant, seedRequester } from '../setup/fixtures';
+import { gateGrantBehind, seedAgreement, seedInertGrant, seedRequester } from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -40,6 +40,9 @@ async function inertGrant(): Promise<{ grantId: string; templateId: string; emai
 	const email = `grants-e2e-${stamp}@grants-e2e.example`;
 	const requesterId = await seedRequester(db, { email });
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+	// A document asking for the agreement: what a grant owes, and so whether it
+	// reads as blocked, follows the documents' current agreements.
+	await gateGrantBehind(db, { grantId, templateId });
 
 	return { grantId, templateId, email };
 }

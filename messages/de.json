@@ -169,6 +169,8 @@
 	"admin_faq_review_due": "Prüfung fällig, zuletzt {date}",
 	"admin_faq_review_stale": "Prüfung überfällig, zuletzt {date}",
 	"admin_faq_review_changed": "Seit der Prüfung am {date} geändert",
+	"admin_grant_requirements_hint": "Was der Zugang heute verlangt, richtet sich nach den Vereinbarungen, die seine Dokumente jetzt tragen. Ein hier vermerkter Verzicht gilt weiter, wo sie diese Vereinbarung verlangen.",
+	"admin_grant_requirements_title": "Vereinbarungen bei der Entscheidung",
 	"admin_grants_empty_action": "Jemanden einladen",
 	"admin_grants_empty_message": "Eine Freigabe gibt einer Person Zugang zu geschützten Dokumenten, nach einer Anfrage oder auf Einladung.",
 	"admin_grants_empty_title": "Noch keine Freigaben",

@@ -1,7 +1,5 @@
-import { and, eq } from 'drizzle-orm';
 import { groupByKey } from '../collections';
-import { accessGrant, accessGrantNda } from '../db/schema';
-import { grantIsLive } from './grants';
+import { grantIsLive, owedAgreements } from './grants';
 import { listTemplates } from '../nda/templates';
 import type { Db } from '../db';
 
@@ -16,16 +14,17 @@ export interface BlockedAgreement {
 }
 
 /**
- * Spec §4: a live grant is *blocked* when it carries a `required` requirement
- * whose template has no effective version under the **currently enabled**
- * locale set.
+ * Spec §4: a live grant is *blocked* when it owes an agreement (under the
+ * current mapping, `owedAgreements`) whose template has no effective version
+ * under the **currently enabled** locale set.
  *
- * A grant cannot be born blocked — `recordRequirements` refuses a decision
+ * A grant is rarely born blocked — `recordRequirements` refuses a decision
  * whose required agreement has no renderable version, so the failure lands at
  * the decision, where a person is present, rather than at the click-through,
- * where one is not and `acceptance_due_at` is already running. It can only
- * *become* blocked, by exactly two drifts: the effective version was retired,
- * or `LOCALES` gained a locale the effective version has no body for.
+ * where one is not and `acceptance_due_at` is already running. It *becomes*
+ * blocked by three drifts: the effective version was retired, `LOCALES` gained
+ * a locale the effective version has no body for, or the mapping moved its
+ * documents to an agreement that does not render.
  *
  * Three properties §4 requires, and they are why this is one function rather
  * than a query in each caller:
@@ -48,23 +47,17 @@ export async function blockedGrants(
 	locales: readonly string[],
 	now = new Date()
 ): Promise<Map<string, BlockedAgreement[]>> {
-	const [requirements, templates] = await Promise.all([
-		db
-			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
-			.from(accessGrantNda)
-			.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
-			.where(
-				and(
-					eq(accessGrantNda.disposition, 'required'),
-					// **Live**, which §4's first sentence says and this query did not
-					// until phase 4. Now `grantIsLive`'s first caller rather than its
-					// own copy: A6's take-down count is the second, and §4 is explicit
-					// about what two copies of this become.
-					grantIsLive(now)
-				)
-			),
+	const [owed, templates] = await Promise.all([
+		// **Live** grants, by `grantIsLive` rather than a copy of it: A6's take-down
+		// count is its other caller, and §4 is explicit about what two copies of
+		// this become. What each owes is the current mapping, as the download gate
+		// reads it, so the badge names the agreement that actually stands in the way.
+		owedAgreements(db, grantIsLive(now)),
 		listTemplates(db, locales)
 	]);
+	const requirements = [...owed].flatMap(([grantId, templateIds]) =>
+		templateIds.map((templateId) => ({ grantId, templateId }))
+	);
 
 	const blockedById = new Map(
 		templates

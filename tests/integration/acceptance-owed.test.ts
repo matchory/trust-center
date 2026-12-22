@@ -87,12 +87,21 @@ it('owes nothing to a requester nothing asks it of', async () => {
 	expect(await agreementOwed(db, await person(), templateId)).toBe(false);
 });
 
-it('owes what a live grant froze as required, and not once the grant is revoked', async () => {
+it('owes what a live grant’s documents require now, and not once the grant is revoked', async () => {
 	const requesterId = await person();
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
+	await db.insert(accessGrantDocument).values({ grantId, documentId });
 	expect(await agreementOwed(db, requesterId, templateId)).toBe(true);
 
 	await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
+	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+});
+
+it('does not owe what a grant recorded but no document it covers asks for any more', async () => {
+	// AGREEMENT-OWED-VS-GATE: the current mapping wins. The `required` row is the
+	// record of the decision; it no longer decides what is owed.
+	const requesterId = await person();
+	await seedInertGrant(db, { requesterId, requires: [templateId] });
 	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
 });
 

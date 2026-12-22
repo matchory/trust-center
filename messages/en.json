@@ -169,6 +169,8 @@
 	"admin_faq_review_due": "Review due, last {date}",
 	"admin_faq_review_stale": "Review overdue, last {date}",
 	"admin_faq_review_changed": "Changed since its review on {date}",
+	"admin_grant_requirements_hint": "What the grant asks for today follows the agreements its documents carry now. A waiver recorded here still applies wherever they ask for that agreement.",
+	"admin_grant_requirements_title": "Agreements when it was decided",
 	"admin_grants_empty_action": "Invite someone",
 	"admin_grants_empty_message": "A grant gives a person access to protected documents, after a request or by invitation.",
 	"admin_grants_empty_title": "No grants yet",

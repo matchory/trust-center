@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { accessGrant, accessGrantAcceptance, accessGrantNda, requester } from '../db/schema';
-import { groupByKey } from '../collections';
+import { accessGrant, accessGrantAcceptance, requester } from '../db/schema';
+import { owedAgreements } from '../access/grants';
 import { validAcceptance } from './acceptance';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
@@ -77,27 +77,23 @@ export async function activateGrants(
 
 	if (grants.length === 0) return { activated: [] };
 
-	const requirementRows = await db
-		.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
-		.from(accessGrantNda)
-		.where(
-			and(
-				inArray(
-					accessGrantNda.grantId,
-					grants.map((grant) => grant.id)
-				),
-				eq(accessGrantNda.disposition, 'required')
-			)
-		);
-
-	const requiredByGrant = groupByKey(requirementRows, (row) => row.grantId);
+	// What each owes under the current mapping, as the download gate will ask
+	// once it runs: an inert grant activates on accepting the agreement its
+	// documents require today, not the one recorded when it was decided.
+	const owed = await owedAgreements(
+		db,
+		inArray(
+			accessGrant.id,
+			grants.map((grant) => grant.id)
+		)
+	);
 
 	// One lookup per distinct template, not per grant: two inert grants of the
 	// same requester routinely require the same agreement.
 	const satisfied = new Set<string>();
 	const acceptanceByTemplate = new Map<string, string>();
 
-	for (const templateId of new Set(requirementRows.map((row) => row.templateId))) {
+	for (const templateId of new Set([...owed.values()].flat())) {
 		const held = await validAcceptance(db, {
 			requesterId,
 			companyDomain: person.companyDomain,
@@ -114,7 +110,7 @@ export async function activateGrants(
 	const activatable = grants
 		.map((grant) => ({
 			...grant,
-			required: (requiredByGrant.get(grant.id) ?? []).map((row) => row.templateId)
+			required: owed.get(grant.id) ?? []
 		}))
 		.filter((grant) => isActivatable(grant, satisfied, now));
 
