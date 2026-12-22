@@ -3,10 +3,22 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { catalog } from '../helpers/messages';
 
-/** Every source file's text, but for the message functions compiled from the catalogs. */
+/**
+ * Without its comments: a message only a comment still names is not shown. A
+ * comment opens a line or follows a space or an opening bracket, so an address
+ * and `image/*` stay; one cut by mistake would report a used key, not hide an
+ * unused one.
+ */
+const code = (text: string) =>
+	text
+		.replace(/<!--[\s\S]*?-->/g, '')
+		.replace(/(^|[\s({])\/\*[\s\S]*?\*\//g, '$1')
+		.replace(/(^|\s)\/\/.*$/gm, '$1');
+
+/** Every source file's code, but for the message functions compiled from the catalogs. */
 const sources = readdirSync('src', { recursive: true, encoding: 'utf8' })
 	.filter((path) => /\.(ts|svelte)$/.test(path) && !path.startsWith(join('lib', 'paraglide')))
-	.map((path) => ({ path, text: readFileSync(join('src', path), 'utf8') }));
+	.map((path) => ({ path, text: code(readFileSync(join('src', path), 'utf8')) }));
 
 describe('the message catalogs', () => {
 	// What makes the check below exact: a key is only ever read as `m.key`. A key
@@ -17,6 +29,11 @@ describe('the message catalogs', () => {
 		);
 
 		expect(dynamic.map(({ path }) => path)).toEqual([]);
+	});
+
+	it('are not kept by a comment that names a message', () => {
+		const text = `a(m.shown()); // m.line()\n/** m.block() */ <!-- m.markup() --> 'https://x/' + m.kept()`;
+		expect(code(text).match(/m\.\w+/g)).toEqual(['m.shown', 'm.kept']);
 	});
 
 	it('hold no message nothing shows', () => {
