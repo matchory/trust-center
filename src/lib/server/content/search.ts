@@ -211,6 +211,7 @@ export async function searchPortal(
 
 	const prefix = prefixTerm(query);
 	const locales = { locale: input.locale, defaultLocale: input.defaultLocale };
+	const readable = [input.locale, input.defaultLocale];
 
 	const documents = sql`
 		SELECT 'document' AS kind, ${kindOrder('document')} AS kind_order, ${document.id}::text AS id, t.title AS title,
@@ -223,7 +224,7 @@ export async function searchPortal(
 		${translationOf(documentTranslation, documentTranslation.documentId, documentTranslation.locale, document.id, locales)}
 		${vectors(sql`t.title`, sql`t.summary`)}
 		WHERE ${portalDocument()}
-			AND ${hasTranslation(documentCategoryTranslation, documentCategoryTranslation.categoryId, documentCategoryTranslation.locale, documentCategory.id, locales)}
+			AND ${hasTranslation(documentCategoryTranslation.categoryId, documentCategory.id, readable)}
 			AND ${MATCH}`;
 
 	const controls = sql`
@@ -237,7 +238,7 @@ export async function searchPortal(
 		${translationOf(controlTranslation, controlTranslation.controlId, controlTranslation.locale, control.id, locales)}
 		${vectors(sql`t.title`, sql`t.description`)}
 		WHERE ${shownControl()}
-			AND ${hasTranslation(controlGroupTranslation, controlGroupTranslation.groupId, controlGroupTranslation.locale, controlGroup.id, locales)}
+			AND ${hasTranslation(controlGroupTranslation.groupId, controlGroup.id, readable)}
 			AND ${MATCH}`;
 
 	const answers = sql`

@@ -134,6 +134,9 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 	};
 }
 
+export const textOrNull = (value: FormDataEntryValue | null): string | null =>
+	String(value ?? '').trim() || null;
+
 /** `previous` is the last step's output: its `updatedAt` is the version this step sends. */
 export interface SaveStep {
 	op: AnyOperation;

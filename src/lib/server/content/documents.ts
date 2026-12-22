@@ -6,11 +6,13 @@ import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
 import { documentCategories } from './categories';
 import {
+	certification,
 	document,
 	documentCategory,
 	documentCategoryTranslation,
 	documentFile,
-	documentTranslation
+	documentTranslation,
+	postureStatement
 } from '../db/schema';
 import type { Confirmation } from '../ops/define';
 
@@ -370,6 +372,64 @@ export async function updateDocument(
 		.where(eq(document.id, id))
 		.returning({ id: document.id });
 	return changed.length > 0;
+}
+
+/**
+ * Locks the rows the delete's `set null` cascade will update, in id order and before the
+ * document. Posture and certification writers lock their lists in id order (`lockedOrder`), and
+ * the cascade's own order could deadlock with them.
+ */
+async function lockDocumentLinks(db: Db, id: string): Promise<Set<string>> {
+	const statements = await db
+		.select({ id: postureStatement.id })
+		.from(postureStatement)
+		.where(eq(postureStatement.linkDocumentId, id))
+		.orderBy(asc(postureStatement.id))
+		.for('no key update');
+	const certifications = await db
+		.select({ id: certification.id })
+		.from(certification)
+		.where(eq(certification.certificateDocumentId, id))
+		.orderBy(asc(certification.id))
+		.for('no key update');
+	return new Set([...statements, ...certifications].map((row) => row.id));
+}
+
+class LinkAdded extends Error {}
+
+/**
+ * A link written between the two locks is in neither, so links are read again under the
+ * document's lock, and an unlocked one starts over. Each try is a savepoint: rolling it back
+ * releases its locks, and waiting for the new row while holding them could deadlock.
+ */
+export async function lockDocumentForDelete(db: Db, id: string): Promise<DocumentStatus | null> {
+	for (;;) {
+		try {
+			return await db.transaction(async (tx) => {
+				const locked = await lockDocumentLinks(tx, id);
+				const [row] = await tx
+					.select({ status: document.status })
+					.from(document)
+					.where(eq(document.id, id))
+					.for('update');
+				if (!row) return null;
+				const linked = [
+					...(await tx
+						.select({ id: postureStatement.id })
+						.from(postureStatement)
+						.where(eq(postureStatement.linkDocumentId, id))),
+					...(await tx
+						.select({ id: certification.id })
+						.from(certification)
+						.where(eq(certification.certificateDocumentId, id)))
+				];
+				if (linked.some((link) => !locked.has(link.id))) throw new LinkAdded();
+				return row.status as DocumentStatus;
+			});
+		} catch (cause) {
+			if (!(cause instanceof LinkAdded)) throw cause;
+		}
+	}
 }
 
 /**

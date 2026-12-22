@@ -15,6 +15,10 @@ export function fileValidity(
 	return 'current';
 }
 
+export function utcDay(date: Date | null): string | null {
+	return date ? date.toISOString().slice(0, 10) : null;
+}
+
 export function formatBytes(bytes: number, locale: string): string {
 	const units = ['B', 'kB', 'MB', 'GB'] as const;
 	let value = bytes;

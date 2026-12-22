@@ -25,6 +25,7 @@ export const postureStatement = pgTable(
 		linkUrl: text('link_url'),
 		published: boolean('published').notNull().default(false),
 		position: integer('position').notNull().default(0),
+		homeChangedAt: timestamp('home_changed_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},

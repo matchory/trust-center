@@ -335,7 +335,8 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	wrong_resource: m.audit_reason_wrong_resource,
 	wrong_verifier: m.audit_reason_wrong_verifier,
 	person_disabled: m.audit_reason_person_disabled,
-	sign_in_lapsed: m.audit_reason_sign_in_lapsed
+	sign_in_lapsed: m.audit_reason_sign_in_lapsed,
+	home_page_limit: m.audit_reason_home_page_limit
 };
 
 function reasonClause(reason: string, options?: MessageLocale): string {
@@ -505,6 +506,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'certification.published': { kind: 'certification', name: named },
 	'certification.translation.updated': { kind: 'certification', name: nameOnly, detail: 'locales' },
 	'certification.deleted': { kind: 'certification', name: nameOnly },
+	'certification.reordered': { kind: 'certification', name: none },
 
 	'control.created': { kind: 'control', name: named },
 	'control.updated': { kind: 'control', name: named },
@@ -517,10 +519,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control_group.deleted': { kind: 'control_group', name: nameOnly },
 
 	'posture.created': { kind: 'posture_statement', name: named },
-	'posture.updated': { kind: 'posture_statement', name: named },
+	'posture.updated': { kind: 'posture_statement', name: named, detail: 'reason' },
 	'posture.published': { kind: 'posture_statement', name: named },
 	'posture.translation.updated': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.deleted': { kind: 'posture_statement', name: nameOnly },
+	'posture.reordered': { kind: 'posture_statement', name: none },
 
 	'subprocessor.created': { kind: 'subprocessor', name: named },
 	'subprocessor.updated': { kind: 'subprocessor', name: named },
@@ -588,7 +591,9 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'access_grant.invited': m.audit_sentence_action_access_grant_invited,
 	'access_request.submitted': m.audit_sentence_action_access_request_submitted,
 	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded,
-	'control.reordered': m.audit_sentence_action_control_reordered
+	'control.reordered': m.audit_sentence_action_control_reordered,
+	'certification.reordered': m.audit_sentence_action_certification_reordered,
+	'posture.reordered': m.audit_sentence_action_posture_reordered
 };
 
 const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {

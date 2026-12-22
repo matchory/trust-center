@@ -166,16 +166,17 @@
 		}
 		fullNotice = '';
 
+		const place = placeIn(next, id)!;
+		const entered = !idsOf(place.sectionId).includes(id);
 		for (const [sectionId, ids] of Object.entries(next)) pending[sectionId] = ids;
 		refocus = keepFocus ? id : null;
-		const place = placeIn(next, id)!;
 		announcement = m.admin_reorder_moved({
 			name: name(row),
 			position: place.index + 1,
 			count: place.count
 		});
 		const section = ordered.find((candidate) => candidate.id === place.sectionId);
-		if (linked && section?.title && !idsOf(place.sectionId).includes(id)) {
+		if (entered && section?.title) {
 			announcement = m.admin_reorder_moved_into({
 				name: name(row),
 				section: section.name ?? section.title,

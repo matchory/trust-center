@@ -305,7 +305,18 @@ export const NOT_STORED = [
 	},
 	{ fields: ['answers.import:rows'] },
 	// A reorder's ids become positions and its last-read order is only compared: no list is kept.
-	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] }
+	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
+	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
+	// Positions and a published flag: no list is kept.
+	{
+		fields: [
+			'posture.reorder:shown',
+			'posture.reorder:hidden',
+			'posture.reorder:expectedOrder.shown',
+			'posture.reorder:expectedOrder.hidden',
+			'posture.reorder:expectedVersions'
+		]
+	}
 ];
 
 /**

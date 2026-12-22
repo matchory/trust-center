@@ -219,7 +219,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'framework',
 		'issuer',
-		'position',
 		'published',
 		'certificateDocumentId',
 		'validFrom',
@@ -233,7 +232,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'framework',
 		'issuer',
-		'position',
 		'published',
 		'certificateDocumentId',
 		'validFrom',
@@ -244,8 +242,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'certification.translation.updated': ['name', 'locales'],
 	'certification.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'certification.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'posture.created': ['name', 'slug'],
+	// `reason` is written only by the migration drizzle/0056.
 	'posture.updated': [
 		'name',
 		'slug',
@@ -254,8 +254,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'position',
 		'published',
+		'reason',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -268,7 +268,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'position',
 		'published',
 		'confirmedVia',
 		'confirmedBy',
@@ -276,6 +275,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'posture.translation.updated': ['name', 'locales'],
 	'posture.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'posture.reordered': ['shown', 'hidden', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'control.created': ['name', 'slug'],
 	'control.updated': [

@@ -2,6 +2,7 @@
 	import { controlReadableIn } from '#lib/admin/controls.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
+	import { readableSentence } from '#lib/admin/publishing.ts';
 	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
@@ -19,9 +20,8 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import { isShownControlStatus as shown } from '#lib/content-types.ts';
-	import { endonym, languageList, languageName } from '#lib/i18n/locale.ts';
+	import { endonym } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
 	import { tierLabel } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
@@ -60,15 +60,11 @@
 	const sentence = $derived.by(() => {
 		if (!data.control.published) return m.admin_control_unpublished();
 		if (!shown(data.control.status)) return m.admin_control_not_shown();
-		const language = languageName(data.defaultLocale, data.locale);
-		if (data.readableIn.length === 0) return m.admin_control_no_text({ language });
-		if (data.readableIn.length < data.locales.length) {
-			return m.admin_control_partly_shown({
-				languages: languageList(data.readableIn, data.locale),
-				language
-			});
-		}
-		return m.admin_control_live({ seconds: PORTAL_CACHE_SECONDS });
+		return readableSentence(data.readableIn, data, {
+			none: m.admin_control_no_text,
+			some: m.admin_control_partly_shown,
+			all: m.admin_control_live
+		});
 	});
 
 	const deleteText = $derived(
