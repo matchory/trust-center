@@ -21,7 +21,9 @@ export default defineConfig({
 	plugins: [
 		paraglideVitePlugin({
 			project: './project.inlang',
-			outdir: './src/lib/paraglide'
+			outdir: './src/lib/paraglide',
+			// The default, virtual modules, exists only inside Vite's plugin, which Vitest runs without.
+			outputStructure: 'message-modules'
 			// No `strategy`: hooks.server.ts and hooks.client.ts both overwrite Paraglide's locale
 			// resolver, so any strategy configured here is dead configuration.
 			// See src/lib/i18n/compiled.ts.
