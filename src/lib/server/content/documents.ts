@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, sql, type SQL } from 'drizzle-orm';
-import type { DocumentStatus, DocumentTier } from '../../content-types';
+import { GATED_TIERS, type DocumentStatus, type DocumentTier } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { recordEvent, type AuditActor } from '../audit';
@@ -51,6 +51,15 @@ export interface PublicDocumentCategory {
 
 export function publishedDocument() {
 	return eq(document.status, 'published');
+}
+
+export async function hasGatedDocuments(db: Db): Promise<boolean> {
+	const [row] = await db
+		.select({ one: sql`1` })
+		.from(document)
+		.where(and(publishedDocument(), inArray(document.tier, [...GATED_TIERS])))
+		.limit(1);
+	return row !== undefined;
 }
 
 export const documentUpdatedAt = sql`greatest(${document.updatedAt}, (

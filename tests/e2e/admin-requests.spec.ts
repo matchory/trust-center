@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { and, eq } from 'drizzle-orm';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { createRule, deleteRule } from '../../src/lib/server/access/rules';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { closeErasedRequests, submitRequest } from '../../src/lib/server/access/requests';
 import { grantGroups } from '../../src/lib/server/access/scope';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -15,7 +15,8 @@ import {
 	auditEvent,
 	documentCategory,
 	document,
-	outboundEmail
+	outboundEmail,
+	requester
 } from '../../src/lib/server/db/schema';
 import {
 	gotoAdmin,
@@ -24,6 +25,7 @@ import {
 	signInAsApprover,
 	submitAndWait
 } from '../helpers/admin';
+import { seedDocumentFile } from '../setup/fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -48,6 +50,7 @@ test.beforeAll(async () => {
 			.insert(document)
 			.values({ slug, categoryId: category!.id, tier: 'request', status: 'published' })
 			.returning({ id: document.id });
+		await seedDocumentFile(db, row!.id);
 		return row!.id;
 	};
 
@@ -128,6 +131,33 @@ test('an approver narrows a pending request and the requester is told', async ({
 		/\/de\/access\/verify\?token=/
 	);
 	expect(mail[0]?.locale).toBe('de');
+});
+
+test('the request of somebody erased offers no decision, and says why', async ({ page }) => {
+	const { requestId } = await pendingRequest();
+	const [row] = await db
+		.select({ requesterId: accessRequest.requesterId })
+		.from(accessRequest)
+		.where(eq(accessRequest.id, requestId));
+	await db
+		.update(requester)
+		.set({ purgedAt: new Date() })
+		.where(eq(requester.id, row!.requesterId!));
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/en/admin/requests/${requestId}`);
+	await expect(page.getByTestId('decision-erased')).toContainText('has been erased');
+	await expect(page.getByTestId('decision-approve')).toHaveCount(0);
+
+	await closeErasedRequests(db);
+	await page.reload();
+	await expect(page.getByTestId('request-detail-status')).toHaveText('Closed, data erased');
+	await gotoAdmin(page, '/en/admin/requests?segment=decided');
+	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveText('Closed, data erased');
+	const csv = await page.request.get('/en/admin/requests/export?segment=decided');
+	expect((await csv.text()).split('\r\n').find((line) => line.includes(requestId))).toContain(
+		'"closed"'
+	);
 });
 
 test('an approver grants a group and a term in days', async ({ page }) => {

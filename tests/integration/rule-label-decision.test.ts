@@ -9,9 +9,10 @@ import {
 	document as documentTable,
 	documentCategory,
 	domainLabel,
-	label
+	label,
+	requester
 } from '../../src/lib/server/db/schema';
-import { domainScopeWidens } from '../../src/lib/server/nda/acceptance';
+import { ruleMatchedDomains } from '../../src/lib/server/nda/acceptance';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { assertFacts } from '../../src/lib/server/api/facts';
@@ -23,6 +24,7 @@ import { seedRule, seedStaff } from '../setup/fixtures';
 let db: Db;
 let close: () => Promise<void>;
 let docId: string;
+const emails: string[] = [];
 
 beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
@@ -66,6 +68,13 @@ async function cleanupCreated(): Promise<void> {
 afterAll(async () => {
 	await db.delete(accessRule);
 	await cleanupCreated();
+	// Whole-tier grants: left behind, each covers every document a later file publishes.
+	await db.delete(requester).where(inArray(requester.email, emails));
+	const [doc] = await db
+		.delete(documentTable)
+		.where(eq(documentTable.id, docId))
+		.returning({ categoryId: documentTable.categoryId });
+	await db.delete(documentCategory).where(eq(documentCategory.id, doc!.categoryId));
 	await close();
 });
 
@@ -99,14 +108,14 @@ describe('the acceptance path is label-blind (spec §5.6)', () => {
 			.insert(domainLabel)
 			.values({ pattern: domain, labelId: labelRow!.id, assertedBy: client.principalId });
 
-		expect(await domainScopeWidens(db, domain)).toBe(false);
+		expect(await ruleMatchedDomains(db, [domain])).toEqual(new Set());
 	});
 
 	it('still widens for an unconditional auto_approve, which is every pre-D2 rule', async () => {
 		const domain = `${randomUUID().slice(0, 8)}.example`;
 		await db.insert(accessRule).values({ pattern: domain, action: 'auto_approve' });
 
-		expect(await domainScopeWidens(db, domain)).toBe(true);
+		expect(await ruleMatchedDomains(db, [domain])).toEqual(new Set([domain]));
 	});
 });
 
@@ -138,8 +147,10 @@ async function submitFrom(
 	tiers: readonly string[] = [],
 	documentIds: readonly string[] = [docId]
 ) {
+	const email = `person-${randomUUID()}@${domain}`;
+	emails.push(email);
 	return submitRequest(db, {
-		email: `person-${randomUUID()}@${domain}`,
+		email,
 		name: 'A Person',
 		company: 'Acme',
 		justification: null,

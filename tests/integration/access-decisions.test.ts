@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	decideRequest,
@@ -15,9 +15,13 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessGrantDocument,
+	accessGroup,
 	accessRequest,
 	documentCategory,
 	document as documentTable,
+	ndaTemplate,
+	ndaTemplateVersion,
+	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { seedAgreement } from '../setup/fixtures';
@@ -28,6 +32,10 @@ let docA: string;
 let docB: string;
 let ndaDoc: string;
 let staffId: string;
+let categoryId: string;
+const requestIds: string[] = [];
+const templateIds: string[] = [];
+const groupIds: string[] = [];
 
 const DEFAULT_TTL_DAYS = 30;
 const LOCALES = ['de', 'en'];
@@ -41,6 +49,8 @@ beforeAll(async () => {
 		.insert(documentCategory)
 		.values({ slug: `dec-${randomUUID()}` })
 		.returning();
+
+	categoryId = category!.id;
 
 	const insert = async (tier: 'request' | 'nda') => {
 		const [row] = await db
@@ -72,6 +82,21 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+	// Grants first: `access_grant_nda` is RESTRICT, so one left fails a later file's cleanup.
+	const people = await db
+		.select({ id: accessRequest.requesterId })
+		.from(accessRequest)
+		.where(inArray(accessRequest.id, requestIds));
+	const requesterIds = people.flatMap((row) => (row.id ? [row.id] : []));
+	await db.delete(accessGrant).where(inArray(accessGrant.requesterId, requesterIds));
+	await db.delete(accessRequest).where(inArray(accessRequest.id, requestIds));
+	await db.delete(requester).where(inArray(requester.id, requesterIds));
+	await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
+	await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+	await db.delete(accessGroup).where(inArray(accessGroup.id, groupIds));
+	await db.delete(ndaTemplateVersion).where(inArray(ndaTemplateVersion.templateId, templateIds));
+	await db.delete(ndaTemplate).where(inArray(ndaTemplate.id, templateIds));
+	await db.delete(staffUser).where(eq(staffUser.id, staffId));
 	await close();
 });
 
@@ -86,6 +111,8 @@ async function pendingRequest(): Promise<string> {
 		locale: 'de',
 		linkTtlMinutes: 60
 	});
+
+	requestIds.push(requestId);
 
 	const outcome = await verifyRequest(db, {
 		token: magicLinkToken,
@@ -277,6 +304,7 @@ describe('decideRequest', () => {
 			slug: `dec-nda-${randomUUID().slice(0, 8)}`,
 			locales: LOCALES
 		});
+		templateIds.push(templateId);
 		await setDefaultTemplateId(db, templateId);
 
 		try {
@@ -311,6 +339,7 @@ describe('decideRequest', () => {
 	it('grants the staff-chosen scope, not the requested one', async () => {
 		const requestId = await pendingRequest();
 		const groupId = await createGroup(db, { slug: `customer-${randomUUID()}`, position: 0 });
+		groupIds.push(groupId);
 
 		const { grantId } = await decideRequest(db, {
 			requestId,

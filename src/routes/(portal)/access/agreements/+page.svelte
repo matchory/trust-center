@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { PAGE_HEADER } from '#lib/components/portal/styles.ts';
+	import { ArrowLeft } from '@lucide/svelte';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
@@ -21,6 +22,13 @@
 />
 
 <header class={PAGE_HEADER}>
+	<a
+		href={localizePath('/access', data.locale)}
+		data-testid="agreement-back"
+		class="mb-3 inline-flex items-center gap-1 p-small p-link"
+	>
+		<ArrowLeft size={16} aria-hidden="true" />{m.portal_access_title()}
+	</a>
 	<h1 class="p-title">{m.portal_agreement_list_title()}</h1>
 </header>
 
@@ -39,7 +47,7 @@
 				class="p-card flex flex-wrap items-center gap-x-5 gap-y-3 bg-panel px-6 py-5"
 			>
 				<div class="min-w-[min(260px,100%)] flex-1">
-					<h2 class="p-group">{agreement.name ?? agreement.slug}</h2>
+					<h2 class="p-group">{agreement.name}</h2>
 					{#if agreement.description}
 						<p class="mt-1 p-small text-ink-muted">{agreement.description}</p>
 					{/if}

@@ -171,6 +171,20 @@ export const ruleSchema = z.object({
 
 export type RuleInput = z.output<typeof ruleSchema>;
 
+/** The form still posts boxes ticked before they were hidden; only automatic approval reads tiers. */
+export function postedTiers(action: FormDataEntryValue | null, tiers: string[]): string[] {
+	return action === 'auto_approve' ? tiers : [];
+}
+
+export const ruleFromForm = (form: FormData) => ({
+	pattern: form.get('pattern'),
+	action: form.get('action'),
+	tiers: postedTiers(form.get('action'), form.getAll('tiers').map(String)),
+	priority: form.get('priority') ?? 100,
+	requiredLabelId: form.get('requiredLabelId') ?? '',
+	note: form.get('note') ?? ''
+});
+
 export async function listRules(db: Db): Promise<AdminRuleRow[]> {
 	const rows = await db
 		.select()

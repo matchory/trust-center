@@ -12,6 +12,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessGrantAcceptance,
+	accessGrantDocument,
 	accessGroup,
 	document,
 	documentCategory,
@@ -455,6 +456,10 @@ describe('activating what an acceptance completes', () => {
 	it('activates every eligible grant of that requester from one acceptance', async () => {
 		const first = await seedInertGrant(db, { requesterId, requires: [templateId] });
 		const second = await seedInertGrant(db, { requesterId, requires: [templateId] });
+		const documentId = await documentCarrying(templateId);
+		await db
+			.insert(accessGrantDocument)
+			.values([first, second].map((grantId) => ({ grantId, documentId })));
 		await accept();
 
 		const { activated } = await activateGrants(db, requesterId, {
@@ -466,8 +471,31 @@ describe('activating what an acceptance completes', () => {
 		expect(activated.sort()).toEqual([first, second].sort());
 	});
 
+	it('starts neither a revoked nor a closed grant', async () => {
+		const revoked = await seedInertGrant(db, { requesterId, requires: [templateId] });
+		const closed = await seedInertGrant(db, { requesterId, requires: [templateId] });
+		const documentId = await documentCarrying(templateId);
+		await db
+			.insert(accessGrantDocument)
+			.values([revoked, closed].map((grantId) => ({ grantId, documentId })));
+		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, revoked));
+		await db.update(accessGrant).set({ closedAt: new Date() }).where(eq(accessGrant.id, closed));
+		await accept();
+
+		const { activated } = await activateGrants(db, requesterId, {
+			scope: 'person',
+			locales: LOCALES,
+			now: new Date()
+		});
+
+		expect(activated).toEqual([]);
+	});
+
 	it('leaves a grant whose acceptance deadline has passed alone', async () => {
 		const lapsed = await seedInertGrant(db, { requesterId, requires: [templateId], dueInDays: -1 });
+		await db
+			.insert(accessGrantDocument)
+			.values({ grantId: lapsed, documentId: await documentCarrying(templateId) });
 		await accept();
 
 		const { activated } = await activateGrants(db, requesterId, {

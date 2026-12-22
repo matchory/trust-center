@@ -52,7 +52,7 @@
 	"admin_agreement_body": "Text",
 	"admin_agreement_body_not_in_subset": "This text contains something agreements cannot show: {nodeType}. Remove it before saving.",
 	"admin_agreement_body_too_long": "The text in {locale} is too long. Shorten it to at most 200,000 characters.",
-	"admin_agreement_default_template": "Standard agreement for the NDA tier",
+	"admin_agreement_default_template": "Standard agreement for documents marked “NDA required”",
 	"admin_agreement_default_template_none": "No agreement",
 	"admin_agreement_description": "Description",
 	"admin_agreement_draft": "Draft",
@@ -133,6 +133,28 @@
 	"admin_audit_empty_title": "No events yet",
 	"admin_audit_no_matches_message": "No event matches this filter.",
 	"admin_audit_no_matches_title": "No matching events",
+	"admin_grant_current_accepted": "Accepted",
+	"admin_grant_current_hint": "From the agreements its documents carry today, without the waived ones.",
+	"admin_grant_current_nothing": "This grant has nothing to download right now.",
+	"admin_grant_current_outstanding": "Not accepted yet",
+	"admin_grant_current_title": "Agreements needed now",
+	"admin_grant_current_unresolvable": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 document cannot be opened by anyone: it is marked “NDA required”, and no standard agreement is set. Choose one under Settings → Access.",
+				"countPlural=other": "{count} documents cannot be opened by anyone: they are marked “NDA required”, and no standard agreement is set. Choose one under Settings → Access."
+			}
+		}
+	],
+	"admin_grant_requirements_hint": "Kept as a record. A waiver still applies wherever a document asks for that agreement.",
+	"admin_grant_requirements_title": "Agreements when it was decided",
+	"admin_grant_state_ready": "Ready to start",
+	"admin_grant_state_undeliverable": "Nothing to download",
+	"admin_grants_empty_action": "Invite someone",
+	"admin_grants_empty_message": "A grant gives a person access to protected documents, after a request or by invitation.",
+	"admin_grants_empty_title": "No grants yet",
 	"admin_library_empty_message": "Here you find your team's answers for filling in questionnaires.",
 	"admin_library_empty_title": "No answers yet",
 	"admin_menu": "Menu",
@@ -356,6 +378,7 @@
 	"admin_decision_deny_hint": "Emails the requester, with your reason",
 	"admin_decision_deny_hint_mail_off": "No mail server (SMTP_URL): the requester is not emailed until one is set up.",
 	"admin_decision_error": "Not saved: the request may already have been decided, or something you chose is no longer available. Reload the page and try again.",
+	"admin_decision_erased": "This person's data has been erased before anyone decided on the request, so it can no longer be decided.",
 	"admin_decision_groups": "Document groups",
 	"admin_decision_question": "Your question",
 	"admin_decision_question_not_current": "Not sent: since you opened this page, a question was asked or the request was decided. The page now shows where it stands.",
@@ -463,6 +486,7 @@
 	"admin_grant_revoked_on": "Revoked {date}",
 	"admin_grant_state_active": "Active",
 	"admin_grant_state_blocked": "Blocked",
+	"admin_grant_partly_blocked": "Some documents blocked",
 	"admin_grant_state_expired": "Expired",
 	"admin_grant_state_pending_acceptance": "Waiting for agreement",
 	"admin_grant_state_revoked": "Revoked",
@@ -600,6 +624,7 @@
 	"admin_nav_group_work": "Work",
 	"admin_never_saved": "Not saved yet",
 	"admin_new": "Create",
+	"admin_create": "Create",
 	"admin_new_agreement_title": "New agreement",
 	"admin_new_answer_title": "New answer",
 	"admin_new_api_client_title": "New API client",
@@ -638,7 +663,7 @@
 	"admin_overview_attention_empty": "Nothing needs your attention.",
 	"admin_overview_attention_more": "{count} more",
 	"admin_overview_attention_open": "Open",
-	"admin_overview_blocked": "Blocked grants",
+	"admin_overview_blocked": "Grants with a problem",
 	"admin_overview_blocked_detail": "A required agreement cannot be shown",
 	"admin_overview_delivery": "Audit-log archive",
 	"admin_overview_delivery_behind": "Behind since {date}",
@@ -799,7 +824,7 @@
 	"admin_purge": "Erase personal data",
 	"admin_purge_already": "This person's data has already been erased.",
 	"admin_purge_confirm": "Erase now? This cannot be undone.",
-	"admin_purge_intro": "Removes this person's name, company and email address. Their requests, grants and audit-log entries stay, without IP address, browser or any link to them. That they accepted an agreement stays on record under their name, as proof. If an audit-log archive is set up, copies already in it are not changed.",
+	"admin_purge_intro": "Removes this person's name, company and email address. Requests nobody has decided yet are closed, without an email to them. Their requests, grants and audit-log entries stay, without IP address, browser or any link to them. That they accepted an agreement stays on record under their name, as proof. If an audit-log archive is set up, copies already in it are not changed.",
 	"admin_question": "Question",
 	"admin_request_arrival_no_rule": "no access rule matched",
 	"admin_request_arrival_rule": "access rule {pattern} applied",
@@ -814,6 +839,7 @@
 	"admin_request_state_pending_aged": "Open {days} d",
 	"admin_request_state_unverified": "Unconfirmed",
 	"admin_request_status_approved": "Approved",
+	"admin_request_state_closed": "Closed, data erased",
 	"admin_request_status_denied": "Denied",
 	"admin_request_status_info_requested": "Information requested",
 	"admin_request_status_pending": "Open",
@@ -836,7 +862,7 @@
 	"admin_requests_export": "Export CSV",
 	"admin_requests_intro": "Requests appear here once the requester confirms their email address.",
 	"admin_requests_pending": "Open",
-	"admin_requirement_no_default": "This request includes a document at the NDA tier, but no standard agreement is set. Choose one under Settings → Access before you approve.",
+	"admin_requirement_no_default": "This request includes a document marked “NDA required”, but no standard agreement is set. Choose one under Settings → Access before you approve.",
 	"admin_requirement_none": "No agreement is needed.",
 	"admin_requirement_reason": "Why it is waived",
 	"admin_requirement_required": "Required",
@@ -867,6 +893,9 @@
 	"admin_rule_tier_nda_pending": "goes to review instead of automatic approval",
 	"admin_rule_tiers": "Access tiers",
 	"admin_rule_tiers_hint": "For automatic approval only. A request gets the documents it names at the checked tiers and, where it asks for them, every document at those tiers. A request naming a document at another tier goes to review.",
+	"admin_rules_empty_action": "Create the first rule",
+	"admin_rules_empty_message": "A rule decides requests by email domain: approve automatically, deny or send for review.",
+	"admin_rules_empty_title": "No access rules yet",
 	"admin_rules_intro": "A rule decides a request by the requester's email domain once the address is confirmed. A request no rule matches goes to review.",
 	"admin_save": "Save",
 	"admin_saved": "Saved.",
@@ -1058,6 +1087,7 @@
 	"audit_sentence_action_access_request_submitted": "{subject} came in",
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} accepted an agreement",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
+	"audit_sentence_activated": "{actor} activated {subject}",
 	"audit_sentence_agent_assertion_exchanged": "{actor} exchanged an identity assertion for an access token",
 	"audit_sentence_agent_call_refused": "{actor} made a call and was refused",
 	"audit_sentence_agent_code_exchanged": "{actor} collected its first tokens",
@@ -1070,6 +1100,7 @@
 	"audit_sentence_call_refused": "{actor} was refused a call through {subject}",
 	"audit_sentence_code_exchange_refused": "{actor} refused to issue tokens for {subject}",
 	"audit_sentence_code_exchanged": "{actor} collected the first tokens for {subject}",
+	"audit_sentence_closed": "{actor} closed {subject}",
 	"audit_sentence_confirmed": "{actor} confirmed {subject}",
 	"audit_sentence_created": "{actor} created {subject}",
 	"audit_sentence_credential_added": "{actor} added a credential to {subject}",
@@ -1223,9 +1254,43 @@
 	"documents_valid_until": "Valid until {date}",
 	"documents_version": "Version {version}",
 	"download_confidentiality_notice": "Confidential. Provided under an access grant to the named recipient; do not redistribute.",
-	"mail_acceptance_expiring_body": "You have been given access to documents, but an agreement still needs your consent. Until you agree, the documents stay closed.\n\nThis access lapses on {dueAt}. To read the agreement, request a sign-in link on our Trust Center with this email address.\n\nIf you no longer need the documents, ignore this message and the access lapses on its own.",
+	"mail_access_started_body": [
+		{
+			"declarations": [
+				"input organization",
+				"input documentCount",
+				"input expiresAt",
+				"input url",
+				"input lifetime",
+				"input signInUrl",
+				"local documentCountPlural = documentCount: plural"
+			],
+			"selectors": ["documentCountPlural"],
+			"match": {
+				"documentCountPlural=one": "{organization} has given you access to documents in its Trust Center, and that access has begun. You can open one document until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}",
+				"documentCountPlural=other": "{organization} has given you access to documents in its Trust Center, and that access has begun. You can open {documentCount} documents until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}"
+			}
+		}
+	],
+	"mail_access_started_subject": "Your access has begun",
+	"mail_acceptance_expiring_body": "You have been given access to documents, but an agreement still needs your consent. Until you agree, the documents stay closed.\n\nThis access lapses on {dueAt}. To read the agreement, request a sign-in link with this email address here:\n{url}\n\nIf you no longer need the documents, ignore this message and the access lapses on its own.",
 	"mail_acceptance_expiring_subject": "One step left before your documents open",
 	"mail_grant_expiring_body": [
+		{
+			"declarations": [
+				"input documentCount",
+				"input expiresAt",
+				"input url",
+				"local documentCountPlural = documentCount: plural"
+			],
+			"selectors": ["documentCountPlural"],
+			"match": {
+				"documentCountPlural=one": "Your access to one document ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center:\n{url}",
+				"documentCountPlural=other": "Your access to {documentCount} documents ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center:\n{url}"
+			}
+		}
+	],
+	"mail_grant_expiring_body_no_request": [
 		{
 			"declarations": [
 				"input documentCount",
@@ -1234,8 +1299,8 @@
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "Your access to one document ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center.",
-				"documentCountPlural=other": "Your access to {documentCount} documents ends on {expiresAt}.\n\nIf you still need it, you can ask for access again on our Trust Center."
+				"documentCountPlural=one": "Your access to one document ends on {expiresAt}.",
+				"documentCountPlural=other": "Your access to {documentCount} documents ends on {expiresAt}."
 			}
 		}
 	],
@@ -1246,16 +1311,17 @@
 				"input documentCount",
 				"input organization",
 				"input url",
-				"input linkTtlMinutes",
+				"input lifetime",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "{organization} has given you access to one document in its Trust Center. Somebody at {organization} set this up for you.\n\nOpen your documents:\n{url}\n\nThe link works once and is valid for {linkTtlMinutes} minutes. If an agreement covers these documents, you will be asked to read and accept it before anything can be downloaded. If you were not expecting this message, ignore it — nothing happens until the link is used.",
-				"documentCountPlural=other": "{organization} has given you access to {documentCount} documents in its Trust Center. Somebody at {organization} set this up for you.\n\nOpen your documents:\n{url}\n\nThe link works once and is valid for {linkTtlMinutes} minutes. If an agreement covers these documents, you will be asked to read and accept it before anything can be downloaded. If you were not expecting this message, ignore it — nothing happens until the link is used."
+				"documentCountPlural=one": "{organization} has given you access to one document in its Trust Center. Somebody at {organization} set this up for you.\n\nOpen your documents:\n{url}\n\nThe link works once and is valid for {lifetime}. If an agreement covers these documents, you will be asked to read and accept it before anything can be downloaded. If you were not expecting this message, ignore it — nothing happens until the link is used.",
+				"documentCountPlural=other": "{organization} has given you access to {documentCount} documents in its Trust Center. Somebody at {organization} set this up for you.\n\nOpen your documents:\n{url}\n\nThe link works once and is valid for {lifetime}. If an agreement covers these documents, you will be asked to read and accept it before anything can be downloaded. If you were not expecting this message, ignore it — nothing happens until the link is used."
 			}
 		}
 	],
+	"mail_invite_body_unavailable": "{organization} has given you access to documents in its Trust Center. Somebody at {organization} set this up for you. The documents are not available at the moment. Once they are, you will find them on your access page.\n\nYour access page:\n{url}\n\nThe link works once and is valid for {lifetime}. If an agreement covers these documents, you will be asked to read and accept it before anything can be downloaded. If you were not expecting this message, ignore it — nothing happens until the link is used.",
 	"mail_invite_subject": "{organization} has given you access to its Trust Center",
 	"mail_nda_record_body": "Attached is the record of the agreement to {agreement}: the text as it stood when it was accepted, and the details of the acceptance.\n\nKeep it for your files.",
 	"mail_nda_record_subject": "Record of agreement: {agreement}",
@@ -1264,12 +1330,13 @@
 			"declarations": [
 				"input agreementCount",
 				"input url",
+				"input lifetime",
 				"local agreementCountPlural = agreementCount: plural"
 			],
 			"selectors": ["agreementCountPlural"],
 			"match": {
-				"agreementCountPlural=one": "Your request has been approved. Before you can open the documents, please read and accept one agreement.\n\nContinue here:\n{url}\n\nThis link works once and expires shortly.",
-				"agreementCountPlural=other": "Your request has been approved. Before you can open the documents, please read and accept {agreementCount} agreements.\n\nContinue here:\n{url}\n\nThis link works once and expires shortly."
+				"agreementCountPlural=one": "Your request has been approved. Before you can open the documents, please read and accept one agreement.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {lifetime}.",
+				"agreementCountPlural=other": "Your request has been approved. Before you can open the documents, please read and accept {agreementCount} agreements.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {lifetime}."
 			}
 		}
 	],
@@ -1280,34 +1347,40 @@
 				"input documentCount",
 				"input url",
 				"input expiresAt",
+				"input lifetime",
+				"input signInUrl",
 				"local documentCountPlural = documentCount: plural"
 			],
 			"selectors": ["documentCountPlural"],
 			"match": {
-				"documentCountPlural=one": "Your request has been approved. You have access to one document until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and expires shortly.",
-				"documentCountPlural=other": "Your request has been approved. You have access to {documentCount} documents until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and expires shortly."
+				"documentCountPlural=one": "Your request has been approved. You have access to one document until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}",
+				"documentCountPlural=other": "Your request has been approved. You have access to {documentCount} documents until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}"
 			}
 		}
 	],
 	"mail_request_approved_subject": "Your documents are ready",
+	"mail_request_approved_unavailable_subject": "Your request is approved",
+	"mail_request_approved_unavailable_body": "Your request has been approved. The documents are not available at the moment. Your access begins once they are. If an agreement covers them by then, it begins when you have accepted it.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}.",
+	"mail_request_approved_unavailable_body_running": "Your request has been approved, and your access runs until {expiresAt}. The documents are not available at the moment. Once they are, you will find them on your access page.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}.",
 	"mail_request_denied_body": "We cannot approve your request.\n\n{reason}",
+	"mail_request_denied_body_no_reason": "We cannot approve your request.",
 	"mail_request_denied_subject": "About your document request",
 	"mail_request_question_body": "We have a question about your document request before we can decide on it:\n\n{question}\n\nPlease reply to this email with your answer. Your request stays open in the meantime.",
 	"mail_request_question_body_no_reply": "We have a question about your document request before we can decide on it:\n\n{question}\n\nYour request stays open in the meantime.",
 	"mail_request_question_subject": "A question about your document request",
-	"mail_sign_in_body": "Use this link to open your access page:\n{url}\n\nIt works once and expires shortly.",
+	"mail_sign_in_body": "Use this link to open your access page:\n{url}\n\nIt works once and is valid for {lifetime}.",
 	"mail_sign_in_subject": "Your sign-in link",
 	"mail_staff_new_request_body": "A new access request is waiting for your review:\n{url}",
 	"mail_staff_new_request_subject": "New access request",
 	"mail_subscription_already_body": "This address is already subscribed to updates. We changed nothing.\n\nChange topics or unsubscribe:\n{url}",
 	"mail_subscription_already_subject": "You are already subscribed",
-	"mail_subscription_confirm_body": "Please confirm that you would like updates from our Trust Center by email:\n{url}\n\nThe link can be used once and expires after a while. If this was not you, ignore this email — nothing will be sent.",
+	"mail_subscription_confirm_body": "Please confirm that you would like updates from our Trust Center by email:\n{url}\n\nThe link can be used once and is valid for {lifetime}. If this was not you, ignore this email — nothing will be sent.",
 	"mail_subscription_confirm_subject": "Confirm your subscription to updates",
 	"mail_subscription_notice_body": "New in our Trust Center ({count}):\n\n{items}\n\nChange topics or unsubscribe:\n{url}",
 	"mail_subscription_notice_fallback": "in another language",
 	"mail_subscription_notice_fallback_named": "only available in {language}",
 	"mail_subscription_notice_subject": "New in our Trust Center",
-	"mail_verify_request_body": "You asked for access to documents on our Trust Center.\n\nConfirm your email address to continue:\n{url}\n\nThis link works once and expires shortly. If you did not make this request, ignore this message — nothing happens until the link is used.",
+	"mail_verify_request_body": "You asked for access to documents on our Trust Center.\n\nConfirm your email address to continue:\n{url}\n\nThis link works once and is valid for {lifetime}. If you did not make this request, ignore this message — nothing happens until the link is used.",
 	"mail_verify_request_subject": "Confirm your document request",
 	"manage_gone_body": "This address will no longer receive update emails.",
 	"manage_gone_title": "Unsubscribed",
@@ -1342,10 +1415,10 @@
 	"portal_access_download_all_note": "{count} documents, one ZIP file",
 	"portal_access_ends": "Your access ends on {date}.",
 	"portal_access_ends_some": "Your access to some of these documents ends on {date}.",
-	"portal_access_nothing_body": "Documents appear here once your request is approved.",
+	"portal_access_nothing_body": "When a document is available to you, it appears here.",
 	"portal_access_nothing_contact": "Questions? Write to us at {email}.",
 	"portal_access_nothing_request": "Request access",
-	"portal_access_nothing_title": "No documents shared with you",
+	"portal_access_nothing_title": "No documents available to you right now",
 	"portal_access_read_and_sign": "Read and accept",
 	"portal_access_records_col_accepted": "Accepted",
 	"portal_access_records_col_agreement": "Agreement",
@@ -1353,7 +1426,8 @@
 	"portal_access_shared_with": "Shared with {name} at {company}.",
 	"portal_access_signed_in_as": "Signed in as",
 	"portal_access_status_ready": "Available",
-	"portal_access_status_waiting": "NDA pending",
+	"portal_access_status_unavailable": "Not available right now",
+	"portal_access_status_waiting": "Agreement pending",
 	"portal_access_title": "Your documents",
 	"portal_access_todo_body": [
 		{
@@ -1370,18 +1444,22 @@
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
 			"match": {
-				"countPlural=one": "1 document requires an NDA",
-				"countPlural=other": "{count} documents require an NDA"
+				"countPlural=one": "1 document needs your acceptance of an agreement",
+				"countPlural=other": "{count} documents need your acceptance of an agreement"
 			}
 		}
 	],
 	"portal_access_todo_title_none": "An agreement needs your acceptance",
+	"portal_access_unavailable_note": "“Not available right now” means the document cannot be downloaded at the moment. You do not need to do anything. If it becomes available while you have access, you will find it here.",
+	"portal_access_unavailable_note_outstanding": "“Not available right now” means the document cannot be downloaded at the moment, even once you have accepted what is asked of you above. If it becomes available while you have access, you will find it here.",
 	"portal_access_watermark": "Each copy is watermarked with your name, company, email address and the time of download.",
 	"portal_access_watermark_address": "Each copy is watermarked with your email address and the time of download.",
 	"portal_agreement_accept": "Accept the agreement",
 	"portal_agreement_back": "Go to your documents",
 	"portal_agreement_list_title": "Agreements to accept",
 	"portal_agreement_none": "No agreements pending.",
+	"portal_agreement_record_file": "acceptance record",
+	"portal_agreement_untitled": "Agreement",
 	"portal_controls_col_control": "Control",
 	"portal_controls_col_evidence": "Evidence",
 	"portal_controls_col_status": "Status",
@@ -1648,8 +1726,8 @@
 	"request_error_required": "Please fill in this field.",
 	"request_error_throttled": "Too many requests. Please try again later.",
 	"request_submit": "Send request",
-	"request_tier_nda": "All documents that require an NDA",
-	"request_tier_request": "All restricted documents",
+	"request_tier_nda": "All documents marked “NDA required”",
+	"request_tier_request": "All documents marked “On request”",
 	"resume_email": "Work email address",
 	"resume_error_email": "Enter a valid email address.",
 	"resume_error_throttled": "Too many attempts. Please try again later.",
@@ -1677,7 +1755,12 @@
 	"update_kind_certification": "Certification",
 	"update_kind_document": "Document",
 	"update_kind_subprocessor": "Subprocessor",
+	"admin_rule_delete_confirm": "New requests from addresses matching {pattern} are then no longer decided by this rule: they go to the next matching rule, or to review. Requests already decided stay as they are. This cannot be undone.",
+	"admin_agreement_default_template_empty": "No agreement has been written yet.",
+	"admin_agreement_default_template_create": "Write an agreement",
 	"admin_file_choose": "Choose a file",
 	"admin_file_choose_other": "Choose another file",
-	"admin_file_none": "No file chosen yet"
+	"admin_file_none": "No file chosen yet",
+	"admin_grant_revoke_confirm": "{email} can no longer download any document of this grant from now on. This cannot be undone; new access needs a new grant.",
+	"admin_grant_revoke_waiting_confirm": "The access approved for {email} will not begin. This cannot be undone; new access needs a new grant."
 }

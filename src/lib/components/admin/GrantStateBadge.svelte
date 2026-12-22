@@ -14,7 +14,9 @@
 		revoked: () => m.admin_grant_state_revoked(),
 		pending_acceptance: () => m.admin_grant_state_pending_acceptance(),
 		unaccepted: () => m.admin_grant_state_unaccepted(),
-		blocked: () => m.admin_grant_state_blocked()
+		blocked: () => m.admin_grant_state_blocked(),
+		undeliverable: () => m.admin_grant_state_undeliverable(),
+		ready: () => m.admin_grant_state_ready()
 	};
 
 	const TONE: Record<GrantDisplayState, 'ok' | 'neutral' | 'danger' | 'warn'> = {
@@ -23,7 +25,9 @@
 		revoked: 'danger',
 		pending_acceptance: 'warn',
 		unaccepted: 'warn',
-		blocked: 'danger'
+		blocked: 'danger',
+		undeliverable: 'warn',
+		ready: 'neutral'
 	};
 
 	const GLYPH: Record<GrantDisplayState, Component | null> = {
@@ -32,7 +36,9 @@
 		revoked: CircleSlash,
 		pending_acceptance: Clock,
 		unaccepted: Clock,
-		blocked: OctagonAlert
+		blocked: OctagonAlert,
+		undeliverable: Clock,
+		ready: Clock
 	};
 
 	const DOT: Record<GrantDisplayState, boolean> = {
@@ -41,7 +47,9 @@
 		revoked: false,
 		pending_acceptance: false,
 		unaccepted: false,
-		blocked: false
+		blocked: false,
+		undeliverable: false,
+		ready: false
 	};
 </script>
 

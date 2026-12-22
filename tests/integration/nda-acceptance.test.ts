@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
+	accessGroup,
 	accessRule,
+	document,
+	documentCategory,
 	ndaAcceptance,
 	ndaTemplate,
 	ndaTemplateVersion,
@@ -30,6 +33,7 @@ import {
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { drawnText } from '../helpers/pdf';
 import {
+	gateGrantBehind,
 	seedAgreement,
 	seedGrant,
 	seedInertGrant,
@@ -57,9 +61,41 @@ beforeAll(() => {
 	({ db, close } = createDb(url));
 });
 
+const gates: { groupId: string; documentId: string; categoryId: string }[] = [];
+
+/** Before the templates: `access_group.nda_template_id` is RESTRICT. */
+async function removeGates(): Promise<void> {
+	if (gates.length === 0) return;
+	await db.delete(accessGroup).where(
+		inArray(
+			accessGroup.id,
+			gates.map((gate) => gate.groupId)
+		)
+	);
+	await db.delete(document).where(
+		inArray(
+			document.id,
+			gates.map((gate) => gate.documentId)
+		)
+	);
+	await db.delete(documentCategory).where(
+		inArray(
+			documentCategory.id,
+			gates.map((gate) => gate.categoryId)
+		)
+	);
+	gates.length = 0;
+}
+
+async function gated(grantId: string): Promise<string> {
+	gates.push(await gateGrantBehind(db, { grantId, templateId }));
+	return grantId;
+}
+
 // Children first: a leftover acceptance (RESTRICT) fails later files' cleanup.
 afterAll(async () => {
 	await db.delete(accessGrant);
+	await removeGates();
 	await db.delete(ndaAcceptance);
 	await db.delete(ndaTemplateVersion);
 	await db.delete(ndaTemplate);
@@ -70,6 +106,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
 	await db.delete(accessGrant);
+	await removeGates();
 	await db.delete(ndaAcceptance);
 	await db.delete(ndaTemplateVersion);
 	await db.delete(ndaTemplate);
@@ -288,13 +325,13 @@ describe('what a requester still owes', () => {
 	const options = { locales: LOCALES, locale: 'de', scope: 'person' as const };
 
 	it('lists an agreement a grant of theirs requires', async () => {
-		await seedInertGrant(db, { requesterId, requires: [templateId] });
+		await gated(await seedInertGrant(db, { requesterId, requires: [templateId] }));
 
 		expect(await outstandingAgreements(db, requesterId, options)).toMatchObject([{ templateId }]);
 	});
 
 	it('lists nothing once they have accepted it', async () => {
-		await seedInertGrant(db, { requesterId, requires: [templateId] });
+		await gated(await seedInertGrant(db, { requesterId, requires: [templateId] }));
 		await recordAcceptance(db, {
 			requesterId,
 			versionId,
@@ -309,7 +346,7 @@ describe('what a requester still owes', () => {
 	});
 
 	it('lists nothing for a waived requirement', async () => {
-		const grantId = await seedGrant(db, { requesterId });
+		const grantId = await gated(await seedGrant(db, { requesterId }));
 		await recordRequirements(
 			db,
 			grantId,

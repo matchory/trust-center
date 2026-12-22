@@ -1,4 +1,5 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { closeErasedRequests } from './access/requests';
 import { recordEvent } from './audit';
 import { accessRequest, magicLink, ndaAcceptance, outboundEmail, requester } from './db/schema';
 import { revokeAllRequesterSessions } from './identity/requester';
@@ -86,6 +87,8 @@ export async function purgeRequester(
 				purgedAt: new Date()
 			})
 			.where(eq(requester.id, input.requesterId));
+
+		await closeErasedRequests(tx, input);
 
 		const records = await tx
 			.select({ key: ndaAcceptance.recordPdfKey })

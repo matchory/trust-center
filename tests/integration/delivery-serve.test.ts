@@ -36,7 +36,7 @@ async function seedFile(
 	const { documentFile } = await import('../../src/lib/server/db/schema');
 
 	const db = getDb();
-	const documentId = await seedDocument(db, { slug: `serve-${randomUUID()}`, tier });
+	const documentId = await seedDocument(db, { slug: `serve-${randomUUID()}`, tier, file: false });
 
 	const key = newStorageKey();
 	const stored = await getStorage().put(key, bytes ?? (await blankPdf(3)));

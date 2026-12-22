@@ -120,7 +120,7 @@ describe('grant resolution over sets', () => {
 		expect(await grantedDocuments(db, requesterId, { locales: LOCALES })).toEqual([]);
 	});
 
-	it('does not honour an nda tier entry in this phase', async () => {
+	it('does not open an nda document for a grant of the nda tier alone', async () => {
 		const requesterId = await seedRequester(db);
 		const documentId = await seedDocument(db, { slug: 'pentest', tier: 'nda' });
 

@@ -13,6 +13,7 @@ import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetr
 import type { MailAdapter, OutgoingMail } from '../../src/lib/server/mail';
 import type { Db } from '../../src/lib/server/db';
 import type { StorageAdapter } from '../../src/lib/server/storage';
+import { MAIL_CONTEXT } from '../helpers/mail-context';
 
 const FROM = 'trust-center@test.invalid';
 
@@ -84,7 +85,8 @@ describe('drainOutbox', () => {
 			limit: 50,
 			mailer: mailer.adapter,
 			from: FROM,
-			storage
+			storage,
+			context: MAIL_CONTEXT
 		});
 
 		expect(result.sent).toBeGreaterThanOrEqual(1);
@@ -110,6 +112,7 @@ describe('drainOutbox', () => {
 			limit: 50,
 			from: FROM,
 			storage,
+			context: MAIL_CONTEXT,
 			mailer: {
 				async send(mail) {
 					if (mail.to === to) body = mail.text;
@@ -126,7 +129,13 @@ describe('drainOutbox', () => {
 	it('leaves a failed mail pending, with a backed-off next attempt', async () => {
 		const to = await enqueueOne();
 
-		await drainOutbox(db, { limit: 50, mailer: mailerThat('fail').adapter, from: FROM, storage });
+		await drainOutbox(db, {
+			limit: 50,
+			mailer: mailerThat('fail').adapter,
+			from: FROM,
+			storage,
+			context: MAIL_CONTEXT
+		});
 
 		const row = await rowFor(to);
 		expect(row?.status).toBe('pending');
@@ -140,7 +149,13 @@ describe('drainOutbox', () => {
 
 		await db.update(outboundEmail).set({ attempts: 4 }).where(eq(outboundEmail.to, to));
 
-		await drainOutbox(db, { limit: 50, mailer: mailerThat('fail').adapter, from: FROM, storage });
+		await drainOutbox(db, {
+			limit: 50,
+			mailer: mailerThat('fail').adapter,
+			from: FROM,
+			storage,
+			context: MAIL_CONTEXT
+		});
 
 		expect((await rowFor(to))?.status).toBe('failed');
 	});
@@ -151,8 +166,20 @@ describe('drainOutbox', () => {
 		const second = mailerThat('succeed');
 
 		await Promise.all([
-			drainOutbox(db, { limit: 50, mailer: first.adapter, from: FROM, storage }),
-			drainOutbox(db, { limit: 50, mailer: second.adapter, from: FROM, storage })
+			drainOutbox(db, {
+				limit: 50,
+				mailer: first.adapter,
+				from: FROM,
+				storage,
+				context: MAIL_CONTEXT
+			}),
+			drainOutbox(db, {
+				limit: 50,
+				mailer: second.adapter,
+				from: FROM,
+				storage,
+				context: MAIL_CONTEXT
+			})
 		]);
 
 		const delivered = [...first.sent, ...second.sent].filter((address) => address === to);
@@ -178,11 +205,23 @@ describe('drainOutbox', () => {
 			}
 		};
 
-		const first = drainOutbox(db, { limit: 50, mailer: hung, from: FROM, storage });
+		const first = drainOutbox(db, {
+			limit: 50,
+			mailer: hung,
+			from: FROM,
+			storage,
+			context: MAIL_CONTEXT
+		});
 		await inFlight;
 
 		const next = mailerThat('succeed');
-		await drainOutbox(db, { limit: 50, mailer: next.adapter, from: FROM, storage });
+		await drainOutbox(db, {
+			limit: 50,
+			mailer: next.adapter,
+			from: FROM,
+			storage,
+			context: MAIL_CONTEXT
+		});
 
 		release();
 		await first;
@@ -199,7 +238,13 @@ describe('drainOutbox', () => {
 			.where(eq(outboundEmail.to, to));
 
 		const mailer = mailerThat('succeed');
-		await drainOutbox(db, { limit: 50, mailer: mailer.adapter, from: FROM, storage });
+		await drainOutbox(db, {
+			limit: 50,
+			mailer: mailer.adapter,
+			from: FROM,
+			storage,
+			context: MAIL_CONTEXT
+		});
 
 		expect(mailer.sent).not.toContain(to);
 	});
@@ -226,6 +271,7 @@ describe('attachments', () => {
 		await drainOutbox(db, {
 			limit: 5,
 			from: FROM,
+			context: MAIL_CONTEXT,
 			mailer: {
 				send: async (mail) => {
 					sent.push(mail);
@@ -256,6 +302,7 @@ describe('attachments', () => {
 		const { sent, failed } = await drainOutbox(db, {
 			limit: 5,
 			from: FROM,
+			context: MAIL_CONTEXT,
 			mailer: {
 				send: async () => {
 					throw new Error('the mailer must not be reached');
@@ -310,7 +357,8 @@ describe('mail drain telemetry', () => {
 			limit: 10,
 			mailer: mailerThat('succeed').adapter,
 			from: FROM,
-			storage
+			storage,
+			context: MAIL_CONTEXT
 		});
 
 		const sendSpans = spans().filter((span) => span.name === 'mail send');
@@ -339,7 +387,13 @@ describe('a question past its seven days', () => {
 		const stale = await question(8);
 		const { adapter, sent } = mailerThat('succeed');
 
-		await drainOutbox(db, { limit: 10, mailer: adapter, from: FROM, storage });
+		await drainOutbox(db, {
+			limit: 10,
+			mailer: adapter,
+			from: FROM,
+			storage,
+			context: MAIL_CONTEXT
+		});
 
 		expect(sent).toContain(fresh);
 		expect(sent).not.toContain(stale);

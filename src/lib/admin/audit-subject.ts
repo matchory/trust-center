@@ -46,6 +46,7 @@ export type SubjectKind = (typeof SUBJECT_KINDS)[number];
 /** A template per verb, not a shared frame: German moves the participle to the end. */
 export const AUDIT_VERB_SENTENCE = {
 	access_token_refused: m.audit_sentence_access_token_refused,
+	activated: m.audit_sentence_activated,
 	approved: m.audit_sentence_approved,
 	archived: m.audit_sentence_archived,
 	asserted: m.audit_sentence_asserted,
@@ -55,6 +56,7 @@ export const AUDIT_VERB_SENTENCE = {
 	call_refused: m.audit_sentence_call_refused,
 	code_exchange_refused: m.audit_sentence_code_exchange_refused,
 	code_exchanged: m.audit_sentence_code_exchanged,
+	closed: m.audit_sentence_closed,
 	confirmed: m.audit_sentence_confirmed,
 	created: m.audit_sentence_created,
 	credential_added: m.audit_sentence_credential_added,
@@ -394,9 +396,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_request.approved': { kind: 'access_request', name: lookup, detail: 'tiers' },
 	'access_request.denied': { kind: 'access_request', name: lookup, detail: 'tiers' },
 	'access_request.info_requested': { kind: 'access_request', name: lookup },
+	'access_request.closed': { kind: 'access_request', name: lookup },
 
 	'access_grant.invited': { kind: 'access_grant', name: lookup, detail: 'termDays' },
 	'access_grant.revoked': { kind: 'access_grant', name: lookup },
+	'access_grant.activated': { kind: 'access_grant', name: lookup, detail: 'termDays' },
 	'requester.sign_in_requested': { kind: 'requester', name: none },
 	'requester.signed_in': { kind: 'requester', name: none },
 	'requester.signed_out': { kind: 'requester', name: none },

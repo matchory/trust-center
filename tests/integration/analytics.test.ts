@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
+import { closeErasedRequests } from '../../src/lib/server/access/requests';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -262,6 +263,18 @@ describe('funnel', () => {
 		expect(result.verified).toBeGreaterThanOrEqual(2);
 		expect(result.approved).toBeGreaterThanOrEqual(1);
 		expect(result.denied).toBeGreaterThanOrEqual(1);
+	});
+
+	it('does not count the request an erasure closed as denied', async () => {
+		const person = await seedRequester();
+		await seedRequest(person, 'pending');
+		await seedRequest(person, 'denied');
+		const before = await funnel(db, 30);
+
+		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, person));
+		await closeErasedRequests(db);
+
+		expect(await funnel(db, 30)).toEqual(before);
 	});
 
 	it('does not count an unverified request as verified', async () => {

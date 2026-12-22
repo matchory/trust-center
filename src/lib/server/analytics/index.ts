@@ -17,6 +17,7 @@ import {
 	ndaTemplateVersion,
 	requester
 } from '../db/schema';
+import { closedByErasure } from '../access/erasure';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
@@ -105,9 +106,11 @@ export async function funnel(
 				submitted: sql<number>`count(*)::int`,
 				verified: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} <> 'unverified')::int`,
 				approved: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'approved')::int`,
-				denied: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'denied')::int`
+				denied: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'denied' AND NOT ${closedByErasure})::int`
 			})
 			.from(accessRequest)
+			// Left: an unverified request has no requester yet.
+			.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
 			.where(gte(accessRequest.createdAt, since)),
 
 		db

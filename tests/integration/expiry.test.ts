@@ -16,12 +16,20 @@ import {
 	outboundEmail,
 	requester
 } from '../../src/lib/server/db/schema';
+import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
+import { drainOutbox } from '../../src/lib/server/mail/queue';
+import type { OutgoingMail } from '../../src/lib/server/mail';
+import type { StorageAdapter } from '../../src/lib/server/storage';
+import { MAIL_CONTEXT } from '../helpers/mail-context';
+import { seedAgreement, seedDocument, seedDocumentFile, SeededRows } from '../setup/fixtures';
 
 const LOCALES = ['de', 'en'];
 
 let db: Db;
 let close: () => Promise<void>;
 let docId: string;
+let gatedDocId: string;
+const seeded = new SeededRows();
 
 const REMINDER_DAYS = 7;
 
@@ -44,9 +52,31 @@ beforeAll(async () => {
 		})
 		.returning();
 	docId = doc!.id;
+	await seedDocumentFile(db, docId);
+
+	gatedDocId = await seedDocument(db, { slug: `expiry-gated-${randomUUID()}`, tier: 'request' });
+	const { templateId } = await seedAgreement(db, {
+		slug: `expiry-${randomUUID()}`,
+		locales: LOCALES
+	});
+	const groupId = await createGroup(db, {
+		slug: `expiry-${randomUUID()}`,
+		position: 0,
+		ndaTemplateId: templateId
+	});
+	await setDocumentGroups(db, gatedDocId, [groupId]);
+	const [gated] = await db
+		.select({ categoryId: documentTable.categoryId })
+		.from(documentTable)
+		.where(eq(documentTable.id, gatedDocId));
+	seeded.templates.push(templateId);
+	seeded.groups.push(groupId);
+	seeded.documents.push(gatedDocId, docId);
+	seeded.categories.push(category!.id, gated!.categoryId);
 });
 
 afterAll(async () => {
+	await seeded.cleanUp(db);
 	await close();
 });
 
@@ -78,13 +108,17 @@ async function seed(options: {
 	const { grantId } = await createGrant(db, {
 		requesterId: person!.id,
 		requestId: null,
-		documentIds: [docId],
+		// A waiting grant waits on something: its document asks for an agreement.
+		documentIds: [options.expiresAt === null ? gatedDocId : docId],
 		tiers: [],
 		groupIds: [],
 		termDays: 30,
 		expiresAt: options.expiresAt,
 		acceptanceDueAt: options.acceptanceDueAt ?? null
 	});
+
+	seeded.requesters.push(person!.id);
+	seeded.grants.push(grantId);
 
 	if (options.revoked) {
 		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
@@ -159,6 +193,25 @@ describe('sendExpiryReminders', () => {
 		expect(await reminders(email)).toHaveLength(0);
 	});
 
+	it('waits while the grant has nothing to download, and reminds once it has', async () => {
+		const { email, grantId } = await seed({ expiresAt: days(3) });
+		const status = (value: 'archived' | 'published') =>
+			db.update(documentTable).set({ status: value }).where(eq(documentTable.id, docId));
+
+		await status('archived');
+		try {
+			await sendExpiryReminders(db, { reminderDays: REMINDER_DAYS, locales: LOCALES });
+		} finally {
+			await status('published');
+		}
+		expect(await reminders(email)).toHaveLength(0);
+		const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
+		expect(grant?.expiryReminderSentAt).toBeNull();
+
+		await sendExpiryReminders(db, { reminderDays: REMINDER_DAYS, locales: LOCALES });
+		expect(await reminders(email)).toHaveLength(1);
+	});
+
 	it('sends the reminder in the requester locale', async () => {
 		const { email } = await seed({ expiresAt: days(3), locale: 'en' });
 
@@ -176,14 +229,18 @@ describe('the acceptance nudge and the closing sweep', () => {
 	it('nudges an inert grant before its acceptance deadline, once', async () => {
 		await seed({ expiresAt: null, acceptanceDueAt: soon() });
 
-		expect((await sendAcceptanceReminders(db, { reminderDays: 3 })).queued).toBe(1);
-		expect((await sendAcceptanceReminders(db, { reminderDays: 3 })).queued).toBe(0);
+		expect((await sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES })).queued).toBe(
+			1
+		);
+		expect((await sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES })).queued).toBe(
+			0
+		);
 	});
 
 	it('does not spend the expiry reminder on an inert grant', async () => {
 		// Stamping `expiry_reminder_sent_at` here would suppress the later expiry reminder.
 		const { grantId } = await seed({ expiresAt: null, acceptanceDueAt: soon() });
-		await sendAcceptanceReminders(db, { reminderDays: 3 });
+		await sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES });
 
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
 		expect(row?.acceptanceReminderSentAt).not.toBeNull();
@@ -192,16 +249,48 @@ describe('the acceptance nudge and the closing sweep', () => {
 
 	it('leaves live grants to the expiry reminder', async () => {
 		await seed({ expiresAt: soon() });
-		expect((await sendAcceptanceReminders(db, { reminderDays: 3 })).queued).toBe(0);
+		expect((await sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES })).queued).toBe(
+			0
+		);
 	});
 
 	it('closes a grant past its acceptance deadline', async () => {
 		const { grantId } = await seed({ expiresAt: null, acceptanceDueAt: past() });
-		await closeUnacceptedGrants(db);
+		await closeUnacceptedGrants(db, { locales: LOCALES });
 
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
 		expect(row?.closedAt).not.toBeNull();
 		expect(grantState(row!, new Date())).toBe('unaccepted');
+	});
+});
+
+describe('the reminders as sent', () => {
+	it('carry a link to where the reader acts, and name who sent them', async () => {
+		const expiring = await seed({ expiresAt: days(3), locale: 'en' });
+		const unsigned = await seed({ expiresAt: null, acceptanceDueAt: days(2), locale: 'de' });
+		await sendExpiryReminders(db, { reminderDays: REMINDER_DAYS, locales: LOCALES });
+		await sendAcceptanceReminders(db, { reminderDays: 3, locales: LOCALES });
+
+		const sent: OutgoingMail[] = [];
+		await drainOutbox(db, {
+			limit: 50,
+			from: 'trust-center@test.invalid',
+			storage: {} as StorageAdapter,
+			context: MAIL_CONTEXT,
+			mailer: {
+				async send(mail) {
+					sent.push(mail);
+					return { providerId: 'x' };
+				}
+			}
+		});
+
+		const grantMail = sent.find((mail) => mail.to === expiring.email);
+		const acceptanceMail = sent.find((mail) => mail.to === unsigned.email);
+		expect(grantMail?.text).toContain('https://trust.example/en/request\n');
+		expect(grantMail?.subject).toContain('Acme Test');
+		expect(acceptanceMail?.text).toContain('https://trust.example/de/request?resume=1');
+		expect(acceptanceMail?.subject).toContain('Acme Test');
 	});
 });
 

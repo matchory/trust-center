@@ -1,29 +1,15 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { accessGrant, accessGrantAcceptance, accessGrantNda, requester } from '../db/schema';
-import { groupByKey } from '../collections';
-import { validAcceptance } from './acceptance';
+import { and, asc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
+import { accessGrant, accessGrantAcceptance, requester } from '../db/schema';
+import { grantIsWaiting } from '../access/grants';
+import { recordEvent } from '../audit';
+import { unlessPurged } from '../identity/requester';
+import { grantAgreements } from './acceptance';
+import { acceptanceScope } from './settings';
+import { waitingVerdict } from './waiting';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
 
-export function isActivatable(
-	grant: {
-		expiresAt: Date | null;
-		revokedAt: Date | null;
-		closedAt: Date | null;
-		acceptanceDueAt: Date | null;
-		required: readonly string[];
-	},
-	satisfied: ReadonlySet<string>,
-	now: Date
-): boolean {
-	if (grant.expiresAt !== null) return false;
-	if (grant.revokedAt !== null) return false;
-	if (grant.closedAt !== null) return false;
-	if (grant.acceptanceDueAt === null || grant.acceptanceDueAt <= now) return false;
-
-	return grant.required.every((templateId) => satisfied.has(templateId));
-}
-
+/** Call wherever a grant may have stopped owing anything: one acceptance can start several. */
 export async function activateGrants(
 	db: Db,
 	requesterId: string,
@@ -31,88 +17,88 @@ export async function activateGrants(
 ): Promise<{ activated: string[] }> {
 	const now = options.now ?? new Date();
 
-	const [person] = await db
-		.select({ companyDomain: requester.companyDomain })
-		.from(requester)
-		.where(eq(requester.id, requesterId))
-		.limit(1);
-
-	if (!person) return { activated: [] };
-
 	const grants = await db
 		.select({
 			id: accessGrant.id,
-			grantedAt: accessGrant.grantedAt,
 			termDays: accessGrant.termDays,
-			expiresAt: accessGrant.expiresAt,
-			revokedAt: accessGrant.revokedAt,
-			closedAt: accessGrant.closedAt,
 			acceptanceDueAt: accessGrant.acceptanceDueAt
 		})
 		.from(accessGrant)
-		.where(and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt)));
+		.where(and(eq(accessGrant.requesterId, requesterId), grantIsWaiting()))
+		// The job's sweeps lock in the same order, so the two cannot deadlock.
+		.orderBy(asc(accessGrant.id));
 
 	if (grants.length === 0) return { activated: [] };
 
-	const requirementRows = await db
-		.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
-		.from(accessGrantNda)
-		.where(
-			and(
-				inArray(
-					accessGrantNda.grantId,
-					grants.map((grant) => grant.id)
-				),
-				eq(accessGrantNda.disposition, 'required')
-			)
-		);
-
-	const requiredByGrant = groupByKey(requirementRows, (row) => row.grantId);
-
-	const satisfied = new Set<string>();
-	const acceptanceByTemplate = new Map<string, string>();
-
-	for (const templateId of new Set(requirementRows.map((row) => row.templateId))) {
-		const held = await validAcceptance(db, {
-			requesterId,
-			companyDomain: person.companyDomain,
-			templateId,
-			scope: options.scope,
-			locales: options.locales
-		});
-
-		if (!held) continue;
-		satisfied.add(templateId);
-		acceptanceByTemplate.set(templateId, held.acceptanceId);
-	}
+	const agreements = await grantAgreements(
+		db,
+		inArray(
+			accessGrant.id,
+			grants.map((grant) => grant.id)
+		),
+		{ locales: options.locales, scope: options.scope }
+	);
 
 	const activatable = grants
 		.map((grant) => ({
 			...grant,
-			required: (requiredByGrant.get(grant.id) ?? []).map((row) => row.templateId)
+			// `access_grant_inert_check`: a waiting grant has a deadline.
+			acceptanceDueAt: grant.acceptanceDueAt!,
+			owed: agreements.get(grant.id)?.owed ?? [],
+			deliverable: agreements.get(grant.id)?.deliverable ?? 0
 		}))
-		.filter((grant) => isActivatable(grant, satisfied, now));
+		.filter((grant) => waitingVerdict(grant, now) === 'start');
 
 	if (activatable.length === 0) return { activated: [] };
 
+	const activated: string[] = [];
+
 	await db.transaction(async (tx) => {
 		for (const grant of activatable) {
-			await tx
+			const lastAccepted = grant.owed.reduce<Date | null>(
+				(latest, { acceptedAt }) =>
+					acceptedAt && (!latest || acceptedAt > latest) ? acceptedAt : latest,
+				null
+			);
+
+			const [started] = await tx
 				.update(accessGrant)
 				.set({
 					expiresAt: new Date(now.getTime() + grant.termDays * 86_400_000),
 					acceptanceDueAt: null
 				})
-				// Restated, so two concurrent activations cannot both start the clock.
-				.where(and(eq(accessGrant.id, grant.id), isNull(accessGrant.expiresAt)));
+				// Re-stated: another activation or an ending may have committed since the read above.
+				.where(
+					and(
+						eq(accessGrant.id, grant.id),
+						grantIsWaiting(),
+						lastAccepted
+							? or(
+									gt(accessGrant.acceptanceDueAt, now),
+									gte(accessGrant.acceptanceDueAt, lastAccepted)
+								)
+							: undefined
+					)
+				)
+				.returning({ id: accessGrant.id });
+
+			if (!started) continue;
+			activated.push(started.id);
+
+			await recordEvent(tx, {
+				action: 'access_grant.activated',
+				actor: { type: 'system', id: null },
+				subjectType: 'access_grant',
+				subjectId: started.id,
+				meta: {
+					termDays: grant.termDays,
+					reason: grant.owed.length > 0 ? 'agreements_accepted' : 'no_agreement_needed',
+					templateIds: grant.owed.map((agreement) => agreement.templateId)
+				}
+			});
 
 			const acceptanceIds = [
-				...new Set(
-					grant.required.flatMap((templateId) => {
-						const acceptanceId = acceptanceByTemplate.get(templateId);
-						return acceptanceId ? [acceptanceId] : [];
-					})
-				)
+				...new Set(grant.owed.flatMap(({ acceptanceId }) => (acceptanceId ? [acceptanceId] : [])))
 			];
 
 			if (acceptanceIds.length === 0) continue;
@@ -124,5 +110,53 @@ export async function activateGrants(
 		}
 	});
 
-	return { activated: activatable.map((grant) => grant.id) };
+	return { activated };
+}
+
+/** Does not filter on a passed deadline: `waitingVerdict` judges it, and may still start the grant. */
+export async function activateWaitingGrants(
+	db: Db,
+	options: {
+		locales: readonly string[];
+		onStarted: (tx: Db, grantId: string) => Promise<void>;
+		now?: Date;
+	}
+): Promise<{ activated: string[] }> {
+	const now = options.now ?? new Date();
+	const waiting = await db
+		.selectDistinct({ requesterId: accessGrant.requesterId })
+		.from(accessGrant)
+		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
+		.where(and(grantIsWaiting(), isNull(requester.purgedAt)))
+		.orderBy(asc(accessGrant.requesterId));
+	if (waiting.length === 0) return { activated: [] };
+
+	const scope = await acceptanceScope(db);
+	const activated: string[] = [];
+	for (const { requesterId } of waiting) {
+		try {
+			const started = await unlessPurged(db, requesterId, async (tx) => {
+				const result = await activateGrants(tx, requesterId, {
+					scope,
+					locales: options.locales,
+					now
+				});
+				for (const grantId of result.activated) await options.onStarted(tx, grantId);
+				return result.activated;
+			});
+			activated.push(...(started ?? []));
+		} catch (cause) {
+			// Not the message: a failed query's carries its parameters, which may name a person.
+			console.error(
+				JSON.stringify({
+					level: 'error',
+					scope: 'grants:remind',
+					message: 'could not start the waiting grants of a requester',
+					requesterId,
+					cause: cause instanceof Error ? cause.name : 'unknown'
+				})
+			);
+		}
+	}
+	return { activated };
 }

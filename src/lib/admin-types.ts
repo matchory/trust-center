@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { GrantState } from './nda-types';
+import { grantHasEnded, type GrantDisplayState } from './nda-types';
 
 export const REQUEST_SEGMENTS = ['pending', 'decided', 'all'] as const;
 export type RequestSegment = (typeof REQUEST_SEGMENTS)[number];
@@ -25,16 +25,14 @@ export function parseGrantSegment(value: string | null): GrantSegment {
 	return GRANT_SEGMENTS.find((segment) => segment === value) ?? DEFAULT_GRANT_SEGMENT;
 }
 
-export const LIVE_GRANT_STATES: readonly GrantState[] = ['active', 'pending_acceptance'];
-
 export function matchesGrantSegment(
-	row: { state: GrantState; expiresAt: Date | null },
+	row: { displayState: GrantDisplayState; expiresAt: Date | null },
 	segment: GrantSegment,
 	now: Date = new Date()
 ): boolean {
 	if (segment === 'all') return true;
 
-	const live = LIVE_GRANT_STATES.includes(row.state);
+	const live = !grantHasEnded(row.displayState);
 	if (segment === 'ended') return !live;
 	if (segment === 'active') return live;
 

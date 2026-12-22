@@ -17,6 +17,14 @@ vi.mock('../../src/lib/server/storage', () => ({
 	getStorage: () => ({}) as StorageAdapter
 }));
 
+vi.mock('../../src/lib/server/content/branding', () => ({
+	getBranding: async () => ({ organizationName: 'Trust Center' })
+}));
+vi.mock('../../src/lib/server/content/documents', async (original) => ({
+	...(await original<object>()),
+	hasGatedDocuments: async () => true
+}));
+
 const drainOutbox = vi.fn(async () => ({ sent: 0, failed: 0 }));
 
 vi.mock('../../src/lib/server/mail/queue', () => ({

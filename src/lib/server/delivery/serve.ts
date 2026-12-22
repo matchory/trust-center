@@ -16,13 +16,12 @@ import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { localizePath } from '../../i18n/locale';
-import type { DocumentTier } from '../../content-types';
+import { GATED_TIERS, type DocumentTier } from '../../content-types';
 import { isUuid } from '../../uuid';
 import type { Db } from '../db';
 import { publishedDocument } from '../content/documents';
 
-/** Named, never "not public": a new tier must not widen access by omission. */
-export const GATED_TIERS = ['request', 'nda'] as const satisfies readonly DocumentTier[];
+export { GATED_TIERS };
 
 /** The gated route lives under `/{locale}/access` because the requester cookie is scoped there. */
 export async function serveDocumentFile(

@@ -1,6 +1,12 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { deleteRule, getRule, ruleSchema, updateRule } from '#lib/server/access/rules.ts';
+import {
+	deleteRule,
+	getRule,
+	ruleFromForm,
+	ruleSchema,
+	updateRule
+} from '#lib/server/access/rules.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
 import { saveMetaAction } from '#lib/server/admin/actions.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
@@ -20,14 +26,7 @@ export const actions: Actions = {
 	saveMeta: saveMetaAction({
 		type: 'access_rule',
 		schema: ruleSchema,
-		read: (form) => ({
-			pattern: form.get('pattern'),
-			action: form.get('action'),
-			tiers: form.getAll('tiers').map(String),
-			priority: form.get('priority') ?? 100,
-			requiredLabelId: form.get('requiredLabelId') ?? '',
-			note: form.get('note') ?? ''
-		}),
+		read: ruleFromForm,
 		update: (db, id, data) => updateRule(db, id, data),
 		meta: ruleAuditMeta,
 		fallbackField: 'pattern'

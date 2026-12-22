@@ -12,6 +12,7 @@ import {
 	type Decision
 } from '#lib/server/access/requests.ts';
 import { requestArrival } from '#lib/server/access/attribution.ts';
+import { announceStartedGrant } from '#lib/server/access/expiry.ts';
 import { countGrantDocuments, defaultGrantDays } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
@@ -25,12 +26,15 @@ import {
 	RequirementNotRenderable,
 	type RequirementChoice
 } from '#lib/server/nda/requirements.ts';
+import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
 import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import { issueMagicLink } from '#lib/server/identity/magic-link.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
+import type { Db } from '#lib/server/db/index.ts';
+import type { AcceptanceScope } from '#lib/nda-types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -86,32 +90,64 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-async function notifyRequester(
-	requesterId: string,
-	email: string,
-	locale: string,
-	template: 'request_approved' | 'request_acceptance_required' | 'request_denied',
-	payload: { documentCount: number; agreementCount: number; expiresAt: string; reason: string }
+async function queueDecisionMail(
+	tx: Db,
+	request: { requesterId: string; email: string; requesterLocale: string },
+	decided: Awaited<ReturnType<typeof decideRequest>>,
+	options: {
+		baseUrl: string;
+		linkTtlMinutes: number;
+		locales: readonly string[];
+		scope: AcceptanceScope;
+		termDays: number;
+		reason: string | null;
+	}
 ): Promise<void> {
-	const db = getDb();
-	const config = getConfig();
+	const { grantId, active } = decided;
+	// Asked of the grant, not the form: tiers and groups grant documents too, and the requester may
+	// have accepted an agreement earlier.
+	const documentCount = grantId && active ? await countGrantDocuments(tx, grantId, options) : 0;
+	const agreementCount =
+		grantId && !active
+			? (
+					await outstandingAgreements(tx, request.requesterId, {
+						locales: options.locales,
+						locale: request.requesterLocale,
+						scope: options.scope,
+						grantId
+					})
+				).length
+			: 0;
 
-	const { token } = await issueMagicLink(db, {
+	const { token } = await issueMagicLink(tx, {
 		purpose: 'sign_in',
-		requesterId,
-		ttlMinutes: config.magicLinkTtlMinutes
+		requesterId: request.requesterId,
+		ttlMinutes: options.linkTtlMinutes
 	});
 
-	const url = `${config.baseUrl}${localizePath(
-		`/access/verify?token=${encodeURIComponent(token)}`,
-		locale
-	)}`;
-
-	await enqueueEmail(db, {
-		to: email,
-		template,
-		locale,
-		payload: { url, ...payload }
+	await enqueueEmail(tx, {
+		to: request.email,
+		template:
+			decided.status === 'denied'
+				? 'request_denied'
+				: documentCount > 0
+					? 'request_approved'
+					: agreementCount > 0
+						? 'request_acceptance_required'
+						: 'request_approved_unavailable',
+		locale: request.requesterLocale,
+		payload: {
+			url: `${options.baseUrl}${localizePath(
+				`/access/verify?token=${encodeURIComponent(token)}`,
+				request.requesterLocale
+			)}`,
+			documentCount,
+			agreementCount,
+			expiresAt: active
+				? new Date(Date.now() + options.termDays * 86_400_000).toISOString().slice(0, 10)
+				: '',
+			reason: options.reason ?? ''
+		}
 	});
 }
 
@@ -174,7 +210,7 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 
 	let outcome;
 	try {
-		// One transaction: a request marked as asked with no mail queued would refuse the retry as already asked.
+		// With its mail: a retry of a decision whose mail failed would be refused as already decided.
 		outcome = await db.transaction(async (tx) => {
 			const decided = await decideRequest(tx, {
 				requestId: request.id,
@@ -190,26 +226,27 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 				acceptanceDueDays: dueDays,
 				locales: config.locales,
 				acceptanceScope: scope,
-				questionAskedAt
-			});
-
-			await recordEvent(tx, {
-				action: `access_request.${decided.status}`,
-				actor: { type: 'staff', id: staff.id },
-				subjectType: 'access_request',
-				subjectId: request.id,
-				ip: clientIp(event) ?? undefined,
-				ua: event.request.headers.get('user-agent') ?? undefined,
-				meta: {
-					domain: request.companyDomain,
-					grantId: decided.grantId,
-					tiers,
-					groupIds,
-					termDays,
-					documentCount: documentIds.length,
-					requirements: decided.requirements.map(
-						(entry) => `${entry.templateId}:${entry.disposition}`
-					)
+				questionAskedAt,
+				record: async (tx, decided) => {
+					await recordEvent(tx, {
+						action: `access_request.${decided.status}`,
+						actor: { type: 'staff', id: staff.id },
+						subjectType: 'access_request',
+						subjectId: request.id,
+						ip: clientIp(event) ?? undefined,
+						ua: event.request.headers.get('user-agent') ?? undefined,
+						meta: {
+							domain: request.companyDomain,
+							grantId: decided.grantId,
+							tiers,
+							groupIds,
+							termDays,
+							documentCount: documentIds.length,
+							requirements: decided.requirements.map(
+								(entry) => `${entry.templateId}:${entry.disposition}`
+							)
+						}
+					});
 				}
 			});
 
@@ -221,6 +258,17 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 					question,
 					replyTo: questionReplyTo(staff.email, config.mail.staffNotificationEmail)
 				});
+				return decided;
+			}
+
+			const mailOptions = {
+				baseUrl: config.baseUrl,
+				linkTtlMinutes: config.magicLinkTtlMinutes,
+				locales: config.locales
+			};
+			await queueDecisionMail(tx, request, decided, { ...mailOptions, scope, termDays, reason });
+			for (const grantId of decided.alsoStarted) {
+				await announceStartedGrant(tx, grantId, mailOptions);
 			}
 
 			return decided;
@@ -238,27 +286,6 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 
 	if (outcome.status === 'info_requested') {
 		redirect(303, localizePath(`/admin/requests/${request.id}`, event.locals.locale));
-	}
-
-	if (outcome.status === 'approved' || outcome.status === 'denied') {
-		// Asked of the grant, not the form: an earlier acceptance may already cover the agreement.
-		const template =
-			outcome.status === 'denied'
-				? 'request_denied'
-				: outcome.active
-					? 'request_approved'
-					: 'request_acceptance_required';
-
-		await notifyRequester(request.requesterId, request.email, request.requesterLocale, template, {
-			documentCount:
-				outcome.grantId && outcome.active
-					? await countGrantDocuments(db, outcome.grantId, { locales: config.locales })
-					: 0,
-			agreementCount: outcome.requirements.filter((entry) => entry.disposition === 'required')
-				.length,
-			expiresAt: new Date(Date.now() + termDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-			reason: reason ?? ''
-		});
 	}
 }
 

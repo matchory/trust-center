@@ -390,6 +390,16 @@ describe('an invitation whose scope carries an agreement', () => {
 		expect(inert).toBe(true);
 		expect((await grantRow(grantId)).expiresAt).not.toBeNull();
 		expect(await mayDownload(db, requesterId, gatedDoc, { locales: LOCALES })).toBe(true);
+
+		const log = await db
+			.select({ action: auditEvent.action })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, grantId))
+			.orderBy(auditEvent.seq);
+		expect(log.map((event) => event.action)).toEqual([
+			'access_grant.invited',
+			'access_grant.activated'
+		]);
 	});
 });
 

@@ -22,6 +22,7 @@ import {
 	statusesForSegment,
 	submitRequest
 } from '../../src/lib/server/access/requests';
+import { hasGatedDocuments } from '../../src/lib/server/content/documents';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { REQUEST_SEGMENTS } from '../../src/lib/admin-types';
 import type { Db } from '../../src/lib/server/db';
@@ -105,6 +106,12 @@ describe('requestableDocuments', () => {
 		const row = rows.find((r) => r.id === requestTierId);
 
 		expect(row?.title).toBe('Penetration test report');
+	});
+
+	// Only the true side is testable: other files publish into this database.
+	it('answers whether anything is requestable by the same predicate', async () => {
+		expect(await hasGatedDocuments(db)).toBe(true);
+		expect((await requestableDocuments(db, 'en')).length).toBeGreaterThan(0);
 	});
 });
 

@@ -56,7 +56,7 @@ export const GET: RequestHandler = async (event) => {
 	const exported: RequestExportRow[] = rows.map((row) => ({
 		id: row.id,
 		requestedAt: row.createdAt.toISOString(),
-		status: row.status,
+		status: row.closedByErasure ? 'closed' : row.status,
 		decidedAt: row.decidedAt?.toISOString() ?? null,
 		decidedBy: row.decidedAt === null ? null : row.decidedByStaffId === null ? 'rule' : 'staff',
 		email: row.email,

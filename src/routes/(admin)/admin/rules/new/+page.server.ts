@@ -1,7 +1,7 @@
 import { invalidFail } from '#lib/server/admin/actions.ts';
 import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { createRule, ruleSchema } from '#lib/server/access/rules.ts';
+import { createRule, ruleFromForm, ruleSchema } from '#lib/server/access/rules.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -18,14 +18,7 @@ export const load: PageServerLoad = async () => {
 export const actions: Actions = {
 	default: async (event) => {
 		const form = await readForm(event.request);
-		const parsed = ruleSchema.safeParse({
-			pattern: form.get('pattern'),
-			action: form.get('action'),
-			tiers: form.getAll('tiers').map(String),
-			priority: form.get('priority') ?? 100,
-			requiredLabelId: form.get('requiredLabelId') ?? '',
-			note: form.get('note') ?? ''
-		});
+		const parsed = ruleSchema.safeParse(ruleFromForm(form));
 
 		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
 

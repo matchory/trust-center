@@ -1,16 +1,17 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { parseAgreementBody } from '#lib/markdown/subset.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { agreementOwed } from '#lib/server/access/grants.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { ndaTemplate, ndaTemplateTranslation } from '#lib/server/db/schema/index.ts';
+import { ndaTemplate } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { recordAcceptance, VersionMoved } from '#lib/server/nda/acceptance.ts';
 import { activateGrants } from '#lib/server/nda/activation.ts';
+import { agreementTitles, recordFilename } from '#lib/server/nda/names.ts';
 import { acceptanceScope } from '#lib/server/nda/settings.ts';
 import { renderRecord, storeRecord } from '#lib/server/nda/record.ts';
 import { effectiveVersion } from '#lib/server/nda/templates.ts';
@@ -36,27 +37,23 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		.limit(1);
 
 	// An unknown id and an agreement this person does not owe look the same.
-	if (!template || !(await agreementOwed(db, requester.id, template.id))) {
+	if (!template || !(await agreementOwed(db, requester.id, template.id, config))) {
 		redirect(303, localizePath('/access/agreements', locals.locale));
 	}
 
-	const names = await db
-		.select({ locale: ndaTemplateTranslation.locale, name: ndaTemplateTranslation.name })
-		.from(ndaTemplateTranslation)
-		.where(eq(ndaTemplateTranslation.templateId, template.id));
-	const name = names.find((row) => row.locale === locals.locale) ?? names[0];
+	const name = (await agreementTitles(db, [template.id], locals.locale)).get(template.id)!;
 
 	const effective = await effectiveVersion(db, template.id, config.locales);
 	const body = effective?.bodies[locals.locale];
 
 	// No fallback locale: nobody is shown a contract in a language they did not choose.
 	if (!effective || !body) {
-		return { slug: template.slug, name: name?.name ?? template.slug, agreement: null };
+		return { slug: template.slug, name, agreement: null };
 	}
 
 	return {
 		slug: template.slug,
-		name: name?.name ?? template.slug,
+		name,
 		agreement: {
 			versionId: effective.versionId,
 			sha256: body.sha256,
@@ -81,7 +78,7 @@ export const actions: Actions = {
 		});
 		if (!limited.allowed) return fail<AcceptFailure>(429, { failed: true });
 
-		if (!(await agreementOwed(db, requester.id, event.params.templateId))) {
+		if (!(await agreementOwed(db, requester.id, event.params.templateId, config))) {
 			return fail<AcceptFailure>(403, { failed: true });
 		}
 
@@ -122,18 +119,9 @@ export const actions: Actions = {
 			const body = effective.bodies[event.locals.locale];
 
 			if (body) {
-				const [name] = await db
-					.select({ name: ndaTemplateTranslation.name })
-					.from(ndaTemplateTranslation)
-					.where(
-						and(
-							eq(ndaTemplateTranslation.templateId, event.params.templateId),
-							eq(ndaTemplateTranslation.locale, event.locals.locale)
-						)
-					)
-					.limit(1);
-
-				const agreement = name?.name ?? event.params.templateId;
+				const agreement = (
+					await agreementTitles(db, [event.params.templateId], event.locals.locale)
+				).get(event.params.templateId)!;
 				const storageKey = await storeRecord(
 					db,
 					getStorage(),
@@ -154,7 +142,11 @@ export const actions: Actions = {
 				);
 
 				const attachments = [
-					{ filename: 'acceptance.pdf', contentType: 'application/pdf', storageKey }
+					{
+						filename: recordFilename(agreement, effective.version, event.locals.locale),
+						contentType: 'application/pdf',
+						storageKey
+					}
 				];
 
 				const copies = [{ to: requester.email, locale: event.locals.locale }];
@@ -175,12 +167,8 @@ export const actions: Actions = {
 			}
 		}
 
-		await activateGrants(db, requester.id, {
-			scope: await acceptanceScope(db),
-			locales: config.locales
-		});
-
-		// The typed name and address are personal data and stay out of `meta`.
+		// Before the activation it causes, so the log reads in that order. The typed name and address
+		// are personal data and stay out of `meta`.
 		await recordEvent(db, {
 			action: 'nda_acceptance.recorded',
 			actor: { type: 'requester', id: requester.id },
@@ -189,6 +177,11 @@ export const actions: Actions = {
 			ip: ip ?? undefined,
 			ua: event.request.headers.get('user-agent') ?? undefined,
 			meta: { templateId: event.params.templateId, versionId }
+		});
+
+		await activateGrants(db, requester.id, {
+			scope: await acceptanceScope(db),
+			locales: config.locales
 		});
 
 		redirect(303, localizePath('/access/agreements', event.locals.locale));

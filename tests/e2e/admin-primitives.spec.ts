@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { submitRequest } from '../../src/lib/server/access/requests';
 import { verifyRequest } from '../../src/lib/server/access/verify';
+import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { accessGrant, requester } from '../../src/lib/server/db/schema';
+import { seedGrant, seedRequester } from '../setup/fixtures';
 import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { expectAccessible } from '../helpers/a11y';
 
@@ -47,7 +50,10 @@ test.beforeAll(async () => {
 	waiting = { id: requestId, email };
 });
 
+const cleanups: (() => Promise<unknown>)[] = [];
+
 test.afterAll(async () => {
+	for (const cleanup of cleanups) await cleanup();
 	await closeDb();
 });
 
@@ -124,6 +130,14 @@ test('the Requests entry carries a count when something is waiting', async ({ pa
 });
 
 test('the grants table sheds two columns at a narrow viewport', async ({ page }) => {
+	// With no grant the page draws the empty state and no table.
+	const requesterId = await seedRequester(db);
+	const grantId = await seedGrant(db, { requesterId });
+	cleanups.push(async () => {
+		await db.delete(accessGrant).where(eq(accessGrant.id, grantId));
+		await db.delete(requester).where(eq(requester.id, requesterId));
+	});
+
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants');
 

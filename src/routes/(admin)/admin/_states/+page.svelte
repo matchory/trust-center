@@ -110,7 +110,12 @@
 			<RequestStateBadge {status} decidedByStaffId="staff-1" />
 		{/each}
 		<RequestStateBadge status="approved" decidedByStaffId={null} />
-		<RequestStateBadge status="pending" decidedByStaffId={null} waitingHours={52} />
+		<RequestStateBadge status="denied" decidedByStaffId="staff-1" closedByErasure />
+		<RequestStateBadge
+			status="pending"
+			decidedByStaffId={null}
+			waitingSince={new Date(Date.now() - 52 * 3_600_000)}
+		/>
 	</div>
 	<div class="flex flex-wrap items-center gap-2">
 		<ContentStateBadge state="draft" />

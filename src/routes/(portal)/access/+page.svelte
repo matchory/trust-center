@@ -2,6 +2,7 @@
 	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
 	import { Download } from '@lucide/svelte';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
+	import ContactSentence from '#lib/components/portal/ContactSentence.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
@@ -14,7 +15,11 @@
 
 	let agreementsHref = $derived(localizePath('/access/agreements', data.locale));
 	let requestHref = $derived(localizePath('/request', data.locale));
-	let hasRows = $derived(data.documents.length > 0 || data.waiting.length > 0);
+	let heldBack = $derived([
+		...data.waiting.map((doc) => ({ ...doc, waiting: true })),
+		...data.unavailable.map((doc) => ({ ...doc, waiting: false }))
+	]);
+	let hasRows = $derived(data.documents.length > 0 || heldBack.length > 0);
 
 	let identified = $derived(
 		data.requester?.name && data.requester.company
@@ -29,9 +34,6 @@
 		(data.endsTogether ? m.portal_access_ends : m.portal_access_ends_some)({ date: MARK }).split(
 			MARK
 		)
-	);
-	let contact = $derived(
-		m.portal_access_nothing_contact({ email: MARK }).split(MARK) as [string, string]
 	);
 
 	const WIDE = REGISTER_WIDE;
@@ -162,7 +164,7 @@
 				<td class="text-right whitespace-nowrap {ACTION}">{@render download(true)}</td>
 			</tr>
 		{/each}
-		{#each data.waiting as doc (doc.documentId)}
+		{#each heldBack as doc (doc.documentId)}
 			{#snippet sign(primary: boolean)}
 				<a
 					href={agreementsHref}
@@ -173,12 +175,16 @@
 					{m.portal_access_read_and_sign()}
 				</a>
 			{/snippet}
-			<tr data-testid="access-waiting-{doc.slug}">
+			<tr data-testid="access-{doc.waiting ? 'waiting' : 'unavailable'}-{doc.slug}">
 				<td>
 					<span class="block font-medium text-ink-muted">{doc.title}</span>
 					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
-						<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
+						<StatusPill tone="neutral">
+							{doc.waiting
+								? m.portal_access_status_waiting()
+								: m.portal_access_status_unavailable()}
+						</StatusPill>
 						<span class="p-small text-ink-muted">
 							{m.portal_home_col_updated()}
 							<time datetime={doc.updatedAt.toISOString()}>
@@ -186,20 +192,37 @@
 							</time>
 						</span>
 					</span>
-					<span class="mt-2 block min-[900px]:hidden">{@render sign(false)}</span>
+					{#if doc.waiting}<span class="mt-2 block min-[900px]:hidden">
+							{@render sign(false)}
+						</span>{/if}
 				</td>
 				<td class={WIDE}>
-					<StatusPill tone="neutral">{m.portal_access_status_waiting()}</StatusPill>
+					<StatusPill tone="neutral">
+						{doc.waiting ? m.portal_access_status_waiting() : m.portal_access_status_unavailable()}
+					</StatusPill>
 				</td>
 				<td class="whitespace-nowrap text-ink-muted {WIDE}">
 					<time datetime={doc.updatedAt.toISOString()}>
 						{formatDay(doc.updatedAt, data.locale)}
 					</time>
 				</td>
-				<td class="text-right whitespace-nowrap {ACTION}">{@render sign(true)}</td>
+				<td class="text-right whitespace-nowrap {ACTION}">
+					{#if doc.waiting}{@render sign(true)}{/if}
+				</td>
 			</tr>
 		{/each}
 	</Register>
+
+	{#if data.unavailable.length > 0}
+		<p data-testid="access-unavailable-note" class="mt-5 max-w-[70ch] p-small text-ink-muted">
+			{data.outstanding.length > 0
+				? m.portal_access_unavailable_note_outstanding()
+				: m.portal_access_unavailable_note()}
+			{#if data.branding.contactEmail}
+				<ContactSentence email={data.branding.contactEmail} />
+			{/if}
+		</p>
+	{/if}
 
 	<p data-testid="access-closing" class="mt-5 max-w-[70ch] p-small text-ink-muted">
 		{identified ? m.portal_access_watermark() : m.portal_access_watermark_address()}
@@ -221,9 +244,7 @@
 		</p>
 		{#if data.branding.contactEmail}
 			<p data-testid="access-nothing-contact" class="mt-3 p-small text-ink-muted">
-				{contact[0]}<a href="mailto:{data.branding.contactEmail}" class="p-link">
-					{data.branding.contactEmail}
-				</a>{contact[1]}
+				<ContactSentence email={data.branding.contactEmail} />
 			</p>
 		{/if}
 	</section>

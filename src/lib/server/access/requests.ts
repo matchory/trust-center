@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import { groupByKey } from '../collections';
@@ -7,13 +7,15 @@ import {
 	accessRequest,
 	accessRequestDocument,
 	accessRequestTier,
+	auditEvent,
 	document,
 	documentTranslation,
 	outboundEmail,
-	requester
+	requester,
+	staffUser
 } from '../db/schema';
 import { issueMagicLink } from '../identity/magic-link';
-import { domainOf, findOrCreateInvitedRequester } from '../identity/requester';
+import { domainOf, findOrCreateInvitedRequester, unlessPurged } from '../identity/requester';
 import { activateGrants } from '../nda/activation';
 import { defaultTemplateId } from '../nda/settings';
 import {
@@ -24,7 +26,9 @@ import {
 } from '../nda/requirements';
 import { replyToAddress } from '../mail/address';
 import { enqueueEmail } from '../mail/queue';
+import { announceStartedGrant } from './expiry';
 import { countGrantDocuments, countGrantScope, createGrant, grantIsLive } from './grants';
+import { closedByErasure } from './erasure';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { honouredTiers, PHASE_TIERS, requestTiers, setRequestTiers } from './scope';
@@ -166,27 +170,45 @@ export interface DecideRequestInput {
 	locales: readonly string[];
 	acceptanceScope: AcceptanceScope;
 	questionAskedAt?: Date | null;
+	/** Writes the audit event in the decision's transaction, before the term's own event. */
+	record?: (tx: Db, decided: DecidedRequest) => Promise<void>;
+}
+
+export interface DecidedRequest {
+	status: Extract<AccessRequestStatus, 'approved' | 'denied' | 'info_requested'>;
+	grantId: string | null;
+	requirements: RequirementChoice[];
 }
 
 export async function decideRequest(
 	db: Db,
 	input: DecideRequestInput
-): Promise<{
-	status: AccessRequestStatus;
-	grantId: string | null;
-	active: boolean;
-	requirements: RequirementChoice[];
-}> {
-	return db.transaction(async (tx) => {
+): Promise<
+	DecidedRequest & {
+		active: boolean;
+		/** Earlier approvals this decision started, which nothing else announces. */
+		alsoStarted: string[];
+	}
+> {
+	const [asked] = await db
+		.select({ requesterId: accessRequest.requesterId })
+		.from(accessRequest)
+		.where(eq(accessRequest.id, input.requestId))
+		.limit(1);
+
+	if (!asked) throw new DecisionRejected('no such request');
+	const { requesterId } = asked;
+	if (!requesterId) throw new DecisionRejected('request is not verified');
+
+	// The person's row before the request's, as an erasure takes them, or the two can deadlock.
+	const outcome = await unlessPurged(db, requesterId, async (tx) => {
 		const [request] = await tx
-			.select()
+			.select({ id: accessRequest.id, status: accessRequest.status })
 			.from(accessRequest)
 			.where(eq(accessRequest.id, input.requestId))
-			.limit(1);
+			.for('update');
 
-		if (!request) throw new DecisionRejected('no such request');
-		if (!request.requesterId) throw new DecisionRejected('request is not verified');
-		if (request.status === 'approved' || request.status === 'denied') {
+		if (!request || request.status === 'approved' || request.status === 'denied') {
 			throw new DecisionRejected('request is already decided');
 		}
 
@@ -202,7 +224,6 @@ export async function decideRequest(
 				.where(
 					and(
 						eq(accessRequest.id, request.id),
-						notInArray(accessRequest.status, ['approved', 'denied']),
 						input.questionAskedAt
 							? eq(accessRequest.questionAskedAt, input.questionAskedAt)
 							: isNull(accessRequest.questionAskedAt)
@@ -212,7 +233,9 @@ export async function decideRequest(
 
 			if (asked.length === 0) throw new QuestionNotCurrent();
 
-			return { status: 'info_requested', grantId: null, active: false, requirements: [] };
+			const decided: DecidedRequest = { status: 'info_requested', grantId: null, requirements: [] };
+			await input.record?.(tx, decided);
+			return { ...decided, active: false, alsoStarted: [] };
 		}
 
 		await withdrawPendingQuestions(tx, request.id);
@@ -228,7 +251,9 @@ export async function decideRequest(
 				})
 				.where(eq(accessRequest.id, request.id));
 
-			return { status: 'denied', grantId: null, active: false, requirements: [] };
+			const decided: DecidedRequest = { status: 'denied', grantId: null, requirements: [] };
+			await input.record?.(tx, decided);
+			return { ...decided, active: false, alsoStarted: [] };
 		}
 
 		const documentIds = [...new Set(input.documentIds)];
@@ -264,7 +289,7 @@ export async function decideRequest(
 		const inert = requirements.some((entry) => entry.disposition === 'required');
 
 		const { grantId } = await createGrant(tx, {
-			requesterId: request.requesterId,
+			requesterId,
 			requestId: request.id,
 			documentIds,
 			tiers,
@@ -279,12 +304,6 @@ export async function decideRequest(
 			locales: input.locales
 		});
 
-		// Opens the grant at once for a requester who already holds a valid acceptance.
-		const { activated } = await activateGrants(tx, request.requesterId, {
-			scope: input.acceptanceScope,
-			locales: input.locales
-		});
-
 		await tx
 			.update(accessRequest)
 			.set({
@@ -295,13 +314,24 @@ export async function decideRequest(
 			})
 			.where(eq(accessRequest.id, request.id));
 
+		const decided: DecidedRequest = { status: 'approved', grantId, requirements };
+		await input.record?.(tx, decided);
+
+		// A requester who already holds a valid acceptance starts at once.
+		const { activated } = await activateGrants(tx, requesterId, {
+			scope: input.acceptanceScope,
+			locales: input.locales
+		});
+
 		return {
-			status: 'approved',
-			grantId,
+			...decided,
 			active: !inert || activated.includes(grantId),
-			requirements
+			alsoStarted: activated.filter((id) => id !== grantId)
 		};
 	});
+
+	if (!outcome) throw new DecisionRejected('the requester was erased');
+	return outcome;
 }
 
 /** Recomputed rather than read from the form, so a stale form cannot leave an agreement out. */
@@ -353,6 +383,62 @@ async function withdrawPendingQuestions(tx: Db, requestId: string): Promise<void
 				sql`${outboundEmail.payload}->>'requestId' = ${requestId}`
 			)
 		);
+}
+
+/**
+ * `purgeRequester` closes the person's own; without `by`, the job closes what a version that did
+ * not do so left open.
+ */
+export async function closeErasedRequests(
+	db: Db,
+	by?: { requesterId: string; staffUserId: string; ip: string | null }
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const closed = await tx
+			.update(accessRequest)
+			.set({
+				status: 'denied',
+				decidedAt: new Date(),
+				// Without a staff id the decision would read as an access rule's.
+				decidedByStaffId:
+					by?.staffUserId ??
+					sql`(
+						SELECT ${staffUser.id} FROM ${auditEvent}
+						INNER JOIN ${staffUser} ON ${staffUser.id}::text = ${auditEvent.actorId}
+						WHERE ${auditEvent.action} = 'requester.purged'
+						  AND ${auditEvent.subjectId} = ${accessRequest.requesterId}::text
+						LIMIT 1
+					)`
+			})
+			.where(
+				and(
+					inArray(accessRequest.status, [...OPEN_REQUEST_STATUSES]),
+					inArray(
+						accessRequest.requesterId,
+						tx
+							.select({ id: requester.id })
+							.from(requester)
+							.where(
+								and(
+									isNotNull(requester.purgedAt),
+									by ? eq(requester.id, by.requesterId) : undefined
+								)
+							)
+					)
+				)
+			)
+			.returning({ id: accessRequest.id });
+
+		for (const { id } of closed) {
+			await recordEvent(tx, {
+				action: 'access_request.closed',
+				actor: by ? { type: 'staff', id: by.staffUserId } : { type: 'system', id: null },
+				subjectType: 'access_request',
+				subjectId: id,
+				ip: by?.ip ?? undefined
+			});
+		}
+	});
 }
 
 /** `null` tells the template not to ask for a reply, which could reach nobody. */
@@ -588,11 +674,6 @@ export async function inviteRequester(
 			locales: input.locales
 		});
 
-		await activateGrants(tx, person.id, {
-			scope: input.acceptanceScope,
-			locales: input.locales
-		});
-
 		const { token } = await issueMagicLink(tx, {
 			purpose: 'sign_in',
 			requesterId: person.id,
@@ -618,6 +699,15 @@ export async function inviteRequester(
 				...(deniedBy ? { confirmedDenyRuleId: deniedBy.id } : {})
 			}
 		});
+
+		// After the event above, which is why the term starts.
+		const { activated } = await activateGrants(tx, person.id, {
+			scope: input.acceptanceScope,
+			locales: input.locales
+		});
+		for (const id of activated) {
+			if (id !== grantId) await announceStartedGrant(tx, id, input);
+		}
 
 		return {
 			requesterId: person.id,
@@ -738,6 +828,7 @@ export interface AdminRequestRow {
 	decidedAt: Date | null;
 	/** Null on a decided request means a rule decided it. */
 	decidedByStaffId: string | null;
+	closedByErasure: boolean;
 }
 
 export { OPEN_REQUEST_STATUSES };
@@ -837,7 +928,8 @@ export async function listRequestsForAdmin(
 			email: requester.email,
 			name: requester.name,
 			company: requester.company,
-			companyDomain: requester.companyDomain
+			companyDomain: requester.companyDomain,
+			closedByErasure
 		})
 		.from(accessRequest)
 		.innerJoin(requester, eq(accessRequest.requesterId, requester.id))
@@ -906,7 +998,8 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 			company: requester.company,
 			companyDomain: requester.companyDomain,
 			requesterLocale: requester.locale,
-			requesterPurgedAt: requester.purgedAt
+			requesterPurgedAt: requester.purgedAt,
+			closedByErasure
 		})
 		.from(accessRequest)
 		.innerJoin(requester, eq(accessRequest.requesterId, requester.id))

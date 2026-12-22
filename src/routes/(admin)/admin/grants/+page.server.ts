@@ -1,14 +1,14 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { revokeGrantAction } from '#lib/server/admin/revoke-grant.ts';
 import { matchesGrantSegment, parseGrantSegment } from '#lib/admin-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
-import { listGrantsForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
+import { grantDisplayStates } from '#lib/server/access/display-state.ts';
+import { listGrantsForAdmin } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -23,12 +23,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		blockedGrants(db, config.locales)
 	]);
 
+	const states = await grantDisplayStates(db, grants, config.locales, blocked);
+
 	const rows = grants.map((grant) => {
-		const problems = blocked.get(grant.id) ?? [];
 		return {
 			...grant,
-			blocked: problems,
-			displayState: problems.length > 0 ? ('blocked' as const) : grant.state
+			blocked: blocked.get(grant.id) ?? [],
+			displayState: states.get(grant.id)!
 		};
 	});
 
@@ -53,17 +54,6 @@ export const actions: Actions = {
 		const parsed = grantId.safeParse(form.get('grantId'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'grantId' });
 
-		const db = getDb();
-		if (!(await revokeGrant(db, parsed.data, event.locals.staff!.id))) return { revoked: true };
-
-		await recordEvent(db, {
-			action: 'access_grant.revoked',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_grant',
-			subjectId: parsed.data,
-			ip: clientIp(event) ?? undefined
-		});
-
-		return { revoked: true };
+		return revokeGrantAction(event, parsed.data);
 	}
 };

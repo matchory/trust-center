@@ -1,7 +1,9 @@
+import { GATED_TIERS } from './content-types';
+
 export const ACCESS_RULE_ACTIONS = ['auto_approve', 'review', 'deny'] as const;
 export type AccessRuleAction = (typeof ACCESS_RULE_ACTIONS)[number];
 
-export const SCOPE_TIERS = ['request', 'nda'] as const;
+export const SCOPE_TIERS = GATED_TIERS;
 export type ScopeTier = (typeof SCOPE_TIERS)[number];
 
 export const ACCESS_REQUEST_STATUSES = [

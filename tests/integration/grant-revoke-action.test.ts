@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
+import { seedGrant, seedInertGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -41,6 +41,13 @@ afterAll(async () => {
 	await db.delete(schema.requester).where(eq(schema.requester.id, requesterId));
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
+
+async function revokeFromPage(grantId: string) {
+	const { actions } = await import('../../src/routes/(admin)/admin/grants/[id=uuid]/+page.server');
+	return (actions.revoke as (event: unknown) => Promise<unknown>)(
+		fakeRequestEvent({ params: { id: grantId }, locals: { staff: { id: staffId } } as never })
+	);
+}
 
 async function revoke(grantId: string) {
 	const { actions } = await import('../../src/routes/(admin)/admin/grants/+page.server');
@@ -80,6 +87,41 @@ describe('revoking a grant', () => {
 
 		await revoke(grantId);
 		expect(await revokedEvents(grantId)).toHaveLength(1);
+	});
+
+	it('ends a grant whose term has not begun, from either page', async () => {
+		const { db, schema } = await modules();
+		for (const end of [revoke, revokeFromPage]) {
+			const grantId = await seedInertGrant(db, { requesterId, requires: [] });
+			await end(grantId);
+			const [row] = await db
+				.select()
+				.from(schema.accessGrant)
+				.where(eq(schema.accessGrant.id, grantId));
+			expect(row!.revokedAt).toBeInstanceOf(Date);
+			expect(row!.expiresAt).toBeNull();
+			expect(await revokedEvents(grantId)).toHaveLength(1);
+		}
+	});
+
+	it('leaves a grant that already ended as it ended', async () => {
+		const { db, schema } = await modules();
+		const expired = await seedGrant(db, { requesterId, expiresAt: new Date(Date.now() - 1000) });
+		const closed = await seedInertGrant(db, { requesterId, requires: [], dueInDays: -1 });
+		await db
+			.update(schema.accessGrant)
+			.set({ closedAt: new Date() })
+			.where(eq(schema.accessGrant.id, closed));
+
+		for (const grantId of [expired, closed]) {
+			await revoke(grantId);
+			const [row] = await db
+				.select()
+				.from(schema.accessGrant)
+				.where(eq(schema.accessGrant.id, grantId));
+			expect(row!.revokedAt).toBeNull();
+			expect(await revokedEvents(grantId)).toHaveLength(0);
+		}
 	});
 
 	it('records nothing for an id that names no grant', async () => {
