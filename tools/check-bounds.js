@@ -315,6 +315,7 @@ export const NOT_STORED = [
 	{ fields: ['answers.import:rows'] },
 	// A reorder's ids become positions and its last-read order is only compared: no list is kept.
 	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
+	{ fields: ['answers.reorder:ids', 'answers.reorder:expectedOrder'] },
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
 	{ fields: ['subprocessors.reorder:ids', 'subprocessors.reorder:expectedOrder'] },
 	// Stored as an object, never in a column.

@@ -40,6 +40,7 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'answers.create': 'answers_create',
 	'answers.import': 'answers_import',
 	'answers.update': 'answers_update',
+	'answers.reorder': 'answers_reorder',
 	'answers.mark_reviewed': 'answers_mark_reviewed',
 	'answers.set_auto_send': 'answers_set_auto_send',
 	'answers.set_translations': 'answers_set_translations',

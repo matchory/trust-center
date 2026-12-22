@@ -44,6 +44,7 @@ export const REST_BINDINGS: readonly RestBinding[] = [
 	bind('controls.reorder', 'PUT', '/control-groups/{groupId}/controls/order'),
 	...collection('document_categories', '/document-categories', { get: false, delete: true }),
 	...collection('answer_categories', '/answer-categories', { get: false, delete: true }),
+	bind('answers.reorder', 'PUT', '/answer-categories/{categoryId}/answers/order'),
 
 	bind('documents.set_status', 'PUT', '/documents/{id}/status'),
 	{

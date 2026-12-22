@@ -45,7 +45,8 @@
 		sectionField?: string;
 		testIdPrefix?: string;
 		empty: import('svelte').Snippet;
-		refused?: boolean;
+		/** The last move was refused: `true` because the list had changed, else the reason. */
+		refused?: boolean | string;
 		/** Turns moves off: a section's order is posted whole, and a filtered one is a subset. */
 		filterActive?: boolean;
 		query?: string;
@@ -395,7 +396,7 @@
 			data-testid="reorder-refused"
 			class="mb-3 rounded-lg border border-line bg-panel-muted px-3 py-2 text-sm text-ink"
 		>
-			{m.admin_reorder_refused()}
+			{refused === true ? m.admin_reorder_refused() : refused}
 		</p>
 	{/if}
 	{#if fullNotice}

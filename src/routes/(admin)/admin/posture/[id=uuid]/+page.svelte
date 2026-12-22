@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { textError } from '#lib/admin/form-failures.ts';
+	import { translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { postureSectionLabel, postureStatusLabel } from '#lib/admin/posture.ts';
 	import { filledLocales, publishedState, readableSentence } from '#lib/admin/publishing.ts';
@@ -117,11 +117,6 @@
 			: m.admin_posture_delete_confirm)({ name: data.breadcrumb })
 	);
 
-	const translationError = (locale: string, field: 'label' | 'statement') =>
-		form?.locale === locale
-			? textError(form, field, { max: TRANSLATION_MAX, required: true })
-			: null;
-
 	const refusedFull = $derived(form?.field === 'published' && form?.message === 'precondition');
 </script>
 
@@ -148,7 +143,7 @@
 		>
 			{#snippet children(locale)}
 				<div class="grid gap-3">
-					<Field label={m.admin_posture_label()} error={translationError(locale, 'label')}>
+					<Field label={m.admin_posture_label()} error={translationError(form, 'label', locale)}>
 						<Input
 							data-testid="translation-label-{locale}"
 							name="label.{locale}"
@@ -162,7 +157,7 @@
 					<Field
 						label={m.admin_posture_statement()}
 						hint={m.admin_posture_statement_hint()}
-						error={translationError(locale, 'statement')}
+						error={translationError(form, 'statement', locale)}
 					>
 						<Textarea
 							data-testid="translation-statement-{locale}"

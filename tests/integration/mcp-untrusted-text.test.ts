@@ -186,7 +186,6 @@ function update(read: AnswerShape, id: string, change: Partial<AnswerShape>) {
 		categoryId: read.categoryId,
 		published: read.published,
 		tier: read.tier,
-		position: read.position,
 		ownerStaffId: read.ownerStaffId,
 		reviewIntervalDays: read.reviewIntervalDays,
 		...change

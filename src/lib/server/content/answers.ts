@@ -28,6 +28,7 @@ import {
 	documentTranslation,
 	staffUser
 } from '../db/schema';
+import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
 export interface PublicAnswer {
 	id: string;
@@ -360,7 +361,7 @@ export async function listAnswersForAdmin(
 	db: Db,
 	now = new Date(),
 	locale = getConfig().defaultLocale,
-	ids?: string[]
+	ids?: readonly string[]
 ): Promise<AdminAnswer[]> {
 	const rows = await db
 		.select({ answer })
@@ -499,7 +500,8 @@ export async function createAnswer(
 			categoryId: input.categoryId,
 			published: input.published ?? false,
 			tier: input.tier ?? 'request',
-			position: input.position ?? 0,
+			position:
+				input.position ?? lastPosition(answer.position, answer.categoryId, input.categoryId),
 			// The app's clock, not the database's: `answerState` compares it with a review's.
 			contentChangedAt: now,
 			textChangedAt: now
@@ -522,15 +524,16 @@ export async function createAnswersWithText(
 ): Promise<Map<string, string>> {
 	if (input.items.length === 0) return new Map();
 	const now = new Date();
+	const first = lastPosition(answer.position, answer.categoryId, input.categoryId);
 	const rows = await db
 		.insert(answer)
 		.values(
-			input.items.map((item) => ({
+			input.items.map((item, index) => ({
 				slug: item.slug,
 				categoryId: input.categoryId,
 				published: false,
 				tier: input.tier,
-				position: 0,
+				position: sql`${first} + ${index}`,
 				contentChangedAt: now,
 				textChangedAt: now
 			}))
@@ -561,7 +564,6 @@ export async function updateAnswer(
 		categoryId: string;
 		published: boolean;
 		tier: AnswerTier;
-		position: number;
 		ownerStaffId: string | null;
 		reviewIntervalDays: number | null;
 		reviewedAt: Date;
@@ -585,6 +587,9 @@ export async function updateAnswer(
 		.set({
 			...input,
 			updatedAt: now,
+			...(input.categoryId !== undefined && {
+				position: positionAfterMove(answer.position, answer.categoryId, input.categoryId)
+			}),
 			...(visible.length > 0 && {
 				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, answer.contentChangedAt)} ELSE ${answer.contentChangedAt} END`
 			})
@@ -593,6 +598,10 @@ export async function updateAnswer(
 		.returning({ id: answer.id });
 	return changed.length > 0;
 }
+
+/** The caller holds a lock on every row. */
+export const reorderAnswers = (db: Db, categoryId: string, ids: readonly string[]) =>
+	writeOrder(db, answer, ids, eq(answer.categoryId, categoryId));
 
 export async function deleteAnswer(db: Db, id: string): Promise<boolean> {
 	const gone = await db.delete(answer).where(eq(answer.id, id)).returning({ id: answer.id });

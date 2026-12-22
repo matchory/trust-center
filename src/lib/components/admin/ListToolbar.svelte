@@ -35,7 +35,8 @@
 			value={query}
 			oninput={(event) => (query = event.currentTarget.value)}
 			placeholder={m.admin_search()}
-			class="w-64"
+			aria-label={m.admin_search()}
+			class="w-64 max-w-full"
 		/>
 	{/if}
 	<span class="text-sm text-ink-muted tabular">{m.admin_result_count({ count, total })}</span>

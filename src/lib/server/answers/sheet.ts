@@ -99,7 +99,22 @@ export interface SheetRow {
 /** A merged cell reads as empty, not as its master: a merged question would be imported twice. */
 function cellText(cell: ExcelJS.Cell): string {
 	if (cell.isMerged && cell.master !== cell) return '';
-	return cell.text.trim();
+	return plainText(cell.value).trim();
+}
+
+/** Not `cell.text`: for a link on a number, a date or nothing, exceljs returns no string there. */
+function plainText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	if (value instanceof Date) {
+		if (Number.isNaN(value.getTime())) return '';
+		return value.toISOString().slice(0, 16).replace('T', ' ').replace(' 00:00', '');
+	}
+	if (typeof value !== 'object') return String(value);
+	if ('richText' in value)
+		return (value.richText as { text: string }[]).map((r) => r.text).join('');
+	if ('hyperlink' in value) return plainText((value as { text?: unknown }).text);
+	if ('error' in value) return String(value.error);
+	return plainText((value as { result?: unknown }).result);
 }
 
 export const isColumn = (letters: string) => /^[A-Za-z]{1,3}$/.test(letters);
@@ -211,13 +226,116 @@ export async function readSheetRows(
 ): Promise<SheetRow[]> {
 	const questionColumn = columnNumber(opts.questionColumn);
 	const answerColumn = columnNumber(opts.answerColumn);
+	const { sheet } = await openSheet(bytes, kind, opts.sheet);
 
+	const rows: SheetRow[] = [];
+	sheet.eachRow({ includeEmpty: false }, (row, number) => {
+		if (number <= opts.skipRows) return;
+		const question = cellText(row.getCell(questionColumn));
+		const answer = cellText(row.getCell(answerColumn));
+		if (!question && !answer) return;
+		if (rows.length >= opts.maxRows) throw new SheetTooLarge();
+		rows.push({ row: number, question, answer });
+	});
+	return rows;
+}
+
+/** Below these rows a header must name both columns, or a question starting with the word is one. */
+const LONE_HEADER_ROWS = 10;
+/** The page lists every column in two selects, and a sheet can have thousands. */
+const OUTLINE_COLUMNS_MAX = 500;
+const SAMPLE_LENGTH = 60;
+
+// The word must be whole, or "Questionnaire" and "Fragebogen" would read as headers.
+const QUESTION_HEADER = /^(fragen?|questions?)\b/i;
+/** "Question ID", "Frage-Nr.": it numbers the questions. */
+const NUMBER_HEADER =
+	/^(fragen?|questions?)[\s:/.(_-]*((ids?|identifier|nos?|nr|numbers?|nummern?|ref(erence)?)\b|#)/i;
+const ANSWER_HEADER = /^(antwort(en)?|answers?|responses?|repl(y|ies))\b/i;
+
+export interface SheetOutline {
+	sheets: string[];
+	sheet: string | null;
+	columns: { letter: string; sample: string }[];
+	guess: { questionColumn: string; answerColumn: string; skipRows: number };
+}
+
+interface Header {
+	row: number;
+	question?: number;
+	answer?: number;
+}
+
+const isQuestion = (text: string) => QUESTION_HEADER.test(text) && !NUMBER_HEADER.test(text);
+
+const letterOf = (n: number) => {
+	let letters = '';
+	for (let rest = n; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+		letters = String.fromCharCode(65 + ((rest - 1) % 26)) + letters;
+	}
+	return letters;
+};
+
+export async function readSheetOutline(
+	bytes: Uint8Array,
+	kind: 'xlsx' | 'csv',
+	sheetName?: string
+): Promise<SheetOutline> {
+	const { sheet, sheets } = await openSheet(bytes, kind, sheetName);
+	const texts = new Map<number, string>();
+	let header: Header | undefined;
+	let seen = 0;
+	sheet.eachRow({ includeEmpty: false }, (row, number) => {
+		seen++;
+		const found: Omit<Header, 'row'> = {};
+		let numbers: number | undefined;
+		let beside: number | undefined;
+		row.eachCell({ includeEmpty: false }, (cell, column) => {
+			const wanted = !texts.has(column) && texts.size < OUTLINE_COLUMNS_MAX;
+			if (!wanted && number > SKIP_ROWS_MAX) return;
+			const text = cellText(cell);
+			if (!text) return;
+			if (wanted) texts.set(column, text.slice(0, SAMPLE_LENGTH));
+			if (text.length > 40) return;
+			if (NUMBER_HEADER.test(text)) numbers ??= column;
+			else if (numbers !== undefined && !found.answer && !ANSWER_HEADER.test(text)) beside = column;
+			if (found.question === undefined && isQuestion(text)) found.question = column;
+			else if (found.answer === undefined && ANSWER_HEADER.test(text)) found.answer = column;
+		});
+		// "Question No. | Requirement | Answer": the texts stand right before the answers.
+		if (found.answer !== undefined) found.question ??= beside ?? numbers;
+		if (found.question === undefined || number > SKIP_ROWS_MAX || header?.answer) return;
+		if (found.answer || (!header && seen <= LONE_HEADER_ROWS)) header = { row: number, ...found };
+	});
+	const used = [...texts.keys()].sort((a, b) => a - b);
+	const h = header as Header | undefined;
+	const question = h?.question ?? used[0] ?? 1;
+	const answer = h?.answer ?? used.find((column) => column > question) ?? question + 1;
+	return {
+		sheets,
+		sheet: kind === 'xlsx' ? sheet.name : null,
+		columns: [...new Set([...used, question, answer])]
+			.sort((a, b) => a - b)
+			.map((column) => ({ letter: letterOf(column), sample: texts.get(column) ?? '' })),
+		guess: {
+			questionColumn: letterOf(question),
+			answerColumn: letterOf(answer),
+			skipRows: h?.row ?? 0
+		}
+	};
+}
+
+async function openSheet(
+	bytes: Uint8Array,
+	kind: 'xlsx' | 'csv',
+	sheetName?: string
+): Promise<{ sheet: ExcelJS.Worksheet; sheets: string[] }> {
 	const book = new ExcelJS.Workbook();
 	let sheet: ExcelJS.Worksheet | undefined;
 	if (kind === 'xlsx') {
 		const workbook = (await boundedWorkbook(await openWithinBounds(bytes))) ?? bytes;
 		await book.xlsx.load(workbook as unknown as ExcelJS.Buffer);
-		sheet = opts.sheet ? book.getWorksheet(opts.sheet) : book.worksheets[0];
+		sheet = sheetName ? book.getWorksheet(sheetName) : book.worksheets[0];
 	} else {
 		let text: string;
 		try {
@@ -233,15 +351,5 @@ export async function readSheetRows(
 		});
 	}
 	if (!sheet) throw new SheetUnreadable('there is no such sheet');
-
-	const rows: SheetRow[] = [];
-	sheet.eachRow({ includeEmpty: false }, (row, number) => {
-		if (number <= opts.skipRows) return;
-		const question = cellText(row.getCell(questionColumn));
-		const answer = cellText(row.getCell(answerColumn));
-		if (!question && !answer) return;
-		if (rows.length >= opts.maxRows) throw new SheetTooLarge();
-		rows.push({ row: number, question, answer });
-	});
-	return rows;
+	return { sheet, sheets: kind === 'xlsx' ? book.worksheets.map((item) => item.name) : [] };
 }

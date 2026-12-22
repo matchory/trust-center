@@ -91,7 +91,8 @@ export const positionField = z.int32();
 export { TRANSLATION_MAX, SHORT_TEXT_MAX };
 export const AGREEMENT_BODY_MAX = 200_000;
 export const ID_LIST_MAX = 200;
-export const ORDER_LIST_MAX = 1_000;
+/** No smaller than `IMPORT_ROWS_MAX`: one import may put that many answers into a category. */
+export const ORDER_LIST_MAX = 2_000;
 export const URL_MAX = 2_000;
 
 export const QUESTION_MAX = 2_000;
