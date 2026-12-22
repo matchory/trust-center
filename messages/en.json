@@ -1374,7 +1374,7 @@
 	"admin_control_group": "Control group",
 	"admin_control_groups": "Control groups",
 	"admin_control_live": "Visible on the portal. What you save appears there within {seconds} seconds.",
-	"admin_control_not_shown": "Published, but not shown on the portal while its status is \"Not applicable\".",
+	"admin_control_not_shown": "Published, but not shown on the portal while its state is \"Not applicable\".",
 	"admin_control_unpublished": "Not published. Visible only here in the console.",
 	"admin_subprocessor_col_start": "Start",
 	"admin_subprocessor_country_choose": "Choose a country",
