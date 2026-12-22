@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import Upload from '@lucide/svelte/icons/upload';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import FieldControl from '#lib/components/ui/FieldControl.svelte';
@@ -51,6 +51,7 @@
 		locale,
 		refusal,
 		removeForm,
+		removeAction,
 		chosen = $bindable(null)
 	}: {
 		faces: Face[];
@@ -70,6 +71,7 @@
 		} | null;
 		/** The form the remove buttons submit, by `form`. */
 		removeForm: string;
+		removeAction: string;
 		/** The Google family chosen and not yet saved; the page clears it after a save. */
 		chosen?: string | null;
 	} = $props();
@@ -321,45 +323,31 @@
 							<span class="min-w-0 truncate text-sm text-ink-muted">{face.fileName}</span>
 						{/if}
 						{#if !kept.includes(face)}
-							<Button
-								variant="ghost"
-								size="sm"
-								class="ml-auto"
-								form={removeForm}
-								name="face"
-								value={face.key}
-								aria-label={m.admin_branding_font_remove_label({ face: faceLabel(face) })}
-								data-testid="branding-font-remove-{face.key}"
-								onclick={(event) => {
-									const text =
-										faces.length === 1
-											? m.admin_branding_font_remove_all_confirm()
-											: m.admin_branding_font_remove_confirm({ face: faceLabel(face) });
-									if (!confirm(text)) event.preventDefault();
-								}}
-							>
-								<Trash2 size={14} aria-hidden="true" />
-								{m.admin_branding_font_remove()}
-							</Button>
+							<div class="ml-auto">
+								<ConfirmAction
+									action={removeAction}
+									via={{ form: removeForm, name: 'face', value: face.key }}
+									label={m.admin_branding_font_remove()}
+									accessibleLabel={m.admin_branding_font_remove_label({ face: faceLabel(face) })}
+									sentence={faces.length === 1
+										? m.admin_branding_font_remove_all_confirm()
+										: m.admin_branding_font_remove_confirm({ face: faceLabel(face) })}
+									testId="branding-font-remove-{face.key}"
+									size="sm"
+								/>
+							</div>
 						{/if}
 					</li>
 				{/each}
 			</ul>
-			<div>
-				<Button
-					variant="danger"
-					size="sm"
-					form={removeForm}
-					name="face"
-					value="all"
-					data-testid="branding-font-remove-all"
-					onclick={(event) => {
-						if (!confirm(m.admin_branding_font_remove_all_confirm())) event.preventDefault();
-					}}
-				>
-					{m.admin_branding_font_remove_all()}
-				</Button>
-			</div>
+			<ConfirmAction
+				action={removeAction}
+				via={{ form: removeForm, name: 'face', value: 'all' }}
+				label={m.admin_branding_font_remove_all()}
+				sentence={m.admin_branding_font_remove_all_confirm()}
+				testId="branding-font-remove-all"
+				size="sm"
+			/>
 		{/if}
 	</div>
 

@@ -1,10 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { tick } from 'svelte';
-	import { announcer } from '#lib/admin/announcer.svelte.ts';
-	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
+	import { confirmed } from '#lib/admin/confirm.ts';
 	import Button from '#lib/components/ui/Button.svelte';
-	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 
 	/**
@@ -15,6 +12,10 @@
 	 * `window.confirm`: it works without JavaScript, it is styled like the
 	 * console, and the sentence is read where the button is, not in a browser
 	 * dialog that names nothing.
+	 *
+	 * Inside another form, which this cannot nest its own in, `via` names the
+	 * form elsewhere on the page that is submitted instead, and what the
+	 * confirming button sends with it. That form is enhanced with `confirmed()`.
 	 */
 	let {
 		action,
@@ -26,6 +27,8 @@
 		tone = 'danger',
 		disabled = false,
 		describedBy,
+		via,
+		accessibleLabel,
 		fields
 	}: {
 		action: string;
@@ -42,6 +45,9 @@
 		disabled?: boolean;
 		/** The id of what says why it is disabled. */
 		describedBy?: string;
+		via?: { form: string; name: string; value: string };
+		/** The label's full name, where the row beside it is what completes it. */
+		accessibleLabel?: string;
 		/** Hidden inputs the action needs, such as the row's id. */
 		fields?: Snippet;
 	} = $props();
@@ -55,40 +61,9 @@
 		primary: 'border-accent bg-accent text-accent-ink hover:bg-accent-hover'
 	};
 
-	// Closed again once the action has gone through, so a disclosure that stays
-	// on the page (a key rotated, a row still listed) does not sit open asking
-	// to confirm what is already done. A refusal leaves it open beside its reason.
-	let open = $state(false);
-	let summary = $state<HTMLElement>();
+	const BOX = 'mt-2 grid max-w-prose gap-2 rounded-lg border border-line bg-panel-muted p-3';
 
-	const submit = guarded(() => async ({ result, update }) => {
-		// Read before the reload, which may take this row and change its label.
-		const said = m.admin_confirm_done({ action: label });
-		const alike = [...document.querySelectorAll<HTMLElement>('summary[data-confirm]')].filter(
-			(other) => other.dataset.confirm === action
-		);
-		const at = alike.findIndex((other) => other === summary);
-
-		await update();
-		if (result.type !== 'success' && result.type !== 'redirect') return;
-		open = false;
-		announcer.say(said);
-		// A redirect's new page places focus itself.
-		if (result.type === 'redirect') return;
-
-		// The confirming button is hidden or gone, and SvelteKit has put focus on
-		// the page's body. Back to where the person was; where the row went, to
-		// the one that took its place, the one before it, or the page's heading.
-		await tick();
-		const next = [summary, ...alike.slice(at + 1), ...alike.slice(0, at).reverse()].find(
-			(candidate) => candidate?.isConnected
-		);
-		if (next) return next.focus();
-		const heading = document.querySelector<HTMLElement>('main h1');
-		if (!heading) return;
-		heading.tabIndex = -1;
-		heading.focus({ preventScroll: true });
-	});
+	const submit = confirmed();
 </script>
 
 {#if disabled}
@@ -102,33 +77,39 @@
 		{label}
 	</Button>
 {:else}
-	<details class="grid gap-2" bind:open>
+	<details class="grid gap-2">
 		<summary
-			bind:this={summary}
 			data-testid={testId}
 			data-confirm={action}
+			aria-label={accessibleLabel}
 			class="inline-flex w-fit cursor-pointer list-none items-center rounded-lg border text-base font-medium {TONE[
 				tone
 			]} {SIZE[size]} [&::-webkit-details-marker]:hidden"
 		>
 			{label}
 		</summary>
-		<form
-			method="POST"
-			{action}
-			use:enhance={submit}
-			class="mt-2 grid max-w-prose gap-2 rounded-lg border border-line bg-panel-muted p-3"
-		>
-			{@render fields?.()}
-			<p class="text-sm wrap-anywhere" data-testid="{testId}-sentence">{sentence}</p>
-			<Button
-				variant={tone === 'danger' ? 'danger' : 'primary'}
-				{size}
-				class="justify-self-start"
-				data-testid="{testId}-confirm"
-			>
-				{confirmLabel}
-			</Button>
-		</form>
+		{#if via}
+			<div class={BOX}>{@render question()}</div>
+		{:else}
+			<form method="POST" {action} use:enhance={submit} class={BOX}>
+				{@render fields?.()}
+				{@render question()}
+			</form>
+		{/if}
 	</details>
 {/if}
+
+{#snippet question()}
+	<p class="text-sm wrap-anywhere" data-testid="{testId}-sentence">{sentence}</p>
+	<Button
+		variant={tone === 'danger' ? 'danger' : 'primary'}
+		{size}
+		class="justify-self-start"
+		form={via?.form}
+		name={via?.name}
+		value={via?.value}
+		data-testid="{testId}-confirm"
+	>
+		{confirmLabel}
+	</Button>
+{/snippet}

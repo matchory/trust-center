@@ -9,8 +9,8 @@
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import AgreementVersionBadge from '#lib/components/admin/AgreementVersionBadge.svelte';
-	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
@@ -173,35 +173,31 @@
 					</p>
 				{/if}
 
-				<form method="POST" action="?/createVersion" use:enhance={guardSubmit} class="grid gap-2">
-					{#if inForce}
-						<input type="hidden" name="copyFrom" value={inForce.id} />
-					{/if}
-					<!-- Not while the names are unsaved: the new draft opens on its own
-					     page, and the redirect would leave the edits behind. -->
-					<Button
-						data-testid="agreement-new-version"
-						class="justify-self-start"
-						disabled={dirty}
-						aria-describedby={dirty ? hintId : undefined}
-						onclick={(event) => {
-							const question = inForce
-								? m.admin_agreement_new_version_copy_confirm({
-										version: nextVersion,
-										from: inForce.version
-									})
-								: m.admin_agreement_new_version_confirm({ version: nextVersion });
-							if (!confirm(question)) {
-								event.preventDefault();
-							}
-						}}
-					>
-						{m.admin_agreement_new_version()}
-					</Button>
-					{#if dirty}
-						<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
-					{/if}
-				</form>
+				<!-- Not while the names are unsaved: the new draft opens on its own
+				     page, and the redirect would leave the edits behind. -->
+				<ConfirmAction
+					action="?/createVersion"
+					testId="agreement-new-version"
+					tone="neutral"
+					label={m.admin_agreement_new_version()}
+					sentence={inForce
+						? m.admin_agreement_new_version_copy_confirm({
+								version: nextVersion,
+								from: inForce.version
+							})
+						: m.admin_agreement_new_version_confirm({ version: nextVersion })}
+					disabled={dirty}
+					describedBy={dirty ? hintId : undefined}
+				>
+					{#snippet fields()}
+						{#if inForce}
+							<input type="hidden" name="copyFrom" value={inForce.id} />
+						{/if}
+					{/snippet}
+				</ConfirmAction>
+				{#if dirty}
+					<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
+				{/if}
 			</div>
 		</Panel>
 

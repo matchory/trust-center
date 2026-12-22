@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
-	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { logoFileProblem } from '#lib/admin/logo-file.ts';
 	import { LOGO_CONTENT_TYPES } from '#lib/content-types.ts';
-	import Button from '#lib/components/ui/Button.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import FieldControl from '#lib/components/ui/FieldControl.svelte';
 	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
@@ -49,7 +48,7 @@
 			sizeRefused: string;
 		};
 		/** The removal button, present only while a logo is stored. */
-		remove: { form: string; label: string; confirm: string };
+		remove: { form: string; action: string; label: string; confirm: string };
 	} = $props();
 
 	const inputId = $props.id();
@@ -143,21 +142,13 @@
 		<!-- Its own form (the page's, named by `form`), so removing a logo saves
 		     nothing else. A stored logo is always on the portal, so the removal
 		     is always confirmed. -->
-		<div>
-			<Button
-				variant="danger"
-				size="sm"
-				form={remove.form}
-				name="variant"
-				value={name}
-				data-testid="{testId}-remove"
-				onclick={(event) => {
-					if (!confirm(remove.confirm)) event.preventDefault();
-				}}
-			>
-				<Trash2 size={14} aria-hidden="true" />
-				{remove.label}
-			</Button>
-		</div>
+		<ConfirmAction
+			action={remove.action}
+			via={{ form: remove.form, name: 'variant', value: name }}
+			label={remove.label}
+			sentence={remove.confirm}
+			testId="{testId}-remove"
+			size="sm"
+		/>
 	{/if}
 </Field>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
+	import { confirmed } from '#lib/admin/confirm.ts';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import LogoField from '#lib/components/admin/LogoField.svelte';
@@ -124,6 +125,8 @@
 	};
 
 	const REMOVE_LOGO_FORM = 'branding-remove-logo';
+	const REMOVE_LOGO = '?/removeLogo';
+	const REMOVE_FONT = '?/removeFont';
 	const REMOVE_FONT_FORM = 'branding-remove-font';
 
 	/** The Google family chosen in the picker and not saved yet. */
@@ -153,7 +156,7 @@
 	let updatedAt = $derived(removedAt ?? data.updatedAt);
 	let version = $derived(updatedAt?.toISOString() ?? '');
 
-	const removeLogo = guarded(() => async ({ result, update }) => {
+	const removeLogo = confirmed(async ({ result, update }) => {
 		if (result.type !== 'success' || !result.data) return update({ invalidateAll: false });
 		const answer = result.data as { removed: 'logo' | 'logoDark'; updatedAt?: Date };
 		removedLogos[answer.removed] = true;
@@ -163,7 +166,7 @@
 		// this reloads without the page's own (that load does not depend on it).
 		await invalidate('app:branding');
 	});
-	const removeFont = guarded(() => async ({ result, update }) => {
+	const removeFont = confirmed(async ({ result, update }) => {
 		if (result.type === 'success' && result.data) {
 			const answer = result.data as { removedFace: string; updatedAt?: Date };
 			removedFaces = [...removedFaces, answer.removedFace];
@@ -516,6 +519,7 @@
 				locale={data.locale}
 				refusal={fontRefusal}
 				removeForm={REMOVE_FONT_FORM}
+				removeAction={REMOVE_FONT}
 				bind:chosen={googleFamily}
 			/>
 		</Panel>
@@ -536,8 +540,9 @@
 					labels={logoLabels}
 					remove={{
 						form: REMOVE_LOGO_FORM,
+						action: REMOVE_LOGO,
 						label: m.admin_branding_logo_remove(),
-						confirm: m.admin_branding_logo_remove_confirm()
+						confirm: m.admin_branding_logo_remove_confirm({ name: branding.organizationName })
 					}}
 				/>
 
@@ -556,8 +561,11 @@
 					labels={logoLabels}
 					remove={{
 						form: REMOVE_LOGO_FORM,
+						action: REMOVE_LOGO,
 						label: m.admin_branding_logo_dark_remove(),
-						confirm: m.admin_branding_logo_dark_remove_confirm()
+						confirm: logoUrl
+							? m.admin_branding_logo_dark_remove_confirm()
+							: m.admin_branding_logo_dark_remove_confirm_name({ name: branding.organizationName })
 					}}
 				/>
 			</div>
@@ -684,11 +692,11 @@
 
 	<!-- The logos' removal buttons submit this, by `form`, from inside the page
 	     form: forms cannot nest, and a removal must not save the rest. -->
-	<form id={REMOVE_LOGO_FORM} method="POST" action="?/removeLogo" use:enhance={removeLogo} hidden>
+	<form id={REMOVE_LOGO_FORM} method="POST" action={REMOVE_LOGO} use:enhance={removeLogo} hidden>
 		<input type="hidden" name="version" value={version} />
 	</form>
 	<!-- The same for the typeface's faces: each button names its face. -->
-	<form id={REMOVE_FONT_FORM} method="POST" action="?/removeFont" use:enhance={removeFont} hidden>
+	<form id={REMOVE_FONT_FORM} method="POST" action={REMOVE_FONT} use:enhance={removeFont} hidden>
 		<input type="hidden" name="version" value={version} />
 	</form>
 

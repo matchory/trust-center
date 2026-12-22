@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent, setting } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, openConfirm, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -315,13 +315,9 @@ test('the remove button removes the logo after a confirmation, keeping unsaved e
 			removals.push(request.url());
 		}
 	});
-	let asked = false;
-	page.once('dialog', (declined) => {
-		asked = true;
-		void declined.dismiss();
-	});
-	await page.getByTestId('branding-logo-remove').click();
-	expect(asked).toBe(true);
+	expect(await openConfirm(page, 'branding-logo-remove')).toMatch(
+		/^Das Logo jetzt entfernen\? Im Kopf des öffentlichen Trust Centers steht dann „.+“ an seiner Stelle\.$/
+	);
 	// Then a save, which is sent, so the count is read after a request that
 	// did go out rather than after nothing at all.
 	await submitAndWait(page, 'branding-save', '?/save');
@@ -332,8 +328,7 @@ test('the remove button removes the logo after a confirmation, keeping unsaved e
 	const name = page.getByTestId('branding-organization-name');
 	await name.fill('Unsaved GmbH');
 
-	page.once('dialog', (accepted) => accepted.accept());
-	await submitAndWait(page, 'branding-logo-remove', '?/removeLogo');
+	await submitAndWait(page, 'branding-logo-remove-confirm', '?/removeLogo');
 	expect(removals).toHaveLength(1);
 
 	await expect(page.getByTestId('branding-logo-preview')).toContainText('Noch kein Logo');
@@ -342,6 +337,29 @@ test('the remove button removes the logo after a confirmation, keeping unsaved e
 	expect((await currentBranding()).logoStorageKey ?? null).toBeNull();
 	// The sidebar draws it from the root layout's data, reloaded on its own.
 	await expect(page.getByTestId('admin-org').locator('img')).toHaveCount(0);
+});
+
+test.describe('branding without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('a logo and a typeface are removed only once confirmed', async ({ page }) => {
+		await clearTypeface();
+		await signInAsAdmin(page);
+		await page.goto('/de/admin/settings/branding');
+		await page.getByTestId('branding-logo').setInputFiles(LOGO);
+		await page.getByTestId('branding-font-files').setInputFiles([font('fixture-serif-400.woff2')]);
+		await page.getByTestId('branding-save').click();
+
+		await openConfirm(page, 'branding-logo-remove');
+		expect((await currentBranding()).logoStorageKey).toBeTruthy();
+		await page.getByTestId('branding-logo-remove-confirm').click();
+		await expect(page.getByTestId('branding-logo-remove')).toHaveCount(0);
+		expect((await currentBranding()).logoStorageKey ?? null).toBeNull();
+
+		await openConfirm(page, 'branding-font-remove-all');
+		await page.getByTestId('branding-font-remove-all-confirm').click();
+		await expect(page.getByTestId('branding-font-remove-all')).toHaveCount(0);
+	});
 });
 
 test('the Google Fonts picker is a combobox driven from the keyboard', async ({ page }) => {
@@ -448,8 +466,10 @@ test('two font files dropped at once are mapped by their own weights, and one is
 	const css = await (await request.get('/branding.css')).text();
 	expect(css).toMatch(/font-weight: 700;[^}]*url\(\/api\/branding\/font\/700\?v=[0-9a-f]{12}\)/s);
 
-	page.once('dialog', (accepted) => accepted.accept());
-	await submitAndWait(page, 'branding-font-remove-700', '?/removeFont');
+	await openConfirm(page, 'branding-font-remove-700');
+	await submitAndWait(page, 'branding-font-remove-700-confirm', '?/removeFont');
+	// The row is gone; focus went to what else removes a face.
+	await expect(page.getByTestId('branding-font-remove-all')).toBeFocused();
 	await expect(page.getByTestId('branding-font-face-700')).toHaveCount(0);
 	await expect(page.getByTestId('branding-font-face-400')).toBeVisible();
 	const stored = (await currentBranding()) as { fontFaces?: { weight: { min: number } }[] };

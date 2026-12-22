@@ -324,8 +324,8 @@ export async function draftVersion(page: Page): Promise<string> {
  * hydrated, which is where the create lands.
  */
 export async function createVersion(page: Page) {
-	page.once('dialog', (dialog) => dialog.accept());
-	await submitAndWait(page, 'agreement-new-version', '?/createVersion');
+	await openConfirm(page, 'agreement-new-version');
+	await submitAndWait(page, 'agreement-new-version-confirm', '?/createVersion');
 	// The redirect is a client-side navigation, and the POST's response can
 	// land before the router has swapped the URL.
 	await expect(page).toHaveURL(/\/versions\/[0-9a-f-]{36}$/);
