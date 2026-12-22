@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { eq, like } from 'drizzle-orm';
 import { createGrant, GRANT_DEFAULT_DAYS_SETTING_KEY } from '../../src/lib/server/access/grants';
+import { createRule } from '../../src/lib/server/access/rules';
 import { ruleTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, accessRule, requester, setting } from '../../src/lib/server/db/schema';
@@ -92,6 +93,31 @@ test('a new rule appears in the list and is stored as written', async ({ page })
 	expect(await ruleTiers(db, row!.id)).toEqual(['nda', 'request']);
 });
 
+test('deleting a rule says which requests it stops deciding, then deletes it', async ({ page }) => {
+	const pattern = `${randomUUID().slice(0, 8)}.e2e-rule.example`;
+	const id = await createRule(db, {
+		pattern,
+		action: 'review',
+		tiers: [],
+		priority: 100,
+		requiredLabelId: null,
+		note: null
+	});
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/rules/${id}`);
+
+	// The first press opens the confirmation; the rule is still there.
+	await page.getByTestId('rule-delete').click();
+	await expect(
+		page.getByText(`Neue Anfragen von Adressen, die zu ${pattern} passen, entscheidet diese Regel`)
+	).toBeVisible();
+	await page.getByTestId('rule-delete-confirm').click();
+
+	await expect(page).toHaveURL(/\/de\/admin\/rules$/);
+	expect(await db.select().from(accessRule).where(eq(accessRule.id, id))).toHaveLength(0);
+});
+
 test('a pattern that could never match is refused at entry', async ({ page }) => {
 	// Rejected here rather than discovered at decision time, when a stranger is
 	// being handed documents.
@@ -108,7 +134,7 @@ test('a pattern that could never match is refused at entry', async ({ page }) =>
 });
 
 test('revoking a grant shows it as revoked and stamps the row', async ({ page }) => {
-	const { grantId } = await seedGrant();
+	const { grantId, email } = await seedGrant();
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/grants');
@@ -116,7 +142,12 @@ test('revoking a grant shows it as revoked and stamps the row', async ({ page })
 
 	// Behind the row's `…` since `REDESIGN-ROW-AFFORDANCES`.
 	await page.getByTestId(`grant-actions-${grantId}`).click();
+	// The first press opens the confirmation, which says what ending it does.
 	await page.getByTestId(`grant-revoke-${grantId}`).click();
+	await expect(
+		page.getByText(`${email} kann ab sofort keine Dokumente dieser Freigabe mehr herunterladen`)
+	).toBeVisible();
+	await page.getByTestId(`grant-revoke-${grantId}-confirm`).click();
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Widerrufen');
 
 	const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));

@@ -50,7 +50,7 @@
 {#snippet requesterCell(row: Row)}
 	<IdentityCell
 		primary={row.email}
-		secondary="{row.name} · {row.company}"
+		secondary="{row.name}, {row.company}"
 		name={row.name}
 		href={localizePath(`/admin/requests/${row.id}`, data.locale)}
 	/>

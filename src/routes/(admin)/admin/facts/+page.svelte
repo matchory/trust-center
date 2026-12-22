@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -81,12 +80,17 @@
 			{:else if key === 'assertedAt'}
 				{formatDay(row.assertedAt, data.locale)}
 			{:else if key === 'delete'}
-				<form method="POST" action="?/delete" use:enhance={guardSubmit}>
-					<input type="hidden" name="id" value={row.id} />
-					<Button size="sm" data-testid="fact-delete-{row.id}">
-						{m.admin_delete()}
-					</Button>
-				</form>
+				<ConfirmAction
+					action="?/delete"
+					size="sm"
+					testId="fact-delete-{row.id}"
+					label={m.admin_delete()}
+					sentence={m.admin_fact_delete_confirm({ pattern: row.pattern, label: row.label })}
+				>
+					{#snippet fields()}
+						<input type="hidden" name="id" value={row.id} />
+					{/snippet}
+				</ConfirmAction>
 			{/if}
 		{/snippet}
 	</DataTable>

@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
@@ -168,17 +167,19 @@
 									: m.admin_scim_secret_never_used()}
 							</span>
 							{#if !secret.revokedAt}
-								<form
-									method="POST"
-									action="?/revokeSecret"
-									use:enhance={guardSubmit}
-									class="ml-auto"
-								>
-									<input type="hidden" name="id" value={secret.id} />
-									<Button size="sm" data-testid="scim-secret-revoke-{secret.id}">
-										{m.admin_revoke()}
-									</Button>
-								</form>
+								<div class="ml-auto">
+									<ConfirmAction
+										action="?/revokeSecret"
+										size="sm"
+										testId="scim-secret-revoke-{secret.id}"
+										label={m.admin_revoke()}
+										sentence={m.admin_scim_secret_revoke_confirm()}
+									>
+										{#snippet fields()}
+											<input type="hidden" name="id" value={secret.id} />
+										{/snippet}
+									</ConfirmAction>
+								</div>
 							{/if}
 						</li>
 					{/each}

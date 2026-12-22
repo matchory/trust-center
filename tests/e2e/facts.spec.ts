@@ -212,3 +212,43 @@ test('refuses a facts call from an activity:read token', async ({ page, request 
 	});
 	expect(response.status()).toBe(403);
 });
+
+test('deleting a fact says which rules it stops meeting, then removes it', async ({
+	page,
+	request
+}) => {
+	await signInAsAdmin(page);
+
+	const stamp = randomUUID().slice(0, 8);
+	const key = `gone-${stamp}`;
+	const pattern = `${stamp}.example`;
+	await createLabelViaAdmin(page, key);
+	const { token } = await createApiClientViaAdmin(page, ['facts:write'], { labelKeys: [key] });
+	const asserted = await request.put('/api/v2/facts', {
+		headers: { authorization: `Bearer ${token}` },
+		data: { pattern, labels: [key] }
+	});
+	expect(asserted.status()).toBe(200);
+
+	await gotoAdmin(page, '/de/admin/facts');
+	const row = page.locator('[data-testid^="fact-row-"]').filter({ hasText: pattern });
+	await expect(row).toHaveCount(1);
+	const deleteId = (await row
+		.locator('summary[data-testid^="fact-delete-"]')
+		.getAttribute('data-testid'))!;
+
+	// The first press only opens the confirmation, which names what is lost.
+	await page.getByTestId(deleteId).click();
+	await expect(row).toContainText(
+		`Adressen unter ${pattern} erfüllen Zugangsregeln, die das Merkmal ${key} verlangen, danach nicht mehr`
+	);
+	await submitAndWait(page, `${deleteId}-confirm`, '?/delete');
+	await expect(page.locator('[data-testid^="fact-row-"]').filter({ hasText: pattern })).toHaveCount(
+		0
+	);
+
+	const read = await request.get(`/api/v2/facts?pattern=${pattern}`, {
+		headers: { authorization: `Bearer ${token}` }
+	});
+	expect(await read.json()).toMatchObject({ labels: [] });
+});

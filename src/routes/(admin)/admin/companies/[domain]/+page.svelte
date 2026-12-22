@@ -35,7 +35,7 @@
 							{person.name}
 						{/if}
 					</dt>
-					<dd>{person.email} · {formatDay(person.firstSeenAt, data.locale)}</dd>
+					<dd>{person.email}, {formatDay(person.firstSeenAt, data.locale)}</dd>
 				{/each}
 			</DescriptionList>
 		{/if}
@@ -51,7 +51,7 @@
 					<dd>
 						<GrantStateBadge state={grant.state} />
 						{#if grant.expiresAt}
-							· {formatDay(grant.expiresAt, data.locale)}
+							<span class="ml-2">{formatDay(grant.expiresAt, data.locale)}</span>
 						{/if}
 					</dd>
 				{/each}
@@ -75,9 +75,11 @@
 				{#each data.detail.downloads as download (`${download.requesterId}-${download.documentId}-${download.at.toISOString()}`)}
 					<dt>{download.slug}</dt>
 					<dd>
-						{download.requesterName} · {formatDateTime(download.at, data.locale)}
-						{#if download.version !== null}
-							· {m.documents_version({ version: download.version })}
+						{download.requesterName}, {formatDateTime(
+							download.at,
+							data.locale
+						)}{#if download.version !== null},
+							{m.documents_version({ version: download.version })}
 						{/if}
 					</dd>
 				{/each}

@@ -8,6 +8,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -39,6 +40,7 @@
 			<ApiClientScopes
 				coverage={data.coverage}
 				labels={data.labels}
+				labelsHref={localizePath('/admin/labels', data.locale)}
 				error={form?.field === 'scopes' && form?.message === 'strong_unconfirmed'
 					? m.admin_api_client_strong_unconfirmed()
 					: null}

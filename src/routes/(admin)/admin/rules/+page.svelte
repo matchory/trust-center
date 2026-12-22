@@ -4,6 +4,7 @@
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -55,7 +56,9 @@
 		{:else if key === 'tiers'}
 			<!-- Only `auto_approve` reads the tier set; showing it elsewhere would
 			     suggest it decides something. -->
-			{row.action === 'auto_approve' && row.tiers.length > 0 ? row.tiers.join(', ') : '—'}
+			{row.action === 'auto_approve' && row.tiers.length > 0
+				? row.tiers.map((tier) => tierLabel(tier, 'list')).join(', ')
+				: '—'}
 		{:else if key === 'priority'}{row.priority}
 		{:else if key === 'note'}{row.note ?? ''}{/if}
 	{/snippet}

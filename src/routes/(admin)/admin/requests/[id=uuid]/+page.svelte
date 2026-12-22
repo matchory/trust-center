@@ -41,8 +41,8 @@
 
 	/**
 	 * A3's header is a sentence of provenance rather than a name and a date:
-	 * *Received … · email verified … · waiting 2 d 4 h · no matching access rule,
-	 * so it came to review.* Each clause answers a question an approver asks
+	 * *Received …, email verified …, waiting 2 d 4 h, no matching access rule,
+	 * so it came to review.* Joined by commas: no middle dots (the owner's ruling). Each clause answers a question an approver asks
 	 * before deciding, and the last one is why this request reached a human at
 	 * all.
 	 *
@@ -55,7 +55,7 @@
 		const parts = [
 			m.admin_request_received_at({ at: formatDateTime(data.request.createdAt, data.locale) })
 		];
-		if (!data.arrival) return parts.join(' · ');
+		if (!data.arrival) return parts.join(', ');
 
 		parts.push(
 			m.admin_request_verified_at({ at: formatDateTime(data.arrival.verifiedAt, data.locale) })
@@ -83,7 +83,7 @@
 					: m.admin_request_arrival_rule_deleted()
 		);
 
-		return parts.join(' · ');
+		return parts.join(', ');
 	});
 
 	// §7.2: the resolved date is shown only when it is knowable. With something
@@ -107,7 +107,7 @@
 		     rebuilds (`REDESIGN-STRUCTURAL-GAPS`) — so they land in the list that
 		     exists, instead of leaving the page with no name on it. -->
 		<dt>{m.admin_requester()}</dt>
-		<dd>{data.request.name} · {data.request.company}</dd>
+		<dd>{data.request.name}, {data.request.company}</dd>
 
 		<dt>{m.admin_status()}</dt>
 		<dd data-testid="request-detail-status">
@@ -163,8 +163,9 @@
 			{#each data.history as event (event.id)}
 				<li class="grid gap-0.5">
 					<span>{event.sentence}</span>
-					<span class="text-ink-muted">
-						{formatDate(event.at, data.locale)} · <AuditActionName action={event.action} />
+					<span class="flex flex-wrap gap-x-3 text-ink-muted">
+						<span>{formatDate(event.at, data.locale)}</span>
+						<AuditActionName action={event.action} />
 					</span>
 				</li>
 			{:else}

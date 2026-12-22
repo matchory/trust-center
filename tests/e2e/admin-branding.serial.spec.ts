@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { setting } from '../../src/lib/server/db/schema';
+import { auditEvent, setting } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -150,6 +150,20 @@ test('the page says what branding does not affect', async ({ page }) => {
 	await expect(page.getByTestId('branding-affects')).toContainText('Verwaltungsbereich');
 });
 
+test('the heading hint names the heading the portal would show', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/settings/branding');
+
+	// The real result, never a bracketed placeholder that, with the default
+	// name, would have read "Trust Center Trust Center".
+	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
+	const name = (row?.value as { organizationName?: string } | undefined)?.organizationName;
+	const expected = !name || name === 'Trust Center' ? 'Trust Center' : `${name} Trust Center`;
+	await expect(
+		page.getByText(`Bleibt das Feld leer, lautet die Überschrift „${expected}“.`).first()
+	).toBeVisible();
+});
+
 test('a colour that no text can sit on is refused, and nothing is saved', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/settings/branding');
@@ -199,9 +213,20 @@ test('saving twice keeps every theme field', async ({ page }) => {
 
 	// A second save from a fresh load, touching nothing: what the form shows is
 	// what the first save stored, and the second must not reset any of it.
+	const brandingEvents = async () =>
+		(
+			await db
+				.select({ id: auditEvent.id })
+				.from(auditEvent)
+				.where(eq(auditEvent.action, 'settings.branding.updated'))
+		).length;
+	const eventsBefore = await brandingEvents();
 	await gotoAdmin(page, '/de/admin/settings/branding');
 	await page.getByTestId('branding-save').click();
 	await expect(page.getByTestId('branding-saved')).toBeVisible();
+	// It renewed security.txt (below) and changed nothing else, so the log
+	// gains no "changed the appearance settings, 0 changes".
+	expect(await brandingEvents()).toBe(eventsBefore);
 
 	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
 	expect(row?.value).toMatchObject({

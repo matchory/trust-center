@@ -307,6 +307,16 @@ export const ruleSchema = z.object({
 export type RuleInput = z.output<typeof ruleSchema>;
 
 /**
+ * The tiers a form's rule is stored with: only automatic approval reads them.
+ * The console hides the boxes for the other decisions, and a box still ticked
+ * under the hidden field is still posted; read through this, it is neither
+ * stored nor recorded as part of a rule that never uses it.
+ */
+export function postedTiers(action: FormDataEntryValue | null, tiers: string[]): string[] {
+	return action === 'auto_approve' ? tiers : [];
+}
+
+/**
  * Listed in the order `matchRule` considers them, so the page reads the way the
  * evaluation runs. The tie-break is more specific than "then by pattern", but
  * showing the priority order is what an operator needs to see.

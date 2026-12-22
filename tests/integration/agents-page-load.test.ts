@@ -21,6 +21,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		// The page is the agent surface's: with both switches off it answers 404.
+		MCP_ENABLED: 'true',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'agents-page-load-'))
 	});
 });

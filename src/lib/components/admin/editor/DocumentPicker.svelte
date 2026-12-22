@@ -176,7 +176,8 @@
 		<div id="{uid}-panel" hidden={!open} class="grid gap-2">
 			<Input
 				id="{uid}-search"
-				bind:value={query}
+				value={query}
+				oninput={(event) => (query = event.currentTarget.value)}
 				type="search"
 				aria-label={m.admin_evidence_search()}
 				placeholder={m.admin_evidence_search()}

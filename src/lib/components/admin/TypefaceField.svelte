@@ -389,8 +389,9 @@
 								autocomplete="off"
 								placeholder={m.admin_branding_font_google_placeholder()}
 								class="w-full"
-								bind:value={query}
-								oninput={() => {
+								value={query}
+								oninput={(event) => {
+									query = event.currentTarget.value;
 									open = true;
 									active = -1;
 									if (chosen !== null && query !== chosen) chosen = null;

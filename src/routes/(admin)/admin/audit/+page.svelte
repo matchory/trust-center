@@ -136,7 +136,7 @@
      a client cannot choose for itself. -->
 {#snippet actorCell(row: Row)}{actorTypeLabel(row.actorType)}{#if row.actorClientHost}
 		<span class="text-ink-muted">
-			· {m.admin_audit_through_agent({ host: row.actorClientHost })}
+			({m.admin_audit_through_agent({ host: row.actorClientHost })})
 		</span>{/if}{/snippet}
 
 <!-- A5 draws the subject as a **sentence** — `l.reiter revoked

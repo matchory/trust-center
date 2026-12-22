@@ -113,6 +113,35 @@ const EMPTY_LISTS = [
 	}
 ];
 
+test('the overview with no request yet shows the empty queue and a neutral tile', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin');
+
+	// The queue's own empty state rather than segment pills over "nothing in
+	// this view", and the waiting tile is not filled to report zero.
+	await expect(page.getByTestId('overview-requests-empty')).toContainText('Noch keine Anfragen');
+	await expect(page.getByTestId('overview-tile-waiting')).toHaveAttribute('data-tone', 'neutral');
+	await expect(page.getByTestId('overview-tile-waiting')).toContainText('0');
+});
+
+test('with no standard agreement, the invite cannot offer the NDA tier and says why', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/grants/new');
+
+	// The reason arrives, with the way to fix it; the box it explains is off.
+	const reason = page.getByTestId('invite-no-default');
+	await expect(reason).toContainText('Es ist keine Standardvereinbarung festgelegt');
+	await expect(reason.getByRole('link')).toHaveAttribute('href', '/de/admin/settings/access');
+	const nda = page.getByTestId('invite-tier-nda');
+	await expect(nda).toBeDisabled();
+	await expect(nda).toHaveAttribute('aria-describedby', 'invite-no-default');
+	await expect(page.getByTestId('invite-tier-request')).toBeEnabled();
+});
+
 test('every empty list says what it is for, with no table', async ({ page }) => {
 	await signInAsAdmin(page);
 

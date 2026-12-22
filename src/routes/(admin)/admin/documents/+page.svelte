@@ -362,7 +362,8 @@
 		<SegmentedFilter {segments} active={data.segment} testIdPrefix="documents-segment" />
 		<Input
 			data-testid="documents-search"
-			bind:value={query}
+			value={query}
+			oninput={(event) => (query = event.currentTarget.value)}
 			placeholder={m.admin_search()}
 			class="w-64"
 		/>

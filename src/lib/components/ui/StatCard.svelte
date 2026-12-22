@@ -55,6 +55,7 @@
 	this={href ? 'a' : 'div'}
 	{...rest}
 	{href}
+	data-tone={tone}
 	class="grid content-start gap-2 rounded-xl border p-5 {SURFACE[tone]}{className
 		? ` ${className}`
 		: ''}"

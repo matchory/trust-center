@@ -145,7 +145,17 @@ export type RowAction = {
 			/** A2's `Review` is a button and its `Open →` a link; only a lone action shows it. */
 			kind?: 'button' | 'link';
 	  }
-	| { action: string; fields: Record<string, string>; tone?: 'danger' }
+	| {
+			action: string;
+			fields: Record<string, string>;
+			tone?: 'danger';
+			/**
+			 * What is lost, for an action that loses something: the entry then
+			 * opens a confirmation with this sentence and the confirming submit
+			 * (`{testId}-confirm`) rather than posting on the first press.
+			 */
+			confirm?: string;
+	  }
 );
 
 /** The class that hides a column below its breakpoint. Static strings, because

@@ -35,5 +35,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 })
 	]);
 
-	return { ...snapshot, requests, segment };
+	// Whether any request exists at all, asked only when this segment is empty:
+	// with none anywhere the table gives way to the queue's own empty state,
+	// where segment pills over "nothing in this view" would suggest a filter is
+	// hiding something.
+	const anyRequest =
+		requests.length > 0 || (await listRequestsForAdmin(db, { limit: 1 })).length > 0;
+
+	return { ...snapshot, requests, segment, anyRequest };
 };

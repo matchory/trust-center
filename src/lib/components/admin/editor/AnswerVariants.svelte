@@ -193,7 +193,8 @@
 			<Input
 				id="{uid}-question"
 				name="variantQuestion"
-				bind:value={draft}
+				value={draft}
+				oninput={(event) => (draft = event.currentTarget.value)}
 				maxlength={max}
 				aria-label={m.admin_answer_variant_question()}
 				placeholder={m.admin_placeholder_variant()}

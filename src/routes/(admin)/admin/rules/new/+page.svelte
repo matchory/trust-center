@@ -24,7 +24,7 @@
 
 <PageHeader title={m.admin_new_rule_title()} />
 
-<form method="POST" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
+<form method="POST" use:enhance={guardSubmit} class="group/rule grid max-w-lg gap-4">
 	<Panel>
 		<div class="grid gap-4">
 			<Field label={m.admin_rule_pattern()}>
@@ -35,14 +35,21 @@
 			<Field label={m.admin_rule_action()}>
 				<Select data-testid="rule-action" name="action">
 					{#each ACCESS_RULE_ACTIONS as action (action)}
-						<option value={action} selected={action === 'review'}>
+						<option
+							value={action}
+							selected={action === 'review'}
+							data-reveals={action === 'auto_approve' ? 'tiers' : undefined}
+						>
 							{ACTION_LABEL[action]?.() ?? action}
 						</option>
 					{/each}
 				</Select>
 			</Field>
 
-			<fieldset class="grid gap-1">
+			<!-- Only for automatic approval, the one decision the tiers bound: shown
+			     by CSS (`:has`) as the decision is chosen, so it follows the select on
+			     the server's HTML and without JavaScript too. -->
+			<fieldset class="hidden gap-1 group-has-[[data-reveals=tiers]:checked]/rule:grid">
 				<legend class="text-sm font-medium">{m.admin_rule_tiers()}</legend>
 				{#each SCOPE_TIERS as tier (tier)}
 					<label class="flex items-center gap-2 text-sm">

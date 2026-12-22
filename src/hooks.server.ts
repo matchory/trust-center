@@ -273,9 +273,16 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// §Identity and OAuth): then every path they use answers as if it did not
 	// exist, before any session or database work, and a deployment that never
 	// connects one carries none of the surface.
-	if (agentRefused(route.path, event.route.id, getConfig())) {
-		return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
-	}
+	// The console's Agents page, read by a signed-in person, is the one
+	// exception: it is answered below, once the session is known, by the page's
+	// own 404 in the console's shell rather than a bare English "Not found". By
+	// the route the router matched, as the gate is; never a write, and never
+	// anyone without a session.
+	const agentsOff = agentRefused(route.path, event.route.id, getConfig());
+	const consoleAgentsRead =
+		event.route.id === '/(admin)/admin/agents' &&
+		(event.request.method === 'GET' || event.request.method === 'HEAD');
+	if (agentsOff && !consoleAgentsRead) return agentSurfaceNotFound();
 
 	// Past the gate, so a deployment with agents off answers a preflight as it
 	// answers everything else there; before any session work, which a
@@ -320,6 +327,8 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 		}
 	}
+
+	if (agentsOff && !event.locals.staff) return agentSurfaceNotFound();
 
 	// A form action and a `+server.ts` handler both run without the console
 	// layout's load, so its redirect guards pages that are read and nothing that
@@ -509,6 +518,11 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
  * around `resolve` inside `handleRequest` — the rule CLAUDE.md states, and whose
  * breach shows up as SSR translations silently falling back to the base locale.
  */
+/** What an agent path answers while its switch is off: as if it did not exist. */
+function agentSurfaceNotFound(): Response {
+	return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+}
+
 export const handle: Handle = async (input) => {
 	const routeId = input.event.route.id;
 	const method = input.event.request.method;
