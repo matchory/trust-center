@@ -121,6 +121,7 @@ export const actions: Actions = {
 				ids,
 				expected.data.length > 0 ? expected.data : undefined
 			);
+			if (outcome === 'unchanged') return true;
 			if (outcome !== 'done') return false;
 			// About the list, not one group: no subject id, and no name.
 			await recordEvent(tx, {

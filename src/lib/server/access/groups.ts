@@ -237,7 +237,8 @@ export async function existingDocumentIds(db: Db, ids: readonly string[]): Promi
  * Writes `position = index` for each id, if `ids` is every group, each once,
  * and `expected` (the order the page loaded, when given) is the order as it
  * stands; otherwise writes nothing and says why: `stale` when somebody
- * reordered meanwhile, `mismatch` when a group was added or deleted.
+ * reordered meanwhile, `mismatch` when a group was added or deleted, and
+ * `unchanged` when it is the order that stands, so nothing is recorded for it.
  *
  * Every group row is locked first, in id order, which no write changes, so
  * two reorders queue on the same first row, and the order is read and
@@ -251,7 +252,7 @@ export async function reorderGroups(
 	db: Db,
 	ids: readonly string[],
 	expected?: readonly string[]
-): Promise<'done' | 'stale' | 'mismatch'> {
+): Promise<'done' | 'unchanged' | 'stale' | 'mismatch'> {
 	await db
 		.select({ id: accessGroup.id })
 		.from(accessGroup)
@@ -269,6 +270,7 @@ export async function reorderGroups(
 	const every = new Set(order);
 	if (ids.length !== every.size || new Set(ids).size !== ids.length) return 'mismatch';
 	if (!ids.every((id) => every.has(id))) return 'mismatch';
+	if (ids.every((id, i) => order[i] === id)) return 'unchanged';
 	for (const [position, id] of ids.entries()) {
 		await db.update(accessGroup).set({ position }).where(eq(accessGroup.id, id));
 	}

@@ -932,20 +932,23 @@ export const reorderDocumentsOp = defineOperation({
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
 		requireEvery(input.ids, order, 'ids', EVERY_DOCUMENT);
-		await reorderDocuments(ctx.db, input.categoryId, input.ids);
-		await recordEvent(ctx.db, {
-			action: 'document.reordered',
-			actor: actorToAudit(ctx.actor),
-			subjectType: 'document_category',
-			subjectId: input.categoryId,
-			ip: ctx.ip,
-			ua: ctx.ua,
-			meta: {
-				name: auditName(await categoryNames(ctx.db, input.categoryId)),
-				ids: input.ids,
-				...ctx.confirmation
-			}
-		});
+		// The order that stands: nothing is written, and above all no event.
+		if (!sameOrder(input.ids, order)) {
+			await reorderDocuments(ctx.db, input.categoryId, input.ids);
+			await recordEvent(ctx.db, {
+				action: 'document.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'document_category',
+				subjectId: input.categoryId,
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: {
+					name: auditName(await categoryNames(ctx.db, input.categoryId)),
+					ids: input.ids,
+					...ctx.confirmation
+				}
+			});
+		}
 		return (await listDocumentsForAdmin(ctx.db))
 			.filter((row) => row.categoryId === input.categoryId)
 			.map(withIsoUpdatedAt);

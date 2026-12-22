@@ -474,16 +474,19 @@ export const reorderCertificationsOp = defineOperation({
 			throw new OpError('conflict', { field: 'expectedOrder' });
 		}
 		requireEvery(input.ids, order, 'ids', EVERY_CERTIFICATION);
-		await reorderCertifications(ctx.db, input.ids);
-		// About the list, not one certification: no subject id, and no name.
-		await recordEvent(ctx.db, {
-			action: 'certification.reordered',
-			actor: actorToAudit(ctx.actor),
-			subjectType: 'certification',
-			ip: ctx.ip,
-			ua: ctx.ua,
-			meta: { ids: input.ids, ...ctx.confirmation }
-		});
+		// The order that stands: nothing is written, and above all no event.
+		if (!sameOrder(input.ids, order)) {
+			await reorderCertifications(ctx.db, input.ids);
+			// About the list, not one certification: no subject id, and no name.
+			await recordEvent(ctx.db, {
+				action: 'certification.reordered',
+				actor: actorToAudit(ctx.actor),
+				subjectType: 'certification',
+				ip: ctx.ip,
+				ua: ctx.ua,
+				meta: { ids: input.ids, ...ctx.confirmation }
+			});
+		}
 		return (await listCertificationsForAdmin(ctx.db)).map((row) => ({
 			...withIsoUpdatedAt(row),
 			validFrom: day(row.validFrom),
