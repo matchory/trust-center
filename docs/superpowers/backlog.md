@@ -77,6 +77,16 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   not reproduced. What to do: read the links again under the document's lock, and start over when
   one is new.
 
+- **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
+  day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with
+  the deadline, but reads the mapping, the version in force and the acceptance scope as they are when
+  it runs, at most one `grants:remind` run (6 hours) after the deadline. If an operator publishes a
+  new version, moves a group to another agreement or narrows the scope in between, a grant accepted
+  in time is closed; if they take the agreement away, one never accepted starts. Decided 2026-12-22:
+  none of the three keeps a history to read. What to do, if it ever matters: record the verdict's
+  inputs when the deadline passes, or activate at acceptance for everybody a colleague's acceptance
+  covers.
+
 - **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
   waiver is a choice on the decision (`src/lib/server/access/requests.ts`); a live grant that owes
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
@@ -239,8 +249,9 @@ derivation.
   start is an `access_grant.activated` event, and one the job makes is mailed.
 - An agreement with no version in force is asked of nobody: no to-do, no link, no reminder. The
   documents behind it show as not available right now, and the console says "Blocked".
-- A deadline that passed while the holder could have signed stays passed, whatever is accepted
-  afterwards.
+- A passed deadline is judged by when each agreement was accepted (`waitingVerdict` in
+  `nda/waiting.ts`): accepted in time, the grant starts whenever that is noticed; an agreement that
+  could be accepted and was not, in time, closes it; otherwise the deadline moves on.
 
 ### Closed 2026-12-20
 

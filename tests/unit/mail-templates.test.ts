@@ -200,6 +200,20 @@ describe('the sender and the links a reader acts on', () => {
 		}
 	});
 
+	it('tells an invitee that their access has begun, and asks for nothing', () => {
+		const mail = render('access_started', 'en', { ...SAMPLE, linkTtlMinutes: 30 });
+		expect(mail.text).toContain('2 documents until Dec 1, 2026');
+		expect(mail.text).toContain(SAMPLE.url);
+		expect(mail.text).toContain('valid for 30 minutes');
+		// Once the link is spent, where the next one comes from.
+		expect(mail.text).toContain('https://trust.example/en/request?resume=1');
+		for (const locale of ['de', 'en'] as const) {
+			const { text } = render('access_started', locale, { ...SAMPLE, documentCount: 1 });
+			expect(text).not.toMatch(/agree|accept|Vereinbarung|zustimm|request has|Anfrage wurde/i);
+			expect(text).toMatch(/one document|ein Dokument/);
+		}
+	});
+
 	it('states the exact link lifetime, the row’s own before the deployment’s', () => {
 		for (const id of [
 			'verify_request',
@@ -207,7 +221,8 @@ describe('the sender and the links a reader acts on', () => {
 			'request_approved',
 			'request_acceptance_required',
 			'subscription_confirm',
-			'invite'
+			'invite',
+			'access_started'
 		] as const) {
 			for (const locale of ['de', 'en'] as const) {
 				expect(render(id, locale, SAMPLE).text, `${id}/${locale}`).toMatch(/30 minute/i);

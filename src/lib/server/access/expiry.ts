@@ -2,7 +2,8 @@ import { and, asc, eq, gt, inArray, isNull, lte, sql, type SQL } from 'drizzle-o
 import { countGrantDocuments } from './grants';
 import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
-import { grantAgreements, type GrantAgreements } from '../nda/acceptance';
+import { grantAgreements } from '../nda/acceptance';
+import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
 import { issueMagicLink } from '../identity/magic-link';
 import { localizePath } from '../../i18n/locale';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
@@ -111,24 +112,40 @@ function grantIsWaiting(): SQL {
 }
 
 /**
- * Whether a waiting grant waits on its holder: at least one agreement is owed
- * now, is not accepted, and can be accepted. Only then may a reminder say one
- * still needs their consent. A grant whose documents ask for nothing, are
- * unpublished, or need an agreement with no version in force is waiting on the
- * operator.
+ * `waitingVerdict` for these grants, today's reading of what each owes. The
+ * reminder, the closing sweep and the postponement each act on one verdict, so
+ * no grant can be told to sign, closed and kept at once.
  */
-function waitsOnHolder(agreements: GrantAgreements | undefined): boolean {
-	return agreements?.owed.some((row) => row.signable && !row.accepted) ?? false;
-}
+async function verdicts(
+	db: Db,
+	grants: readonly { id: string; acceptanceDueAt: Date | null }[],
+	options: { locales: readonly string[] }
+): Promise<Map<string, WaitingVerdict>> {
+	if (grants.length === 0) return new Map();
 
-/**
- * Whether a grant past its deadline lapsed: it owes an agreement that can be
- * accepted. Accepted by now or not makes no difference. The holder could have
- * signed while the deadline ran, and an acceptance given afterwards — through
- * another grant, or by a colleague under domain scope — does not revive it.
- */
-function lapsedAtDeadline(agreements: GrantAgreements | undefined): boolean {
-	return agreements?.owed.some((row) => row.signable) ?? false;
+	const now = new Date();
+	const agreements = await grantAgreements(
+		db,
+		inArray(
+			accessGrant.id,
+			grants.map((grant) => grant.id)
+		),
+		options
+	);
+	return new Map(
+		grants.map((grant) => [
+			grant.id,
+			waitingVerdict(
+				{
+					// `access_grant_inert_check` guarantees one on a waiting grant.
+					acceptanceDueAt: grant.acceptanceDueAt!,
+					deliverable: agreements.get(grant.id)?.deliverable ?? 0,
+					owed: agreements.get(grant.id)?.owed ?? []
+				},
+				now
+			)
+		])
+	);
 }
 
 /**
@@ -179,8 +196,8 @@ async function updateWaiting(
  * its term unstarted. Staff end it by revoking it, and a purged requester's is
  * left to lapse: there is nobody to keep it for.
  *
- * A deadline that passed while the holder could have signed stays passed
- * (`lapsedAtDeadline`); `closeUnacceptedGrants` ends that grant.
+ * Only that verdict (`waitingVerdict`): a grant that may start is started, and
+ * one whose holder let the deadline pass is ended by `closeUnacceptedGrants`.
  *
  * The new deadline is the acceptance window after the reminder window, not from
  * now. So the grant leaves this query until the acceptance window is over,
@@ -188,9 +205,6 @@ async function updateWaiting(
  * the next move still leaves its holder the reminder window, less at most one
  * run of the job. The reminder's stamp goes with the old deadline, or the new
  * one would pass unannounced.
- *
- * Runs before activation, so a grant that came to owe nothing around its
- * deadline starts instead of being refused as too late.
  */
 export async function postponeUnaskedDeadlines(
 	db: Db,
@@ -199,7 +213,7 @@ export async function postponeUnaskedDeadlines(
 	const due = await db
 		.select({
 			id: accessGrant.id,
-			passed: sql<boolean>`${accessGrant.acceptanceDueAt} <= now()`
+			acceptanceDueAt: accessGrant.acceptanceDueAt
 		})
 		.from(accessGrant)
 		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
@@ -213,20 +227,8 @@ export async function postponeUnaskedDeadlines(
 				)
 			)
 		);
-	if (due.length === 0) return { postponed: 0 };
-
-	const agreements = await grantAgreements(
-		db,
-		inArray(
-			accessGrant.id,
-			due.map((row) => row.id)
-		),
-		options
-	);
-	const unasked = due.filter((row) => {
-		const grant = agreements.get(row.id);
-		return row.passed ? !lapsedAtDeadline(grant) : !waitsOnHolder(grant);
-	});
+	const verdict = await verdicts(db, due, options);
+	const unasked = due.filter((row) => verdict.get(row.id) === 'postpone');
 
 	return {
 		postponed: await updateWaiting(
@@ -254,7 +256,7 @@ export async function postponeUnaskedDeadlines(
  * would later end with no warning — for every grant that went through an
  * agreement, with nothing failing and nothing logged.
  *
- * Only to a holder who owes an agreement they can accept now (`waitsOnHolder`):
+ * Only to a holder who has an agreement to accept (`waitingVerdict`'s `wait`):
  * the mail says one still needs their consent.
  */
 export async function sendAcceptanceReminders(
@@ -287,17 +289,12 @@ export async function sendAcceptanceReminders(
 			)
 		);
 
-	if (candidates.length === 0) return { queued: 0 };
-
-	const agreements = await grantAgreements(
+	const verdict = await verdicts(
 		db,
-		inArray(
-			accessGrant.id,
-			candidates.map((row) => row.grantId)
-		),
+		candidates.map((row) => ({ id: row.grantId, acceptanceDueAt: row.acceptanceDueAt })),
 		options
 	);
-	const due = candidates.filter((row) => waitsOnHolder(agreements.get(row.grantId)));
+	const due = candidates.filter((row) => verdict.get(row.grantId) === 'wait');
 
 	for (const row of due) {
 		await enqueueEmail(db, {
@@ -331,7 +328,7 @@ export async function sendAcceptanceReminders(
  * "approved and never accepted" is a funnel signal, and reconstructing it later
  * from the absence of other rows is not the same thing.
  *
- * Only a grant its holder could have signed for is closed (`lapsedAtDeadline`):
+ * Only a grant whose holder let the deadline pass (`waitingVerdict`'s `close`):
  * "approved and never accepted" is untrue of one that nobody could accept. What
  * happens to those is `postponeUnaskedDeadlines`.
  */
@@ -342,18 +339,15 @@ export async function closeUnacceptedGrants(
 	// Not re-closed (`grantIsWaiting`): the first sweep is when the approval
 	// actually ended.
 	const passed = await db
-		.select({ id: accessGrant.id })
+		.select({ id: accessGrant.id, acceptanceDueAt: accessGrant.acceptanceDueAt })
 		.from(accessGrant)
 		.where(and(grantIsWaiting(), lte(accessGrant.acceptanceDueAt, sql`now()`)));
-	if (passed.length === 0) return { closed: 0 };
-
-	const ids = passed.map((row) => row.id);
-	const agreements = await grantAgreements(db, inArray(accessGrant.id, ids), options);
+	const verdict = await verdicts(db, passed, options);
 
 	return {
 		closed: await updateWaiting(
 			db,
-			ids.filter((id) => lapsedAtDeadline(agreements.get(id))),
+			passed.flatMap((row) => (verdict.get(row.id) === 'close' ? [row.id] : [])),
 			{ closedAt: new Date() }
 		)
 	};
@@ -364,10 +358,10 @@ export async function closeUnacceptedGrants(
  * they signed nothing and opened nothing, and the last mail they had may say the
  * documents stay closed.
  *
- * Two existing templates say exactly what is true here. A grant that answered a
- * request gets the approval mail ("approved", how many documents, until when,
- * a link); one that came from an invitation answered no request, and gets the
- * invitation again, whose every sentence still holds.
+ * A grant that answered a request gets the approval mail, which says exactly
+ * this: approved, how many documents, until when, a link. One that came from an
+ * invitation answered no request, and the invitation would speak of an
+ * agreement still to come, so it has a mail of its own.
  */
 export async function announceStartedGrant(
 	db: Db,
@@ -395,7 +389,7 @@ export async function announceStartedGrant(
 	});
 	await enqueueEmail(db, {
 		to: grant.email,
-		template: grant.requestId ? 'request_approved' : 'invite',
+		template: grant.requestId ? 'request_approved' : 'access_started',
 		locale: grant.locale,
 		payload: {
 			url: `${options.baseUrl}${localizePath(

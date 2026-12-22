@@ -1,42 +1,11 @@
-import { and, asc, eq, gt, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
 import { accessGrant, accessGrantAcceptance, requester } from '../db/schema';
-import { owedAgreements } from '../access/grants';
 import { recordEvent } from '../audit';
-import { validAcceptance } from './acceptance';
+import { grantAgreements } from './acceptance';
 import { acceptanceScope } from './settings';
+import { isActivatable } from './waiting';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
-
-/**
- * The predicate in full (§7.4). "Every requirement satisfied" is not
- * sufficient: three of these clauses exist to stop activation *resurrecting* a
- * grant that ended for some other reason, and one to stop it starting a term in
- * which nothing can be downloaded: a grant whose documents are all unpublished
- * or unresolvable owes nothing either (`owedAgreements`). Each has a named failure it prevents,
- * stated in `tests/unit/nda-activation.test.ts`.
- */
-export function isActivatable(
-	grant: {
-		expiresAt: Date | null;
-		revokedAt: Date | null;
-		closedAt: Date | null;
-		acceptanceDueAt: Date | null;
-		required: readonly string[];
-		/** Published documents the grant could deliver. */
-		deliverable: number;
-	},
-	satisfied: ReadonlySet<string>,
-	now: Date
-): boolean {
-	if (grant.expiresAt !== null) return false;
-	if (grant.revokedAt !== null) return false;
-	if (grant.closedAt !== null) return false;
-	if (grant.acceptanceDueAt === null || grant.acceptanceDueAt <= now) return false;
-
-	if (grant.deliverable === 0) return false;
-
-	return grant.required.every((templateId) => satisfied.has(templateId));
-}
 
 /**
  * Start the clock on every grant of this requester's whose agreements are now
@@ -66,14 +35,6 @@ export async function activateGrants(
 ): Promise<{ activated: string[] }> {
 	const now = options.now ?? new Date();
 
-	const [person] = await db
-		.select({ companyDomain: requester.companyDomain })
-		.from(requester)
-		.where(eq(requester.id, requesterId))
-		.limit(1);
-
-	if (!person) return { activated: [] };
-
 	// Only inert grants can activate, so the query asks for exactly those. The
 	// rest of the predicate is re-applied in JS, where it is readable and where
 	// its unit tests can reach it.
@@ -97,40 +58,22 @@ export async function activateGrants(
 	// What each owes under the current mapping, as the download gate will ask
 	// once it runs: an inert grant activates on accepting the agreement its
 	// documents require today, not the one recorded when it was decided.
-	const owed = await owedAgreements(
+	const agreements = await grantAgreements(
 		db,
 		inArray(
 			accessGrant.id,
 			grants.map((grant) => grant.id)
-		)
+		),
+		{ locales: options.locales, scope: options.scope }
 	);
-
-	// One lookup per distinct template, not per grant: two inert grants of the
-	// same requester routinely require the same agreement.
-	const satisfied = new Set<string>();
-	const acceptanceByTemplate = new Map<string, string>();
-
-	for (const templateId of new Set([...owed.values()].flatMap((grant) => grant.owed))) {
-		const held = await validAcceptance(db, {
-			requesterId,
-			companyDomain: person.companyDomain,
-			templateId,
-			scope: options.scope,
-			locales: options.locales
-		});
-
-		if (!held) continue;
-		satisfied.add(templateId);
-		acceptanceByTemplate.set(templateId, held.acceptanceId);
-	}
 
 	const activatable = grants
 		.map((grant) => ({
 			...grant,
-			required: owed.get(grant.id)?.owed ?? [],
-			deliverable: owed.get(grant.id)?.deliverable ?? 0
+			owed: agreements.get(grant.id)?.owed ?? [],
+			deliverable: agreements.get(grant.id)?.deliverable ?? 0
 		}))
-		.filter((grant) => isActivatable(grant, satisfied, now));
+		.filter((grant) => isActivatable(grant, now));
 
 	if (activatable.length === 0) return { activated: [] };
 
@@ -138,8 +81,16 @@ export async function activateGrants(
 
 	await db.transaction(async (tx) => {
 		for (const grant of activatable) {
-			// The clock starts now, not at approval: a prospect who took a week to
-			// read the agreement does not lose a week of access (P3.1).
+			// The last thing accepted, and so what the deadline is held against.
+			const lastAccepted = grant.owed.reduce<Date | null>(
+				(latest, { acceptedAt }) =>
+					acceptedAt && (!latest || acceptedAt > latest) ? acceptedAt : latest,
+				null
+			);
+
+			// The clock starts now, not at approval and not at the deadline: a
+			// prospect who took a week to read the agreement does not lose a week of
+			// access (P3.1).
 			const [started] = await tx
 				.update(accessGrant)
 				.set({
@@ -147,14 +98,21 @@ export async function activateGrants(
 					acceptanceDueAt: null
 				})
 				// Re-stated rather than trusted from the read above: two concurrent
-				// activations of the same grant must not both write a clock, and a
-				// grant revoked or closed since the read must not get one.
+				// activations of the same grant must not both write a clock, a grant
+				// revoked or closed since the read must not get one, and the deadline
+				// must still be one these acceptances met.
 				.where(
 					and(
 						eq(accessGrant.id, grant.id),
 						isNull(accessGrant.expiresAt),
 						isNull(accessGrant.revokedAt),
-						isNull(accessGrant.closedAt)
+						isNull(accessGrant.closedAt),
+						lastAccepted
+							? or(
+									gt(accessGrant.acceptanceDueAt, now),
+									gte(accessGrant.acceptanceDueAt, lastAccepted)
+								)
+							: undefined
 					)
 				)
 				.returning({ id: accessGrant.id });
@@ -170,18 +128,13 @@ export async function activateGrants(
 				subjectId: started.id,
 				meta: {
 					termDays: grant.termDays,
-					reason: grant.required.length > 0 ? 'agreements_accepted' : 'no_agreement_needed',
-					templateIds: grant.required
+					reason: grant.owed.length > 0 ? 'agreements_accepted' : 'no_agreement_needed',
+					templateIds: grant.owed.map((agreement) => agreement.templateId)
 				}
 			});
 
 			const acceptanceIds = [
-				...new Set(
-					grant.required.flatMap((templateId) => {
-						const acceptanceId = acceptanceByTemplate.get(templateId);
-						return acceptanceId ? [acceptanceId] : [];
-					})
-				)
+				...new Set(grant.owed.flatMap(({ acceptanceId }) => (acceptanceId ? [acceptanceId] : [])))
 			];
 
 			if (acceptanceIds.length === 0) continue;
@@ -201,8 +154,9 @@ export async function activateGrants(
 
 /**
  * `activateGrants` for everybody with a grant still waiting: the job's call,
- * so a grant that stopped owing anything starts without its holder having to
- * look. A purged requester is nobody to start access for.
+ * so a grant that stopped owing anything, or whose agreement was accepted in
+ * time and noticed only now, starts without its holder having to look. A passed
+ * deadline therefore does not leave a grant out; `isActivatable` judges it. A purged requester is nobody to start access for.
  *
  * `onStarted` runs in the transaction that started the grant, so what it queues
  * and the start stand or fall together. One requester whose grants cannot be
@@ -227,7 +181,6 @@ export async function activateWaitingGrants(
 				isNull(accessGrant.expiresAt),
 				isNull(accessGrant.revokedAt),
 				isNull(accessGrant.closedAt),
-				gt(accessGrant.acceptanceDueAt, now),
 				isNull(requester.purgedAt)
 			)
 		)

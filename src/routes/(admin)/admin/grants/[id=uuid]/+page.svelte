@@ -17,8 +17,8 @@
 	// history once it passed unused. On a grant that waits for anything else the
 	// date asks nobody for anything, and the job moves it on.
 	let showsDeadline = $derived(
-		data.grant.state === 'unaccepted' ||
-			(data.current?.owed.some((row) => row.signable && !row.accepted) ?? false)
+		data.displayState === 'unaccepted' ||
+			(data.current?.owed.some((row) => row.signable && !row.acceptedAt) ?? false)
 	);
 </script>
 
@@ -98,7 +98,7 @@
 								<span class="text-sm font-medium">
 									{nameOf(agreement.names, data.locale, data.defaultLocale) ?? agreement.slug}
 								</span>
-								{#if agreement.accepted}
+								{#if agreement.acceptedAt}
 									<span class="text-sm text-ink-muted">{m.admin_grant_current_accepted()}</span>
 								{:else if agreement.signable}
 									<span class="text-sm text-ink-muted">{m.admin_grant_current_outstanding()}</span>

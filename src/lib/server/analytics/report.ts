@@ -78,6 +78,14 @@ function grantWording(
 	generatedAt: Date,
 	displayStates: GrantDisplayStates
 ): string {
+	// The agreement and its deadline only where the wait is the requester's: a
+	// grant that is about to start, or that the operator has to act on, is not
+	// one anybody failed to accept.
+	const shown = displayStates.get(grant.id);
+	if (shown === 'ready' || shown === 'undeliverable' || (shown === 'blocked' && !grant.expiresAt)) {
+		return 'not yet in force — it confers no access until its term starts';
+	}
+
 	// Each `!` below restates what the branch already guarantees: `grantState`
 	// returns `revoked` only for a revoked row, and `expired`/`active` only for
 	// one with an expiry.
@@ -89,11 +97,6 @@ function grantWording(
 		case 'active':
 			return `expires ${formatAt(grant.expiresAt!)}`;
 		case 'pending_acceptance':
-			// The agreement and its deadline only where the requester has one to
-			// accept; otherwise the wait is not theirs.
-			if ((displayStates.get(grant.id) ?? 'pending_acceptance') !== 'pending_acceptance') {
-				return 'not yet in force — it confers no access until its term starts';
-			}
 			return (
 				'not yet in force — it confers no access until the agreement is accepted' +
 				(grant.acceptanceDueAt ? `, due by ${formatAt(grant.acceptanceDueAt)}` : '')

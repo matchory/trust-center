@@ -16,6 +16,7 @@ import {
 	accessGrantAcceptance,
 	accessGrantDocument,
 	accessGroup,
+	accessRule,
 	auditEvent,
 	document,
 	documentCategory,
@@ -31,8 +32,18 @@ import { activateGrants } from '../../src/lib/server/nda/activation';
 import { grantRequirements, recordRequirements } from '../../src/lib/server/nda/requirements';
 import { settleWaitingGrants } from '../../src/lib/server/jobs';
 import { closeUnacceptedGrants, sendAcceptanceReminders } from '../../src/lib/server/access/expiry';
-import { defaultTemplateId, setDefaultTemplateId } from '../../src/lib/server/nda/settings';
-import { retireVersion } from '../../src/lib/server/nda/templates';
+import {
+	acceptanceScope,
+	defaultTemplateId,
+	setAcceptanceScope,
+	setDefaultTemplateId
+} from '../../src/lib/server/nda/settings';
+import {
+	createVersion,
+	publishVersion,
+	retireVersion,
+	setVersionBody
+} from '../../src/lib/server/nda/templates';
 import {
 	seedAgreement,
 	seedDocument,
@@ -40,6 +51,7 @@ import {
 	seedInertGrant,
 	seedRequest,
 	seedRequester,
+	seedRule,
 	seedStaff
 } from '../setup/fixtures';
 
@@ -493,10 +505,11 @@ describe('the job, around the acceptance deadline', () => {
 			await settle();
 			expect(await mails(requesterId)).toMatchObject([
 				{
-					template: 'invite',
+					template: 'access_started',
 					locale: 'de',
 					payload: {
 						documentCount: 1,
+						expiresAt: started.expiresAt!.toISOString().slice(0, 10),
 						linkTtlMinutes: 30,
 						url: expect.stringMatching(/^https:\/\/trust\.example\/de\/access\/verify\?token=.+/)
 					}
@@ -635,6 +648,153 @@ describe('the job, around the acceptance deadline', () => {
 		]);
 	});
 
+	/** As if accepted `daysAgo`: the deadline is judged by when, not by whether. */
+	async function acceptedAt(
+		requesterId: string,
+		seeded: { versionId: string; sha256: string },
+		daysAgo: number
+	) {
+		await accept(requesterId, seeded);
+		await db
+			.update(ndaAcceptance)
+			.set({ acceptedAt: new Date(Date.now() - daysAgo * DAY) })
+			.where(
+				and(
+					eq(ndaAcceptance.requesterId, requesterId),
+					eq(ndaAcceptance.versionId, seeded.versionId)
+				)
+			);
+	}
+
+	/** Under domain scope, with a rule saying the fixtures' domain is one company. */
+	async function withDomainScope(body: () => Promise<void>) {
+		const previous = await acceptanceScope(db);
+		const ruleId = await seedRule(db, { pattern: 'fixture.example', priority: 1, tiers: [] });
+		await setAcceptanceScope(db, 'domain');
+		try {
+			await body();
+		} finally {
+			await setAcceptanceScope(db, previous);
+			await db.delete(accessRule).where(eq(accessRule.id, ruleId));
+		}
+	}
+
+	async function colleague(): Promise<string> {
+		const id = await seedRequester(db);
+		created.requesters.push(id);
+		return id;
+	}
+
+	it('starts a grant accepted in time, the term counted from the start', async () => {
+		const seededAgreement = await agreement();
+		const { requesterId, grantId } = await world(seededAgreement.templateId, { inert: true });
+		await due(grantId, -1);
+		await acceptedAt(requesterId, seededAgreement, 2);
+
+		await settle();
+		const started = await grantRow(grantId);
+		expect(started.closedAt).toBeNull();
+		expect(started.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 29.9 * DAY);
+	});
+
+	it('starts it on the holder’s own visit too, before any job ran', async () => {
+		const seededAgreement = await agreement();
+		const { requesterId, grantId } = await world(seededAgreement.templateId, { inert: true });
+		await due(grantId, -1);
+		await acceptedAt(requesterId, seededAgreement, 2);
+		expect((await activate(requesterId)).activated).toEqual([grantId]);
+	});
+
+	it('neither closes nor starts one accepted in time that waits on an agreement nobody can accept', async () => {
+		const first = await agreement();
+		const broken = await agreement();
+		const { requesterId, documentId, groupId, grantId } = await world(first.templateId, {
+			inert: true
+		});
+		const second = await createGroup(db, {
+			slug: `live-${short()}`,
+			position: 0,
+			ndaTemplateId: broken.templateId
+		});
+		created.groups.push(second);
+		await setDocumentGroups(db, documentId, [groupId, second]);
+		await retireVersion(db, broken.templateId, broken.versionId);
+		await due(grantId, -1);
+		await acceptedAt(requesterId, first, 2);
+
+		await settle();
+		const kept = await grantRow(grantId);
+		expect(kept).toMatchObject({ closedAt: null, expiresAt: null });
+		expect(kept.acceptanceDueAt!.getTime()).toBeGreaterThan(Date.now());
+	});
+
+	it('closes one where the first came too late, whatever the second is', async () => {
+		const first = await agreement();
+		const broken = await agreement();
+		const { requesterId, documentId, groupId, grantId } = await world(first.templateId, {
+			inert: true
+		});
+		const second = await createGroup(db, {
+			slug: `live-${short()}`,
+			position: 0,
+			ndaTemplateId: broken.templateId
+		});
+		created.groups.push(second);
+		await setDocumentGroups(db, documentId, [groupId, second]);
+		await retireVersion(db, broken.templateId, broken.versionId);
+		await due(grantId, -1);
+		await acceptedAt(requesterId, first, 0.5);
+
+		await settle();
+		expect((await grantRow(grantId)).closedAt).not.toBeNull();
+	});
+
+	it('closes one whose agreement got a new version after the deadline', async () => {
+		const seededAgreement = await agreement();
+		const { requesterId, grantId } = await world(seededAgreement.templateId, { inert: true });
+		await due(grantId, -1);
+		await acceptedAt(requesterId, seededAgreement, 2);
+		const { versionId } = await createVersion(db, seededAgreement.templateId);
+		for (const locale of LOCALES) await setVersionBody(db, versionId, locale, '# Zwei');
+		await publishVersion(db, versionId, LOCALES);
+
+		await settle();
+		expect(await grantRow(grantId)).toMatchObject({ expiresAt: null });
+		expect((await grantRow(grantId)).closedAt).not.toBeNull();
+	});
+
+	it('counts a colleague’s acceptance in time, even when a later one exists', async () => {
+		await withDomainScope(async () => {
+			const seededAgreement = await agreement();
+			const { requesterId, grantId } = await world(seededAgreement.templateId, { inert: true });
+			await due(grantId, -1);
+			// The late one is written first, so a read without an order meets it first.
+			await acceptedAt(await colleague(), seededAgreement, 0.5);
+			await acceptedAt(await colleague(), seededAgreement, 2);
+
+			await settle();
+			expect((await grantRow(grantId)).expiresAt).not.toBeNull();
+			expect((await mails(requesterId)).map((mail) => mail.template)).toEqual(['access_started']);
+		});
+	});
+
+	it('does not count a colleague’s late acceptance, nor any under person scope', async () => {
+		const seededAgreement = await agreement();
+		await withDomainScope(async () => {
+			const { grantId } = await world(seededAgreement.templateId, { inert: true });
+			await due(grantId, -1);
+			await acceptedAt(await colleague(), seededAgreement, 0.5);
+			await settle();
+			expect((await grantRow(grantId)).closedAt).not.toBeNull();
+		});
+
+		const { grantId } = await world(seededAgreement.templateId, { inert: true });
+		await due(grantId, -1);
+		await acceptedAt(await colleague(), seededAgreement, 2);
+		await settle();
+		expect((await grantRow(grantId)).closedAt).not.toBeNull();
+	});
+
 	it('writes the approval mail when the grant answered a request', async () => {
 		const { templateId } = await agreement();
 		const { requesterId, grantId } = await world(templateId, {
@@ -720,6 +880,16 @@ describe('what the console says about a grant', () => {
 
 		await moveGroup(groupId, null);
 		expect(await shown(grantId)).toBe('ready');
+		// Past its deadline and not ended by the job yet, the badge says what the
+		// job will do, by the same rule.
+		await db
+			.update(accessGrant)
+			.set({ acceptanceDueAt: new Date(Date.now() - 1000) })
+			.where(eq(accessGrant.id, grantId));
+		expect(await shown(grantId)).toBe('ready');
+		await moveGroup(groupId, seededAgreement.templateId);
+		expect(await shown(grantId)).toBe('unaccepted');
+		await moveGroup(groupId, null);
 		await activate(requesterId);
 		expect(await shown(grantId)).toBe('active');
 

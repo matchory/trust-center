@@ -1815,6 +1815,25 @@
 	"documents_valid_until": "Gültig bis {date}",
 	"documents_version": "Version {version}",
 	"download_confidentiality_notice": "Vertraulich. Bereitgestellt im Rahmen einer Freigabe für die genannte Person; Weitergabe nicht gestattet.",
+	"mail_access_started_body": [
+		{
+			"declarations": [
+				"input organization",
+				"input documentCount",
+				"input expiresAt",
+				"input url",
+				"input lifetime",
+				"input signInUrl",
+				"local documentCountPlural = documentCount: plural"
+			],
+			"selectors": ["documentCountPlural"],
+			"match": {
+				"documentCountPlural=one": "{organization} hat Ihnen Zugang zu Dokumenten im Trust Center gegeben, und dieser Zugang hat begonnen. Bis zum {expiresAt} können Sie ein Dokument öffnen.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Danach können Sie hier mit dieser E-Mail-Adresse einen neuen Anmeldelink anfordern:\n{signInUrl}",
+				"documentCountPlural=other": "{organization} hat Ihnen Zugang zu Dokumenten im Trust Center gegeben, und dieser Zugang hat begonnen. Bis zum {expiresAt} können Sie {documentCount} Dokumente öffnen.\n\nIhre Dokumente:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Danach können Sie hier mit dieser E-Mail-Adresse einen neuen Anmeldelink anfordern:\n{signInUrl}"
+			}
+		}
+	],
+	"mail_access_started_subject": "Ihr Zugang hat begonnen",
 	"mail_acceptance_expiring_body": "Sie haben Zugang zu Dokumenten erhalten, aber einer Vereinbarung haben Sie noch nicht zugestimmt. Bis dahin bleiben die Dokumente gesperrt.\n\nDieser Zugang verfällt am {dueAt}. Um die Vereinbarung zu lesen, fordern Sie hier mit dieser E-Mail-Adresse einen Anmeldelink an:\n{url}\n\nWenn Sie die Dokumente nicht mehr brauchen, ignorieren Sie diese Nachricht; der Zugang verfällt dann von selbst.",
 	"mail_acceptance_expiring_subject": "Noch ein Schritt bis zu Ihren Dokumenten",
 	"mail_grant_expiring_body": [

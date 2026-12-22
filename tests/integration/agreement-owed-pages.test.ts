@@ -181,7 +181,7 @@ describe('the console’s view of a grant', () => {
 		expect((await openGrant(grantId)).current).toMatchObject({
 			deliverable: 1,
 			unresolvable: 0,
-			owed: [{ templateId, accepted: false, signable: true }]
+			owed: [{ templateId, acceptedAt: null, signable: true }]
 		});
 
 		await ask(groupId, null);

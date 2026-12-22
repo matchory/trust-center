@@ -22,6 +22,11 @@ export const MAIL_TEMPLATES = [
 	// arrives from an organisation the reader never contacted, so a bare link
 	// with no sender, no scope and no term is indistinguishable from phishing.
 	'invite',
+	// The term of an invited person's grant began with nobody signing anything:
+	// its documents stopped asking for an agreement, or came back. Not `invite`,
+	// which speaks of an agreement still to come, nor `request_approved`: there
+	// was no request.
+	'access_started',
 	'grant_expiring',
 	// The nudge for an approval still waiting on a signature. Distinct from
 	// `grant_expiring`: one says access is ending, the other says it never
@@ -221,6 +226,21 @@ function renderBody(
 			return {
 				subject: m.mail_invite_subject({ organization }, options),
 				text: m.mail_invite_body({ organization, documentCount, url, lifetime }, options)
+			};
+		case 'access_started':
+			return {
+				subject: m.mail_access_started_subject({}, options),
+				text: m.mail_access_started_body(
+					{
+						organization,
+						documentCount,
+						expiresAt,
+						url,
+						lifetime,
+						signInUrl: portalPath('/request?resume=1')
+					},
+					options
+				)
 			};
 		case 'grant_expiring':
 			return {

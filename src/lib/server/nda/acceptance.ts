@@ -1,4 +1,4 @@
-import { and, eq, isNull, inArray, or, type SQL } from 'drizzle-orm';
+import { and, asc, eq, isNull, inArray, or, type SQL } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessRule,
@@ -14,6 +14,7 @@ import { groupByKey } from '../collections';
 import { effectiveVersion, signableAgreements } from './templates';
 import { agreementTitles } from './names';
 import { acceptanceScope } from './settings';
+import type { OwedAgreement } from './waiting';
 import { grantIsLive, owedAgreements } from '../access/grants';
 import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
@@ -175,7 +176,7 @@ export async function validAcceptance(
 		scope: AcceptanceScope;
 		locales: readonly string[];
 	}
-): Promise<{ acceptanceId: string; versionId: string } | null> {
+): Promise<{ acceptanceId: string; versionId: string; acceptedAt: Date } | null> {
 	const effective = await effectiveVersion(db, input.templateId, input.locales);
 	if (!effective) return null;
 
@@ -183,7 +184,7 @@ export async function validAcceptance(
 	const widen = input.scope === 'domain' && (await domainIsRuleMatched(db, input.companyDomain));
 
 	const [row] = await db
-		.select({ id: ndaAcceptance.id })
+		.select({ id: ndaAcceptance.id, acceptedAt: ndaAcceptance.acceptedAt })
 		.from(ndaAcceptance)
 		.where(
 			and(
@@ -196,9 +197,14 @@ export async function validAcceptance(
 					: eq(ndaAcceptance.requesterId, input.requesterId)
 			)
 		)
+		// The earliest that counts: a deadline is judged by it (`waitingVerdict`), and
+		// a colleague's later acceptance must not hide one given in time.
+		.orderBy(asc(ndaAcceptance.acceptedAt), asc(ndaAcceptance.id))
 		.limit(1);
 
-	return row ? { acceptanceId: row.id, versionId: effective.versionId } : null;
+	return row
+		? { acceptanceId: row.id, versionId: effective.versionId, acceptedAt: row.acceptedAt }
+		: null;
 }
 
 /**
@@ -296,13 +302,8 @@ export const domainScopeWidens = domainIsRuleMatched;
 export interface GrantAgreements {
 	deliverable: number;
 	unresolvable: number;
-	owed: {
-		templateId: string;
-		/** A valid acceptance is on file, by this person or their company (§5.4). */
-		accepted: boolean;
-		/** It has a version in force in every enabled language, so it can be accepted. */
-		signable: boolean;
-	}[];
+	/** `acceptanceId` names the acceptance `acceptedAt` is the time of. */
+	owed: (OwedAgreement & { acceptanceId: string | null })[];
 }
 
 /**
@@ -313,14 +314,14 @@ export interface GrantAgreements {
 export async function grantAgreements(
 	db: Db,
 	where: SQL | undefined,
-	options: { locales: readonly string[] }
+	options: { locales: readonly string[]; scope?: AcceptanceScope }
 ): Promise<Map<string, GrantAgreements>> {
 	const obligations = await owedAgreements(db, where);
 	const requesterIds = [...new Set([...obligations.values()].map((grant) => grant.requesterId))];
 	if (requesterIds.length === 0) return new Map();
 
 	const [scope, people] = await Promise.all([
-		acceptanceScope(db),
+		options.scope ?? acceptanceScope(db),
 		db
 			.select({ id: requester.id, companyDomain: requester.companyDomain })
 			.from(requester)
@@ -334,7 +335,7 @@ export async function grantAgreements(
 		[...obligations.values()].flatMap((grant) => grant.owed),
 		options.locales
 	);
-	const accepted = new Map<string, boolean>();
+	const accepted = new Map<string, Awaited<ReturnType<typeof validAcceptance>>>();
 	const result = new Map<string, GrantAgreements>();
 
 	for (const [grantId, grant] of obligations) {
@@ -349,11 +350,12 @@ export async function grantAgreements(
 					scope,
 					locales: options.locales
 				});
-				accepted.set(key, held !== null);
+				accepted.set(key, held);
 			}
 			owed.push({
 				templateId,
-				accepted: accepted.get(key)!,
+				acceptedAt: accepted.get(key)?.acceptedAt ?? null,
+				acceptanceId: accepted.get(key)?.acceptanceId ?? null,
 				signable: signable.has(templateId)
 			});
 		}

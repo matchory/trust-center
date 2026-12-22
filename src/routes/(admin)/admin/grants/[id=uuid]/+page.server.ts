@@ -39,30 +39,31 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const byId = new Map(templates.map((template) => [template.id, template]));
 	const now = agreements.get(grant.id) ?? { deliverable: 0, unresolvable: 0, owed: [] };
 
-	const states = await grantDisplayStates(db, [grant], config.locales, blocked);
+	const displayState = (await grantDisplayStates(db, [grant], config.locales, blocked)).get(
+		grant.id
+	)!;
 
 	return {
 		grant,
-		displayState: states.get(grant.id)!,
+		displayState,
 		// The same string the <h1> shows (spec §7.3).
 		breadcrumb: grant.email,
 		blocked: blocked.get(grant.id) ?? [],
 		groupNames: names,
 		// Null once the grant has ended: it asks nobody for anything then.
-		current:
-			grant.state === 'active' || grant.state === 'pending_acceptance'
-				? {
-						...now,
-						owed: now.owed.map((agreement) => {
-							const template = byId.get(agreement.templateId);
-							return {
-								...agreement,
-								slug: template?.slug ?? agreement.templateId,
-								names: template?.names ?? {}
-							};
-						})
-					}
-				: null,
+		current: !['revoked', 'expired', 'unaccepted'].includes(displayState)
+			? {
+					...now,
+					owed: now.owed.map((agreement) => {
+						const template = byId.get(agreement.templateId);
+						return {
+							...agreement,
+							slug: template?.slug ?? agreement.templateId,
+							names: template?.names ?? {}
+						};
+					})
+				}
+			: null,
 		requirements: requirements.map((row) => {
 			const template = byId.get(row.templateId);
 			return {

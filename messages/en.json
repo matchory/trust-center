@@ -1815,6 +1815,25 @@
 	"documents_valid_until": "Valid until {date}",
 	"documents_version": "Version {version}",
 	"download_confidentiality_notice": "Confidential. Provided under an access grant to the named recipient; do not redistribute.",
+	"mail_access_started_body": [
+		{
+			"declarations": [
+				"input organization",
+				"input documentCount",
+				"input expiresAt",
+				"input url",
+				"input lifetime",
+				"input signInUrl",
+				"local documentCountPlural = documentCount: plural"
+			],
+			"selectors": ["documentCountPlural"],
+			"match": {
+				"documentCountPlural=one": "{organization} has given you access to documents in its Trust Center, and that access has begun. You can open one document until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}",
+				"documentCountPlural=other": "{organization} has given you access to documents in its Trust Center, and that access has begun. You can open {documentCount} documents until {expiresAt}.\n\nOpen your documents:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}"
+			}
+		}
+	],
+	"mail_access_started_subject": "Your access has begun",
 	"mail_acceptance_expiring_body": "You have been given access to documents, but an agreement still needs your consent. Until you agree, the documents stay closed.\n\nThis access lapses on {dueAt}. To read the agreement, request a sign-in link with this email address here:\n{url}\n\nIf you no longer need the documents, ignore this message and the access lapses on its own.",
 	"mail_acceptance_expiring_subject": "One step left before your documents open",
 	"mail_grant_expiring_body": [

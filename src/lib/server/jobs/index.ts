@@ -106,10 +106,9 @@ export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): P
 }
 
 /**
- * The waiting grants' part of `grants:remind`, in the order that matters. What a
- * grant owes follows its documents, so first come the grants nobody is asked to
- * sign for: their deadline moves, and those that can deliver start. Only then
- * may a holder be told an agreement is outstanding, or lose the approval for it.
+ * The waiting grants' part of `grants:remind`. Each step acts on its own answer
+ * of `waitingVerdict`, so the order changes no outcome; starting comes first
+ * because it is what somebody is waiting for.
  */
 export async function settleWaitingGrants(
 	db: Db,
@@ -121,11 +120,11 @@ export async function settleWaitingGrants(
 		linkTtlMinutes: number;
 	}
 ): Promise<void> {
-	await postponeUnaskedDeadlines(db, options);
 	await activateWaitingGrants(db, {
 		locales: options.locales,
 		onStarted: (tx, grantId) => announceStartedGrant(tx, grantId, options)
 	});
+	await postponeUnaskedDeadlines(db, options);
 	await sendAcceptanceReminders(db, options);
 	await closeUnacceptedGrants(db, options);
 }
