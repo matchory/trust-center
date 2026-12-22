@@ -92,11 +92,11 @@
 				</p>
 			{/if}
 
-			<!-- Coverage and the left-out-events check only while the sink is on:
-			     with it off, nothing ships, and a count of what is outstanding or a
-			     check for what was left out would report on a process that is not
-			     running. The notice above is the whole truth then. -->
-			{#if status.enabled}
+			<!-- Coverage only while the sink is on or something was archived before: with
+			     it off and nothing ever shipped, a count of what is outstanding would
+			     report on a process that has not run. The off notice above is the
+			     whole truth then. -->
+			{#if status.enabled || status.coverage.lastBatchAt}
 				<DescriptionList>
 					<dt>{m.admin_auditsink_coverage()}</dt>
 					<dd class="grid gap-0.5 tabular" data-testid="auditsink-coverage">
@@ -173,39 +173,44 @@
 				{/each}
 			</ul>
 
-			{#if status.enabled}
-				<div class="grid gap-2" data-testid="auditsink-gaps">
-					<p class="text-sm text-ink-muted">{m.admin_auditsink_gaps_hint()}</p>
-					<form method="POST" action="?/checkGaps" use:enhance={guardSubmit}>
-						<Button size="sm" data-testid="auditsink-gaps-check">
-							{m.admin_auditsink_gaps_check()}
-						</Button>
-					</form>
-
-					{#if gapCheck && gapCheck.count === 0}
-						<p data-testid="auditsink-gaps-none" class="text-sm text-ok">
-							{m.admin_auditsink_gaps_none()}
-						</p>
-					{:else if gapCheck}
-						<div data-testid="auditsink-gaps-found" class="grid gap-1 text-sm">
-							<p class="text-danger">{m.admin_auditsink_gaps_found({ count: gapCheck.count })}</p>
-							<ul class="grid gap-0.5">
-								{#each gapCheck.events as event (event.seq)}
-									<li>
-										<span class="text-ink-muted tabular">{when(event.at)}</span>,
-										<AuditActionName action={event.action} />
-									</li>
-								{/each}
-							</ul>
-							{#if gapCheck.count > gapCheck.events.length}
-								<p class="text-ink-muted">
-									{m.admin_auditsink_gaps_more({ count: gapCheck.count - gapCheck.events.length })}
-								</p>
-							{/if}
-						</div>
+			<!-- Always reachable: it reads the log and changes nothing, and a sink
+			     turned off after it archived can still have left events out. -->
+			<div class="grid gap-2" data-testid="auditsink-gaps">
+				<p class="text-sm text-ink-muted">
+					{m.admin_auditsink_gaps_hint()}
+					{#if !status.enabled}
+						<span data-testid="auditsink-gaps-off">{m.admin_auditsink_gaps_off()}</span>
 					{/if}
-				</div>
-			{/if}
+				</p>
+				<form method="POST" action="?/checkGaps" use:enhance={guardSubmit}>
+					<Button size="sm" data-testid="auditsink-gaps-check">
+						{m.admin_auditsink_gaps_check()}
+					</Button>
+				</form>
+
+				{#if gapCheck && gapCheck.count === 0}
+					<p data-testid="auditsink-gaps-none" class="text-sm text-ok">
+						{m.admin_auditsink_gaps_none()}
+					</p>
+				{:else if gapCheck}
+					<div data-testid="auditsink-gaps-found" class="grid gap-1 text-sm">
+						<p class="text-danger">{m.admin_auditsink_gaps_found({ count: gapCheck.count })}</p>
+						<ul class="grid gap-0.5">
+							{#each gapCheck.events as event (event.seq)}
+								<li>
+									<span class="text-ink-muted tabular">{when(event.at)}</span>,
+									<AuditActionName action={event.action} />
+								</li>
+							{/each}
+						</ul>
+						{#if gapCheck.count > gapCheck.events.length}
+							<p class="text-ink-muted">
+								{m.admin_auditsink_gaps_more({ count: gapCheck.count - gapCheck.events.length })}
+							</p>
+						{/if}
+					</div>
+				{/if}
+			</div>
 		</div>
 	</Panel>
 </section>

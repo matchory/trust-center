@@ -2180,7 +2180,7 @@
 	"admin_auditsink_name_syslog": "Syslog-Server",
 	"admin_integrations_delivery": "Zustellung",
 	"admin_integrations_secret_panel": "Signatur und Test",
-	"admin_integrations_rotate_confirm": "Ein neuer Signaturschlüssel ersetzt den bisherigen sofort. Ein Empfänger, der die Signatur prüft, lehnt die Nachrichten dieses Endpunkts ab, bis er den neuen Schlüssel erhält.",
+	"admin_integrations_rotate_confirm": "Der neue Signaturschlüssel gilt sofort. Bis zur nächsten Erneuerung tragen Nachrichten zusätzlich eine Signatur mit dem bisherigen Schlüssel; danach besteht ein Empfänger, der noch den bisherigen prüft, keine Prüfung mehr.",
 	"admin_integrations_delete_confirm": "„{name}“ erhält danach keine Ereignisse mehr, und noch nicht zugestellte werden verworfen. Das lässt sich nicht rückgängig machen.",
 	"admin_agents_revoke_confirm": "{host} verliert diese Verbindung sofort und kann sich für diese Person erst wieder verbinden, wenn die Verbindung wieder erlaubt wird.",
 	"admin_api_client_scope_name_content_read": "Inhalte lesen",
@@ -2189,7 +2189,7 @@
 	"admin_api_client_scope_name_activity_read": "Aktivitäten lesen",
 	"admin_api_client_scope_name_facts_write": "Merkmale melden",
 	"admin_api_client_scope_reads": "Liest {types}.",
-	"admin_api_client_scope_writes": "Legt an und ändert: {types}.",
+	"admin_api_client_scope_writes": "Legt an, ändert und löscht: {types}.",
 	"admin_api_client_scope_publishes": "Ändert ohne Bestätigung durch eine Person, was Besuchende sehen, Abonnenten erhalten oder Anfragende unterschreiben: {types}.",
 	"admin_api_client_scope_operations": "Die einzelnen Vorgänge ({count})",
 	"admin_api_client_type_answer_categories": "FAQ-Kategorien",
@@ -2205,5 +2205,10 @@
 	"admin_file_choose_other": "Andere Datei auswählen",
 	"admin_file_none": "Noch keine Datei gewählt",
 	"admin_scim_secret_revoke_confirm": "Ein Verzeichnis, das diesen Schlüssel verwendet, kann ab sofort keine Konten mehr anlegen oder ändern. Das lässt sich nicht rückgängig machen.",
-	"admin_fact_delete_confirm": "Adressen unter {pattern} erfüllen Zugangsregeln, die das Merkmal {label} verlangen, danach nicht mehr, bis ein Client die Angabe erneut meldet."
+	"admin_fact_delete_confirm": "Adressen unter {pattern} erfüllen Zugangsregeln, die das Merkmal {label} verlangen, danach nicht mehr, bis ein Client die Angabe erneut meldet.",
+	"admin_agents_revoke_confirm_own": "{host} verliert diese Verbindung sofort. Sie können ihn danach jederzeit neu verbinden; er fragt dann wieder um Ihre Zustimmung.",
+	"admin_grant_revoke_confirm": "{email} kann ab sofort keine Dokumente dieser Freigabe mehr herunterladen. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
+	"admin_auditsink_gaps_off": "Die Archivierung ist ausgeschaltet; die Prüfung betrifft nur, was früher archiviert wurde.",
+	"admin_integrations_signature_panel": "Signatur",
+	"admin_integrations_test_panel": "Testereignis"
 }

@@ -2180,7 +2180,7 @@
 	"admin_auditsink_name_syslog": "Syslog server",
 	"admin_integrations_delivery": "Delivery",
 	"admin_integrations_secret_panel": "Signature and test",
-	"admin_integrations_rotate_confirm": "A new signing key replaces the current one at once. A receiver that checks the signature refuses this endpoint's messages until it is given the new key.",
+	"admin_integrations_rotate_confirm": "The new signing key applies at once. Until the next rotation, messages also carry a signature made with the previous key; after that, a receiver still checking the previous key rejects them.",
 	"admin_integrations_delete_confirm": "“{name}” then receives no further events, and those not yet delivered are dropped. This cannot be undone.",
 	"admin_agents_revoke_confirm": "{host} loses this connection at once, and cannot connect for this person again until the connection is allowed again.",
 	"admin_api_client_scope_name_content_read": "Read content",
@@ -2189,7 +2189,7 @@
 	"admin_api_client_scope_name_activity_read": "Read activity",
 	"admin_api_client_scope_name_facts_write": "Report labels",
 	"admin_api_client_scope_reads": "Reads {types}.",
-	"admin_api_client_scope_writes": "Creates and changes: {types}.",
+	"admin_api_client_scope_writes": "Creates, changes and deletes: {types}.",
 	"admin_api_client_scope_publishes": "Changes, without a person confirming, what visitors see, subscribers receive or requesters sign: {types}.",
 	"admin_api_client_scope_operations": "The individual operations ({count})",
 	"admin_api_client_type_answer_categories": "FAQ categories",
@@ -2205,5 +2205,10 @@
 	"admin_file_choose_other": "Choose another file",
 	"admin_file_none": "No file chosen yet",
 	"admin_scim_secret_revoke_confirm": "A directory using this secret cannot create or change any account from now on. This cannot be undone.",
-	"admin_fact_delete_confirm": "Addresses under {pattern} then no longer meet access rules that require the label {label}, until a client reports it again."
+	"admin_fact_delete_confirm": "Addresses under {pattern} then no longer meet access rules that require the label {label}, until a client reports it again.",
+	"admin_agents_revoke_confirm_own": "{host} loses this connection at once. You can connect it again whenever you like; it then asks for your consent again.",
+	"admin_grant_revoke_confirm": "{email} can no longer download any document of this grant from now on. This cannot be undone; new access needs a new grant.",
+	"admin_auditsink_gaps_off": "Archiving is off; the check covers only what was archived before.",
+	"admin_integrations_signature_panel": "Signature",
+	"admin_integrations_test_panel": "Test event"
 }

@@ -57,7 +57,9 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	await page.getByTestId('endpoint-name').fill('Typed, not saved');
 	await page.getByTestId('endpoint-rotate').click();
 	await expect(page.getByTestId('endpoint-rotate-confirm')).toBeVisible();
-	await expect(page.getByText('lehnt die Nachrichten dieses Endpunkts ab')).toBeVisible();
+	await expect(
+		page.getByText('Bis zur nächsten Erneuerung tragen Nachrichten zusätzlich eine Signatur')
+	).toBeVisible();
 	await submitAndWait(page, 'endpoint-rotate-confirm', '?/rotate');
 	await expect(page.getByTestId('endpoint-secret-version')).toBeVisible();
 	await expect(page.getByTestId('endpoint-name')).toHaveValue('Typed, not saved');
@@ -118,16 +120,26 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 	await expect(panel.getByTestId('auditsink-row-s3')).toContainText('Objektspeicher (S3)');
 	await expect(panel.getByTestId('auditsink-row-syslog')).toContainText('Syslog-Server');
 
-	// With the sink off nothing ships, so neither a coverage count nor a check
-	// for left-out events is offered: they would report on a process that is
-	// not running. The off notice above has arrived, so these absences are
-	// read from the rendered panel.
+	// With the sink off and nothing ever archived, no coverage count is
+	// offered: it would report on a process that has not run. The off notice
+	// above has arrived, so this absence is read from the rendered panel.
 	await expect(panel.getByTestId('auditsink-coverage')).toHaveCount(0);
-	await expect(panel.getByTestId('auditsink-gaps')).toHaveCount(0);
 
 	// No backlog badge: nothing is pending because nothing is configured.
 	await expect(page.getByTestId('admin-nav-auditsink-backlog')).toHaveCount(0);
 
-	// Read-only (spec §10): nothing here edits what the environment sets.
-	await expect(panel.locator('form')).toHaveCount(0);
+	// Read-only (spec §10): the one form is the left-out-events check, which
+	// changes nothing; nothing here edits what the environment sets. It stays
+	// reachable with the sink off, and says what it then checks.
+	await expect(panel.locator('form')).toHaveCount(1);
+	await expect(panel.locator('form')).toHaveAttribute('action', '?/checkGaps');
+	await expect(panel.locator('button')).toHaveCount(1);
+	await expect(panel.getByTestId('auditsink-gaps-off')).toBeVisible();
+
+	// A deployment that never archived anything has nothing left out, and the
+	// answer has to arrive rather than merely not contradict it.
+	await panel.getByTestId('auditsink-gaps-check').click();
+	await expect(panel.getByTestId('auditsink-gaps-none')).toHaveText(
+		'Die Prüfung hat keine fehlenden Ereignisse gefunden.'
+	);
 });

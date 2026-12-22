@@ -29,7 +29,18 @@
 	 * control, which says it itself.
 	 */
 	let drawn = $state(false);
-	onMount(() => (drawn = true));
+	let zone = $state<HTMLLabelElement>();
+	onMount(() => {
+		drawn = true;
+		// A form reset empties the input without a `change` event, so the names
+		// shown would outlive the files.
+		// `input.form`, not the nearest ancestor: an input may name its form by
+		// the `form` attribute from outside it.
+		const form = zone?.querySelector<HTMLInputElement>('input[type=file]')?.form;
+		const clear = () => (chosen = []);
+		form?.addEventListener('reset', clear);
+		return () => form?.removeEventListener('reset', clear);
+	});
 </script>
 
 <!-- The native control's text ("Choose File", "No file chosen") is the
@@ -39,6 +50,7 @@
      zone, and the zone shows the focus ring the input would. The button below
      is drawing only; the label is what is pressed. -->
 <label
+	bind:this={zone}
 	class="relative grid cursor-pointer gap-1 rounded-lg border border-dashed px-4 py-5 text-sm focus-within:ring-2 focus-within:ring-accent
 		{drawn ? '[&_input[type=file]]:sr-only' : ''}
 		{over ? 'border-accent bg-accent-surface' : 'border-line'}{className ? ` ${className}` : ''}"

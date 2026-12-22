@@ -46,6 +46,15 @@
 	const fieldLabel = (field: string) => FIELD_LABELS[field]?.() ?? field;
 	const language = (locale: string) => languageName(locale, data.locale);
 
+	/**
+	 * Whether ending this grant blocks the agent until someone allows it again,
+	 * as `blocksConnection` (oauth/grants.ts) decides it: an issuer's grant, or
+	 * one ended by somebody other than its person, blocks; a person ending
+	 * their own consent can connect again at once.
+	 */
+	const blocksAfterRevoke = (grant: { issuer: string | null; staffUserId: string }) =>
+		grant.issuer !== null || grant.staffUserId !== data.staff.id;
+
 	/** The issuer's own id, the last segment of its URL, which tells two workspaces apart. */
 	const issuerId = (issuer: string) => issuer.slice(issuer.lastIndexOf('/') + 1);
 </script>
@@ -182,7 +191,9 @@
 							size="sm"
 							testId="agent-revoke-{grant.id}"
 							label={m.admin_agents_revoke()}
-							sentence={m.admin_agents_revoke_confirm({ host: grant.clientHost })}
+							sentence={blocksAfterRevoke(grant)
+								? m.admin_agents_revoke_confirm({ host: grant.clientHost })
+								: m.admin_agents_revoke_confirm_own({ host: grant.clientHost })}
 						>
 							{#snippet fields()}
 								<input type="hidden" name="grantId" value={grant.id} />
