@@ -61,6 +61,8 @@
 	// either, the button would point the visitor at the step they are on.
 	let inRequestFlow = $derived(path === '/request' || path === '/access/verify');
 
+	let offersRequest = $derived(!requesterEmail && !inRequestFlow && hasGatedDocuments);
+
 	let entries = $derived([
 		{ key: 'overview', path: '/', label: m.nav_overview() },
 		...presentPortalSections(sections).map((section) => ({
@@ -205,7 +207,11 @@
 				</ul>
 			</nav>
 
-			<div class="flex flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:ml-auto">
+			<!-- As tall as the request button beside it, so the header keeps its
+			     height on the pages that do not draw one. -->
+			<div
+				class="flex flex-wrap items-center gap-x-4 gap-y-2 min-[900px]:ml-auto min-[900px]:min-h-11"
+			>
 				<LocaleSwitcher {locales} current={locale} />
 				{#if showYourDocuments}
 					<a
@@ -220,7 +226,12 @@
 			</div>
 		</div>
 
-		<div class="p-noprint flex items-center gap-x-4">
+		<!-- From 900px the menu button is gone; with nothing else to hold, the row's
+		     gap would push the links beside it off the page's right edge. -->
+		<div
+			class="p-noprint flex items-center gap-x-4
+				{requesterEmail || offersRequest ? '' : 'min-[900px]:hidden'}"
+		>
 			{#if requesterEmail}
 				<!-- Who is signed in, and the way out, where the main button would be:
 				     somebody holding documents is past asking for access (P4). A plain
@@ -243,7 +254,7 @@
 						{m.access_sign_out()}
 					</button>
 				</form>
-			{:else if !inRequestFlow && hasGatedDocuments}
+			{:else if offersRequest}
 				<!-- Not when nothing gated is published: a request would then be filed,
 				     confirmed and approved for nothing. -->
 				<ActionLink

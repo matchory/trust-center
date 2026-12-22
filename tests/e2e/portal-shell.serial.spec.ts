@@ -294,6 +294,40 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('locale-switch-en')).toHaveAttribute('lang', 'en');
 	});
 
+	test('the header keeps its height and its right edge with and without the request button', async ({
+		page
+	}) => {
+		await page.setViewportSize({ width: 1280, height: 900 });
+		const measure = async (path: string) => {
+			await page.goto(path);
+			return page.evaluate(() => {
+				const row = document.querySelector('header > div')!;
+				const inner =
+					row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight);
+				const drawn = [...row.querySelectorAll('a, button')].filter((el) => el.checkVisibility());
+				const right = Math.max(...drawn.map((el) => el.getBoundingClientRect().right));
+				return { height: row.getBoundingClientRect().height, short: Math.round(inner - right) };
+			});
+		};
+		const withButton = await measure('/de/documents');
+		expect(withButton.short).toBe(0);
+		expect(await measure('/de/request')).toEqual(withButton);
+	});
+
+	test('at 390px a German name breaks between its words, not inside them', async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await withBranding(db, { organizationName: 'Müllermann Logistik' }, async () => {
+			await page.goto('/de');
+			const name = page.locator('header').getByText('Müllermann Logistik');
+			const lines = await name.evaluate((el) => {
+				const range = document.createRange();
+				range.selectNodeContents(el);
+				return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+			});
+			expect(lines).toBeLessThanOrEqual(2);
+		});
+	});
+
 	test('the header leads to the request form', async ({ page }) => {
 		await page.goto('/en/faq');
 		await expect(page.getByTestId('header-request-access')).toHaveAttribute('href', '/en/request');
