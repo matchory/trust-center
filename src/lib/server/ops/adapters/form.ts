@@ -2,6 +2,7 @@ import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/ki
 import type { z } from 'zod';
 import { typedValues, type AdminActionFailure } from '../../admin/actions';
 import { getDb } from '../../db/instance';
+import { readForm } from '../../http/read-form';
 import { clientIp } from '../../http/client-ip';
 import { discardObjects, getStorage } from '../../storage';
 import type { AnyOperation, Operation } from '../define';
@@ -169,7 +170,7 @@ interface FormActionOptions {
  */
 export function formAction(op: AnyOperation, opts: FormActionOptions) {
 	return async (event: AdminEvent) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		let result: unknown;
 		const input = await opts.read(form, event);
 		try {
@@ -246,7 +247,7 @@ interface SaveActionOptions {
 /** A console form action over `runConsoleOperations`, failing as `formAction` does. */
 export function saveAction(opts: SaveActionOptions) {
 	return async (event: AdminEvent) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const steps = await opts.steps(form, event);
 		let results: unknown[];
 		try {

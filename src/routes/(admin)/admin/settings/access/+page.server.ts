@@ -14,6 +14,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import {
 	ACCEPTANCE_SCOPES,
@@ -69,7 +70,7 @@ const responseTimeField = z.preprocess(
 
 export const actions: Actions = {
 	default: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 
 		const grantDefaultDays = days.safeParse(form.get('grantDefaultDays'));
 		if (!grantDefaultDays.success)

@@ -23,6 +23,7 @@ import {
 	readUpload,
 	UploadRejected
 } from '#lib/server/upload.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { nameOf } from '#lib/admin/names.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -137,7 +138,7 @@ export const actions: Actions = {
 	 */
 	import: async (event) => {
 		const db = getDb();
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const locale = String(form.get('locale') ?? '');
 
 		if (!getConfig().locales.includes(locale)) {

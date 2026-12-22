@@ -7,6 +7,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { EGRESS_FORMATS } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { createEndpoint, EndpointInvalid, listEndpoints } from '#lib/server/egress/endpoints.ts';
 import { requireAdmin } from './guard';
 import { parsePatterns } from './patterns';
@@ -61,7 +62,7 @@ export const actions: Actions = {
 	},
 	create: async (event) => {
 		const staff = requireAdmin(event.locals);
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 
 		try {
 			await createEndpoint(

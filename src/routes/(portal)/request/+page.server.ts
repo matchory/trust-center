@@ -21,6 +21,7 @@ import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
 import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Answers that carry what a visitor typed, their address included. */
@@ -142,7 +143,7 @@ export const actions: Actions = {
 		// Before anything can return: every answer from here names what was typed.
 		event.setHeaders(PRIVATE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = schema.safeParse({
 			email: form.get('email'),
 			name: form.get('name'),
@@ -269,7 +270,7 @@ export const actions: Actions = {
 	resume: async (event) => {
 		event.setHeaders(PRIVATE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = z
 			.object({ email: z.string().trim().toLowerCase().email() })
 			.safeParse({ email: form.get('email') });

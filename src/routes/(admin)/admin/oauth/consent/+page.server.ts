@@ -5,6 +5,7 @@ import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { connectionBlocked } from '#lib/server/oauth/grants.ts';
 import {
 	approveAuthorization,
@@ -111,7 +112,7 @@ export const load: PageServerLoad = async ({ url, cookies, locals }) => {
 
 async function decide(event: Parameters<Actions[string]>[0]) {
 	const staff = requireStaff(event.locals, event.url);
-	const form = await event.request.formData();
+	const form = await readForm(event.request);
 	const request = String(form.get('request') ?? '');
 	const presented = String(form.get('token') ?? '');
 	if (!tokenMatches(event.cookies.get(SESSION_COOKIE), request, staff.role, presented)) {

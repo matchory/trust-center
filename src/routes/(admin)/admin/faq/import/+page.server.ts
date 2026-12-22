@@ -23,6 +23,7 @@ import { formFailure, runConsoleOperation } from '#lib/server/ops/adapters/form.
 import { importAnswersOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -90,7 +91,7 @@ type Refusal = AdminActionFailure & { values?: Values; outline?: SheetOutline; f
  */
 async function run(event: RequestEvent, asked: boolean) {
 	let dryRun = asked;
-	const form = await event.request.formData();
+	const form = await readForm(event.request);
 	const text = (name: string) => String(form.get(name) ?? '').trim();
 	const refuse = (field: string, message: string, extra: Omit<Refusal, 'field'> = {}) =>
 		fail<Refusal>(400, { field, message, ...extra });

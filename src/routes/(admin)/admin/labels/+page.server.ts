@@ -15,6 +15,7 @@ import { duplicateFail, typedValues, type AdminActionFailure } from '#lib/server
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Admin only, not approver: a label is what an access rule keys on, so creating
@@ -42,7 +43,7 @@ export const actions: Actions = {
 	create: async (event) => {
 		const staff = requireAdminRole(event.locals, MESSAGE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = labelSchema.safeParse({
 			name: form.get('name') ?? '',
 			key: form.get('key') ?? '',
@@ -94,7 +95,7 @@ export const actions: Actions = {
 	delete: async (event) => {
 		const staff = requireAdminRole(event.locals, MESSAGE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = z.string().uuid().safeParse(form.get('id'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
 

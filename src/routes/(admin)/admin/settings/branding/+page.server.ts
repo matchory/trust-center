@@ -26,6 +26,7 @@ import {
 import { getDb } from '#lib/server/db/instance.ts';
 import { setting } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm, toLf } from '#lib/server/http/read-form.ts';
 import { themeIssueMessage } from '#lib/theme-issue-message.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -102,12 +103,16 @@ function readPerLocale(
  * row can never be corrected once written. `savedAt` moves on every save and is
  * not a change an operator made.
  */
+// Line breaks aside: a text stored as CRLF comes back from the form as LF, and
+// a save that touched nothing would name it.
+const comparable = (value: unknown) =>
+	JSON.stringify(value, (_key, inner) => (typeof inner === 'string' ? toLf(inner) : inner));
 // Over the keys of both: an optional field cleared (a Google family dropped
 // with its last face) is absent from `after`, and a scan of its keys alone
 // reported the removal as no change at all.
 const changedFields = (after: Branding, before: Branding) =>
 	([...new Set([...Object.keys(after), ...Object.keys(before)])] as (keyof Branding)[]).filter(
-		(key) => key !== 'savedAt' && JSON.stringify(after[key]) !== JSON.stringify(before[key])
+		(key) => key !== 'savedAt' && comparable(after[key]) !== comparable(before[key])
 	);
 
 /**
@@ -137,7 +142,7 @@ export const actions: Actions = {
 	// and the logos' removal is one.
 	save: async (event) => {
 		const { request, locals } = event;
-		const form = await request.formData();
+		const form = await readForm(request);
 		const expected = expectedVersion(form);
 		if (expected === undefined) return stale();
 		const db = getDb();
@@ -245,7 +250,7 @@ export const actions: Actions = {
 	 * the same action with the fields it cleared.
 	 */
 	removeLogo: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const slot = z.enum(['logo', 'logoDark']).safeParse(form.get('variant'));
 		if (!slot.success) return fail<AdminActionFailure>(400, { field: 'variant' });
 		const expected = expectedVersion(form);
@@ -293,7 +298,7 @@ export const actions: Actions = {
 	 * face for the portal's body text.
 	 */
 	removeFont: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const key = form.get('face');
 		if (typeof key !== 'string' || key === '') {
 			return fail<AdminActionFailure>(400, { field: 'face' });

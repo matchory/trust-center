@@ -17,6 +17,7 @@ import { parsePublicJwk } from '#lib/server/service-principals/keys.ts';
 import { requireAdmin } from '../guard';
 import { scopeCoverage } from '../coverage';
 import { addsStrongScope, readExpiry, readPrincipalForm } from '../shared';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
@@ -53,7 +54,7 @@ export const actions: Actions = {
 		const staff = requireAdmin(locals);
 		const db = getDb();
 
-		const form = await request.formData();
+		const form = await readForm(request);
 		const parsed = readPrincipalForm(form);
 		if (!parsed.success) return invalidFail(parsed.error, 'name');
 
@@ -82,7 +83,7 @@ export const actions: Actions = {
 	setDisabled: async ({ request, locals, params }) => {
 		const staff = requireAdmin(locals);
 
-		const form = await request.formData();
+		const form = await readForm(request);
 		const disabled = form.get('disabled') === 'true';
 
 		// Records its own event, and none for a call that changes nothing.
@@ -106,7 +107,7 @@ export const actions: Actions = {
 	addSecret: async ({ request, locals, params }) => {
 		const staff = requireAdmin(locals);
 
-		const form = await request.formData();
+		const form = await readForm(request);
 		const kind = form.get('kind') === 'bearer' ? 'bearer' : 'secret';
 		const expiresAt = readExpiry(form.get('expiresAt'));
 		// `message` says which of the two forms carries the date, because both
@@ -137,7 +138,7 @@ export const actions: Actions = {
 	addKey: async ({ request, locals, params }) => {
 		const staff = requireAdmin(locals);
 
-		const form = await request.formData();
+		const form = await readForm(request);
 		const expiresAt = readExpiry(form.get('expiresAt'));
 		if (expiresAt === 'invalid') {
 			return fail<AdminActionFailure>(400, { field: 'expiresAt', message: 'key' });
@@ -166,7 +167,7 @@ export const actions: Actions = {
 	revoke: async ({ request, locals, params }) => {
 		const staff = requireAdmin(locals);
 
-		const form = await request.formData();
+		const form = await readForm(request);
 		const parsed = credentialId.safeParse(form.get('credentialId'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'credentialId' });
 

@@ -18,6 +18,7 @@ import {
 	updateEndpoint
 } from '#lib/server/egress/endpoints.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { requireAdmin } from '../guard';
 import { parsePatterns } from '../patterns';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
@@ -77,7 +78,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 export const actions: Actions = {
 	save: async (event) => {
 		const who = actor(event);
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 
 		try {
 			await onExistingEndpoint(() =>
@@ -107,7 +108,7 @@ export const actions: Actions = {
 
 	enable: async (event) => {
 		const who = actor(event);
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		// Skipping is the option the UI offers first: a channel flooded with a
 		// day of stale notices is worse than a gap, and audit_event remains the
 		// record of record under either choice (spec §5.5).
@@ -120,7 +121,7 @@ export const actions: Actions = {
 
 	disable: async (event) => {
 		const who = actor(event);
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		await onExistingEndpoint(() =>
 			setEndpointEnabled(
 				getDb(),

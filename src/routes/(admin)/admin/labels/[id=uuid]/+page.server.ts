@@ -6,6 +6,7 @@ import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 // Admin only, as the list is: a label is what an access rule keys on.
@@ -26,7 +27,7 @@ export const actions: Actions = {
 	// so changing it would silently break every integration that does.
 	save: async (event) => {
 		const staff = requireAdminRole(event.locals, MESSAGE);
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = labelUpdateSchema.safeParse({
 			name: form.get('name') ?? '',
 			description: form.get('description') ?? ''

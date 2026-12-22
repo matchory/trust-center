@@ -23,6 +23,7 @@ import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { pgErrorCode } from '#lib/server/db/errors.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { ORDER_LIST_MAX } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -69,7 +70,7 @@ export const actions: Actions = {
 	// version the page loaded, each with its own event. Without JavaScript the
 	// bar sends no `_changed` and nothing can tell what changed, so all run.
 	save: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const changed = form.getAll('_changed').map(String);
 		const all = changed.length === 0;
 		const agreementChanged = all || changed.includes('ndaTemplateId');

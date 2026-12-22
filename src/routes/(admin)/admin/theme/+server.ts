@@ -1,5 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { parseTheme, safeReturnPath, THEME_COOKIE, THEME_COOKIE_OPTIONS } from '#lib/theme.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -16,7 +17,7 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = async ({ request, cookies, locals }) => {
 	if (!locals.staff) error(403, 'Not signed in.');
 
-	const form = await request.formData();
+	const form = await readForm(request);
 	const theme = parseTheme(form.get('theme'));
 
 	if (!theme) error(400, 'Unknown theme.');

@@ -73,12 +73,19 @@ async function loadedPage() {
 	return { goneName: name, groupId, kept, gone, version: updatedAt.toISOString() };
 }
 
-async function save(groupId: string, version: string, members: string[], changed = 'members') {
+async function save(
+	groupId: string,
+	version: string,
+	members: string[],
+	changed = 'members',
+	texts: Record<string, string> = {}
+) {
 	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
 	const form = new FormData();
 	form.set('expectedUpdatedAt', version);
 	form.set('_changed', changed);
 	for (const id of members) form.append('members', id);
+	for (const [field, text] of Object.entries(texts)) form.set(field, text);
 	const event = fakeRequestEvent({
 		params: { id: groupId },
 		locals: { staff: { id: staffId }, locale: 'de' } as never
@@ -153,4 +160,31 @@ it('a member deleted meanwhile is named too, though the members were not touched
 it('a save with every document still there names none', async () => {
 	const { groupId, kept, version } = await loadedPage();
 	expect(await save(groupId, version, [kept])).toEqual({ saved: true, gone: [] });
+});
+
+it('refuses a text past its bound on its field and language, and counts a line break once', async () => {
+	const { db, groups } = await modules();
+	const { groupId, version } = await loadedPage();
+	const name = { 'name.de': 'Paket' };
+
+	expect(
+		await save(groupId, version, [], 'description.de', {
+			...name,
+			'description.de': 'x'.repeat(20_001)
+		})
+	).toMatchObject({
+		status: 400,
+		data: { field: 'description', locale: 'de', message: 'too-long' }
+	});
+
+	// 20,000 characters as the page counts them; a browser sends each break as two.
+	const text = 'Zeile\n'.repeat(3_333) + 'xx';
+	expect(text).toHaveLength(20_000);
+	expect(
+		await save(groupId, version, [], 'description.de', {
+			...name,
+			'description.de': text.replaceAll('\n', '\r\n')
+		})
+	).toMatchObject({ saved: true });
+	expect((await groups.getGroup(db, groupId))!.descriptions.de).toBe(text);
 });

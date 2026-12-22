@@ -9,6 +9,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -63,7 +64,7 @@ const grantId = z.string().uuid();
 
 export const actions: Actions = {
 	revoke: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = grantId.safeParse(form.get('grantId'));
 		// Validated rather than passed through: an id that is not a uuid reaches
 		// Postgres as a cast error and 500s a page that should have said no.

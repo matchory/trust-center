@@ -6,6 +6,7 @@ import { listLabels } from '#lib/server/access/labels.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { ruleAuditMeta } from '../audit-meta';
 import type { Actions, PageServerLoad } from './$types';
 import { m } from '#lib/paraglide/messages.js';
@@ -17,7 +18,7 @@ export const load: PageServerLoad = async () => {
 
 export const actions: Actions = {
 	default: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = ruleSchema.safeParse({
 			pattern: form.get('pattern'),
 			action: form.get('action'),

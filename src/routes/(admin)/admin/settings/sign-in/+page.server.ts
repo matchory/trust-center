@@ -6,6 +6,7 @@ import { redirectUri } from '#lib/server/auth/oidc.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { createScimSecret, listScimSecrets, revokeScimSecret } from '#lib/server/scim/secret.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const requireAdmin = (locals: App.Locals) =>
@@ -67,7 +68,7 @@ export const actions: Actions = {
 	revokeSecret: async ({ request, locals }) => {
 		const staff = requireAdmin(locals);
 
-		const form = await request.formData();
+		const form = await readForm(request);
 		const parsed = secretId.safeParse(form.get('id'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
 

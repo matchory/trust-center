@@ -28,6 +28,7 @@ import {
 import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { issueMagicLink } from '#lib/server/identity/magic-link.ts';
 import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -163,15 +164,11 @@ async function decide(event: Parameters<Actions[string]>[0], decision: Decision)
 	const request = await getRequestForAdmin(db, event.params.id);
 	if (!request) error(404, 'Not found');
 
-	const form = await event.request.formData();
+	const form = await readForm(event.request);
 	const reason = String(form.get('reason') ?? '').trim() || null;
 	// Its own field, read only on its own branch: one form posts every field on
 	// every submit, and the reason box beside the scope is what a denial sends.
-	// Line breaks as the browser counted them against `maxlength`: it counts one
-	// character and submits two, so a full box would otherwise be refused here.
-	const question = String(form.get('question') ?? '')
-		.replace(/\r\n/g, '\n')
-		.trim();
+	const question = String(form.get('question') ?? '').trim();
 	const refuse = (status: number, failure: AdminActionFailure) =>
 		fail<DecisionFailure>(status, { ...failure, question });
 

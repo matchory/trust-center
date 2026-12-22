@@ -19,6 +19,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { accessGroup } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { ORDER_LIST_MAX } from '#lib/server/ops/content/shared.ts';
 import { freeSlug, slugFrom } from '#lib/server/slug.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -43,7 +44,7 @@ export const actions: Actions = {
 	// is therefore required. Lands on the list without `?new`, so the form
 	// closes and the new group is the last row.
 	create: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const { locales, defaultLocale } = getConfig();
 		const read = readTranslations(form, locales, {
 			required: ['name'],
@@ -105,7 +106,7 @@ export const actions: Actions = {
 	// moved, added or deleted since the page loaded is refused as stale and
 	// leaves the order as it was.
 	reorder: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = orderInput.safeParse(form.getAll('id').map(String));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'ids' });
 		const ids = parsed.data;
