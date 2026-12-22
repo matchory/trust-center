@@ -20,34 +20,42 @@ async function seedRequest(): Promise<() => Promise<void>> {
 	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
 	const { db, close } = createDb(databaseUrl);
 	const email = `overview-${randomUUID()}@nomatch-${Date.now()}.example`;
-	const { requestId, magicLinkToken } = await submitRequest(db, {
-		email,
-		name: 'E2E Person',
-		company: 'Acme',
-		justification: null,
-		documentIds: [],
-		tiers: ['request'],
-		locale: 'de',
-		linkTtlMinutes: 60
-	});
-	const outcome = await verifyRequest(db, {
-		token: magicLinkToken,
-		ip: null,
-		ua: null,
-		locale: 'de',
-		grantTtlDays: 30
-	});
-	if (!outcome.ok) throw new Error(`fixture request not verified: ${JSON.stringify(outcome)}`);
-
-	return async () => {
-		const [row] = await db
-			.select({ requesterId: accessRequest.requesterId })
-			.from(accessRequest)
-			.where(eq(accessRequest.id, requestId));
-		if (row?.requesterId) await db.delete(requester).where(eq(requester.id, row.requesterId));
-		await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
-		await close();
+	// By address, not by request id: a seeding that throws half-way has none to
+	// give, and its rows and connection must go all the same.
+	const cleanup = async () => {
+		try {
+			await db.delete(requester).where(eq(requester.email, email));
+			// Left unverified by a seeding that stopped between the two steps.
+			await db.delete(accessRequest).where(eq(accessRequest.submittedEmail, email));
+			await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
+		} finally {
+			await close();
+		}
 	};
+	try {
+		const { magicLinkToken } = await submitRequest(db, {
+			email,
+			name: 'E2E Person',
+			company: 'Acme',
+			justification: null,
+			documentIds: [],
+			tiers: ['request'],
+			locale: 'de',
+			linkTtlMinutes: 60
+		});
+		const outcome = await verifyRequest(db, {
+			token: magicLinkToken,
+			ip: null,
+			ua: null,
+			locale: 'de',
+			grantTtlDays: 30
+		});
+		if (!outcome.ok) throw new Error(`fixture request not verified: ${JSON.stringify(outcome)}`);
+	} catch (cause) {
+		await cleanup();
+		throw cause;
+	}
+	return cleanup;
 }
 
 test('the console opens on the Overview, with its four tiles', async ({ page }) => {

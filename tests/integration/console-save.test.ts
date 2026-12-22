@@ -3,7 +3,8 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ICO_1PX, PNG_1PX } from '../helpers/images';
 import { seedStaff } from '../setup/fixtures';
 
 /**
@@ -32,6 +33,7 @@ async function modules() {
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const { runConsoleOperations } = await import('../../src/lib/server/ops/adapters/form');
 	const { OpError } = await import('../../src/lib/server/ops/errors');
+	const { getStorage } = await import('../../src/lib/server/storage');
 	const { createControlGroup } = await import('../../src/lib/server/content/controls');
 	return {
 		db: getDb(),
@@ -40,6 +42,7 @@ async function modules() {
 		runOperation,
 		runConsoleOperations,
 		OpError,
+		getStorage,
 		createControlGroup
 	};
 }
@@ -47,6 +50,7 @@ async function modules() {
 const staff: string[] = [];
 const controls: string[] = [];
 const groups: string[] = [];
+const subprocessors: string[] = [];
 let groupId: string;
 
 beforeAll(async () => {
@@ -61,6 +65,8 @@ afterAll(async () => {
 		await db.delete(schema.control).where(inArray(schema.control.id, controls));
 	if (groups.length > 0)
 		await db.delete(schema.controlGroup).where(inArray(schema.controlGroup.id, groups));
+	if (subprocessors.length > 0)
+		await db.delete(schema.subprocessor).where(inArray(schema.subprocessor.id, subprocessors));
 	if (staff.length > 0)
 		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
@@ -158,8 +164,6 @@ describe('runConsoleOperations', () => {
 				input: (previous) => ({
 					id: created.id,
 					expectedUpdatedAt: (previous as { updatedAt: string }).updatedAt,
-					// A locale left blank is "unchanged", not an error, so the refusal comes from
-					// a locale that is not enabled.
 					translations: { fr: { title: 'Not enabled' } }
 				})
 			}
@@ -187,6 +191,91 @@ describe('runConsoleOperations', () => {
 		expect(error).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 		expect(await statusOf(created.id)).toBe('implemented');
 		expect(await auditCount(created.id)).toBe(0);
+	});
+
+	describe('an object a step replaces', () => {
+		/** A subprocessor with a logo, and the step that replaces it. */
+		async function withLogo() {
+			const { db, schema, runOperation, getOperation, getStorage } = await modules();
+			const { event } = await fixture();
+			const actor = { kind: 'staff' as const, staffId: staff.at(-1)!, via: { kind: 'console' } };
+			const run = (name: string, input: unknown) =>
+				runOperation(getOperation(name)!, actor as never, input, { locale: 'en' });
+			const row = (await run('subprocessors.create', {
+				slug: `cs-${randomUUID().slice(0, 8)}`,
+				name: 'Hoster',
+				legalEntity: 'Hoster GmbH',
+				country: 'DE',
+				region: 'EU'
+			})) as { id: string; updatedAt: string };
+			subprocessors.push(row.id);
+			const { updatedAt } = (await run('subprocessors.set_logo', {
+				id: row.id,
+				expectedUpdatedAt: row.updatedAt,
+				logo: { contentBase64: Buffer.from(PNG_1PX).toString('base64') }
+			})) as { updatedAt: string };
+			const keyNow = async () =>
+				(
+					await db
+						.select({ key: schema.subprocessor.logoStorageKey })
+						.from(schema.subprocessor)
+						.where(eq(schema.subprocessor.id, row.id))
+				)[0]!.key;
+			const replace = {
+				op: getOperation('subprocessors.set_logo')!,
+				input: () => ({
+					id: row.id,
+					expectedUpdatedAt: updatedAt,
+					logo: { contentBase64: Buffer.from(ICO_1PX).toString('base64') }
+				})
+			};
+			return { event, row, replace, keyNow, storage: getStorage(), getOperation };
+		}
+
+		it('is deleted once the whole save has committed, not before', async () => {
+			const { runConsoleOperations } = await modules();
+			const { event, replace, keyNow, storage } = await withLogo();
+			const old = await keyNow();
+			// Read on another connection, so it sees only what has committed.
+			const seen: { key: string; stored: string | null }[] = [];
+			const remove = vi.spyOn(storage, 'delete').mockImplementation(async (key) => {
+				seen.push({ key, stored: await keyNow() });
+			});
+			try {
+				await runConsoleOperations(event, [replace]);
+			} finally {
+				remove.mockRestore();
+			}
+			expect(seen).toEqual([{ key: old, stored: await keyNow() }]);
+			expect(seen[0]!.stored).not.toBe(old);
+		});
+
+		it('is kept when a later step is refused', async () => {
+			const { runConsoleOperations, OpError } = await modules();
+			const { event, row, replace, keyNow, storage, getOperation } = await withLogo();
+			const old = await keyNow();
+			const remove = vi.spyOn(storage, 'delete');
+			try {
+				await expect(
+					runConsoleOperations(event, [
+						replace,
+						{
+							op: getOperation('subprocessors.set_translations')!,
+							input: (previous) => ({
+								id: row.id,
+								expectedUpdatedAt: (previous as { updatedAt: string }).updatedAt,
+								translations: { en: { purpose: 'Hosting' } }
+							})
+						}
+					])
+				).rejects.toBeInstanceOf(OpError);
+				expect(remove.mock.calls.map(([key]) => key)).not.toContain(old);
+			} finally {
+				remove.mockRestore();
+			}
+			expect(await keyNow()).toBe(old);
+			expect(await storage.stat(old!)).not.toBeNull();
+		});
 	});
 
 	it('no steps is a no-op', async () => {

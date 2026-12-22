@@ -1,11 +1,11 @@
 import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
 import { typedValues, type AdminActionFailure } from '../../admin/actions';
+import { getDb } from '../../db/instance';
 import { clientIp } from '../../http/client-ip';
+import { discardObjects, getStorage } from '../../storage';
 import type { AnyOperation, Operation } from '../define';
 import { OpError, type OpErrorReason } from '../errors';
-import { getDb } from '../../db/instance';
-import { discardObjects, getStorage } from '../../storage';
 import { runOperation } from '../run';
 
 /**
@@ -104,6 +104,13 @@ export function translationFailure(cause: OpError): ActionFailure<AdminActionFai
 	});
 }
 
+/** The person signed in to the console, as the actor of what a page runs. */
+const consoleActor = (event: Pick<RequestEvent, 'locals'>) => ({
+	kind: 'staff' as const,
+	staffId: event.locals.staff!.id,
+	via: { kind: 'console' as const }
+});
+
 type AdminEvent = Pick<RequestEvent, 'request' | 'locals' | 'getClientAddress' | 'params'>;
 
 /**
@@ -117,12 +124,10 @@ export async function runConsoleOperation<I extends z.ZodType, O extends z.ZodTy
 	op: Operation<I, O, C>,
 	input: unknown
 ): Promise<z.infer<O>> {
-	return (await runOperation(
-		op,
-		{ kind: 'staff', staffId: event.locals.staff!.id, via: { kind: 'console' } },
-		input,
-		{ locale: event.locals.locale, ip: clientIp(event) ?? undefined }
-	)) as z.infer<O>;
+	return (await runOperation(op, consoleActor(event), input, {
+		locale: event.locals.locale,
+		ip: clientIp(event) ?? undefined
+	})) as z.infer<O>;
 }
 
 interface FormActionOptions {
@@ -207,11 +212,7 @@ export async function runConsoleOperations(
 ): Promise<unknown[]> {
 	if (steps.length === 0) return [];
 
-	const actor = {
-		kind: 'staff' as const,
-		staffId: event.locals.staff!.id,
-		via: { kind: 'console' as const }
-	};
+	const actor = consoleActor(event);
 	const discarded: string[] = [];
 	const results = await getDb().transaction(async (tx) => {
 		const outputs: unknown[] = [];
