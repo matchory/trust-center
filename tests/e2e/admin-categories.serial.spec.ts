@@ -345,6 +345,7 @@ test.describe('the small editors', () => {
 			await expect(page.getByTestId('save-bar-changes')).toContainText('Name (English)');
 
 			// A refused text is said under its own field; nothing was, once.
+			await page.getByTestId('locale-tab-en').click();
 			const long = page.getByTestId('group-description-en');
 			await long.evaluate((field) => field.removeAttribute('maxlength'));
 			await long.fill('x'.repeat(20_001));
