@@ -1,26 +1,32 @@
 import { fail } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { invalidFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
-	BRANDING_SETTING_KEY,
 	getBranding,
+	getVersionedBranding,
 	pageBranding,
+	pageTypeface,
 	parseBranding,
 	setBranding,
-	type Branding
+	type Branding,
+	type BrandingWrite
 } from '#lib/server/content/branding.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
 import { themeIssues, type ThemeIssue } from '#lib/server/content/theme.ts';
-import { applyThemeAssets, discard } from '#lib/server/content/theme-assets.ts';
+import { googleFontList } from '#lib/server/content/google-fonts.ts';
+import {
+	applyThemeAssets,
+	discard,
+	withoutFace,
+	type FontRefusal
+} from '#lib/server/content/theme-assets.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { setting } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm, toLf } from '#lib/server/http/read-form.ts';
 import { themeIssueMessage } from '#lib/theme-issue-message.ts';
-import type { Actions, PageServerLoad } from './$types';
+import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 const issueView = (issue: ThemeIssue) => ({
 	field: issue.field,
@@ -28,23 +34,21 @@ const issueView = (issue: ThemeIssue) => ({
 });
 
 export const load: PageServerLoad = async () => {
-	const db = getDb();
-
-	const [branding, row] = await Promise.all([
-		getBranding(db),
-		db
-			.select({ updatedAt: setting.updatedAt })
-			.from(setting)
-			.where(eq(setting.key, BRANDING_SETTING_KEY))
-			.limit(1)
-	]);
+	const { branding, updatedAt } = await getVersionedBranding(getDb());
 
 	return {
-		branding: pageBranding(branding),
+		branding: { ...pageBranding(branding), ...pageTypeface(branding) },
 		locales: getConfig().locales,
-		updatedAt: row[0]?.updatedAt ?? null,
+		updatedAt,
+		securityExpires: securityTxtExpiry(branding.savedAt),
 		issues: themeIssues(branding).map(issueView),
-		securityExpires: securityTxtExpiry(branding.savedAt)
+		maxUploadBytes: getConfig().maxUploadBytes,
+		// Not awaited: a cold list is a slow fetch from Google.
+		googleFontsEnabled: getConfig().googleFonts.enabled,
+		googleFonts: googleFontList().then((list) => ({
+			live: list.live,
+			families: list.families.map(({ family, category }) => ({ family, category }))
+		}))
 	};
 };
 
@@ -71,12 +75,58 @@ function readPerLocale(
 const comparable = (value: unknown) =>
 	JSON.stringify(value, (_key, inner) => (typeof inner === 'string' ? toLf(inner) : inner));
 
+/** Names only: `contactEmail` is personal data. A cleared field is missing from `after`. */
+const changedFields = (after: Branding, before: Branding) =>
+	([...new Set([...Object.keys(after), ...Object.keys(before)])] as (keyof Branding)[]).filter(
+		(key) => key !== 'savedAt' && comparable(after[key]) !== comparable(before[key])
+	);
+
+/** Null is "no row yet"; undefined, for a missing or malformed field, is read as stale. */
+function expectedVersion(form: FormData): Date | null | undefined {
+	const value = form.get('version');
+	if (typeof value !== 'string') return undefined;
+	if (value === '') return null;
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? undefined : date;
+}
+
+const stale = () => fail<AdminActionFailure>(409, { field: 'version', message: 'stale' });
+
+/** Null when stale. A save that changes nothing still renews security.txt, but is no event. */
+const recordedChange = (
+	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
+	branding: Branding,
+	current: Branding,
+	{ logoReplaced, ...version }: BrandingWrite & { logoReplaced?: boolean }
+) =>
+	getDb().transaction(async (tx) => {
+		const updatedAt = await setBranding(tx, branding, version);
+		const changed = changedFields(branding, current);
+		if (updatedAt && (changed.length > 0 || logoReplaced)) {
+			await recordEvent(tx, {
+				action: 'settings.branding.updated',
+				actor: { type: 'staff', id: event.locals.staff!.id },
+				subjectType: 'setting',
+				subjectId: 'branding',
+				ip: clientIp(event) ?? undefined,
+				meta: { changed, logoReplaced }
+			});
+		}
+		return updatedAt;
+	});
+
+const LOGO_SLOTS = {
+	logo: { key: 'logoStorageKey', type: 'logoContentType' },
+	logoDark: { key: 'darkLogoStorageKey', type: 'darkLogoContentType' }
+} as const;
+
 export const actions: Actions = {
-	default: async (event) => {
-		const { request, locals } = event;
-		const form = await readForm(request);
-		const db = getDb();
-		const current = await getBranding(db);
+	// Named, not `default`: SvelteKit refuses a default action beside named ones.
+	save: async (event) => {
+		const form = await readForm(event.request);
+		const expected = expectedVersion(form);
+		if (expected === undefined) return stale();
+		const current = await getBranding(getDb());
 
 		const read = (name: string, carried: unknown) => (form.has(name) ? form.get(name) : carried);
 		const readText = (name: string, carried: string | null) =>
@@ -86,6 +136,7 @@ export const actions: Actions = {
 		if (!outcome.ok) return outcome.failure;
 		const { assets, written, replaced, logoReplaced } = outcome;
 
+		// A disabled colour input posts nothing, so only the checkbox can say "none".
 		const actionColor = form.has('actionSameAsAccent')
 			? null
 			: read('actionColor', current.actionColor);
@@ -124,30 +175,80 @@ export const actions: Actions = {
 			return fail<AdminActionFailure & { issues: typeof issues }>(400, { ...issues[0]!, issues });
 		}
 
+		let updatedAt: Date | null;
 		try {
-			await setBranding(db, branding);
+			updatedAt = await recordedChange(event, branding, current, {
+				expectedUpdatedAt: expected,
+				logoReplaced
+			});
 		} catch (cause) {
 			await discard(written);
 			throw cause;
+		}
+		if (updatedAt === null) {
+			await discard(written);
+			return stale();
 		}
 
 		// Only now that the setting points at the replacements.
 		await discard(replaced);
 
-		// Field names, never values: `contactEmail` is personal data.
-		const changed = (Object.keys(branding) as (keyof Branding)[]).filter(
-			(key) => key !== 'savedAt' && comparable(branding[key]) !== comparable(current[key])
-		);
-
-		await recordEvent(db, {
-			action: 'settings.branding.updated',
-			actor: { type: 'staff', id: locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'branding',
-			ip: clientIp(event) ?? undefined,
-			meta: { changed, logoReplaced }
-		});
-
 		return { saved: true };
+	},
+
+	removeLogo: async (event) => {
+		const form = await readForm(event.request);
+		const slot = z.enum(['logo', 'logoDark']).safeParse(form.get('variant'));
+		if (!slot.success) return fail<AdminActionFailure>(400, { field: 'variant' });
+		const expected = expectedVersion(form);
+		if (expected === undefined) return stale();
+
+		const db = getDb();
+		const current = await getBranding(db);
+		const fields = LOGO_SLOTS[slot.data];
+		const storageKey = current[fields.key];
+
+		if (storageKey === null) return { removed: slot.data };
+
+		const branding: Branding = { ...current, [fields.key]: null, [fields.type]: null };
+		const updatedAt = await recordedChange(event, branding, current, {
+			expectedUpdatedAt: expected,
+			renew: false,
+			logoReplaced: slot.data === 'logo'
+		});
+		if (updatedAt === null) return stale();
+		await discard([storageKey]);
+
+		return { removed: slot.data, updatedAt };
+	},
+
+	removeFont: async (event) => {
+		const form = await readForm(event.request);
+		const key = form.get('face');
+		if (typeof key !== 'string' || key === '') {
+			return fail<AdminActionFailure>(400, { field: 'face' });
+		}
+		const expected = expectedVersion(form);
+		if (expected === undefined) return stale();
+
+		const db = getDb();
+		const current = await getBranding(db);
+		const outcome = withoutFace(current, key);
+		if (outcome === null) return { removedFace: key };
+		if (!('removed' in outcome)) return fail<FontRefusal>(400, outcome);
+
+		const branding: Branding = {
+			...current,
+			fontFaces: outcome.fontFaces,
+			googleFont: outcome.googleFont
+		};
+		const updatedAt = await recordedChange(event, branding, current, {
+			expectedUpdatedAt: expected,
+			renew: false
+		});
+		if (updatedAt === null) return stale();
+		await discard(outcome.removed.map((face) => face.storageKey));
+
+		return { removedFace: key, updatedAt };
 	}
 };

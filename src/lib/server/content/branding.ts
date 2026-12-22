@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	DEFAULT_ORGANIZATION_NAME,
@@ -8,6 +8,7 @@ import {
 	HOME_TITLE_MAX,
 	LOGO_CONTENT_TYPES
 } from '../../content-types';
+import { fontFaceKey, MAX_FONT_FACES } from '../../font-faces';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -17,24 +18,41 @@ const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const httpsUrl = z.string().url().startsWith('https://');
 
 const logoContentType = z.enum(LOGO_CONTENT_TYPES);
-const fontFile = z.object({
+const cssWeight = z.number().int().min(1).max(1000);
+const fontFace = z.object({
 	storageKey: z.string(),
 	contentType: z.string(),
-	sha256: z.string()
+	sha256: z.string(),
+	weight: z.object({ min: cssWeight, max: cssWeight }).refine((weight) => weight.min <= weight.max),
+	style: z.enum(['normal', 'italic']),
+	fileName: z.string().max(255).nullable().default(null)
+});
+export type FontFace = z.infer<typeof fontFace>;
+
+const googleFont = z.object({
+	family: z.string().min(1).max(100),
+	licence: z.string().min(1).max(40)
 });
 
 const perLocale = (max: number) => z.record(z.string(), z.string().min(1).max(max)).default({});
 
+export const DEFAULT_COLOURS = {
+	primaryColor: '#1c6b80',
+	surfaceColor: '#ffffff',
+	inkColor: '#14181f'
+} as const;
+
 const schema = z.object({
 	organizationName: z.string().min(1).max(120).default(DEFAULT_ORGANIZATION_NAME),
-	primaryColor: hexColor.default('#1c6b80'),
-	surfaceColor: hexColor.default('#ffffff'),
-	inkColor: hexColor.default('#14181f'),
+	primaryColor: hexColor.default(DEFAULT_COLOURS.primaryColor),
+	surfaceColor: hexColor.default(DEFAULT_COLOURS.surfaceColor),
+	inkColor: hexColor.default(DEFAULT_COLOURS.inkColor),
 	// Null follows the accent.
 	actionColor: hexColor.nullable().default(null),
 	cornerStyle: z.enum(['crisp', 'soft']).default('soft'),
 	bodyWeight: z.enum(['light', 'regular']).default('regular'),
-	fonts: z.partialRecord(z.enum(FONT_WEIGHTS), fontFile).default({}),
+	fontFaces: z.array(fontFace).max(MAX_FONT_FACES).default([]),
+	googleFont: googleFont.nullable().default(null),
 	logoStorageKey: z.string().nullable().default(null),
 	logoContentType: logoContentType.nullable().default(null),
 	darkLogoStorageKey: z.string().nullable().default(null),
@@ -61,40 +79,128 @@ function logoUrl(path: string, storageKey: string | null): string | null {
 	return storageKey === null ? null : `${path}?v=${logoVersion(storageKey)}`;
 }
 
+export function fontFaceUrl(face: FontFace): string {
+	return `/api/branding/font/${fontFaceKey(face)}?v=${face.sha256.slice(0, 12)}`;
+}
+
 export function pageBranding(branding: Branding) {
-	const { logoStorageKey, darkLogoStorageKey, fonts, ...rest } = branding;
+	// eslint-disable-next-line @typescript-eslint/no-unused-vars
+	const { logoStorageKey, darkLogoStorageKey, fontFaces, googleFont, ...rest } = branding;
 	return {
 		...rest,
 		logoUrl: logoUrl('/api/branding/logo', logoStorageKey),
-		darkLogoUrl: logoUrl('/api/branding/logo-dark', darkLogoStorageKey),
-		fontWeights: FONT_WEIGHTS.filter((weight) => fonts[weight] !== undefined)
+		darkLogoUrl: logoUrl('/api/branding/logo-dark', darkLogoStorageKey)
+	};
+}
+
+/** For the settings page only: an uploaded file's name is not for the public pages' data. */
+export function pageTypeface({ fontFaces, googleFont }: Branding) {
+	return {
+		googleFont,
+		fontFaces: fontFaces.map((face) => ({
+			key: fontFaceKey(face),
+			weight: face.weight,
+			style: face.style,
+			fileName: face.fileName,
+			url: fontFaceUrl(face)
+		}))
+	};
+}
+
+/** Records stored before `fontFaces` kept one upright file per weight, under `fonts`. */
+function fromWeightRecord(value: unknown): unknown {
+	if (typeof value !== 'object' || value === null || !('fonts' in value)) return value;
+	const { fonts, ...rest } = value as { fonts: unknown } & Record<string, unknown>;
+	if ('fontFaces' in rest || typeof fonts !== 'object' || fonts === null) return rest;
+	return {
+		...rest,
+		fontFaces: FONT_WEIGHTS.flatMap((weight) => {
+			const file = (fonts as Record<string, object | undefined>)[weight];
+			const at = Number(weight);
+			return file ? [{ ...file, weight: { min: at, max: at }, style: 'normal' }] : [];
+		})
 	};
 }
 
 export function parseBranding(value: unknown): Branding {
-	return schema.parse(value ?? {});
+	return schema.parse(fromWeightRecord(value ?? {}));
 }
 
 export async function getBranding(db: Db): Promise<Branding> {
+	return (await getVersionedBranding(db)).branding;
+}
+
+/** One read, so a save committed in between cannot pair the old values with the new version. */
+export async function getVersionedBranding(
+	db: Db
+): Promise<{ branding: Branding; updatedAt: Date | null }> {
 	const [row] = await db
 		.select()
 		.from(setting)
 		.where(eq(setting.key, BRANDING_SETTING_KEY))
 		.limit(1);
 
-	return parseBranding(row?.value);
+	return { branding: parseBranding(row?.value), updatedAt: row?.updatedAt ?? null };
 }
 
-export async function setBranding(db: Db, values: Branding): Promise<void> {
-	const value: Branding = { ...values, savedAt: new Date().toISOString() };
+/**
+ * Leaves out colours equal to their default, or a release that changes a default would never
+ * reach a deployment that did not choose one: the form posts every colour.
+ */
+export function brandingForStorage(branding: Branding): Partial<Branding> {
+	const stored: Partial<Branding> = { ...branding };
+	for (const key of Object.keys(DEFAULT_COLOURS) as (keyof typeof DEFAULT_COLOURS)[]) {
+		if (branding[key].toLowerCase() === DEFAULT_COLOURS[key]) delete stored[key];
+	}
+	return stored;
+}
 
-	await db
-		.insert(setting)
-		.values({ key: BRANDING_SETTING_KEY, value })
-		.onConflictDoUpdate({
-			target: setting.key,
-			set: { value, updatedAt: new Date() }
-		});
+export interface BrandingWrite {
+	/** Null for no row yet. Left out, the write is unconditional: tests and fixtures only. */
+	expectedUpdatedAt?: Date | null;
+	/** Stamps `savedAt`, from which the security.txt expiry is derived. */
+	renew?: boolean;
+}
+
+export async function setBranding(
+	db: Db,
+	values: Branding,
+	{ expectedUpdatedAt, renew = true }: BrandingWrite = {}
+): Promise<Date | null> {
+	const updatedAt = new Date();
+	const value = brandingForStorage(
+		renew ? { ...values, savedAt: updatedAt.toISOString() } : values
+	);
+
+	if (expectedUpdatedAt === undefined) {
+		await db
+			.insert(setting)
+			.values({ key: BRANDING_SETTING_KEY, value, updatedAt })
+			.onConflictDoUpdate({ target: setting.key, set: { value, updatedAt } });
+		return updatedAt;
+	}
+
+	if (expectedUpdatedAt === null) {
+		const inserted = await db
+			.insert(setting)
+			.values({ key: BRANDING_SETTING_KEY, value, updatedAt })
+			.onConflictDoNothing()
+			.returning({ key: setting.key });
+		return inserted.length > 0 ? updatedAt : null;
+	}
+
+	// A JavaScript Date carries milliseconds, the column's own default microseconds.
+	const updated = await db
+		.update(setting)
+		.set({ value, updatedAt })
+		.where(
+			and(
+				eq(setting.key, BRANDING_SETTING_KEY),
+				sql`date_trunc('milliseconds', ${setting.updatedAt}) = ${expectedUpdatedAt.toISOString()}::timestamptz`
+			)
+		)
+		.returning({ key: setting.key });
+	return updated.length > 0 ? updatedAt : null;
 }
 
 type Linear = [number, number, number];

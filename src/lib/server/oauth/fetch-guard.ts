@@ -1,3 +1,4 @@
+import { Resolver } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request } from 'node:https';
 
@@ -54,16 +55,30 @@ export interface PinnedResponse {
 	status: number;
 	cacheControl: string | null;
 	body: string;
+	bytes?: Uint8Array;
+	contentType?: string | null;
+	location?: string | null;
+}
+
+export interface PinnedOptions {
+	ca?: string;
+	timeoutMs?: number;
+	maxBytes?: number;
+	accept?: string;
+	/** Keep the first `maxBytes` of a longer body instead of refusing it. */
+	partial?: boolean;
 }
 
 export const DOCUMENT_MAX_BYTES = 16 * 1024;
+
+export class ResponseTooLarge extends Error {}
 export const DOCUMENT_TIMEOUT_MS = 3000;
 
 /** Connects to the address already checked, so DNS rebinding cannot move the request. */
 export function fetchPinned(
 	url: URL,
 	address: string,
-	opts: { ca?: string; timeoutMs?: number; maxBytes?: number } = {}
+	opts: PinnedOptions = {}
 ): Promise<PinnedResponse> {
 	const maxBytes = opts.maxBytes ?? DOCUMENT_MAX_BYTES;
 	const timeoutMs = opts.timeoutMs ?? DOCUMENT_TIMEOUT_MS;
@@ -89,7 +104,7 @@ export function fetchPinned(
 			url,
 			{
 				method: 'GET',
-				headers: { accept: 'application/json' },
+				headers: { accept: opts.accept ?? 'application/json' },
 				servername: url.hostname,
 				ca: opts.ca,
 				lookup: (_hostname, options, callback) => {
@@ -107,25 +122,112 @@ export function fetchPinned(
 			(response) => {
 				const chunks: Buffer[] = [];
 				let size = 0;
+				const done = () => {
+					const body = Buffer.concat(chunks);
+					resolve({
+						status: response.statusCode ?? 0,
+						cacheControl: response.headers['cache-control'] ?? null,
+						contentType: response.headers['content-type'] ?? null,
+						location: response.headers.location ?? null,
+						body: body.toString('utf8'),
+						bytes: new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+					});
+				};
 				response.on('data', (chunk: Buffer) => {
 					size += chunk.length;
 					if (size > maxBytes) {
-						req.destroy(new Error('document is larger than 16 KiB'));
+						if (opts.partial) {
+							chunks.push(chunk.subarray(0, chunk.length - (size - maxBytes)));
+							done();
+							req.destroy();
+							return;
+						}
+						req.destroy(new ResponseTooLarge(`document is larger than ${maxBytes} bytes`));
 						return;
 					}
 					chunks.push(chunk);
 				});
-				response.on('end', () =>
-					resolve({
-						status: response.statusCode ?? 0,
-						cacheControl: response.headers['cache-control'] ?? null,
-						body: Buffer.concat(chunks).toString('utf8')
-					})
-				);
+				response.on('end', done);
 				response.on('error', reject);
 			}
 		);
 		req.on('error', reject);
 		req.end();
 	});
+}
+
+export interface GuardedFetchOptions {
+	fetchDocument?: (url: URL, address: string) => Promise<PinnedResponse>;
+	resolveHost?: (host: string) => Promise<string[]>;
+}
+
+const LOOKUP_TIMEOUT_MS = 3000;
+
+/**
+ * Not `dns.lookup`: it runs on libuv's four-thread pool and cannot be cancelled, so a few slow
+ * nameservers would hold up every file read in the process. `servers` is for the tests.
+ */
+export async function resolveAll(
+	host: string,
+	opts: { servers?: string[]; timeoutMs?: number } = {}
+): Promise<string[]> {
+	// A resolver would look an address up as if it were a name.
+	if (isIP(host)) return [host];
+
+	const resolver = new Resolver({ timeout: 1000, tries: 2 });
+	if (opts.servers) resolver.setServers(opts.servers);
+	const deadline = setTimeout(() => resolver.cancel(), opts.timeoutMs ?? LOOKUP_TIMEOUT_MS);
+	// Any failure but "none" refuses the host: that family's addresses went unchecked.
+	const orNone = (cause: NodeJS.ErrnoException): string[] => {
+		if (cause.code === 'ENODATA') return [];
+		throw cause;
+	};
+	try {
+		const [v4, v6] = await Promise.all([
+			resolver.resolve4(host).catch(orNone),
+			resolver.resolve6(host).catch(orNone)
+		]);
+		return [...v4, ...v6];
+	} finally {
+		clearTimeout(deadline);
+		resolver.cancel();
+	}
+}
+
+export async function guardedGet(
+	url: URL,
+	opts: GuardedFetchOptions & { limits?: Omit<PinnedOptions, 'ca'> } = {}
+): Promise<PinnedResponse> {
+	const response = await guardedFetch(url, opts);
+	if (response.status !== 200) throw new Error(`document answered ${response.status}`);
+	return response;
+}
+
+/**
+ * Connects to the address it checked. A redirect is not followed: the caller must bring each hop
+ * back through here. The error's message is for the log only.
+ */
+export async function guardedFetch(
+	url: URL,
+	opts: GuardedFetchOptions & { limits?: Omit<PinnedOptions, 'ca'> } = {}
+): Promise<PinnedResponse> {
+	let addresses: string[];
+	try {
+		addresses = await (opts.resolveHost ?? resolveAll)(url.hostname);
+	} catch (cause) {
+		throw new Error(`host could not be resolved: ${(cause as Error).message}`);
+	}
+	if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
+		throw new Error(`host does not resolve to public addresses only: ${addresses.join(', ')}`);
+	}
+
+	let response: PinnedResponse;
+	try {
+		response = await (
+			opts.fetchDocument ?? ((target, address) => fetchPinned(target, address, opts.limits))
+		)(url, addresses[0]!);
+	} catch (cause) {
+		throw new Error(`document could not be fetched: ${(cause as Error).message}`, { cause });
+	}
+	return response;
 }

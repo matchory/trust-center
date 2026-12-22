@@ -19,7 +19,12 @@ import {
 	sweepUnusedClients,
 	type DocumentResponse
 } from '../../src/lib/server/oauth/clients';
-import { fetchPinned, isPublicAddress } from '../../src/lib/server/oauth/fetch-guard';
+import {
+	fetchPinned,
+	guardedGet,
+	isPublicAddress,
+	ResponseTooLarge
+} from '../../src/lib/server/oauth/fetch-guard';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -582,6 +587,18 @@ describe('isPublicAddress', () => {
 	});
 });
 
+describe('guardedGet', () => {
+	it('keeps the cause of a failed fetch, so a caller can tell a file that will never fit', async () => {
+		const answer = guardedGet(new URL('https://files.example/a.ttf'), {
+			resolveHost: async () => [PUBLIC],
+			fetchDocument: async () => {
+				throw new ResponseTooLarge('document is larger than 4 bytes');
+			}
+		});
+		await expect(answer).rejects.toMatchObject({ cause: expect.any(ResponseTooLarge) });
+	});
+});
+
 describe('fetchPinned', () => {
 	let tls: { key: string; cert: string };
 	const HOST = 'client-document.test';
@@ -645,8 +662,39 @@ describe('fetchPinned', () => {
 		const server = await serve((_request, response) => response.end('x'.repeat(17 * 1024)));
 		try {
 			await expect(fetchPinned(server.url, '127.0.0.1', { ca: tls.cert })).rejects.toThrow(
-				/16 KiB/
+				/larger than 16384 bytes/
 			);
+		} finally {
+			server.close();
+		}
+	});
+
+	it('keeps the first maxBytes of a longer body when asked for part of it', async () => {
+		const server = await serve((_request, response) => {
+			response.setHeader('content-type', 'text/html; charset=utf-8');
+			response.end('a'.repeat(1000) + 'b'.repeat(1000));
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', {
+				ca: tls.cert,
+				maxBytes: 1000,
+				partial: true
+			});
+			expect(result.body).toBe('a'.repeat(1000));
+			expect(result.contentType).toBe('text/html; charset=utf-8');
+		} finally {
+			server.close();
+		}
+	});
+
+	it('reports a redirect with its location rather than following it', async () => {
+		const server = await serve((_request, response) => {
+			response.writeHead(302, { location: 'https://elsewhere.test/' });
+			response.end();
+		});
+		try {
+			const result = await fetchPinned(server.url, '127.0.0.1', { ca: tls.cert });
+			expect(result).toMatchObject({ status: 302, location: 'https://elsewhere.test/' });
 		} finally {
 			server.close();
 		}

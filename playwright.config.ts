@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { CLIENT_ADDRESS_HEADER } from './tests/e2e/fixtures';
 import { provisionE2eDatabase } from './tests/setup/e2e-db';
@@ -67,6 +68,12 @@ export default defineConfig({
 			// Without ORIGIN adapter-node assumes https and refuses every form POST; without
 			// BODY_SIZE_LIMIT its 512K default preempts the upload route's refusal.
 			env: {
+				// No spec may save a Google family: that would download it.
+				GOOGLE_FONTS_ENABLED: 'true',
+				E2E_FIXTURES: 'true',
+				GOOGLE_FONTS_LIST_FIXTURE: fileURLToPath(
+					new URL('./tests/fixtures/google-fonts/list.json', import.meta.url)
+				),
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: PREVIEW,
 				PORT: '4173',
@@ -92,6 +99,7 @@ export default defineConfig({
 			timeout: 60_000,
 			// RUN_JOBS off: a second runner would drain mail and sweep rows under the other specs.
 			env: {
+				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: ORIGIN_PREVIEW,
 				PORT: '4174',
@@ -108,6 +116,7 @@ export default defineConfig({
 			reuseExistingServer: !process.env.CI,
 			timeout: 60_000,
 			env: {
+				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: API_ONLY,
 				PORT: '4175',
@@ -124,6 +133,7 @@ export default defineConfig({
 			reuseExistingServer: !process.env.CI,
 			timeout: 60_000,
 			env: {
+				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: MCP_ONLY,
 				PORT: '4176',

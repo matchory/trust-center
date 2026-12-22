@@ -4,6 +4,12 @@ export const WCAG_AA_TEXT = 4.5;
 
 export const WCAG_AA_LARGE = 3;
 
+export const MIN_SURFACE_LUMINANCE = 0.85;
+
+export function isHexColour(value: string): boolean {
+	return /^#[0-9a-fA-F]{6}$/.test(value);
+}
+
 export function relativeLuminance(hex: string): number {
 	const digits = hex.replace(/^#/, '');
 	if (!/^[0-9a-fA-F]{6}$/.test(digits)) return NaN;
@@ -18,4 +24,14 @@ export function relativeLuminance(hex: string): number {
 export function contrastRatio(a: string, b: string): number {
 	const [low, high] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => x - y);
 	return (high! + 0.05) / (low! + 0.05);
+}
+
+/** Null rather than `NaN`, which compares false and would read as a fail. */
+export function contrastReadout(
+	foreground: string,
+	background: string
+): { ratio: number; passes: boolean } | null {
+	const ratio = contrastRatio(foreground, background);
+	if (!Number.isFinite(ratio)) return null;
+	return { ratio, passes: ratio >= WCAG_AA_TEXT };
 }
