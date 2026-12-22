@@ -1,4 +1,4 @@
-import { eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import {
 	ACTOR_LOOKUP,
 	AUDIT_SUBJECT,
@@ -11,6 +11,7 @@ import { getConfig } from '../config';
 import {
 	accessGrant,
 	accessRequest,
+	auditEvent,
 	servicePrincipal,
 	document,
 	documentTranslation,
@@ -260,6 +261,30 @@ async function documentTitles(db: Db, ids: readonly string[]): Promise<Map<strin
 			return [row.id, nameOf(titles, defaultLocale, defaultLocale) ?? row.slug];
 		})
 	);
+}
+
+/**
+ * What deleted documents were called, by id, read from the event each deletion
+ * recorded: the rows are gone. An id with no title on record maps to null.
+ */
+export async function deletedDocumentNames(
+	db: Db,
+	ids: readonly string[]
+): Promise<Map<string, string | null>> {
+	const names = new Map<string, string | null>(ids.map((id) => [id, null]));
+	if (ids.length === 0) return names;
+	const events = await db
+		.select({ id: auditEvent.subjectId, name: sql<string | null>`${auditEvent.meta} ->> 'name'` })
+		.from(auditEvent)
+		.where(
+			and(
+				eq(auditEvent.subjectType, 'document'),
+				inArray(auditEvent.subjectId, [...ids]),
+				eq(auditEvent.action, 'document.deleted')
+			)
+		);
+	for (const event of events) if (event.id) names.set(event.id, event.name);
+	return names;
 }
 
 /**

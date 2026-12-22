@@ -747,6 +747,8 @@
 	"admin_placeholder_group_name": "Security evidence",
 	"admin_group_agreement_gone": "This agreement no longer exists. Please choose another.",
 	"admin_group_members_none": "This group holds no documents yet.",
+	"admin_group_member_gone": "“{name}” was deleted before you saved, so it is not in this group.",
+	"admin_group_member_gone_unnamed": "A document without a title was deleted before you saved, so it is not in this group.",
 	"admin_group_delete_sentence": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

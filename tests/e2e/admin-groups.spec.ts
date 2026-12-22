@@ -1,4 +1,15 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { createGroup, deleteGroup } from '../../src/lib/server/access/groups';
+import {
+	createCategory,
+	createDocument,
+	deleteDocument,
+	setDocumentTranslation
+} from '../../src/lib/server/content/documents';
+import { createDb } from '../../src/lib/server/db';
+import { document as documentTable, documentCategory } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 test.describe('admin document groups', () => {
@@ -122,6 +133,46 @@ test.describe('admin document groups', () => {
 		await expect(chips).toContainText(`doc-${suffix}`);
 		await gotoAdmin(page, '/de/admin/groups');
 		await expect(page.getByTestId(`group-held-pentest-pack-${suffix}`)).toHaveText('1 Dokument');
+	});
+
+	test('a picked document deleted before the save is named, and the rest is saved', async ({
+		page
+	}) => {
+		const { db, close } = createDb(process.env.DATABASE_URL!);
+		const suffix = randomUUID().slice(0, 8);
+		const groupId = await createGroup(db, { slug: `gone-${suffix}` });
+		const categoryId = await createCategory(db, { slug: `gone-${suffix}` });
+		try {
+			const [kept, gone] = [
+				await createDocument(db, { slug: `bleibt-${suffix}`, categoryId }),
+				await createDocument(db, { slug: `geht-${suffix}`, categoryId })
+			];
+			await setDocumentTranslation(db, gone, 'de', { title: `Bericht ${suffix}`, summary: null });
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/groups/${groupId}`);
+			for (const id of [kept, gone]) {
+				await page.getByTestId('members-add').click();
+				await page.getByTestId(`members-option-${id}`).click();
+			}
+			await deleteDocument(db, {
+				id: gone,
+				actor: { type: 'system', id: null },
+				ip: undefined,
+				name: `Bericht ${suffix}`
+			});
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			await expect(page.getByTestId('members-gone')).toHaveText(
+				`„Bericht ${suffix}“ wurde gelöscht, bevor Sie gespeichert haben, und ist deshalb nicht in dieser Gruppe.`
+			);
+			await expect(page.getByTestId(`members-chip-${kept}`)).toBeVisible();
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+		} finally {
+			await deleteGroup(db, groupId);
+			await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
+			await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+			await close();
+		}
 	});
 });
 

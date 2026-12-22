@@ -9,8 +9,9 @@ import { SeededRows, seedStaff } from '../setup/fixtures';
 
 /**
  * The document group editor's save when a document picked on the page was
- * deleted before the save arrived: the rest of the save lands, and neither the
- * group nor the log names a document that did not join it.
+ * deleted before the save arrived: the rest of the save lands, neither the
+ * group nor the log names a document that did not join it, and the answer says
+ * which one is gone, by name.
  */
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -56,21 +57,27 @@ afterAll(async () => {
 
 /** A group, one document that exists and one deleted after the page loaded. */
 async function loadedPage() {
-	const { db, schema, groups, documents } = await modules();
+	const { db, groups, documents } = await modules();
 	const groupId = await groups.createGroup(db, { slug: `save-${randomUUID()}` });
 	groupIds.push(groupId);
 	const kept = await documents.createDocument(db, { slug: `kept-${randomUUID()}`, categoryId });
 	const gone = await documents.createDocument(db, { slug: `gone-${randomUUID()}`, categoryId });
 	const { updatedAt } = (await groups.getGroup(db, groupId))!;
-	await db.delete(schema.document).where(eq(schema.document.id, gone));
-	return { groupId, kept, gone, version: updatedAt.toISOString() };
+	const name = `Bericht ${gone.slice(0, 8)}`;
+	await documents.deleteDocument(db, {
+		id: gone,
+		actor: { type: 'staff', id: staffId },
+		ip: undefined,
+		name
+	});
+	return { goneName: name, groupId, kept, gone, version: updatedAt.toISOString() };
 }
 
-async function addMembers(groupId: string, version: string, members: string[]) {
+async function save(groupId: string, version: string, members: string[], changed = 'members') {
 	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
 	const form = new FormData();
 	form.set('expectedUpdatedAt', version);
-	form.set('_changed', 'members');
+	form.set('_changed', changed);
 	for (const id of members) form.append('members', id);
 	const event = fakeRequestEvent({
 		params: { id: groupId },
@@ -95,9 +102,12 @@ async function memberEvents(groupId: string) {
 
 it('adding only a document deleted meanwhile changes and records nothing', async () => {
 	const { db, groups } = await modules();
-	const { groupId, gone, version } = await loadedPage();
+	const { groupId, gone, goneName, version } = await loadedPage();
 
-	expect(await addMembers(groupId, version, [gone])).toEqual({ saved: true });
+	expect(await save(groupId, version, [gone])).toEqual({
+		saved: true,
+		gone: [goneName]
+	});
 
 	const group = (await groups.getGroup(db, groupId))!;
 	expect(group.documentIds).toEqual([]);
@@ -107,12 +117,40 @@ it('adding only a document deleted meanwhile changes and records nothing', async
 
 it('adding a deleted document and one that exists adds, and records, only that one', async () => {
 	const { db, groups } = await modules();
-	const { groupId, kept, gone, version } = await loadedPage();
+	const { groupId, kept, gone, goneName, version } = await loadedPage();
 
-	expect(await addMembers(groupId, version, [gone, kept])).toEqual({ saved: true });
+	expect(await save(groupId, version, [gone, kept])).toEqual({
+		saved: true,
+		gone: [goneName]
+	});
 
 	expect((await groups.getGroup(db, groupId))!.documentIds).toEqual([kept]);
 	const [event, ...more] = await memberEvents(groupId);
 	expect(event!.meta).toMatchObject({ added: [kept], removed: [] });
 	expect(more).toEqual([]);
+});
+
+it('a member deleted meanwhile is named too, though the members were not touched', async () => {
+	const { db, groups, documents } = await modules();
+	const { groupId, kept } = await loadedPage();
+	const member = await documents.createDocument(db, { slug: `member-${randomUUID()}`, categoryId });
+	await groups.changeGroupMembers(db, groupId, [kept, member], []);
+	const version = (await groups.getGroup(db, groupId))!.updatedAt.toISOString();
+	// Deleted with no title on record: said without one, never by its id.
+	await documents.deleteDocument(db, {
+		id: member,
+		actor: { type: 'staff', id: staffId },
+		ip: undefined
+	});
+
+	expect(await save(groupId, version, [kept, member], 'ndaTemplateId')).toEqual({
+		saved: true,
+		gone: [null]
+	});
+	expect((await groups.getGroup(db, groupId))!.documentIds).toEqual([kept]);
+});
+
+it('a save with every document still there names none', async () => {
+	const { groupId, kept, version } = await loadedPage();
+	expect(await save(groupId, version, [kept])).toEqual({ saved: true, gone: [] });
 });

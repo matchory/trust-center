@@ -747,6 +747,8 @@
 	"admin_placeholder_group_name": "Sicherheitsnachweise",
 	"admin_group_agreement_gone": "Diese Vereinbarung gibt es nicht mehr. Bitte wählen Sie eine andere.",
 	"admin_group_members_none": "Diese Gruppe enthält noch keine Dokumente.",
+	"admin_group_member_gone": "„{name}“ wurde gelöscht, bevor Sie gespeichert haben, und ist deshalb nicht in dieser Gruppe.",
+	"admin_group_member_gone_unnamed": "Ein Dokument ohne Titel wurde gelöscht, bevor Sie gespeichert haben, und ist deshalb nicht in dieser Gruppe.",
 	"admin_group_delete_sentence": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],

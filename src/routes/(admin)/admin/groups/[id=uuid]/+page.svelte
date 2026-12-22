@@ -12,6 +12,7 @@
 
 	let { data, form }: PageProps = $props();
 
+	let goneDocuments = $derived(form && 'gone' in form ? (form.gone ?? []) : []);
 	let documents = $derived(data.group.documentCount);
 	let options = $derived(
 		data.documents.map((doc) => ({
@@ -58,6 +59,18 @@
 				add={m.admin_group_members_add()}
 				href={(id) => localizePath(`/admin/documents/${id}`, data.locale)}
 			/>
+			<!-- After a save: what was picked but had been deleted meanwhile. -->
+			{#if goneDocuments.length > 0}
+				<div role="alert" class="grid gap-1 text-warn" data-testid="members-gone">
+					{#each goneDocuments as name, index (index)}
+						<p>
+							{name === null
+								? m.admin_group_member_gone_unnamed()
+								: m.admin_group_member_gone({ name })}
+						</p>
+					{/each}
+				</div>
+			{/if}
 			{#if form?.field === 'members'}
 				<p class="text-danger">{m.admin_error_missing_document()}</p>
 			{/if}
