@@ -273,6 +273,7 @@
 									bind:this={editors[locale]}
 									name="body.{locale}"
 									testId="body-{locale}"
+									label="{m.admin_agreement_body()} ({endonym(locale)})"
 									value={data.bodies[locale] ?? ''}
 									onchange={(markdown) => (texts[locale] = markdown)}
 								/>
@@ -283,9 +284,9 @@
 							class="rounded border border-dashed border-line p-3"
 							data-testid="preview-{locale}"
 						>
-							<h3 class="mb-2 text-sm font-medium text-ink-muted">
+							<h2 class="mb-2 text-sm font-medium text-ink-muted">
 								{m.admin_agreement_preview()}
-							</h3>
+							</h2>
 							{#if shown === null}
 								<p class="text-sm text-ink-muted">{m.admin_agreement_preview_empty()}</p>
 							{:else if 'root' in shown}
@@ -308,7 +309,7 @@
 		<!-- In place of the publish panel: publishing and retiring are this
 		     version's own actions, each with its confirmation, because requesters
 		     sign the published text (spec "Agreement versions"). -->
-		<Panel title={m.admin_agreement_version_heading({ version: version.version })}>
+		<Panel title={m.admin_rail_publishing()}>
 			<div class="grid gap-3 text-sm">
 				<AgreementVersionBadge {standing} data-testid="version-status" class="justify-self-start" />
 				<p data-testid="version-sentence">{sentence}</p>

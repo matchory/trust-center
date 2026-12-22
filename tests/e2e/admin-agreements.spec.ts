@@ -123,6 +123,10 @@ test('a new version is started from the rail only once confirmed', async ({ page
 	// Confirmed, it lands on the new draft.
 	await createVersion(page);
 	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
+	// The rich-text editor once brought a stylesheet whose `.hidden` took the
+	// console's sidebar away once it had loaded.
+	await expect(page.getByTestId('body-de-editor').locator('.ProseMirror')).toBeVisible();
+	await expect(page.locator('#admin-nav')).toBeVisible();
 	await gotoAdmin(page, agreement);
 	await expect(page.getByTestId('version-1')).toBeVisible();
 });

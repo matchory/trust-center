@@ -9,9 +9,12 @@
 		value = '',
 		readonly = false,
 		testId,
+		label,
 		onchange
 	}: {
 		name: string;
+		/** The editing surface's name: it is no form control a `<label>` could name. */
+		label: string;
 		value?: string;
 		readonly?: boolean;
 		testId?: string;
@@ -78,27 +81,24 @@
 		// ever loads it (§10.4). Static imports here would put it in the shared
 		// entry and break that guarantee silently.
 		const [
-			{ Editor, rootCtx, defaultValueCtx, editorViewCtx, serializerCtx },
+			{ Editor, rootCtx, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, serializerCtx },
 			commonmark,
-			{ listener, listenerCtx },
-			{ nord }
+			{ listener, listenerCtx }
 		] = await Promise.all([
 			import('@milkdown/core'),
 			import('@milkdown/preset-commonmark'),
-			import('@milkdown/plugin-listener'),
-			import('@milkdown/theme-nord'),
-			// `nord` only sets view options; its stylesheet is a separate entry,
-			// and without it Tailwind's reset leaves a heading looking like body
-			// text in the one place an author is judging structure.
-			import('@milkdown/theme-nord/style.css')
+			import('@milkdown/plugin-listener')
 		]);
 
 		const root = host;
 
 		editor = await Editor.make()
-			.config(nord)
 			.config((ctx) => {
 				ctx.set(rootCtx, root);
+				ctx.update(editorViewOptionsCtx, (options) => ({
+					...options,
+					attributes: { 'aria-label': label }
+				}));
 				ctx.set(defaultValueCtx, markdown);
 				ctx.get(listenerCtx).markdownUpdated((_, next) => {
 					markdown = next;
@@ -195,10 +195,10 @@
 		{name}
 		readonly
 		rows="8"
-		class="w-full rounded border px-2 py-1 font-mono">{markdown}</textarea
+		class="w-full rounded-lg border border-line-strong px-3 py-2 font-mono">{markdown}</textarea
 	>
 {:else}
-	<div bind:this={host} data-testid="{testId}-editor" class="rounded border px-2 py-1"></div>
+	<div bind:this={host} data-testid="{testId}-editor"></div>
 	<!-- Hidden, not absent: this is the field the form posts, and the editor is
 	     a view over it. -->
 	<textarea
@@ -212,3 +212,50 @@
 			onchange?.(event.currentTarget.value);
 		}}></textarea>
 {/if}
+
+<!-- What ProseMirror needs to work, and the text styled as `AgreementBody` sets
+     it in the preview beside it. Not `@milkdown/theme-nord`: its stylesheet is a
+     whole Tailwind build, whose `.hidden` came after ours and took the
+     console's sidebar away on this page. -->
+<style>
+	div :global(.ProseMirror) {
+		min-height: 12rem;
+		padding: 0.5rem 0.75rem;
+		border: 1px solid var(--ui-line-strong);
+		border-radius: 0.5rem;
+		background-color: var(--ui-panel);
+		white-space: break-spaces;
+		overflow-wrap: break-word;
+		font-variant-ligatures: none;
+	}
+
+	div :global(.ProseMirror > * + *) {
+		margin-top: 0.75rem;
+	}
+
+	div :global(.ProseMirror :is(h1, h2, h3, h4, h5, h6)) {
+		font-size: inherit;
+		font-weight: 600;
+	}
+
+	div :global(.ProseMirror > * + :is(h1, h2, h3, h4, h5, h6)) {
+		margin-top: 1.5rem;
+	}
+
+	div :global(.ProseMirror h1) {
+		font-size: var(--text-xl);
+	}
+
+	div :global(.ProseMirror h2) {
+		font-size: var(--text-lg);
+	}
+
+	div :global(.ProseMirror :is(ul, ol)) {
+		padding-left: 1.5rem;
+		list-style: disc;
+	}
+
+	div :global(.ProseMirror ol) {
+		list-style: decimal;
+	}
+</style>
