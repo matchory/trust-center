@@ -153,15 +153,15 @@ const asPosted = (value: string | null) => (value ?? '').replace(/\r\n/g, '\n');
  * Saves a label over the values its editor loaded, and answers the row, or why
  * not. A label has no version column, so what the page showed is the
  * condition: a save that would undo somebody else's is refused, and one that
- * finds the same values again undoes nothing. Read under the row's lock; the
- * caller's transaction holds it until the event is written.
+ * finds the same values again undoes nothing and is `unchanged`. Read under
+ * the row's lock; the caller's transaction holds it until the event is written.
  */
 export async function updateLabel(
 	db: Db,
 	id: string,
 	input: z.output<typeof labelUpdateSchema>,
 	loaded: { name: string; description: string | null }
-): Promise<LabelRow | 'missing' | 'stale'> {
+): Promise<LabelRow | 'missing' | 'stale' | 'unchanged'> {
 	const [row] = await db.select().from(label).where(eq(label.id, id)).for('update');
 	if (!row) return 'missing';
 	if (
@@ -169,6 +169,14 @@ export async function updateLabel(
 		asPosted(row.description) !== asPosted(loaded.description)
 	) {
 		return 'stale';
+	}
+	// Nothing differs: no write, and the caller records nothing, since the log
+	// is append-only and a `label.updated` for no update cannot be taken back.
+	if (
+		asPosted(row.name) === asPosted(input.name) &&
+		asPosted(row.description) === asPosted(input.description)
+	) {
+		return 'unchanged';
 	}
 	await db.update(label).set(input).where(eq(label.id, id));
 	return { ...row, ...input };

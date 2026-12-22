@@ -382,6 +382,60 @@ it('a label save over a change made since the page loaded is refused as stale', 
 	).toEqual({ saved: true });
 });
 
+it('a label save of the values it loaded writes neither the row nor an event', async () => {
+	const { actions } = await import('../../src/routes/(admin)/admin/labels/[id=uuid]/+page.server');
+	const { db } = await modules();
+	const { id, key } = await newLabel();
+	// The row's version in Postgres: it moves on every write, even of equal values.
+	const version = async () =>
+		(await db.execute<{ x: string }>(sql`SELECT xmin::text AS x FROM label WHERE id = ${id}`))[0]!
+			.x;
+	const before = await version();
+
+	const loaded = { _loadedName: key, _loadedDescription: '' };
+	expect(await post(actions, 'save', { ...loaded, name: key, description: '' }, id)).toEqual({
+		saved: true
+	});
+	// Spaces around the values are no difference either: they are trimmed away.
+	expect(
+		await post(actions, 'save', { ...loaded, name: ` ${key} `, description: ' ' }, id)
+	).toEqual({ saved: true });
+	expect(await version()).toBe(before);
+	expect(await eventsOf('label.updated', id)).toBe(0);
+
+	// A real change is still one write and one event.
+	expect(
+		await post(actions, 'save', { ...loaded, name: `${key}-neu`, description: '' }, id)
+	).toEqual({ saved: true });
+	expect(await version()).not.toBe(before);
+	expect(await eventsOf('label.updated', id)).toBe(1);
+
+	// Line breaks are posted as CRLF and stored so: still no difference.
+	const lines = { _loadedName: `${key}-neu`, _loadedDescription: 'Zeile 1\nZeile 2' };
+	await post(
+		actions,
+		'save',
+		{
+			_loadedName: `${key}-neu`,
+			_loadedDescription: '',
+			name: `${key}-neu`,
+			description: 'Zeile 1\nZeile 2'
+		},
+		id
+	);
+	const written = await version();
+	expect(
+		await post(
+			actions,
+			'save',
+			{ ...lines, name: `${key}-neu`, description: 'Zeile 1\nZeile 2' },
+			id
+		)
+	).toEqual({ saved: true });
+	expect(await version()).toBe(written);
+	expect(await eventsOf('label.updated', id)).toBe(2);
+});
+
 it('two deletes of one group at once are one deletion in the log', async () => {
 	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
 	const id = await newGroup();

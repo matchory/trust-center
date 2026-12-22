@@ -48,6 +48,7 @@ export const actions: Actions = {
 		const saved = await getDb().transaction(async (tx) => {
 			const label = await updateLabel(tx, event.params.id, parsed.data, { name, description });
 			// Only a save that happened is recorded: the log is append-only.
+			if (label === 'unchanged') return 'saved';
 			if (typeof label === 'string') return label;
 			await recordEvent(tx, {
 				action: 'label.updated',
