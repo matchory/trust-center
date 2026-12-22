@@ -220,7 +220,7 @@ test.describe('documents list', () => {
 			);
 			expect((await pins(fx)).sort()).toEqual([a, c].sort());
 			await expect(page.getByTestId(`document-pinned-note-${c}`)).toHaveText(
-				'Angeheftet, aber nicht veröffentlicht: belegt keinen Platz im Portal.'
+				'Angeheftet, aber nicht veröffentlicht: Die Startseite zeigt es nicht, einen der Plätze belegt es trotzdem.'
 			);
 
 			// b from the menu, then moved first among the pins with ⌥↑ twice.
