@@ -1,15 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { listOperations } from '../../src/lib/server/ops/index';
 
-// A client labels a tool by its title and falls back to the name, so a title
-// that is the name in other clothes ("Document categories create") is the
-// failure this pins (operations spec §Transports). It is checked as that, and
-// not through an allow-list of leading verbs: the list made new operations take
-// the nearest listed verb ("Create answer outcome" for recording one) or grow
-// by hand.
 const TITLE_MAX = 40;
 
-// A capitalised first word and at least one more; no trailing period.
 const SHAPE = /^[A-Z][a-z-]* \S.*[^.]$/;
 
 function isNameInOtherClothes(title: string, name: string): boolean {

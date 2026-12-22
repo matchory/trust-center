@@ -25,9 +25,6 @@ function input(overrides: Partial<RecordInput> = {}): RecordInput {
 
 describe('renderRecord', () => {
 	it('draws the record a signatory in a covered script actually typed', async () => {
-		// The regression that matters most: the overwhelming majority of records
-		// are fully representable and the degradation pass must be invisible on
-		// them, character for character.
 		const drawn = await drawnText(await renderRecord(input()));
 
 		expect(drawn).toContain('A Person');
@@ -39,11 +36,6 @@ describe('renderRecord', () => {
 	});
 
 	it('names a signatory outside the face coverage instead of drawing four boxes', async () => {
-		// FONT-COVERAGE. The record is the counterparty's copy of a signed
-		// agreement, and it identifies the signatory by the name they typed. When
-		// that name was drawn as `.notdef` — read back as `￿￿￿￿` — the record
-		// named nobody, and nothing downstream re-rendered it to notice. So the
-		// loss is named in the rendering instead (spec §6.4).
 		const drawn = await drawnText(
 			await renderRecord(
 				input({
@@ -60,10 +52,8 @@ describe('renderRecord', () => {
 	});
 
 	it('draws no character the face has no glyph for, anywhere in the record', async () => {
-		// U+FFFF is what pdf-lib's `ToUnicode` map carries for `.notdef`, so its
-		// absence over the whole document — title, preamble, body, list markers
-		// and every field of the signature block — is the proof that nothing
-		// reached the page unrepresented.
+		// U+FFFF is what pdf-lib's `ToUnicode` map carries for `.notdef`, so its absence proves that
+		// nothing was lost.
 		const drawn = await drawnText(
 			await renderRecord(
 				input({
@@ -87,26 +77,15 @@ describe('renderRecord', () => {
 	});
 
 	it('degrades only the rendering, never the name or the hash it was given', async () => {
-		// The database keeps the name the signatory actually typed and the hash of
-		// the template bytes: `recordAcceptance` writes both inside its own
-		// transaction, before this function is ever called, and the hash is
-		// computed over the template body at save time. A degraded form reaching
-		// either would be a record that misidentifies a party or a hash that
-		// cannot be recomputed.
 		const original = input({ typedName: '田中太郎', title: '秘密保持契約' });
 		const drawn = await drawnText(await renderRecord(original));
 
 		expect(original.typedName).toBe('田中太郎');
 		expect(original.sha256).toBe(SHA256);
-		// The hash is hex and survives untouched, which is the only thing the line
-		// drawing it in full is for.
 		expect(drawn).toContain(SHA256);
 	});
 
 	it('renders identical bytes for identical input', async () => {
-		// The escaping is deterministic: the same acceptance re-rendered must not
-		// produce a different document, or the stored evidence and a later
-		// re-render would disagree for no reason.
 		const first = await renderRecord(input({ typedName: '田中太郎' }));
 		const second = await renderRecord(input({ typedName: '田中太郎' }));
 

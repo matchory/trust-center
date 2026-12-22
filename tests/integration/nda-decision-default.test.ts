@@ -14,13 +14,6 @@ import {
 import { defaultTemplateId, setDefaultTemplateId } from '../../src/lib/server/nda/settings';
 import { seedDocument, seedRequest, seedRequester, seedStaff } from '../setup/fixtures';
 
-/**
- * An nda-tier document cannot be granted while no default agreement is
- * configured. The approval form proposes the requirements, but the decision
- * is what writes the grant, so the decision has to refuse — not trust that
- * the form carried a requirement.
- */
-
 const LOCALES = ['de', 'en'];
 
 let db: Db;
@@ -73,7 +66,6 @@ it('refuses an nda-tier approval while no default agreement is configured, even 
 			groupIds: [],
 			termDays: 30,
 			reason: null,
-			// What a stale form, or one posted without its requirement fields, carries.
 			requirements: [],
 			acceptanceDueDays: 14,
 			locales: LOCALES,

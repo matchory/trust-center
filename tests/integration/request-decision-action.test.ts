@@ -5,14 +5,15 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedStaff } from '../setup/fixtures';
+import {
+	seedAgreement,
+	seedDocument,
+	seedInertGrant,
+	seedStaff,
+	SeededRows
+} from '../setup/fixtures';
 import { dbModules } from '../helpers/ops';
 
-/**
- * The request detail page's decision actions, called as the route calls them.
- * What is at stake is that the request, the audit log and the mail queue agree
- * about a question: asked, recorded and queued, or none of the three.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -29,8 +30,8 @@ beforeAll(async () => {
 
 const STAFF_EMAIL = 'asker@matchory.example';
 let staffId: string;
-/** Every requester this file created; the request cascades from it. */
 const emails: string[] = [];
+const seeded = new SeededRows();
 
 beforeAll(async () => {
 	const { db } = await dbModules();
@@ -38,16 +39,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// `audit_event` is append-only and is deliberately not swept.
 	const { db, schema } = await dbModules();
 	if (emails.length > 0) {
 		await db.delete(schema.outboundEmail).where(inArray(schema.outboundEmail.to, emails));
 		await db.delete(schema.requester).where(inArray(schema.requester.email, emails));
 	}
+	await seeded.cleanUp(db);
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-/** A verified request no rule decided, waiting on staff. */
 async function pendingRequest(): Promise<{ requestId: string; email: string }> {
 	const { db } = await dbModules();
 	const { submitRequest } = await import('../../src/lib/server/access/requests');
@@ -85,7 +85,6 @@ type Outcome =
 	| { kind: 'failure'; status: number; data: Record<string, unknown> }
 	| { kind: 'done' };
 
-/** Posts the decision form to one of its three actions. */
 async function submit(
 	action: 'approve' | 'deny' | 'requestInfo',
 	requestId: string,
@@ -155,8 +154,6 @@ describe('send a question', () => {
 		const { db } = await dbModules();
 		const { requestId, email } = await pendingRequest();
 
-		// The queue refuses this one address, in the database, so the failure is
-		// the real statement's and reaches the action however it holds its handle.
 		const name = `refuse_question_${randomUUID().replaceAll('-', '')}`;
 		await db.execute(
 			sql.raw(`
@@ -175,14 +172,11 @@ describe('send a question', () => {
 			await db.execute(sql.raw(`DROP TRIGGER ${name} ON outbound_email; DROP FUNCTION ${name}()`));
 		}
 
-		// Nothing went out, so nothing may say a question was asked: a marked
-		// request would refuse the operator's retry as "already asked".
 		const untouched = await requestRow(requestId);
 		expect(untouched.status).toBe('pending');
 		expect(untouched.questionAskedAt).toBeNull();
 		expect(await questionEvents(requestId)).toHaveLength(0);
 
-		// The retry of the same form, as a reload re-sends it.
 		const retried = await submit('requestInfo', requestId, {
 			question: 'Which entity signs?',
 			questionAskedAt: ''
@@ -204,8 +198,6 @@ describe('send a question', () => {
 			.set({ reason: 'stored before' })
 			.where(eq(schema.accessRequest.id, requestId));
 
-		// One form posts every field, so a denial reason drafted beside the scope
-		// arrives with the question. Nothing sent it to anybody.
 		const asked = await submit('requestInfo', requestId, {
 			question: 'Which entity signs?',
 			questionAskedAt: '',
@@ -232,8 +224,7 @@ describe('send a question', () => {
 		});
 		expect((await requestRow(requestId)).status).toBe('pending');
 
-		// A browser counts a line break as one character against `maxlength` and
-		// submits it as two, so a box the browser let somebody fill must pass.
+		// A browser counts a line break as one character against `maxlength` and submits it as two.
 		const full = await submit('requestInfo', requestId, {
 			question: `${'x'.repeat(1990)}${'\r\n'.repeat(9)}x`,
 			questionAskedAt: ''
@@ -250,8 +241,6 @@ describe('send a question', () => {
 			await submit('requestInfo', requestId, { question: 'First.', questionAskedAt: '' })
 		).toMatchObject({ kind: 'redirect' });
 
-		// A colleague's tab from before that question: refused, and the text
-		// somebody wrote in it is not thrown away with the refusal.
 		const stale = await submit('requestInfo', requestId, { question: typed, questionAskedAt: '' });
 		expect(stale).toEqual({
 			kind: 'failure',
@@ -273,8 +262,6 @@ describe('send a question', () => {
 });
 
 describe('deciding a request', () => {
-	// With no `SMTP_URL` a queued question waits for a mail server that may be
-	// configured months later; it must not then ask about a request long decided.
 	it.each([
 		['deny', 'denied'],
 		['approve', 'approved']
@@ -293,14 +280,241 @@ describe('deciding a request', () => {
 		});
 		expect((await requestRow(decided.requestId)).status).toBe(status);
 
-		// Settled as a purge settles one: out of the drain's reach, and the
-		// question's only copy gone with it.
 		const [withdrawn] = await questionMails(decided.email);
 		expect(withdrawn).toMatchObject({ status: 'failed', lastError: null, attempts: 0 });
 		expect(withdrawn!.payload).toEqual({});
 
-		// Somebody else's open request keeps its question.
 		const [kept] = await questionMails(other.email);
 		expect(kept).toMatchObject({ status: 'pending', payload: { question: 'Which entity?' } });
+	});
+});
+
+describe('deciding the request of somebody erased', () => {
+	it.each(['approve', 'deny'] as const)('refuses to %s, and writes no mail', async (action) => {
+		const { db, schema } = await dbModules();
+		const { purgeRequester } = await import('../../src/lib/server/purge');
+		const { requestId } = await pendingRequest();
+		const { requesterId } = await requestRow(requestId);
+		await purgeRequester(db, {
+			requesterId: requesterId!,
+			staffUserId: staffId,
+			ip: null,
+			storage: {} as never
+		});
+		emails.push(`purged-${requesterId}@invalid`);
+		const before = await db.$count(schema.outboundEmail);
+
+		expect(await submit(action, requestId, { tiers: 'request', termDays: '30' })).toMatchObject({
+			kind: 'failure',
+			status: 409,
+			data: { field: 'decision' }
+		});
+		expect((await requestRow(requestId)).status).toBe('denied');
+		expect(await db.$count(schema.outboundEmail)).toBe(before);
+	});
+});
+
+describe('a decision and its mail', () => {
+	it('are written together, or neither is', async () => {
+		const { db, schema } = await dbModules();
+		const { requestId, email } = await pendingRequest();
+		const name = `refuse_mail_${randomUUID().replaceAll('-', '')}`;
+		await db.execute(
+			sql.raw(`
+				CREATE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS
+				$$ BEGIN RAISE EXCEPTION 'queue unavailable'; END $$;
+				CREATE TRIGGER ${name} BEFORE INSERT ON outbound_email
+				FOR EACH ROW WHEN (NEW."to" = '${email}') EXECUTE FUNCTION ${name}()
+			`)
+		);
+		try {
+			await expect(
+				submit('approve', requestId, { tiers: 'request', termDays: '30' })
+			).rejects.toThrow(/queue unavailable|Failed query/);
+		} finally {
+			await db.execute(sql.raw(`DROP TRIGGER ${name} ON outbound_email; DROP FUNCTION ${name}()`));
+		}
+		expect((await requestRow(requestId)).status).toBe('pending');
+		expect(await db.$count(schema.accessGrant, eq(schema.accessGrant.requestId, requestId))).toBe(
+			0
+		);
+	});
+
+	it('also announce an earlier approval that this one’s decision started', async () => {
+		const { db, schema } = await dbModules();
+		const { requestId, email } = await pendingRequest();
+		const { requesterId } = await requestRow(requestId);
+		const suffix = randomUUID().slice(0, 8);
+		const [first, second] = [
+			await seedDocument(db, { slug: `earlier-${suffix}`, tier: 'request' }),
+			await seedDocument(db, { slug: `later-${suffix}`, tier: 'request' })
+		];
+		seeded.documents.push(first, second);
+		const earlier = await seedInertGrant(db, { requesterId: requesterId!, requires: [] });
+		seeded.grants.push(earlier);
+		await db.insert(schema.accessGrantDocument).values({ grantId: earlier, documentId: first });
+
+		await submit('approve', requestId, { documentIds: second, termDays: '30' });
+
+		const mails = await db
+			.select({ template: schema.outboundEmail.template, payload: schema.outboundEmail.payload })
+			.from(schema.outboundEmail)
+			.where(eq(schema.outboundEmail.to, email));
+		expect(mails.map((mail) => mail.template).sort()).toEqual([
+			'access_started',
+			'request_approved'
+		]);
+		expect(mails.map((mail) => (mail.payload as { documentCount: number }).documentCount)).toEqual([
+			1, 1
+		]);
+	});
+});
+
+describe('approving somebody who already accepted the agreement', () => {
+	it('records the approval before the term it starts', async () => {
+		const { db, schema } = await dbModules();
+		const { recordAcceptance } = await import('../../src/lib/server/nda/acceptance');
+		const suffix = randomUUID().slice(0, 8);
+		const agreement = await seedAgreement(db, {
+			slug: `decided-${suffix}`,
+			locales: ['de', 'en']
+		});
+		seeded.templates.push(agreement.templateId);
+		const documentId = await seedDocument(db, { slug: `decided-${suffix}`, tier: 'request' });
+		seeded.documents.push(documentId);
+		const [group] = await db
+			.insert(schema.accessGroup)
+			.values({ slug: `decided-${suffix}`, ndaTemplateId: agreement.templateId })
+			.returning({ id: schema.accessGroup.id });
+		seeded.groups.push(group!.id);
+		await db.insert(schema.documentGroup).values({ documentId, groupId: group!.id });
+
+		const { requestId } = await pendingRequest();
+		const { requesterId } = (await requestRow(requestId))!;
+		await recordAcceptance(db, {
+			requesterId: requesterId!,
+			versionId: agreement.versionId,
+			typedName: 'Asked Person',
+			sha256: agreement.sha256,
+			ip: null,
+			ua: null,
+			locales: ['de', 'en']
+		});
+
+		await submit('approve', requestId, { documentIds: documentId, termDays: '30' });
+		const [grant] = await db
+			.select()
+			.from(schema.accessGrant)
+			.where(eq(schema.accessGrant.requestId, requestId));
+		expect(grant!.expiresAt).not.toBeNull();
+
+		const log = await db
+			.select({ action: schema.auditEvent.action })
+			.from(schema.auditEvent)
+			.where(inArray(schema.auditEvent.subjectId, [requestId, grant!.id]))
+			.orderBy(schema.auditEvent.seq);
+		expect(log.map((event) => event.action).slice(-2)).toEqual([
+			'access_request.approved',
+			'access_grant.activated'
+		]);
+
+		await db
+			.delete(schema.accessGrantAcceptance)
+			.where(eq(schema.accessGrantAcceptance.grantId, grant!.id));
+		await db.delete(schema.ndaAcceptance).where(eq(schema.ndaAcceptance.requesterId, requesterId!));
+	});
+});
+
+describe('what the approval mail tells the requester to do', () => {
+	async function gated(published: boolean) {
+		const { db, schema } = await dbModules();
+		const suffix = randomUUID().slice(0, 8);
+		const { templateId } = await seedAgreement(db, {
+			slug: `mail-${suffix}`,
+			locales: ['de', 'en']
+		});
+		seeded.templates.push(templateId);
+		const documentId = await seedDocument(db, { slug: `mail-${suffix}`, tier: 'request' });
+		seeded.documents.push(documentId);
+		if (!published) {
+			await db
+				.update(schema.document)
+				.set({ status: 'draft' })
+				.where(eq(schema.document.id, documentId));
+		}
+		const [group] = await db
+			.insert(schema.accessGroup)
+			.values({ slug: `mail-${suffix}`, ndaTemplateId: templateId })
+			.returning({ id: schema.accessGroup.id });
+		seeded.groups.push(group!.id);
+		await db.insert(schema.documentGroup).values({ documentId, groupId: group!.id });
+		return { templateId, groupId: group!.id };
+	}
+
+	async function approvalMail(groupIds: string[], fields: Record<string, string> = {}) {
+		const { db, schema } = await dbModules();
+		const { actions } =
+			await import('../../src/routes/(admin)/admin/requests/[id=uuid]/+page.server');
+		const { requestId, email } = await pendingRequest();
+		const form = new FormData();
+		form.set('termDays', '30');
+		for (const id of groupIds) form.append('groupIds', id);
+		for (const [name, value] of Object.entries(fields)) form.append(name, value);
+		const event = fakeRequestEvent({
+			params: { id: requestId },
+			locals: { locale: 'en', staff: { id: staffId, email: STAFF_EMAIL } } as never
+		});
+		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+		await (actions.approve as (event: unknown) => Promise<unknown>)({ ...event, request });
+
+		const [grant] = await db
+			.select()
+			.from(schema.accessGrant)
+			.where(eq(schema.accessGrant.requestId, requestId));
+		const mails = await db
+			.select()
+			.from(schema.outboundEmail)
+			.where(
+				and(
+					eq(schema.outboundEmail.to, email),
+					sql`${schema.outboundEmail.template} LIKE 'request_a%'`
+				)
+			);
+		expect(mails).toHaveLength(1);
+		// `access_grant_nda` names the template, which the clean-up removes.
+		await db.delete(schema.accessGrantNda).where(eq(schema.accessGrantNda.grantId, grant!.id));
+		return { grant: grant!, template: mails[0]!.template, payload: mails[0]!.payload };
+	}
+
+	it('counts the agreements they can accept now, not those of drafts', async () => {
+		const shown = await gated(true);
+		const draft = await gated(false);
+		expect(await approvalMail([shown.groupId, draft.groupId])).toMatchObject({
+			template: 'request_acceptance_required',
+			payload: { agreementCount: 1 }
+		});
+	});
+
+	it('asks for no agreement when only drafts carry one', async () => {
+		const draft = await gated(false);
+		const mail = await approvalMail([draft.groupId]);
+		expect(mail.grant.expiresAt).toBeNull();
+		expect(mail).toMatchObject({
+			template: 'request_approved_unavailable',
+			payload: { expiresAt: '' }
+		});
+	});
+
+	it('does not call no documents ready when the term has begun', async () => {
+		const draft = await gated(false);
+		const mail = await approvalMail([draft.groupId], {
+			requirements: draft.templateId,
+			waived: draft.templateId
+		});
+		expect(mail.grant.expiresAt).not.toBeNull();
+		expect(mail).toMatchObject({
+			template: 'request_approved_unavailable',
+			payload: { expiresAt: mail.grant.expiresAt!.toISOString().slice(0, 10) }
+		});
 	});
 });

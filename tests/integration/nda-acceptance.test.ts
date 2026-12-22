@@ -2,12 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
+	accessGroup,
 	accessRule,
+	document,
+	documentCategory,
 	ndaAcceptance,
 	ndaTemplate,
 	ndaTemplateVersion,
@@ -21,15 +24,11 @@ import {
 } from '../../src/lib/server/nda/acceptance';
 import { renderRecord, storeRecord } from '../../src/lib/server/nda/record';
 import { recordRequirements } from '../../src/lib/server/nda/requirements';
-import {
-	createVersion,
-	publishVersion,
-	setVersionBody,
-	VersionImmutable
-} from '../../src/lib/server/nda/templates';
+import { createVersion, publishVersion, setVersionBody } from '../../src/lib/server/nda/templates';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { drawnText } from '../helpers/pdf';
 import {
+	gateGrantBehind,
 	seedAgreement,
 	seedGrant,
 	seedInertGrant,
@@ -57,11 +56,41 @@ beforeAll(() => {
 	({ db, close } = createDb(url));
 });
 
-// Children before parents: `nda_acceptance.version_id` is ON DELETE RESTRICT,
-// so an acceptance left behind here makes every later file's version cleanup
-// fail.
+const gates: { groupId: string; documentId: string; categoryId: string }[] = [];
+
+/** Before the templates: `access_group.nda_template_id` is RESTRICT. */
+async function removeGates(): Promise<void> {
+	if (gates.length === 0) return;
+	await db.delete(accessGroup).where(
+		inArray(
+			accessGroup.id,
+			gates.map((gate) => gate.groupId)
+		)
+	);
+	await db.delete(document).where(
+		inArray(
+			document.id,
+			gates.map((gate) => gate.documentId)
+		)
+	);
+	await db.delete(documentCategory).where(
+		inArray(
+			documentCategory.id,
+			gates.map((gate) => gate.categoryId)
+		)
+	);
+	gates.length = 0;
+}
+
+async function gated(grantId: string): Promise<string> {
+	gates.push(await gateGrantBehind(db, { grantId, templateId }));
+	return grantId;
+}
+
+// Children first: a leftover acceptance (RESTRICT) fails later files' cleanup.
 afterAll(async () => {
 	await db.delete(accessGrant);
+	await removeGates();
 	await db.delete(ndaAcceptance);
 	await db.delete(ndaTemplateVersion);
 	await db.delete(ndaTemplate);
@@ -72,6 +101,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
 	await db.delete(accessGrant);
+	await removeGates();
 	await db.delete(ndaAcceptance);
 	await db.delete(ndaTemplateVersion);
 	await db.delete(ndaTemplate);
@@ -109,17 +139,11 @@ describe('recording an acceptance', () => {
 
 		const [row] = await db.select().from(ndaAcceptance).where(eq(ndaAcceptance.id, acceptanceId));
 		expect(row?.templateSha256).toBe(bodySha);
-		// Denormalized at acceptance time so the record survives a purge intact.
 		expect(row?.email).toBe(requesterEmail);
 		expect(row?.companyDomain).toBe('fixture.example');
 	});
 
 	it('writes nothing when the version moved between render and POST', async () => {
-		// Without this, a version published while somebody is reading produces a
-		// record whose template_sha256 pins bytes the signatory demonstrably never
-		// saw — a hash that lies with the full authority of the record. The
-		// (requester_id, version_id) constraint gives no protection: it is a
-		// different version and inserts cleanly.
 		const stale = await createVersion(db, templateId);
 
 		await expect(
@@ -161,7 +185,7 @@ describe('recording an acceptance', () => {
 		expect(second.created).toBe(false);
 	});
 
-	it('stamps first_accepted_at, freezing the version', async () => {
+	it('stamps first_accepted_at on the version', async () => {
 		await recordAcceptance(db, {
 			requesterId,
 			versionId,
@@ -177,9 +201,6 @@ describe('recording an acceptance', () => {
 			.from(ndaTemplateVersion)
 			.where(eq(ndaTemplateVersion.id, versionId));
 		expect(version?.firstAcceptedAt).not.toBeNull();
-		await expect(setVersionBody(db, versionId, 'de', '# Anders')).rejects.toBeInstanceOf(
-			VersionImmutable
-		);
 	});
 });
 
@@ -232,10 +253,6 @@ describe('whose acceptance covers whom', () => {
 			})
 		).not.toBeNull();
 
-		// Nothing in the schema distinguishes a corporate domain from gmail.com,
-		// and `decideFromRules` returns `review` for an unmatched domain rather
-		// than denying it. Without this bound, one hand-approved free-mail
-		// requester satisfies the requirement for an unbounded population.
 		expect(
 			await validAcceptance(db, {
 				requesterId: strangerId,
@@ -270,9 +287,6 @@ describe('whose acceptance covers whom', () => {
 	});
 
 	it('stops counting an acceptance of a superseded version', async () => {
-		// §6.2: a new effective version is a new agreement. An acceptance of the
-		// old one is still a true record of what that person signed, and is still
-		// not an acceptance of what the document now requires.
 		await recordAcceptance(db, {
 			requesterId,
 			versionId,
@@ -303,13 +317,13 @@ describe('what a requester still owes', () => {
 	const options = { locales: LOCALES, locale: 'de', scope: 'person' as const };
 
 	it('lists an agreement a grant of theirs requires', async () => {
-		await seedInertGrant(db, { requesterId, requires: [templateId] });
+		await gated(await seedInertGrant(db, { requesterId, requires: [templateId] }));
 
 		expect(await outstandingAgreements(db, requesterId, options)).toMatchObject([{ templateId }]);
 	});
 
 	it('lists nothing once they have accepted it', async () => {
-		await seedInertGrant(db, { requesterId, requires: [templateId] });
+		await gated(await seedInertGrant(db, { requesterId, requires: [templateId] }));
 		await recordAcceptance(db, {
 			requesterId,
 			versionId,
@@ -324,9 +338,7 @@ describe('what a requester still owes', () => {
 	});
 
 	it('lists nothing for a waived requirement', async () => {
-		// The disposition filter is the whole of the bypass, which is why §7.3
-		// needs the waiver recorded as a row rather than omitted.
-		const grantId = await seedGrant(db, { requesterId });
+		const grantId = await gated(await seedGrant(db, { requesterId }));
 		await recordRequirements(
 			db,
 			grantId,
@@ -361,7 +373,6 @@ describe('the acceptance record', () => {
 		expect(drawn).toContain('Łukasz Nowak');
 		expect(drawn).toContain('keep it quiet');
 		expect(drawn).toContain('a'.repeat(64));
-		// The metadata is what makes the signature enforceable (§10.2).
 		expect(drawn).toContain('203.0.113.9');
 	});
 

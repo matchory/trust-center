@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- Rendered without the app's CSS, locale or session, so it stays self-contained and bilingual. -->
+<html lang="de">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<title>%sveltekit.status% – Trust Center</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				font-family: system-ui, sans-serif;
+				line-height: 1.5;
+				color: #1f2328;
+				background: #fafafa;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					color: #e6e8eb;
+					background: #16181b;
+				}
+			}
+			main {
+				max-width: 62ch;
+				margin: 0 auto;
+				padding: 15vh 2rem 4rem;
+			}
+			.status {
+				margin: 0;
+				font-size: 0.875rem;
+				opacity: 0.75;
+			}
+			h1 {
+				margin: 0.5rem 0 2rem;
+				font-size: 1.75rem;
+				font-weight: 600;
+				overflow-wrap: anywhere;
+			}
+			a {
+				display: inline-block;
+				padding: 0.5rem 0.875rem;
+				border: 1px solid currentColor;
+				border-radius: 0.5rem;
+				color: inherit;
+				text-decoration: none;
+			}
+		</style>
+	</head>
+	<body>
+		<main data-testid="static-error">
+			<p class="status">%sveltekit.status%</p>
+			<h1 lang="en">%sveltekit.error.message%</h1>
+			<a href="/" data-testid="static-error-home">
+				<span lang="de">Zur Startseite</span> / <span lang="en">Go to the home page</span>
+			</a>
+		</main>
+	</body>
+</html>

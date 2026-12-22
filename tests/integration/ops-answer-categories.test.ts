@@ -4,13 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { opsModules, caught, trackPeople, inConsole } from '../helpers/ops';
+import { opsModules, caught, inConsole, trackPeople } from '../helpers/ops';
 
-/**
- * The answer category operations (operations spec §Operations): the console's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check and the agent modes the console never needed.
- */
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -25,14 +21,12 @@ beforeAll(async () => {
 	});
 });
 
-const people = trackPeople();
 const categories: string[] = [];
 const answers: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await opsModules();
-	// Answers go first: the file deletes only what it created, and a category
-	// with answers cannot be deleted (RESTRICT). Translations cascade.
+	// Answers first: a category that holds one is RESTRICT.
 	if (answers.length > 0) {
 		await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
 	}
@@ -100,9 +94,15 @@ async function addAnswer(categoryId: string) {
 }
 
 describe('answer category operations', () => {
-	it('create without a position puts the category first, as the console does', async () => {
+	it('a new category goes after every other, whatever position it is sent', async () => {
 		const id = await people.person();
-		expect(await newCategory(inConsole(id))).toMatchObject({ position: 0 });
+		const first = await newCategory(inConsole(id));
+		const second = (await run('answer_categories.create', inConsole(id), {
+			position: 0,
+			translations: { de: { name: `Zweite ${randomUUID().slice(0, 8)}` } }
+		})) as AdminCategory;
+		categories.push(second.id);
+		expect(second.position).toBe(first.position + 1);
 	});
 
 	it('create writes answer_category.created with the console meta and the names', async () => {
@@ -112,7 +112,7 @@ describe('answer category operations', () => {
 			en: { name: 'Contracts' }
 		});
 
-		expect(created).toMatchObject({ position: 0, names: { de: 'Verträge', en: 'Contracts' } });
+		expect(created).toMatchObject({ names: { de: 'Verträge', en: 'Contracts' } });
 		const [event] = await events('answer_category.created', created.id);
 		expect(event).toMatchObject({
 			actorId: id,
@@ -162,11 +162,10 @@ describe('answer category operations', () => {
 		const updated = (await run('answer_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			position: 3,
 			translations: { de: { name: 'Zertifikate' }, en: { name: '' } }
 		})) as AdminCategory;
 
-		expect(updated).toMatchObject({ position: 3, names: { de: 'Zertifikate' } });
+		expect(updated).toMatchObject({ names: { de: 'Zertifikate' } });
 		const [event] = await events('answer_category.updated', created.id);
 		expect(event).toMatchObject({ actorId: id, subjectType: 'answer_category' });
 		expect(event!.meta).toEqual({ name: 'Zertifikate' });
@@ -188,21 +187,16 @@ describe('answer category operations', () => {
 		expect(await events('answer_category.updated', created.id)).toHaveLength(0);
 	});
 
-	it('an update without position keeps the position', async () => {
+	it("update ignores a position it is sent: the order is answer_categories.reorder's", async () => {
 		const id = await people.person();
 		const created = await newCategory(inConsole(id));
-		const set = (await run('answer_categories.update', inConsole(id), {
+		const updated = (await run('answer_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
 			position: 7,
-			translations: { de: { name: 'Verträge' } }
+			translations: { de: { name: 'Zugriff' } }
 		})) as AdminCategory;
-		const kept = (await run('answer_categories.update', inConsole(id), {
-			id: created.id,
-			expectedUpdatedAt: set.updatedAt,
-			translations: { de: { name: 'Vereinbarungen' } }
-		})) as AdminCategory;
-		expect(kept.position).toBe(7);
+		expect(updated.position).toBe(created.position);
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
@@ -211,7 +205,6 @@ describe('answer category operations', () => {
 		await run('answer_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			position: 1,
 			translations: { de: { name: 'Verträge' } }
 		});
 
@@ -220,13 +213,12 @@ describe('answer category operations', () => {
 				run('answer_categories.update', inConsole(id), {
 					id: created.id,
 					expectedUpdatedAt: created.updatedAt,
-					position: 9,
 					translations: { de: { name: 'Verträge' } }
 				})
 			)
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 		expect(await events('answer_category.updated', created.id)).toHaveLength(1);
-		expect((await current(inConsole(id), created.id)).position).toBe(1);
+		expect((await current(inConsole(id), created.id)).updatedAt).not.toBe(created.updatedAt);
 	});
 
 	it('update of a category that is gone is not_found', async () => {
@@ -289,42 +281,12 @@ describe('answer category operations', () => {
 
 	it('an agent may run every category operation without confirmation', async () => {
 		const { getOperation } = await opsModules();
-		for (const name of ['list', 'create', 'update', 'delete']) {
+		for (const name of ['list', 'create', 'update', 'reorder', 'delete']) {
 			expect(getOperation(`answer_categories.${name}`)?.agent).toBe('allowed');
 		}
 	});
-
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
-	it('a position outside the column is invalid on create and on update', async () => {
-		const id = await people.person();
-		expect(
-			await caught(
-				run('answer_categories.create', inConsole(id), {
-					slug: `ops-bound-${randomUUID().slice(0, 8)}`,
-					position: 3_000_000_000,
-					translations: { de: { name: 'Zugriff' } }
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
-
-		const created = await newCategory(inConsole(id));
-		expect(
-			await caught(
-				run('answer_categories.update', inConsole(id), {
-					id: created.id,
-					expectedUpdatedAt: created.updatedAt,
-					position: -3_000_000_000,
-					translations: {}
-				})
-			)
-		).toMatchObject({ code: 'invalid', field: 'position' });
-	});
 });
 
-// The portal's FAQ hides a category with no name in the reader's or default
-// locale, while presence and search count its answers: the default name is
-// what keeps them in agreement.
 describe('the FAQ heading', () => {
 	it("follows the reader's locale", async () => {
 		const { db, schema } = await opsModules();
@@ -349,8 +311,6 @@ describe('the FAQ heading', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a category
-// is created from its name, and its events name it.
 describe('a answer category is named by its name', () => {
 	const unique = () => `Verträge ${randomUUID().slice(0, 8)}`;
 	const create = (actor: Actor, translations: Record<string, Record<string, string>>) =>

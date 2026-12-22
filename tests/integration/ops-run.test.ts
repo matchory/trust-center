@@ -5,14 +5,9 @@ import { join } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { caught, trackPeople, inConsole } from '../helpers/ops';
+import { caught, inConsole, trackPeople } from '../helpers/ops';
 
-/**
- * The runner every transport calls (operations spec §Operations): the person
- * is re-read per call, the role checked, the input parsed, the agent mode
- * applied, and the work done in one transaction. Test-only operations,
- * registered here under a `test_ops.` prefix.
- */
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -36,20 +31,17 @@ async function modules() {
 	return { db: getDb(), schema, defineOperation, runOperation, OpError };
 }
 
-const people = trackPeople();
 const settingKeys: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Referencing rows first: pending actions and tokens point at grants, grants
-	// at clients and staff.
+	// Pending actions and tokens point at people.grants, grants at clients and staff.
 	await people.release();
 	if (settingKeys.length > 0) {
 		await db.delete(schema.setting).where(inArray(schema.setting.key, settingKeys));
 	}
 });
 
-/** An agent connected by `staffId`, so a pending action has a grant to name. */
 describe('runOperation', () => {
 	it('refuses a disabled staff member', async () => {
 		const { db, schema, defineOperation, runOperation } = await modules();
@@ -151,7 +143,6 @@ describe('runOperation', () => {
 			description: 'Publish x',
 			decidedAt: null
 		});
-		// 24 hours to decide (operations spec §Agent modes).
 		const hours = (pending!.expiresAt.getTime() - pending!.createdAt.getTime()) / 3_600_000;
 		expect(Math.round(hours)).toBe(24);
 	});

@@ -29,8 +29,6 @@ function row(overrides: Partial<AuditRowText> = {}): AuditRowText {
 }
 
 describe('serializeBatch', () => {
-	// Format version 2 carries who acted through which agent (operations spec
-	// §Audit attribution); a reader of version 1 objects never sees the keys.
 	it('version 2 added actor_grant_id and actor_client_host, and they are still carried', () => {
 		expect(SERIALIZATION_VERSION).toBe(3);
 		const { body } = serializeBatch([
@@ -62,9 +60,7 @@ describe('serializeBatch', () => {
 	});
 
 	it('embeds meta verbatim, preserving a numeric that exceeds 2^53', () => {
-		// Plan correction C1: JSON.parse -> stringify would render this
-		// 12345678901234567000. jsonb already normalizes key order, so the text
-		// is both deterministic and exact.
+		// `JSON.parse` would round this to 12345678901234567000.
 		const big = '{"n": 12345678901234567890}';
 		const { body } = serializeBatch([row({ meta: big })]);
 

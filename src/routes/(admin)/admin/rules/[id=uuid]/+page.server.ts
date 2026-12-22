@@ -1,11 +1,18 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { deleteRule, getRule, ruleSchema, updateRule } from '#lib/server/access/rules.ts';
+import {
+	deleteRule,
+	getRule,
+	ruleFromForm,
+	ruleSchema,
+	updateRule
+} from '#lib/server/access/rules.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
-import { saveMetaAction } from '#lib/server/admin/actions.ts';
+import { duplicateFail, invalidFail } from '#lib/server/admin/actions.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { ruleAuditMeta } from '../audit-meta';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -17,44 +24,49 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-	// `access_rule` has no translations and no published state, so this is
-	// `saveMetaAction` at its plainest: parse, update, record
-	// `access_rule.updated` with the rule in `meta` — everything but the note
-	// body, for the reason `ruleAuditMeta` records. The explicit `meta` is what
-	// keeps a field added to `ruleSchema` out of a published column by default.
-	saveMeta: saveMetaAction({
-		type: 'access_rule',
-		schema: ruleSchema,
-		read: (form) => ({
-			pattern: form.get('pattern'),
-			action: form.get('action'),
-			tiers: form.getAll('tiers').map(String),
-			priority: form.get('priority') ?? 100,
-			requiredLabelId: form.get('requiredLabelId') ?? '',
-			note: form.get('note') ?? ''
-		}),
-		update: (db, id, data) => updateRule(db, id, data),
-		meta: ruleAuditMeta,
-		fallbackField: 'pattern'
-	}),
+	saveMeta: async (event) => {
+		const parsed = ruleSchema.safeParse(ruleFromForm(await readForm(event.request)));
+		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
+
+		let found: boolean;
+		try {
+			found = await getDb().transaction(async (tx) => {
+				if (!(await updateRule(tx, event.params.id, parsed.data))) return false;
+				await recordEvent(tx, {
+					action: 'access_rule.updated',
+					actor: { type: 'staff', id: event.locals.staff!.id },
+					subjectType: 'access_rule',
+					subjectId: event.params.id,
+					ip: clientIp(event) ?? undefined,
+					meta: ruleAuditMeta(parsed.data)
+				});
+				return true;
+			});
+		} catch (cause) {
+			return duplicateFail(cause, 'pattern');
+		}
+		if (!found) error(404, 'Rule not found');
+
+		return { saved: true };
+	},
 
 	remove: async (event) => {
 		const db = getDb();
-		// Read before the delete: the audit row is the only place a deleted rule
-		// survives, and "what did that rule say" is the question asked afterwards.
-		const rule = await getRule(db, event.params.id);
-		if (!rule) error(404, 'Rule not found');
+		const deleted = await db.transaction(async (tx) => {
+			const rule = await getRule(tx, event.params.id);
+			if (!rule || !(await deleteRule(tx, event.params.id))) return false;
 
-		await deleteRule(db, event.params.id);
-
-		await recordEvent(db, {
-			action: 'access_rule.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_rule',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: ruleAuditMeta(rule)
+			await recordEvent(tx, {
+				action: 'access_rule.deleted',
+				actor: { type: 'staff', id: event.locals.staff!.id },
+				subjectType: 'access_rule',
+				subjectId: event.params.id,
+				ip: clientIp(event) ?? undefined,
+				meta: ruleAuditMeta(rule)
+			});
+			return true;
 		});
+		if (!deleted) error(404, 'Rule not found');
 
 		redirect(303, localizePath('/admin/rules', event.locals.locale));
 	}

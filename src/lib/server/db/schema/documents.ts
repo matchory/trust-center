@@ -15,8 +15,6 @@ import type { DocumentStatus, DocumentTier } from '../../../content-types';
 import { servicePrincipal } from './service-principals';
 import { staffUser } from './staff';
 
-// Re-exported so schema consumers need only one import; the values themselves
-// live in src/lib/content-types.ts because components need them too.
 export type { DocumentStatus, DocumentTier };
 
 export const documentCategory = pgTable('document_category', {
@@ -47,19 +45,25 @@ export const document = pgTable(
 		categoryId: uuid('category_id')
 			.notNull()
 			.references(() => documentCategory.id, { onDelete: 'cascade' }),
-		// The gate is Phase 2; the column is here from the start so the portal
-		// filters on it from the first query and the security test guarding that
-		// filter is permanent rather than retrofitted.
 		tier: text('tier').notNull().default('public'),
 		status: text('status').notNull().default('draft'),
 		position: integer('position').notNull().default(0),
+		// Null when not pinned. Every pin counts against the home page's limit, whatever the status.
+		pinPosition: integer('pin_position'),
+		// Not `updated_at`: moving that would turn every open editor's save stale.
+		homeChangedAt: timestamp('home_changed_at', { withTimezone: true }),
+		// What visitors are told. `updated_at` also moves with the groups, which they do not see.
+		contentChangedAt: timestamp('content_changed_at', { withTimezone: true })
+			.notNull()
+			.defaultNow(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
 		index('document_category_idx').on(table.categoryId),
 		check('document_tier_check', sql`${table.tier} IN ('public', 'request', 'nda')`),
-		check('document_status_check', sql`${table.status} IN ('draft', 'published', 'archived')`)
+		check('document_status_check', sql`${table.status} IN ('draft', 'published', 'archived')`),
+		check('document_pin_position_check', sql`${table.pinPosition} >= 0`)
 	]
 );
 
@@ -90,11 +94,7 @@ export const documentFile = pgTable(
 		sizeBytes: integer('size_bytes').notNull(),
 		filename: text('filename').notNull(),
 		contentType: text('content_type').notNull(),
-		// Nullable, and staying that way: the count is a by-product of the
-		// upload guard (`readPdfPageCount`), so a row written before this column
-		// existed has none, and back-filling would mean re-reading every stored
-		// PDF. A non-PDF file has no count to record either. Readers must treat
-		// null as "unknown", never as zero.
+		// Null means unknown, never zero.
 		pageCount: integer('page_count'),
 		validFrom: timestamp('valid_from', { withTimezone: true }),
 		validUntil: timestamp('valid_until', { withTimezone: true }),
@@ -102,7 +102,6 @@ export const documentFile = pgTable(
 		uploadedByStaffId: uuid('uploaded_by_staff_id').references(() => staffUser.id, {
 			onDelete: 'set null'
 		}),
-		// No `ON DELETE`: a principal is never deleted, so its uploads keep naming it.
 		uploadedByServicePrincipalId: uuid('uploaded_by_service_principal_id').references(
 			() => servicePrincipal.id
 		),
@@ -114,8 +113,6 @@ export const documentFile = pgTable(
 			sql`num_nonnulls(${table.uploadedByStaffId}, ${table.uploadedByServicePrincipalId}) <= 1`
 		),
 		uniqueIndex('document_file_version_idx').on(table.documentId, table.locale, table.version),
-		// Exactly one current file per (document, locale), enforced by the
-		// database rather than by the code that swaps them.
 		uniqueIndex('document_file_current_idx')
 			.on(table.documentId, table.locale)
 			.where(sql`${table.isCurrent}`)

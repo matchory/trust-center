@@ -5,12 +5,9 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertAnswerCategory } from '../helpers/answers';
-import { opsModules, caught, trackPeople, inConsole, type Actor } from '../helpers/ops';
+import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
-/**
- * The answer library's variants, references and framework mappings. None of
- * them changes what a visitor sees, so an agent may do all of them.
- */
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -27,7 +24,6 @@ beforeAll(async () => {
 	categoryId = await insertAnswerCategory(db, 'ops-answer-library');
 });
 
-const people = trackPeople();
 const answers: string[] = [];
 const groups: string[] = [];
 const docCategories: string[] = [];
@@ -88,7 +84,6 @@ async function events(action: string, subjectId: string) {
 		.where(and(eq(schema.auditEvent.action, action), eq(schema.auditEvent.subjectId, subjectId)));
 }
 
-/** A control, a document and a certification of this file's own, each named. */
 async function targets() {
 	const { db, schema } = await opsModules();
 	const tag = randomUUID().slice(0, 8);
@@ -168,7 +163,6 @@ describe('answer variants', () => {
 				run('answers.add_variant', inConsole(id), { ...input, question: 'do you ENCRYPT data' })
 			)
 		).toMatchObject({ code: 'invalid', field: 'question', detail: 'duplicate' });
-		// Another locale is another variant.
 		await run('answers.add_variant', inConsole(id), { ...input, locale: 'de' });
 	});
 
@@ -353,7 +347,6 @@ describe('answer framework mappings', () => {
 		const second = (await run('answers.set_framework_refs', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: first.updatedAt,
-			// One kept, one dropped; keeping its own ref is not a duplicate.
 			refs: [{ framework: 'caiq-v4', ref: 'EKM-01' }]
 		})) as Shape;
 		expect(second.frameworkRefs).toEqual([{ framework: 'caiq-v4', ref: 'EKM-01' }]);
@@ -385,8 +378,6 @@ describe('answer framework mappings', () => {
 			)
 		).toMatchObject({ code: 'invalid', field: 'refs', detail: 'duplicate' });
 
-		// Refused whole: the holder keeps its ref, and the replace took nothing
-		// from the answer it was meant for.
 		const refsOf = async (answerId: string) =>
 			((await run('answers.get', inConsole(id), { id: answerId })) as Shape).frameworkRefs;
 		expect(await refsOf(one.id)).toEqual([{ framework: 'hecvat', ref: 'APPL-12' }]);

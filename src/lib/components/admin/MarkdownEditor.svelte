@@ -1,189 +1,259 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	// Type-only, so nothing from `@milkdown/*` reaches the bundle from here —
-	// the value imports below are dynamic on purpose (§10.4).
+	import { onMount, tick } from 'svelte';
 	import type { Editor } from '@milkdown/core';
+	import { kept } from '#lib/admin/kept.svelte.ts';
+	import { announceTyped } from '#lib/components/ui/announce-typed.ts';
 
 	let {
 		name,
 		value = '',
-		readonly = false,
-		testId
-	}: { name: string; value?: string; readonly?: boolean; testId?: string } = $props();
+		testId,
+		label,
+		onchange
+	}: {
+		name: string;
+		label: string;
+		value?: string;
+		testId?: string;
+		onchange?: (markdown: string) => void;
+	} = $props();
 
-	// The textarea is the form's field and the editor's mirror. Keeping it means
-	// `?/saveBody` never learns that the editor exists — the POST shape is the
-	// one Phase 3b established, and a body typed into a browser with JavaScript
-	// disabled still submits.
-	// The prop seeds the editor once; every later change comes through
-	// `setMarkdown`, which the page calls when an import returns.
-	// svelte-ignore state_referenced_locally
-	let markdown = $state(value);
+	// The textarea is the form's field and the editor mirrors it, so saving works without JavaScript.
+	const markdown = kept(() => value);
+	/** What this component wrote last. Any other text came with a reload. */
+	let own = markdown.current;
+	let ready = $state(false);
+	let failed = $state(false);
 	let host: HTMLDivElement | undefined = $state();
 	let field: HTMLTextAreaElement | undefined = $state();
 	let editor: Editor | null = null;
-	/** Serialises the live ProseMirror document; null until the editor mounts. */
 	let readMarkdown: (() => string) | null = null;
-	/**
-	 * Whether something other than the editor wrote the field last. An `input`
-	 * event on a hidden textarea cannot come from a person — Svelte's binding
-	 * writes the property without dispatching one — so the only source is script:
-	 * a paste of raw Markdown, or a client with the editor disabled. Whoever
-	 * wrote last owns the value, because the field is what the form posts and
-	 * §5.1 puts the control at the server, not at the editor's schema.
-	 */
-	let writtenFromOutside = false;
+	/** Whoever wrote last owns the value: the plain field, shown until the editor starts, or it. */
+	let writtenInField = false;
+	/** The editor rewrites Markdown its own way: a change undone must give back the original text. */
+	let original: { text: string; written: string } | null = null;
+	const written = (text: string) => (text === original?.written ? original.text : text);
 
-	/** Called from the page when an import returns a new body for this locale. */
+	function write(next: string): void {
+		own = next;
+		markdown.current = next;
+		onchange?.(next);
+	}
+
+	/**
+	 * Milkdown updates after the keystroke's own `input` event, so the save bar needs
+	 * another. From the host: one from the field would read as typed there.
+	 */
+	function writeFromScript(next: string): void {
+		writtenInField = false;
+		write(next);
+		void tick().then(() => host?.dispatchEvent(new Event('input', { bubbles: true })));
+	}
+
 	export function setMarkdown(next: string): void {
-		markdown = next;
-		writtenFromOutside = false;
-		// Replacing the document from outside means tearing the editor down and
-		// building it again: ProseMirror owns its DOM and there is no supported
-		// way to swap a document under it without losing the selection anyway.
+		writeFromScript(next.trim());
+		// ProseMirror has no supported way to swap its document from outside.
 		void remount();
 	}
 
-	async function remount(): Promise<void> {
-		await editor?.destroy();
-		editor = null;
-		await mount();
+	$effect(() => {
+		if (markdown.current === own) return;
+		own = markdown.current;
+		onchange?.(own);
+		void remount();
+	});
+
+	// One after another: two concurrent builds would leave two editors writing the field.
+	let building: Promise<void> = Promise.resolve();
+	let gone = false;
+
+	function remount(): Promise<void> {
+		building = building.then(async () => {
+			readMarkdown = null;
+			original = null;
+			try {
+				let built: string;
+				do {
+					await editor?.destroy();
+					editor = null;
+					if (gone || !host) return;
+					built = await mount(host);
+					// The plain field can be typed in until the editor is there.
+				} while (built !== own);
+				ready = true;
+				failed = false;
+			} catch (cause) {
+				// Not rethrown: a rejected chain would refuse every later build.
+				console.error('The text editor could not be started', cause);
+				editor = null;
+				readMarkdown = null;
+				original = null;
+				// eslint-disable-next-line svelte/no-dom-manipulating
+				host?.replaceChildren();
+				ready = false;
+				failed = true;
+			}
+		});
+		return building;
 	}
 
-	async function mount(): Promise<void> {
-		if (readonly || !host) return;
-
-		// Dynamic, so `@milkdown/*` lands in an admin chunk and no public route
-		// ever loads it (§10.4). Static imports here would put it in the shared
-		// entry and break that guarantee silently.
+	/** Returns the text the editor was built with. */
+	async function mount(root: HTMLElement): Promise<string> {
+		// Dynamic, so `@milkdown/*` never reaches a public route's bundle.
 		const [
-			{ Editor, rootCtx, defaultValueCtx, editorViewCtx, serializerCtx },
+			{ Editor, rootCtx, defaultValueCtx, editorViewCtx, editorViewOptionsCtx, serializerCtx },
 			commonmark,
-			{ listener, listenerCtx },
-			{ nord }
+			{ listener, listenerCtx }
 		] = await Promise.all([
 			import('@milkdown/core'),
 			import('@milkdown/preset-commonmark'),
-			import('@milkdown/plugin-listener'),
-			import('@milkdown/theme-nord'),
-			// `nord` only sets view options; its stylesheet is a separate entry,
-			// and without it Tailwind's reset leaves a heading looking like body
-			// text in the one place an author is judging structure.
-			import('@milkdown/theme-nord/style.css')
+			import('@milkdown/plugin-listener')
 		]);
 
-		const root = host;
+		const text = own;
 
 		editor = await Editor.make()
-			.config(nord)
 			.config((ctx) => {
 				ctx.set(rootCtx, root);
-				ctx.set(defaultValueCtx, markdown);
+				ctx.update(editorViewOptionsCtx, (options) => ({
+					...options,
+					attributes: { 'aria-label': label }
+				}));
+				ctx.set(defaultValueCtx, text);
 				ctx.get(listenerCtx).markdownUpdated((_, next) => {
-					markdown = next;
-					writtenFromOutside = false;
+					writeFromScript(written(next.trim()));
 				});
 			})
 			.use(listener)
 			.use(subsetOnly(commonmark))
 			.create();
 
+		// Trimmed as the server stores it, so that a save brings back what the field holds.
 		readMarkdown = () =>
-			editor?.action((ctx) => ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)) ?? markdown;
+			editor?.action((ctx) => ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)).trim() ??
+			own;
+		original = { text, written: readMarkdown() };
+		writtenInField = false;
+		return text;
 	}
 
 	type Preset = typeof import('@milkdown/preset-commonmark');
-	/**
-	 * What `Editor.use` accepts, read off the method because `@milkdown/ctx` —
-	 * where `MilkdownPlugin` lives — is not a direct dependency of this project.
-	 */
+	/** `MilkdownPlugin` lives in `@milkdown/ctx`, which is not a direct dependency. */
 	type Plugins = Parameters<Editor['use']>[0];
 
-	/**
-	 * The nodes §5.1 leaves out of the subset. Matched against the preset's own
-	 * export names rather than listed plugin by plugin, because every node ships
-	 * a schema, attributes, a keymap, input rules and commands — and dropping a
-	 * schema while keeping the input rule that looks its type up throws at
-	 * creation, which is a blank editor rather than a message.
-	 */
-	const EXCLUDED_NODES = ['blockquote', 'image', 'codeblock', 'inlinecode', 'link', 'html'];
+	// Matched by export name: a node that keeps its input rules but loses its schema throws at
+	// creation.
+	const EXCLUDED = [
+		'blockquote',
+		'image',
+		'codeblock',
+		'inlinecode',
+		'link',
+		'html',
+		// Writes an empty line as `<br />`.
+		'preserveemptyline'
+	];
 
-	/**
-	 * §5.1: the editor must not offer what the server is going to refuse — an
-	 * offer accepted and then rejected is a worse failure than one never made.
-	 * This is a convenience and never the control; `parseAgreementBody` is, and
-	 * the preview beside the editor is what an author actually checks. No GFM
-	 * preset is loaded at all, which is what keeps tables out (P3.24).
-	 */
 	function subsetOnly(preset: Preset): Plugins {
-		// Built in one pass rather than filled with `add`, because eslint reads a
-		// mutated `Set` as reactive state and asks for `SvelteSet`; this one is a
-		// local lookup table that never outlives the call.
+		// In one pass: eslint asks for `SvelteSet` when a `Set` is mutated.
 		const excluded = new Set<unknown>(
 			Object.entries(preset as Record<string, unknown>)
-				.filter(([key]) => EXCLUDED_NODES.some((node) => key.toLowerCase().includes(node)))
+				.filter(([key]) => EXCLUDED.some((part) => key.toLowerCase().includes(part)))
 				.flatMap(([, plugin]) =>
 					Array.isArray(plugin) ? (plugin.flat(Infinity) as unknown[]) : [plugin]
 				)
 		);
 
-		// Cast rather than typed: `commonmark` is declared as a union array that
-		// includes `sanitizeLinkHref`, a plain `(href) => string`, so the preset's
-		// own type is not assignable to the `use` it exists to be passed to —
-		// filter or no filter.
+		// The preset's type includes a plain function, so it does not fit `use`.
 		const plugins = preset.commonmark as unknown as unknown[];
 		return plugins.filter((plugin) => !excluded.has(plugin)) as Plugins;
 	}
 
-	/**
-	 * `markdownUpdated` is debounced — measured empty a whole animation frame
-	 * after a keystroke — so a save clicked straight after typing posts the
-	 * document as it was before, and the save reports success over a body nobody
-	 * wrote. §16 named this as the hazard of putting ProseMirror over a form
-	 * field: it does not fail, it loses the last edit quietly.
-	 *
-	 * Serialising at submit time closes it. The listener is on `document` in the
-	 * capture phase because `use:enhance` registers its own submit handler on the
-	 * form while this component is still waiting for its dynamic imports — a
-	 * listener added to the form later would run after enhance had already read
-	 * the field.
-	 */
+	// `markdownUpdated` is debounced, so a save straight after typing would post the old text.
+	// Capturing on `document`, because `use:enhance` has already registered its handler on the form.
 	function syncBeforeSubmit(event: Event): void {
 		if (!field || event.target !== field.form || !readMarkdown) return;
-		if (writtenFromOutside) return;
+		if (writtenInField) return;
 
-		markdown = readMarkdown();
-		field.value = markdown;
+		const next = written(readMarkdown());
+		if (next !== own) write(next);
+		field.value = next;
 	}
 
 	onMount(() => {
-		void mount();
+		void remount();
 		document.addEventListener('submit', syncBeforeSubmit, true);
 
 		return () => {
 			document.removeEventListener('submit', syncBeforeSubmit, true);
-			void editor?.destroy();
+			gone = true;
+			void remount();
 		};
 	});
 </script>
 
-{#if readonly}
-	<textarea
-		data-testid={testId}
-		{name}
-		readonly
-		rows="8"
-		class="w-full rounded border px-2 py-1 font-mono">{markdown}</textarea
-	>
-{:else}
-	<div bind:this={host} data-testid="{testId}-editor" class="rounded border px-2 py-1"></div>
-	<!-- Hidden, not absent: this is the field the form posts, and the editor is
-	     a view over it. -->
-	<textarea
-		bind:this={field}
-		data-testid={testId}
-		{name}
-		hidden
-		bind:value={markdown}
-		oninput={() => (writtenFromOutside = true)}></textarea>
-{/if}
+<div bind:this={host} data-testid="{testId}-editor"></div>
+<!-- The field the form posts. -->
+<textarea
+	bind:this={field}
+	{@attach announceTyped}
+	data-testid={testId}
+	{name}
+	hidden={ready}
+	aria-label={label}
+	rows="12"
+	class="w-full rounded-lg border border-line-strong bg-panel px-3 py-2 font-mono text-base text-ink {failed
+		? ''
+		: 'script-waiting'}"
+	bind:value={
+		() => markdown.current,
+		(next) => {
+			writtenInField = true;
+			write(next);
+		}
+	}
+	defaultValue={value}></textarea>
+
+<!-- Not `@milkdown/theme-nord`: its stylesheet is a Tailwind build that overrides ours. -->
+<style>
+	div :global(.ProseMirror) {
+		min-height: 12rem;
+		padding: 0.5rem 0.75rem;
+		border: 1px solid var(--ui-line-strong);
+		border-radius: 0.5rem;
+		background-color: var(--ui-panel);
+		white-space: break-spaces;
+		overflow-wrap: break-word;
+		font-variant-ligatures: none;
+	}
+
+	div :global(.ProseMirror > * + *) {
+		margin-top: 0.75rem;
+	}
+
+	div :global(.ProseMirror :is(h1, h2, h3, h4, h5, h6)) {
+		font-size: inherit;
+		font-weight: 600;
+	}
+
+	div :global(.ProseMirror > * + :is(h1, h2, h3, h4, h5, h6)) {
+		margin-top: 1.5rem;
+	}
+
+	div :global(.ProseMirror h1) {
+		font-size: var(--text-xl);
+	}
+
+	div :global(.ProseMirror h2) {
+		font-size: var(--text-lg);
+	}
+
+	div :global(.ProseMirror :is(ul, ol)) {
+		padding-left: 1.5rem;
+		list-style: disc;
+	}
+
+	div :global(.ProseMirror ol) {
+		list-style: decimal;
+	}
+</style>

@@ -358,7 +358,6 @@ describe('revokeByToken', () => {
 			ip: '203.0.113.21'
 		});
 
-		// Presented again, it is unknown and records nothing more.
 		await revokeByToken(db, revoked);
 		const again = await db
 			.select()

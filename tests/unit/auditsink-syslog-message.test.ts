@@ -31,10 +31,7 @@ describe('facilityCode', () => {
 
 describe('buildMessage', () => {
 	it('builds a version-1 header with a nil structured-data field', () => {
-		// PRI is facility * 8 + severity, and severity is notice (5), not info:
-		// notice survives the `*.info` filters SIEM operators routinely apply,
-		// and a compliance record dropped by a default filter is the failure
-		// this subsystem exists to prevent (decision D1).
+		// PRI is facility * 8 + severity: notice (5), not info, which SIEM filters commonly drop.
 		expect(buildMessage(params)).toBe(
 			'<133>1 2026-09-04T12:00:00.123Z trust.example.com trustcenter ' +
 				'11111111-1111-4111-8111-111111111111 audit - \ufeff{"a":1}'
@@ -46,9 +43,7 @@ describe('buildMessage', () => {
 	});
 
 	it('prefixes the message with a UTF-8 BOM so the receiver reads it as UTF-8', () => {
-		// RFC 5424 §6.4. The wire bytes are therefore not byte-identical to the
-		// canonical line, which costs nothing: §5.3 already records that the
-		// digest is not reproducible from what a SIEM stored (decision D7).
+		// RFC 5424 §6.4 asks for the BOM.
 		const message = buildMessage(params);
 		expect(message.slice(message.indexOf('- ') + 2)).toBe('\ufeff{"a":1}');
 	});
@@ -64,9 +59,7 @@ describe('frame', () => {
 	});
 
 	it('counts octets, not characters', () => {
-		// 'ä' is two octets in UTF-8. A length-prefixed frame that counted
-		// characters would desynchronise the receiver's stream for every
-		// subsequent message on the connection.
+		// The prefix counts octets: counting characters would desynchronise the receiver's stream.
 		expect(frame('ä').toString('utf8')).toBe('2 ä');
 	});
 });

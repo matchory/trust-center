@@ -9,10 +9,7 @@ import { domainLabel, label } from '../../src/lib/server/db/schema';
 import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * Two racing retractions of one fact remove one row, so they write one event.
- * A third connection holds the row locked until both retractions wait on it.
- */
+// A third connection holds the row until both retractions wait on it.
 
 let db: Db;
 let close: () => Promise<void>;
@@ -47,7 +44,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** Backends waiting on a lock in any statement on the fact table. */
 async function waitingOnFacts(): Promise<number> {
 	const rows = await db.execute<{ n: string }>(sql`
 		SELECT count(*)::text AS n FROM pg_stat_activity

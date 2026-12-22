@@ -1,11 +1,7 @@
 import { getConfig } from '../config/index';
 import { routeProblem, type Problem } from './problem';
 
-/**
- * Every answer of the API is built here and says `no-store`: the portal's
- * `/api` subtree is cacheable, and an authenticated answer must never inherit
- * that.
- */
+/** Always `no-store`: the portal's `/api` subtree is cacheable. */
 export function respond(
 	body: string,
 	status: number,
@@ -26,10 +22,7 @@ export const problemResponse = (
 	headers: Record<string, string> = {}
 ) => respond(JSON.stringify(body), status, 'application/problem+json', headers);
 
-/**
- * A 401 naming where to start (RFC 9728 §5.1), as `/mcp`'s does. With the
- * content API off that metadata answers 404, so the challenge leaves it out.
- */
+/** With the content API off, that metadata answers 404, so the challenge leaves it out. */
 export function unauthorized(error?: string): Response {
 	const { baseUrl, api } = getConfig();
 	const challenge = [
@@ -43,7 +36,6 @@ export function unauthorized(error?: string): Response {
 	});
 }
 
-/** RFC 6750 §3.1: a client that lacks a scope is told which one. */
 export const insufficientScope = (scope: string) => ({
 	'www-authenticate': `Bearer error="insufficient_scope", scope="${scope}"`
 });

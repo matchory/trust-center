@@ -13,13 +13,8 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { createPendingAction } from '../../src/lib/server/ops/pending';
-import { gotoAdmin, signInAs } from '../helpers/admin';
+import { gotoAdmin, signInAs, submitAndWait } from '../helpers/admin';
 
-/**
- * The console's page for a person's agents (operations spec §Identity and
- * OAuth, Console): their connections, which they can end, and the requests
- * waiting for them, which they confirm or reject. An admin sees everyone's.
- */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 
@@ -57,7 +52,6 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-/** Signs in as this worker's account and returns its staff id. */
 async function signedIn(page: import('@playwright/test').Page, role: 'admin' | 'approver') {
 	const account = `${role}${test.info().parallelIndex}`;
 	await signInAs(page, account);
@@ -68,7 +62,6 @@ async function signedIn(page: import('@playwright/test').Page, role: 'admin' | '
 	return row!.id;
 }
 
-/** An agent of `staffId`'s, connected under a host unique to this test. */
 async function grantFor(
 	staffId: string,
 	host = `agent-${randomUUID().slice(0, 8)}.example`,
@@ -90,7 +83,6 @@ async function grantFor(
 	return { id: row!.id, host };
 }
 
-/** An unpublished control and the agent's pending request to publish it. */
 async function pendingPublish(grantId: string) {
 	const suffix = randomUUID().slice(0, 8);
 	const groupId = await createControlGroup(db, { slug: `agents-${suffix}` });
@@ -107,7 +99,6 @@ async function pendingPublish(grantId: string) {
 			slug: row!.slug,
 			groupId,
 			status: row!.status,
-			position: row!.position,
 			published: true,
 			evidence: []
 		},
@@ -134,13 +125,15 @@ test('a person sees their grants (host, since, last used) and revokes one', asyn
 	await expect(row).toContainText('never used');
 
 	await row.getByTestId(`agent-revoke-${grant.id}`).click();
+	await expect(row).toContainText(
+		`${grant.host} loses this connection at once. You can connect it again whenever you like`
+	);
+	await submitAndWait(page, `agent-revoke-${grant.id}-confirm`, '?/revoke');
 	await expect(page.getByTestId(`agent-grant-${grant.id}`)).toHaveCount(0);
 	const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, grant.id));
 	expect(after!.revokedAt).not.toBeNull();
 });
 
-// A grant names one resource, so one client connected to both is two rows
-// with the same host; only the resource tells the person which to end.
 test('a client connected to both resources shows which row is which', async ({ page }) => {
 	const me = await signedIn(page, 'approver');
 	const host = `agent-${randomUUID().slice(0, 8)}.example`;
@@ -152,7 +145,6 @@ test('a client connected to both resources shows which row is which', async ({ p
 	await expect(page.getByTestId(`agent-resource-${api.id}`)).toHaveText('JSON API');
 });
 
-// Consented as admin, held as approver now: the lower of the two is what it acts with.
 test('each connection shows the role it acts with', async ({ page }) => {
 	const me = await signedIn(page, 'approver');
 	const grant = await grantFor(me);
@@ -198,8 +190,6 @@ test("an approver cannot revoke another person's grant", async ({ page }) => {
 		const theirs = await grantFor(someone!.id);
 		const mine = await grantFor(me);
 		await gotoAdmin(page, '/en/admin/agents');
-		// Not shown to them, and refused if posted anyway. Their own is, so the
-		// list has rendered before the other's absence is asserted.
 		await expect(page.getByTestId(`agent-grant-${mine.id}`)).toBeVisible();
 		await expect(page.getByTestId(`agent-grant-${theirs.id}`)).toHaveCount(0);
 
@@ -247,8 +237,6 @@ test('rejecting a pending action leaves the control unpublished', async ({ page 
 	expect(row!.outcome).toBe('rejected');
 });
 
-// What requesters would sign is the text, which the description does not
-// carry. The agent wrote it, so it arrives as the characters it sent.
 test('a pending change to an agreement text shows the text, as text', async ({ page }) => {
 	const me = await signedIn(page, 'admin');
 	const grant = await grantFor(me);
@@ -284,7 +272,6 @@ test('an automatically connected grant says so, and a revoked one can be allowed
 }) => {
 	const me = await signedIn(page, 'approver');
 	const live = await grantFor(me, undefined, 'x/mcp', { issuer: ISSUER });
-	// Revoked by the person themselves: theirs to allow again.
 	const blocked = await grantFor(me, undefined, 'x/api/v2', {
 		issuer: ISSUER,
 		revokedAt: new Date(),
@@ -296,14 +283,12 @@ test('an automatically connected grant says so, and a revoked one can be allowed
 		"Connected automatically by your organisation's Claude workspace"
 	);
 	await expect(page.getByTestId(`agent-issuer-${live.id}`)).toContainText('e2e-workspace');
-	// Not connected by anyone's consent, and not listed as a live connection.
 	await expect(page.getByTestId(`agent-grant-${blocked.id}`)).toHaveCount(0);
 
 	const row = page.getByTestId(`agent-blocked-${blocked.id}`);
 	await expect(row).toContainText(blocked.host);
 	await row.getByTestId(`agent-reallow-${blocked.id}`).click();
-	// The write landing is what is waited for; the row's absence alone would
-	// hold before the response had.
+	// Waited for, since the row's absence alone holds before the response has landed.
 	await expect
 		.poll(async () => {
 			const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, blocked.id));
@@ -320,8 +305,6 @@ test('an automatically connected grant says so, and a revoked one can be allowed
 	expect(events).toHaveLength(1);
 });
 
-// Ended by the system (here, as SCIM or a refused sign-in would): listed, so
-// the person knows why Claude cannot connect, but only an admin may lift it.
 test('a block the person did not make says an admin must allow it again', async ({
 	page,
 	browser
@@ -338,10 +321,8 @@ test('a block the person did not make says an admin must allow it again', async 
 	await expect(row.getByTestId(`agent-reallow-admin-only-${blocked.id}`)).toHaveText(
 		'You did not disconnect this, so only an admin can allow it again.'
 	);
-	// Asserted only once the note has arrived, so the row has rendered.
 	await expect(row.getByTestId(`agent-reallow-${blocked.id}`)).toHaveCount(0);
 
-	// An admin, in a session of their own, sees the same block with the button.
 	// A context made here gets none of the project's options, so the origin is passed on.
 	const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
 	try {

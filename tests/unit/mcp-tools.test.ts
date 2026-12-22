@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { MCP_TOOLS, mcpTools } from '../../src/lib/server/mcp/tools';
 import { listOperations } from '../../src/lib/server/ops/index';
 
@@ -17,6 +18,7 @@ describe('MCP_TOOLS', () => {
 			'answer_categories_create',
 			'answer_categories_delete',
 			'answer_categories_list',
+			'answer_categories_reorder',
 			'answer_categories_update',
 			'answers_add_variant',
 			'answers_create',
@@ -29,6 +31,7 @@ describe('MCP_TOOLS', () => {
 			'answers_list_gaps',
 			'answers_mark_reviewed',
 			'answers_record_outcome',
+			'answers_reorder',
 			'answers_report_gap',
 			'answers_search',
 			'answers_set_auto_send',
@@ -40,27 +43,33 @@ describe('MCP_TOOLS', () => {
 			'certifications_delete',
 			'certifications_get',
 			'certifications_list',
+			'certifications_reorder',
 			'certifications_set_translations',
 			'certifications_update',
 			'control_groups_create',
 			'control_groups_delete',
 			'control_groups_list',
+			'control_groups_reorder',
 			'control_groups_update',
 			'controls_create',
 			'controls_delete',
 			'controls_get',
 			'controls_list',
+			'controls_reorder',
 			'controls_set_translations',
 			'controls_update',
 			'document_categories_create',
 			'document_categories_delete',
 			'document_categories_list',
+			'document_categories_reorder',
 			'document_categories_update',
 			'documents_create',
 			'documents_delete',
 			'documents_delete_file',
 			'documents_get',
 			'documents_list',
+			'documents_pin',
+			'documents_reorder',
 			'documents_set_status',
 			'documents_set_translations',
 			'documents_update',
@@ -69,12 +78,15 @@ describe('MCP_TOOLS', () => {
 			'posture_delete',
 			'posture_get',
 			'posture_list',
+			'posture_reorder',
 			'posture_set_translations',
 			'posture_update',
 			'subprocessors_create',
 			'subprocessors_delete',
 			'subprocessors_get',
 			'subprocessors_list',
+			'subprocessors_reorder',
+			'subprocessors_set_logo',
 			'subprocessors_set_translations',
 			'subprocessors_update',
 			'updates_create',
@@ -90,6 +102,17 @@ describe('MCP_TOOLS', () => {
 		const registered = new Set(listOperations().map((op) => op.name));
 		for (const name of Object.keys(MCP_TOOLS)) expect(registered.has(name), name).toBe(true);
 		expect(mcpTools(listOperations())).toHaveLength(Object.keys(MCP_TOOLS).length);
+	});
+
+	it('no published input schema names a replaced field or uses `not`', () => {
+		for (const { op } of mcpTools(listOperations())) {
+			const schema = JSON.stringify(z.toJSONSchema(op.input, { io: 'input' }));
+			expect(schema, op.name).not.toContain('"not"');
+		}
+		const update = listOperations().find((op) => op.name === 'updates.update')!;
+		expect(JSON.stringify(z.toJSONSchema(update.input, { io: 'input' }))).not.toContain(
+			'subprocessorIds'
+		);
 	});
 
 	it('pending_actions.get is not a tool', () => {

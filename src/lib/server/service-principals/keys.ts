@@ -2,26 +2,17 @@ import { importJWK, type JWK } from 'jose';
 
 export type PrincipalAlg = 'RS256' | 'ES256' | 'EdDSA';
 
-// A pasted key is a few hundred characters; an RSA-4096 one is under a
-// thousand. The cap bounds what a form field can make the server parse and
-// store, not what a legitimate key needs.
 const MAX_LENGTH = 8192;
 const MIN_RSA_BITS = 2048;
-// A smaller public exponent is refused: e = 1 makes every signature verify
-// against its own message, and 65537 is what every key generator writes.
+// e = 1 makes every signature verify against its own message.
 const MIN_RSA_EXPONENT = 65537n;
 
-// Any of these means the operator pasted a private key. Refused outright
-// rather than stripped: a private key that reached this form has already left
-// the place it was meant to stay in, and silently keeping the public half
-// would hide that from them.
+// Refused rather than stripped: a private key pasted here has leaked, and the operator must learn
+// so.
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'k', 'oth'];
 
-// What is stored: the members verification reads, and the labels an operator
-// may have put on the key. Nothing else from the pasted object.
 const PUBLIC_MEMBERS = ['kty', 'crv', 'x', 'y', 'n', 'e', 'kid', 'use', 'alg'] as const;
 
-/** The bit length of a base64url big-endian integer, leading zero bytes aside. */
 function bitLength(base64url: string): number {
 	const bytes = Buffer.from(base64url, 'base64url');
 	let start = 0;
@@ -53,15 +44,7 @@ function algFor(jwk: Record<string, unknown>): PrincipalAlg | null {
 	return null;
 }
 
-/**
- * The public key a principal authenticates with, or `null` for anything this
- * server will not verify an assertion against. The algorithm follows the key
- * type, so a credential cannot name a weaker one than its key allows (the
- * assertion verifier pins it from the stored `alg`). The stored members are
- * imported once here, so a key whose shape passes but which is no key (a
- * point off the curve, an Ed25519 `x` of the wrong length) is refused at the
- * form rather than failing every assertion later.
- */
+// Imported once, so a well-shaped key that is no key (a point off the curve) fails at the form.
 export async function parsePublicJwk(raw: string): Promise<{ jwk: JWK; alg: PrincipalAlg } | null> {
 	if (raw.length > MAX_LENGTH) return null;
 

@@ -7,11 +7,7 @@ import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 import { dbModules } from '../helpers/ops';
 
-/**
- * The access settings action's two per-setting events. They are written only
- * when their setting moves, unlike `settings.access.updated`, which every save
- * writes. `setting` is one global table, so it is put back exactly as found.
- */
+/** `setting` is one global table, so it is put back exactly as found. */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -64,7 +60,6 @@ const SET_ACTIONS = [
 	'settings.access.personal_email_notice_set'
 ] as const;
 
-/** This file's staff member's per-setting events, oldest first. */
 async function setEvents() {
 	const { db, schema } = await dbModules();
 	return db
@@ -96,11 +91,9 @@ describe('access settings action', () => {
 			{ action: 'settings.access.personal_email_notice_set', meta: { refusesPersonalEmail: true } }
 		]);
 
-		// The same values again: the save is recorded by its neighbour, not by these.
 		await submit({ responseTimeDays: '3', refusesPersonalEmail: true });
 		expect(await setEvents()).toHaveLength(2);
 
-		// Cleared: an empty choice and an unticked box are values, and moves.
 		await submit({ responseTimeDays: '', refusesPersonalEmail: false });
 		expect((await setEvents()).slice(2)).toEqual([
 			{ action: 'settings.access.response_time_set', meta: { responseTimeDays: null } },

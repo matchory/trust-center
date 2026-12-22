@@ -21,56 +21,28 @@ export interface LibraryCandidate {
 	slug: string;
 	question: string;
 	answer: string;
-	/** The locale the question and answer are written in. */
 	locale: string;
-	/** Found in the default locale because the requested one has no translation. */
 	isFallback: boolean;
 	tier: AnswerTier;
 	published: boolean;
 	matchedOn: MatchedOn;
-	/** The full-text rank; 0 when the answer was found by framework or exact question alone. */
 	rank: number;
 	state: AnswerState;
 }
 
-/**
- * The stemming configuration of a locale. Only the two the portal ships
- * catalogs for: a locale without one is matched by the `simple` configuration
- * alone, which is what portal search does for every locale.
- */
 const STEMMING: Partial<Record<string, string>> = { de: 'german', en: 'english' };
 
-/**
- * `normalizeQuestion` written in SQL, for the canonical question, which is not
- * stored normalised. Postgres' `lower` and `\s` follow the database's locale
- * where JavaScript's follow Unicode; the two agree on the text a questionnaire
- * holds, and a disagreement costs an exact match, which the full-text match
- * still finds.
- */
+/** `normalizeQuestion` in SQL; the two must agree. */
 const normalized = (text: SQL) =>
 	sql`regexp_replace(btrim(regexp_replace(lower(normalize(${text}, NFKC)), '\\s+', ' ', 'g')), '[?!.:;\\s]+$', '')`;
 
-/**
- * Any of the question's words, in one configuration. `plainto_tsquery` never
- * raises on what it is given, and its AND becomes OR because a questionnaire
- * sentence of 25 words shares only a few with the answer that fits it.
- * `plainto_tsquery` itself raises a NOTICE when the text has no lexeme in this
- * configuration (stop words or punctuation only), so it is called only when
- * `to_tsvector`, which says nothing, found one: the arm of a `CASE` whose test
- * is false is not evaluated, nor folded at planning.
- */
+/** `plainto_tsquery` raises a NOTICE on text with no lexeme, hence the CASE around it. */
 function anyWord(config: SQL, text: SQL): SQL {
 	return sql`CASE WHEN length(to_tsvector(${config}, ${text})) > 0
 		THEN replace(plainto_tsquery(${config}, ${text})::text, '&', '|')::tsquery END`;
 }
 
-/**
- * The most of an answer's variants search reads, in characters: the cap on
- * variants (200 of at most 500) times their length. The cap is counted when one
- * is added, so data from before it can pass it; this bound is what
- * keeps the aggregate under Postgres' 1 MB limit for one tsvector, past which
- * every search fails, not just this answer's.
- */
+/** Keeps the aggregate under Postgres' 1 MB tsvector limit, past which every search fails. */
 const VARIANT_TEXT_MAX = 100_000;
 
 interface Row extends Record<string, string> {
@@ -87,22 +59,6 @@ interface Row extends Record<string, string> {
 	score: string;
 }
 
-/**
- * The library answers for one questionnaire question, best first: the answer
- * mapped to the framework question, then an exact match on the canonical
- * question, then on a variant, then full-text over question and variants
- * (weight A) and answer (weight B). An answer staff or an agent rejected for
- * this very question is left out, until something later says it fits: an
- * accepted or edited outcome from staff or an agent, or a phrasing staff add
- * (the latest word wins, so a rejection is never a life sentence). A buyer
- * agent's outcome is not read here at all. Ties go to the answer needing less
- * attention; the state is shown, never used to decide.
- *
- * One statement; the question reaches SQL only as bound parameters. Each
- * answer is one row (its translation is the one `translationOf` picks, its
- * variants aggregated), so there is nothing to deduplicate. `db.execute` does
- * not apply postgres-js's type parsers, so every column is read as text.
- */
 export async function searchLibrary(
 	db: Db,
 	input: {
@@ -114,13 +70,11 @@ export async function searchLibrary(
 		publishedOnly: boolean;
 	}
 ): Promise<LibraryCandidate[]> {
-	// Control characters as spaces: Postgres refuses a NUL in a text parameter.
+	// Control characters too: Postgres refuses a NUL in a text parameter.
 	const question = input.question.replace(/[\p{Cc}\s]+/gu, ' ').trim();
 	const exact = normalizeQuestion(question);
 	const stemming = STEMMING[input.locale];
 
-	// The question as `indexable` leaves it, so one pasted blob cannot have
-	// Postgres refuse a word with a NOTICE.
 	const text = indexable(sql`${question}::text`);
 	const simple = sql`'simple'::regconfig`;
 	const stemmed = stemming ? sql`${stemming}::regconfig` : null;
@@ -132,15 +86,12 @@ export async function searchLibrary(
 
 	const stemmedWords = stemmed ? anyWord(stemmed, text) : sql`NULL::tsquery`;
 
-	// Upper case, as the mapping stores it: EKM-01 and ekm-01 are one question.
 	const byFramework = input.framework
 		? sql`EXISTS (SELECT 1 FROM ${answerFrameworkRef}
 			WHERE ${answerFrameworkRef.answerId} = ${answer.id}
 				AND ${answerFrameworkRef.framework} = ${input.framework.framework}
 				AND ${answerFrameworkRef.ref} = ${input.framework.ref.toUpperCase()})`
 		: sql`false`;
-	// A question of punctuation alone normalises to nothing, and nothing is no
-	// question to match exactly.
 	const byQuestion = exact
 		? sql`EXISTS (SELECT 1 FROM ${answerTranslation} c
 			WHERE c.answer_id = ${answer.id} AND c.locale = ${input.locale}
@@ -153,13 +104,8 @@ export async function searchLibrary(
 		: sql`false`;
 	const published = input.publishedOnly ? sql`AND ${answer.published}` : sql``;
 
-	// The translation is the requested locale's, else the default's. A framework
-	// mapping is the one match that does not depend on the answer's words, so
-	// that match alone also falls back to any translation (`isFallback` says so)
-	// rather than leaving a mapped answer out for want of a locale.
-	// `rank()` gives tied rows one place, so every row tied with the last one
-	// kept is returned and the attention tiebreak below can choose among them.
-	// The left join on `q` evaluates no @@ when the question had no word.
+	// Only a framework match falls back to any translation. `rank()` keeps every row tied with the last
+	// one, so the attention tiebreak below can choose among them.
 	const rows = (await db.execute(sql`
 		WITH q AS (
 			SELECT tsq FROM (
@@ -222,7 +168,6 @@ export async function searchLibrary(
 		WHERE place <= ${input.limit}
 	`)) as unknown as Row[];
 
-	// A tier this code does not know is dropped rather than cast.
 	const known = rows.filter((row) => isAnswerTier(row.tier));
 	const states = await answerStates(
 		db,
@@ -232,7 +177,7 @@ export async function searchLibrary(
 
 	return known
 		.flatMap((row) => {
-			// An answer deleted between the two statements has no state: it is gone, not an error.
+			// An answer deleted between the two statements has no state.
 			const state = states.get(row.id);
 			return state ? [{ row, score: Number(row.score), state }] : [];
 		})

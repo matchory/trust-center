@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
-import { signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { awaitHydration } from '../helpers/hydration';
 import { and, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -41,9 +42,6 @@ test.beforeAll(async () => {
 	for (const [slug, tier] of [
 		['public-fixture', 'public'],
 		['gated-fixture', 'request'],
-		// 3b honours this tier, so every guarantee below has to hold for it too —
-		// a tier that became reachable without being added here would be covered
-		// by nothing.
 		['nda-fixture', 'nda']
 	] as const) {
 		const id = await createDocument(db, { slug, categoryId, tier, position: 0 });
@@ -52,9 +50,7 @@ test.beforeAll(async () => {
 		await updateDocument(db, id, { status: 'published' });
 	}
 
-	// An empty section answers 404 (portal design spec §6.1), and the cookie case
-	// below asserts `/de/faq` renders: it needs a public answer of its own rather
-	// than whichever spec happened to publish one first.
+	// An empty section answers 404, so `/de/faq` needs an answer of its own.
 	answerCategoryId = await insertAnswerCategory(db, 'security-fixture', {
 		slug: 'security-fixture',
 		names: { de: 'Security fixture', en: 'Security fixture' }
@@ -100,8 +96,6 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-	// The pool is closed whatever a delete does, so a failed cleanup reports its
-	// own error and does not also leave the worker holding open connections.
 	try {
 		await db.delete(document).where(eq(document.slug, 'public-fixture'));
 		await db.delete(document).where(eq(document.slug, 'gated-fixture'));
@@ -114,9 +108,7 @@ test.afterAll(async () => {
 });
 
 test("a gated document's file never appears in public HTML", async ({ page }) => {
-	// Phase 2 names a gated document so a visitor can ask for it — a trust
-	// centre that cannot say a SOC 2 report exists is not doing its job. What
-	// stays secret is the file id, because that *is* the download URL.
+	// The file id is the download URL, so it must stay off the page.
 	const [file] = await db
 		.select({ id: documentFile.id })
 		.from(documentFile)
@@ -135,9 +127,6 @@ test("a gated document's file never appears in public HTML", async ({ page }) =>
 });
 
 test("an nda-tier document's file never appears in public HTML either", async ({ page }) => {
-	// The same guarantee at the tier 3b made reachable. It is named, and it now
-	// offers a route to ask — but the file id is still the download URL, and it
-	// stays out of the page.
 	const [file] = await db
 		.select({ id: documentFile.id })
 		.from(documentFile)
@@ -167,7 +156,6 @@ test('serves a public document file and records exactly one audit event', async 
 
 	expect(response.status()).toBe(200);
 	expect(response.headers()['content-disposition']).toMatch(/attachment/);
-	// Downloads are audited, so they must not be served from a cache.
 	expect(response.headers()['cache-control']).toMatch(/no-store/);
 
 	const events = await db
@@ -179,8 +167,6 @@ test('serves a public document file and records exactly one audit event', async 
 });
 
 test('refuses to serve a gated document file', async ({ request }) => {
-	// Both gated tiers: the public endpoint matches on `public` alone, so adding
-	// a tier must not widen it by omission.
 	for (const slug of ['gated-fixture', 'nda-fixture']) {
 		const [file] = await db
 			.select({ id: documentFile.id })
@@ -217,7 +203,6 @@ test('the public portal loads no third-party resources', async ({ page, baseURL 
 
 	page.on('request', (request) => {
 		const url = new URL(request.url());
-		// data: and blob: are the page's own bytes, not a third party.
 		if (url.protocol === 'data:' || url.protocol === 'blob:') return;
 		if (url.origin !== origin) foreign.push(request.url());
 	});
@@ -243,14 +228,7 @@ test('serves a content security policy that permits only same-origin resources',
 });
 
 test('no public route sets a cookie', async ({ page, context }) => {
-	// The permanent half of the guarantee, in one place. Only the gated /access
-	// subtree may set a cookie, which is what keeps every public response
-	// cacheable without a Vary: Cookie. `/de/access/verify` is listed on
-	// purpose: it lives under the gated path but sets its cookie on POST, never
-	// on the GET a mail gateway's link scanner might follow.
-	//
-	// Do not weaken this. A public page that starts setting a cookie is a
-	// defect, not a test to update.
+	// `/de/access/verify` sets its cookie on POST, never on the GET a mail scanner may follow.
 	for (const path of [
 		'/de',
 		'/de/documents',
@@ -260,46 +238,35 @@ test('no public route sets a cookie', async ({ page, context }) => {
 		'/de/subscribe',
 		'/de/subscribe/confirm',
 		'/de/access/verify',
-		// The operator's stylesheet is fetched by every portal page. The font,
-		// logo and security.txt routes 404 until a theme or contact is set, so
-		// they are asserted with the fixture theme in portal-shell.serial.spec.ts.
 		'/branding.css',
 		'/healthz'
 	]) {
 		const response = await page.goto(path);
-		// Asserted so a route that 500s cannot pass this test by setting no
-		// cookie on its error page.
+		// A route that 500s would pass by setting no cookie on its error page.
 		expect(response?.status(), `${path} must render`).toBe(200);
 		expect(await context.cookies(), `${path} must set no cookie`).toHaveLength(0);
 	}
 });
 
-// Spec §10.3: cookie-free and cacheable are not the same property, and this is
-// the first place in the portal where they come apart. The manage token never
-// expires, so a shared cache holding this page would hand over a credential
-// with no expiry and no revocation.
+// The manage token never expires, so no shared cache may hold its page.
 test('the token-bearing pages are not cacheable, and the subscribe form still is', async ({
 	request
 }) => {
 	for (const path of ['/de/subscribe/confirm?token=x', '/de/subscribe/manage?token=x']) {
 		const response = await request.get(path);
 		expect(response.headers()['cache-control'], `${path} must be no-store`).toContain('no-store');
-		expect(response.headers()['referrer-policy'], `${path} must send no referrer`).toBe(
-			'no-referrer'
-		);
+		expect(
+			response.headers()['referrer-policy'],
+			`${path} must tell no other site its address`
+		).toBe('same-origin');
 	}
 
-	// The negative half, and the reason it is here: without it the fix for the
-	// above is "make the whole subtree no-store", which quietly costs the portal
-	// its cacheability — a property this product is partly about.
+	// Without this, `no-store` on the whole subtree would pass.
 	const form = await request.get('/de/subscribe');
 	expect(form.headers()['cache-control']).toContain('s-maxage=60');
 });
 
-// The framework's cross-site form check is off (vite.config.ts) so that an
-// OAuth client can post to the token endpoint from a terminal; `handle` applies
-// the rule in its place. These are what say the replacement is in the build
-// that ships: a unit test of the rule cannot see whether the hook calls it.
+// SvelteKit's own check is off so that OAuth clients can post; `handle` applies the rule instead.
 const FORBIDDEN = 'Cross-site POST form submissions are forbidden';
 
 for (const [name, path] of [
@@ -316,7 +283,6 @@ for (const [name, path] of [
 		expect(foreign.status()).toBe(403);
 		expect(await foreign.text()).toBe(FORBIDDEN);
 
-		// What `curl` and a sandboxed frame send: no Origin, and the string "null".
 		const none = await request.post(path, { form });
 		expect(none.status()).toBe(403);
 		expect(await none.text()).toBe(FORBIDDEN);
@@ -325,9 +291,6 @@ for (const [name, path] of [
 		expect(opaque.status()).toBe(403);
 		expect(await opaque.text()).toBe(FORBIDDEN);
 
-		// The same form from the app's own origin reaches the route, whatever the
-		// route then makes of it: the refusals above are the check's, not a
-		// route that answers 403 to everything.
 		const own = await request.post(path, {
 			headers: { origin: new URL(baseURL!).origin },
 			form
@@ -337,8 +300,6 @@ for (const [name, path] of [
 }
 
 test('the token and revocation endpoints take a form with no Origin', async ({ request }) => {
-	// RFC 6749 §4.1.3 has the client post a form, and a client in a terminal
-	// sends no Origin. The answers are the handlers' own.
 	const token = await request.post('/auth/oauth/token', {
 		form: { grant_type: 'authorization_code' }
 	});
@@ -352,9 +313,7 @@ test('the token and revocation endpoints take a form with no Origin', async ({ r
 	expect(revoke.status()).toBe(200);
 });
 
-// The agent surface answers any origin, without credentials, and nothing a
-// cookie authenticates does: driven over HTTP, because only the real router
-// matches the route the policy is keyed on.
+// Over HTTP, because only the real router matches the route the policy is keyed on.
 test('the agent surface answers a cross-origin client, and nothing else does', async ({
 	request
 }) => {
@@ -376,8 +335,6 @@ test('the agent surface answers a cross-origin client, and nothing else does', a
 	expect(mcp.headers()['access-control-allow-headers']).toContain('mcp-protocol-version');
 	expect(mcp.headers()['access-control-allow-credentials']).toBeUndefined();
 
-	// A browser's JSON call from another origin passes the cross-site check and
-	// can read the challenge it is answered with.
 	const call = await request.post('/mcp', {
 		headers: { origin, 'content-type': 'application/json' },
 		data: {}
@@ -410,8 +367,7 @@ test('the metadata advertises jwt-bearer', async ({ request }) => {
 test('an assertion from an untrusted issuer reaches the grant and is invalid_grant', async ({
 	request
 }) => {
-	// Unsigned on purpose: the issuer check refuses it before any key is
-	// fetched, so this needs no network access.
+	// Unsigned: the issuer check refuses it before any key is fetched, so no network is needed.
 	const segment = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
 	const assertion = [
 		segment({ alg: 'ES256', typ: 'oauth-id-jag+jwt' }),
@@ -431,8 +387,7 @@ test('an assertion from an untrusted issuer reaches the grant and is invalid_gra
 });
 
 test('an answer the framework writes under the JSON API is never stored', async ({ request }) => {
-	// The route has no PATCH, so this 405 is the framework's and carries no
-	// directive of its own; the hook's floor is what makes it `no-store`.
+	// There is no PATCH, so this 405 is the framework's and only the hook makes it `no-store`.
 	const response = await request.patch('/api/v2/controls', {
 		headers: { 'content-type': 'application/json' },
 		data: {}
@@ -445,9 +400,7 @@ test('a form action in the console never runs without a staff session', async ({
 	request,
 	baseURL
 }) => {
-	// A form action runs before any load, so the console layout's redirect has
-	// never stood between an anonymous POST and an action. The Origin header is
-	// what a hand-written request sends to get past the cross-site form check.
+	// A form action runs before any load, so the layout's redirect never guards it.
 	const pattern = `*.unauthenticated-${Date.now()}.example`;
 	const post = (headers: Record<string, string>) =>
 		request.post('/de/admin/rules/new', {
@@ -456,21 +409,18 @@ test('a form action in the console never runs without a staff session', async ({
 			maxRedirects: 0
 		});
 
-	// Asserted as the refusal arriving, and only then as the rule's absence.
 	const native = await post({ accept: 'text/html' });
 	expect(native.status()).toBe(303);
 	expect(native.headers().location).toBe('/auth/sso/login');
 
-	// The same refusal in the shape an enhanced form reads.
 	const enhanced = await post({ 'x-sveltekit-action': 'true', accept: 'application/json' });
 	expect(await enhanced.json()).toMatchObject({ type: 'redirect', location: '/auth/sso/login' });
 
 	expect(await db.select().from(accessRule).where(eq(accessRule.pattern, pattern))).toHaveLength(0);
 });
 
-// The console layout's redirect guards a page only when its load runs, and the
-// page data endpoint runs only the loads the client marks as changed. Whatever
-// the mask says, a request without a staff session gets no console data.
+// The page data endpoint runs only the loads the client marks as changed, so a layout's redirect
+// cannot guard it.
 test('console page data is never served without a staff session, whatever the invalidation mask', async ({
 	page,
 	request
@@ -492,8 +442,7 @@ test('console page data is never served without a staff session, whatever the in
 	];
 	const masks = ['01', '001', '0001'];
 
-	// The positive control: with a session the same URL is page data, so the
-	// anonymous answers below are refusals of a real data endpoint.
+	// The control: with a session the same URL is page data.
 	await signInAsAdmin(page);
 	const control = await page.request.get(
 		'/en/admin/requesters/__data.json?x-sveltekit-invalidated=001'
@@ -512,7 +461,6 @@ test('console page data is never served without a staff session, whatever the in
 	}
 });
 
-// A Set-Cookie on a cacheable portal page would be replayed to every visitor.
 test('a public page answers a stale session cookie without setting one', async ({ request }) => {
 	for (const path of ['/de', '/de/documents', '/sitemap.xml', '/branding.css']) {
 		const response = await request.get(path, {
@@ -570,5 +518,37 @@ test("every answer on the agent surface is no-store, the framework's and the pre
 		expect
 			.soft(response.headers()['cache-control'] ?? '', `${name} cache-control`)
 			.toContain('no-store');
+	}
+});
+
+test('no page reports a CSP violation, in the portal or the console', async ({ page }) => {
+	// Before navigation: the shell's own attribute is reported while the document is parsed.
+	await page.addInitScript(() => {
+		const seen: string[] = [];
+		(window as unknown as { cspViolations: string[] }).cspViolations = seen;
+		window.document.addEventListener('securitypolicyviolation', (event) =>
+			seen.push(
+				`${event.violatedDirective} ${event.sourceFile}:${event.lineNumber} ${event.sample}`
+			)
+		);
+	});
+	const violations = () =>
+		page.evaluate(() => [...(window as unknown as { cspViolations: string[] }).cspViolations]);
+
+	for (const path of ['/de', '/de/documents', '/de/faq', '/de/access']) {
+		await page.goto(path);
+		await awaitHydration(page);
+		expect(await violations(), `${path} must report no CSP violation`).toEqual([]);
+	}
+
+	await signInAsAdmin(page);
+	for (const path of [
+		'/de/admin',
+		'/de/admin/controls',
+		'/de/admin/documents',
+		'/de/admin/settings/branding'
+	]) {
+		await gotoAdmin(page, path);
+		expect(await violations(), `${path} must report no CSP violation`).toEqual([]);
 	}
 });

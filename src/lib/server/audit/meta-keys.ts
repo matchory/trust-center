@@ -1,51 +1,8 @@
 /**
- * What each audit action may publish in `meta` — the freeze the inbound API
- * design deferred (inbound API spec §12.4).
- *
- * `meta` is a **published** shape. `activity:read` serves it key for key except
- * for the withhold list below (spec §7.2), `audit_event` can never be deleted
- * from or corrected (drizzle/0003, 0004), and the requester-erasure path may
- * only clear `ip`, `ua` and `actor_id`. A key that reaches this column is
- * therefore published permanently, to every `activity:read` consumer, outside
- * the erasure path.
- *
- * Before this file that was true *by construction*: nine content editors spread
- * a Zod parse result straight into `meta`, so adding a field to any of their
- * schemas published it with nothing anywhere to notice.
- *
- * ## Declaring a key
- *
- * Add its name to that action's array below. That is the whole procedure — one
- * line, in one place. Both guards name the action and the key for you when they
- * fail: `tests/unit/audit-meta-keys.test.ts` statically, and
- * `MetaKeyNotDeclared` at the write.
- *
- * ## What a key may carry
- *
- * No requester personal data — the audit log's invariant is that it appears
- * only in `ip`, `ua` and `actor_id`, because those three are the only columns
- * `purgeRequester` is allowed to clear. A company domain, a rule pattern, a
- * template id or a count is configuration or company data and is fine.
- * `staff.login.*` carries *staff* identity deliberately and permanently: spec
- * §10 restricts *requester* data only, and `src/routes/auth/sso/callback/+server.ts`
- * records why an access review needs the IdP claims of a login it refused.
- * Those keys are **written but never published** — see `WITHHELD_META_KEYS`
- * below, which is the other half of this declaration and lives here so that a
- * reader cannot find one without the other.
- *
- * ## What this is not
- *
- * A redesign. Every entry below is what the corresponding call site emits
- * today, with one deliberate exception recorded at `access_rule.*`: the
- * operator note body is no longer published, only its length.
+ * What each action may publish in `meta`. The log cannot be corrected and erasure clears only `ip`,
+ * `ua` and `actor_id`, so a key here is permanent and must never carry requester personal data.
  */
 export const META_KEYS: Record<string, readonly string[]> = {
-	// --- Access requests -----------------------------------------------------
-	// Written from two call sites with different payloads, and the freeze is per
-	// action name, so a name reachable from both declares the union:
-	// `src/lib/server/access/verify.ts` (auto-decision, can write pending,
-	// approved and denied) and `src/routes/(admin)/admin/requests/[id=uuid]`
-	// (staff decision, can write approved, denied and info_requested).
 	'access_request.submitted': ['documentCount', 'tiers'],
 	'access_request.pending': ['ruleId', 'domain', 'grantId', 'blockedBy', 'labelFiltered'],
 	'access_request.approved': [
@@ -72,6 +29,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'documentCount',
 		'requirements'
 	],
+	'access_request.closed': [],
 	'access_request.info_requested': [
 		'domain',
 		'grantId',
@@ -82,16 +40,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'requirements'
 	],
 
-	// --- Grants, requesters, erasure ----------------------------------------
-	// `access_grant.invited` is a staff-side grant with no request behind it, so
-	// it carries the decision payload without `ruleId` or `grantId` — the grant
-	// is the subject, not a field.
-	//
-	// `confirmedDenyRuleId` is the `deny` rule the operator invited past, present
-	// only when they did. Deliberately the rule's id and nothing else: a boolean
-	// would not say *whose* block was overridden, the pattern is already
-	// recoverable from `access_rule.*`, and the rule's `note` is 500 characters of
-	// free text this column refuses everywhere else.
+	// `confirmedDenyRuleId` is the `deny` rule the operator invited past; only its id, as the note is
+	// free text.
 	'access_grant.invited': [
 		'domain',
 		'tiers',
@@ -102,22 +52,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedDenyRuleId'
 	],
 	'access_grant.revoked': [],
-	// No keys at all: the address that asked is the whole payload, and it is
-	// requester personal data, which §10 confines to ip/ua/actor_id — the three
-	// columns erasure can clear.
+	'access_grant.activated': ['termDays', 'reason', 'templateIds'],
+	// No keys: the address that asked is personal data.
 	'requester.sign_in_requested': [],
 	'requester.signed_in': [],
 	'requester.signed_out': [],
 	'requester.purged': ['eventsPseudonymized'],
 
-	// --- Access rules --------------------------------------------------------
-	// `note` is deliberately absent. It is 500 characters an operator can type
-	// anything into — in practice a customer name or a deal detail — and it was
-	// reaching a column that is published verbatim and can never be redacted.
-	// `noteLength` keeps the audit fact ("a note of this size was set", 0 for
-	// none) without putting free text into the published shape. `ruleSchema`
-	// itself is unchanged: the note is still stored on `access_rule`, where it
-	// can be edited and deleted.
+	// `noteLength`, not the note: it is free text, which could never be redacted here.
 	'access_rule.created': [
 		'pattern',
 		'action',
@@ -143,23 +85,18 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'noteLength'
 	],
 
-	// --- Labels and CRM facts ------------------------------------------------
-	'label.created': ['key'],
+	'label.created': ['key', 'name'],
+	'label.updated': ['key', 'name'],
 	'label.deleted': [],
 	'api.fact.asserted': ['pattern', 'label'],
 	'api.fact.retracted': ['pattern', 'label'],
 	'api.fact.deleted': ['pattern'],
 
-	// --- Inbound API tokens --------------------------------------------------
-	// Historic: #163 made each token an API client, and nothing writes these now.
+	// No longer written, but old events carry them.
 	'api_token.created': ['name', 'capabilities', 'labelIds'],
 	'api_token.revoked': [],
 
-	// --- Service principals (S1b) --------------------------------------------
-	// `previousScopes` is what the update replaced, so a narrowing reads from
-	// the log alone. A credential's secret or key never appears: `credentialId`
-	// names it. `reason` on a refused token is a closed word, never the value
-	// the caller presented.
+	// Never a secret or key, nor the value a refused caller presented.
 	'service_principal.created': ['name', 'scopes', 'labelIds'],
 	'service_principal.updated': ['name', 'scopes', 'previousScopes', 'labelIds'],
 	'service_principal.disabled': [],
@@ -170,74 +107,41 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'service_principal.token_revoked': [],
 	'service_principal.access_token_refused': ['reason'],
 
-	// --- The SCIM secret (src/lib/server/scim/secret.ts) ---------------------
-	// The subject is the secret's row; nothing about the secret itself.
 	'scim_secret.created': [],
 	'scim_secret.revoked': [],
 
-	// --- Agents' pending actions (src/lib/server/ops/pending.ts) -------------
-	// `reason` is `rejected` (by a person), `revoked` (with the grant) or
-	// `expired` (left for 24 hours); the operation's own event, when it runs,
-	// carries `confirmedVia`, `confirmedBy` and `pendingActionId` itself.
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
-	// Confirmed, and the operation refused or faulted. `error` is the refusal's
-	// code (`conflict`, `invalid`, ...) or `fault`, never its detail.
 	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
-	// --- Agents' grants (src/lib/server/oauth/grants.ts) ---------------------
-	// The client's host and the resource, never a token. `reason` on a
-	// revocation the server made itself: `code_reused`, `refresh_reused`,
-	// `scim_inactive` for a sign-in refused as deactivated, `no_role` for one
-	// refused for want of a group, `scim_deactivated` for a SCIM deactivation.
-	// A grant's own client ending it is told by the actor's agent, not a reason.
-	// `issuer` only on a grant an assertion created: the trusted issuer URL, not a person.
+	// The client's host and the issuer URL, never a token, an assertion or a person.
 	'oauth_grant.created': ['clientHost', 'resource', 'issuer'],
 	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
-	// A person clearing the block a revoked issuer grant left (Agents page).
 	'oauth_grant.reallowed': ['clientHost', 'resource'],
-	// Claude exchanging an identity assertion for an access token
-	// (src/lib/server/oauth/enterprise.ts), once per token. The trusted issuer
-	// URL, never the assertion, its email or its subject.
 	'oauth_grant.assertion_exchanged': ['clientHost', 'issuer'],
-	// A spent refresh token's one extra set inside the grace period
-	// (src/lib/server/oauth/tokens.ts). The host only: which token is not
-	// published, and nobody can say from here whether the client or a thief
-	// presented it.
 	'oauth_grant.refresh_reissued': ['clientHost'],
-	// The consent page's Deny: no grant comes of it, so the client and the
-	// resource are all there is to name.
 	'oauth_grant.denied': ['clientHost', 'resource'],
-	// The token endpoint (src/lib/server/oauth/tokens.ts). Never a code, a
-	// token or a verifier; `reason` is one of that file's `REFUSAL_REASONS`.
 	'oauth_grant.code_exchanged': ['clientHost'],
 	'oauth_grant.code_exchange_refused': ['clientHost', 'reason'],
 	'oauth_grant.token_refreshed': ['clientHost'],
 	'oauth_grant.refresh_refused': ['clientHost', 'reason'],
-	// An access token this server issued, refused at `/mcp` or `/api/v2`
-	// (src/lib/server/oauth/tokens.ts `recordTokenRefusal`); the same keys.
 	'oauth_grant.access_token_refused': ['clientHost', 'reason'],
-	// An agent's call to an operation its person's role or the operation's
-	// agent mode refuses (src/lib/server/mcp/server.ts).
 	'mcp.call_refused': ['operation', 'clientHost'],
-	// The same refusal through the REST API (src/lib/server/rest/handle.ts).
 	'api_v2.call_refused': ['operation', 'clientHost', 'scope'],
 	'pending_action.rejected': ['operation', 'reason'],
 
-	// --- Access groups (schema: src/lib/server/access/groups.ts) -------------
-	'access_group.created': ['slug', 'position', 'ndaTemplateId'],
-	'access_group.updated': ['slug', 'position', 'ndaTemplateId'],
-	'access_group.translation.updated': ['locales'],
-	'access_group.deleted': ['slug', 'documentCount'],
+	'access_group.created': ['name', 'slug', 'position'],
+	'access_group.updated': ['name', 'slug', 'position', 'ndaTemplateId'],
+	'access_group.translation.updated': ['name', 'locales'],
+	'access_group.deleted': ['name', 'slug', 'documentCount'],
+	'access_group.members.updated': ['name', 'slug', 'added', 'removed'],
+	// `*.reordered`: `ids` is the whole list in the order written.
+	'access_group.reordered': ['ids'],
 
-	// --- Documents -----------------------------------------------------------
 	'document.created': ['name', 'slug', 'tier'],
-	// `confirmedVia` when a person confirmed an agent's change of the tier of a
-	// published document, or its publication (operations spec §Agent modes).
 	'document.updated': [
 		'name',
 		'slug',
 		'categoryId',
 		'tier',
-		'position',
 		'groupIds',
 		'confirmedVia',
 		'confirmedBy',
@@ -266,32 +170,28 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedBy',
 		'pendingActionId'
 	],
-	// `confirmedVia` when a person confirmed an agent's deletion from a published
-	// document (operations spec §Agent modes).
 	'document_file.deleted': ['documentId', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	// The storage sweep's run: how many objects no row named, never which.
+	'document.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.pinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.unpinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.pins_set': ['pinned', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],
 	'document_category.updated': ['name'],
 	'document_category.deleted': ['name'],
+	'document_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
-	// --- FAQ answers ---------------------------------------------------------
 	'answer_category.created': ['name', 'slug'],
 	'answer_category.updated': ['name'],
 	'answer_category.deleted': ['name'],
-	// `imported` when the answer came in through the import of a past
-	// questionnaire rather than being written.
+	'answer_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
-	// `confirmedVia` when a person confirmed an agent's publish, withdrawal or
-	// tier change of a published answer (operations spec §Agent modes).
-	// `ownerStaffId` is a staff id, not requester data.
 	'answer.updated': [
 		'name',
 		'slug',
 		'categoryId',
 		'published',
 		'tier',
-		'position',
 		'ownerStaffId',
 		'reviewIntervalDays',
 		'confirmedVia',
@@ -304,38 +204,29 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'categoryId',
 		'published',
 		'tier',
-		'position',
 		'ownerStaffId',
 		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
 	],
-	// Review and auto-send approval: who and when are the row's own columns and
-	// the event's actor; `confirmedVia` when a person confirmed an agent's.
 	'answer.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.auto_send_approved': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.auto_send_revoked': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	// Variants, references and framework mappings: the question text and the
-	// targets are the rows' own; the event says which answer, in which locale,
-	// and how many.
 	'answer.variant_added': ['name', 'locale'],
 	'answer.variant_deleted': ['name', 'locale'],
 	'answer.references_set': ['name', 'count'],
 	'answer.framework_refs_set': ['name', 'count'],
 	'answer.translation.updated': ['name', 'locales'],
 	'answer.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'answer.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
-	// --- Certifications ------------------------------------------------------
 	'certification.created': ['name', 'slug', 'framework'],
-	// `confirmedVia` when a person confirmed an agent's change of the published
-	// flag (operations spec §Agent modes).
 	'certification.updated': [
 		'name',
 		'slug',
 		'framework',
 		'issuer',
-		'position',
 		'published',
 		'certificateDocumentId',
 		'validFrom',
@@ -349,7 +240,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'framework',
 		'issuer',
-		'position',
 		'published',
 		'certificateDocumentId',
 		'validFrom',
@@ -360,11 +250,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'certification.translation.updated': ['name', 'locales'],
 	'certification.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'certification.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
-	// --- Posture statements --------------------------------------------------
 	'posture.created': ['name', 'slug'],
-	// `confirmedVia` when a person confirmed an agent's change of the published
-	// flag (operations spec §Agent modes).
+	// `reason` is written only by the migration drizzle/0056.
 	'posture.updated': [
 		'name',
 		'slug',
@@ -373,8 +262,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'position',
 		'published',
+		'reason',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -387,7 +276,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'position',
 		'published',
 		'confirmedVia',
 		'confirmedBy',
@@ -395,19 +283,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'posture.translation.updated': ['name', 'locales'],
 	'posture.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'posture.reordered': ['shown', 'hidden', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
-	// --- Controls ------------------------------------------------------------
-	// `evidence` is a set of document ids the editor's `meta` override replaces
-	// with `evidenceCount`: ids are references, not control metadata.
 	'control.created': ['name', 'slug'],
-	// `confirmedVia` when a person confirmed an agent's change of the published
-	// flag (operations spec §Agent modes).
 	'control.updated': [
 		'name',
 		'slug',
 		'groupId',
 		'status',
-		'position',
 		'published',
 		'evidenceIds',
 		'confirmedVia',
@@ -419,7 +302,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'slug',
 		'groupId',
 		'status',
-		'position',
 		'published',
 		'evidenceIds',
 		'confirmedVia',
@@ -430,19 +312,18 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'control.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.created': ['name', 'slug'],
 	'control_group.updated': ['name'],
+	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
+	'control_group.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
-	// --- Subprocessors -------------------------------------------------------
-	'subprocessor.created': ['name', 'slug', 'country'],
-	// `confirmedVia` when a person confirmed an agent's change of the published
-	// flag (operations spec §Agent modes).
+	'subprocessor.created': ['name', 'slug', 'country', 'domain'],
 	'subprocessor.updated': [
 		'slug',
 		'name',
 		'legalEntity',
 		'country',
 		'region',
-		'position',
+		'domain',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -458,7 +339,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'legalEntity',
 		'country',
 		'region',
-		'position',
+		'domain',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -470,12 +351,19 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'subprocessor.translation.updated': ['name', 'locales'],
 	'subprocessor.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'subprocessor.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// Never the logo's storage key.
+	'subprocessor.logo_set': [
+		'name',
+		'contentType',
+		'sha256',
+		'source',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
+	'subprocessor.logo_removed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
-	// --- Update posts --------------------------------------------------------
-	// The subject type is `update_post` while the action reads `update.*`.
-	// `confirmedVia` when a person confirmed an agent's change of the
-	// publication date, or its deletion of a dated post (operations spec
-	// §Agent modes).
 	'update.created': ['name', 'slug', 'kind'],
 	'update.updated': [
 		'name',
@@ -483,6 +371,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'kind',
 		'publishedAt',
 		'subprocessorIds',
+		'removedSubprocessorIds',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -493,6 +382,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'kind',
 		'publishedAt',
 		'subprocessorIds',
+		'removedSubprocessorIds',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -500,40 +390,28 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'update.translation.updated': ['name', 'locales'],
 	'update.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
-	// --- NDA templates (schema: src/lib/server/nda/templates.ts) -------------
-	// `confirmedVia` when a person confirmed an agent's change of the text of a
-	// published version, or its publishing or retiring of one (operations spec
-	// §Agent modes).
 	'nda_template.created': ['name', 'slug'],
 	'nda_template.updated': ['name', 'slug'],
 	'nda_template.translation.updated': ['name', 'locales'],
-	'nda_template_version.created': ['version'],
+	'nda_template_version.created': ['version', 'copiedFrom'],
 	'nda_template_version.updated': ['locales', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_template_version.published': ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_template_version.retired': ['version', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_acceptance.recorded': ['templateId', 'versionId'],
 	'nda_record.downloaded': ['slug', 'version'],
 
-	// --- Access reports --------------------------------------------------------
-	// The one document this product hands someone outside it (spec §4.1).
-	// `subjectId` is the company domain, not a person, so counts are all `meta`
-	// carries: a requester count is company data, and the report's own prose is
-	// not duplicated into a column that can never be corrected afterwards.
 	'access_report.generated': ['requesterCount', 'grantCount', 'acceptanceCount', 'downloadCount'],
-	// The CSV export leaves the box as a portable file too, same trigger as
-	// `access_report.generated` above, and the same discipline: the filter that
-	// produced it and how many rows it held, never the rows themselves — the
-	// export's own `ip`/`ua`/`actor_id` columns are exactly the requester
-	// personal data this file's module comment says `meta` must never carry.
-	'audit_export.generated': ['filterAction', 'filterActorType', 'from', 'to', 'rowCount'],
-	// The queue's CSV export, and the same discipline as the audit export above:
-	// the filter that produced the file and how many rows it held, never the
-	// rows. Every row carries a requester's address and name, which is the
-	// personal data §10 confines to ip/ua/actor_id — the three columns erasure
-	// can clear.
+	// The filter and the row count, never the rows: they hold personal data.
+	'audit_export.generated': [
+		'filterAction',
+		'filterActorType',
+		'filterSubjectType',
+		'from',
+		'to',
+		'rowCount'
+	],
 	'request_export.generated': ['segment', 'rowCount'],
 
-	// --- Settings ------------------------------------------------------------
 	'settings.access.updated': [
 		'grantDefaultDays',
 		'defaultTemplateId',
@@ -545,12 +423,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'settings.agents.review_set': ['review'],
 	'settings.branding.updated': ['changed', 'logoReplaced'],
 
-	// --- Event endpoints (egress) -------------------------------------------
-	// `meta` never carries the URL: a Teams Workflows URL holds its shared
-	// secret in the query string, and this table cannot be deleted from
-	// (audit sink spec §9). `event_endpoint.updated` is one action written by
-	// three operations — edit, enable/disable, secret rotation — so it declares
-	// the union of the three.
+	// Never the URL: a Teams URL holds its secret in the query string.
 	'event_endpoint.created': ['name', 'format', 'patterns'],
 	'event_endpoint.updated': [
 		'name',
@@ -564,77 +437,25 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'event_endpoint.deleted': ['name', 'format'],
 	'event_endpoint.disabled': ['name', 'format', 'reason', 'lastStatusCode'],
 
-	// --- Subscriptions -------------------------------------------------------
 	'subscription.requested': ['topicCount'],
 	'subscription.confirmed': [],
 	'subscription.topics_changed': ['topicCount', 'locale'],
 	'subscription.unsubscribed': [],
 
-	// --- Staff authentication ------------------------------------------------
-	// `oidcSub`, `email` and `groups` are the staff member's, on a login that
-	// was refused before any `staff_user` row existed. Deliberate and permanent
-	// *in the ledger*; see `src/routes/auth/sso/callback/+server.ts`. They are in
-	// `WITHHELD_META_KEYS`, so no consumer of the read API or of event egress
-	// ever sees them. Same for `errorDescription`.
+	// `oidcSub`, `email` and `groups` are staff data for access reviews, withheld from consumers
+	// below.
 	'staff.login_failed': ['reason', 'error', 'errorDescription', 'hasSub', 'hasEmail'],
 	'staff.login.denied': ['oidcSub', 'email', 'groups', 'reason', 'role'],
 	'staff.login.succeeded': ['role'],
 	'staff.logout': [],
 
-	// --- Staff deprovisioning (SCIM) -----------------------------------------
-	// The actor is the SCIM token and the subject the staff_user row; `reason`
-	// says which SCIM operation it was. No identity in `meta`: the subject id
-	// already names the row, and the sign-in name stays out of a published key.
 	'staff.disabled': ['reason'],
 	'staff.enabled': ['reason']
 };
 
 /**
- * Keys that are **written to the ledger and never published to a consumer**.
- *
- * `META_KEYS` above answers "what may be written". This answers "what is never
- * published", and the two live in one file because they are one decision: a
- * withheld key that no action declares, or a key renamed on one side only, is a
- * withhold that silently stops working. `tests/unit/audit-meta-keys.test.ts`
- * fails when they disagree — every action named here must be an action
- * `META_KEYS` declares, and every key named here must be one that action
- * declares (and therefore, via check D, one some call site really emits).
- *
- * ## Which surfaces this binds
- *
- * There are four readers of `audit_event`, and they are not equivalent:
- *
- * - **`activity:read`** (`src/lib/server/api/activity.ts`) — a scoped token,
- *   often a third party's automation. Withheld, in the SQL projection, so the
- *   values never leave Postgres (spec §7.2's construction, not a serializer).
- * - **Event egress** (`src/lib/server/egress/enrich.ts`) — enriched events
- *   POSTed to an operator-configured endpoint, which may be a third-party chat
- *   or automation service, and whose fallback path carries `meta` verbatim.
- *   Withheld, at the one seam every event model passes through.
- * - **The audit sink** (`src/lib/server/auditsink/**`) — the operator's own
- *   compliance record, shipped verbatim and digest-attested to their own
- *   S3/WORM bucket, syslog or OTLP endpoint. **Not withheld.** It is not a
- *   consumer; it is the ledger in another location, and a sink that omits what
- *   the ledger holds is not the record it claims to be.
- * - **The admin audit page** — staff, behind the `locals.staff` guard. **Not
- *   withheld**: the incident responder investigating a refused-login burst is
- *   exactly who these fields were kept for.
- *
- * ## Why withhold rather than stop writing
- *
- * `staff.login.denied` names the IdP subject, address and groups of a login
- * that was refused before any `staff_user` row existed, and `staff.login_failed`
- * carries the IdP's own `error_description` — unbounded free text, which several
- * IdPs fill with the attempted account identifier. An access review needs all
- * of it, and `actor_id` cannot supply it because there is no row to point at.
- * What was never intended is an integration token enumerating the staff
- * directory and every mistyped address, which is what §7.3's "every action is
- * exposed" plus a verbatim `meta` amounts to. So the write stands and the
- * publication stops (spec §7.2, §12.4).
- *
- * A key here is withheld for **that action name only**, the way declaration is
- * per action: `email` on a requester event would be an erasure-path violation
- * to be fixed at the call site, not a key to add here.
+ * Written to the log but never published to consumers (the activity API and event egress). The
+ * audit sink and the admin page show them, as they are the operator's own record.
  */
 export const WITHHELD_META_KEYS: Record<string, readonly string[]> = {
 	'staff.login.denied': ['oidcSub', 'email', 'groups'],
@@ -642,13 +463,8 @@ export const WITHHELD_META_KEYS: Record<string, readonly string[]> = {
 };
 
 /**
- * Drops the keys `action` never publishes. For a consumer that receives `meta`
- * as an object; `activity:read` does the same removal in SQL, because it reads
- * the column as text on purpose (spec §4.1) and parsing it to filter would be
- * the precision loss that projection exists to prevent.
- *
- * Returns the input untouched when the action withholds nothing, so the common
- * case allocates nothing.
+ * For `meta` as an object; the activity API does the same in SQL, since parsing would lose numeric
+ * precision.
  */
 export function withholdMeta<T extends Record<string, unknown>>(
 	action: string,
@@ -665,14 +481,9 @@ export function withholdMeta<T extends Record<string, unknown>>(
 	return published;
 }
 
-/**
- * Written by the freeze itself, so it is legal on every action: the *names* of
- * the keys a write had to drop. Never a value — a name is a code identifier,
- * which is why recording it cannot itself publish anything.
- */
+/** Names of dropped keys, never values. */
 export const DROPPED_KEYS_META_KEY = 'metaKeysDropped';
 
-/** Thrown outside production when a call site hands `meta` an undeclared key. */
 export class MetaKeyNotDeclared extends Error {
 	constructor(
 		readonly action: string,
@@ -690,34 +501,13 @@ export class MetaKeyNotDeclared extends Error {
 }
 
 export interface MetaFreezeResult {
-	/** What may actually be written. `null` when the caller sent no `meta`. */
 	meta: Record<string, unknown> | null;
-	/** Names of keys the caller sent that the action does not declare. */
 	dropped: string[];
 }
 
 /**
- * Reduces a caller's `meta` to the keys its action declares.
- *
- * **An undeclared key is dropped, not refused.** The two alternatives are both
- * worse. Rejecting the write turns a mislabelled key into a failed operator
- * action — a decision the approver already made, an upload already stored —
- * against a ledger that cannot be corrected afterwards, so the cure is worse
- * than the exposure. Dropping it *silently* hides exactly the exposure this
- * exists to surface. So it is dropped, the drop is recorded in the row itself
- * under `metaKeysDropped` (names only, so an auditor can find every event that
- * lost a field, forever), and `reportUndeclaredMetaKeys` makes it fatal
- * everywhere but a production container.
- *
- * **An action name this file has never seen passes `meta` through untouched.**
- * That is not a hole in the freeze, it is where the two halves of the guard
- * divide: an unknown name is a shape nobody has frozen yet, and
- * `tests/unit/audit-meta-keys.test.ts` is what refuses to let one reach `main`
- * — every action name any `recordEvent` call site in `src/` can write must
- * appear in `META_KEYS` or that test fails. Dropping `meta` for unknown actions
- * instead would buy nothing the static guard does not already buy, and would
- * break `recordEvent` as a test fixture: the integration suite writes synthetic
- * action names to exercise the append-only triggers and the egress cursor.
+ * An undeclared key is dropped and named in the row: refusing the write would fail an operator's
+ * action. Unknown actions pass through; a unit test keeps them out of `src/`.
  */
 export function applyMetaFreeze(
 	action: string,
@@ -742,13 +532,7 @@ export function applyMetaFreeze(
 	return { meta: kept, dropped };
 }
 
-/**
- * Makes a dropped key loud. Always logged; fatal unless this is the shipped
- * production container, which is the only deployment that must keep an
- * operator's action succeeding despite a declaration bug (the Dockerfile pins
- * `NODE_ENV=production`, so running from source gets the strict behaviour —
- * which is the right default for anyone who might be adding a key).
- */
+/** Throws everywhere but in production, where an operator's action must still succeed. */
 export function reportUndeclaredMetaKeys(action: string, dropped: readonly string[]): void {
 	const error = new MetaKeyNotDeclared(action, dropped);
 	console.error(error.message);

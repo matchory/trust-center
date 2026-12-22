@@ -26,12 +26,6 @@ import {
 	seedRequester
 } from '../setup/fixtures';
 
-/**
- * The acceptance route records an acceptance only of an agreement this asks
- * for (red-team F-02): without it the agreement step was self-service, and any
- * signed-in requester could accept any template.
- */
-
 const LOCALES = ['de', 'en'];
 const suffix = randomUUID().slice(0, 8);
 
@@ -54,9 +48,7 @@ beforeAll(async () => {
 	({ db, close } = createDb(url));
 
 	({ templateId } = await seedAgreement(db, { slug: `owed-${suffix}`, locales: LOCALES }));
-	// A request-tier document whose group carries the agreement: what it
-	// requires does not depend on the deployment's default agreement, which
-	// other files change.
+	// A group's own agreement: the deployment's default one is changed by other files.
 	documentId = await seedDocument(db, { slug: `owed-doc-${suffix}`, tier: 'request' });
 	groupId = await createGroup(db, {
 		slug: `owed-${suffix}`,
@@ -84,41 +76,46 @@ afterAll(async () => {
 });
 
 it('owes nothing to a requester nothing asks it of', async () => {
-	expect(await agreementOwed(db, await person(), templateId)).toBe(false);
+	expect(await agreementOwed(db, await person(), templateId, { locales: LOCALES })).toBe(false);
 });
 
-it('owes what a live grant froze as required, and not once the grant is revoked', async () => {
+it('owes what a live grant’s documents require now, and not once the grant is revoked', async () => {
 	const requesterId = await person();
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(true);
+	await db.insert(accessGrantDocument).values({ grantId, documentId });
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(true);
 
 	await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, grantId));
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
+});
+
+it('does not owe what a grant recorded but no document it covers asks for any more', async () => {
+	const requesterId = await person();
+	await seedInertGrant(db, { requesterId, requires: [templateId] });
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
 });
 
 it('owes what a document a live grant confers requires now, unless that grant waived it', async () => {
-	// §7.3: the document gained the agreement after the approval, so nothing
-	// was frozen; delivery requires it all the same.
 	const requesterId = await person();
 	const grantId = await seedGrant(db, { requesterId });
 	await db.insert(accessGrantDocument).values({ grantId, documentId });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(true);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(true);
 
 	await db
 		.insert(accessGrantNda)
 		.values({ grantId, ndaTemplateId: templateId, disposition: 'waived', reason: 'on paper' });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
 });
 
 it('owes what an open request would require, and not once it is decided', async () => {
 	const requesterId = await person();
 	const requestId = await seedRequest(db, { requesterId });
 	await db.insert(accessRequestDocument).values({ requestId, documentId });
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(true);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(true);
 
 	await db
 		.update(accessRequest)
 		.set({ status: 'denied', decidedAt: new Date() })
 		.where(eq(accessRequest.id, requestId));
-	expect(await agreementOwed(db, requesterId, templateId)).toBe(false);
+	expect(await agreementOwed(db, requesterId, templateId, { locales: LOCALES })).toBe(false);
 });

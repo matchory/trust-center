@@ -10,12 +10,6 @@ import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
-/**
- * The authorization endpoint (operations spec §Identity and OAuth). It checks
- * the request, then hands the person to the consent page in the console,
- * whose own guard signs them in first and brings them back. Unprefixed, like
- * every protocol endpoint, because a client builds this URL from metadata.
- */
 export const GET: RequestHandler = async (event) => {
 	const { url } = event;
 	const limited = await consumeRateLimit(getDb(), {
@@ -32,7 +26,7 @@ export const GET: RequestHandler = async (event) => {
 		await validateAuthorizeRequest(getDb(), url.searchParams);
 	} catch (cause) {
 		if (!(cause instanceof AuthorizeError)) throw cause;
-		// Checked against the client's document before it was built (validateAuthorizeRequest).
+		// Safe: set only once the redirect was verified against the client's document.
 		if (cause.redirect) redirect(303, cause.redirect, { external: true });
 		error(400, `${cause.code}: ${cause.description}`);
 	}

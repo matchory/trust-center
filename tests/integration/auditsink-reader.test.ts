@@ -25,18 +25,13 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	// audit_batch and audit_batch_shipment refuse DELETE and TRUNCATE by
-	// design (spec §2.1) — the fixture reset is the one place that must
-	// still cross that trigger, so it is done explicitly rather than by
-	// dropping and recreating the tables.
+	// The batch tables refuse DELETE and TRUNCATE.
 	await db.execute(sql`ALTER TABLE audit_batch DISABLE TRIGGER USER`);
 	await db.execute(sql`ALTER TABLE audit_batch_shipment DISABLE TRIGGER USER`);
 	await db.execute(sql`TRUNCATE TABLE audit_batch_shipment, audit_batch`);
 	await db.execute(sql`ALTER TABLE audit_batch_shipment ENABLE TRIGGER USER`);
 	await db.execute(sql`ALTER TABLE audit_batch ENABLE TRIGGER USER`);
-	// seedCursorAtHorizon puts the cursor at the current horizon, which other
-	// files' rows sit below only while nothing else holds it down. The guards
-	// below hold it on purpose, so they need it clear first.
+	// The cursor starts at the horizon, which a transaction still open elsewhere would hold down.
 	await awaitHorizon(db);
 });
 
@@ -92,10 +87,6 @@ describe('audit_batch is append-only and monotonic', () => {
 		);
 	});
 
-	// A row-level DELETE trigger does not fire on TRUNCATE (drizzle/0004's own
-	// reasoning, mirrored here) — the `beforeEach` above truncates with
-	// triggers disabled precisely so this guard stays untested by the fixture
-	// itself; these assert it fires once triggers are back on.
 	it('refuses TRUNCATE', async () => {
 		await db.insert(auditBatch).values(batchRow({ prev: [0n, 0n], cursor: [10n, 5n] }));
 
@@ -116,9 +107,6 @@ describe('audit_batch is append-only and monotonic', () => {
 		);
 	});
 
-	// Finding 4: without this constraint, a stale or misspelled sink name from
-	// job wiring would create a shipment row no adapter ever claims — pending
-	// forever, in a table that forbids DELETE and is excluded from retention.
 	it('rejects an unknown sink value', async () => {
 		const [row] = await db
 			.insert(auditBatch)
@@ -156,7 +144,6 @@ describe('buildBatch', () => {
 		await seedCursorAtHorizon(db);
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.one' });
 
-		// Two rows, a limit of 1000, and nothing old enough yet.
 		await awaitHorizon(db);
 		expect(await buildBatch(db, { ...options, maxAgeMs: 60 * 60_000 })).toBeNull();
 	});
@@ -182,10 +169,7 @@ describe('buildBatch', () => {
 	});
 
 	it('batches one transaction across a power of ten in seq without skipping', async () => {
-		// The same text ordering the activity read had: `AUDIT_SELECT` projects
-		// `seq` as text, so the window sorted '1000' before '990', the cursor
-		// landed mid-run, and the rows below it were never batched — a gap in
-		// the archive nothing would report.
+		// `seq` is projected as text: an unqualified ORDER BY sorts '1000' before '990'.
 		await seedCursorAtHorizon(db);
 		const marker = `boundary-${crypto.randomUUID()}`;
 		const written = await writeAcrossDigitBoundary(db, marker);
@@ -251,36 +235,15 @@ describe('buildBatch', () => {
 			WHERE table_name = 'audit_event'
 		`)) as unknown as { column_name: string }[];
 
-		// Spec §4.1 / §13: a migration adding a column must fail here rather than
-		// silently dropping it from every future object. If this fails, add the
-		// column to AUDIT_COLUMNS and bump SERIALIZATION_VERSION.
+		// If this fails, add the column to AUDIT_COLUMNS and bump SERIALIZATION_VERSION.
 		expect(new Set(rows.map((r) => r.column_name))).toEqual(new Set(AUDIT_COLUMNS));
 	});
 });
 
-/**
- * Ported from tests/integration/egress-fanout.test.ts's "the visibility
- * watermark" — subsystem B reimplements A's (xmin, seq) keyset window rather
- * than importing it (spec §1.1), so it needs its own proof of the same two
- * failure modes fanOut's docstring names. `buildBatch` has no per-endpoint
- * filter or cursor, so these read as a single global window instead of one
- * per endpoint, but the invariant under test — that the window predicate
- * cannot both use and drop the xmin half of the keyset without dropping or
- * duplicating a row — is identical.
- */
 describe('buildBatch keyset', () => {
 	const options = { batchRows: 1000, maxAgeMs: 0, maxBytes: 8 * 1024 * 1024 };
 
-	/**
-	 * GUARD 1 — the failure a naive `WHERE seq > cursor.seq` scan has.
-	 *
-	 * `audit_event.seq` is a bigserial: `nextval()` is consumed at INSERT but a
-	 * row becomes visible at COMMIT, and those two orders are not the same. A
-	 * scan landing while an earlier-seq transaction is still open sees the
-	 * later-seq one first, and moving the cursor past it strands the earlier
-	 * row forever once its transaction finally commits (spec §5.2, ported from
-	 * egress-fanout.test.ts).
-	 */
+	// seq is taken at INSERT but visible at COMMIT, so a scan on seq alone would pass an open row for good.
 	it('does not build a batch for a row whose transaction is still open, and includes it once committed', async () => {
 		await seedCursorAtHorizon(db);
 		const slowSubject = crypto.randomUUID();
@@ -290,7 +253,6 @@ describe('buildBatch keyset', () => {
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => (release = resolve));
 
-		// A transaction that takes a LOW seq and stays open.
 		const written = Promise.withResolvers<void>();
 		const held = slow.db.transaction(async (tx) => {
 			await recordEvent(tx, {
@@ -303,8 +265,7 @@ describe('buildBatch keyset', () => {
 			await gate;
 		});
 
-		// Once the held transaction has written, take a HIGHER seq and commit
-		// first. Raced with the transaction so a failure inside it fails here.
+		// Raced with the transaction, so an error inside it fails here.
 		await Promise.race([written.promise, held]);
 		await recordEvent(db, {
 			action: 'test.fast',
@@ -315,9 +276,7 @@ describe('buildBatch keyset', () => {
 
 		const fastSeq = await seqOf(fastSubject);
 
-		// The window scanned here consumes NOTHING: the committed row's
-		// inserting transaction started after the still-open one, so it is above
-		// the horizon.
+		// The committed row's transaction started after the open one, so it is above the horizon.
 		expect(await buildBatch(db, options)).toBeNull();
 
 		release();
@@ -325,7 +284,6 @@ describe('buildBatch keyset', () => {
 		await slow.close();
 
 		const slowSeq = await seqOf(slowSubject);
-		// The trace only means something if the seqs really are out of order.
 		expect(BigInt(slowSeq)).toBeLessThan(BigInt(fastSeq));
 
 		await awaitHorizon(db);
@@ -335,37 +293,26 @@ describe('buildBatch keyset', () => {
 		expect(batch?.manifest.max_seq).toBe(fastSeq);
 	});
 
-	/**
-	 * GUARD 2 — the failure the xmin-horizon filter still has on its own, and
-	 * the reason the cursor is a keyset on (xmin, seq) rather than a seq
-	 * high-watermark.
-	 *
-	 * `xmin < horizon` excludes rows from still-running transactions. It does
-	 * NOT exclude rows from transactions that started later, committed
-	 * already, and are excluded by that same predicate — and those can hold a
-	 * lower seq, because a transaction's xid is assigned at its first write
-	 * while its seq is assigned when recordEvent runs last (spec §5.2, ported
-	 * from egress-fanout.test.ts).
-	 */
+	// A transaction's xid is assigned at its first write and its seq later, so a committed row above the
+	// horizon can hold a lower seq than one already scanned: hence a keyset on (xmin, seq).
 	it('delivers a committed row whose xid is above the horizon but whose seq is below a scanned row', async () => {
 		await seedCursorAtHorizon(db);
 		const earlySubject = crypto.randomUUID();
 		const fastSubject = crypto.randomUUID();
 
-		// T_early: an xid assigned before T_slow's, committing after T_fast.
+		// T_early: an xid before T_slow's, committing after T_fast.
 		const early = createDb(url);
 		let releaseEarly: () => void = () => {};
 		const earlyGate = new Promise<void>((resolve) => (releaseEarly = resolve));
 
-		// T_slow: holds the horizon down for the whole tick and writes nothing.
+		// T_slow: holds the horizon down and writes nothing.
 		const slow = createDb(url);
 		let releaseSlow: () => void = () => {};
 		const slowGate = new Promise<void>((resolve) => (releaseSlow = resolve));
 
 		const earlyHasXid = Promise.withResolvers<void>();
 		const heldEarly = early.db.transaction(async (tx) => {
-			// Forces xid assignment without writing an audit row, so this
-			// transaction's xid is low while its seq will be high.
+			// Assigns the xid now, so it is low while the seq will be high.
 			await tx.execute(sql`SELECT txid_current()`);
 			earlyHasXid.resolve();
 			await earlyGate;
@@ -388,7 +335,7 @@ describe('buildBatch keyset', () => {
 
 		await Promise.race([slowHasXid.promise, heldSlow]);
 
-		// T_fast: a later xid, a LOWER seq than T_early's will be, commits now.
+		// T_fast: a later xid and a lower seq, committing now.
 		await recordEvent(db, {
 			action: 'test.fast',
 			actor: { type: 'system', id: null },
@@ -396,18 +343,15 @@ describe('buildBatch keyset', () => {
 			subjectId: fastSubject
 		});
 
-		// T_early now takes its (higher) seq and commits.
 		releaseEarly();
 		await heldEarly;
 		await early.close();
 
 		const fastSeq = await seqOf(fastSubject);
 		const earlySeq = await seqOf(earlySubject);
-		// The interleaving must really have happened, or this test proves nothing.
+		// Without this interleaving the test proves nothing.
 		expect(BigInt(fastSeq)).toBeLessThan(BigInt(earlySeq));
 
-		// T_slow still holds the horizon, so T_early's row is scanned (its xid
-		// is below the horizon) while T_fast's is not (its xid is above).
 		const batch1 = await buildBatch(db, options);
 		expect(batch1?.manifest.row_count).toBe(1);
 		expect(batch1?.manifest.max_seq).toBe(earlySeq);
@@ -416,7 +360,6 @@ describe('buildBatch keyset', () => {
 		await heldSlow;
 		await slow.close();
 
-		// The one that matters: the lower seq is NOT stranded below the cursor.
 		await awaitHorizon(db);
 		const batch2 = await buildBatch(db, options);
 		expect(batch2?.manifest.row_count).toBe(1);

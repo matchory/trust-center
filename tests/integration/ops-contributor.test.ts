@@ -9,13 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { trackPeople } from '../helpers/ops';
 
-/**
- * The contributor role at the operations layer (M2.1): a person who may read
- * the answer library and report a gap, and nothing else, whether they act in
- * the console or through an agent. Agents are driven through the MCP route, as
- * production derives their role there (`lowerRole`), not by handing the runner
- * a role.
- */
+const people = trackPeople();
 const BASE = 'https://trust.example.com';
 const REDIRECT = 'http://127.0.0.1:1/callback';
 const clientIdUrl = `https://contrib-${randomUUID().slice(0, 8)}.example/client.json`;
@@ -61,7 +55,6 @@ async function modules() {
 
 type Role = 'admin' | 'approver' | 'contributor';
 
-const people = trackPeople();
 const grants: string[] = [];
 const questions: string[] = [];
 const categories: string[] = [];
@@ -82,8 +75,7 @@ beforeAll(async () => {
 	clientRowId = row!.id;
 });
 
-// Every table that references what this file creates: tokens and pending
-// actions reference the grant, the grant references the person and the client.
+// Tokens and pending actions reference the grant, the grant its person and client.
 afterAll(async () => {
 	const { db, schema } = await modules();
 	if (grants.length > 0) {
@@ -109,7 +101,6 @@ async function asConsole(staffId: string, name: string, input: unknown) {
 	);
 }
 
-/** An agent for `staffId` whose grant consented to `consented`, as the route sees it. */
 async function agentFor(staffId: string, consented: Role) {
 	const { db, createGrant, issueCode, exchangeCode } = await modules();
 	const grantId = await createGrant(db, {
@@ -158,7 +149,6 @@ function parsed(result: unknown): unknown {
 	return JSON.parse(first!.text);
 }
 
-// Refused before the input is read, so an empty body is enough to ask.
 const UPDATE = { id: randomUUID() };
 
 describe('contributor operations', () => {
@@ -197,7 +187,6 @@ describe('contributor operations', () => {
 			count: number;
 		};
 
-		// No audit event: the operation writes none and the runner adds none.
 		expect(gap.count).toBe(1);
 		const rows = await db.select().from(schema.answerGap).where(eq(schema.answerGap.id, gap.id));
 		expect(rows).toMatchObject([{ question, count: 1 }]);
@@ -215,8 +204,7 @@ describe('contributor operations', () => {
 		const { tools } = await sdk.listTools();
 		const names = tools.map((tool) => tool.name).sort();
 
-		// The literal four, not a rule derived the way the implementation derives
-		// it: an operation lowered to contributor by mistake must fail here.
+		// Literal, not derived: an operation lowered to contributor by mistake must fail.
 		const { getOperation, toolName } = await modules();
 		const four = ['answers.list', 'answers.get', 'answers.search', 'answers.report_gap'];
 		expect(names).toEqual(four.map((name) => toolName(getOperation(name)!)).sort());
@@ -244,7 +232,6 @@ describe('contributor operations', () => {
 	});
 
 	it('an enterprise grant held by a contributor acts as a contributor', async () => {
-		// Enterprise grants store consentedRole 'admin' and rely on lowerRole alone.
 		const sdk = await agentFor(await people.person('contributor'), 'admin');
 
 		const refused = await sdk.callTool({ name: 'answers_update', arguments: UPDATE });

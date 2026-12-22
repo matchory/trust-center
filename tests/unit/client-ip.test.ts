@@ -18,8 +18,8 @@ describe('limiterAddress', () => {
 		expect(limiterAddress('2001:db8:1:3::1')).not.toBe(limiterAddress('2001:db8:1:2::1'));
 	});
 
-	// A dual-stack socket reports an IPv4 peer this way. Reduced to a /64, every
-	// IPv4 visitor would share one bucket.
+	// A dual-stack socket reports an IPv4 peer this way; cut to a /64, they would all share one
+	// bucket.
 	it('reads an IPv4-mapped address as the IPv4 address it carries', () => {
 		expect(limiterAddress('::ffff:203.0.113.7')).toBe('203.0.113.7');
 		expect(limiterAddress('::ffff:cb00:7107')).toBe('203.0.113.7');
@@ -30,8 +30,6 @@ describe('limiterAddress', () => {
 		expect(limiterAddress('unknown')).toBe('unknown');
 	});
 
-	// A misconfigured ADDRESS_HEADER leaves every client without one: they
-	// share a bucket rather than skipping the check.
 	it('gives a missing address one shared bucket', () => {
 		expect(limiterAddress(null)).toBe('unknown');
 	});

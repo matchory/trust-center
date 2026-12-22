@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { createGroup, setDocumentGroups, updateGroup } from '../../src/lib/server/access/groups';
+import {
+	createGroup,
+	setDocumentGroups,
+	setGroupAgreement
+} from '../../src/lib/server/access/groups';
 import { grantedDocuments, mayDownload } from '../../src/lib/server/access/grants';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
 import {
@@ -13,6 +17,7 @@ import {
 	documentCategory,
 	ndaAcceptance,
 	ndaTemplate,
+	ndaTemplateBody,
 	ndaTemplateVersion,
 	requester,
 	setting,
@@ -55,17 +60,6 @@ beforeAll(() => {
 	({ db, close } = createDb(url));
 });
 
-/**
- * Every row this file inserts, so cleanup can delete exactly those. What used
- * to stand here was a table-wide `reset()`: it emptied `staff_user`,
- * `api_token`, `api_token_read`, `api_token_label` and `domain_label` — tables
- * this file never writes — and so depended on no *other* file having left a
- * row referencing one of them. `api_token.created_by`, `api_token_read
- * .token_id` and `domain_label.asserted_by` all have no cascade, and finding
- * the delete order that satisfied them took three order-dependent failures
- * during D2. Scoping the deletes retires the whole class: one new NO ACTION
- * foreign key onto `api_token` or `staff_user` can no longer reach a row here.
- */
 const created = {
 	grants: [] as string[],
 	documents: [] as string[],
@@ -95,39 +89,14 @@ async function newGroup(slug: string, position: number, ndaTemplateId?: string):
 	return id;
 }
 
-/**
- * The two keys `grants.ts` reads on every evaluation — `defaultTemplateId` and
- * `acceptanceScope`. `setting` is one global table with no per-test axis to
- * scope by, and `setting.test.ts` and `nda-grants.test.ts` both leave rows in
- * it, so this file establishes its own precondition rather than inheriting one.
- * By key, though, not by emptying the table: the old `reset()` deleted every
- * other suite's settings too.
- */
+/** `setting` is one global table and other files leave rows in it. */
 async function clearNdaSettings(): Promise<void> {
 	await db
 		.delete(setting)
 		.where(inArray(setting.key, [DEFAULT_TEMPLATE_SETTING_KEY, ACCEPTANCE_SCOPE_SETTING_KEY]));
 }
 
-/**
- * Children before parents, every clause bounded by an id above. The order is
- * still load-bearing, so each step names the constraint that pins it:
- *
- * - `access_grant_acceptance.acceptance_id` is RESTRICT, so those rows go
- *   before the acceptances they point at;
- * - `nda_acceptance.version_id` is RESTRICT, so acceptances go before the
- *   versions;
- * - `nda_template_version.template_id` is RESTRICT too — a version does *not*
- *   cascade with its template, which is what the first run of this cleanup
- *   found the expensive way (23001, `nda_template_version_template_id_…_fk`);
- * - `access_grant_group.group_id` and `access_grant_nda.nda_template_id` are
- *   RESTRICT, so the grants go before both groups and templates;
- * - `access_group.nda_template_id` is RESTRICT, so groups go before templates.
- *
- * Everything else in the graph hangs off those by CASCADE — grant tiers and
- * documents, document translations and files, template translations and
- * version bodies.
- */
+/** RESTRICT: acceptances, versions, then templates; grants, groups, then templates. */
 async function cleanUp(): Promise<void> {
 	await db
 		.delete(accessGrantAcceptance)
@@ -135,9 +104,6 @@ async function cleanUp(): Promise<void> {
 	await db.delete(ndaAcceptance).where(inArray(ndaAcceptance.requesterId, created.requesters));
 	await db.delete(accessGrant).where(inArray(accessGrant.id, created.grants));
 
-	// `seedDocument` mints a category per document and returns only the
-	// document, so read the parents back rather than reconstructing the
-	// fixture's `cat-<slug>` convention here.
 	const categories = await db
 		.select({ id: document.categoryId })
 		.from(document)
@@ -180,7 +146,6 @@ beforeEach(async () => {
 	staffId = await seedStaff(db);
 	created.staff.push(staffId);
 
-	// Path 1 of §7.3: tiers {request}, no requirements, clock already running.
 	documentId = await newDocument(`pack-${randomUUID().slice(0, 8)}`, 'request');
 	grantId = await seedGrant(db, { requesterId });
 	created.grants.push(grantId);
@@ -193,13 +158,8 @@ afterEach(async () => {
 	await cleanUp();
 });
 
-/** Puts the document in a group that carries the agreement. */
 async function gateTheDocument(): Promise<void> {
-	await updateGroup(db, groupId, {
-		slug: `acme-${randomUUID().slice(0, 8)}`,
-		position: 0,
-		ndaTemplateId: acme
-	});
+	await setGroupAgreement(db, groupId, acme);
 	await setDocumentGroups(db, documentId, [groupId]);
 }
 
@@ -209,14 +169,10 @@ describe('live delivery', () => {
 
 		await gateTheDocument();
 
-		// The operator's protective action takes effect the same day, not in ninety.
 		expect(await mayDownload(db, requesterId, documentId, options)).toBe(false);
 	});
 
 	it('keeps delivering when the grant records a waiver for that agreement', async () => {
-		// A recorded waiver is the grant's answer to a requirement the document
-		// still carries. An omitted requirement would be silently re-imposed here,
-		// which is what would make the bypass useless.
 		await gateTheDocument();
 		await recordRequirements(
 			db,
@@ -245,11 +201,7 @@ describe('live delivery', () => {
 	});
 
 	it('stays gated when only one of the document’s groups carries an agreement', async () => {
-		// What makes the free probe safe. It reads the folded `groupTemplateIds`,
-		// which for a document in two groups is `[acme, null]`; asking whether
-		// *every* entry is non-null rather than whether *any* is reads that as
-		// ungated and hands over a document behind an unsigned agreement. Filing
-		// a gated document into one further ordinary group is all it would take.
+		// `groupTemplateIds` is `[acme, null]`: the null must not make it read as ungated.
 		await gateTheDocument();
 
 		const plain = await newGroup(`plain-${randomUUID().slice(0, 8)}`, 1);
@@ -259,16 +211,7 @@ describe('live delivery', () => {
 	});
 
 	it('requires every agreement the document’s groups carry, whichever row came first', async () => {
-		// §4.4's union, asked at delivery rather than at approval. The group joins
-		// multiply the document once per membership, so a fold that kept one row's
-		// template would deliver behind a single signature — and the approver's
-		// `proposeRequirements` coverage cannot see it, because delivery derives
-		// its rows from `conferredSelect` rather than from `scopedDocuments`.
-		//
-		// Both single-waiver cases are asserted rather than one, because which
-		// membership Postgres returns first is not fixed: a test that waives only
-		// the agreement the fold happened to keep passes while the other one is
-		// being dropped.
+		// Both single waivers: Postgres may return either membership first.
 		const bosch = await newAgreement(`bosch-${randomUUID().slice(0, 8)}`);
 		const boschGroup = await newGroup(`bosch-${randomUUID().slice(0, 8)}`, 1, bosch.templateId);
 
@@ -296,19 +239,11 @@ describe('live delivery', () => {
 	});
 
 	it('covers the requirement with the version locale-completeness chose, not the newest one', async () => {
-		// `effectiveVersion` tests completeness on `(version_id, locale)` and
-		// reads the bodies afterwards, for the winning version alone — which is
-		// what keeps a table scan's worth of contract text off this path. The
-		// split is equivalent only while that second read is keyed on the
-		// *winner*: keyed on the newest candidate it hands back version 2's text
-		// under version 1's id, and `recordAcceptance` then refuses the exact
-		// body the click-through rendered.
 		const withFrench = [...LOCALES, 'fr'];
 
-		// Version 1 gains a French body, version 2 never gets one — so with `fr`
-		// enabled the older version stays in force despite version 2 being newer
-		// and published.
-		await setVersionBody(db, acmeVersionId, 'fr', '# acme-fr\n\nBody.');
+		await db
+			.insert(ndaTemplateBody)
+			.values({ versionId: acmeVersionId, locale: 'fr', bodyMd: '# acme-fr', sha256: 'fr' });
 
 		const two = await createVersion(db, acme);
 		await setVersionBody(db, two.versionId, 'de', '# Zwei');
@@ -317,8 +252,6 @@ describe('live delivery', () => {
 
 		await gateTheDocument();
 
-		// `acmeSha` is version 1's body hash, which is what the record pins; this
-		// call resolving rather than throwing `VersionMoved` is the assertion.
 		await recordAcceptance(db, {
 			requesterId,
 			versionId: acmeVersionId,
@@ -331,17 +264,10 @@ describe('live delivery', () => {
 
 		expect(await mayDownload(db, requesterId, documentId, { locales: withFrench })).toBe(true);
 
-		// §6.2, and the other half of the same selection: drop `fr` and version 2
-		// becomes effective, so an acceptance of version 1 stops covering the
-		// requirement — without anybody revoking anything.
 		expect(await mayDownload(db, requesterId, documentId, options)).toBe(false);
 	});
 
 	it('stops delivering a document moved to the nda tier', async () => {
-		// Path 3, and the one that reverses a guarantee Phase 2 shipped on purpose:
-		// grants.ts states that the tier filter is applied at query time "so a
-		// document moved from request to nda must stop being downloadable
-		// immediately, without anybody remembering to revisit existing grants".
 		await setDefaultTemplateId(db, acme);
 		await setGrantTiers(db, grantId, ['request', 'nda']);
 		await db.update(document).set({ tier: 'nda' }).where(eq(document.id, documentId));
@@ -350,8 +276,6 @@ describe('live delivery', () => {
 	});
 
 	it('refuses an nda-tier document when no default agreement is configured', async () => {
-		// §4.4 fails closed: an ungated nda-tier document is the one outcome the
-		// resolution rule exists to prevent.
 		await setGrantTiers(db, grantId, ['request', 'nda']);
 		await db.update(document).set({ tier: 'nda' }).where(eq(document.id, documentId));
 
@@ -359,7 +283,6 @@ describe('live delivery', () => {
 	});
 
 	it('never adds a document the grant did not already cover', async () => {
-		// The invariant, stated as a test: live evaluation may only narrow.
 		const unrelated = await newDocument(`unrelated-${randomUUID().slice(0, 8)}`, 'nda');
 		const before = (await grantedDocuments(db, requesterId, options)).map((row) => row.documentId);
 

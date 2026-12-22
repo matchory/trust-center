@@ -14,8 +14,6 @@ const valid = {
 	OIDC_ADMIN_GROUP: 'trust-center-admins'
 };
 
-// Agents are off unless an operator turns them on (spec §Identity and OAuth):
-// a self-hoster who never connects one carries none of the OAuth surface.
 describe('MCP settings', () => {
 	it('defaults: mcp is off, sign-in window 7 days, 120/min', () => {
 		expect(parseConfig(valid, COMPILED).mcp).toEqual({
@@ -91,8 +89,6 @@ describe('MCP settings', () => {
 		).toThrow(/AGENT_TRUSTED_ISSUERS: not a Claude issuer URL/);
 	});
 
-	// An issuer vouches for everyone in its Claude organisation; without a
-	// domain list nothing narrows that to the operator's own colleagues.
 	it('refuses trusted issuers without email domains, naming both', () => {
 		const issuers = {
 			...valid,

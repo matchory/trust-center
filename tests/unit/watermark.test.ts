@@ -38,8 +38,6 @@ describe('stampPdf', () => {
 	});
 
 	it('produces different bytes for different recipients', async () => {
-		// The whole point of a per-recipient watermark: two copies of the same
-		// document must not be interchangeable.
 		const source = await blankPdf(1);
 		const a = await stampPdf(source, FONT_DIR, recipient, DELIVERY_ID, BOUND);
 		const b = await stampPdf(
@@ -60,8 +58,6 @@ describe('stampPdf', () => {
 	});
 
 	it('produces a larger file than it was given', async () => {
-		// Cheap proof that content was actually added: a stamper that silently
-		// returned its input would pass every assertion above this one.
 		const source = await blankPdf(1);
 		const stamped = await stampPdf(source, FONT_DIR, recipient, DELIVERY_ID, BOUND);
 
@@ -69,8 +65,6 @@ describe('stampPdf', () => {
 	});
 
 	it('stamps a name outside WinAnsi without mangling it', async () => {
-		// Previously `Šimon Čech` was stamped `?imon ?ech` — the identical defect one
-		// layer over from the record PDF, and on a document the requester keeps.
 		const stamped = await stampPdf(
 			await blankPdf(),
 			FONT_DIR,
@@ -89,8 +83,6 @@ describe('stampPdf', () => {
 	});
 
 	it('draws the fully representable stamp exactly as it always did', async () => {
-		// The degradation pass must be invisible on the overwhelming majority of
-		// stamps: this is the whole footer, character for character.
 		const drawn = await drawnText(
 			await stampPdf(await blankPdf(1), FONT_DIR, recipient, DELIVERY_ID, BOUND)
 		);
@@ -101,10 +93,6 @@ describe('stampPdf', () => {
 	});
 
 	it('degrades a name beyond the face coverage instead of failing the download', async () => {
-		// FONT-COVERAGE: a CJK recipient used to be stamped as four identical
-		// `.notdef` boxes reading back as U+FFFF — no auditor could tell which
-		// characters were lost, and an operator face with an empty `.notdef`
-		// would have dropped them silently (spec §6.4).
 		const stamped = await stampPdf(
 			await blankPdf(2),
 			FONT_DIR,
@@ -141,8 +129,8 @@ describe('stampPdf', () => {
 	});
 
 	it('draws no character the face has no glyph for', async () => {
-		// U+FFFF is what pdf-lib's `ToUnicode` map carries for `.notdef`, so its
-		// absence is the proof that nothing reached the page unrepresented.
+		// U+FFFF is what pdf-lib's `ToUnicode` map carries for `.notdef`, so its absence proves that
+		// nothing was lost.
 		const drawn = await drawnText(
 			await stampPdf(
 				await blankPdf(),
@@ -162,9 +150,6 @@ describe('stampPdf', () => {
 	});
 
 	it('still attributes the file when the name degrades to nothing drawable', async () => {
-		// A stamp naming a company and an address but nobody is worse than a
-		// failed download: the email local part is the weaker identifier that is
-		// always there.
 		const drawn = await drawnText(
 			await stampPdf(await blankPdf(), FONT_DIR, { ...recipient, name: '' }, DELIVERY_ID, BOUND)
 		);
@@ -173,7 +158,6 @@ describe('stampPdf', () => {
 	});
 
 	it('draws no more of a typed name than the bound, whatever is stored', async () => {
-		// A row stored before the form had a bound is clipped rather than measured on every page.
 		const drawn = await drawnText(
 			await stampPdf(
 				await blankPdf(),
@@ -189,13 +173,10 @@ describe('stampPdf', () => {
 	});
 
 	it('stamps every page, not only the first', async () => {
-		// Cropping the stamped page out is the obvious attack on a first-page
-		// watermark, so each page carries its own.
 		const drawn = await drawnText(
 			await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID, BOUND)
 		);
 
-		// Twice a page: the band and the footer.
 		expect(drawn.split('a.person@acme.example').length - 1).toBe(6);
 	});
 });
@@ -218,10 +199,6 @@ describe('stampPdf bound', () => {
 });
 
 describe('stampPdf telemetry', () => {
-	// The slowest thing this application does on a request path, and the only
-	// one that buffers a whole file — so it is worth its own span. It is also
-	// the span with the most dangerous neighbours: `recipient` carries a name,
-	// a company and an email, and every one of them is forbidden (spec §8).
 	it('emits a span with the page count and nothing about the recipient', async () => {
 		await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID, BOUND);
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
 	decideRequest,
@@ -15,9 +15,13 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
 	accessGrantDocument,
+	accessGroup,
 	accessRequest,
 	documentCategory,
 	document as documentTable,
+	ndaTemplate,
+	ndaTemplateVersion,
+	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { seedAgreement } from '../setup/fixtures';
@@ -28,6 +32,10 @@ let docA: string;
 let docB: string;
 let ndaDoc: string;
 let staffId: string;
+let categoryId: string;
+const requestIds: string[] = [];
+const templateIds: string[] = [];
+const groupIds: string[] = [];
 
 const DEFAULT_TTL_DAYS = 30;
 const LOCALES = ['de', 'en'];
@@ -41,6 +49,8 @@ beforeAll(async () => {
 		.insert(documentCategory)
 		.values({ slug: `dec-${randomUUID()}` })
 		.returning();
+
+	categoryId = category!.id;
 
 	const insert = async (tier: 'request' | 'nda') => {
 		const [row] = await db
@@ -72,10 +82,24 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+	// Grants first: `access_grant_nda` is RESTRICT, so one left fails a later file's cleanup.
+	const people = await db
+		.select({ id: accessRequest.requesterId })
+		.from(accessRequest)
+		.where(inArray(accessRequest.id, requestIds));
+	const requesterIds = people.flatMap((row) => (row.id ? [row.id] : []));
+	await db.delete(accessGrant).where(inArray(accessGrant.requesterId, requesterIds));
+	await db.delete(accessRequest).where(inArray(accessRequest.id, requestIds));
+	await db.delete(requester).where(inArray(requester.id, requesterIds));
+	await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
+	await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+	await db.delete(accessGroup).where(inArray(accessGroup.id, groupIds));
+	await db.delete(ndaTemplateVersion).where(inArray(ndaTemplateVersion.templateId, templateIds));
+	await db.delete(ndaTemplate).where(inArray(ndaTemplate.id, templateIds));
+	await db.delete(staffUser).where(eq(staffUser.id, staffId));
 	await close();
 });
 
-/** A verified, undecided request scoped to both request-tier documents. */
 async function pendingRequest(): Promise<string> {
 	const { requestId, magicLinkToken } = await submitRequest(db, {
 		email: `person-${randomUUID()}@nomatch-${Date.now()}.example`,
@@ -88,6 +112,8 @@ async function pendingRequest(): Promise<string> {
 		linkTtlMinutes: 60
 	});
 
+	requestIds.push(requestId);
+
 	const outcome = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
@@ -96,7 +122,6 @@ async function pendingRequest(): Promise<string> {
 		grantTtlDays: DEFAULT_TTL_DAYS
 	});
 
-	// No rule matches the generated domain, so this lands in the queue.
 	if (!outcome.ok || outcome.status !== 'pending') {
 		throw new Error(`fixture request is not pending — got ${JSON.stringify(outcome)}`);
 	}
@@ -110,8 +135,6 @@ function grantsFor(requestId: string) {
 
 describe('decideRequest', () => {
 	it('approves with the staff-chosen scope, not the requested one', async () => {
-		// The prospect asked for both documents; the approver narrows it to one.
-		// Granting what was asked for would make the control decorative.
 		const requestId = await pendingRequest();
 
 		const { status, grantId } = await decideRequest(db, {
@@ -173,9 +196,6 @@ describe('decideRequest', () => {
 	});
 
 	it('honours a term shorter than the default', async () => {
-		// The approver names a term in days rather than an absolute date; the
-		// expiry is derived from it, and the term itself is recorded because the
-		// approver chose it.
 		const requestId = await pendingRequest();
 
 		await decideRequest(db, {
@@ -255,7 +275,6 @@ describe('decideRequest', () => {
 	});
 
 	it('refuses to decide an already-decided request', async () => {
-		// Idempotence is not enough: a second approval would mint a second grant.
 		const requestId = await pendingRequest();
 		const approve = () =>
 			decideRequest(db, {
@@ -280,16 +299,12 @@ describe('decideRequest', () => {
 	});
 
 	it('approves a decision naming an NDA-tier document, waiting on the default agreement', async () => {
-		// This refused until 3b, because nothing could record an acceptance. What
-		// stands in its place is not a refusal but a wait — and the wait does not
-		// depend on the form: with no requirement posted, the decision still
-		// recomputes the default agreement the nda tier carries and mints the
-		// grant inert behind it (red-team F-19).
 		const previous = await defaultTemplateId(db);
 		const { templateId } = await seedAgreement(db, {
 			slug: `dec-nda-${randomUUID().slice(0, 8)}`,
 			locales: LOCALES
 		});
+		templateIds.push(templateId);
 		await setDefaultTemplateId(db, templateId);
 
 		try {
@@ -322,10 +337,9 @@ describe('decideRequest', () => {
 	});
 
 	it('grants the staff-chosen scope, not the requested one', async () => {
-		// The prospect asked for two documents; the approver replaces that with a
-		// group, which is the saved scope this phase exists to make grantable.
 		const requestId = await pendingRequest();
 		const groupId = await createGroup(db, { slug: `customer-${randomUUID()}`, position: 0 });
+		groupIds.push(groupId);
 
 		const { grantId } = await decideRequest(db, {
 			requestId,

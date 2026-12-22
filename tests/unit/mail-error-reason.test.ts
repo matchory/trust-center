@@ -12,7 +12,6 @@ afterEach(async () => {
 	server = undefined;
 });
 
-/** The error nodemailer raises for this server, from a real send. */
 async function sendError(url: string): Promise<unknown> {
 	try {
 		await createSmtpMailer(url).send({
@@ -28,8 +27,6 @@ async function sendError(url: string): Promise<unknown> {
 }
 
 describe('mailErrorReason', () => {
-	// The reason a bounce is the likeliest failure is also why this column
-	// matters: the server's own sentence names the address (issue #11).
 	it('reads a rejected recipient as a token and its codes, without the address', async () => {
 		server = await refusingSmtpServer({
 			rcpt: `550 5.1.1 <${RECIPIENT}>: Recipient address rejected: User unknown`
@@ -79,8 +76,6 @@ describe('mailErrorReason', () => {
 		expect(mailErrorReason(cause)).toBe('recipient_rejected (550)');
 	});
 
-	// The database refuses anything else (drizzle migration); this keeps the
-	// function and the constraint from drifting apart.
 	it('only ever produces values the column accepts', async () => {
 		server = await refusingSmtpServer({ rcpt: '550 5.1.1 <x@y.example>: unknown' });
 		const reasons = [

@@ -1,24 +1,12 @@
 @import 'tailwindcss';
 
-/* Colour swaps through the indirection below, so a `dark:` utility is needed
-   only for the residue — an image's opacity, a border that should vanish
-   rather than change hue. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* A5's row disclosure: a `<details>` toggle in one table row revealing the row
-   *after* it. CSS has no previous-sibling combinator, so the rule reads forward
-   from the row holding the toggle — named here rather than spelled inline so a
-   row template carries a word instead of a selector. */
+/* CSS has no previous-sibling combinator, so the rule reads forward from the row with the toggle. */
 @custom-variant reveals-next (&:has(details[open]) + tr);
 
-/* `inline`, never a bare `@theme`: a bare block inlines each value into the
-   utility it generates, so `bg-canvas` would compile to a literal hex and the
-   two dark selectors at the bottom of this file would repaint nothing.
-   Spec §2.1.
-
-   Colours only. Tailwind v4 already ships --font-sans, --font-mono,
-   --radius-sm and --radius-md at exactly the values this design wants, and a
-   token whose value equals the default is a line that can only drift. */
+/* `inline`, never a bare `@theme`: that compiles literal colours in, and dark mode would repaint
+   nothing. */
 @theme inline {
 	--color-canvas: var(--ui-canvas);
 	--color-panel: var(--ui-panel);
@@ -42,30 +30,13 @@
 	--color-danger: var(--ui-danger);
 	--color-danger-surface: var(--ui-danger-surface);
 
-	/* The console's scale — A10's, one step up for all-day reading (admin-visuals
-	   pass) — on Tailwind's own steps rather than a parallel set of names
-	   — so a call site reads `text-sm` and the size is stated once. `xl` and
-	   `3xl` are deliberately absent: the portal's page title is `3xl` and must
-	   stay 30px, which is why the console's 28px title takes `2xl` rather than
-	   growing `xl` (spec §2.3).
-
-	   These sit in the `inline` block because the test above forbids a bare
-	   `@theme`, and that guard protects the colour mechanism. Type needs no
-	   indirection — nothing redefines a font size per theme — so `inline` costs
-	   nothing here. */
 	--text-xs: 0.75rem;
 	--text-xs--line-height: 1.4;
 	--text-xs--font-weight: 500;
 	--text-sm: 0.84375rem;
 	--text-sm--line-height: 1.45;
 	--text-sm--font-weight: 400;
-	/* `base` states no weight, and is the only step that does not. A10 asks for
-	   300 on the console's page and panel *descriptions*, but `base` is the one
-	   step both surfaces share for different purposes: the portal's ~40 body-copy
-	   sites also read `text-base`, and clamping the step would render public
-	   trust-page prose at 300 — lighter and smaller, on the surface whose whole
-	   pitch is auditor legibility. The 300 therefore belongs at the description
-	   call sites, not on the step. */
+	/* No weight on `base`: the portal's body copy uses this step too. */
 	--text-base: 0.9375rem;
 	--text-base--line-height: 1.6;
 	--text-lg: 1.0625rem;
@@ -76,11 +47,8 @@
 	--text-2xl--font-weight: 600;
 }
 
-/* `--ui-`, never branding's namespace: this file loads next to /branding.css
-   on every portal page. A shared property name would be two declarations
-   resolved by stylesheet order. */
+/* Never branding's namespace: with a shared name, stylesheet order would decide. */
 :root {
-	/* Both ramps, unconditionally. Every literal colour in this file is here. */
 	--ui-light-canvas: #f7f8fa;
 	--ui-light-panel: #ffffff;
 	--ui-light-panel-muted: #f1f3f6;
@@ -125,7 +93,6 @@
 	--ui-dark-danger: #f27a72;
 	--ui-dark-danger-surface: #2e1817;
 
-	/* The active ramp. Light by default; the two selectors below re-alias. */
 	--ui-canvas: var(--ui-light-canvas);
 	--ui-panel: var(--ui-light-panel);
 	--ui-panel-muted: var(--ui-light-panel-muted);
@@ -148,17 +115,12 @@
 	--ui-danger: var(--ui-light-danger);
 	--ui-danger-surface: var(--ui-light-danger-surface);
 
-	/* Portal shape and type, overridable from /branding.css like the ramps.
-	   An operator's uploaded face replaces `--ui-font-portal` only. The console
-	   reads the same product face through its own property, which branding never
-	   writes: it is a work tool with one fixed face. */
 	--ui-radius: 8px;
 	--ui-body-weight: 400;
 	--ui-font-console: 'Atkinson Hyperlegible Next Variable', ui-sans-serif, system-ui, sans-serif;
 	--ui-font-portal: var(--ui-font-console);
 }
 
-/* An explicit choice, written by hooks.server.ts from the theme cookie. */
 [data-theme='dark'] {
 	--ui-canvas: var(--ui-dark-canvas);
 	--ui-panel: var(--ui-dark-panel);
@@ -183,8 +145,7 @@
 	--ui-danger-surface: var(--ui-dark-danger-surface);
 }
 
-/* "System": no attribute is written, so the OS decides — but an explicit
-   `light` must still win, which is what the :not() is for. */
+/* "System" writes no attribute, and an explicit `light` must still win over the OS. */
 @media (prefers-color-scheme: dark) {
 	:root:not([data-theme='light']) {
 		--ui-canvas: var(--ui-dark-canvas);
@@ -211,17 +172,7 @@
 	}
 }
 
-/* Native controls (date pickers, selects, checkboxes, radios, scrollbars)
-   render in light appearance regardless of our tokens unless `color-scheme`
-   says otherwise — the audit page's date inputs are a black-on-`#161a21`
-   calendar glyph without this, and so are the subscribe form's checkboxes.
-
-   Scoped to the two shells rather than set on `:root`, because the two shells
-   answer the theme question differently: the admin one honours an explicit
-   `[data-theme]` written from its cookie, while the portal follows
-   `prefers-color-scheme` and nothing else (spec §5.1 — a portal response that
-   varied by cookie could not be shared-cached). "System" writes no attribute,
-   so `:root` alone cannot tell an admin page from a portal one. */
+/* Per shell: the console honours `[data-theme]`, the portal only the OS setting. */
 .admin-shell,
 .portal-shell {
 	color-scheme: light;
@@ -248,33 +199,25 @@
 		color: var(--ui-ink);
 	}
 
-	/* There was no focus indicator anywhere in the admin area, which makes
-	   keyboard operation of a console that grants document access invisible.
-	   One rule here rather than a class every call site must remember.
+	/* Stands in for the inline style vite.config.ts strips: the CSP refuses it. */
+	#svelte-announcer {
+		position: absolute;
+		left: 0;
+		top: 0;
+		clip: rect(0 0 0 0);
+		clip-path: inset(50%);
+		overflow: hidden;
+		white-space: nowrap;
+		width: 1px;
+		height: 1px;
+	}
 
-	   It stays scoped to the shells, and the portal only joined it once the
-	   accent became safe to draw there. The failure it avoids: the accent
-	   follows the theme, so a *global* rule drew the dark ramp's #7ca2e8 ring
-	   on the portal's near-white page for every OS-dark visitor — about 2.5:1,
-	   under the 3:1 WCAG 1.4.11 asks of a focus indicator. Both halves of that
-	   are now fixed. The portal's canvas follows `prefers-color-scheme` too
-	   (its light surface is the operator's colour, its dark surface the token
-	   layer's), and `--ui-accent` on a portal page is the ramp `brandingCss()`
-	   derives from the operator's own hex — normalised to at least 6:1 against
-	   white in light mode and to at least 4.5:1 against the dark panel in dark
-	   mode, for every possible input. The residual case is an operator who
-	   sets a mid-tone `surfaceColor`: their light theme is theirs to own, and
-	   it is body text rather than the ring that fails first. */
 	.admin-shell :focus-visible,
 	.portal-shell :focus-visible {
 		outline: 2px solid var(--ui-accent);
 		outline-offset: 2px;
 	}
 
-	/* Native checkboxes and radios kept native — labels, `form.getAll` and
-	   every locator depend on them — and given the accent instead of the
-	   browser's blue. The alias, not a literal, so dark mode repaints them with
-	   the rest of the console. */
 	.admin-shell input[type='checkbox'],
 	.admin-shell input[type='radio'] {
 		accent-color: var(--ui-accent);
@@ -282,19 +225,12 @@
 		height: 1rem;
 	}
 
-	/* The nav is a scroll region by design now (spec §7.2), so its scrollbar
-	   has to be painted rather than an overlay. macOS shows overlay scrollbars
-	   only once a gesture starts, which is exactly how two nav entries hid
-	   below the fold and stayed hidden through thirteen reviews and a green
-	   suite — nothing on screen said more nav existed.
+	.admin-shell input::-webkit-calendar-picker-indicator {
+		padding: 0;
+		margin-inline-end: -2px;
+	}
 
-	   §7.2 also specified a fade. There isn't one: a static fade claims "more
-	   below" while you are looking at the last entry, and an honest one needs
-	   either scroll-driven animation this suite only exercises in Chromium or
-	   a scroll listener in the layout for a decoration.
-
-	   The portal's header navigation is the same kind of strip below 900px,
-	   and a hidden scrollbar there would hide sections the same way. */
+	/* macOS overlay scrollbars appear only on scroll, hiding that more entries exist. */
 	.admin-nav,
 	.portal-nav {
 		scrollbar-width: thin;
@@ -318,8 +254,6 @@
 		background: transparent;
 	}
 
-	/* Columns of dates, counts and expiry timestamps shift as their digits
-	   change without this. */
 	table,
 	time,
 	.tabular {
@@ -327,10 +261,6 @@
 	}
 }
 
-/* The portal's type scale (spec 2026-12-02-portal-design-and-theme). Utility
-   classes under the shell rather than `@theme` steps: the console shares
-   Tailwind's `text-*` steps and must not move with these. The shell's own
-   defaults are the body step, so most text needs no class. */
 .portal-shell {
 	font-family: var(--ui-font-portal);
 	font-weight: var(--ui-body-weight);
@@ -354,12 +284,8 @@
 		font-weight: 600;
 	}
 
-	/* A heading is one long word often enough in German ("Sicherheitsmaßnahmen"
-	   at 26px is wider than a 320px window's column), and a word that cannot
-	   break widens the page instead. Hyphenated where the browser knows how,
-	   broken anywhere where it does not. `anywhere` rather than `break-word`
-	   because it also lowers the minimum width, which is what lets a heading
-	   inside a flex row shrink at all. */
+	/* `anywhere`, not `break-word`: it also lowers the minimum width, so a heading in a flex row
+	   shrinks. */
 	.p-title,
 	.p-section,
 	.p-group {
@@ -385,35 +311,25 @@
 		font-weight: 500;
 	}
 
-	/* Operator corner style reaches the shared Button through this rule rather
-	   than a prop, so a page never has to know the theme. */
 	a[data-variant],
 	button[data-variant] {
 		border-radius: var(--ui-radius);
 	}
 
-	/* The portal's buttons sit next to 15px body text, so the console's compact
-	   size would read as a footnote; the figures draw them at 10px by 18px.
-	   Keyed on the size Button emits, so a deliberately small button stays
-	   small. */
 	a[data-variant][data-size='md'],
 	button[data-variant][data-size='md'] {
 		gap: 8px;
-		padding: 10px 18px;
+		min-height: 44px;
+		padding: 9px 18px;
 		font-size: 15px;
+		line-height: 24px;
 	}
 
-	/* A raised card (spec §5.3): a shadow and no border on a light ground. The
-	   two rules after this block swap it for a line wherever a shadow cannot be
-	   seen — on a dark ground, and on paper. */
 	.p-card {
 		border-radius: var(--ui-radius);
 		box-shadow: 0 4px 20px rgb(0 0 0 / 0.1);
 	}
 
-	/* The underline is a quieter tint of the link's own colour rather than a
-	   second token, so it follows the accent into dark mode without a rule of
-	   its own; hover restores it in full. */
 	.p-link {
 		color: var(--ui-accent);
 		font-weight: 500;
@@ -426,7 +342,6 @@
 		text-decoration-color: currentColor;
 	}
 
-	/* Colour only, and only on what is pressed (spec §5.4): nothing moves. */
 	a[data-variant],
 	button[data-variant],
 	.p-link {
@@ -443,10 +358,7 @@
 	}
 }
 
-/* The same two selectors that re-alias the ramps at the top of this file, so
-   the card loses its shadow exactly when the ground under it goes dark. The
-   portal never carries `[data-theme]`; the first selector is for the console's
-   states sheet, which shows the portal primitives under the console's switch. */
+/* The portal never carries `[data-theme]`; that selector is for the console's states sheet. */
 [data-theme='dark'] .portal-shell .p-card {
 	box-shadow: none;
 	border: 1px solid var(--ui-line);
@@ -459,24 +371,14 @@
 	}
 }
 
-/* A tinted band runs edge to edge while its content keeps the portal's column
-   (spec §5.3). Every page renders inside `main`, which holds that column, so
-   the tint is painted past the band's own box instead of the band breaking out
-   of it: a shadow spread far beyond the window, clipped back to the band's
-   height. A shadow is never part of the scrollable area, which is what rules
-   out the `100vw` margin trick: with a classic scrollbar `100vw` is wider than
-   the page and scrolls it sideways. */
+/* Not a `100vw` margin trick, which scrolls sideways beside a classic scrollbar. */
 .portal-shell .p-band-tinted {
 	background-color: var(--ui-accent-surface);
 	box-shadow: 0 0 0 100vmax var(--ui-accent-surface);
 	clip-path: inset(0 -100vmax);
 }
 
-/* The footer's ground is the ink colour in light (spec §6.1), which is the one
-   pair §4.3's validation already holds legible against the operator's canvas.
-   In dark the ink is light, so the pair would invert into a pale slab; the
-   muted panel keeps it a dark band instead. The focus ring follows the text,
-   because the accent is tuned against light grounds and the canvas, not the ink. */
+/* The focus ring follows the text: the accent is not tuned against the ink. */
 .portal-shell .p-footer {
 	background-color: var(--ui-ink);
 	color: var(--ui-canvas);
@@ -486,9 +388,7 @@
 	}
 }
 
-/* A light ground for a logo drawn for one (spec §4.4). The light ramp's panel
-   rather than the active alias: in dark mode the alias is dark, and the chip
-   exists precisely to stay light there. */
+/* The light ramp, not the active alias, which is dark in dark mode. */
 .portal-shell .p-logo-chip {
 	box-sizing: content-box;
 	padding: 6px 10px;
@@ -496,15 +396,11 @@
 	background-color: var(--ui-light-panel);
 }
 
-/* Under both dark selectors, as the card above is: the media query is the
-   portal's, and `[data-theme]` is the console's states sheet showing the same
-   primitives. With only the first, the sheet drew a pale footer in dark. */
 [data-theme='dark'] .portal-shell .p-footer {
 	background-color: var(--ui-panel-muted);
 	color: var(--ui-ink);
 }
 
-/* The header's light-ground logo, when no dark-ground one exists. */
 [data-theme='dark'] .portal-shell .p-logo-chip-dark {
 	box-sizing: content-box;
 	padding: 6px 10px;
@@ -526,9 +422,32 @@
 	}
 }
 
-/* Paper (spec §6.1): what can be clicked goes, what was said stays. Ink on
-   white throughout, because browsers drop backgrounds by default and the
-   footer's light-on-ink text would print as nothing. */
+/* Fields a script takes over: held back three seconds so they do not flash,
+   yet appear when the script never arrives. */
+@media (scripting: enabled) {
+	.script-waiting {
+		animation: script-waiting 0s 3s backwards;
+	}
+}
+
+@keyframes script-waiting {
+	from,
+	to {
+		visibility: hidden;
+	}
+}
+
+/* In `base`: the reset's `[hidden]` is `!important` there, and an important
+   rule in an earlier layer wins. */
+@layer base {
+	@media (scripting: none) {
+		.locale-pane[hidden] {
+			display: block !important;
+		}
+	}
+}
+
+/* Browsers drop backgrounds in print, so light text would vanish. */
 @media print {
 	.portal-shell {
 		background: none;
@@ -552,7 +471,6 @@
 		border: 1px solid var(--ui-line);
 	}
 
-	/* The tint is a shadow past the band's box; paper gets neither. */
 	.portal-shell .p-band-tinted {
 		background: none;
 		box-shadow: none;
@@ -567,8 +485,6 @@
 		break-inside: avoid;
 	}
 
-	/* A heading and a table header with no row under them are a stranded
-	   heading too: the first row stays with them. */
 	.portal-shell thead {
 		break-after: avoid;
 	}
@@ -577,17 +493,11 @@
 		break-before: avoid;
 	}
 
-	/* A register scrolls sideways on a narrow screen; on paper a scroll container
-	   is one unbreakable box, so the table would be clipped at the page foot
-	   instead of continuing on the next page. */
+	/* On paper a scroll container is one unbreakable box and would be clipped. */
 	.portal-shell .p-register {
 		overflow: visible;
 	}
 
-	/* A heading is never the last line on a page. A section's first child is its
-	   heading or the header block that holds it (with an "All …" link beside
-	   it), and the rule on that block is what keeps the heading with what
-	   follows when the heading itself is not the section's direct child. */
 	.portal-shell :is(h1, h2, h3) {
 		break-after: avoid;
 		break-inside: avoid;
@@ -597,12 +507,8 @@
 		break-after: avoid;
 	}
 
-	/* For document links, which carry this class from the pages that list them:
-	   on paper the link is only useful if its target is written out. */
 	.portal-shell .p-print-href::after {
 		content: ' (' attr(href) ')';
-		/* An unbroken path otherwise sets the action column's width and squeezes
-		   the document's name into a word per line. */
 		white-space: normal;
 		overflow-wrap: anywhere;
 	}

@@ -1,21 +1,13 @@
 import { createServer, type Server } from 'node:net';
 
-/**
- * A few lines of SMTP that refuse at one chosen step, so a test gets the error
- * nodemailer itself builds from a real server's reply rather than one shaped
- * by hand. The replies are the ordinary shapes of real refusals, the
- * recipient's address included, because that address is what must not travel
- * further.
- */
+/** Replies carry the recipient's address, as real refusals do: it must not travel further. */
 export interface SmtpRefusal {
 	url: string;
 	close: () => Promise<void>;
 }
 
 export async function refusingSmtpServer(refuse: {
-	/** Advertise AUTH and answer it with this line. */
 	auth?: string;
-	/** Answer RCPT TO with this line. */
 	rcpt?: string;
 }): Promise<SmtpRefusal> {
 	const server: Server = createServer((socket) => {
@@ -62,7 +54,6 @@ export async function refusingSmtpServer(refuse: {
 	};
 }
 
-/** A port nothing listens on: bound once, then released. */
 export async function closedPort(): Promise<number> {
 	const server = createServer();
 	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

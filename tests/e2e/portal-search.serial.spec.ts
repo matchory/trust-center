@@ -9,10 +9,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Serial: the empty-result case asserts on what the portal does not contain, and
-// the contact address it needs is a global setting. Everything seeded here is
-// removed in afterAll.
-
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
 let seed: PortalSeed | undefined;
@@ -42,7 +38,6 @@ test.describe('the field', () => {
 
 		await expect(page).toHaveURL(/\/en\/search\?q=penetr$/);
 		await expect(page.getByTestId('search-results')).toBeVisible();
-		// A prefix reaches the document, its question and the update about it.
 		await expect(
 			page.getByTestId(`search-hit-document-${seed!.documents.request.id}`)
 		).toBeVisible();
@@ -73,7 +68,6 @@ test.describe('the field', () => {
 
 	test('a control that does not apply is not found', async ({ page }) => {
 		await page.goto('/en/search?q=multi-factor');
-		// The hit that must exist arrives first; only then is an absence meaningful.
 		await expect(page.getByTestId('search-group-control')).toBeVisible();
 		await page.goto('/en/search?q=physical+media');
 		await expect(page.getByTestId('search-empty')).toBeVisible();
@@ -87,7 +81,6 @@ test.describe('the field', () => {
 
 		await page.keyboard.press('/');
 		await expect(page.getByTestId('search-input')).toBeFocused();
-		// Pressed inside a field it is a character, not a command.
 		await expect(page.getByTestId('search-input')).toHaveValue('');
 		await page.keyboard.type('a/b');
 		await expect(page.getByTestId('search-input')).toHaveValue('a/b');
@@ -214,13 +207,10 @@ test('the 61st search in a minute from one address is refused with a message', a
 	await expect(page.getByTestId('search-throttled')).toHaveText(
 		'Too many searches. Please wait a minute.'
 	);
-	// The page that opens the form is free: only a query costs.
 	const form = await page.goto('/en/search');
 	expect(form?.status()).toBe(200);
 });
 
-// Not a test: a look at the search field and its results, run on demand with
-// `SHOTS=1 pnpm test:e2e`. `screenshots/` is git-ignored.
 test.describe('screenshots', { tag: '@shots' }, () => {
 	const states = [
 		{ state: 'home', path: '/en', ready: 'home-search' },
@@ -235,7 +225,6 @@ test.describe('screenshots', { tag: '@shots' }, () => {
 					[1440, 900],
 					[390, 844]
 				] as const) {
-					// Dark once, at the desktop width.
 					if (scheme === 'dark' && (state !== 'results' || width !== 1440)) continue;
 					await page.setViewportSize({ width, height });
 					await page.emulateMedia({ colorScheme: scheme });
@@ -249,7 +238,6 @@ test.describe('screenshots', { tag: '@shots' }, () => {
 						fullPage: true
 					});
 					if (width === 390) {
-						// No horizontal scroll at the narrow width.
 						expect(
 							await page.evaluate(
 								() => document.documentElement.scrollWidth <= document.documentElement.clientWidth

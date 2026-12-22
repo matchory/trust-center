@@ -30,15 +30,8 @@ export function batchRow(input: {
 }
 
 /**
- * Puts the cursor at the current horizon so a test starts from "nothing
- * pending" without deleting audit_event rows, which is append-only.
- *
- * By default the seed records no batch boundary (`max_seq` 0), which the
- * coverage cases rely on: a forged cursor must leave the whole log outstanding.
- * `batched` records the head as the boundary instead. The backlog's unqueued
- * check reads `max(max_seq)`, so without it every event another file wrote
- * counts as never batched, and the "nothing waiting" cases failed whenever the
- * suite's first event was older than the threshold (AUDITSINK-STATUS-FLAKE).
+ * Starts from "nothing pending", since audit_event cannot be deleted. `batched` also records the
+ * head as a batch boundary; without it the unqueued check counts every event other files wrote.
  */
 export async function seedCursorAtHorizon(
 	db: Db,
@@ -62,12 +55,7 @@ export async function seedCursorAtHorizon(
 	});
 }
 
-/**
- * Inserts a batch row chained from the current head, so it satisfies the
- * monotonicity trigger (drizzle/0003): its `prev_cursor_*` is read from the
- * head rather than hardcoded, and its own cursor strictly advances one seq
- * past it.
- */
+/** Chained from the current head: a trigger refuses a cursor that does not advance. */
 export async function insertBatch(
 	db: Db,
 	input: { rowCount?: number } = {}
@@ -83,7 +71,6 @@ export async function insertBatch(
 	return { id: row!.id };
 }
 
-/** A sink double that ships and attests successfully every time. */
 export function alwaysSucceeds(sink: SinkName): AuditSinkAdapter {
 	return {
 		name: sink,
@@ -94,7 +81,6 @@ export function alwaysSucceeds(sink: SinkName): AuditSinkAdapter {
 	};
 }
 
-/** A sink double that fails every shipment with a `network` reason. */
 export function alwaysFails(sink: SinkName): AuditSinkAdapter {
 	return {
 		name: sink,
@@ -105,7 +91,6 @@ export function alwaysFails(sink: SinkName): AuditSinkAdapter {
 	};
 }
 
-/** Ships the first `n` batches it is asked to, then fails every one after. */
 export function failingAfter(n: number, sink: SinkName = 's3'): AuditSinkAdapter {
 	let shipped = 0;
 
@@ -121,7 +106,6 @@ export function failingAfter(n: number, sink: SinkName = 's3'): AuditSinkAdapter
 	};
 }
 
-/** A StorageAdapter double for tests that never read or write an object. */
 export const nullStorage: StorageAdapter = {
 	async put(key) {
 		return { key, size: 0, sha256: '' };
@@ -136,10 +120,6 @@ export const nullStorage: StorageAdapter = {
 	async *list() {}
 };
 
-/**
- * Creates a verified requester and one audit event attributed to it, so a test
- * can build a batch containing it and then purge it (spec §4.3).
- */
 export async function seedRequesterWithAuditEvent(db: Db): Promise<{ requesterId: string }> {
 	const requesterRow = await upsertRequester(db, {
 		email: `auditsink-${randomUUID()}@example.test`,

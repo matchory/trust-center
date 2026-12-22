@@ -9,16 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { slugFrom } from '../../src/lib/server/slug';
 
-/**
- * The migration that turns the FAQ into the answer library, against answers
- * written before it: `visibility` becomes `published` and `tier` without
- * anything becoming more visible, and each distinct `category` string becomes
- * one translatable category, named in every compiled locale as it read before.
- *
- * In a database of its own, migrated to the migration before (the real 0048
- * shape, not a copy of it), seeded, then migrated the rest of the way through
- * the same migrator boot uses.
- */
+// In a database of its own, migrated up to BEFORE, seeded, then migrated the rest of the way.
 const BEFORE = '0048_big_expediter';
 
 let admin: postgres.Sql;
@@ -34,13 +25,12 @@ const SEED: Seed[] = [
 	{ slug: 'encryption', category: 'Security', visibility: 'internal' },
 	{ slug: 'models', category: 'AI', visibility: 'public' },
 	{ slug: 'dpa', category: 'Data protection', visibility: 'internal' },
-	// Two spellings of one slug, and one with nothing a slug can hold.
 	{ slug: 'retention', category: 'Data-Protection', visibility: 'public' },
 	{ slug: 'sizes', category: 'Größe & Maße', visibility: 'internal' },
 	{ slug: 'odd', category: '***', visibility: 'internal' }
 ];
 
-/** A distinct past edit per row, so a backfill from the wrong row or from now() shows. */
+// Distinct per row, so a backfill from the wrong row or from now() shows.
 const lastEdited = (position: number) => `2025-0${position + 1}-15T10:00:00Z`;
 
 beforeAll(async () => {
@@ -54,8 +44,7 @@ beforeAll(async () => {
 	target.pathname = `/${name}`;
 	({ db, close } = createDb(target.toString()));
 
-	// The migrations folder cut off after BEFORE: the journal is what the
-	// migrator reads, so a journal that ends there is a folder that ends there.
+	// The migrator reads the journal, so cutting it off there is enough.
 	folder = await mkdtemp(join(tmpdir(), 'answer-library-'));
 	await cp('./drizzle', folder, { recursive: true });
 	const journalPath = join(folder, 'meta', '_journal.json');
@@ -123,8 +112,6 @@ describe('the answer library migration', () => {
 					? { published: true, tier: 'public' }
 					: { published: false, tier: 'request' }
 			);
-			// Named exactly as before in both compiled locales, so every reader
-			// keeps the heading they had.
 			expect({ de: row.de, en: row.en }).toEqual({ de: seed.category, en: seed.category });
 		}
 
@@ -153,7 +140,6 @@ describe('the answer library migration', () => {
 		expect(slugOf('sizes')).toBe('grosse-masse');
 		expect(slugOf('pen-tests')).toBe('security');
 		expect(slugOf('models')).toBe('ai');
-		// Nothing in `***` can be part of an address; it still needs one.
 		expect(slugOf('odd')).toBe('category');
 
 		const slugs = (await db.execute(sql`SELECT slug FROM answer_category`)) as unknown as {
@@ -163,7 +149,7 @@ describe('the answer library migration', () => {
 	});
 
 	it("dates each answer's content and text from its last edit, not from the upgrade", async () => {
-		// Read as text: db.execute applies no type parsers (CLAUDE.md).
+		// As text: `db.execute` applies no type parsers.
 		const rows = (await db.execute(sql`
 			SELECT slug, content_changed_at = updated_at AS same,
 				text_changed_at = updated_at AS "textSame",

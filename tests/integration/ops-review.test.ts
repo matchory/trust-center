@@ -6,7 +6,6 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
-import { caught } from '../helpers/ops';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -42,7 +41,6 @@ async function modules() {
 	};
 }
 
-/** Every row this file creates, by table, deleted in an order the foreign keys accept. */
 const created = new Map<string, string[]>();
 const track = (table: string, id: string) => {
 	created.set(table, [...(created.get(table) ?? []), id]);
@@ -52,7 +50,6 @@ let staffId: string;
 beforeAll(async () => {
 	const { db, schema } = await modules();
 	staffId = await seedStaff(db);
-	// An admin, so every type is theirs to change, agreements included.
 	await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -167,7 +164,14 @@ async function run(
 	return (await runOperation(op, actor, input, { locale: 'en' })) as Row;
 }
 
-type Refusal = { code: string; pendingActionId?: string };
+async function caught(promise: Promise<unknown>) {
+	try {
+		await promise;
+	} catch (error) {
+		return error as { code: string; pendingActionId?: string };
+	}
+	throw new Error('expected a refusal');
+}
 
 const pick = (row: Row, keys: string[]) => Object.fromEntries(keys.map((key) => [key, row[key]]));
 const slug = (prefix: string) => `review-${prefix}-${randomUUID().slice(0, 8)}`;
@@ -177,11 +181,9 @@ const en = (row: Row, field: string) =>
 interface Case {
 	name: string;
 	type: string;
-	/** The table `bump` moves the version of, as another edit would. */
 	table: string;
 	make: (publish: boolean) => Promise<Row>;
 	change: (item: Row) => { op: string; input: Record<string, unknown> };
-	/** The item as the change leaves it, and the value the change writes. */
 	read: (id: string) => Promise<unknown>;
 	changed: unknown;
 }
@@ -244,7 +246,7 @@ const CASES: Case[] = [
 			track('control', row.id);
 			if (!publish) return row;
 			return run('controls.update', inConsole(), {
-				...pick(row, ['id', 'slug', 'groupId', 'status', 'position']),
+				...pick(row, ['id', 'slug', 'groupId', 'status']),
 				expectedUpdatedAt: row.updatedAt,
 				evidence: [],
 				published: true
@@ -255,7 +257,7 @@ const CASES: Case[] = [
 				? {
 						op: 'controls.update',
 						input: {
-							...pick(item, ['id', 'slug', 'groupId', 'position', 'published']),
+							...pick(item, ['id', 'slug', 'groupId', 'published']),
 							expectedUpdatedAt: item.updatedAt,
 							evidence: [],
 							status: 'planned'
@@ -279,7 +281,6 @@ const CASES: Case[] = [
 		name: 'control group name',
 		type: 'controls',
 		table: 'controlGroup',
-		// A group is "published" when it holds a published control.
 		make: async (publish) => {
 			const group = await run('control_groups.create', inConsole(), {
 				slug: slug('group'),
@@ -295,7 +296,7 @@ const CASES: Case[] = [
 			track('control', control.id);
 			if (publish) {
 				await run('controls.update', inConsole(), {
-					...pick(control, ['id', 'slug', 'groupId', 'status', 'position']),
+					...pick(control, ['id', 'slug', 'groupId', 'status']),
 					expectedUpdatedAt: control.updatedAt,
 					evidence: [],
 					published: true
@@ -341,7 +342,6 @@ const CASES: Case[] = [
 					'slug',
 					'framework',
 					'issuer',
-					'position',
 					'certificateDocumentId',
 					'validFrom',
 					'validUntil'
@@ -358,7 +358,6 @@ const CASES: Case[] = [
 					'slug',
 					'framework',
 					'issuer',
-					'position',
 					'published',
 					'certificateDocumentId',
 					'validFrom'
@@ -421,8 +420,7 @@ const CASES: Case[] = [
 					'linkKind',
 					'linkDocumentId',
 					'linkSection',
-					'linkUrl',
-					'position'
+					'linkUrl'
 				]),
 				expectedUpdatedAt: row.updatedAt,
 				published: true
@@ -487,7 +485,7 @@ const CASES: Case[] = [
 			track('updatePost', row.id);
 			if (!publish) return row;
 			return run('updates.update', inConsole(), {
-				...pick(row, ['id', 'slug', 'kind', 'subprocessorIds']),
+				...pick(row, ['id', 'slug', 'kind', 'subprocessors']),
 				expectedUpdatedAt: row.updatedAt,
 				publishedAt: new Date(Date.now() - 60_000).toISOString()
 			});
@@ -549,7 +547,7 @@ const SUBPROCESSOR_FIELDS = [
 	'legalEntity',
 	'country',
 	'region',
-	'position',
+	'domain',
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',
@@ -566,7 +564,6 @@ async function reviewing(type: string) {
 	await review.setReviewedTypes(db, [type as never]);
 }
 
-/** Another edit to the row, as far as its version goes. */
 async function bump(table: string, id: string) {
 	const { db, schema } = await modules();
 	const target = schema[table as 'answer'];
@@ -591,7 +588,7 @@ describe.each(CASES)('review of $type: $name', (c) => {
 		await reviewing(c.type);
 		const { op, input } = c.change(item);
 
-		const refusal = await caught<Refusal>(run(op, await agent(), input));
+		const refusal = await caught(run(op, await agent(), input));
 		expect(refusal.code).toBe('confirmation_required');
 		expect(await c.read(item.id)).toEqual(before);
 		const [pending] = await db
@@ -616,7 +613,7 @@ describe.each(CASES)('review of $type: $name', (c) => {
 		const before = await c.read(item.id);
 		await reviewing(c.type);
 		const { op, input } = c.change(item);
-		const refusal = await caught<Refusal>(run(op, await agent(), input));
+		const refusal = await caught(run(op, await agent(), input));
 		expect(refusal.code).toBe('confirmation_required');
 
 		await bump(c.table, item.id);
@@ -660,7 +657,7 @@ describe('the review setting', () => {
 		const certification = CASES.find((c) => c.type === 'certifications')!;
 		const item = await certification.make(true);
 		await reviewing('certifications');
-		const refusal = await caught<Refusal>(
+		const refusal = await caught(
 			run('certifications.update', await agent(), {
 				...certification.change(item).input,
 				issuer: 'Somebody “else”'
@@ -673,6 +670,34 @@ describe('the review setting', () => {
 		expect(pending!.description).toBe(
 			'Change the published certification “ISO 27001”: issuer from none to “Somebody "else"”; valid until from none to “2031-12-31”'
 		);
+	});
+
+	it('the sentence is kept in German too, with German quotation marks, and read by locale', async () => {
+		const { db, schema } = await modules();
+		const { listPendingActions } = await import('../../src/lib/server/ops/pending');
+		const certification = CASES.find((c) => c.type === 'certifications')!;
+		const item = await certification.make(true);
+		await reviewing('certifications');
+		const refusal = await caught(
+			run('certifications.update', await agent(), {
+				...certification.change(item).input,
+				issuer: 'Somebody “else”'
+			})
+		);
+		const read = async (locale?: string) =>
+			(await listPendingActions(db, { locale })).find((row) => row.id === refusal.pendingActionId)!
+				.description;
+		expect(await read('de')).toBe(
+			'Veröffentlichte Zertifizierung „ISO 27001“ ändern: Zertifizierungsstelle: keine Angabe → „Somebody "else"“; Gültigkeitsende: keine Angabe → „2031-12-31“'
+		);
+		expect(await read('en')).toMatch(/^Change the published certification “ISO 27001”: /);
+		expect(await read()).toBe(await read('en'));
+
+		await db
+			.update(schema.pendingAction)
+			.set({ descriptions: {} })
+			.where(eq(schema.pendingAction.id, refusal.pendingActionId!));
+		expect(await read('de')).toBe(await read('en'));
 	});
 
 	it('a call that changes nothing does not wait', async () => {

@@ -21,23 +21,16 @@
 
 	let { data }: PageProps = $props();
 
-	// Signed, because "+3" and "-3" are different news and a bare 3 is neither.
-	// Through `Intl` rather than a hand-written '+', so a German console reads
-	// right.
 	let net = $derived(
 		new Intl.NumberFormat(data.locale, { signDisplay: 'exceptZero' }).format(
 			data.tiles.activeGrants.net30
 		)
 	);
 
-	// §8.1's sub-line is "age of the oldest", and A1 draws it as `2 d 4 h`. It
-	// rendered a *date* until phase 6 — which answers a different question, and
-	// the one an operator is least likely to be asking of a queue.
 	let waitingAge = $derived.by(() => {
 		const oldest = data.tiles.waiting.oldestAt;
 		if (!oldest) return null;
 		const { days, hours, minutes } = elapsedParts(oldest);
-		// Below an hour in minutes: "0 h" read as a request that had not waited at all.
 		if (days > 0) return m.admin_overview_waiting_oldest({ days, hours });
 		if (hours > 0) return m.admin_overview_waiting_oldest_hours({ hours });
 		return minutes > 0
@@ -45,36 +38,24 @@
 			: m.admin_overview_waiting_oldest_moment();
 	});
 
-	// The panel shows two and collapses the rest (spec §8.2). The ranking is the
-	// registry's, not this page's — it sorted before returning, so the two
-	// cannot disagree about what "top" means.
 	let shown = $derived(data.attention.slice(0, 2));
 	let hidden = $derived(data.attention.length - shown.length);
 
-	// `localizePath` then the query string, never `resolve`: `/de/admin` is not
-	// a route id, because `hooks.ts`'s reroute strips the prefix.
 	const segmentHref = (value: string) => `${localizePath('/admin', data.locale)}?requests=${value}`;
 
-	// `admin_requested_at`, the same label the queue's own column carries — two
-	// screens naming one column differently is how a reader concludes they show
-	// different things.
 	let requestColumns = $derived([
 		{ key: 'requester', header: m.admin_requester() },
 		{ key: 'status', header: m.admin_status() },
-		{ key: 'created', header: m.admin_requested_at() }
+		{ key: 'created', header: m.admin_requested_at(), hideBelow: 'md' as const }
 	]);
 </script>
 
-<!-- The tone is each tile's *severity*, not its subject (see `StatCard`): A1
-     fills the tile carrying work and tints the two that report a problem. A
-     tinted tile reporting zero is an alarm about nothing, so both fall back to
-     neutral at a count of nil. -->
 <PageHeader title={m.nav_overview()} />
 
 <div class="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
 	<StatCard
 		data-testid="overview-tile-waiting"
-		tone="accent"
+		tone={data.tiles.waiting.count > 0 ? 'accent' : 'neutral'}
 		icon={ArrowUpRight}
 		label={m.admin_overview_waiting()}
 		value={data.tiles.waiting.count}
@@ -112,17 +93,12 @@
 </div>
 
 <div class="mt-6 grid gap-4 lg:grid-cols-2">
-	<!-- The test id lives on a wrapper: `Panel` takes named props only and
-	     spreads no rest attributes, so one written on the component would be
-	     dropped silently. -->
 	<div data-testid="overview-attention">
 		<Panel
 			title={m.admin_overview_attention()}
 			count={data.attention.length > 0 ? data.attention.length : null}
 		>
 			{#if data.attention.length === 0}
-				<!-- A1's own line, and it is a sentence rather than a zero: "nothing
-				     here means nothing is blocked" is what an operator needs told. -->
 				<EmptyState
 					data-testid="overview-attention-empty"
 					message={m.admin_overview_attention_empty()}
@@ -130,12 +106,6 @@
 			{:else}
 				<ul class="flex flex-col gap-3">
 					{#each shown as item, index (`${item.kind}-${index}`)}
-						<!-- A1's row: the severity as a glyph, the sentence, and the way
-						     out on the right. It was a bare underlined sentence until
-						     phase 6, which made every item look the same weight and put
-						     the only action behind the whole line.
-						     `tone decides the shape` (phase 4's rule, `NOTICE-GLYPH-
-						     COLLISION`): danger takes the octagon, warn the triangle. -->
 						<li class="flex items-start gap-2">
 							{#if item.severity === 'danger'}
 								<OctagonAlert size={16} class="mt-0.5 shrink-0 text-danger" aria-hidden="true" />
@@ -143,10 +113,6 @@
 								<TriangleAlert size={16} class="mt-0.5 shrink-0 text-warn" aria-hidden="true" />
 							{/if}
 							<span class="text-sm text-ink">
-								<!-- Translated here, by `kind`, because the registry returns a
-								     key and its parameters rather than a rendered string: a
-								     server module calling m.*() renders in the base locale, so
-								     a German console would read English (spec §8.2). -->
 								{#if item.kind === 'blocked-grant'}
 									{m.admin_overview_item_blocked({
 										name: nameOf(item.names, data.locale, data.defaultLocale) ?? item.slug
@@ -229,15 +195,15 @@
 	</div>
 </div>
 
-<div class="mt-6">
-	<!-- `segments` is `DataTable`'s own, built in phase 1 for this table: "A1's
-	     embedded table has none; A2 and A4 do". A `SegmentedFilter` beside the
-	     table would have been a second copy of what the component renders, and
-	     would have put the pills outside the test-id prefix that names them.
+{#snippet requestsEmpty()}
+	<EmptyState
+		data-testid="overview-requests-empty"
+		title={m.admin_requests_empty_title()}
+		message={m.admin_requests_empty_message()}
+	/>
+{/snippet}
 
-	     No `searchText`, so no search box (spec §8.4): this is the newest few
-	     rows as a glance, and a filter here would be a weaker copy of the
-	     queue's own. "All requests →" is the way out. -->
+<div class="mt-6">
 	<DataTable
 		rows={data.requests}
 		columns={requestColumns}
@@ -248,11 +214,10 @@
 			href: segmentHref(value)
 		}))}
 		activeSegment={data.segment}
+		empty={data.anyRequest ? null : requestsEmpty}
 		actions={(row) => [requestRowAction(row, data.locale, 'overview-requests')]}
 	>
 		{#snippet aside()}
-			<!-- A1 puts the way out on the same line as the segments and the count,
-			     inside the panel header — not on a line of its own above it. -->
 			<a
 				data-testid="overview-requests-all"
 				href={localizePath('/admin/requests', data.locale)}
@@ -274,6 +239,7 @@
 				<RequestStateBadge
 					status={row.status}
 					decidedByStaffId={row.decidedByStaffId}
+					closedByErasure={row.closedByErasure}
 					data-testid="overview-requests-status-{row.id}"
 				/>
 			{:else if key === 'created'}{formatDate(row.createdAt, data.locale)}

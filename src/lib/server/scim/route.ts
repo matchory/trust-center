@@ -5,14 +5,8 @@ import { ScimError, scimErrorResponse } from './protocol';
 import { resolveScimSecret } from './secret';
 import type { ScimActor } from './users';
 
-/**
- * Runs a SCIM handler for a caller that presents a live SCIM secret. Every
- * refusal is answered in RFC 7644 §3.12's error schema: a SCIM client may log
- * nothing useful without it.
- *
- * Not rate-limited (#163): the only caller with a valid secret is the IdP, and
- * a first sync is one call per person. A wrong secret costs one indexed lookup.
- */
+// Not rate-limited: a first sync is one call per person, and a wrong secret costs one indexed
+// lookup.
 export async function scim(
 	event: RequestEvent,
 	handle: (actor: ScimActor) => Promise<Response>

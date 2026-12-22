@@ -1,18 +1,11 @@
 import { createHash } from 'node:crypto';
-import { sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { getConfig } from '../config';
+import { logNotice } from '../db';
 import { recordJobTick, withSpan } from '../telemetry';
-import type { Db } from '../db';
 
-/**
- * Postgres advisory locks are keyed by bigint, so the job name is hashed into
- * one. Exported for an operation that serialises itself the same way, under a
- * name no job has. `pg_try_advisory_xact_lock` returns immediately rather than queueing: a
- * second replica whose tick overlaps should skip this round, not pile up behind
- * it.
- */
 export function lockKey(name: string): bigint {
 	const digest = createHash('sha256').update(name).digest();
-	// Signed 64-bit, which is what the advisory lock functions take.
 	return digest.readBigInt64BE(0);
 }
 
@@ -21,33 +14,50 @@ export interface JobResult {
 }
 
 /**
- * Runs `fn` under a cluster-wide advisory lock named by `name`, so more than
- * one replica is safe: without it, two tickers would both send the same expiry
- * reminder. Returns `{ran: false}` when another holder has it.
- *
- * The transaction-scoped variant is deliberate — it releases on commit OR
- * rollback, so a throwing job cannot leak the lock and wedge that job forever.
+ * Every job's lock is held on this one connection. From the pool the job bodies use, the locks
+ * could take every connection and each body would wait for one forever. Never idled out or recycled:
+ * closing it releases every lock while the jobs run on.
  */
-export async function runJob(db: Db, name: string, fn: () => Promise<void>): Promise<JobResult> {
+export interface JobLocks {
+	sql: postgres.Sql;
+	/** Postgres grants a session a lock it already holds, so this keeps two ticks of one job apart. */
+	held: Set<bigint>;
+}
+
+export function createJobLocks(url: string): JobLocks {
+	return {
+		sql: postgres(url, { max: 1, idle_timeout: null, max_lifetime: null, onnotice: logNotice }),
+		held: new Set()
+	};
+}
+
+/** On `globalThis`: the dev server re-evaluates this module, and each time would leak a connection. */
+const LOCKS = Symbol.for('trust-center.jobs.locks');
+const holder = globalThis as typeof globalThis & { [LOCKS]?: JobLocks };
+
+export function getJobLocks(): JobLocks {
+	return (holder[LOCKS] ??= createJobLocks(getConfig().databaseUrl));
+}
+
+/** For a test that ran jobs through `getJobLocks()`; the server never closes it. */
+export async function closeJobLocks(): Promise<void> {
+	await holder[LOCKS]?.sql.end();
+	delete holder[LOCKS];
+}
+
+/** `{ ran: false }` at once when another holder has the lock: a tick is skipped, not queued. */
+export async function runJob(
+	locks: JobLocks,
+	name: string,
+	fn: () => Promise<void>
+): Promise<JobResult> {
 	const key = lockKey(name);
 
-	// One span per tick, around the transaction rather than inside it, so the
-	// span covers the lock acquisition too — a tick that spends its time
-	// waiting on the lock looks identical to a slow job without it.
 	return withSpan(`job ${name}`, { 'job.name': name }, async (span) => {
 		const started = performance.now();
 
 		try {
-			const result = await db.transaction(async (tx) => {
-				const rows = (await tx.execute(
-					sql`SELECT pg_try_advisory_xact_lock(${key}) AS locked`
-				)) as unknown as { locked: boolean }[];
-
-				if (!rows[0]?.locked) return { ran: false };
-
-				await fn();
-				return { ran: true };
-			});
+			const result = await locked(locks, key, fn);
 
 			span.setAttribute('job.lock_acquired', result.ran);
 			recordJobTick({
@@ -58,11 +68,30 @@ export async function runJob(db: Db, name: string, fn: () => Promise<void>): Pro
 
 			return result;
 		} catch (cause) {
-			// No `job.lock_acquired` here, deliberately: the throw can come from the
-			// lock query itself, so on this path the lock state is genuinely
-			// unknown and any value would be a guess recorded as a fact.
+			// No `job.lock_acquired`: the lock query itself may have thrown, so the state is unknown.
 			recordJobTick({ name, outcome: 'error', seconds: (performance.now() - started) / 1000 });
 			throw cause;
 		}
 	});
+}
+
+async function locked(locks: JobLocks, key: bigint, fn: () => Promise<void>): Promise<JobResult> {
+	if (locks.held.has(key)) return { ran: false };
+	locks.held.add(key);
+
+	try {
+		const [row] = await locks.sql<{ locked: boolean }[]>`
+			SELECT pg_try_advisory_lock(${key.toString()}::bigint) AS locked
+		`;
+		if (!row?.locked) return { ran: false };
+
+		try {
+			await fn();
+			return { ran: true };
+		} finally {
+			await locks.sql`SELECT pg_advisory_unlock(${key.toString()}::bigint)`;
+		}
+	} finally {
+		locks.held.delete(key);
+	}
 }

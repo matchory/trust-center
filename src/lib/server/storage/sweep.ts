@@ -1,52 +1,24 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
-import { documentFile, ndaAcceptance, outboundEmail, setting } from '../db/schema';
+import { documentFile, ndaAcceptance, outboundEmail, setting, subprocessor } from '../db/schema';
 import type { StorageAdapter } from './index';
 
-/**
- * Every column that holds a storage key as its value. A column missing here
- * is a column whose objects the sweep deletes while their rows still name
- * them, so `tests/unit/storage-sweep-columns.test.ts` reads the schema and
- * fails on any key-like column this list and its exclusions do not account for.
- */
-export const STORAGE_KEY_COLUMNS = [documentFile.storageKey, ndaAcceptance.recordPdfKey] as const;
+/** The sweep deletes the objects of any key column missing here. */
+export const STORAGE_KEY_COLUMNS = [
+	documentFile.storageKey,
+	ndaAcceptance.recordPdfKey,
+	subprocessor.logoStorageKey
+] as const;
 
-/**
- * Every jsonb column that can carry a storage key somewhere inside it: the
- * branding setting (logos, typefaces) and a queued mail's attachments. Any
- * string anywhere in the document that equals a key names it, whatever field
- * it sits in, so a new field in either needs nothing here.
- */
 export const STORAGE_KEY_DOCUMENTS = [setting.value, outboundEmail.payload] as const;
 
-/** An upload's row commits within seconds of its object; a day is the margin. */
 export const SWEEP_MIN_AGE_MS = 24 * 60 * 60 * 1000;
-/**
- * The most unnamed objects one run deletes. A leftover is what one failed
- * deletion or one failed upload leaves, so a store holding more than this at
- * once disagrees with its database for another reason: a database restored
- * without its files, or a deployment pointed at another database. The sweep
- * then deletes nothing and says so, rather than deleting what is still wanted.
- */
+// More than this means the database and the store do not belong together, so nothing is deleted.
 export const SWEEP_MAX_UNNAMED = 100;
-/** Candidates checked against the database per query. */
 const BATCH = 500;
 
-/**
- * Deletes stored objects that no row names and that are older than a day:
- * what a failed deletion after a commit, or an upload whose transaction
- * rolled back after its object was written, leaves behind.
- *
- * The listing is read lazily and checked a batch at a time, so a large store
- * is never held in memory. An object is deleted only when it was old at
- * listing time and unnamed in a query made after the listing: an upload's
- * object is new until its row has long committed. Nothing is deleted until
- * the whole store has been checked, and nothing at all when the database
- * names none of the old objects (an empty or another database) or leaves more
- * than `SWEEP_MAX_UNNAMED` unnamed. Records one event per run that deleted
- * something, with the count and no keys.
- */
+/** Old at listing time and unnamed in a later query, so an upload in progress is safe. */
 export async function sweepStorage(
 	db: Db,
 	storage: StorageAdapter,
@@ -121,7 +93,6 @@ export async function sweepStorage(
 	return deleted;
 }
 
-/** Which of `keys` some row names, in a column or anywhere in a document. */
 async function namedKeys(db: Db, keys: readonly string[]): Promise<Set<string>> {
 	const candidates = sql`${sql.param([...keys])}::text[]`;
 	const sources: SQL[] = [

@@ -7,11 +7,7 @@ import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { caught, trackPeople, type Agent } from '../helpers/ops';
 
-/**
- * What an agent may not do alone waits for its person (operations spec §Agent
- * modes): confirmed, it runs once and is audited as the person's with the
- * agent beside them; rejected, revoked or left for 24 hours, it never runs.
- */
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -48,17 +44,10 @@ async function modules() {
 	};
 }
 
-const people = trackPeople();
 const keys: string[] = [];
 let runs = 0;
-/** Set to make the next run kill its own connection, as a crash would. */
 let crashNext = false;
 
-/**
- * Sets a `setting` row's value, refusing (`conflict`) when the row no longer
- * holds the value the caller saw: the shape of every update operation's
- * `expectedUpdatedAt`, on a table nothing else here touches.
- */
 beforeAll(async () => {
 	const { defineOperation, registerOperation, recordEvent, actorToAudit, OpError, schema } =
 		await modules();
@@ -110,7 +99,6 @@ afterAll(async () => {
 	if (keys.length > 0) await db.delete(schema.setting).where(inArray(schema.setting.key, keys));
 });
 
-/** An agent's request to set a fresh key from 'a' to 'b', left pending. */
 async function pendingSet(agent: Agent) {
 	const { db, schema, runOperation, OpError } = await modules();
 	const { getOperation } = await import('../../src/lib/server/ops/registry');
@@ -152,11 +140,7 @@ async function rowOf(id: string) {
 	return row!;
 }
 
-/**
- * `db`, whose `nth` statement of `method` on `table` kills its own connection
- * instead of running, as the process dying at that point would: nothing after
- * it reaches the database, inside a transaction or out of one.
- */
+/** Kills its connection at the `nth` such statement, as the process dying there would. */
 async function crashingAt(method: 'update' | 'insert', table: unknown, nth: number) {
 	const { db } = await modules();
 	type Handle = typeof db;
@@ -251,7 +235,6 @@ describe('pending actions', () => {
 		const { db, schema, pending } = await modules();
 		const id = await people.person();
 		const { key, id: pendingId } = await pendingSet(await people.agentOf(id));
-		// The person changes the value after the agent asked.
 		await db
 			.update(schema.setting)
 			.set({ value: { v: 'changed' } })
@@ -276,9 +259,6 @@ describe('pending actions', () => {
 		expect(await events('pending_action.confirmed', pendingId)).toHaveLength(0);
 	});
 
-	// The connection dying mid-operation is the crash: nothing after the claim
-	// reaches the database. The claim must go with it, or the action is decided
-	// with no outcome and nothing ever retries or expires it.
 	it('a crash while confirming leaves the action undecided, and it can be confirmed again', async () => {
 		const { db, pending } = await modules();
 		const id = await people.person();
@@ -298,9 +278,6 @@ describe('pending actions', () => {
 		expect(await valueOf(key)).toBe('b');
 	});
 
-	// A decision that is not a confirmation is the same three writes: the claim,
-	// the outcome, the event. Stopped between them, the action was decided with
-	// no outcome, its input kept, and nothing left to retry or expire it.
 	it('a crash while rejecting leaves the action undecided, and it can be rejected again', async () => {
 		const { db, schema, pending } = await modules();
 		const id = await people.person();
@@ -315,7 +292,6 @@ describe('pending actions', () => {
 		).rejects.toThrow();
 		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null, outcome: null });
 
-		// And between the outcome and its event.
 		await expect(
 			pending.rejectPendingAction(await crashingAt('insert', schema.auditEvent, 1), {
 				id: pendingId,
@@ -336,7 +312,6 @@ describe('pending actions', () => {
 		const first = await pendingSet(agent);
 		const second = await pendingSet(agent);
 
-		// After the first action's event, before the second's.
 		await expect(
 			pending.rejectGrantPendingActions(await crashingAt('insert', schema.auditEvent, 2), {
 				grantId: agent.via.grantId
@@ -405,7 +380,6 @@ describe('pending actions', () => {
 			(await pending.confirmPendingAction(db, { id: pendingId, staffId: admin, via: 'console' }))
 				.outcome
 		).toBe('confirmed');
-		// Still the person's action, decided by the admin.
 		const [event] = await events('test_pending.set', key);
 		expect(event).toMatchObject({ actorId: owner });
 		const [decision] = await events('pending_action.confirmed', pendingId);
@@ -443,9 +417,6 @@ describe('pending actions', () => {
 		expect(event).toMatchObject({ actorType: 'system', meta: { reason: 'revoked' } });
 	});
 
-	// A call that verified its token just before the revocation creates its
-	// pending action just after the revocation rejected the others: nothing
-	// sweeps that one, so the decision itself must refuse a revoked grant.
 	it('a pending action left on a revoked grant can be neither confirmed nor listed', async () => {
 		const { db, schema, pending } = await modules();
 		const id = await people.person();
@@ -465,7 +436,6 @@ describe('pending actions', () => {
 		expect(runs).toBe(before);
 		expect(await valueOf(key)).toBe('a');
 		expect(await rowOf(pendingId)).toMatchObject({ decidedAt: null, outcome: null });
-		// The person's other agent's request is listed; this one is not.
 		expect((await pending.listPendingActions(db, { staffId: id })).map((row) => row.id)).toEqual([
 			live.id
 		]);
@@ -510,8 +480,6 @@ describe('pending actions', () => {
 		]);
 	});
 
-	// A pending action stores an input (a whole file, for an upload) until it
-	// is decided, so what one grant may leave waiting is bounded.
 	it('a grant with too many undecided actions is refused another until one is decided', async () => {
 		const { db, pending } = await modules();
 		const id = await people.person();
@@ -532,7 +500,6 @@ describe('pending actions', () => {
 			)
 		).toHaveLength(pending.PENDING_ACTIONS_PER_GRANT);
 
-		// The bound is the grant's, not the person's.
 		await pendingSet(other);
 
 		await pending.rejectPendingAction(db, { id: waiting[0]!, staffId: id });
@@ -540,8 +507,6 @@ describe('pending actions', () => {
 	});
 });
 
-// What became of a pending action, read by the client that caused it (S1a:
-// the REST binding behind a 202's `Location`-less body).
 describe('pending_actions.get', () => {
 	async function get(actor: Parameters<typeof runGet>[0], id: string) {
 		return runGet(actor, id);
@@ -600,8 +565,7 @@ describe('pending_actions.get', () => {
 		try {
 			expect(await get(agent, id)).toMatchObject({ state: 'expired', decidedAt: null });
 		} finally {
-			// Expired here, so the lapsed row is not left for "expire marks actions
-			// older than 24 hours" to count: it sweeps every grant in `grants`.
+			// Expired here, so the case that counts expired actions does not find it.
 			await pending.expirePendingActions(db, new Date(), { grantIds: [agent.via.grantId] });
 		}
 	});
