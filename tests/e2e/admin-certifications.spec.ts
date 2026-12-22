@@ -111,6 +111,10 @@ test.describe('certification editor', () => {
 
 			await page.getByTestId('certification-issuer').fill('DEKRA');
 			await page.getByTestId('locale-tab-en').click();
+			// Past the field's own `maxlength`, as a client without it would send.
+			await page
+				.getByTestId('translation-scope-en')
+				.evaluate((field) => field.removeAttribute('maxlength'));
 			await page.getByTestId('translation-scope-en').fill('x'.repeat(20_001));
 			await submitAndWait(page, 'save-bar-save', '?/save');
 			await expect(page.getByTestId('translation-too-long-en')).toBeVisible();

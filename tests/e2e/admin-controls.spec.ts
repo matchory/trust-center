@@ -310,6 +310,10 @@ test.describe('controls editor', () => {
 
 			await page.locator('select[name="groupId"]').selectOption({ label: other.name });
 			await page.getByTestId('locale-tab-en').click();
+			// Past the field's own `maxlength`, as a client without it would send.
+			await page
+				.getByTestId('translation-title-en')
+				.evaluate((field) => field.removeAttribute('maxlength'));
 			await page.getByTestId('translation-title-en').fill('x'.repeat(20_001));
 			await submitAndWait(page, 'save-bar-save', '?/save');
 			await expect(page.getByTestId('translation-too-long-en')).toBeVisible();
