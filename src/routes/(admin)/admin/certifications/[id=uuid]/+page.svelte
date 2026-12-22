@@ -3,7 +3,7 @@
 	import { certificationShownIn, certificationState } from '#lib/admin/certifications.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { SHORT_TEXT_MAX } from '#lib/bounds.ts';
+	import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '#lib/bounds.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -174,6 +174,7 @@
 								data-testid="translation-scope-{locale}"
 								name="scope.{locale}"
 								rows={3}
+								maxlength={TRANSLATION_MAX}
 								value={translationFor(locale)?.scope ?? ''}
 								oninput={(event) =>
 									(typedScopes[locale] = (event.currentTarget as HTMLTextAreaElement).value)}

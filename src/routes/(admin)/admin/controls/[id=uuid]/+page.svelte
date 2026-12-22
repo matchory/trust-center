@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import AddressPanel from '#lib/components/admin/editor/AddressPanel.svelte';
@@ -118,6 +119,7 @@
 						<input
 							data-testid="translation-title-{locale}"
 							name="title.{locale}"
+							maxlength={TRANSLATION_MAX}
 							value={translationFor(locale)?.title ?? ''}
 							aria-label="{m.admin_title()} ({endonym(locale)})"
 							placeholder={m.admin_title()}
@@ -129,6 +131,7 @@
 								data-testid="translation-description-{locale}"
 								name="description.{locale}"
 								rows={4}
+								maxlength={TRANSLATION_MAX}
 								value={translationFor(locale)?.description ?? ''}
 							/>
 						</Field>

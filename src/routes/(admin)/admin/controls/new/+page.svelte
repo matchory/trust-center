@@ -59,6 +59,7 @@
 							data-testid="control-title"
 							name="title.{data.defaultLocale}"
 							required
+							maxlength={TRANSLATION_MAX}
 							aria-describedby={describedBy}
 							class="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-2xl text-ink placeholder:text-ink-faint hover:border-line focus:border-line-strong"
 						/>
@@ -74,6 +75,7 @@
 					data-testid="control-description"
 					name="description.{data.defaultLocale}"
 					rows={4}
+					maxlength={TRANSLATION_MAX}
 				/>
 			</Field>
 		</form>
