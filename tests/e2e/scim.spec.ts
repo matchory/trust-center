@@ -20,10 +20,14 @@ async function createSecretViaAdmin(page: Page): Promise<string> {
 
 async function revokeSecretsViaAdmin(page: Page): Promise<void> {
 	await gotoAdmin(page, '/de/admin/settings/sign-in');
-	const revoke = page.locator('[data-testid^="scim-secret-revoke-"]');
+	const revoke = page.locator('summary[data-testid^="scim-secret-revoke-"]');
 	for (let left = await revoke.count(); left > 0; left--) {
+		const testId = (await revoke.first().getAttribute('data-testid'))!;
 		await revoke.first().click();
+		await expect(page.getByText('kann ab sofort keine Konten mehr anlegen')).toBeVisible();
+		await page.getByTestId(`${testId}-confirm`).click();
 		await expect(revoke).toHaveCount(left - 1);
+		if (left === 1) await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
 	}
 }
 

@@ -56,6 +56,16 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
 	},
 	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: '`${kind.type}.reordered`',
+		actions: [
+			'answer_category.reordered',
+			'document_category.reordered',
+			'control_group.reordered'
+		],
+		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: "resolveMetaAction('control', meta, (data) => data.published)",
 		actions: ['control.updated', 'control.published'],
@@ -130,9 +140,7 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 interface UnresolvedMeta {
 	file: string;
 	expr: string;
-	schema?: { module: string; name: string };
-	keys?: readonly string[];
-	resolvedBy?: string;
+	keys: readonly string[];
 	note: string;
 }
 
@@ -180,6 +188,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'validUntil'
 		],
 		note: 'certifications.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
+	},
+	{
+		file: 'src/lib/server/ops/content/categories.ts',
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
+		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/lib/server/ops/content/certifications.ts',
@@ -254,12 +268,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'document_file.deleted: set only when a person confirmed an agent’s pending deletion (operations spec §Agent modes).'
 	},
 	{
-		file: 'src/routes/(admin)/admin/groups/+page.server.ts',
-		expr: 'parsed.data',
-		schema: { module: 'src/lib/server/access/groups.ts', name: 'groupSchema' },
-		note: 'access_group.created spreads the parsed group form. Operator configuration.'
-	},
-	{
 		file: 'src/routes/auth/sso/callback/+server.ts',
 		expr: 'extra',
 		keys: ['error', 'errorDescription', 'hasSub', 'hasEmail'],
@@ -277,16 +285,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'recordEndpointEvent’s `meta` parameter, from its five call sites: endpoint ' +
 			'configuration, no personal data. The URL is deliberately absent — it carries a shared ' +
 			'secret in its query string (audit sink spec §9).'
-	},
-	{
-		file: 'src/lib/server/admin/actions.ts',
-		expr: 'opts.meta?.(data) ?? (data as Record<string, unknown>)',
-		resolvedBy: 'check C — the ten saveMetaAction call sites, schema by schema',
-		note:
-			'saveMetaAction’s default `meta`. This was the blanket approval covering nine content ' +
-			'editors: whatever their Zod schemas parsed was published, and adding a field to one ' +
-			'kept this test green. Check C resolves each of the ten schemas instead, and the write ' +
-			'drops any key the action does not declare.'
 	}
 ];
 
@@ -348,16 +346,6 @@ function importSource(file: string, source: ts.SourceFile, name: string): string
 		return modulePath(statement.moduleSpecifier.text, file);
 	}
 	return null;
-}
-
-function exportedConst(source: ts.SourceFile, name: string): ts.Expression | undefined {
-	for (const statement of source.statements) {
-		if (!ts.isVariableStatement(statement)) continue;
-		for (const decl of statement.declarationList.declarations) {
-			if (ts.isIdentifier(decl.name) && decl.name.text === name) return decl.initializer;
-		}
-	}
-	return undefined;
 }
 
 interface Located {
@@ -439,54 +427,6 @@ function collectMetaKeys(
 	}
 
 	unresolved.push(normalize(inner.getText(source)));
-}
-
-/** Throws on a shape it cannot read: an empty key set would pass as an approval. */
-function zodObjectKeys(expr: ts.Expression, file: string, source: ts.SourceFile): string[] {
-	const inner = unwrapParens(expr);
-
-	// A refinement adds no field, so the object it wraps is the schema.
-	if (
-		ts.isCallExpression(inner) &&
-		ts.isPropertyAccessExpression(inner.expression) &&
-		['refine', 'superRefine'].includes(inner.expression.name.text)
-	) {
-		return zodObjectKeys(inner.expression.expression, file, source);
-	}
-
-	if (
-		ts.isCallExpression(inner) &&
-		ts.isPropertyAccessExpression(inner.expression) &&
-		inner.expression.name.text === 'object'
-	) {
-		const shape = inner.arguments[0];
-		if (shape && ts.isObjectLiteralExpression(shape)) {
-			return shape.properties.flatMap((prop) => (prop.name ? [propertyNameText(prop.name)] : []));
-		}
-	}
-
-	if (ts.isIdentifier(inner)) {
-		const from = importSource(file, source, inner.text);
-		if (from) {
-			const imported = parse(from);
-			const declared = exportedConst(imported, inner.text);
-			if (declared) return zodObjectKeys(declared, from, imported);
-		}
-		const local = exportedConst(source, inner.text);
-		if (local) return zodObjectKeys(local, file, source);
-	}
-
-	throw new Error(
-		`${file}: cannot resolve the Zod schema \`${normalize(inner.getText(source))}\`. ` +
-			'Teach zodObjectKeys the new shape — an unresolved schema must not become an approval.'
-	);
-}
-
-function schemaKeys(ref: { module: string; name: string }): string[] {
-	const source = parse(ref.module);
-	const declared = exportedConst(source, ref.name);
-	if (!declared) throw new Error(`${ref.module} exports no \`${ref.name}\``);
-	return zodObjectKeys(declared, ref.module, source);
 }
 
 interface RecordEventSite {
@@ -601,168 +541,14 @@ function scanRecordEventSites(): RecordEventSite[] {
 	return sites;
 }
 
-interface EditorSite {
-	kind: 'meta' | 'translations';
-	file: string;
-	type: string;
-	isPublished: boolean;
-	emitted: string[];
-}
-
-/**
- * A spread of the rest binding stands for the schema's fields minus those the pattern pulled out.
- */
-function overrideKeys(
-	override: ts.Expression,
-	schemaFields: readonly string[],
-	file: string,
-	source: ts.SourceFile
-): string[] {
-	const fn = unwrapParens(override);
-
-	if (ts.isIdentifier(fn)) {
-		const returned = returnedObjectLiteral(fn.text, file, source);
-		if (!returned) {
-			throw new Error(
-				`${file}: saveMetaAction \`meta\` names \`${fn.text}\`, which is unresolvable.`
-			);
-		}
-		const keys: string[] = [];
-		const unresolved: string[] = [];
-		collectMetaKeys(returned.expr, returned.file, returned.source, keys, unresolved);
-		if (unresolved.length > 0) {
-			throw new Error(`${file}: \`${fn.text}\` has unresolvable parts [${unresolved.join(', ')}].`);
-		}
-		return keys;
-	}
-
-	if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) {
-		throw new Error(`${file}: saveMetaAction \`meta\` is not a function literal — cannot resolve.`);
-	}
-
-	const pattern = fn.parameters[0]?.name;
-	const picked: string[] = [];
-	let restName: string | null = null;
-
-	if (pattern && ts.isObjectBindingPattern(pattern)) {
-		for (const element of pattern.elements) {
-			if (element.dotDotDotToken && ts.isIdentifier(element.name)) restName = element.name.text;
-			else picked.push(propertyNameText(element.propertyName ?? (element.name as ts.PropertyName)));
-		}
-	}
-
-	const body = ts.isBlock(fn.body)
-		? fn.body.statements.length === 1 && ts.isReturnStatement(fn.body.statements[0]!)
-			? fn.body.statements[0].expression
-			: undefined
-		: fn.body;
-
-	if (!body) throw new Error(`${file}: saveMetaAction \`meta\` has no single returned expression.`);
-
-	const keys: string[] = [];
-	const unresolved: string[] = [];
-	collectMetaKeys(body, file, source, keys, unresolved);
-
-	const rest = restName;
-	const remaining = unresolved.filter((expr) => {
-		if (rest !== null && expr === rest) {
-			keys.push(...schemaFields.filter((field) => !picked.includes(field)));
-			return false;
-		}
-		return true;
-	});
-
-	if (remaining.length > 0) {
-		throw new Error(
-			`${file}: saveMetaAction \`meta\` has unresolvable parts [${remaining.join(', ')}]. ` +
-				'An override this file cannot read is a blanket approval by another name.'
-		);
-	}
-
-	return keys;
-}
-
-function scanEditorSites(): EditorSite[] {
-	const sites: EditorSite[] = [];
-
-	for (const file of sourceFiles('src')) {
-		if (file === join('src', 'lib', 'server', 'admin', 'actions.ts')) continue;
-		const text = readFileSync(file, 'utf8');
-		if (!text.includes('saveMetaAction') && !text.includes('saveTranslationsAction')) continue;
-		const source = parse(file);
-
-		const visit = (node: ts.Node): void => {
-			if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
-				const helper = node.expression.text;
-				const kind =
-					helper === 'saveMetaAction'
-						? 'meta'
-						: helper === 'saveTranslationsAction'
-							? 'translations'
-							: null;
-				const opts = node.arguments[0];
-
-				if (kind && opts && ts.isObjectLiteralExpression(opts)) {
-					const typeExpr = initializerOf(property(opts, 'type'));
-					if (!typeExpr || !ts.isStringLiteral(typeExpr)) {
-						throw new Error(`${file}: ${helper} needs a literal \`type\` to freeze its actions.`);
-					}
-
-					const schemaExpr = initializerOf(property(opts, 'schema'));
-					const schemaFields = schemaExpr ? zodObjectKeys(schemaExpr, file, source) : [];
-					const override = initializerOf(property(opts, 'meta'));
-
-					sites.push({
-						kind,
-						file,
-						type: typeExpr.text,
-						isPublished: property(opts, 'isPublished') !== undefined,
-						// Recorded inside the helper, which the `recordEvent` scan already sees.
-						emitted:
-							kind === 'translations'
-								? ['locales']
-								: override
-									? overrideKeys(override, schemaFields, file, source)
-									: schemaFields
-					});
-				}
-			}
-
-			ts.forEachChild(node, visit);
-		};
-
-		visit(source);
-	}
-
-	return sites;
-}
-
 function dynamicEntry(site: RecordEventSite): DynamicActionSite | undefined {
 	return DYNAMIC_ACTION_SITES.find(
 		(entry) => entry.file === site.file && entry.expr === site.actionExpr
 	);
 }
 
-const ACTIONS_MODULE = join('src', 'lib', 'server', 'admin', 'actions.ts');
-
-function editorActions(editor: EditorSite): string[] {
-	if (editor.kind === 'translations') return [`${editor.type}.translation.updated`];
-	return editor.isPublished
-		? [`${editor.type}.updated`, `${editor.type}.published`]
-		: [`${editor.type}.updated`];
-}
-
-function actionsFor(site: RecordEventSite, editors: EditorSite[]): string[] {
+function actionsFor(site: RecordEventSite): string[] {
 	if (site.literalActions) return site.literalActions;
-
-	if (site.file === ACTIONS_MODULE) {
-		if (site.actionExpr.startsWith('resolveMetaAction(')) {
-			return editors.filter((editor) => editor.kind === 'meta').flatMap(editorActions);
-		}
-		if (site.actionExpr.startsWith('translationAction(')) {
-			return editors.filter((editor) => editor.kind === 'translations').flatMap(editorActions);
-		}
-	}
 
 	const entry = dynamicEntry(site);
 	if (entry) return [...entry.actions];
@@ -778,22 +564,19 @@ function declared(action: string): readonly string[] | undefined {
 }
 
 const sites = scanRecordEventSites();
-const editors = scanEditorSites();
 
 describe('audit meta keys are frozen per action name', () => {
 	it('finds the call sites it is meant to be checking', () => {
 		// A scan that finds nothing is a broken scan, not a clean tree.
 		expect(sites.length).toBeGreaterThan(40);
 		expect(sites.some((site) => site.keys.length > 0)).toBe(true);
-		expect(editors.filter((editor) => editor.kind === 'meta')).toHaveLength(2);
-		expect(editors.filter((editor) => editor.kind === 'translations').length).toBeGreaterThan(0);
 	});
 
 	it('A — declares every key every call site can publish, for that action', () => {
 		const undeclared: string[] = [];
 
 		for (const site of sites) {
-			for (const action of actionsFor(site, editors)) {
+			for (const action of actionsFor(site)) {
 				const keys = declared(action);
 				if (keys === undefined) {
 					undeclared.push(`${site.file}:${site.line} — action '${action}' is not in META_KEYS`);
@@ -810,7 +593,7 @@ describe('audit meta keys are frozen per action name', () => {
 		expect(undeclared).toEqual([]);
 	});
 
-	it('B — resolves every unresolvable meta expression by schema or by hand', () => {
+	it('B — resolves every unresolvable meta expression by hand', () => {
 		const unapproved: string[] = [];
 		const undeclared: string[] = [];
 
@@ -824,27 +607,12 @@ describe('audit meta keys are frozen per action name', () => {
 					unapproved.push(`${site.file}:${site.line} — unresolved meta \`${expr}\``);
 					continue;
 				}
-				if (entry.resolvedBy) continue;
 
-				const actions = actionsFor(site, editors);
-
-				if (entry.schema) {
-					const keys = schemaKeys(entry.schema);
-					for (const action of actions) {
-						for (const key of keys) {
-							if (!declared(action)?.includes(key)) {
-								undeclared.push(
-									`${site.file}:${site.line} — '${action}' does not declare '${key}'`
-								);
-							}
-						}
-					}
-					continue;
-				}
+				const actions = actionsFor(site);
 
 				// The list is the union over a wrapper's call sites, so a key need only be declared for one
 				// action.
-				for (const key of entry.keys ?? []) {
+				for (const key of entry.keys) {
 					if (!actions.some((action) => declared(action)?.includes(key))) {
 						undeclared.push(
 							`${site.file}:${site.line} — no action of [${actions.join(', ')}] declares '${key}'`
@@ -858,50 +626,7 @@ describe('audit meta keys are frozen per action name', () => {
 		expect(undeclared).toEqual([]);
 	});
 
-	/**
-	 * Keys only an operation publishes: a person's confirmation is recorded on the operation's own
-	 * event.
-	 */
-	const OPERATION_ONLY_KEYS = ['confirmedVia', 'confirmedBy', 'pendingActionId'];
-
-	it('C — declares exactly what each of the ten content editors publishes', () => {
-		const problems: string[] = [];
-
-		for (const editor of editors) {
-			if (editor.kind !== 'meta') continue;
-
-			for (const action of editorActions(editor)) {
-				const keys = declared(action);
-				if (keys === undefined) {
-					problems.push(`${editor.file} — action '${action}' is not in META_KEYS`);
-					continue;
-				}
-
-				for (const field of editor.emitted) {
-					if (!keys.includes(field)) {
-						problems.push(
-							`${editor.file} — '${action}' does not declare '${field}', which this editor ` +
-								'publishes. Add it to META_KEYS, or stop publishing it.'
-						);
-					}
-				}
-
-				for (const key of keys) {
-					if (OPERATION_ONLY_KEYS.includes(key)) continue;
-					if (!editor.emitted.includes(key)) {
-						problems.push(
-							`${editor.file} — '${action}' declares '${key}', which this editor no longer ` +
-								'publishes. Remove the declaration.'
-						);
-					}
-				}
-			}
-		}
-
-		expect(problems).toEqual([]);
-	});
-
-	it('D — declares no action name and no key that nothing emits', () => {
+	it('C — declares no action name and no key that nothing emits', () => {
 		const emitted = new Set<string>();
 		const keysSeen = new Map<string, Set<string>>();
 
@@ -912,7 +637,7 @@ describe('audit meta keys are frozen per action name', () => {
 		};
 
 		for (const site of sites) {
-			for (const action of actionsFor(site, editors)) {
+			for (const action of actionsFor(site)) {
 				emitted.add(action);
 				for (const key of site.keys) note(action, key);
 
@@ -920,16 +645,8 @@ describe('audit meta keys are frozen per action name', () => {
 					const entry = UNRESOLVED_META.find(
 						(candidate) => candidate.file === site.file && candidate.expr === expr
 					);
-					if (!entry || entry.resolvedBy) continue;
-					const keys = entry.schema ? schemaKeys(entry.schema) : [...(entry.keys ?? [])];
-					for (const key of keys) note(action, key);
+					for (const key of entry?.keys ?? []) note(action, key);
 				}
-			}
-		}
-
-		for (const editor of editors) {
-			for (const action of editorActions(editor)) {
-				for (const key of editor.emitted) note(action, key);
 			}
 		}
 
@@ -951,7 +668,7 @@ describe('audit meta keys are frozen per action name', () => {
 	});
 
 	/** A withhold for a key nobody declares silently does nothing. */
-	it('E — withholds only keys the same action declares', () => {
+	it('D — withholds only keys the same action declares', () => {
 		const problems: string[] = [];
 
 		for (const [action, withheld] of Object.entries(WITHHELD_META_KEYS)) {
@@ -982,7 +699,7 @@ describe('audit meta keys are frozen per action name', () => {
 		expect(problems).toEqual([]);
 	});
 
-	it('E — still withholds the staff IdP claims and the IdP error description', () => {
+	it('D — still withholds the staff IdP claims and the IdP error description', () => {
 		expect([...(WITHHELD_META_KEYS['staff.login.denied'] ?? [])].sort()).toEqual([
 			'email',
 			'groups',

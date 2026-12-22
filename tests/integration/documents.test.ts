@@ -168,7 +168,7 @@ describe('document repository', () => {
 		const edited = new Date('2026-03-01T00:00:00Z');
 		await db
 			.update(documentTable)
-			.set({ updatedAt: edited })
+			.set({ contentChangedAt: edited })
 			.where(eq(documentTable.id, documentId));
 
 		const listed = async () =>

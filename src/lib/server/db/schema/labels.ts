@@ -6,6 +6,7 @@ import { servicePrincipal } from './service-principals';
 export const label = pgTable('label', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	key: text('key').notNull().unique(),
+	name: text('name').notNull(),
 	description: text('description'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });

@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
+import { redirectUri } from '#lib/server/auth/oidc.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { createScimSecret, listScimSecrets, revokeScimSecret } from '#lib/server/scim/secret.ts';
@@ -14,11 +15,25 @@ const requireAdmin = (locals: App.Locals) =>
 export const load: PageServerLoad = async ({ locals }) => {
 	requireAdmin(locals);
 
-	const { baseUrl, scim } = getConfig();
+	const { baseUrl, scim, oidc } = getConfig();
+	const secrets = await listScimSecrets(getDb());
 	return {
+		// `clientSecret` is left out on purpose: whatever is here reaches the page's data.
+		idp: {
+			issuer: oidc.issuer,
+			clientId: oidc.clientId,
+			redirectUri: redirectUri(),
+			scopes: oidc.scopes,
+			usernameClaim: oidc.usernameClaim,
+			groupsClaim: oidc.groupsClaim,
+			adminGroup: oidc.adminGroup,
+			approverGroup: oidc.approverGroup ?? null,
+			contributorGroup: oidc.contributorGroup ?? null
+		},
 		scimEnabled: scim.enabled,
-		scimUrl: `${baseUrl}/auth/scim`,
-		secrets: await listScimSecrets(getDb())
+		// Live secrets are listed while SCIM is off too: they work again the moment it is turned on.
+		scimUrl: scim.enabled ? `${baseUrl}/auth/scim` : null,
+		secrets: scim.enabled ? secrets : secrets.filter((secret) => !secret.revokedAt)
 	};
 };
 
@@ -27,6 +42,9 @@ const secretId = z.string().uuid();
 export const actions: Actions = {
 	createSecret: async ({ locals }) => {
 		const staff = requireAdmin(locals);
+
+		// A crafted POST must not mint a secret while SCIM is off.
+		if (!getConfig().scim.enabled) error(404);
 
 		const created = await createScimSecret(getDb(), { staffId: staff.id });
 		if (created === 'limit') {

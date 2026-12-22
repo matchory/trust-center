@@ -27,7 +27,7 @@ import { blankPdf } from '../helpers/pdf';
 const suffix = Date.now().toString(36);
 
 async function createDocument(page: Page, slug: string, tier?: string): Promise<void> {
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Kategorie ${slug}`);
 	await page.getByTestId('category-name-en').fill(`Category ${slug}`);
 	await page.getByTestId('category-create').click();
@@ -46,7 +46,7 @@ test('a category is refused without a name in the default locale', async ({ page
 	await signInAsAdmin(page);
 	const slug = `unnamed-${suffix}`;
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-en').fill('Reports');
 	await submitAndWait(page, 'category-create', '?/create');
 	await expect(page.getByTestId('error-category-name')).toBeVisible();
@@ -55,9 +55,10 @@ test('a category is refused without a name in the default locale', async ({ page
 	await submitAndWait(page, 'category-create', '?/create');
 	await expect(page.getByTestId(`category-row-${slug}`)).toContainText(slug);
 
-	await page.getByTestId(`category-${slug}-name-de`).fill('');
-	await submitAndWait(page, `category-save-${slug}`, '?/update');
-	await expect(page.getByTestId(`error-category-name-${slug}`)).toBeVisible();
+	await page.getByTestId(`category-row-${slug}`).getByRole('link').click();
+	await page.getByTestId('category-name-de').fill('');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(page.getByTestId('error-category-name')).toBeVisible();
 });
 
 test('a category saved without any name is flagged on the list', async ({ page }) => {
@@ -84,7 +85,7 @@ test('a category saved without any name is flagged on the list', async ({ page }
 test('an admin can create a category, a document, and publish it', async ({ page }) => {
 	await signInAsAdmin(page);
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Zertifikate ${suffix}`);
 	await page.getByTestId('category-name-en').fill('Certificates');
 	await page.getByTestId('category-create').click();

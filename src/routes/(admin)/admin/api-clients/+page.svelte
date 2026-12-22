@@ -3,11 +3,13 @@
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
-	import Notice from '#lib/components/ui/Notice.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import { apiScopeLabel } from '#lib/admin/words.ts';
+	import { isScope } from '#lib/scopes.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import ApiOffNotice from './ApiOffNotice.svelte';
 	import type { PageData, PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -22,22 +24,12 @@
 			variant="primary"
 			data-testid="api-client-new"
 		>
-			{m.admin_api_client_new()}
+			{m.admin_new()}
 		</Button>
 	{/snippet}
 </PageHeader>
 
-{#if !data.apiEnabled}
-	<div class="mb-6 max-w-prose">
-		<Notice
-			tone="warn"
-			title={m.admin_api_clients_api_off_title()}
-			data-testid="api-clients-api-off"
-		>
-			{m.admin_api_clients_api_off()}
-		</Notice>
-	</div>
-{/if}
+<ApiOffNotice enabled={data.apiEnabled} />
 
 {#snippet nameCell(row: Row)}
 	<a
@@ -49,12 +41,14 @@
 	</a>
 {/snippet}
 
-{#snippet clientIdCell(row: Row)}<span class="font-mono text-sm break-all">
+{#snippet clientIdCell(row: Row)}<span class="font-mono text-sm wrap-anywhere">
 		{row.clientId}
 	</span>{/snippet}
 
 {#snippet scopesCell(row: Row)}
-	<span class="font-mono text-sm">{row.scopes.join(', ') || '—'}</span>
+	<span class="text-sm">
+		{row.scopes.map((scope) => (isScope(scope) ? apiScopeLabel(scope) : scope)).join(', ') || '—'}
+	</span>
 {/snippet}
 
 {#snippet credentialsCell(row: Row)}{row.liveCredentials}{/snippet}
@@ -70,9 +64,19 @@
 {/snippet}
 
 {#if data.principals.length === 0}
-	<div data-testid="api-clients-empty" class="rounded-md border border-line bg-panel">
-		<EmptyState message={m.admin_api_clients_empty()} />
-	</div>
+	<EmptyState
+		data-testid="api-clients-empty"
+		title={m.admin_api_clients_empty_title()}
+		message={m.admin_api_clients_empty_message()}
+	>
+		<Button
+			variant="secondary"
+			href={localizePath('/admin/api-clients/new', data.locale)}
+			data-testid="api-clients-empty-create"
+		>
+			{m.admin_api_clients_empty_action()}
+		</Button>
+	</EmptyState>
 {:else}
 	<DataTable
 		rows={data.principals}
@@ -91,7 +95,12 @@
 				hideBelow: 'lg',
 				cell: clientIdCell
 			},
-			{ key: 'scopes', header: m.admin_api_client_scopes(), cell: scopesCell },
+			{
+				key: 'scopes',
+				header: m.admin_api_client_scopes(),
+				hideBelow: 'md',
+				cell: scopesCell
+			},
 			{
 				key: 'credentials',
 				header: m.admin_api_client_live_credentials(),
@@ -102,6 +111,7 @@
 			{
 				key: 'lastCall',
 				header: m.admin_api_client_last_call(),
+				hideBelow: 'md',
 				cell: lastCallCell,
 				sortValue: (row) => row.lastCallAt?.getTime() ?? 0
 			},

@@ -35,7 +35,7 @@ test.afterAll(async () => {
 async function emptyDocument(page: import('@playwright/test').Page): Promise<string> {
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
-	await gotoAdmin(page, '/de/admin/documents/categories');
+	await gotoAdmin(page, '/de/admin/documents/categories?new');
 	await page.getByTestId('category-name-de').fill(`Kategorie ${stamp}`);
 	await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 	await submitAndWait(page, 'category-create', '?/create');
@@ -142,7 +142,7 @@ test('a name somebody already used gets the next free address rather than 500ing
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
 	for (const name of [`dupe-cat-${stamp}`, `dupe-cat-${stamp}`]) {
-		await gotoAdmin(page, '/de/admin/documents/categories');
+		await gotoAdmin(page, '/de/admin/documents/categories?new');
 		await page.getByTestId('category-name-de').fill(name);
 		await page.getByTestId('category-name-en').fill(`Category ${stamp}`);
 		await submitAndWait(page, 'category-create', '?/create');

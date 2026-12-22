@@ -186,9 +186,12 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		);
 	}
 
-	if (agentRefused(route.path, event.route.id, getConfig())) {
-		return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
-	}
+	// A signed-in person's read of the Agents page gets the page's own 404 instead.
+	const agentsOff = agentRefused(route.path, event.route.id, getConfig());
+	const consoleAgentsRead =
+		event.route.id === '/(admin)/admin/agents' &&
+		(event.request.method === 'GET' || event.request.method === 'HEAD');
+	if (agentsOff && !consoleAgentsRead) return agentSurfaceNotFound();
 
 	const corsMethods = agentCorsMethods(event.route.id);
 	if (corsMethods && event.request.method === 'OPTIONS') return agentPreflight(corsMethods);
@@ -228,6 +231,8 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 		}
 	}
+
+	if (agentsOff && !event.locals.staff) return agentSurfaceNotFound();
 
 	// Form actions and `+server.ts` run without the layout's load. By route, as an escaped path slips
 	// past.
@@ -354,6 +359,10 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 
 		return response;
 	});
+}
+
+function agentSurfaceNotFound(): Response {
+	return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 }
 
 export const handle: Handle = async (input) => {

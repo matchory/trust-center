@@ -17,6 +17,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		// The page answers 404 while both agent switches are off.
+		MCP_ENABLED: 'true',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'agents-review-action-'))
 	});
 });

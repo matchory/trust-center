@@ -30,9 +30,11 @@ test.afterAll(async () => {
 });
 
 async function createLabelViaAdmin(page: Page, key: string): Promise<void> {
-	await gotoAdmin(page, '/de/admin/labels');
+	await gotoAdmin(page, '/de/admin/labels?new');
+	await page.getByTestId('label-name').fill(key);
 	await page.getByTestId('label-key').fill(key);
 	await submitAndWait(page, 'label-create', '?/create');
+	await expect(page.getByTestId('label-key-shown')).toHaveText(key);
 }
 
 async function requestAndVerify(page: Page, domain: string): Promise<string | undefined> {
@@ -163,4 +165,51 @@ test('refuses a facts call from an activity:read token', async ({ page, request 
 		data: { pattern: 'acme.example', labels: [] }
 	});
 	expect(response.status()).toBe(403);
+});
+
+test('deleting a fact says which rules it stops meeting, then removes it', async ({
+	page,
+	request
+}) => {
+	await signInAsAdmin(page);
+
+	const stamp = randomUUID().slice(0, 8);
+	const key = `gone-${stamp}`;
+	const pattern = `${stamp}.example`;
+	await createLabelViaAdmin(page, key);
+	const { token } = await createApiClientViaAdmin(page, ['facts:write'], { labelKeys: [key] });
+	const asserted = await request.put('/api/v2/facts', {
+		headers: { authorization: `Bearer ${token}` },
+		data: { pattern, labels: [key] }
+	});
+	expect(asserted.status()).toBe(200);
+	// A second row, for focus to go to once the first is gone.
+	const other = await request.put('/api/v2/facts', {
+		headers: { authorization: `Bearer ${token}` },
+		data: { pattern: `other-${pattern}`, labels: [key] }
+	});
+	expect(other.status()).toBe(200);
+
+	await gotoAdmin(page, '/de/admin/facts');
+	const row = page.locator('[data-testid^="fact-row-"]').filter({
+		has: page.getByText(pattern, { exact: true })
+	});
+	await expect(row).toHaveCount(1);
+	const deleteId = (await row
+		.locator('summary[data-testid^="fact-delete-"]')
+		.getAttribute('data-testid'))!;
+
+	await page.getByTestId(deleteId).click();
+	await expect(row).toContainText(
+		`Adressen unter ${pattern} erfüllen Zugangsregeln, die das Merkmal ${key} verlangen, danach nicht mehr`
+	);
+	await submitAndWait(page, `${deleteId}-confirm`, '?/delete');
+	await expect(row).toHaveCount(0);
+	await expect(page.locator('summary[data-testid^="fact-delete-"]:focus')).toHaveCount(1);
+	await expect(page.getByTestId('admin-announcement')).toHaveText('„Löschen“ wurde ausgeführt.');
+
+	const read = await request.get(`/api/v2/facts?pattern=${pattern}`, {
+		headers: { authorization: `Bearer ${token}` }
+	});
+	expect(await read.json()).toMatchObject({ labels: [] });
 });

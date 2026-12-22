@@ -153,13 +153,16 @@ async function newCategory(): Promise<string> {
 	return row!.id;
 }
 
-async function newGroup(): Promise<string> {
+async function newGroup(names: Record<string, string> = {}): Promise<string> {
 	const { db, schema } = await modules();
 	const [row] = await db
 		.insert(schema.accessGroup)
 		.values({ slug: `ops-docs-grp-${randomUUID().slice(0, 8)}` })
 		.returning({ id: schema.accessGroup.id });
 	groups.push(row!.id);
+	for (const [locale, name] of Object.entries(names)) {
+		await db.insert(schema.accessGroupTranslation).values({ groupId: row!.id, locale, name });
+	}
 	return row!.id;
 }
 
@@ -234,6 +237,45 @@ describe('document operations', () => {
 			}
 		]);
 		expect(JSON.stringify(read)).not.toContain(stored.key);
+	});
+
+	it('dates a document for visitors by what they see, not by its groups', async () => {
+		const { db, schema } = await modules();
+		const id = await person();
+		const past = new Date('2026-01-01T00:00:00Z');
+		const created = await newDocument(inConsole(id), 'request');
+		const shownDate = async () => {
+			const [row] = await db
+				.select({ at: schema.document.contentChangedAt })
+				.from(schema.document)
+				.where(eq(schema.document.id, created.id));
+			await db
+				.update(schema.document)
+				.set({ contentChangedAt: past })
+				.where(eq(schema.document.id, created.id));
+			return row!.at;
+		};
+		const update = async (overrides: Record<string, unknown>) =>
+			run(
+				'documents.update',
+				inConsole(id),
+				updateInput(await get(inConsole(id), created.id), overrides)
+			);
+		await shownDate();
+
+		await update({ groupIds: [await newGroup()] });
+		expect(await shownDate()).toEqual(past);
+		await update({ slug: `${created.slug}-moved` });
+		expect((await shownDate()).getTime()).toBeGreaterThan(past.getTime());
+		await update({ tier: 'nda' });
+		expect((await shownDate()).getTime()).toBeGreaterThan(past.getTime());
+		const now = await get(inConsole(id), created.id);
+		await run('documents.set_translations', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: now.updatedAt,
+			translations: { de: { title: 'Neu' } }
+		});
+		expect((await shownDate()).getTime()).toBeGreaterThan(past.getTime());
 	});
 
 	it('update writes document.updated with groupIds, and sets the access groups', async () => {
@@ -327,7 +369,10 @@ describe('document operations', () => {
 		const { db, schema } = await modules();
 		const id = await person();
 		const agent = await agentOf(id);
-		const [a, b] = [await newGroup(), await newGroup()];
+		const [a, b] = [
+			await newGroup({ de: 'Kunden', en: 'Customers' }),
+			await newGroup({ de: 'Anwälte' })
+		];
 		const created = await newDocument(inConsole(id), 'nda');
 		await run('documents.update', inConsole(id), updateInput(created, { groupIds: [a] }));
 		await run('documents.set_status', inConsole(id), {
@@ -341,15 +386,19 @@ describe('document operations', () => {
 			run('documents.update', agent, updateInput(live, { groupIds: [a, b] }))
 		)) as { code: string; pendingActionId: string };
 		expect(refusal.code).toBe('confirmation_required');
-		const [bSlug] = await db
-			.select({ slug: schema.accessGroup.slug })
-			.from(schema.accessGroup)
-			.where(eq(schema.accessGroup.id, b));
 		const [pending] = await db
-			.select({ description: schema.pendingAction.description })
+			.select({
+				description: schema.pendingAction.description,
+				descriptions: schema.pendingAction.descriptions
+			})
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending!.description).toContain(bSlug!.slug);
+		expect(pending).toEqual({
+			description: `Set the access groups of the published document ${live.slug} to: “Anwälte”, “Customers”`,
+			descriptions: {
+				de: `Veröffentlichtes Dokument ${live.slug}: Dokumentgruppen festlegen auf „Anwälte“, „Kunden“`
+			}
+		});
 		expect(
 			await caught(
 				run(

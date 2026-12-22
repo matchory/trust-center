@@ -42,7 +42,7 @@ export async function portalLastUpdated(
 
 	const sources = [
 		db
-			.select({ at: max(document.updatedAt) })
+			.select({ at: max(document.contentChangedAt) })
 			.from(document)
 			.where(portalDocument()),
 		db

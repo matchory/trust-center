@@ -1,8 +1,10 @@
 import type { AccessRuleAction, ScopeTier } from '#lib/access-types.ts';
+import type { Scope } from '#lib/scopes.ts';
 import type { ControlStatus } from '#lib/content-types.ts';
 import type { AuditActor } from '#lib/server/audit/index.ts';
 import type { StaffRole } from '#lib/server/auth/roles.ts';
 import type { DeliveryStatus } from '#lib/server/egress/endpoints.ts';
+import type { EgressFormat, SinkName } from '#lib/server/db/schema/index.ts';
 import {
 	CONTROL_STATUS_TONE as PORTAL_CONTROL_TONE,
 	controlStatusLabel as portalControlStatusLabel
@@ -84,4 +86,34 @@ const DELIVERY: Record<DeliveryStatus, () => string> = {
 
 export function deliveryStatusLabel(status: DeliveryStatus): string {
 	return DELIVERY[status]();
+}
+
+const FORMAT: Record<EgressFormat, () => string> = {
+	generic: m.admin_integrations_format_generic,
+	teams: m.admin_integrations_format_teams
+};
+
+export function endpointFormatLabel(format: EgressFormat): string {
+	return FORMAT[format]();
+}
+
+const SINK: Record<SinkName, () => string> = {
+	s3: m.admin_auditsink_name_s3,
+	syslog: m.admin_auditsink_name_syslog
+};
+
+export function auditSinkLabel(sink: SinkName): string {
+	return SINK[sink]();
+}
+
+const SCOPE: Record<Scope, () => string> = {
+	'content:read': m.admin_api_client_scope_name_content_read,
+	'content:write': m.admin_api_client_scope_name_content_write,
+	'content:publish': m.admin_api_client_scope_name_content_publish,
+	'activity:read': m.admin_api_client_scope_name_activity_read,
+	'facts:write': m.admin_api_client_scope_name_facts_write
+};
+
+export function apiScopeLabel(scope: Scope): string {
+	return SCOPE[scope]();
 }

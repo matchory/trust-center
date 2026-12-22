@@ -1,5 +1,6 @@
-import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { fail } from '@sveltejs/kit';
+import { type AdminActionFailure, typedValues } from '#lib/server/admin/actions.ts';
+import { fail, redirect } from '@sveltejs/kit';
+import { localizePath } from '#lib/i18n/locale.ts';
 import { findSkippedEvents } from '#lib/server/auditsink/gaps.ts';
 import { auditSinkStatus } from '#lib/server/auditsink/status.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -12,7 +13,7 @@ import { requireAdmin } from './guard';
 import { parsePatterns } from './patterns';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	requireAdmin(locals);
 
 	const [endpoints, auditSink] = await Promise.all([
@@ -24,7 +25,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		endpoints,
 		auditSink,
 		formats: EGRESS_FORMATS,
-		egressEnabled: getConfig().egress.enabled
+		egressEnabled: getConfig().egress.enabled,
+		creating: url.searchParams.has('new')
 	};
 };
 
@@ -62,11 +64,11 @@ export const actions: Actions = {
 			);
 		} catch (cause) {
 			if (cause instanceof EndpointInvalid) {
-				return fail<AdminActionFailure>(400, { field: cause.field });
+				return fail<AdminActionFailure>(400, { field: cause.field, values: typedValues(form) });
 			}
 			throw cause;
 		}
 
-		return { saved: true };
+		redirect(303, localizePath('/admin/settings/integrations', event.locals.locale));
 	}
 };

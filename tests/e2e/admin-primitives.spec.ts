@@ -74,12 +74,14 @@ test.describe('with JavaScript disabled', () => {
 test('a filter matching nothing keeps the header and says so', async ({ page }) => {
 	await signInAsAdmin(page);
 
-	await gotoAdmin(page, '/en/admin/labels');
+	await gotoAdmin(page, '/en/admin/labels?new');
 
 	const key = `empty-${randomUUID().slice(0, 8)}`;
+	await page.getByTestId('label-name').fill(key);
 	await page.getByTestId('label-key').fill(key);
 	await submitAndWait(page, 'label-create', '?/create');
 
+	await gotoAdmin(page, '/en/admin/labels');
 	// The row, not the search box, which renders whether or not the create landed.
 	await expect(page.getByTestId(`label-row-${key}`)).toBeVisible();
 
@@ -185,7 +187,8 @@ test('a status badge stays on one line in German at 900px', async ({ page }) => 
 
 	const { path } = await createApiClientViaAdmin(page, ['activity:read']);
 	await gotoAdmin(page, path);
-	await page.locator('[data-testid^="credential-revoke-"]').click();
+	await page.locator('summary[data-testid^="credential-revoke-"]').click();
+	await page.locator('[data-testid^="credential-revoke-"][data-testid$="-confirm"]').click();
 
 	const badge = page.locator('[data-testid^="credential-state-"]').first();
 	await expect(badge).toHaveText('Widerrufen');

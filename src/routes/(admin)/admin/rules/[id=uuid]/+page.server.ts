@@ -8,10 +8,11 @@ import {
 	updateRule
 } from '#lib/server/access/rules.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
-import { saveMetaAction } from '#lib/server/admin/actions.ts';
+import { duplicateFail, invalidFail } from '#lib/server/admin/actions.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { ruleAuditMeta } from '../audit-meta';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -23,14 +24,31 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions: Actions = {
-	saveMeta: saveMetaAction({
-		type: 'access_rule',
-		schema: ruleSchema,
-		read: ruleFromForm,
-		update: (db, id, data) => updateRule(db, id, data),
-		meta: ruleAuditMeta,
-		fallbackField: 'pattern'
-	}),
+	saveMeta: async (event) => {
+		const parsed = ruleSchema.safeParse(ruleFromForm(await readForm(event.request)));
+		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
+
+		let found: boolean;
+		try {
+			found = await getDb().transaction(async (tx) => {
+				if (!(await updateRule(tx, event.params.id, parsed.data))) return false;
+				await recordEvent(tx, {
+					action: 'access_rule.updated',
+					actor: { type: 'staff', id: event.locals.staff!.id },
+					subjectType: 'access_rule',
+					subjectId: event.params.id,
+					ip: clientIp(event) ?? undefined,
+					meta: ruleAuditMeta(parsed.data)
+				});
+				return true;
+			});
+		} catch (cause) {
+			return duplicateFail(cause, 'pattern');
+		}
+		if (!found) error(404, 'Rule not found');
+
+		return { saved: true };
+	},
 
 	remove: async (event) => {
 		const db = getDb();

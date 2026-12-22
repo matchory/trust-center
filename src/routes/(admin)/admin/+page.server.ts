@@ -17,7 +17,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const segment = parseRequestSegment(url.searchParams.get('requests'));
 
 	const [snapshot, requests] = await Promise.all([
-		overviewSnapshot(db, { locales, staffId: locals.staff!.id }),
+		overviewSnapshot(db, { locales, locale: locals.locale, staffId: locals.staff!.id }),
 		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 })
 	]);
 

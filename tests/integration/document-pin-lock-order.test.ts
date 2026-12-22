@@ -264,3 +264,65 @@ it('a reorder and an access request naming two of its documents at once never de
 	expectNoDeadlock(results);
 	expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
 });
+
+it('saving a group and an access request naming two of its documents at once never deadlock', async () => {
+	const { changeGroupMembers, createGroup, deleteGroup } =
+		await import('../../src/lib/server/access/groups');
+	const { updateDocument } = await import('../../src/lib/server/content/documents');
+	const { submitRequest } = await import('../../src/lib/server/access/requests');
+	const { ids } = await threeDocuments();
+	const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 });
+	for (const id of ids) await updateDocument(one, id, { status: 'published', tier: 'request' });
+	const [low, held, high] = [...ids].sort() as [string, string, string];
+	const results = await interleaved(
+		held,
+		() => one.transaction((tx) => changeGroupMembers(tx, groupId, ids, [])),
+		async () => {
+			const { requestId } = await submitRequest(two, {
+				email: 'lock-group@acme.example',
+				name: 'Lock',
+				company: 'Acme',
+				justification: null,
+				locale: 'en',
+				tiers: [],
+				documentIds: [high, low],
+				linkTtlMinutes: 60
+			});
+			requests.push(requestId);
+		}
+	);
+	await deleteGroup(one, groupId);
+	expectNoDeadlock(results);
+	expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+});
+
+it('a document saved with the groups it has does not hold up the delete of one', async () => {
+	const { createGroup, deleteGroup, setDocumentGroups } =
+		await import('../../src/lib/server/access/groups');
+	const { ids } = await threeDocuments();
+	const groups = await Promise.all(
+		[0, 1].map(() => createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 }))
+	);
+	await setDocumentGroups(one, ids[0]!, groups);
+
+	let saved!: () => void;
+	const isSaved = new Promise<void>((resolve) => (saved = resolve));
+	let release!: () => void;
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const saving = one.transaction(async (tx) => {
+		await setDocumentGroups(tx, ids[0]!, groups);
+		saved();
+		await released;
+	});
+	await isSaved;
+	try {
+		await two.transaction(async (tx) => {
+			await tx.execute(sql`SET LOCAL lock_timeout = '1s'`);
+			expect(await deleteGroup(tx, groups[0]!)).toBe(true);
+		});
+	} finally {
+		release();
+		await saving;
+	}
+	await deleteGroup(one, groups[1]!);
+});

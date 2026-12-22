@@ -52,6 +52,10 @@ export const document = pgTable(
 		pinPosition: integer('pin_position'),
 		// Not `updated_at`: moving that would turn every open editor's save stale.
 		homeChangedAt: timestamp('home_changed_at', { withTimezone: true }),
+		// What visitors are told. `updated_at` also moves with the groups, which they do not see.
+		contentChangedAt: timestamp('content_changed_at', { withTimezone: true })
+			.notNull()
+			.defaultNow(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},

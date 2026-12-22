@@ -22,9 +22,12 @@ export async function writeOrder(
 		.where(and(sql`${table.id} = ANY(${sql.param([...ids])}::uuid[])`, within));
 }
 
-/** The place after the last one, among the rows of a parent where there is one. */
+/**
+ * The place after the last one, among the rows of a parent where there is one. Capped, as a client
+ * could once store the largest integer, and one more would refuse every new row.
+ */
 export const lastPosition = (position: PgColumn, parent?: PgColumn, parentId?: string) =>
-	sql<number>`(SELECT coalesce(max(${position}) + 1, 0) FROM ${position.table}${
+	sql<number>`(SELECT least(coalesce(max(${position}), -1), 2147483646) + 1 FROM ${position.table}${
 		parent ? sql` WHERE ${eq(parent, parentId)}` : sql``
 	})`;
 

@@ -27,19 +27,21 @@
 	"admin_agents_blocked_since": "getrennt am {date}",
 	"admin_agents_confirm": "Bestätigen",
 	"admin_agents_connected": "Verbundene Agenten",
+	"admin_agents_empty_message": "Ein Agent arbeitet in Ihrem Namen, mit Ihrer Rolle oder weniger.",
+	"admin_agents_empty_title": "Noch keine Agenten verbunden",
 	"admin_agents_intro": "Ein Agent handelt in Ihrem Namen, mit der daneben angezeigten Rolle und nie mit mehr Rechten als Sie selbst.",
 	"admin_agents_intro_confirm": "Manche Änderungen, etwa Veröffentlichen oder Zurückziehen, warten hier auf Ihre Bestätigung.",
 	"admin_agents_issuer": "Automatisch vom Claude-Workspace Ihrer Organisation verbunden ({issuer})",
 	"admin_agents_last_used": "zuletzt genutzt am {date}",
 	"admin_agents_never_used": "noch nie genutzt",
-	"admin_agents_none": "Es sind keine Agenten verbunden.",
 	"admin_agents_pending": "Zur Bestätigung",
 	"admin_agents_pending_body": "Vorgeschlagener Text ({locale})",
+	"admin_agents_pending_empty_message": "Änderungen, die ein Agent nicht allein vornehmen darf, warten hier auf Sie.",
 	"admin_agents_pending_field": "Vorgeschlagen: {field} ({locale})",
 	"admin_agents_pending_failed": "Die Änderung ließ sich nicht durchführen ({reason}). Bitten Sie den Agenten, es erneut zu versuchen.",
 	"admin_agents_pending_outdated": "Diese Anfrage stammt aus der Zeit vor einer Aktualisierung des Trust Centers und lässt sich nicht mehr so ausführen, wie sie gestellt wurde. Es wurde nichts geändert. Bitten Sie den Agenten, sie neu zu stellen.",
 	"admin_agents_pending_from": "Angefragt von {host} am {date}",
-	"admin_agents_pending_none": "Nichts zu bestätigen.",
+	"admin_agents_pending_none": "Nichts zu bestätigen",
 	"admin_agents_reallow": "Wieder erlauben",
 	"admin_agents_reallow_admin_only": "Sie haben diese Verbindung nicht getrennt, deshalb kann nur ein Admin sie wieder erlauben.",
 	"admin_agents_reject": "Ablehnen",
@@ -160,7 +162,6 @@
 	"admin_api_client_limit": "Ein Client kann höchstens zwei gültige Zugangsschlüssel haben. Widerrufen Sie zuerst einen.",
 	"admin_api_client_live_credentials": "Gültige Zugangsschlüssel",
 	"admin_api_client_name": "Name",
-	"admin_api_client_new": "Neuer API-Client",
 	"admin_api_client_no_call": "Noch kein Aufruf",
 	"admin_api_client_no_delete": "Ein API-Client wird nie gelöscht: Das Audit-Protokoll nennt ihn auf Dauer. Deaktivieren Sie ihn stattdessen.",
 	"admin_api_client_no_sign_in": "Noch nicht angemeldet",
@@ -172,7 +173,6 @@
 	"admin_api_client_scope_facts": "Merkmale für Domains melden, beschränkt auf die unten gewählten.",
 	"admin_api_client_secret_kind": "Art des Secrets",
 	"admin_api_client_saved": "Gespeichert",
-	"admin_api_client_scope_nothing": "Noch keine Operationen.",
 	"admin_api_client_scopes": "Scopes",
 	"admin_api_client_scopes_hint": "Änderungen an den Scopes gelten ab dem nächsten Aufruf des Clients.",
 	"admin_api_client_secret_shown_once": "Kopieren Sie es jetzt. Gespeichert wird nur ein Fingerabdruck, es kann nicht erneut angezeigt werden; ein verlorenes Secret muss durch ein neues ersetzt werden.",
@@ -181,7 +181,9 @@
 	"admin_api_client_strong_unconfirmed": "Setzen Sie den Haken, um zu bestätigen, dass dieser Client veröffentlichen darf, ohne dass jemand es bestätigt.",
 	"admin_api_clients_api_off": "Die Inhalts-API ist in dieser Installation ausgeschaltet, bis API_ENABLED gesetzt ist. Clients mit festem Secret können weiterhin den Aktivitäts-Feed lesen und Merkmale melden.",
 	"admin_api_clients_api_off_title": "Die Inhalts-API ist aus",
-	"admin_api_clients_empty": "Noch keine API-Clients.",
+	"admin_api_clients_empty_action": "Ersten API-Client anlegen",
+	"admin_api_clients_empty_message": "Ein API-Client ist der Zugang eines Systems ohne Person dahinter, etwa um Angaben zu melden oder Ereignisse zu lesen.",
+	"admin_api_clients_empty_title": "Noch keine API-Clients",
 	"admin_api_clients_intro": "Integrationen, die sich selbstständig mit einem Secret oder einem Schlüssel anmelden und innerhalb der vergebenen Scopes handeln.",
 	"admin_audit_empty_message": "Änderungen, Entscheidungen und Downloads werden hier festgehalten.",
 	"admin_audit_empty_title": "Noch keine Ereignisse",
@@ -190,6 +192,10 @@
 	"admin_certifications_empty_action": "Erste Zertifizierung anlegen",
 	"admin_certifications_empty_message": "Zertifizierungen zeigen Besuchenden, nach welchen Standards Sie geprüft sind.",
 	"admin_certifications_empty_title": "Noch keine Zertifizierungen",
+	"admin_control_groups_empty_message": "Gruppen gliedern die Maßnahmen im Portal.",
+	"admin_control_groups_empty_title": "Noch keine Maßnahmengruppen",
+	"admin_document_categories_empty_message": "Kategorien gliedern die Dokumente im Portal.",
+	"admin_document_categories_empty_title": "Noch keine Kategorien",
 	"admin_documents_empty_action": "Erstes Dokument anlegen",
 	"admin_documents_empty_message": "Dokumente sind Ihre Nachweise: öffentlich zum Herunterladen oder auf Anfrage.",
 	"admin_documents_empty_title": "Noch keine Dokumente",
@@ -208,6 +214,13 @@
 	"admin_documents_no_category_title": "Zuerst eine Kategorie anlegen",
 	"admin_documents_no_category_message": "Jedes Dokument steht in einer Kategorie, und es gibt noch keine. Kategorien gliedern die Dokumente im Portal.",
 	"admin_documents_no_category_action": "Kategorie anlegen",
+	"admin_endpoints_empty_message": "Ein Endpunkt erhält die Ereignisse, die zu seinen Mustern passen, zum Beispiel in einem Teams-Kanal.",
+	"admin_endpoints_empty_title": "Noch keine Endpunkte",
+	"admin_facts_empty_action": "API-Client anlegen",
+	"admin_facts_empty_message": "Angaben melden externe Systeme als API-Clients; eine Angabe gibt einer Domain ein Merkmal.",
+	"admin_facts_empty_title": "Noch keine Angaben",
+	"admin_faq_categories_empty_message": "Kategorien gliedern die häufigen Fragen im Portal.",
+	"admin_faq_categories_empty_title": "Noch keine Kategorien",
 	"admin_faq_empty_action": "Erste Antwort anlegen",
 	"admin_faq_empty_message": "Antworten dienen den häufigen Fragen im Portal und den Fragebögen, die Sie ausfüllen.",
 	"admin_faq_empty_title": "Noch keine Antworten",
@@ -241,6 +254,10 @@
 	"admin_grants_empty_action": "Jemanden einladen",
 	"admin_grants_empty_message": "Eine Freigabe gibt einer Person Zugang zu geschützten Dokumenten, nach einer Anfrage oder auf Einladung.",
 	"admin_grants_empty_title": "Noch keine Freigaben",
+	"admin_groups_empty_message": "Eine Dokumentgruppe fasst Dokumente zusammen, die Sie gemeinsam freigeben.",
+	"admin_groups_empty_title": "Noch keine Dokumentgruppen",
+	"admin_labels_empty_message": "Ein Merkmal ordnet eine Domain ein, etwa als Kunde, und eine Zugangsregel kann es verlangen.",
+	"admin_labels_empty_title": "Noch keine Merkmale",
 	"admin_library_empty_message": "Hier finden Sie die Antworten Ihres Teams, um Fragebögen auszufüllen.",
 	"admin_library_empty_title": "Noch keine Antworten",
 	"admin_menu": "Menü",
@@ -476,8 +493,82 @@
 	"admin_categories": "Kategorien",
 	"admin_category": "Kategorie",
 	"admin_category_name_required": "Bitte geben Sie einen Namen auf {language} ein.",
+	"admin_category_name_latin": "Verwenden Sie im Namen auf {language} mindestens einen lateinischen Buchstaben oder eine Ziffer.",
+	"admin_category_name_retry": "Jemand anderes hat gerade etwas mit demselben Namen angelegt. Bitte versuchen Sie es noch einmal.",
 	"admin_category_unnamed": "Diese Kategorie hat keinen Namen, deshalb werden ihre Dokumente im Portal nicht aufgeführt.",
 	"admin_faq_category_unnamed": "Diese Kategorie hat keinen Namen, deshalb werden ihre Antworten im Portal nicht aufgeführt.",
+	"admin_name_in": "Name auf {language}",
+	"admin_description_in": "Beschreibung auf {language}",
+	"admin_cancel": "Abbrechen",
+	"admin_category_holds": "Enthält",
+	"admin_category_languages": "Übersetzung",
+	"admin_category_name_missing": "Kein Name auf {languages}",
+	"admin_control_group_new": "Neue Maßnahmengruppe",
+	"admin_document_category_new": "Neue Kategorie",
+	"admin_answer_category_new": "Neue Kategorie",
+	"admin_placeholder_control_group_name": "Zugriffskontrolle",
+	"admin_placeholder_document_category_name": "Zertifikate",
+	"admin_placeholder_answer_category_name": "Datenschutz",
+	"admin_control_group_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} Maßnahme", "countPlural=other": "{count} Maßnahmen" }
+		}
+	],
+	"admin_document_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} Dokument", "countPlural=other": "{count} Dokumente" }
+		}
+	],
+	"admin_answer_category_held": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": { "countPlural=one": "{count} Antwort", "countPlural=other": "{count} Antworten" }
+		}
+	],
+	"admin_control_group_delete_sentence": "Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen.",
+	"admin_control_group_delete_confirm": "Die Maßnahmengruppe „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_control_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Diese Gruppe enthält {count} Maßnahme. Eine Gruppe lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Maßnahme einer anderen Gruppe zu oder löschen Sie sie.",
+				"countPlural=other": "Diese Gruppe enthält {count} Maßnahmen. Eine Gruppe lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Maßnahmen einer anderen Gruppe zu oder löschen Sie sie."
+			}
+		}
+	],
+	"admin_control_group_delete_refused": "Die Gruppe enthält inzwischen Maßnahmen und lässt sich deshalb nicht löschen.",
+	"admin_document_category_delete_sentence": "Gelöscht werden die Kategorie und ihre Namen in allen Sprachen.",
+	"admin_document_category_delete_confirm": "Die Kategorie „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_document_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Diese Kategorie enthält {count} Dokument. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie das Dokument einer anderen Kategorie zu oder löschen Sie es.",
+				"countPlural=other": "Diese Kategorie enthält {count} Dokumente. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Dokumente einer anderen Kategorie zu oder löschen Sie sie."
+			}
+		}
+	],
+	"admin_document_category_delete_refused": "Die Kategorie enthält inzwischen Dokumente und lässt sich deshalb nicht löschen.",
+	"admin_answer_category_delete_sentence": "Gelöscht werden die Kategorie und ihre Namen in allen Sprachen.",
+	"admin_answer_category_delete_confirm": "Die Kategorie „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_answer_category_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Diese Kategorie enthält {count} Antwort. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Antwort einer anderen Kategorie zu oder löschen Sie sie.",
+				"countPlural=other": "Diese Kategorie enthält {count} Antworten. Eine Kategorie lässt sich erst löschen, wenn sie leer ist: Ordnen Sie die Antworten einer anderen Kategorie zu oder löschen Sie sie."
+			}
+		}
+	],
+	"admin_answer_category_delete_refused": "Die Kategorie enthält inzwischen Antworten und lässt sich deshalb nicht löschen.",
 	"admin_certificate": "Zertifikat",
 	"admin_certificate_document": "Zertifikatsdokument",
 	"admin_certificate_document_hint": "Das Portal verlinkt es, solange das Dokument öffentlich und veröffentlicht ist und eine aktuelle Datei in der Sprache der Portalseite oder auf {language} hat.",
@@ -647,7 +738,6 @@
 	"admin_fact_asserted_at": "Gemeldet am",
 	"admin_fact_asserted_by": "Gemeldet von",
 	"admin_fact_no_rule": "Keine Zugangsregel setzt dieses Merkmal für diese Domain voraus. acme.example und *.acme.example gelten als verschiedene Domains.",
-	"admin_facts_empty": "Noch keine Angaben gemeldet.",
 	"admin_facts_intro": "Externe Systeme melden Angaben als API-Clients; hier lassen sich keine anlegen. Wenn Sie eine Angabe löschen, gilt das nur für Anfragen, die danach entschieden werden. Bestehende Freigaben bleiben.",
 	"admin_file_drop": "PDF hierher ziehen oder auswählen",
 	"admin_file_pages": [
@@ -682,8 +772,34 @@
 	"admin_grants_ended": "Beendet",
 	"admin_grants_expiring": "Bald ablaufend",
 	"admin_group_agreement": "Vereinbarung für die Dokumente",
-	"admin_group_description": "Beschreibung",
 	"admin_group_in_use": "Diese Dokumentgruppe lässt sich nicht löschen, solange eine Freigabe sie umfasst.",
+	"admin_group_new": "Neue Dokumentgruppe",
+	"admin_placeholder_group_name": "Sicherheitsnachweise",
+	"admin_group_agreement_gone": "Diese Vereinbarung gibt es nicht mehr. Bitte wählen Sie eine andere.",
+	"admin_group_members_none": "Diese Gruppe enthält noch keine Dokumente.",
+	"admin_group_member_gone": "„{name}“ wurde gelöscht, bevor Sie gespeichert haben, und ist deshalb nicht in dieser Gruppe.",
+	"admin_group_member_gone_unnamed": "Ein Dokument ohne Titel wurde gelöscht, bevor Sie gespeichert haben, und ist deshalb nicht in dieser Gruppe.",
+	"admin_group_delete_sentence": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen. Ihr {count} Dokument bleibt erhalten, nur nicht mehr in dieser Gruppe.",
+				"countPlural=other": "Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen. Ihre {count} Dokumente bleiben erhalten, nur nicht mehr in dieser Gruppe."
+			}
+		}
+	],
+	"admin_group_delete_confirm": "Die Dokumentgruppe „{name}“ löschen? Das lässt sich nicht rückgängig machen.",
+	"admin_group_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Freigabe umfasst diese Gruppe. Solange eine Freigabe sie umfasst, auch eine beendete, lässt sich die Gruppe nicht löschen.",
+				"countPlural=other": "{count} Freigaben umfassen diese Gruppe. Solange eine Freigabe sie umfasst, auch eine beendete, lässt sich die Gruppe nicht löschen."
+			}
+		}
+	],
 	"admin_group_members": "Dokumente in dieser Gruppe",
 	"admin_group_members_count": [
 		{
@@ -695,8 +811,19 @@
 			}
 		}
 	],
-	"admin_group_members_hint": "Einer Gruppe ordnen Sie ein Dokument auf seiner eigenen Seite zu.",
-	"admin_groups": "Dokumentgruppen",
+	"admin_group_running_grants_none": "Derzeit umfasst keine laufende Freigabe diese Gruppe.",
+	"admin_group_running_grants": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} laufende Freigabe umfasst diese Gruppe. Ihre Änderungen gelten für sie, sobald Sie speichern. Ein veröffentlichtes Dokument, das Sie hinzufügen, gibt sie frei, sobald eine dafür nötige Vereinbarung akzeptiert ist; ein entferntes gibt sie nicht mehr frei, außer sie umfasst es auf anderem Weg.",
+				"countPlural=other": "{count} laufende Freigaben umfassen diese Gruppe. Ihre Änderungen gelten für sie, sobald Sie speichern. Ein veröffentlichtes Dokument, das Sie hinzufügen, geben sie frei, sobald eine dafür nötige Vereinbarung akzeptiert ist; ein entferntes geben sie nicht mehr frei, außer sie umfassen es auf anderem Weg."
+			}
+		}
+	],
+	"admin_group_members_hint": "Welche Gruppen ein Dokument hat, lässt sich auch auf der Seite des Dokuments festlegen.",
+	"admin_group_members_add": "Dokument hinzufügen",
 	"admin_hosting_provider": "Hosting-Anbieter",
 	"admin_integrations": "Anbindungen",
 	"admin_integrations_delete": "Endpunkt löschen",
@@ -778,8 +905,35 @@
 	"admin_label_description": "Beschreibung",
 	"admin_label_in_use": "Eine Zugangsregel setzt dieses Merkmal noch voraus. Ändern Sie zuerst die Regel.",
 	"admin_label_key": "Schlüssel",
+	"admin_label_new": "Neues Merkmal",
 	"admin_label_key_hint": "Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche. Externe Systeme senden den Schlüssel genau so.",
-	"admin_labels_empty": "Noch keine Merkmale.",
+	"admin_label_delete_sentence": [
+		{
+			"declarations": ["input count", "input name", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "„{name}“ wird gelöscht, mit der {count} Angabe, die API-Clients dazu gemeldet haben. Das lässt sich nicht rückgängig machen. Sendet ein API-Client danach weiterhin den Schlüssel, wird sein ganzer Aufruf abgelehnt.",
+				"countPlural=other": "„{name}“ wird gelöscht, mit den {count} Angaben, die API-Clients dazu gemeldet haben. Das lässt sich nicht rückgängig machen. Sendet ein API-Client danach weiterhin den Schlüssel, wird sein ganzer Aufruf abgelehnt."
+			}
+		}
+	],
+	"admin_label_delete_confirm": "Endgültig löschen",
+	"admin_label_delete_blocked": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Zugangsregel verlangt dieses Merkmal. Solange eine Regel es verlangt, lässt es sich nicht löschen.",
+				"countPlural=other": "{count} Zugangsregeln verlangen dieses Merkmal. Solange eine Regel es verlangt, lässt es sich nicht löschen."
+			}
+		}
+	],
+	"admin_label_name_required": "Bitte geben Sie dem Merkmal einen Namen.",
+	"admin_label_key_derived_hint": "Leer lassen, dann wird er aus dem Namen gebildet. Kleinbuchstaben, Ziffern, Bindestriche und Unterstriche; externe Systeme senden ihn genau so, und er lässt sich später nicht ändern.",
+	"admin_label_key_taken": "Diesen Schlüssel hat schon ein anderes Merkmal. Bitte geben Sie einen anderen an.",
+	"admin_label_key_fixed": "Externe Systeme senden diesen Schlüssel, deshalb lässt er sich nicht ändern.",
+	"admin_placeholder_label_name": "Key Account",
+	"admin_fact_label": "Merkmal",
 	"admin_labels_intro": "Externe Systeme melden Merkmale zu einer Domain, und eine Zugangsregel kann ein Merkmal voraussetzen. Gemeldet werden können nur Merkmale, die hier angelegt sind.",
 	"admin_last_saved": "Zuletzt gespeichert am {at}",
 	"admin_library_search_label": "Nach Frage suchen",
@@ -823,7 +977,6 @@
 	"admin_new_update_title": "Neuer Beitrag",
 	"admin_no_entries": "Noch keine Einträge.",
 	"admin_no_matches": "Keine Treffer für {query}",
-	"admin_not_translated": "Nicht übersetzt",
 	"admin_note": "Notiz",
 	"admin_oauth_consent_approve": "Erlauben",
 	"admin_oauth_consent_blocked": "Ihre Verbindung mit diesem Agenten wurde getrennt. Er kann sich erst wieder verbinden, wenn die Verbindung auf der Seite „Agenten“ wieder erlaubt wird.",
@@ -872,14 +1025,15 @@
 	"admin_overview_waiting_oldest_hours": "Älteste: {hours} Std.",
 	"admin_overview_waiting_oldest_minutes": "Älteste: {minutes} Min.",
 	"admin_overview_waiting_oldest_moment": "Älteste: unter einer Minute",
-	"admin_position": "Reihenfolge",
 	"admin_placeholder_company": "Acme GmbH",
 	"admin_placeholder_contact_email": "kontakt@acme.example",
 	"admin_placeholder_dpa_url": "https://acme.example/avv",
+	"admin_placeholder_endpoint_url": "https://hooks.acme.example/trust-center",
 	"admin_placeholder_framework": "ISO/IEC 27001",
 	"admin_placeholder_framework_ref": "EKM-01",
 	"admin_placeholder_hosting_provider": "Amazon Web Services",
 	"admin_placeholder_imprint_url": "https://acme.example/impressum",
+	"admin_placeholder_label_key": "key-account",
 	"admin_placeholder_legal_entity": "Acme GmbH",
 	"admin_placeholder_posture_label": "Hosting",
 	"admin_placeholder_posture_url": "https://acme.example/sicherheit",
@@ -1221,8 +1375,6 @@
 	"admin_saved": "Gespeichert.",
 	"admin_scim_endpoint": "SCIM-Adresse",
 	"admin_scim_endpoint_hint": "Tragen Sie diese Adresse und ein Secret in den Bereitstellungseinstellungen Ihres Identitätsanbieters ein.",
-	"admin_scim_off": "Ihr Identitätsanbieter erreicht diese Installation per SCIM erst, wenn SCIM_ENABLED gesetzt ist.",
-	"admin_scim_off_title": "SCIM ist ausgeschaltet",
 	"admin_scim_secret_create": "Secret anlegen",
 	"admin_scim_secret_last_used": "Zuletzt verwendet",
 	"admin_scim_secret_limit": "Es sind bereits zwei Secrets gültig. Widerrufen Sie zuerst eines.",
@@ -1244,7 +1396,7 @@
 	],
 	"admin_scope_empty": "Nichts",
 	"admin_search": "Suchen",
-	"admin_sign_in_description": "Lassen Sie Ihren Identitätsanbieter den Konsolenzugang ausscheidender Personen sperren.",
+	"admin_sign_in_description": "Der Identitätsanbieter, der Personen in der Konsole anmeldet und, sofern SCIM eingeschaltet ist, den Zugang ausscheidender Personen beendet.",
 	"admin_sign_in_settings": "Anmeldung",
 	"admin_sign_out": "Abmelden",
 	"admin_slug": "Webadresse",
@@ -1392,7 +1544,7 @@
 	"admin_token_done": "Ich habe es gesichert",
 	"admin_token_expiry": "Läuft ab am",
 	"admin_token_labels": "Merkmale, die es melden darf",
-	"admin_token_labels_hint": "Gilt für facts:write. Der Client kann nur diese melden und zurücknehmen.",
+	"admin_token_labels_hint": "Der Client kann nur diese Merkmale melden und zurücknehmen.",
 	"admin_token_no_expiry": "Läuft nie ab",
 	"admin_token_state_active": "Aktiv",
 	"admin_translation_too_long": "Der Text in {locale} ist zu lang. Kürzen Sie jedes Feld auf höchstens 20.000 Zeichen.",
@@ -1525,6 +1677,11 @@
 	"audit_sentence_action_nda_acceptance_recorded": "{actor} stimmte einer Vereinbarung zu",
 	"audit_sentence_action_control_reordered": "{actor} ordnete die Maßnahmen neu, die {subject} enthält",
 	"audit_sentence_action_document_reordered": "{actor} ordnete die Dokumente neu, die {subject} enthält",
+	"audit_sentence_action_access_group_reordered": "{actor} änderte die Reihenfolge der Dokumentgruppen",
+	"audit_sentence_action_access_group_members_updated": "{actor} änderte, welche Dokumente {subject} enthält",
+	"audit_sentence_action_control_group_reordered": "{actor} änderte die Reihenfolge der Maßnahmengruppen",
+	"audit_sentence_action_document_category_reordered": "{actor} änderte die Reihenfolge der Dokumentkategorien",
+	"audit_sentence_action_answer_category_reordered": "{actor} änderte die Reihenfolge der FAQ-Kategorien",
 	"audit_sentence_action_posture_reordered": "{actor} legte fest, welche Aussagen die Startseite zeigt und in welcher Reihenfolge",
 	"audit_sentence_action_staff_login_denied": "{actor} versuchte sich anzumelden und wurde abgewiesen",
 	"audit_sentence_action_subprocessor_reordered": "{actor} änderte die Reihenfolge der Unterauftragsverarbeiter",
@@ -1965,9 +2122,12 @@
 	"pending_publish": "{item} veröffentlichen",
 	"pending_publish_everyone": "{item} für alle öffentlich zugänglich veröffentlichen",
 	"pending_quoted": "„{name}“",
+	"pending_reorder_answer_categories": "Kategorien der häufigen Fragen neu ordnen: {list}",
 	"pending_reorder_answers": "Antworten der Kategorie {label} neu ordnen: {list}",
 	"pending_reorder_certifications": "Zertifizierungen neu ordnen: {list}",
+	"pending_reorder_control_groups": "Maßnahmengruppen neu ordnen: {list}",
 	"pending_reorder_controls": "Maßnahmen der Gruppe {label} neu ordnen: {list}",
+	"pending_reorder_document_categories": "Dokumentkategorien neu ordnen: {list}",
 	"pending_reorder_documents": "Dokumente der Kategorie {label} neu ordnen: {list}",
 	"pending_reorder_subprocessors": "Unterauftragsverarbeiter neu ordnen: {list}",
 	"pending_subprocessor_end": "{item} zum {date} beenden: Ab diesem Tag führt das Portal ihn unter den ehemaligen Unterauftragsverarbeitern",
@@ -2350,6 +2510,23 @@
 	"update_kind_certification": "Zertifizierung",
 	"update_kind_document": "Dokument",
 	"update_kind_subprocessor": "Unterauftragsverarbeiter",
+	"admin_idp_title": "Identitätsanbieter",
+	"admin_idp_hint": "Diese Werte stammen aus der Umgebung dieser Installation (OIDC_ISSUER, OIDC_CLIENT_ID und die übrigen OIDC_-Variablen) und werden dort geändert, gefolgt von einem Neustart.",
+	"admin_idp_issuer": "Aussteller",
+	"admin_idp_client_id": "Client-ID",
+	"admin_idp_client_secret": "Client-Secret",
+	"admin_idp_client_secret_set": "Gesetzt (wird nie angezeigt)",
+	"admin_idp_redirect_uri": "Weiterleitungs-URL",
+	"admin_idp_redirect_uri_hint": "Tragen Sie diese Adresse beim Identitätsanbieter als Weiterleitungs-URL des Clients ein.",
+	"admin_idp_scopes": "Angeforderte Scopes",
+	"admin_idp_username_claim": "Claim für den Benutzernamen",
+	"admin_idp_groups_claim": "Claim für Gruppen",
+	"admin_idp_roles": "Rollen nach Gruppe",
+	"admin_idp_roles_hint": "Eine Rolle erhalten Personen über die Gruppe, die Ihr Identitätsanbieter für sie im Gruppen-Claim meldet.",
+	"admin_idp_group_not_set": "Nicht gesetzt: Über den Identitätsanbieter erhält niemand diese Rolle.",
+	"admin_scim_off_sentence": "SCIM ist auf dieser Installation ausgeschaltet. Eingeschaltet wird es mit SCIM_ENABLED=true in der Umgebung der Installation.",
+	"admin_scim_off_secrets": "Diese Secrets sind weiterhin gültig: Sobald SCIM eingeschaltet wird, geben sie wieder Zugriff auf die SCIM-Adresse. Widerrufen Sie, was nicht mehr gebraucht wird.",
+	"admin_scim_title": "SCIM",
 	"admin_address_added": "{addresses} hinzugefügt",
 	"admin_address_done": "Fertig",
 	"admin_address_duplicate": "{address} steht bereits in der Liste.",
@@ -2365,6 +2542,29 @@
 	"admin_invite_known": "Bereits bekannt; Name und Unternehmen bleiben wie gespeichert.",
 	"admin_placeholder_invite_email": "erika@acme.example",
 	"admin_placeholder_person_name": "Erika Mustermann",
+	"admin_integrations_format_generic": "Allgemeines JSON (signiert)",
+	"admin_integrations_format_teams": "Microsoft Teams",
+	"admin_auditsink_name_s3": "Objektspeicher (S3)",
+	"admin_auditsink_name_syslog": "Syslog-Server",
+	"admin_integrations_delivery": "Zustellung",
+	"admin_integrations_secret_panel": "Signatur und Test",
+	"admin_integrations_rotate_confirm": "Der neue Signaturschlüssel gilt sofort. Bis zur nächsten Erneuerung tragen Nachrichten zusätzlich eine Signatur mit dem bisherigen Schlüssel; danach besteht ein Empfänger, der noch den bisherigen prüft, keine Prüfung mehr.",
+	"admin_integrations_delete_confirm": "„{name}“ erhält danach keine Ereignisse mehr, und noch nicht zugestellte werden verworfen. Das lässt sich nicht rückgängig machen.",
+	"admin_agents_revoke_confirm": "{host} verliert diese Verbindung sofort und kann sich für diese Person erst wieder verbinden, wenn die Verbindung wieder erlaubt wird.",
+	"admin_api_client_scope_name_content_read": "Inhalte lesen",
+	"admin_api_client_scope_name_content_write": "Inhalte bearbeiten",
+	"admin_api_client_scope_name_content_publish": "Ohne Bestätigung veröffentlichen",
+	"admin_api_client_scope_name_activity_read": "Aktivitäten lesen",
+	"admin_api_client_scope_name_facts_write": "Merkmale melden",
+	"admin_api_client_scope_reads": "Liest {types}.",
+	"admin_api_client_scope_writes": "Legt an, ändert und löscht: {types}.",
+	"admin_api_client_scope_writes_only": "Legt an und ändert: {types}.",
+	"admin_api_client_scope_publishes": "Ändert ohne Bestätigung durch eine Person, was Besuchende sehen, Abonnenten erhalten oder Anfragende unterschreiben: {types}.",
+	"admin_api_client_scope_operations": "Die einzelnen Vorgänge ({count})",
+	"admin_api_client_type_answer_categories": "FAQ-Kategorien",
+	"admin_api_client_type_document_categories": "Dokumentkategorien",
+	"admin_api_client_labels_create": "Merkmale anlegen",
+	"admin_api_client_revoke_confirm": "Aufrufe mit diesem Zugang werden ab sofort abgelehnt, auch mit bereits ausgestellten Tokens. Das lässt sich nicht rückgängig machen.",
 	"admin_rule_delete_confirm": "Neue Anfragen von Adressen, die zu {pattern} passen, entscheidet diese Regel dann nicht mehr: Sie gehen an die nächste passende Regel oder zur Prüfung. Bereits entschiedene Anfragen bleiben, wie sie sind. Das lässt sich nicht rückgängig machen.",
 	"admin_agreement_default_template_empty": "Es ist noch keine Vereinbarung angelegt.",
 	"admin_agreement_default_template_create": "Vereinbarung anlegen",
@@ -2373,6 +2573,12 @@
 	"admin_file_choose": "Datei auswählen",
 	"admin_file_choose_other": "Andere Datei auswählen",
 	"admin_file_none": "Noch keine Datei gewählt",
+	"admin_scim_secret_revoke_confirm": "Ein Verzeichnis, das dieses Secret verwendet, kann ab sofort keine Konten mehr anlegen oder ändern. Das lässt sich nicht rückgängig machen.",
+	"admin_fact_delete_confirm": "Adressen unter {pattern} erfüllen Zugangsregeln, die das Merkmal {label} verlangen, danach nicht mehr durch diese Angabe, bis ein Client sie erneut meldet.",
+	"admin_agents_revoke_confirm_own": "{host} verliert diese Verbindung sofort. Sie können ihn danach jederzeit neu verbinden; er fragt dann wieder um Ihre Zustimmung.",
 	"admin_grant_revoke_confirm": "{email} kann ab sofort keine Dokumente dieser Freigabe mehr herunterladen. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
-	"admin_grant_revoke_waiting_confirm": "Der für {email} genehmigte Zugang beginnt nicht. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe."
+	"admin_grant_revoke_waiting_confirm": "Der für {email} genehmigte Zugang beginnt nicht. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
+	"admin_auditsink_gaps_off": "Die Archivierung ist ausgeschaltet; die Prüfung betrifft nur, was früher archiviert wurde.",
+	"admin_integrations_signature_panel": "Signatur",
+	"admin_integrations_test_panel": "Testereignis"
 }

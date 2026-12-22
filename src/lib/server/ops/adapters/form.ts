@@ -1,7 +1,7 @@
 import { error, fail, redirect, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { z } from 'zod';
-import type { AdminActionFailure } from '../../admin/actions';
+import { typedValues, type AdminActionFailure } from '../../admin/actions';
 import { getDb } from '../../db/instance';
 import { readForm } from '../../http/read-form';
 import { clientIp } from '../../http/client-ip';
@@ -108,6 +108,7 @@ interface FormActionOptions {
 		event: AdminEvent,
 		input: unknown
 	) => ActionFailure<AdminActionFailure> | void;
+	echo?: boolean;
 	fallbackField: string;
 }
 
@@ -123,11 +124,11 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 				opts.onNotFound(event);
 				return { saved: true };
 			}
-			if (opts.onFailure && cause instanceof OpError) {
-				const failure = opts.onFailure(cause, event, input);
-				if (failure) return failure;
-			}
-			return formFailure(cause, opts.fallbackField);
+			let failure: ActionFailure<AdminActionFailure> | void = undefined;
+			if (opts.onFailure && cause instanceof OpError) failure = opts.onFailure(cause, event, input);
+			failure ??= formFailure(cause, opts.fallbackField);
+			if (opts.echo) failure.data.values = typedValues(form);
+			return failure;
 		}
 		opts.onSuccess?.(result, event);
 		return { saved: true };

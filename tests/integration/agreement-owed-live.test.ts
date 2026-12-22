@@ -259,11 +259,7 @@ describe('the badge of a running grant one of whose agreements cannot be shown',
 	async function alsoCovers(grantId: string, templateId: string | null) {
 		const documentId = await seedDocument(db, { slug: `more-${short()}`, tier: 'request' });
 		created.documents.push(documentId);
-		const groupId = await createGroup(db, {
-			slug: `more-${short()}`,
-			position: 0,
-			ndaTemplateId: templateId
-		});
+		const groupId = await createGroup(db, { slug: `more-${short()}`, ndaTemplateId: templateId });
 		created.groups.push(groupId);
 		await setDocumentGroups(db, documentId, [groupId]);
 		await db.insert(accessGrantDocument).values({ grantId, documentId });

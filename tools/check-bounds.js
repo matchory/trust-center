@@ -326,6 +326,9 @@ export const NOT_STORED = [
 	},
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
 	{ fields: ['subprocessors.reorder:ids', 'subprocessors.reorder:expectedOrder'] },
+	{ fields: ['control_groups.reorder:ids', 'control_groups.reorder:expectedOrder'] },
+	{ fields: ['document_categories.reorder:ids', 'document_categories.reorder:expectedOrder'] },
+	{ fields: ['answer_categories.reorder:ids', 'answer_categories.reorder:expectedOrder'] },
 	// Stored as an object, never in a column.
 	{ fields: ['subprocessors.set_logo:logo.contentBase64'] },
 	// Positions and a published flag: no list is kept.

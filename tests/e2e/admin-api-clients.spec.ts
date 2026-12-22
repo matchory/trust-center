@@ -65,7 +65,9 @@ test('an admin registers a client, adds credentials within the limit and revokes
 
 	const row = page.locator('[data-testid^="credential-row-"]').first();
 	const credentialId = (await row.getAttribute('data-testid'))!.replace('credential-row-', '');
-	await submitAndWait(page, `credential-revoke-${credentialId}`, '?/revoke');
+	await page.getByTestId(`credential-revoke-${credentialId}`).click();
+	await expect(row).toContainText('Calls made with it are refused from now on');
+	await submitAndWait(page, `credential-revoke-${credentialId}-confirm`, '?/revoke');
 	await expect(page.getByTestId(`credential-state-${credentialId}`)).toContainText(/revoked/i);
 
 	await page.getByTestId('credential-secret-expires').fill('2020-01-01');
@@ -77,7 +79,12 @@ test('publishing needs its own confirmation, and disabling shows', async ({ page
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/en/admin/api-clients/${principalId}`);
 
+	await expect(page.getByTestId('api-client-scope-summary-content:read')).toHaveText(
+		/^Reads .*Controls.*\.$/
+	);
+	await expect(page.getByTestId('api-client-strong-confirm')).toBeHidden();
 	await page.getByTestId('api-client-scope-content:publish').check();
+	await expect(page.getByTestId('api-client-strong-confirm')).toBeVisible();
 	await submitAndWait(page, 'api-client-save', '?/update');
 	await expect(page.getByTestId('error-scopes')).toBeVisible();
 
@@ -89,9 +96,13 @@ test('publishing needs its own confirmation, and disabling shows', async ({ page
 	await submitAndWait(page, 'api-client-save', '?/update');
 	await expect(page.getByTestId('api-client-saved')).toBeVisible();
 
+	await page.getByTestId('api-client-name').fill('Typed, not saved');
+	await page.getByTestId('api-client-scope-activity:read').check();
 	await submitAndWait(page, 'api-client-toggle-disabled', '?/setDisabled');
 	await expect(page.getByTestId('api-client-state')).toContainText(/disabled/i);
 	await expect(page.getByTestId('api-client-toggle-disabled')).toBeVisible();
+	await expect(page.getByTestId('api-client-name')).toHaveValue('Typed, not saved');
+	await expect(page.getByTestId('api-client-scope-activity:read')).toBeChecked();
 	await expect(page.getByTestId('credential-secret-add')).toHaveCount(0);
 
 	const [counted] = await db

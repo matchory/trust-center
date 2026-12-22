@@ -96,7 +96,12 @@ async function lastPublishedAt(db: Db): Promise<Date | null> {
 
 export async function overviewSnapshot(
 	db: Db,
-	options: { locales: readonly string[]; now?: Date; staffId?: string }
+	options: {
+		locales: readonly string[];
+		now?: Date;
+		staffId?: string;
+		locale?: string;
+	}
 ): Promise<OverviewSnapshot> {
 	const now = options.now ?? new Date();
 	const since = windowStart(NET_WINDOW_DAYS, now);
@@ -132,7 +137,7 @@ export async function overviewSnapshot(
 			translationGaps(db, options.locales),
 			// With both agent switches off `/admin/agents` is a 404, so there is nothing to link to.
 			options.staffId && surfaceOpen('either', getConfig())
-				? listPendingActions(db, { staffId: options.staffId, now })
+				? listPendingActions(db, { staffId: options.staffId, now, locale: options.locale })
 				: []
 		]);
 

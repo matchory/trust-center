@@ -2,22 +2,72 @@ import { SCOPES, type Scope } from '#lib/scopes.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { listOperations } from '#lib/server/ops/index.ts';
 
-const SENTENCE: Partial<Record<Scope, () => string>> = {
-	'activity:read': m.admin_api_client_scope_activity,
-	'facts:write': m.admin_api_client_scope_facts
+export type ScopeCoverage = {
+	summary: string;
+	operations: string[];
 };
 
-export function scopeCoverage(): Record<Scope, string> {
+const TYPE: Record<string, () => string> = {
+	agreements: m.nav_agreements,
+	answers: m.nav_faq,
+	answer_categories: m.admin_api_client_type_answer_categories,
+	certifications: m.nav_certifications,
+	controls: m.nav_controls,
+	control_groups: m.admin_control_groups,
+	documents: m.nav_documents,
+	document_categories: m.admin_api_client_type_document_categories,
+	posture: m.nav_posture,
+	subprocessors: m.nav_subprocessors,
+	updates: m.nav_updates
+};
+
+function say(verb: (input: { types: string }) => string, types: readonly string[]): string {
+	return types.length > 0
+		? verb({ types: types.map((type) => TYPE[type]?.() ?? type).join(', ') })
+		: '';
+}
+
+function summary(scope: Scope, operations: readonly string[]): string {
+	const types = [...new Set(operations.map((name) => name.split('.')[0]!))];
+	const deletes = (type: string) => operations.includes(`${type}.delete`);
+	switch (scope) {
+		case 'activity:read':
+			return m.admin_api_client_scope_activity();
+		case 'facts:write':
+			return m.admin_api_client_scope_facts();
+		case 'content:read':
+			return say(m.admin_api_client_scope_reads, types);
+		case 'content:write':
+			return [
+				say(m.admin_api_client_scope_writes, types.filter(deletes)),
+				say(
+					m.admin_api_client_scope_writes_only,
+					types.filter((type) => !deletes(type))
+				)
+			].join(' ');
+		case 'content:publish':
+			return say(m.admin_api_client_scope_publishes, types);
+	}
+}
+
+export function scopeCoverage(): Record<Scope, ScopeCoverage> {
 	const operations = listOperations();
 
 	return Object.fromEntries(
-		SCOPES.map((scope) => [
-			scope,
-			SENTENCE[scope]?.() ??
-				operations
-					.filter((operation) => operation.scope === scope || operation.strongScope === scope)
-					.map((operation) => operation.title)
-					.join(', ')
-		])
-	) as Record<Scope, string>;
+		SCOPES.map((scope) => {
+			const covered = operations.filter(
+				(operation) => operation.scope === scope || operation.strongScope === scope
+			);
+			return [
+				scope,
+				{
+					summary: summary(
+						scope,
+						covered.map(({ name }) => name)
+					),
+					operations: covered.map((operation) => operation.title)
+				}
+			];
+		})
+	) as Record<Scope, ScopeCoverage>;
 }

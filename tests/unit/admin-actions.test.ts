@@ -28,12 +28,6 @@ describe('resolveMetaAction', () => {
 		).toBe('answer.updated');
 	});
 
-	it('records the updated action when no predicate is supplied', () => {
-		expect(resolveMetaAction('subprocessor', { name: 'x' }, undefined)).toBe(
-			'subprocessor.updated'
-		);
-	});
-
 	it('names translation edits distinctly from meta edits', () => {
 		expect(translationAction('document')).toBe('document.translation.updated');
 	});

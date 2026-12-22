@@ -19,12 +19,15 @@ import {
 	listDocumentsForAdmin,
 	reorderDocuments,
 	setDocumentPins,
+	touchDocument,
 	setDocumentTranslation,
 	updateDocument
 } from '../../content/documents';
+import { groupByKey } from '../../collections';
 import type { Db } from '../../db';
 import {
 	accessGroup,
+	accessGroupTranslation,
 	document,
 	documentCategory,
 	documentCategoryTranslation,
@@ -273,8 +276,14 @@ export const updateDocumentOp = defineOperation({
 			input.groupIds.length === 0
 				? []
 				: await ctx.db
-						.select({ slug: accessGroup.slug })
+						.select({
+							id: accessGroup.id,
+							slug: accessGroup.slug,
+							locale: accessGroupTranslation.locale,
+							name: accessGroupTranslation.name
+						})
 						.from(accessGroup)
+						.leftJoin(accessGroupTranslation, eq(accessGroupTranslation.groupId, accessGroup.id))
 						.where(inArray(accessGroup.id, input.groupIds));
 		return {
 			slug: row.slug,
@@ -283,7 +292,12 @@ export const updateDocumentOp = defineOperation({
 			tier: row.tier,
 			updatedAt: row.updatedAt,
 			groupIds: await documentGroupIds(ctx.db, input.id),
-			askedGroupSlugs: asked.map((group) => group.slug).sort()
+			askedGroups: [...groupByKey(asked, (row) => row.id).values()].map((rows) => ({
+				slug: rows[0]!.slug,
+				names: Object.fromEntries(
+					rows.flatMap((row) => (row.locale && row.name ? [[row.locale, row.name]] : []))
+				)
+			}))
 		};
 	},
 	agent: (input, current) => {
@@ -322,7 +336,11 @@ export const updateDocumentOp = defineOperation({
 				locale
 			);
 		}
-		const groups = current?.askedGroupSlugs.join(', ') || m.pending_none({}, { locale });
+		const groups =
+			current?.askedGroups
+				.map((group) => named(group.names, locale, group.slug))
+				.sort((a, b) => a.localeCompare(b, locale))
+				.join(', ') || m.pending_none({}, { locale });
 		return m.pending_document_groups({ item, groups }, { locale });
 	},
 	pin: pinUpdatedAt,
@@ -377,7 +395,7 @@ export const setDocumentTranslations = defineOperation({
 	run: async (ctx, input) => {
 		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
-		await updateDocument(ctx.db, input.id, {});
+		await touchDocument(ctx.db, input.id);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('document'),
