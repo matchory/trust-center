@@ -146,7 +146,7 @@
 		{
 			key: 'domain',
 			header: m.admin_domain(),
-			hideBelow: 'md',
+			hideBelow: 'lg',
 			cell: domainCell,
 			sortValue: (row) => row.companyDomain
 		},
