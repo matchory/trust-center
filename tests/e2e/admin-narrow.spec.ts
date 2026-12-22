@@ -43,3 +43,21 @@ test('no console list makes the page scroll sideways at 390px', async ({ page })
 		expect(overflow, `${path} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
 	}
 });
+
+test('the controls header puts its buttons on a row of their own, aligned with the title', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/controls');
+
+	const title = await page.locator('main h1').first().boundingBox();
+	const button = await page
+		.locator('main header')
+		.first()
+		.getByRole('link', { name: 'Maßnahmengruppen' })
+		.boundingBox();
+	expect(title && button, 'title and button are laid out').toBeTruthy();
+	expect(Math.abs(button!.x - title!.x)).toBeLessThanOrEqual(1);
+	expect(button!.y).toBeGreaterThan(title!.y);
+});
