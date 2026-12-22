@@ -333,6 +333,45 @@ test('discarding an import leaves the saved text, and nothing unsaved', async ({
 	await expect(page.getByTestId('save-bar')).toBeVisible();
 });
 
+// Building an editor waits for its script; every text that arrives meanwhile
+// asks for another build, and only one may end up on the page.
+test('imports arriving while the editor is still starting leave one editor', async ({ page }) => {
+	const url = await draftVersion(page);
+
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	let holding = 0;
+	await page.route('**/_app/immutable/**/*.js', async (route) => {
+		const response = await route.fetch();
+		if ((await response.text()).includes('ProseMirror-widget')) {
+			holding += 1;
+			await held;
+		}
+		await route.fulfill({ response });
+	});
+	// Not `gotoAdmin`: it waits for the network, which is what is held. The
+	// editor asks for its script once mounted, so the page has started by then.
+	await page.goto(url);
+	await expect.poll(() => holding).toBeGreaterThan(0);
+
+	for (const text of ['Erster Import.', 'Zweiter Import.']) {
+		await importBody(page, 'de', {
+			name: 'nda.docx',
+			mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+			buffer: Buffer.from(docxWith([{ text }]))
+		});
+		await expect(page.getByTestId('body-de')).toHaveValue(new RegExp(text));
+	}
+	release();
+
+	const surface = page.getByTestId('body-de-editor').locator('.ProseMirror');
+	await expect(surface.first()).toBeVisible();
+	await page.waitForTimeout(600);
+	await expect(surface).toHaveCount(1);
+	await expect(surface).toHaveText('Zweiter Import.');
+	await expect(page.getByTestId('body-de')).toHaveValue(/Zweiter Import/);
+});
+
 test('a refused import says why in words', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 	// With JavaScript the file imports when chosen; the button is no-JS only.
