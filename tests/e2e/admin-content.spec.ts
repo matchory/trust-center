@@ -7,7 +7,7 @@ import {
 	control,
 	postureStatement
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
 const suffix = Date.now().toString(36);
@@ -383,8 +383,8 @@ test('an admin writes a posture statement and the audit log names it in words', 
 
 	await gotoAdmin(page, '/de/admin/posture');
 	await row.getByRole('link', { name: label }).click();
-	page.once('dialog', (dialog) => dialog.accept());
-	await page.getByTestId('delete').click();
+	await openConfirm(page, 'delete');
+	await page.getByTestId('delete-confirm').click();
 	await expect(page).toHaveURL(/\/admin\/posture$/);
 	await expect(page.getByRole('row').filter({ hasText: label })).toHaveCount(0);
 });

@@ -8,7 +8,7 @@ import {
 } from '../../src/lib/server/content/posture';
 import { createDb } from '../../src/lib/server/db';
 import { auditEvent, postureStatement } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 
 /**
  * The posture statement editor and its create page. Each test seeds its own
@@ -237,12 +237,8 @@ test.describe('posture editor', () => {
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/posture/${id}`);
 
-			let message = '';
-			page.once('dialog', (dialog) => {
-				message = dialog.message();
-				void dialog.accept();
-			});
-			await page.getByTestId('delete').click();
+			const message = await openConfirm(page, 'delete');
+			await page.getByTestId('delete-confirm').click();
 			await expect(page).toHaveURL(/\/de\/admin\/posture$/);
 			expect(message).toBe(
 				`Aussage „${label}“ mit allen Übersetzungen löschen? Sie verschwindet von der Startseite des Portals. Das lässt sich nicht rückgängig machen.`

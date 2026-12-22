@@ -17,7 +17,6 @@
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
 	import ReferencePicker from '#lib/components/admin/editor/ReferencePicker.svelte';
-	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import FieldControl from '#lib/components/ui/FieldControl.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -193,25 +192,22 @@
 	approved?: string;
 	disabled: boolean;
 })}
-	{#if item.disabled}
-		<Button data-testid={item.testId} class="justify-self-start" disabled>{item.label}</Button>
-	{:else}
-		<ConfirmAction
-			action={item.action}
-			label={item.label}
-			sentence={item.sentence}
-			confirmLabel={item.confirm}
-			testId={item.testId}
-			tone="neutral"
-		>
-			{#snippet fields()}
-				<input type="hidden" name="expectedUpdatedAt" value={version} />
-				{#if item.approved !== undefined}
-					<input type="hidden" name="approved" value={item.approved} />
-				{/if}
-			{/snippet}
-		</ConfirmAction>
-	{/if}
+	<ConfirmAction
+		action={item.action}
+		label={item.label}
+		sentence={item.sentence}
+		confirmLabel={item.confirm}
+		testId={item.testId}
+		tone="neutral"
+		disabled={item.disabled}
+	>
+		{#snippet fields()}
+			<input type="hidden" name="expectedUpdatedAt" value={version} />
+			{#if item.approved !== undefined}
+				<input type="hidden" name="approved" value={item.approved} />
+			{/if}
+		{/snippet}
+	</ConfirmAction>
 {/snippet}
 
 <!-- Any of the editor's forms refused because the record changed since this

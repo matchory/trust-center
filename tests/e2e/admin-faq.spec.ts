@@ -20,7 +20,7 @@ import {
 	document as documentTable,
 	documentCategory
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
 type Db = ReturnType<typeof createDb>['db'];
@@ -496,12 +496,8 @@ test.describe('faq editor', () => {
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/faq/${ids[0]}`);
 
-			let asked = '';
-			page.once('dialog', (dialog) => {
-				asked = dialog.message();
-				void dialog.accept();
-			});
-			await page.getByTestId('delete').click();
+			const asked = await openConfirm(page, 'delete');
+			await page.getByTestId('delete-confirm').click();
 			await expect(page).toHaveURL(/\/de\/admin\/faq$/);
 			expect(asked).toContain(`„Frage 1 ${suffix}?“`);
 			expect(asked).toContain('anderen Formulierungen');

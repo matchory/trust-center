@@ -67,6 +67,12 @@
 			: m.admin_save()
 	);
 
+	const deleteText = $derived(
+		(data.control.published && shown(data.control.status)
+			? m.admin_control_delete_confirm_live
+			: m.admin_control_delete_confirm)({ name: data.breadcrumb })
+	);
+
 	const groupName = (id: string) => {
 		const group = data.groups.find((candidate) => candidate.id === id);
 		return group ? (nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug) : null;
@@ -225,6 +231,6 @@
 			locale={data.locale}
 		/>
 
-		<DeletePanel label={m.admin_delete()} confirmText={m.admin_confirm_delete()} />
+		<DeletePanel label={m.admin_delete()} confirmText={deleteText} />
 	{/snippet}
 </EditorShell>

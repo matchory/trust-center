@@ -102,9 +102,12 @@
 				{@render chip(locale, state)}
 			</a>
 		{:else}
+			<!-- Pressed, not `role="tab"`: that role promises arrow keys between
+			     the tabs, and these are ordinary buttons one Tab apart. -->
 			<button
 				type="button"
 				data-testid="locale-tab-{locale}"
+				aria-pressed={active === locale}
 				onclick={() => (active = locale)}
 				class="inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm whitespace-nowrap {active ===
 				locale

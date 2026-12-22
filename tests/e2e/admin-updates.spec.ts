@@ -14,7 +14,7 @@ import {
 } from '../../src/lib/server/content/updates';
 import { createDb } from '../../src/lib/server/db';
 import { auditEvent, updatePost, updatePostSubprocessor } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 
 /**
  * The update editor, its create page and its list's filters. Each test seeds
@@ -345,12 +345,8 @@ test.describe('update editor', () => {
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/updates/${id}`);
 
-			let message = '';
-			page.once('dialog', (dialog) => {
-				message = dialog.message();
-				void dialog.accept();
-			});
-			await page.getByTestId('delete').click();
+			const message = await openConfirm(page, 'delete');
+			await page.getByTestId('delete-confirm').click();
 			await expect(page).toHaveURL(/\/de\/admin\/updates$/);
 			expect(message).toBe(
 				`Beitrag „${title}“ löschen? Er verschwindet aus den Neuigkeiten im Portal; E-Mails, die schon verschickt sind, bleiben bei ihren Empfängern. Was er für Unterauftragsverarbeiter ankündigt, gilt danach als nicht angekündigt, wenn kein anderer Beitrag es ankündigt. Das lässt sich nicht rückgängig machen.`

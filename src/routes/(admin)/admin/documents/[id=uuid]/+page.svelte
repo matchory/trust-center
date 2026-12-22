@@ -3,8 +3,9 @@
 	import { documentState } from '#lib/admin/documents.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { guardSubmit, submitGuard } from '#lib/admin/submit-guard.svelte.ts';
+	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -158,14 +159,21 @@
 		)
 	);
 
-	/** A file's delete, behind a confirmation that names the file and what is lost. */
-	const confirmFileDelete = (file: File) => (event: MouseEvent) => {
-		const text = (
-			published && file.isCurrent
-				? m.admin_document_file_delete_confirm_live
-				: m.admin_document_file_delete_confirm
-		)({ name: file.filename, version: file.version });
-		if (!confirm(text)) event.preventDefault();
+	/** What deleting a file takes away, by whether visitors can download it. */
+	const fileDeleteText = (file: File) =>
+		(published && file.isCurrent
+			? m.admin_document_file_delete_confirm_live
+			: m.admin_document_file_delete_confirm)({ name: file.filename, version: file.version });
+
+	// Why an upload was refused: the reason is the route's, the words are here.
+	const UPLOAD_REASON: Record<string, () => string> = {
+		'no-file': () => m.admin_agreement_import_no_file(),
+		'too-large': () => m.admin_agreement_import_too_large({ mb: data.maxUploadMb }),
+		type: () => m.admin_document_upload_type(),
+		pages: () => m.admin_agreement_import_pages({ pages: data.maxPdfPages }),
+		unreadable: () => m.admin_agreement_import_unreadable(),
+		filename: () => m.admin_document_upload_filename(),
+		dates: () => m.admin_document_upload_dates()
 	};
 </script>
 
@@ -188,18 +196,20 @@
 					{/if}
 					{#if file.isCurrent}<Badge tone="ok">{m.documents_status_current()}</Badge>{/if}
 
-					<form method="POST" action="?/deleteFile" use:enhance={guardSubmit} class="ml-auto">
-						<input type="hidden" name="fileId" value={file.id} />
-						<Button
-							variant="danger"
+					<div class="ml-auto">
+						<ConfirmAction
+							action="?/deleteFile"
 							size="sm"
-							data-testid="file-delete-{file.id}"
-							disabled={dirty || submitGuard.busy}
-							onclick={confirmFileDelete(file)}
+							testId="file-delete-{file.id}"
+							label={m.admin_delete()}
+							sentence={fileDeleteText(file)}
+							disabled={dirty}
 						>
-							{m.admin_delete()}
-						</Button>
-					</form>
+							{#snippet fields()}
+								<input type="hidden" name="fileId" value={file.id} />
+							{/snippet}
+						</ConfirmAction>
+					</div>
 				</li>
 			{:else}
 				<li class="py-2 text-ink-muted">{m.admin_document_no_file({ language })}</li>
@@ -235,7 +245,9 @@
 			</Field>
 
 			{#if form?.field === 'file' && form?.locale === locale}
-				<p class="text-sm text-danger sm:col-span-4">{form.message}</p>
+				<p role="alert" data-testid="file-refused" class="text-sm text-danger sm:col-span-4">
+					{(UPLOAD_REASON[form.message ?? ''] ?? UPLOAD_REASON.unreadable!)()}
+				</p>
 			{/if}
 
 			<div class="grid gap-1 sm:col-span-4">

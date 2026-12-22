@@ -19,7 +19,7 @@ import {
 	documentCategory,
 	requester
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 import { seedGrant, seedRequester } from '../setup/fixtures';
 
 /**
@@ -343,6 +343,17 @@ test.describe('the small editors', () => {
 			await page.getByTestId('locale-tab-de').click();
 			await page.getByTestId('group-name-de').fill(`Netze ${suffix}`);
 			await expect(page.getByTestId('save-bar-changes')).toContainText('Name (English)');
+
+			// A refused text is said under its own field; nothing was, once.
+			const long = page.getByTestId('group-description-en');
+			await long.evaluate((field) => field.removeAttribute('maxlength'));
+			await long.fill('x'.repeat(20_001));
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('error-group-description')).toContainText(
+				'Höchstens 20.000 Zeichen.'
+			);
+			await long.fill('');
+
 			await submitAndWait(page, 'save-bar-save', '?/save');
 			await expect(page.getByTestId('save-bar')).toHaveCount(0);
 
@@ -352,13 +363,10 @@ test.describe('the small editors', () => {
 			await expect(page.getByTestId('group-delete-sentence')).toHaveText(
 				'Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen.'
 			);
-			page.once('dialog', (dialog) => {
-				expect(dialog.message()).toBe(
-					`Die Maßnahmengruppe „Netze ${suffix}“ löschen? Das lässt sich nicht rückgängig machen.`
-				);
-				return dialog.accept();
-			});
-			await page.getByTestId('delete').click();
+			expect(await openConfirm(page, 'delete')).toBe(
+				`Die Maßnahmengruppe „Netze ${suffix}“ löschen? Das lässt sich nicht rückgängig machen.`
+			);
+			await page.getByTestId('delete-confirm').click();
 			await expect(page).toHaveURL(/\/de\/admin\/controls\/groups$/);
 			await expect(row).toHaveCount(0);
 		} finally {

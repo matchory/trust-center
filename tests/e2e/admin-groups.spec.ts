@@ -10,7 +10,7 @@ import {
 } from '../../src/lib/server/content/documents';
 import { createDb } from '../../src/lib/server/db';
 import { document as documentTable, documentCategory } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 
 test.describe('admin document groups', () => {
 	test('a group is created by its name behind "New", renamed, and deleted', async ({ page }) => {
@@ -60,8 +60,8 @@ test.describe('admin document groups', () => {
 		await expect(page.getByTestId('group-delete-sentence')).toContainText(
 			'Its 0 documents stay, just no longer in this group.'
 		);
-		page.once('dialog', (dialog) => dialog.accept());
-		await page.getByTestId('delete').click();
+		await openConfirm(page, 'delete');
+		await page.getByTestId('delete-confirm').click();
 		await expect(page).toHaveURL(/\/en\/admin\/groups$/);
 		await expect(page.getByTestId(`group-row-kundenpaket-${suffix}`)).toHaveCount(0);
 	});

@@ -11,7 +11,7 @@ import {
 	setDocumentTranslation,
 	updateDocument
 } from '../../src/lib/server/content/documents';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 
 // Unique per run so repeated local runs against the shared dev database do not
 // collide on the slug unique constraint.
@@ -212,18 +212,13 @@ test('deleting a draft says what it removes, and nothing happens without a yes',
 	await createDocument(page, slug);
 	const path = new URL(page.url()).pathname;
 
-	let message = '';
-	page.once('dialog', (dialog) => {
-		message = dialog.message();
-		void dialog.dismiss();
-	});
-	await page.getByTestId('delete').click();
-	await expect.poll(() => message).toContain('mit allen Übersetzungen und Dateien löschen?');
+	// The first press only says what it removes; the document is still there.
+	const message = await openConfirm(page, 'delete');
+	expect(message).toContain('mit allen Übersetzungen und Dateien löschen?');
 	expect(message).toContain(slug);
 	await expect(page).toHaveURL(new RegExp(`${path}$`));
 
-	page.once('dialog', (dialog) => void dialog.accept());
-	await page.getByTestId('delete').click();
+	await page.getByTestId('delete-confirm').click();
 	await expect(page).toHaveURL(/\/de\/admin\/documents$/);
 });
 

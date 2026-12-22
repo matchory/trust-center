@@ -19,7 +19,13 @@ import {
 	document as documentTable,
 	documentCategory
 } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, signInAsApprover, submitAndWait } from '../helpers/admin';
+import {
+	gotoAdmin,
+	openConfirm,
+	signInAsAdmin,
+	signInAsApprover,
+	submitAndWait
+} from '../helpers/admin';
 
 type Db = ReturnType<typeof createDb>['db'];
 
@@ -314,7 +320,10 @@ test.describe('controls editor', () => {
 			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
 
 			await page.getByTestId('translation-title-de').fill(`Neu ${suffix}`);
+			await expect(page.getByTestId('locale-tab-en')).toHaveAttribute('aria-pressed', 'false');
 			await page.getByTestId('locale-tab-en').click();
+			await expect(page.getByTestId('locale-tab-en')).toHaveAttribute('aria-pressed', 'true');
+			await expect(page.getByTestId('locale-tab-de')).toHaveAttribute('aria-pressed', 'false');
 			await page.getByTestId('translation-title-en').fill(`New ${suffix}`);
 			await page.locator('select[name="groupId"]').selectOption({ label: other.name });
 			await submitAndWait(page, 'save-bar-save', '?/save');
@@ -723,6 +732,31 @@ test.describe('controls create', () => {
 
 test.describe('controls editor without JavaScript', () => {
 	test.use({ javaScriptEnabled: false });
+
+	// The first press only opens the question, script or none.
+	test('a delete is confirmed before anything goes', async ({ page }) => {
+		const fx = openDb();
+		try {
+			const { ids, suffix } = await seedGroup(fx);
+			const controlId = ids[0]!;
+			await fx.db
+				.update(control)
+				.set({ published: true, status: 'implemented' })
+				.where(eq(control.id, controlId));
+			await signInAsAdmin(page);
+			await page.goto(`/de/admin/controls/${controlId}`);
+
+			expect(await openConfirm(page, 'delete')).toBe(
+				`Maßnahme „Maßnahme 1 ${suffix}“ mit allen Übersetzungen löschen? Sie verschwindet aus dem Portal, und Antworten in der Bibliothek, die auf sie verweisen, verlieren diesen Verweis; die verknüpften Dokumente bleiben erhalten. Das lässt sich nicht rückgängig machen.`
+			);
+			expect(await fx.db.$count(control, eq(control.id, controlId))).toBe(1);
+			await page.getByTestId('delete-confirm').click();
+			await expect(page).toHaveURL(/\/de\/admin\/controls$/);
+			expect(await fx.db.$count(control, eq(control.id, controlId))).toBe(0);
+		} finally {
+			await fx.close();
+		}
+	});
 
 	// The chips need a script; the `<noscript>` select is the whole selection then.
 	test('evidence is linked through the select', async ({ page }) => {

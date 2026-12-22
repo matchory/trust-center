@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
-	import Button from '#lib/components/ui/Button.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 
-	/** The rail's last block: delete, outlined until pressed (A10), behind a confirmation. */
+	/**
+	 * The rail's last block: delete, behind the console's confirmation, which
+	 * says what is lost and asks without JavaScript too.
+	 */
 	let {
 		action = '?/remove',
 		label,
@@ -11,19 +12,9 @@
 	}: {
 		action?: string;
 		label: string;
-		/** States what is removed; the dialog is the only place it is read. */
+		/** States what is removed. */
 		confirmText: string;
 	} = $props();
 </script>
 
-<form method="POST" {action} use:enhance={guardSubmit}>
-	<Button
-		variant="danger"
-		data-testid="delete"
-		onclick={(event) => {
-			if (!confirm(confirmText)) event.preventDefault();
-		}}
-	>
-		{label}
-	</Button>
-</form>
+<ConfirmAction {action} {label} sentence={confirmText} testId="delete" />

@@ -8,7 +8,7 @@ import {
 } from '../../src/lib/server/content/certifications';
 import { createDb } from '../../src/lib/server/db';
 import { auditEvent, certification } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 
 /**
  * The certification editor and its create page. Each test seeds its own
@@ -266,12 +266,8 @@ test.describe('certification editor', () => {
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/certifications/${id}`);
 
-			let message = '';
-			page.once('dialog', (dialog) => {
-				message = dialog.message();
-				void dialog.accept();
-			});
-			await page.getByTestId('delete').click();
+			const message = await openConfirm(page, 'delete');
+			await page.getByTestId('delete-confirm').click();
 			await expect(page).toHaveURL(/\/de\/admin\/certifications$/);
 			expect(message).toBe(
 				`Zertifizierung „${framework}“ löschen? Sie verschwindet von der Startseite des Portals, und Antworten in der Bibliothek, die auf sie verweisen, verlieren diesen Verweis; das Zertifikatsdokument bleibt erhalten. Das lässt sich nicht rückgängig machen.`
