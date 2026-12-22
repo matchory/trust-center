@@ -34,7 +34,18 @@ export function getDb(): Db {
 
 	// Not awaited: `end()` lets queries already running on the old pool finish,
 	// and the caller asking for the new database need not wait for them.
-	void current?.close();
+	// Nobody awaits it, so its failure is caught here: a rejection with no
+	// handler ends the process.
+	current?.close().catch((cause: unknown) => {
+		console.error(
+			JSON.stringify({
+				level: 'warn',
+				scope: 'postgres',
+				message: 'the previous connection pool did not end cleanly',
+				error: cause instanceof Error ? cause.message : String(cause)
+			})
+		);
+	});
 	const next = { url, ...createDb(url) };
 	holder[POOL] = next;
 	return next.db;
