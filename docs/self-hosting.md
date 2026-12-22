@@ -528,7 +528,7 @@ order:
 
 A control or an answer moved to another group or category goes last there.
 `posture.update`, `documents.update` and the category and group updates lost
-`position` in the same way; their notes are below. `subprocessors.update` takes
+`position` in the same way; they have notes of their own. `subprocessors.update` takes
 a new field, `domain`, the vendor's website as a hostname: left out, it is
 unchanged, and `null` clears it, so a client written before it goes on working.
 `subprocessors.set_logo` is new. A logo set by an agent or an API client is
