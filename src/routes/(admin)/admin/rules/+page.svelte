@@ -19,9 +19,9 @@
 	let columns = $derived([
 		{ key: 'pattern', header: m.admin_rule_pattern() },
 		{ key: 'action', header: m.admin_rule_action() },
-		{ key: 'tiers', header: m.admin_rule_tiers() },
-		{ key: 'priority', header: m.admin_priority() },
-		{ key: 'note', header: m.admin_note() }
+		{ key: 'tiers', header: m.admin_rule_tiers(), hideBelow: 'md' as const },
+		{ key: 'priority', header: m.admin_priority(), hideBelow: 'md' as const },
+		{ key: 'note', header: m.admin_note(), hideBelow: 'md' as const }
 	]);
 </script>
 
@@ -48,7 +48,7 @@
 			<a
 				href={localizePath(`/admin/rules/${row.id}`, data.locale)}
 				data-testid="rule-pattern-{row.id}"
-				class="font-mono underline underline-offset-4"
+				class="block min-w-44 font-mono wrap-anywhere underline underline-offset-4"
 			>
 				{row.pattern}
 			</a>

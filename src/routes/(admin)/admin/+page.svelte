@@ -61,7 +61,7 @@
 	let requestColumns = $derived([
 		{ key: 'requester', header: m.admin_requester() },
 		{ key: 'status', header: m.admin_status() },
-		{ key: 'created', header: m.admin_requested_at() }
+		{ key: 'created', header: m.admin_requested_at(), hideBelow: 'md' as const }
 	]);
 </script>
 

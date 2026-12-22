@@ -37,7 +37,7 @@
 	/>
 {/snippet}
 
-{#snippet companyCell(row: Row)}{row.company}{/snippet}
+{#snippet companyCell(row: Row)}<span class="wrap-anywhere">{row.company}</span>{/snippet}
 
 {#snippet scopeCell(row: Row)}
 	<ScopeSummary
@@ -181,7 +181,7 @@
 			cell: companyCell,
 			sortValue: (row) => row.company
 		},
-		{ key: 'scope', header: m.admin_scope(), cell: scopeCell },
+		{ key: 'scope', header: m.admin_scope(), hideBelow: 'md', cell: scopeCell },
 		{
 			key: 'grantedAt',
 			header: m.admin_granted_at(),
@@ -193,6 +193,7 @@
 		{
 			key: 'expiresAt',
 			header: m.admin_expires_at(),
+			hideBelow: 'md',
 			cell: expiresAtCell,
 			// Nulls last under either direction: an inert grant has no end date,
 			// and an operator sorting by expiry is looking for the next one to

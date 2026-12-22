@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
@@ -22,9 +23,9 @@
 
 	let columns = $derived([
 		{ key: 'name', header: m.admin_name() },
-		{ key: 'key', header: m.admin_label_key() },
-		{ key: 'description', header: m.admin_label_description() },
-		{ key: 'created', header: m.admin_token_created() },
+		{ key: 'key', header: m.admin_label_key(), hideBelow: 'md' as const },
+		{ key: 'description', header: m.admin_label_description(), hideBelow: 'md' as const },
+		{ key: 'created', header: m.admin_token_created(), hideBelow: 'md' as const },
 		{ key: 'delete', header: '' }
 	]);
 
@@ -57,7 +58,7 @@
 </PageHeader>
 
 {#if creating}
-	<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
+	<form method="POST" action="?/create" use:enhance={guardSubmit} class="mb-8 grid max-w-2xl gap-3">
 		<Panel title={m.admin_label_new()}>
 			<div class="grid gap-3">
 				<Field
@@ -76,7 +77,16 @@
 					/>
 				</Field>
 
-				<Field label={m.admin_label_key()} hint={m.admin_label_key_derived_hint()}>
+				<Field
+					label={m.admin_label_key()}
+					hint={m.admin_label_key_derived_hint()}
+					error={form?.field === 'key'
+						? form?.message === 'duplicate'
+							? m.admin_label_key_taken()
+							: m.admin_label_key_hint()
+						: null}
+					errorTestId="error-key"
+				>
 					<Input
 						data-testid="label-key"
 						name="key"
@@ -95,12 +105,6 @@
 						value={form?.values?.description ?? ''}
 					/>
 				</Field>
-
-				{#if form?.field === 'key'}
-					<p data-testid="error-key" class="text-sm text-danger">
-						{form?.message === 'duplicate' ? m.admin_label_key_taken() : m.admin_label_key_hint()}
-					</p>
-				{/if}
 
 				<div class="flex flex-wrap items-center gap-2">
 					<Button variant="primary" data-testid="label-create">{m.admin_create()}</Button>
@@ -158,33 +162,18 @@
 						{m.admin_label_delete_blocked({ count: row.rules })}
 					</p>
 				{:else}
-					<!-- A confirmation that works without JavaScript: the submit that
-					     deletes is inside, behind the summary, beside what is lost. -->
-					<details class="grid gap-2">
-						<summary
-							data-testid="label-delete-{row.key}"
-							class="inline-flex min-h-8 cursor-pointer list-none items-center rounded-lg border border-line-strong bg-panel px-3 text-sm font-medium text-ink hover:bg-panel-muted [&::-webkit-details-marker]:hidden"
-						>
-							{m.admin_delete()}
-						</summary>
-						<form
-							method="POST"
-							action="?/delete"
-							use:enhance={guardSubmit}
-							class="mt-2 grid max-w-xs gap-2 rounded-lg border border-line bg-panel-muted p-3 text-sm"
-						>
+					<ConfirmAction
+						action="?/delete"
+						size="sm"
+						testId="label-delete-{row.key}"
+						label={m.admin_delete()}
+						sentence={m.admin_label_delete_sentence({ name: row.name, count: row.facts })}
+						confirmLabel={m.admin_label_delete_confirm()}
+					>
+						{#snippet fields()}
 							<input type="hidden" name="id" value={row.recordId} />
-							<p>{m.admin_label_delete_sentence({ name: row.name, count: row.facts })}</p>
-							<Button
-								size="sm"
-								variant="danger"
-								class="justify-self-start"
-								data-testid="label-delete-{row.key}-confirm"
-							>
-								{m.admin_label_delete_confirm()}
-							</Button>
-						</form>
-					</details>
+						{/snippet}
+					</ConfirmAction>
 				{/if}
 			{/if}
 		{/snippet}

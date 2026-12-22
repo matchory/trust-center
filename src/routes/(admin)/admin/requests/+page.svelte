@@ -60,7 +60,7 @@
      identifier: it is what an access rule matches on, so it is the column that
      says why a row was decided the way it was — or why no rule touched it. The
      company moved into the requester cell above rather than being dropped. -->
-{#snippet domainCell(row: Row)}<span class="mono">{row.companyDomain}</span>{/snippet}
+{#snippet domainCell(row: Row)}<span class="mono wrap-anywhere">{row.companyDomain}</span>{/snippet}
 
 {#snippet scopeCell(row: Row)}
 	<!-- A request carries no groups: §4.2 keeps them off the public form. -->
@@ -146,14 +146,16 @@
 		{
 			key: 'domain',
 			header: m.admin_domain(),
+			hideBelow: 'md',
 			cell: domainCell,
 			sortValue: (row) => row.companyDomain
 		},
-		{ key: 'scope', header: m.admin_scope(), cell: scopeCell },
+		{ key: 'scope', header: m.admin_scope(), hideBelow: 'md', cell: scopeCell },
 		{ key: 'status', header: m.admin_status(), cell: statusCell },
 		{
 			key: 'requestedAt',
 			header: m.admin_requested_at(),
+			hideBelow: 'md',
 			cell: requestedAtCell,
 			sortValue: (row) => row.createdAt.getTime()
 		}

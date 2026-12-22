@@ -17,7 +17,7 @@
 
 <PageHeader title={m.admin_new_api_client_title()} />
 
-<form method="POST" action="?/create" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
+<form method="POST" action="?/create" use:enhance={guardSubmit} class="grid max-w-2xl gap-4">
 	<Panel>
 		<div class="grid gap-4">
 			<Field
@@ -47,7 +47,7 @@
 			/>
 
 			<Button variant="primary" data-testid="api-client-create" class="justify-self-start">
-				{m.admin_new()}
+				{m.admin_create()}
 			</Button>
 		</div>
 	</Panel>

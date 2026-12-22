@@ -78,7 +78,7 @@
 		m.admin_import_column_option({ letter: column.letter, sample: column.sample });
 </script>
 
-<PageHeader title={m.admin_import_title()} />
+<PageHeader title={m.admin_import_title()} description={m.admin_import_intro()} />
 
 {#if data.categories.length === 0}
 	<!-- Every imported answer lands in a category: with none, the import could
@@ -114,8 +114,6 @@
 		{#if outcome && !imported}
 			<input type="hidden" name="_previewed" value={outcome.previewed} />
 		{/if}
-		<p class="text-sm text-ink-muted">{m.admin_import_intro()}</p>
-
 		<Panel title={m.admin_import_step_file()}>
 			<Field
 				label={m.admin_import_file()}

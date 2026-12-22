@@ -99,70 +99,70 @@
 
 <PageHeader title={data.request.email} description={provenance} />
 
-<div class="mb-8">
-	<DescriptionList>
-		<!-- The person and the company moved here when the header became A3's
+<div class="mb-6 grid max-w-2xl grid-cols-1 gap-6">
+	<Panel>
+		<DescriptionList>
+			<!-- The person and the company moved here when the header became A3's
 		     provenance sentence. A3 carries them in its "What was asked for"
 		     definition list, which is a screen this phase files rather than
 		     rebuilds (`REDESIGN-STRUCTURAL-GAPS`) — so they land in the list that
 		     exists, instead of leaving the page with no name on it. -->
-		<dt>{m.admin_requester()}</dt>
-		<dd>{data.request.name}, {data.request.company}</dd>
+			<dt>{m.admin_requester()}</dt>
+			<dd>{data.request.name}, {data.request.company}</dd>
 
-		<dt>{m.admin_status()}</dt>
-		<dd data-testid="request-detail-status">
-			<RequestStateBadge
-				status={data.request.status}
-				decidedByStaffId={data.request.decidedByStaffId}
-				waitingHours={(Date.now() - data.request.createdAt.getTime()) / 3_600_000}
-			/>
-		</dd>
-
-		<dt>{m.admin_scope()}</dt>
-		<dd>
-			<ScopeSummary tiers={data.request.tiers} documentCount={data.request.documentCount} />
-		</dd>
-
-		<!-- Said rather than left out, so an erased purpose is not read as none given. -->
-		{#if data.request.requesterPurged}
-			<dt>{m.admin_justification()}</dt>
-			<dd class="text-ink-muted" data-testid="request-detail-purpose-erased">
-				{m.admin_requester_purged()}
+			<dt>{m.admin_status()}</dt>
+			<dd data-testid="request-detail-status">
+				<RequestStateBadge
+					status={data.request.status}
+					decidedByStaffId={data.request.decidedByStaffId}
+					waitingHours={(Date.now() - data.request.createdAt.getTime()) / 3_600_000}
+				/>
 			</dd>
-		{:else if data.request.justification}
-			<dt>{m.admin_justification()}</dt>
-			<dd class="whitespace-pre-line">{data.request.justification}</dd>
-		{/if}
 
-		{#if data.request.reason}
-			<dt>{m.admin_decision_reason()}</dt>
-			<dd>{data.request.reason}</dd>
-		{/if}
+			<dt>{m.admin_scope()}</dt>
+			<dd>
+				<ScopeSummary tiers={data.request.tiers} documentCount={data.request.documentCount} />
+			</dd>
 
-		<!-- The confirmation a follow-up question otherwise lacks: the status
+			<!-- Said rather than left out, so an erased purpose is not read as none given. -->
+			{#if data.request.requesterPurged}
+				<dt>{m.admin_justification()}</dt>
+				<dd class="text-ink-muted" data-testid="request-detail-purpose-erased">
+					{m.admin_requester_purged()}
+				</dd>
+			{:else if data.request.justification}
+				<dt>{m.admin_justification()}</dt>
+				<dd class="whitespace-pre-line">{data.request.justification}</dd>
+			{/if}
+
+			{#if data.request.reason}
+				<dt>{m.admin_decision_reason()}</dt>
+				<dd>{data.request.reason}</dd>
+			{/if}
+
+			<!-- The confirmation a follow-up question otherwise lacks: the status
 		     already read "waiting for information" before it was sent. -->
-		{#if data.request.questionAskedAt}
-			<dt>{m.admin_request_question_asked_at()}</dt>
-			<dd data-testid="request-detail-question-asked">
-				{formatDateTime(data.request.questionAskedAt, data.locale)}
-			</dd>
-		{/if}
+			{#if data.request.questionAskedAt}
+				<dt>{m.admin_request_question_asked_at()}</dt>
+				<dd data-testid="request-detail-question-asked">
+					{formatDateTime(data.request.questionAskedAt, data.locale)}
+				</dd>
+			{/if}
 
-		{#if data.request.decidedAt}
-			<dt>{m.admin_decided_at()}</dt>
-			<dd>{formatDate(data.request.decidedAt, data.locale)}</dd>
-		{/if}
-	</DescriptionList>
-</div>
+			{#if data.request.decidedAt}
+				<dt>{m.admin_decided_at()}</dt>
+				<dd>{formatDate(data.request.decidedAt, data.locale)}</dd>
+			{/if}
+		</DescriptionList>
+	</Panel>
 
-<div class="mb-8 max-w-prose">
 	<Panel title={m.admin_request_history()}>
 		<!-- The ledger's reading: the sentence, then the permanent action name an
 		     auditor matches against the export (see `AuditActionName`). -->
 		<ul class="grid gap-2 text-sm" data-testid="request-history">
 			{#each data.history as event (event.id)}
 				<li class="grid gap-0.5">
-					<span>{event.sentence}</span>
+					<span class="wrap-anywhere">{event.sentence}</span>
 					<span class="flex flex-wrap gap-x-3 text-ink-muted">
 						<span>{formatDate(event.at, data.locale)}</span>
 						<AuditActionName action={event.action} />
@@ -175,7 +175,7 @@
 		<a
 			href={localizePath(`/admin/companies/${data.request.companyDomain}`, data.locale)}
 			data-testid="request-history-company"
-			class="mt-3 inline-block text-sm text-accent underline underline-offset-4"
+			class="mt-3 inline-block text-sm wrap-anywhere text-accent underline underline-offset-4"
 		>
 			{m.admin_request_history_company({ domain: data.request.companyDomain })}
 		</a>
@@ -197,7 +197,7 @@
 {/if}
 
 {#if !decided}
-	<form method="POST" class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+	<form method="POST" class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 		<Panel>
 			<div class="space-y-5">
 				<fieldset>
@@ -348,15 +348,15 @@
 				</Panel>
 			</div>
 
-			<!-- A3 puts the qualifier *beside* the heading, right-aligned — "Reason
-			     is sent to the requester", "Stays pending" — not as a sentence under
-			     it, which is what §9.2 guessed at before the figure was readable. -->
-			<Panel title={m.admin_decision_deny()}>
-				{#snippet actions()}
-					<span class="text-sm text-ink-muted">
-						{data.mailOff ? m.admin_decision_deny_hint_mail_off() : m.admin_decision_deny_hint()}
-					</span>
-				{/snippet}
+			<!-- The qualifier under the heading, as every panel's description is. The
+			     design drew it beside, right-aligned: in German it never fits there,
+			     and wrapped to a line of its own at the wrong edge. -->
+			<Panel
+				title={m.admin_decision_deny()}
+				description={data.mailOff
+					? m.admin_decision_deny_hint_mail_off()
+					: m.admin_decision_deny_hint()}
+			>
 				<div class="grid gap-3">
 					<!-- A10: destructive is outlined until pressed, filling only on
 					     :active, so it can never be hit by muscle memory aimed at a
@@ -368,10 +368,10 @@
 				</div>
 			</Panel>
 
-			<Panel title={m.admin_decision_request_info()}>
-				{#snippet actions()}
-					<span class="text-sm text-ink-muted">{m.admin_decision_request_info_hint()}</span>
-				{/snippet}
+			<Panel
+				title={m.admin_decision_request_info()}
+				description={m.admin_decision_request_info_hint()}
+			>
 				<div class="grid gap-3">
 					<!-- Its own box, not the reason field beside the scope: that one is
 					     what a denial sends. Not `required` either — one form serves all

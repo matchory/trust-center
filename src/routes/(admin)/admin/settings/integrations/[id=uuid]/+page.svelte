@@ -185,7 +185,7 @@
 
 				{#if form?.secret}
 					<!-- Revealed by an action, never carried in the page's load payload. -->
-					<p data-testid="endpoint-secret" class="font-mono text-sm break-all">{form.secret}</p>
+					<p data-testid="endpoint-secret" class="font-mono text-sm wrap-anywhere">{form.secret}</p>
 				{/if}
 
 				{#if form?.test}

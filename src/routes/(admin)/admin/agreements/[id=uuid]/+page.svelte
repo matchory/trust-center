@@ -209,7 +209,7 @@
 		     id. Shown read-only, and changed behind a disclosure, as an address is. -->
 		<Panel title={m.admin_agreement_identifier()}>
 			<div class="grid gap-3 text-sm">
-				<p class="font-mono break-all text-ink" data-testid="agreement-identifier">
+				<p class="font-mono wrap-anywhere text-ink" data-testid="agreement-identifier">
 					{template.slug}
 				</p>
 				<details open={slugRefused !== null}>

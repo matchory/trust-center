@@ -36,7 +36,7 @@
 	{/snippet}
 </PageHeader>
 
-<div class="grid gap-4 md:grid-cols-2">
+<div class="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">
 	<Panel title={m.admin_dashboard_downloads()}>
 		<div class="mb-4 flex gap-2">
 			<Badge tone="info">
@@ -52,8 +52,10 @@
 			<ol class={RANKING}>
 				{#each data.downloads.top as row (row.slug)}
 					<li class={RANKING_ROW}>
-						<span>{row.name ?? m.admin_dashboard_deleted_document()}</span>
-						<span class="text-ink-muted tabular">{row.count}</span>
+						<span class="min-w-0 wrap-anywhere">
+							{row.name ?? m.admin_dashboard_deleted_document()}
+						</span>
+						<span class="shrink-0 text-ink-muted tabular">{row.count}</span>
 					</li>
 				{/each}
 			</ol>
@@ -82,8 +84,10 @@
 			<ol class={RANKING}>
 				{#each data.demand as row (row.slug)}
 					<li class={RANKING_ROW}>
-						<span>{row.name ?? m.admin_dashboard_deleted_document()}</span>
-						<span class="text-ink-muted tabular">{row.requests}</span>
+						<span class="min-w-0 wrap-anywhere">
+							{row.name ?? m.admin_dashboard_deleted_document()}
+						</span>
+						<span class="shrink-0 text-ink-muted tabular">{row.requests}</span>
 					</li>
 				{/each}
 			</ol>
@@ -99,11 +103,11 @@
 					<li class={RANKING_ROW}>
 						<a
 							href={localizePath(`/admin/companies/${encodeURIComponent(row.domain)}`, data.locale)}
-							class="underline underline-offset-4"
+							class="min-w-0 wrap-anywhere underline underline-offset-4"
 						>
 							{row.domain}
 						</a>
-						<span class="text-ink-muted tabular">
+						<span class="shrink-0 text-ink-muted tabular">
 							{m.admin_dashboard_companies_requests()}: {row.requests}, {m.admin_dashboard_downloads()}:
 							{row.downloads}
 						</span>

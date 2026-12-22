@@ -119,7 +119,7 @@
 				</DescriptionList>
 			{/if}
 
-			<ul class="divide-y rounded border border-line bg-panel">
+			<ul class="divide-y divide-line rounded-lg border border-line bg-panel">
 				{#each status.sinks as sink (sink.name)}
 					<li class="grid gap-1 p-4" data-testid="auditsink-row-{sink.name}">
 						<div class="flex flex-wrap items-center gap-3">

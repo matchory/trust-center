@@ -101,7 +101,7 @@
 	</form>
 {/if}
 
-<ul class="divide-y rounded border border-line bg-panel">
+<ul class="divide-y divide-line rounded-xl border border-line bg-panel">
 	{#each data.endpoints as endpoint (endpoint.id)}
 		<li class="grid gap-1 p-4" data-testid="endpoint-row-{endpoint.id}">
 			<div class="flex flex-wrap items-center gap-3">

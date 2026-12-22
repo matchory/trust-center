@@ -181,14 +181,14 @@
 		</div>
 		<div>
 			<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
-			<dd class="break-all">{row.ua ?? '—'}</dd>
+			<dd class="wrap-anywhere">{row.ua ?? '—'}</dd>
 		</div>
 		{#if row.actorClientHost}
 			<p class="text-ink-muted">{m.admin_audit_agent_transport()}</p>
 		{/if}
 		<div>
 			<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
-			<dd class="break-all">{row.requestId ?? '—'}</dd>
+			<dd class="wrap-anywhere">{row.requestId ?? '—'}</dd>
 		</div>
 	</dl>
 

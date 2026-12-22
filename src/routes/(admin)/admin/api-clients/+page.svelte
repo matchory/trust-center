@@ -25,7 +25,7 @@
 			variant="primary"
 			data-testid="api-client-new"
 		>
-			{m.admin_api_client_new()}
+			{m.admin_new()}
 		</Button>
 	{/snippet}
 </PageHeader>
@@ -52,7 +52,7 @@
 	</a>
 {/snippet}
 
-{#snippet clientIdCell(row: Row)}<span class="font-mono text-sm break-all">
+{#snippet clientIdCell(row: Row)}<span class="font-mono text-sm wrap-anywhere">
 		{row.clientId}
 	</span>{/snippet}
 
@@ -107,7 +107,12 @@
 				hideBelow: 'lg',
 				cell: clientIdCell
 			},
-			{ key: 'scopes', header: m.admin_api_client_scopes(), cell: scopesCell },
+			{
+				key: 'scopes',
+				header: m.admin_api_client_scopes(),
+				hideBelow: 'md',
+				cell: scopesCell
+			},
 			{
 				key: 'credentials',
 				header: m.admin_api_client_live_credentials(),
@@ -118,6 +123,7 @@
 			{
 				key: 'lastCall',
 				header: m.admin_api_client_last_call(),
+				hideBelow: 'md',
 				cell: lastCallCell,
 				sortValue: (row) => row.lastCallAt?.getTime() ?? 0
 			},

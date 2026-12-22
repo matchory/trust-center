@@ -145,13 +145,13 @@
 				<dl class="mt-3 grid gap-1 text-sm">
 					<dt>{m.admin_oauth_consent_redirect_uri()}</dt>
 					<dd
-						class="mb-2 font-mono break-all text-ink select-all"
+						class="mb-2 font-mono wrap-anywhere text-ink select-all"
 						data-testid="consent-redirect-uri"
 					>
 						{data.redirectUri}
 					</dd>
 					<dt>{m.admin_oauth_consent_client_id()}</dt>
-					<dd class="font-mono break-all text-ink select-all" data-testid="consent-client-id">
+					<dd class="font-mono wrap-anywhere text-ink select-all" data-testid="consent-client-id">
 						{data.clientIdUrl}
 					</dd>
 				</dl>

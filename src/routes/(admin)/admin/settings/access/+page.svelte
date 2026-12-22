@@ -18,7 +18,7 @@
 
 <PageHeader title={m.admin_access_settings()} />
 
-<form method="POST" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
+<form method="POST" use:enhance={guardSubmit} class="grid max-w-2xl gap-4">
 	<Panel>
 		<div class="grid gap-4">
 			<Field label={m.admin_grant_default_days()}>

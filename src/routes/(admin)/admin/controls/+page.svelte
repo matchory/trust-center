@@ -150,7 +150,7 @@
 	{sections}
 	columns={[
 		{ key: 'title', header: m.admin_title(), cell: titleCell },
-		{ key: 'state', header: m.admin_controls_column_state(), cell: stateCell },
+		{ key: 'state', header: m.admin_controls_column_state(), hideBelow: 'md', cell: stateCell },
 		{ key: 'published', header: m.admin_status(), cell: publishedCell }
 	]}
 	name={title}

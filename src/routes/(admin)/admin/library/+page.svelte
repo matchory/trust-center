@@ -17,9 +17,15 @@
 	<PageHeader title={m.nav_library()} />
 
 	<form method="GET" class="mb-4 flex flex-wrap items-end gap-2" data-testid="library-search">
-		<label class="grid gap-1">
+		<label class="grid max-w-full grid-cols-1 gap-1">
 			<span class="text-sm font-medium">{m.admin_library_search_label()}</span>
-			<Input type="search" name="q" value={data.q} class="w-96" data-testid="library-q" />
+			<Input
+				type="search"
+				name="q"
+				value={data.q}
+				class="w-96 max-w-full"
+				data-testid="library-q"
+			/>
 		</label>
 		<Button type="submit" data-testid="library-submit">{m.admin_search()}</Button>
 		{#if data.searched}

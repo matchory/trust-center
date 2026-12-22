@@ -95,7 +95,7 @@
 {/snippet}
 
 {#snippet countryCell(row: Row)}
-	{row.country}
+	<span class="whitespace-nowrap">{row.country}</span>
 {/snippet}
 
 {#snippet sinceCell(row: Row)}

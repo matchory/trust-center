@@ -1,7 +1,6 @@
 <script lang="ts">
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
-	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -15,8 +14,8 @@
 	let columns = $derived([
 		{ key: 'pattern', header: m.admin_rule_pattern() },
 		{ key: 'label', header: m.admin_fact_label() },
-		{ key: 'assertedBy', header: m.admin_fact_asserted_by() },
-		{ key: 'assertedAt', header: m.admin_fact_asserted_at() },
+		{ key: 'assertedBy', header: m.admin_fact_asserted_by(), hideBelow: 'md' as const },
+		{ key: 'assertedAt', header: m.admin_fact_asserted_at(), hideBelow: 'md' as const },
 		{ key: 'delete', header: '' }
 	]);
 
@@ -64,11 +63,16 @@
 	>
 		{#snippet cell(row, key)}
 			{#if key === 'pattern'}
-				<span class="font-mono text-sm">{row.pattern}</span>
+				<span class="block min-w-44 font-mono text-sm wrap-anywhere">{row.pattern}</span>
 				{#if row.satisfiesNoRule}
-					<Badge tone="warn" class="mt-1" data-testid="fact-warning-{row.id}">
+					<!-- A sentence, not a chip: set as one it could not wrap, and pushed
+					     every column after it out of the table. -->
+					<span
+						class="mt-1 block max-w-prose text-sm text-warn"
+						data-testid="fact-warning-{row.id}"
+					>
 						{m.admin_fact_no_rule()}
-					</Badge>
+					</span>
 				{/if}
 			{:else if key === 'label'}
 				<span class="grid">

@@ -29,18 +29,22 @@
 	method="POST"
 	action="?/saveMeta"
 	use:enhance={guardSubmit}
-	class="group/rule mb-8 grid max-w-lg gap-3"
+	class="group/rule mb-8 grid max-w-2xl gap-3"
 >
 	<Panel>
 		<div class="grid gap-3">
-			<Field label={m.admin_rule_pattern()}>
+			<Field
+				label={m.admin_rule_pattern()}
+				hint={m.admin_rule_pattern_hint()}
+				error={form?.field === 'pattern' ? m.admin_error_pattern() : null}
+				errorTestId="error-pattern"
+			>
 				<Input
 					data-testid="rule-pattern"
 					name="pattern"
 					value={data.rule.pattern}
 					class="font-mono"
 				/>
-				<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>
 			</Field>
 
 			<Field label={m.admin_rule_action()}>
@@ -108,9 +112,7 @@
 				<Input data-testid="rule-note" name="note" value={data.rule.note ?? ''} />
 			</Field>
 
-			{#if form?.field === 'pattern'}
-				<p data-testid="error-pattern" class="text-sm text-danger">{m.admin_error_pattern()}</p>
-			{:else if form?.field}
+			{#if form?.field && form.field !== 'pattern'}
 				<p data-testid="error-rule" class="text-sm text-danger">{m.admin_error_required()}</p>
 			{:else if form?.saved}
 				<p data-testid="rule-saved" class="text-sm text-ok">{m.admin_saved()}</p>

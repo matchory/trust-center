@@ -37,54 +37,54 @@
 	</div>
 {/each}
 
-<div class="mb-8">
-	<DescriptionList>
-		<dt>{m.admin_status()}</dt>
-		<dd><GrantStateBadge {state} data-testid="grant-state-{data.grant.id}" /></dd>
+<div class="grid max-w-2xl grid-cols-1 gap-6">
+	<Panel>
+		<DescriptionList>
+			<dt>{m.admin_status()}</dt>
+			<dd><GrantStateBadge {state} data-testid="grant-state-{data.grant.id}" /></dd>
 
-		<dt>{m.admin_company()}</dt>
-		<dd data-testid="grant-detail-company">
-			<a
-				href={localizePath(`/admin/companies/${data.grant.companyDomain}`, data.locale)}
-				class="underline underline-offset-4"
-			>
-				{data.grant.company}
-			</a>
-		</dd>
+			<dt>{m.admin_company()}</dt>
+			<dd data-testid="grant-detail-company">
+				<a
+					href={localizePath(`/admin/companies/${data.grant.companyDomain}`, data.locale)}
+					class="underline underline-offset-4"
+				>
+					{data.grant.company}
+				</a>
+			</dd>
 
-		<dt>{m.admin_granted_at()}</dt>
-		<dd data-testid="grant-detail-granted">{formatDay(data.grant.grantedAt, data.locale)}</dd>
+			<dt>{m.admin_granted_at()}</dt>
+			<dd data-testid="grant-detail-granted">{formatDay(data.grant.grantedAt, data.locale)}</dd>
 
-		<dt>{m.admin_expires_at()}</dt>
-		<dd>
-			{data.grant.expiresAt ? formatDay(data.grant.expiresAt, data.locale) : '—'}
-		</dd>
+			<dt>{m.admin_expires_at()}</dt>
+			<dd>
+				{data.grant.expiresAt ? formatDay(data.grant.expiresAt, data.locale) : '—'}
+			</dd>
 
-		{#if data.grant.acceptanceDueAt}
-			<dt>{m.admin_grant_acceptance_due()}</dt>
-			<dd>{formatDay(data.grant.acceptanceDueAt, data.locale)}</dd>
-		{/if}
+			{#if data.grant.acceptanceDueAt}
+				<dt>{m.admin_grant_acceptance_due()}</dt>
+				<dd>{formatDay(data.grant.acceptanceDueAt, data.locale)}</dd>
+			{/if}
 
-		{#if data.grant.revokedAt}
-			<!-- The date and nothing else: no revocation reason is recorded, and
+			{#if data.grant.revokedAt}
+				<!-- The date and nothing else: no revocation reason is recorded, and
 			     none is invented here (spec §9.3, amended). -->
-			<dt>{m.admin_grant_state_revoked()}</dt>
-			<dd>{formatDay(data.grant.revokedAt, data.locale)}</dd>
-		{/if}
+				<dt>{m.admin_grant_state_revoked()}</dt>
+				<dd>{formatDay(data.grant.revokedAt, data.locale)}</dd>
+			{/if}
 
-		<dt>{m.admin_scope()}</dt>
-		<dd>
-			<ScopeSummary
-				tiers={data.grant.tiers}
-				groupIds={data.grant.groupIds}
-				documentCount={data.grant.documentCount}
-				groupNames={data.groupNames}
-			/>
-		</dd>
-	</DescriptionList>
-</div>
+			<dt>{m.admin_scope()}</dt>
+			<dd>
+				<ScopeSummary
+					tiers={data.grant.tiers}
+					groupIds={data.grant.groupIds}
+					documentCount={data.grant.documentCount}
+					groupNames={data.groupNames}
+				/>
+			</dd>
+		</DescriptionList>
+	</Panel>
 
-<div class="max-w-prose">
 	<Panel title={m.admin_requirements()}>
 		<ul class="grid gap-3" data-testid="grant-detail-requirements">
 			{#each data.requirements as row (row.templateId)}
@@ -95,8 +95,7 @@
 					<span class="text-sm text-ink-muted">
 						{row.disposition === 'waived'
 							? m.admin_requirement_waived()
-							: m.admin_requirement_required()}
-						{#if row.reason}: {row.reason}{/if}
+							: m.admin_requirement_required()}{row.reason ? `: ${row.reason}` : ''}
 					</span>
 					{#if row.disposition === 'required' && row.effectiveVersionNumber === null}
 						<span class="text-sm text-danger">{m.admin_agreement_no_effective_version()}</span>

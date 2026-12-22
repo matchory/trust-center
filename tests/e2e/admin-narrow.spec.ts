@@ -1,4 +1,16 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { createDb } from '../../src/lib/server/db';
+import {
+	accessRule,
+	certification,
+	document as documentTable,
+	documentCategory,
+	documentTranslation,
+	requester
+} from '../../src/lib/server/db/schema';
+import { seedDocument, seedRequester, seedRule } from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 // Every console list at a phone's width (390px): a table wider than the screen
@@ -41,6 +53,60 @@ test('no console list makes the page scroll sideways at 390px', async ({ page })
 			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 		);
 		expect(overflow, `${path} scrolls sideways by ${overflow}px`).toBeLessThanOrEqual(0);
+	}
+});
+
+// One long word is enough: an address or a domain as a page's title, and a
+// document's title as an option, which made its select as wide as itself.
+test('a long address, domain or title does not widen its page', async ({ page }) => {
+	const { db, close } = createDb(process.env.DATABASE_URL!);
+	const suffix = randomUUID().slice(0, 8);
+	const domain = `${'gesellschaft'.repeat(5)}-${suffix}.example`;
+	const requesterId = await seedRequester(db, { email: `maximiliane@${domain}` });
+	const ruleId = await seedRule(db, { pattern: domain, action: 'review' });
+	const slug = `lang-${suffix}`;
+	const documentId = await seedDocument(db, { slug, tier: 'public' });
+	await db.insert(documentTranslation).values({
+		documentId,
+		locale: 'de',
+		title: 'Verfahrensanweisung zur Wiederherstellung geschäftskritischer Systeme '.repeat(2),
+		summary: null
+	});
+	const [cert] = await db
+		.insert(certification)
+		.values({ slug, framework: `ISO ${suffix}` })
+		.returning({ id: certification.id });
+	try {
+		await signInAsAdmin(page);
+		for (const width of [390, 1440]) {
+			await page.setViewportSize({ width, height: 844 });
+			for (const path of [
+				`/de/admin/requesters/${requesterId}`,
+				`/de/admin/companies/${domain}`,
+				`/de/admin/rules/${ruleId}`,
+				`/de/admin/certifications/${cert!.id}`
+			]) {
+				await gotoAdmin(page, path);
+				await expect(page.locator('main h1').first(), path).toBeVisible();
+				const over = await page.evaluate(() => {
+					const main = document.querySelector('main')!;
+					const fields = [...main.querySelectorAll('select')].map(
+						(field) =>
+							field.getBoundingClientRect().right -
+							field.closest('section, form')!.getBoundingClientRect().right
+					);
+					return Math.max(document.documentElement.scrollWidth - innerWidth, ...fields);
+				});
+				expect(over, `${path} at ${width}px`).toBeLessThanOrEqual(0);
+			}
+		}
+	} finally {
+		await db.delete(certification).where(eq(certification.id, cert!.id));
+		await db.delete(documentTable).where(eq(documentTable.id, documentId));
+		await db.delete(documentCategory).where(eq(documentCategory.slug, `cat-${slug}`));
+		await db.delete(accessRule).where(eq(accessRule.id, ruleId));
+		await db.delete(requester).where(eq(requester.id, requesterId));
+		await close();
 	}
 });
 

@@ -60,13 +60,7 @@
 	}
 </script>
 
-<PageHeader title={principal.name} description={principal.description || null}>
-	{#snippet actions()}
-		<Button href={localizePath('/admin/api-clients', data.locale)} variant="secondary">
-			{m.nav_api_clients()}
-		</Button>
-	{/snippet}
-</PageHeader>
+<PageHeader title={principal.name} description={principal.description || null} />
 
 {#if !data.apiEnabled}
 	<div class="mb-6 max-w-prose">
@@ -95,7 +89,7 @@
 				<p>{m.admin_api_client_secret_shown_once()}</p>
 				<code
 					data-testid="credential-secret-value"
-					class="block rounded bg-panel-muted p-2 font-mono break-all"
+					class="block rounded bg-panel-muted p-2 font-mono wrap-anywhere"
 				>
 					{form.secret}
 				</code>
@@ -124,7 +118,7 @@
 <div class="grid max-w-2xl gap-6">
 	<Panel title={m.admin_api_client_client_id()}>
 		<div class="flex flex-wrap items-center gap-3">
-			<code data-testid="api-client-id" class="font-mono break-all">{principal.clientId}</code>
+			<code data-testid="api-client-id" class="font-mono wrap-anywhere">{principal.clientId}</code>
 			<Button
 				size="sm"
 				variant="secondary"

@@ -159,7 +159,6 @@
 	"admin_api_client_limit": "A client can hold at most two live credentials. Revoke one first.",
 	"admin_api_client_live_credentials": "Live credentials",
 	"admin_api_client_name": "Name",
-	"admin_api_client_new": "New API client",
 	"admin_api_client_no_call": "No call yet",
 	"admin_api_client_no_delete": "An API client is never deleted: the audit log names it for good. Disable it instead.",
 	"admin_api_client_no_sign_in": "Not signed in yet",

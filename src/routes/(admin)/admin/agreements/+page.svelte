@@ -14,7 +14,7 @@
 
 	let columns = $derived([
 		{ key: 'name', header: m.admin_agreement_name() },
-		{ key: 'version', header: m.admin_agreement_version_column() },
+		{ key: 'version', header: m.admin_agreement_version_column(), hideBelow: 'md' as const },
 		{ key: 'status', header: m.admin_status() }
 	]);
 

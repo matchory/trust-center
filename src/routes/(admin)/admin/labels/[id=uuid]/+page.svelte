@@ -14,7 +14,7 @@
 
 <PageHeader title={data.label.name} />
 
-<form method="POST" action="?/save" use:enhance={guardSubmit} class="grid max-w-lg gap-3">
+<form method="POST" action="?/save" use:enhance={guardSubmit} class="grid max-w-2xl gap-3">
 	<Panel>
 		<div class="grid gap-3">
 			<Field

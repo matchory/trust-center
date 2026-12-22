@@ -63,7 +63,8 @@
 
 <!-- A contributor's agent has no tool that publishes or withdraws, so nothing
      waits for them here and the sentence saying so would be untrue for them. -->
-<p class="mb-6 max-w-2xl text-sm text-ink-muted" data-testid="agents-intro">
+<!-- Set as a page header's description, which takes one string and not two. -->
+<p class="-mt-7 mb-8 max-w-prose text-base font-light text-ink-muted" data-testid="agents-intro">
 	{m.admin_agents_intro()}
 	{#if data.staff.role !== 'contributor'}
 		<span data-testid="agents-intro-confirm">{m.admin_agents_intro_confirm()}</span>
@@ -86,9 +87,12 @@
 				message={data.staff.role === 'contributor' ? null : m.admin_agents_pending_empty_message()}
 			/>
 		{:else}
-			<ul class="divide-y text-sm">
+			<ul class="divide-y divide-line text-sm">
 				{#each data.pending as action (action.id)}
-					<li class="flex flex-wrap items-center gap-3 py-2" data-testid="pending-{action.id}">
+					<li
+						class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0"
+						data-testid="pending-{action.id}"
+					>
 						<span class="min-w-0 grow">
 							<span class="block font-medium">{action.description}</span>
 							<span class="block text-ink-muted">
@@ -154,9 +158,12 @@
 				message={m.admin_agents_empty_message()}
 			/>
 		{:else}
-			<ul class="divide-y text-sm">
+			<ul class="divide-y divide-line text-sm">
 				{#each data.grants as grant (grant.id)}
-					<li class="flex flex-wrap items-center gap-3 py-2" data-testid="agent-grant-{grant.id}">
+					<li
+						class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0"
+						data-testid="agent-grant-{grant.id}"
+					>
 						<span class="min-w-0 grow">
 							<span class="block font-medium">{grant.clientHost}</span>
 							<span class="block text-ink-muted">
@@ -240,9 +247,12 @@
 	<section class="mt-8" data-testid="agents-blocked">
 		<Panel title={m.admin_agents_blocked()}>
 			<p class="mb-3 max-w-2xl text-sm text-ink-muted">{m.admin_agents_blocked_intro()}</p>
-			<ul class="divide-y text-sm">
+			<ul class="divide-y divide-line text-sm">
 				{#each data.blocked as grant (grant.id)}
-					<li class="flex flex-wrap items-center gap-3 py-2" data-testid="agent-blocked-{grant.id}">
+					<li
+						class="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0"
+						data-testid="agent-blocked-{grant.id}"
+					>
 						<span class="min-w-0 grow">
 							<span class="block font-medium">{grant.clientHost}</span>
 							<span class="block text-ink-muted">
