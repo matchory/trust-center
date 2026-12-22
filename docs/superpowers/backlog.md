@@ -202,8 +202,8 @@ The specs they cite are not in the repository; the entry is the record.
     spec (portal design spec §1, §13).
   - **`CONSOLE-GUIDED-FLOWS` — what the console redesign left of it.** The admin forms are reworked:
     one editor per type with a rail that says what visitors see, sectioned lists, and posture
-    statements among them. Left: over-long settings hints, a short note per typeface input on what a visitor sees, and whether
-    the console adopts the product typeface, which is the owner's to decide.
+    statements among them. Left: over-long settings hints, a short note per typeface input on what a
+    visitor sees, and whether the console adopts the product typeface, which is the owner's to decide.
   - **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in,
     requester withdrawal.** Four phases, none with a data model; an inert search box would be a
     promise the console does not keep.
