@@ -20,8 +20,7 @@
 
 	const field = getFieldDescription();
 
-	// A value that goes away (a filter cleared by a link) is an empty field, not
-	// `undefined`: set as the default it became the text "undefined", which a
+	// A value that goes away is an empty field, not `undefined`: set as the default it became the text "undefined", which a
 	// form reset then put on screen, and set as the value it emptied the field
 	// again on every later update. A field never given one is left alone, so
 	// what was typed before the page started stays.

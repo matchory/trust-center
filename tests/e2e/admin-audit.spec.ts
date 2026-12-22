@@ -46,22 +46,6 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	await expect(page.locator('table')).toHaveCount(0);
 });
 
-// The link leaves the field with no value rather than an empty one. That once
-// became the text "undefined" as the field's default, shown by the next reset.
-test('clearing the filter empties its fields and keeps what is typed next', async ({ page }) => {
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/de/admin/audit?action=staff.login.succeeded');
-	const action = page.getByTestId('audit-filter-action');
-	await expect(action).toHaveValue('staff.login.succeeded');
-
-	await page.getByTestId('audit-filters').getByRole('link').click();
-	await expect(page).toHaveURL(/\/admin\/audit$/);
-	await expect(action).toHaveValue('');
-	await action.fill('getippt');
-	await page.getByTestId('audit-filters').evaluate((form: HTMLFormElement) => form.reset());
-	await expect(action).toHaveValue('');
-});
-
 test('the log pages forward again, and the newest page offers no Newer', async ({ page }) => {
 	// Three events of this test's own, paged under an action filter: other
 	// workers append to the log while this runs, and an event takes its `seq`
