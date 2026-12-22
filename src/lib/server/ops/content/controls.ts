@@ -515,6 +515,7 @@ export const reorderControlsOp = defineOperation({
 		return { ...input, expectedOrder: current.order };
 	},
 	run: async (ctx, input) => {
+		// Held to the commit, so two reorders of a group run one after the other.
 		if (!(await lockGroup(ctx.db, input.groupId))) throw new OpError('not_found');
 		const order = (await members(ctx.db, input.groupId)).map((row) => row.id);
 		if (input.expectedOrder && !sameOrder(input.expectedOrder, order)) {

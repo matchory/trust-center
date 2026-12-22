@@ -15,11 +15,12 @@ function reaches(role: StaffRole, routeId: string): boolean {
 
 // Where `handle` sends a browser's page navigation to a console route the
 // person's role does not include (`refuseRole`), with the refused route's path
-// as `from`, which is only ever looked up in `ADMIN_SECTIONS`. On every role's allow-list, so it renders in the
-// console's shell with the navigation that role is shown. The sentence it ends
-// in must be true for whoever opens it: with no key, an unknown one, or one
-// the person's role does reach (an admin, a bookmark, a role since raised),
-// there is nothing to refuse, and the person is sent on to the console.
+// as `from`, which is only ever looked up in `ADMIN_SECTIONS`. On every role's
+// allow-list, so it renders in the console's shell with the navigation that
+// role is shown. The sentence it ends in must be true for whoever opens it:
+// with no key, an unknown one, or one the person's role does reach (an admin, a
+// bookmark, a role since raised), there is nothing to refuse, and the person is
+// sent on to the console.
 export const load: PageServerLoad = ({ url, locals }) => {
 	const key = url.searchParams.get('from');
 	// The section that owns the refused page, the longest match winning, so a

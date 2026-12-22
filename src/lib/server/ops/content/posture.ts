@@ -141,8 +141,8 @@ const isHttpsUrl = (raw: string) => {
  * locks every row. It takes them in id order, which no write changes: two
  * such writes queue on the same first row, every other posture write holds
  * one row at most, and a document's delete takes the statements linking it in
- * the same order (`lockDocumentLinks`), so nothing can close a cycle with them. What
- * row locks cannot hold back is a statement created meanwhile: created
+ * the same order (`lockDocumentLinks`), so nothing can close a cycle with
+ * them. What row locks cannot hold back is a statement created meanwhile: created
  * unpublished, it takes no place, and a reorder that does not name it is
  * refused as a precondition until the list is read again.
  */
@@ -200,7 +200,10 @@ async function flipsHome(db: Db, input: { id: string; published: boolean }) {
 	return !!row && row.published !== input.published;
 }
 
-/** Refused before anything is written: the home page shows six, and a seventh would be a place nobody sees. */
+/**
+ * Refused before anything is written: the home page shows six, and a seventh
+ * would be a place nobody sees.
+ */
 function refuseSeventh(publishedOthers: number) {
 	if (publishedOthers >= MAX_PUBLIC_POSTURE_STATEMENTS) {
 		throw new OpError('precondition', {
