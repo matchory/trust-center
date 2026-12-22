@@ -1,11 +1,15 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
-import { documentFile, ndaAcceptance, outboundEmail, setting } from '../db/schema';
+import { documentFile, ndaAcceptance, outboundEmail, setting, subprocessor } from '../db/schema';
 import type { StorageAdapter } from './index';
 
 /** The sweep deletes the objects of any key column missing here. */
-export const STORAGE_KEY_COLUMNS = [documentFile.storageKey, ndaAcceptance.recordPdfKey] as const;
+export const STORAGE_KEY_COLUMNS = [
+	documentFile.storageKey,
+	ndaAcceptance.recordPdfKey,
+	subprocessor.logoStorageKey
+] as const;
 
 export const STORAGE_KEY_DOCUMENTS = [setting.value, outboundEmail.payload] as const;
 

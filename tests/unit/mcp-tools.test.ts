@@ -78,6 +78,8 @@ describe('MCP_TOOLS', () => {
 			'subprocessors_delete',
 			'subprocessors_get',
 			'subprocessors_list',
+			'subprocessors_reorder',
+			'subprocessors_set_logo',
 			'subprocessors_set_translations',
 			'subprocessors_update',
 			'updates_create',

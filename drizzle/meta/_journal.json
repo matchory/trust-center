@@ -407,6 +407,13 @@
       "when": 1797879934462,
       "tag": "0057_posture_home_changed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797882143797,
+      "tag": "0058_subprocessor_domain_and_logo",
+      "breakpoints": true
     }
   ]
 }

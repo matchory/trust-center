@@ -10,6 +10,8 @@ const SHORT_TEXT_MAX = 200;
 const SLUG_MAX = 200;
 const URL_MAX = 2_000;
 const ID_LIST_MAX = 200;
+/** `DOMAIN_MAX`: a hostname, as DNS bounds it. */
+const DOMAIN_MAX = 253;
 const FILENAME_MAX = 255;
 
 /**
@@ -138,6 +140,13 @@ export const CHECKS = [
 		column: 'hosting_provider',
 		bound: SHORT_TEXT_MAX,
 		fields: ['subprocessors.update:hostingProvider']
+	},
+
+	{
+		table: 'subprocessor',
+		column: 'domain',
+		bound: DOMAIN_MAX,
+		fields: ['subprocessors.create:domain', 'subprocessors.update:domain']
 	},
 
 	{
@@ -307,6 +316,9 @@ export const NOT_STORED = [
 	// A reorder's ids become positions and its last-read order is only compared: no list is kept.
 	{ fields: ['controls.reorder:ids', 'controls.reorder:expectedOrder'] },
 	{ fields: ['certifications.reorder:ids', 'certifications.reorder:expectedOrder'] },
+	{ fields: ['subprocessors.reorder:ids', 'subprocessors.reorder:expectedOrder'] },
+	// Stored as an object, never in a column.
+	{ fields: ['subprocessors.set_logo:logo.contentBase64'] },
 	// Positions and a published flag: no list is kept.
 	{
 		fields: [

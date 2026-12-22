@@ -15,6 +15,7 @@ import {
 	postureStatement,
 	postureStatementTranslation,
 	subprocessor,
+	subprocessorTranslation,
 	updatePost
 } from '../../src/lib/server/db/schema';
 import { portalLastUpdated } from '../../src/lib/server/content/last-updated';
@@ -340,6 +341,35 @@ describe('portalLastUpdated', () => {
 			await tx
 				.insert(certificationTranslation)
 				.values({ certificationId: row!.id, locale: 'en', scope: 'Operations' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(4));
+		});
+	});
+
+	it('counts a published subprocessor only where some enabled locale lists it', async () => {
+		await inEmptyPortal(async (tx) => {
+			await insertDocument(tx, 'published', at(1));
+			const [row] = await tx
+				.insert(subprocessor)
+				.values({
+					slug: `last-updated-${crypto.randomUUID()}`,
+					name: 'Acme',
+					legalEntity: 'Acme GmbH',
+					country: 'DE',
+					region: 'EU',
+					published: true,
+					updatedAt: at(4)
+				})
+				.returning({ id: subprocessor.id });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await tx
+				.insert(subprocessorTranslation)
+				.values({ subprocessorId: row!.id, locale: 'fr', purpose: 'x', dataCategories: 'y' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await tx
+				.insert(subprocessorTranslation)
+				.values({ subprocessorId: row!.id, locale: 'en', purpose: 'x', dataCategories: 'y' });
 			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(4));
 		});
 	});

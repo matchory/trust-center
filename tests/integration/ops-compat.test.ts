@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, inArray, like } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApiClient, deleteApiClients } from '../helpers/api-client';
+import { PNG_1PX } from '../helpers/images';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
@@ -37,6 +39,7 @@ const slug = () => `${mark}-${randomUUID().slice(0, 6)}`;
 let staffId: string;
 let grantId: string;
 let clientId: string;
+let service: { principalId: string; credentialId: string };
 
 beforeAll(async () => {
 	const { db, schema } = await modules();
@@ -64,6 +67,7 @@ beforeAll(async () => {
 		})
 		.returning({ id: schema.oauthGrant.id });
 	grantId = grant!.id;
+	service = await createApiClient(db, { staffId, scopes: ['content:read', 'content:write'] });
 });
 
 afterAll(async () => {
@@ -88,6 +92,7 @@ afterAll(async () => {
 	await db.delete(schema.pendingAction).where(eq(schema.pendingAction.grantId, grantId));
 	await db.delete(schema.oauthGrant).where(eq(schema.oauthGrant.id, grantId));
 	await db.delete(schema.oauthClient).where(eq(schema.oauthClient.id, clientId));
+	await deleteApiClients(db, [service.principalId]);
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -97,8 +102,15 @@ const agent = () => ({
 	staffId,
 	via: { kind: 'oauth' as const, grantId, clientHost: 'agent.example' }
 });
+const principal = () => ({
+	kind: 'service' as const,
+	principalId: service.principalId,
+	credentialId: service.credentialId,
+	tokenScopes: ['content:read' as const, 'content:write' as const]
+});
+
 type Row = Record<string, unknown> & { id: string; slug: string; updatedAt: string };
-type Actor = ReturnType<typeof inConsole | typeof agent>;
+type Actor = ReturnType<typeof inConsole | typeof agent | typeof principal>;
 
 async function run<T = Row>(name: string, input: unknown, actor: Actor = inConsole()) {
 	const { getOperation, runOperation } = await modules();
@@ -127,6 +139,16 @@ const newGroup = () =>
 	run('control_groups.create', { slug: slug(), translations: DE({ name: 'G' }) });
 const newControl = (groupId: string) =>
 	run('controls.create', { slug: slug(), groupId, translations: DE({ title: 'T' }) });
+const newSubprocessor = () =>
+	run('subprocessors.create', {
+		slug: slug(),
+		name: 'Hoster',
+		legalEntity: 'Hoster GmbH',
+		country: 'DE',
+		region: 'EU',
+		domain: 'hoster.example'
+	});
+
 it('a control moved to another group goes last there, and one that stays keeps its place', async () => {
 	const [from, to] = [await newGroup(), await newGroup()];
 	const moved = await newControl(from.id);
@@ -150,6 +172,54 @@ it('a control moved to another group goes last there, and one that stays keeps i
 	expect(await orderIn(to.id)).toEqual([...there.map((row) => row.id), moved.id]);
 	await update(there[0]!, to.id, 'in_progress');
 	expect(await orderIn(to.id)).toEqual([...there.map((row) => row.id), moved.id]);
+});
+
+describe('a field this version added, left out by an older client', () => {
+	const old = (row: Row) => ({
+		id: row.id,
+		expectedUpdatedAt: row.updatedAt,
+		slug: row.slug,
+		name: 'Hoster AG',
+		legalEntity: 'Hoster AG',
+		country: 'DE',
+		region: 'EU',
+		published: false,
+		hostingProvider: null,
+		dpaUrl: null,
+		startedAt: null,
+		endedAt: null,
+		// From an older client: ignored.
+		position: 3
+	});
+
+	it('subprocessors.update keeps the domain, clears it on null, and logs what stands', async () => {
+		const { db, schema } = await modules();
+		const row = await newSubprocessor();
+		const kept = await run('subprocessors.update', old(row));
+		expect(kept).toMatchObject({ name: 'Hoster AG', domain: 'hoster.example' });
+		const [event] = await db
+			.select({ meta: schema.auditEvent.meta })
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.subjectId, row.id),
+					eq(schema.auditEvent.action, 'subprocessor.updated')
+				)
+			);
+		expect(event!.meta).toMatchObject({ domain: 'hoster.example' });
+
+		expect(await run('subprocessors.update', { ...old(kept), domain: null })).toMatchObject({
+			domain: null
+		});
+	});
+
+	it('subprocessors.update: leaving it out is no other change beside a publish', async () => {
+		const row = await newSubprocessor();
+		const input = { ...old(row), name: 'Hoster', legalEntity: 'Hoster GmbH', published: true };
+		expect(await caught(run('subprocessors.update', input, agent()))).toMatchObject({
+			code: 'confirmation_required'
+		});
+	});
 });
 
 describe('a request an agent left waiting before the upgrade', () => {
@@ -216,6 +286,39 @@ describe('a request an agent left waiting before the upgrade', () => {
 	});
 });
 
+it('only the console may say a logo was fetched from the vendor', async () => {
+	const { db, schema } = await modules();
+	const claimed = async (actor: Actor) => {
+		const row = await newSubprocessor();
+		await run(
+			'subprocessors.set_logo',
+			{
+				id: row.id,
+				expectedUpdatedAt: row.updatedAt,
+				logo: { contentBase64: Buffer.from(PNG_1PX).toString('base64'), source: 'fetched' }
+			},
+			actor
+		);
+		const [stored] = await db
+			.select({ source: schema.subprocessor.logoSource })
+			.from(schema.subprocessor)
+			.where(eq(schema.subprocessor.id, row.id));
+		const [event] = await db
+			.select({ meta: schema.auditEvent.meta })
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.subjectId, row.id),
+					inArray(schema.auditEvent.action, ['subprocessor.logo_set'])
+				)
+			);
+		return [stored!.source, (event!.meta as { source: string }).source];
+	};
+	expect(await claimed(agent())).toEqual(['uploaded', 'uploaded']);
+	expect(await claimed(principal())).toEqual(['uploaded', 'uploaded']);
+	expect(await claimed(inConsole())).toEqual(['fetched', 'fetched']);
+});
+
 describe('a reorder to the order that stands', () => {
 	const ids = (rows: Row[]) => rows.map((row) => row.id);
 	const listed = async (plural: string) => ids(await run<Row[]>(`${plural}.list`, {}));
@@ -235,6 +338,14 @@ describe('a reorder to the order that stands', () => {
 			async () => {
 				await run('certifications.create', { slug: slug(), framework: 'ISO', issuer: null });
 				return { ids: await listed('certifications') };
+			}
+		],
+		[
+			'subprocessors',
+			'subprocessor',
+			async () => {
+				await newSubprocessor();
+				return { ids: await listed('subprocessors') };
 			}
 		],
 		[

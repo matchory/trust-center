@@ -156,7 +156,7 @@ function updateInput(current: AdminSubprocessor, overrides: Record<string, unkno
 		legalEntity: current.legalEntity,
 		country: current.country,
 		region: current.region,
-		position: 0,
+		domain: null,
 		published: false,
 		hostingProvider: null,
 		dpaUrl: null,
@@ -201,10 +201,14 @@ describe('subprocessor operations', () => {
 		const updated = (await run(
 			'subprocessors.update',
 			inConsole(id),
-			updateInput(created, { position: 4, hostingProvider: 'AWS', endedAt: '2027-03-01' })
-		)) as { position: number; hostingProvider: string | null; endedAt: string | null };
+			updateInput(created, { region: 'Nürnberg', hostingProvider: 'AWS', endedAt: '2027-03-01' })
+		)) as { region: string; hostingProvider: string | null; endedAt: string | null };
 
-		expect(updated).toMatchObject({ position: 4, hostingProvider: 'AWS', endedAt: '2027-03-01' });
+		expect(updated).toMatchObject({
+			region: 'Nürnberg',
+			hostingProvider: 'AWS',
+			endedAt: '2027-03-01'
+		});
 		const [event] = await events('subprocessor.updated', created.id);
 		expect(event).toMatchObject({
 			actorId: id,
@@ -213,8 +217,7 @@ describe('subprocessor operations', () => {
 				name: 'Hetzner',
 				legalEntity: 'Hetzner Online GmbH',
 				country: 'DE',
-				region: 'Falkenstein',
-				position: 4,
+				region: 'Nürnberg',
 				published: false,
 				hostingProvider: 'AWS',
 				dpaUrl: null,
@@ -243,18 +246,18 @@ describe('subprocessor operations', () => {
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));
-		await run('subprocessors.update', inConsole(id), updateInput(created, { position: 1 }));
+		await run('subprocessors.update', inConsole(id), updateInput(created, { region: 'One' }));
 
 		expect(
 			await caught(
-				run('subprocessors.update', inConsole(id), updateInput(created, { position: 9 }))
+				run('subprocessors.update', inConsole(id), updateInput(created, { region: 'Two' }))
 			)
 		).toMatchObject({ code: 'conflict', field: 'expectedUpdatedAt' });
 		expect(await events('subprocessor.updated', created.id)).toHaveLength(1);
-		const current = (await run('subprocessors.get', inConsole(id), { id: created.id })) as {
-			position: number;
-		};
-		expect(current.position).toBe(1);
+		const current = (await run('subprocessors.get', inConsole(id), {
+			id: created.id
+		})) as AdminSubprocessor;
+		expect(current.region).toBe('One');
 	});
 
 	it('taken slug is a conflict on slug', async () => {
@@ -304,7 +307,11 @@ describe('subprocessor operations', () => {
 		).toMatchObject({ code: 'confirmation_required', pendingActionId: expect.any(String) });
 		expect(
 			await caught(
-				run('subprocessors.update', agent, updateInput(created, { published: true, position: 9 }))
+				run(
+					'subprocessors.update',
+					agent,
+					updateInput(created, { published: true, region: 'Elsewhere' })
+				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'published' });
 
@@ -401,7 +408,7 @@ describe('subprocessor operations', () => {
 				run(
 					'subprocessors.update',
 					agent,
-					updateInput(published, { published: true, endedAt: '2026-01-31', position: 9 })
+					updateInput(published, { published: true, endedAt: '2026-01-31', region: 'Elsewhere' })
 				)
 			)
 		).toMatchObject({ code: 'invalid', field: 'endedAt' });
@@ -555,7 +562,7 @@ describe('subprocessor operations', () => {
 		expect(await events('subprocessor.deleted', created.id)).toHaveLength(0);
 	});
 
-	it('names, a position and a DPA address beyond their bounds are invalid', async () => {
+	it('names and a DPA address beyond their bounds are invalid', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));
 		const refused = async (overrides: Record<string, unknown>) =>
@@ -567,10 +574,6 @@ describe('subprocessor operations', () => {
 		expect(await refused({ dpaUrl: `https://example.com/${'x'.repeat(2_000)}` })).toMatchObject({
 			code: 'invalid',
 			field: 'dpaUrl'
-		});
-		expect(await refused({ position: 3_000_000_000 })).toMatchObject({
-			code: 'invalid',
-			field: 'position'
 		});
 		expect(
 			await caught(
@@ -610,7 +613,7 @@ describe('a subprocessor is named by its name', () => {
 			{ locale: 'de', purpose: 'Hosting', dataCategories: 'Nutzungsdaten' }
 		]);
 		const [event] = await events('subprocessor.created', created.id);
-		expect(event?.meta).toEqual({ slug: created.slug, name, country: 'DE' });
+		expect(event?.meta).toEqual({ slug: created.slug, name, country: 'DE', domain: null });
 	});
 
 	it('a half-filled translation on create is invalid and creates nothing', async () => {
@@ -665,5 +668,261 @@ describe('a subprocessor is named by its name', () => {
 		await run('subprocessors.delete', inConsole(id), { id: created.id });
 		const [event] = await events('subprocessor.deleted', created.id);
 		expect(event?.meta).toEqual({ name });
+	});
+});
+
+describe('subprocessors.reorder', () => {
+	type Row = { id: string; slug: string; position: number; updatedAt: string; published: boolean };
+
+	async function order(actor: Actor) {
+		return ((await run('subprocessors.list', actor, {})) as Row[]).map((row) => row.id);
+	}
+
+	async function three(actor: Actor) {
+		const created: AdminSubprocessor[] = [];
+		for (const name of ['A', 'B', 'C']) {
+			const row = (await run('subprocessors.create', actor, {
+				slug: `ops-reorder-${randomUUID().slice(0, 8)}`,
+				name,
+				legalEntity: `${name} GmbH`,
+				country: 'DE',
+				region: 'EU'
+			})) as AdminSubprocessor;
+			subprocessors.push(row.id);
+			created.push(row);
+		}
+		return { rows: created, all: await order(actor) };
+	}
+
+	const withTail = (all: string[], ids: string[]) => [
+		...all.filter((id) => !ids.includes(id)),
+		...ids
+	];
+
+	async function reorderEvents(ids: string[]) {
+		const { db, schema } = await modules();
+		const rows = await db
+			.select()
+			.from(schema.auditEvent)
+			.where(eq(schema.auditEvent.action, 'subprocessor.reordered'));
+		return rows.filter(
+			(row) => JSON.stringify((row.meta as { ids?: string[] } | null)?.ids) === JSON.stringify(ids)
+		);
+	}
+
+	async function publish(actor: Actor, row: AdminSubprocessor) {
+		const current = (await run('subprocessors.get', actor, { id: row.id })) as AdminSubprocessor;
+		return run('subprocessors.update', actor, updateInput(current, { published: true }));
+	}
+
+	it('update ignores a position it is sent', async () => {
+		const id = await person();
+		const created = await newSubprocessor(inConsole(id));
+		const updated = (await run(
+			'subprocessors.update',
+			inConsole(id),
+			updateInput(created, { position: 9 })
+		)) as Row;
+		expect(updated.position).toBe((created as unknown as Row).position);
+	});
+
+	it('a new subprocessor goes after every other', async () => {
+		const id = await person();
+		const first = (await newSubprocessor(inConsole(id))) as unknown as Row;
+		const second = (await newSubprocessor(inConsole(id))) as unknown as Row;
+		expect(second.position).toBe(first.position + 1);
+		const all = await order(inConsole(id));
+		expect(all.at(-1)).toBe(second.id);
+	});
+
+	it('reorder writes the order and leaves every version alone', async () => {
+		const id = await person();
+		const { rows, all } = await three(inConsole(id));
+		const [a, b, c] = rows;
+		const before = (await run('subprocessors.list', inConsole(id), {})) as Row[];
+		const ids = withTail(all, [c!.id, a!.id, b!.id]);
+
+		const result = (await run('subprocessors.reorder', inConsole(id), { ids })) as Row[];
+
+		expect(result.map((row) => row.id)).toEqual(ids);
+		expect(result.map((row) => row.position)).toEqual(ids.map((_, index) => index));
+		const after = (await run('subprocessors.list', inConsole(id), {})) as Row[];
+		const version = (list: Row[]) => Object.fromEntries(list.map((row) => [row.id, row.updatedAt]));
+		expect(version(after)).toEqual(version(before));
+		const [event] = await reorderEvents(ids);
+		expect(event).toMatchObject({
+			actorId: id,
+			subjectType: 'subprocessor',
+			subjectId: null,
+			meta: { ids }
+		});
+	});
+
+	it('reorder refuses a list that is not exactly every subprocessor', async () => {
+		const id = await person();
+		const { rows, all } = await three(inConsole(id));
+		const [a, b] = rows.map((row) => row.id);
+		const before = await order(inConsole(id));
+
+		for (const ids of [all.filter((other) => other !== b), [...all, randomUUID()], [...all, a!]]) {
+			expect(
+				await caught(run('subprocessors.reorder', inConsole(id), { ids })),
+				JSON.stringify(ids)
+			).toMatchObject({ code: 'precondition', field: 'ids' });
+			expect(await reorderEvents(ids)).toEqual([]);
+		}
+		expect(await order(inConsole(id))).toEqual(before);
+	});
+
+	it('an agent reorder is allowed, and waits when subprocessors are under review and a published one moves', async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		const { rows, all } = await three(inConsole(id));
+		const [a, b, c] = rows;
+
+		const first = withTail(all, [b!.id, a!.id, c!.id]);
+		await run('subprocessors.reorder', agent, { ids: first });
+		expect(await reorderEvents(first)).toHaveLength(1);
+
+		await publish(inConsole(id), a!);
+		await setReviewedTypes(db, ['subprocessors']);
+		try {
+			const ids = withTail(first, [c!.id, b!.id, a!.id]);
+			const refusal = (await caught(run('subprocessors.reorder', agent, { ids }))) as {
+				code: string;
+				pendingActionId: string;
+			};
+			expect(refusal).toMatchObject({ code: 'confirmation_required' });
+			const [waiting] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.description).toMatch(
+				/^Reorder the subprocessors: .*\u201cC\u201d, \u201cB\u201d, \u201cA\u201d$/
+			);
+			expect(await reorderEvents(ids)).toEqual([]);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	async function reviewed(id: string) {
+		const { db } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const { rows } = await three(inConsole(id));
+		await publish(inConsole(id), rows[0]!);
+		const [a, b, c] = rows.map((row) => row.id);
+		const all = withTail(await order(inConsole(id)), [a!, b!, c!]);
+		await run('subprocessors.reorder', inConsole(id), { ids: all });
+		await setReviewedTypes(db, ['subprocessors']);
+		return { all, a: a!, b: b!, c: c! };
+	}
+
+	it("under review, an agent's list that is not every subprocessor is refused at once, and nothing waits", async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { all, a, b, c } = await reviewed(id);
+			const moved = withTail(all, [c, b, a]);
+			for (const wrong of [
+				moved.filter((other) => other !== b),
+				[...moved, randomUUID()],
+				[...moved, a]
+			]) {
+				expect(
+					await caught(run('subprocessors.reorder', agent, { ids: wrong })),
+					JSON.stringify(wrong)
+				).toMatchObject({ code: 'precondition', field: 'ids' });
+			}
+			expect(
+				await db
+					.select()
+					.from(schema.pendingAction)
+					.where(eq(schema.pendingAction.grantId, agent.via.grantId))
+			).toEqual([]);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('under review, a reorder that moves only unpublished subprocessors runs at once', async () => {
+		const { db } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { all, a, b, c } = await reviewed(id);
+			const ids = withTail(all, [a, c, b]);
+			await run('subprocessors.reorder', agent, { ids });
+			expect(await order(inConsole(id))).toEqual(ids);
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('a confirmed pending reorder applies, and its event carries the confirmation', async () => {
+		const { db, confirmPendingAction } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { all, a, b, c } = await reviewed(id);
+			const ids = withTail(all, [c, b, a]);
+			const refusal = (await caught(run('subprocessors.reorder', agent, { ids }))) as {
+				pendingActionId: string;
+			};
+
+			expect(
+				await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+			).toEqual({ outcome: 'confirmed' });
+			expect(await order(inConsole(id))).toEqual(ids);
+			const [event] = await reorderEvents(ids);
+			expect(event?.meta).toEqual({
+				ids,
+				confirmedVia: 'console',
+				confirmedBy: id,
+				pendingActionId: refusal.pendingActionId
+			});
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+	});
+
+	it('a pending reorder confirmed after a person reordered the list fails as a conflict', async () => {
+		const { db, schema, confirmPendingAction } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const agent = await agentOf(id);
+		try {
+			const { all, a, b, c } = await reviewed(id);
+			const ids = withTail(all, [c, b, a]);
+			const refusal = (await caught(run('subprocessors.reorder', agent, { ids }))) as {
+				pendingActionId: string;
+			};
+			const [waiting] = await db
+				.select({ input: schema.pendingAction.input })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+			expect(waiting!.input).toMatchObject({ expectedOrder: all });
+
+			const theirs = withTail(all, [b, a, c]);
+			await run('subprocessors.reorder', inConsole(id), { ids: theirs });
+
+			expect(
+				await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+			).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedOrder' } });
+			expect(await order(inConsole(id))).toEqual(theirs);
+			expect(await reorderEvents(ids)).toEqual([]);
+
+			expect(
+				await caught(run('subprocessors.reorder', agent, { ids, expectedOrder: all }))
+			).toMatchObject({ code: 'conflict', field: 'expectedOrder' });
+		} finally {
+			await setReviewedTypes(db, []);
+		}
 	});
 });

@@ -31,7 +31,7 @@ import {
 import { publicAnswer } from './answers';
 import { shownControl } from './controls';
 import { portalDocument } from './documents';
-import { publishedSubprocessor } from './subprocessors';
+import { shownSubprocessor } from './subprocessors';
 import { hasTranslation } from './translated';
 import { livePost } from './updates';
 
@@ -262,7 +262,7 @@ export async function searchPortal(
 		CROSS JOIN ${subprocessor}
 		${translationOf(subprocessorTranslation, subprocessorTranslation.subprocessorId, subprocessorTranslation.locale, subprocessor.id, locales)}
 		${vectors(sql`${subprocessor.name}`, sql`${subprocessor.legalEntity} || ' ' || ${subprocessor.region} || ' ' || t.purpose || ' ' || t.data_categories`)}
-		WHERE ${publishedSubprocessor()} AND ${MATCH}`;
+		WHERE ${shownSubprocessor(readable)} AND ${MATCH}`;
 
 	const updates = sql`
 		SELECT 'update' AS kind, ${kindOrder('update')} AS kind_order, ${updatePost.id}::text AS id, t.title AS title,

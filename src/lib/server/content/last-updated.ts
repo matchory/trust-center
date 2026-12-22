@@ -17,7 +17,7 @@ import { publishedCertification } from './certifications';
 import { shownControl } from './controls';
 import { portalDocument } from './documents';
 import { publishedPosture } from './posture';
-import { publishedSubprocessor } from './subprocessors';
+import { shownSubprocessor } from './subprocessors';
 import { hasTranslation } from './translated';
 import { livePost } from './updates';
 
@@ -61,7 +61,7 @@ export async function portalLastUpdated(
 		db
 			.select({ at: max(subprocessor.updatedAt) })
 			.from(subprocessor)
-			.where(publishedSubprocessor()),
+			.where(shownSubprocessor(opts.locales)),
 		db
 			.select({ at: max(answer.contentChangedAt) })
 			.from(answer)

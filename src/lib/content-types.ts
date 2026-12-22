@@ -38,6 +38,15 @@ export const POSTURE_LINK_KINDS = ['none', 'document', 'section', 'url'] as cons
 export type PostureLinkKind = (typeof POSTURE_LINK_KINDS)[number];
 export const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
+/** No SVG: these files come from third parties' sites. */
+export const VENDOR_LOGO_CONTENT_TYPES = [
+	'image/png',
+	'image/webp',
+	'image/x-icon',
+	'image/jpeg'
+] as const;
+export type VendorLogoContentType = (typeof VENDOR_LOGO_CONTENT_TYPES)[number];
+export const VENDOR_LOGO_MAX_BYTES = 512 * 1024;
 export const HOME_TITLE_MAX = 120;
 export const HOME_LEAD_MAX = 400;
 export const MAX_PUBLIC_POSTURE_STATEMENTS = 6;

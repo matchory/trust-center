@@ -308,14 +308,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
 
-	'subprocessor.created': ['name', 'slug', 'country'],
+	'subprocessor.created': ['name', 'slug', 'country', 'domain'],
 	'subprocessor.updated': [
 		'slug',
 		'name',
 		'legalEntity',
 		'country',
 		'region',
-		'position',
+		'domain',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -331,7 +331,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'legalEntity',
 		'country',
 		'region',
-		'position',
+		'domain',
 		'published',
 		'hostingProvider',
 		'dpaUrl',
@@ -343,6 +343,18 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'subprocessor.translation.updated': ['name', 'locales'],
 	'subprocessor.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'subprocessor.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	// Never the logo's storage key.
+	'subprocessor.logo_set': [
+		'name',
+		'contentType',
+		'sha256',
+		'source',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
+	'subprocessor.logo_removed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'update.created': ['name', 'slug', 'kind'],
 	'update.updated': [
