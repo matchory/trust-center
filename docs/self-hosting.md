@@ -451,6 +451,12 @@ exits 1 if there is one. Such a record still shows, but an edit from the
 console or an agent that sends the value back is refused until it is
 shortened.
 
+**Before any upgrade, decide what agents left waiting.** A request under
+**Waiting for you** on the Agents page is stored as the version that took it
+understood it. If the new version no longer takes one of its fields, confirming
+it is refused as outdated, nothing changes, and the agent has to ask again.
+Undecided requests lapse after 24 hours in any case.
+
 **Before upgrading to the version that adds the answer library** (migration
 `0049_answer_library`), check that the database is UTF8 (§1). The bundled
 Postgres is; for your own server, run `SHOW server_encoding;` against the
@@ -505,6 +511,29 @@ names each one the migration unpublished, by the system, with the reason
 and publishing or withdrawing several statements at once, is `posture.reorder`
 (`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
 
+**Upgrading to the version where lists are ordered by dragging, and a
+subprocessor has a website and a logo** (migration `0058`): `controls.update`,
+`answers.update`, `certifications.update` and `subprocessors.update` no longer
+take `position`. **A `position` an older client still sends is ignored, not
+refused**, so a client that sorted rows that way stops doing so without an
+error. The order is now set for a whole list at once, with every id in the new
+order:
+
+| Operation | JSON API | MCP tool |
+|---|---|---|
+| `controls.reorder` | `PUT /api/v2/control-groups/{groupId}/controls/order` | `controls_reorder` |
+| `answers.reorder` | `PUT /api/v2/answer-categories/{categoryId}/answers/order` | `answers_reorder` |
+| `certifications.reorder` | `PUT /api/v2/certifications/order` | `certifications_reorder` |
+| `subprocessors.reorder` | `PUT /api/v2/subprocessors/order` | `subprocessors_reorder` |
+
+A control or an answer moved to another group or category goes last there.
+`posture.update`, `documents.update` and the category and group updates lost
+`position` in the same way; their notes are below. `subprocessors.update` takes
+a new field, `domain`, the vendor's website as a hostname: left out, it is
+unchanged, and `null` clears it, so a client written before it goes on working.
+`subprocessors.set_logo` is new. A logo set by an agent or an API client is
+recorded as `uploaded`, whatever `source` the call names.
+
 **Upgrading to the version where an update records what it announces**
 (migration `0059`): each link between an update and a subprocessor now says
 whether the update announces the subprocessor's addition or its removal, and
@@ -517,8 +546,9 @@ a subprocessor's start now counts as announcing its addition, an "addition not
 announced" warning that stood only because the announcement came ahead of the
 start clears when you deploy. `updates.update` takes `subprocessors`, a list of
 `{ id, direction }` with `direction` `added` or `removed`, in place of
-`subprocessorIds`; a call that sends `subprocessorIds` and no `subprocessors` is refused as
-invalid. `updates.get`, `updates.list` and every other `updates.*` answer
+`subprocessorIds`. Left out, the links stay as they are; a call that still sends
+`subprocessorIds` is refused as invalid, so it cannot pass for done.
+`updates.get`, `updates.list` and every other `updates.*` answer
 return `subprocessors` in the same shape. The audit events keep
 `subprocessorIds` (every subprocessor named) and add `removedSubprocessorIds`.
 
