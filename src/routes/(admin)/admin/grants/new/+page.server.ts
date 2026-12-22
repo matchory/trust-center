@@ -30,6 +30,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getBranding } from '#lib/server/content/branding.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { consumeRateLimitIfItFits, rateLimitKey, refundRateLimit } from '#lib/server/ratelimit.ts';
 import { DefaultTemplateMissing, RequirementNotRenderable } from '#lib/server/nda/requirements.ts';
 import { acceptanceDueDays, acceptanceScope, defaultTemplateId } from '#lib/server/nda/settings.ts';
@@ -77,7 +78,7 @@ export const actions: Actions = {
 		const staff = event.locals.staff;
 		if (!staff) error(403, 'Forbidden');
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const session = event.cookies.get(SESSION_COOKIE);
 
 		// A fresh token each time: the one sent may be spent, and an enhanced form keeps the page.

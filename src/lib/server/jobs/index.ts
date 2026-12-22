@@ -195,13 +195,16 @@ export const JOBS: readonly Job[] = [
 	}
 ];
 
-const timers: NodeJS.Timeout[] = [];
+/** On `globalThis`: the dev server runs `init` again per reload, and would stack a second set. */
+const TIMERS = Symbol.for('trust-center.jobs.timers');
+const holder = globalThis as typeof globalThis & { [TIMERS]?: NodeJS.Timeout[] };
+const timers = (holder[TIMERS] ??= []);
 
 /** Without this, a deployment restarted daily would never run `storage:sweep`. */
 const FIRST_TICK_MAX_MS = 60_000;
 
 export function startJobRunner(): void {
-	if (timers.length > 0) return;
+	stopJobRunner();
 
 	for (const job of JOBS) {
 		const tick = () => {

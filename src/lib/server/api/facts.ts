@@ -57,7 +57,7 @@ export async function assertFacts(
 
 	const requestedIds = new Set(requested.map((key) => known.get(key)!));
 
-	const changes = await db.transaction(async (tx) => {
+	await db.transaction(async (tx) => {
 		const existing = await tx
 			.select({ labelId: domainLabel.labelId, key: label.key })
 			.from(domainLabel)
@@ -100,53 +100,50 @@ export async function assertFacts(
 						.returning({ labelId: domainLabel.labelId })
 				: [];
 
-		return {
-			added: added.map((row) => row.labelId),
-			removed: deleted.map((row) => row.labelId),
-			keyOf
-		};
+		// The subject is the label, not the `domain_label` row, in all three fact events, so
+		// `queryEvents` shows a label's whole history.
+		for (const { labelId } of added) {
+			await recordEvent(tx, {
+				action: 'api.fact.asserted',
+				actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
+				subjectType: 'label',
+				subjectId: labelId,
+				meta: { pattern: input.pattern, label: keyOf.get(labelId) }
+			});
+		}
+
+		for (const { labelId } of deleted) {
+			await recordEvent(tx, {
+				action: 'api.fact.retracted',
+				actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
+				subjectType: 'label',
+				subjectId: labelId,
+				meta: { pattern: input.pattern, label: keyOf.get(labelId) }
+			});
+		}
 	});
-
-	// The subject is the label, not the `domain_label` row, so one label's history stays together.
-	for (const labelId of changes.added) {
-		await recordEvent(db, {
-			action: 'api.fact.asserted',
-			actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
-			subjectType: 'label',
-			subjectId: labelId,
-			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }
-		});
-	}
-
-	for (const labelId of changes.removed) {
-		await recordEvent(db, {
-			action: 'api.fact.retracted',
-			actor: { type: 'service', id: input.principalId, credentialId: input.credentialId },
-			subjectType: 'label',
-			subjectId: labelId,
-			meta: { pattern: input.pattern, label: changes.keyOf.get(labelId) }
-		});
-	}
 
 	return readFacts(db, input.pattern);
 }
 
 export async function deleteFact(db: Db, input: { id: string; staffId: string }): Promise<boolean> {
-	const deleted = await db
-		.delete(domainLabel)
-		.where(eq(domainLabel.id, input.id))
-		.returning({ pattern: domainLabel.pattern, labelId: domainLabel.labelId });
+	return db.transaction(async (tx) => {
+		const deleted = await tx
+			.delete(domainLabel)
+			.where(eq(domainLabel.id, input.id))
+			.returning({ pattern: domainLabel.pattern, labelId: domainLabel.labelId });
 
-	const row = deleted[0];
-	if (!row) return false;
+		const row = deleted[0];
+		if (!row) return false;
 
-	await recordEvent(db, {
-		action: 'api.fact.deleted',
-		actor: { type: 'staff', id: input.staffId },
-		subjectType: 'label',
-		subjectId: row.labelId,
-		meta: { pattern: row.pattern }
+		await recordEvent(tx, {
+			action: 'api.fact.deleted',
+			actor: { type: 'staff', id: input.staffId },
+			subjectType: 'label',
+			subjectId: row.labelId,
+			meta: { pattern: row.pattern }
+		});
+
+		return true;
 	});
-
-	return true;
 }

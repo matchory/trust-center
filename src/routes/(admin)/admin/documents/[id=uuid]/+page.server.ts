@@ -25,6 +25,7 @@ import {
 } from '#lib/server/ops/content/documents.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;
@@ -92,7 +93,7 @@ export const actions: Actions = {
 	}),
 
 	uploadFile: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const locale = String(form.get('locale'));
 		if (!getConfig().locales.includes(locale))
 			return fail<AdminActionFailure>(400, { field: 'locale' });

@@ -25,7 +25,7 @@ services:
       # makes Docker remove it from the container, the image's own ENV included,
       # and adapter-node's 512K default would then refuse uploads before the
       # upload route's own limit could.
-      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-32M}
+      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-40M}
       # Every other setting docs/self-hosting.md documents, passed through by name
       # from .env. One left out of .env is absent in the container and the app's
       # own default applies; that removal is why nothing the image sets is listed

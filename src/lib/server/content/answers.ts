@@ -11,6 +11,7 @@ import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { toLf } from '../http/read-form';
 import {
 	answer,
 	answerCategory,
@@ -628,9 +629,12 @@ export async function writeAnswerTranslations(
 		.from(answerTranslation)
 		.where(eq(answerTranslation.answerId, answerId));
 	const before = new Map(stored.map((row) => [row.locale, row]));
+	// Texts stored before forms normalised line breaks may hold CRLF, which is no edit.
+	const same = (was: string | undefined, now: string) =>
+		was !== undefined && toLf(was) === toLf(now);
 	const changed = [...values].filter(([locale, entry]) => {
 		const was = before.get(locale);
-		return was?.question !== entry.question || was?.answer !== entry.answer;
+		return !same(was?.question, entry.question) || !same(was?.answer, entry.answer);
 	});
 	if (changed.length === 0) return false;
 	for (const [locale, entry] of changed) {

@@ -20,6 +20,7 @@ import { enqueueEmail } from '#lib/server/mail/queue.ts';
 import { senderAddress } from '#lib/server/mail/sender.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const PRIVATE = { 'cache-control': 'private, no-store' };
@@ -113,7 +114,7 @@ export const actions: Actions = {
 		// First, because every answer from here on names what was typed.
 		event.setHeaders(PRIVATE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = schema.safeParse({
 			email: form.get('email'),
 			name: form.get('name'),
@@ -211,7 +212,7 @@ export const actions: Actions = {
 	resume: async (event) => {
 		event.setHeaders(PRIVATE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = z
 			.object({ email: z.string().trim().toLowerCase().email() })
 			.safeParse({ email: form.get('email') });

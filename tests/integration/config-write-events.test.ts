@@ -1,0 +1,295 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApiClient, deleteApiClients } from '../helpers/api-client';
+import { fakeRequestEvent } from '../helpers/request-event';
+import { seedStaff } from '../setup/fixtures';
+
+const audit = vi.hoisted(() => ({ fails: false }));
+vi.mock('../../src/lib/server/audit/index', async (importOriginal) => {
+	const original = await importOriginal<typeof import('../../src/lib/server/audit/index')>();
+	return {
+		...original,
+		recordEvent: async (...args: Parameters<typeof original.recordEvent>) => {
+			if (audit.fails) throw new Error('the event was not written');
+			return original.recordEvent(...args);
+		}
+	};
+});
+
+beforeAll(async () => {
+	Object.assign(process.env, {
+		DATABASE_URL: process.env.TEST_DATABASE_URL,
+		BASE_URL: 'https://trust.example.com',
+		LOCALES: 'de,en',
+		DEFAULT_LOCALE: 'de',
+		OIDC_ISSUER: 'https://idp.example.com',
+		OIDC_CLIENT_ID: 'trust-center',
+		OIDC_CLIENT_SECRET: 'secret',
+		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'config-events-'))
+	});
+});
+
+async function modules() {
+	const { getDb } = await import('../../src/lib/server/db/instance');
+	const schema = await import('../../src/lib/server/db/schema');
+	const labels = await import('../../src/lib/server/access/labels');
+	const groups = await import('../../src/lib/server/access/groups');
+	const rules = await import('../../src/lib/server/access/rules');
+	const facts = await import('../../src/lib/server/api/facts');
+	return { db: getDb(), schema, labels, groups, rules, facts };
+}
+
+const mark = randomUUID().slice(0, 8);
+const principals: string[] = [];
+let staffId: string;
+let settings: { key: string; value: unknown }[];
+
+beforeAll(async () => {
+	const { db, schema } = await modules();
+	staffId = await seedStaff(db);
+	settings = await db
+		.select({ key: schema.setting.key, value: schema.setting.value })
+		.from(schema.setting);
+});
+
+beforeEach(() => {
+	audit.fails = false;
+});
+
+afterAll(async () => {
+	audit.fails = false;
+	const { db, schema } = await modules();
+	await db.delete(schema.accessRule).where(sql`${schema.accessRule.pattern} LIKE ${`%${mark}%`}`);
+	await db.delete(schema.domainLabel).where(sql`${schema.domainLabel.pattern} LIKE ${`%${mark}%`}`);
+	await deleteApiClients(db, principals);
+	await db.delete(schema.label).where(sql`${schema.label.key} LIKE ${`%${mark}%`}`);
+	await db.delete(schema.accessGroup).where(sql`${schema.accessGroup.slug} LIKE ${`%${mark}%`}`);
+	// Shared by the whole suite, so put back.
+	const now = await db.select({ key: schema.setting.key }).from(schema.setting);
+	for (const { key } of now) {
+		const before = settings.find((row) => row.key === key);
+		if (before) {
+			await db
+				.update(schema.setting)
+				.set({ value: before.value })
+				.where(eq(schema.setting.key, key));
+		} else await db.delete(schema.setting).where(eq(schema.setting.key, key));
+	}
+	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
+});
+
+type Fields = Record<string, string>;
+
+async function post(actions: unknown, name: string, fields: Fields = {}, id?: string) {
+	const form = new FormData();
+	for (const [field, value] of Object.entries(fields)) form.set(field, value);
+	const event = fakeRequestEvent({
+		params: id ? { id } : {},
+		locals: { staff: { id: staffId, role: 'admin' }, locale: 'de' } as never
+	});
+	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+	try {
+		return await (actions as Record<string, (event: unknown) => Promise<unknown>>)[name]!({
+			...event,
+			request
+		});
+	} catch (thrown) {
+		if (typeof (thrown as { location?: unknown }).location === 'string') return 'redirected';
+		throw thrown;
+	}
+}
+
+const newLabel = async () => {
+	const { db, labels } = await modules();
+	const key = `l-${mark}-${randomUUID().slice(0, 6)}`;
+	return { key, id: await labels.createLabel(db, { key, description: null }) };
+};
+const newGroup = async () => {
+	const { db, groups } = await modules();
+	return groups.createGroup(db, {
+		slug: `g-${mark}-${randomUUID().slice(0, 6)}`,
+		position: 0
+	});
+};
+const ruleFields = (pattern: string) => ({
+	pattern,
+	action: 'deny',
+	priority: '100',
+	requiredLabelId: '',
+	note: ''
+});
+const newRule = async () => {
+	const { db, rules } = await modules();
+	return rules.createRule(db, rules.ruleSchema.parse({ ...ruleFields(domain()), tiers: [] }));
+};
+const domain = () => `${randomUUID().slice(0, 6)}-${mark}.example`;
+
+interface Write {
+	name: string;
+	/** Made before the event is made to fail. */
+	make: () => Promise<{ act: () => Promise<unknown>; state: () => Promise<unknown> }>;
+}
+
+const row = async (table: 'label' | 'accessGroup' | 'accessRule', id: string) => {
+	const { db, schema } = await modules();
+	return db.select().from(schema[table]).where(eq(schema[table].id, id));
+};
+
+const WRITES: Write[] = [
+	{
+		name: 'deleting a label',
+		make: async () => {
+			const { actions } = await import('../../src/routes/(admin)/admin/labels/+page.server');
+			const { id } = await newLabel();
+			return { act: () => post(actions, 'delete', { id }), state: () => row('label', id) };
+		}
+	},
+	{
+		name: 'deleting a document group',
+		make: async () => {
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
+			const id = await newGroup();
+			return { act: () => post(actions, 'remove', {}, id), state: () => row('accessGroup', id) };
+		}
+	},
+	{
+		name: 'creating an access rule',
+		make: async () => {
+			const { db, schema } = await modules();
+			const { actions } = await import('../../src/routes/(admin)/admin/rules/new/+page.server');
+			const pattern = domain();
+			return {
+				act: () => post(actions, 'default', ruleFields(pattern)),
+				state: () =>
+					db.select().from(schema.accessRule).where(eq(schema.accessRule.pattern, pattern))
+			};
+		}
+	},
+	{
+		name: 'saving an access rule',
+		make: async () => {
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/rules/[id=uuid]/+page.server');
+			const id = await newRule();
+			return {
+				act: () => post(actions, 'saveMeta', ruleFields(domain()), id),
+				state: () => row('accessRule', id)
+			};
+		}
+	},
+	{
+		name: 'deleting an access rule',
+		make: async () => {
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/rules/[id=uuid]/+page.server');
+			const id = await newRule();
+			return { act: () => post(actions, 'remove', {}, id), state: () => row('accessRule', id) };
+		}
+	},
+	{
+		name: 'saving the access settings',
+		make: async () => {
+			const { db, schema } = await modules();
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/settings/access/+page.server');
+			return {
+				act: () =>
+					post(actions, 'default', {
+						grantDefaultDays: '77',
+						defaultTemplateId: '',
+						acceptanceScope: 'person',
+						acceptanceDueDays: '23',
+						responseTimeDays: ''
+					}),
+				state: () => db.select().from(schema.setting).orderBy(schema.setting.key)
+			};
+		}
+	},
+	...(['asserting', 'retracting', 'deleting'] as const).map((what): Write => ({
+		name: `${what} a fact`,
+		make: async () => {
+			const { db, schema, facts } = await modules();
+			const { id: labelId, key } = await newLabel();
+			const { principalId, credentialId } = await createApiClient(db, {
+				scopes: ['facts:write'],
+				labelIds: [labelId],
+				staffId
+			});
+			principals.push(principalId);
+			const pattern = domain();
+			const assert = (labelKeys: string[]) =>
+				facts.assertFacts(db, { principalId, credentialId, pattern, labelKeys });
+			if (what !== 'asserting') await assert([key]);
+			const held = () =>
+				db.select().from(schema.domainLabel).where(eq(schema.domainLabel.pattern, pattern));
+			const [fact] = await held();
+			return {
+				act: () =>
+					what === 'deleting'
+						? facts.deleteFact(db, { id: fact!.id, staffId })
+						: assert(what === 'asserting' ? [key] : []),
+				state: held
+			};
+		}
+	}))
+];
+
+describe.each(WRITES)('$name', ({ make }) => {
+	it('changes nothing when its event is not written, and goes through when it is', async () => {
+		const { act, state } = await make();
+		const before = await state();
+
+		audit.fails = true;
+		await expect(act()).rejects.toThrow('the event was not written');
+		expect(await state()).toEqual(before);
+
+		audit.fails = false;
+		await act();
+		expect(await state()).not.toEqual(before);
+	});
+});
+
+/** Both deletes read the row, then queue on its lock behind a third transaction. */
+async function together(
+	table: 'accessGroup' | 'accessRule',
+	id: string,
+	act: () => Promise<unknown>
+) {
+	const { db, schema } = await modules();
+	const outcome = await db.transaction(async (tx) => {
+		await tx.select().from(schema[table]).where(eq(schema[table].id, id)).for('update');
+		const both = Promise.allSettled([act(), act()]);
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		return { both };
+	});
+	return outcome.both;
+}
+
+const eventsOf = async (action: string, id: string) => {
+	const { db, schema } = await modules();
+	return db.$count(
+		schema.auditEvent,
+		and(eq(schema.auditEvent.subjectId, id), inArray(schema.auditEvent.action, [action]))
+	);
+};
+
+it('two deletes of one group at once are one deletion in the log', async () => {
+	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
+	const id = await newGroup();
+	const both = await together('accessGroup', id, () => post(actions, 'remove', {}, id));
+	expect(both.map((one) => one.status)).toEqual(['fulfilled', 'fulfilled']);
+	expect(await eventsOf('access_group.deleted', id)).toBe(1);
+});
+
+it('two deletes of one rule at once are one deletion in the log', async () => {
+	const { actions } = await import('../../src/routes/(admin)/admin/rules/[id=uuid]/+page.server');
+	const id = await newRule();
+	await together('accessRule', id, () => post(actions, 'remove', {}, id));
+	expect(await eventsOf('access_rule.deleted', id)).toBe(1);
+});

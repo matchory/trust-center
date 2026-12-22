@@ -20,6 +20,7 @@ import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/ht
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
 import { formBodyTooLarge } from '#lib/server/http/form-limit.ts';
 import { waitForDatabase } from '#lib/server/db/wait.ts';
+import { onShutdown } from '#lib/server/shutdown.ts';
 import {
 	REQUESTER_SESSION_COOKIE,
 	requesterCookieOptions,
@@ -73,7 +74,7 @@ export const init: ServerInit = async () => {
 	const { startTelemetry, shutdownTelemetry } = await import('#lib/server/telemetry/index.ts');
 	await startTelemetry(getConfig().telemetry);
 
-	process.on('sveltekit:shutdown', () => {
+	onShutdown('telemetry', () => {
 		// Unhandled, an unreachable collector could abort the shutdown.
 		void shutdownTelemetry().catch((cause) => {
 			console.error(
@@ -114,7 +115,7 @@ export const init: ServerInit = async () => {
 		startJobRunner();
 
 		// A tick during teardown would start a transaction against a closing pool.
-		process.on('sveltekit:shutdown', stopJobRunner);
+		onShutdown('jobs', stopJobRunner);
 	}
 };
 

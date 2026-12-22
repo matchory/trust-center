@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { signInAsAdmin } from '../helpers/admin';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { documentCategory } from '../../src/lib/server/db/schema';
 import {
@@ -61,13 +62,7 @@ test('portal pages carry Open Graph metadata', async ({ page }) => {
 });
 
 test('the admin area is noindex', async ({ page }) => {
-	await page.goto('/auth/sso/login');
-	await page.getByPlaceholder('Enter any login').fill('admin');
-	await page.getByPlaceholder('and password').fill('any-password');
-	await page.getByRole('button', { name: /sign-?in|continue|login/i }).click();
-
-	const consent = page.getByRole('button', { name: /continue|authorize|allow/i });
-	if (await consent.isVisible().catch(() => false)) await consent.click();
+	await signInAsAdmin(page);
 
 	const response = await page.goto('/de/admin');
 

@@ -6,6 +6,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { pendingAction } from '#lib/server/db/schema/index.ts';
 import {
 	grantOwner,
@@ -108,7 +109,7 @@ function decisionFailure(cause: unknown) {
 
 export const actions: Actions = {
 	revoke: async ({ request, locals }) => {
-		const grantId = id.safeParse((await request.formData()).get('grantId'));
+		const grantId = id.safeParse((await readForm(request)).get('grantId'));
 		if (!grantId.success) error(404, 'Not found');
 		const db = getDb();
 		const grant = await grantOwner(db, grantId.data);
@@ -121,7 +122,7 @@ export const actions: Actions = {
 	},
 
 	reallow: async ({ request, locals }) => {
-		const grantId = id.safeParse((await request.formData()).get('grantId'));
+		const grantId = id.safeParse((await readForm(request)).get('grantId'));
 		if (!grantId.success) error(404, 'Not found');
 		const db = getDb();
 		const grant = await grantOwner(db, grantId.data);
@@ -139,7 +140,7 @@ export const actions: Actions = {
 	},
 
 	confirm: async ({ request, locals }) => {
-		const pendingId = id.safeParse((await request.formData()).get('pendingId'));
+		const pendingId = id.safeParse((await readForm(request)).get('pendingId'));
 		if (!pendingId.success) error(404, 'Not found');
 		try {
 			const result = await confirmPendingAction(getDb(), {
@@ -160,7 +161,7 @@ export const actions: Actions = {
 		if (event.locals.staff!.role !== 'admin') error(403, 'Forbidden');
 		const parsed = z
 			.array(z.enum(REVIEW_TYPES))
-			.safeParse((await event.request.formData()).getAll('review'));
+			.safeParse((await readForm(event.request)).getAll('review'));
 		if (!parsed.success) return fail(400, { message: 'invalid' });
 		const db = getDb();
 		await db.transaction(async (raw) => {
@@ -182,7 +183,7 @@ export const actions: Actions = {
 	},
 
 	reject: async ({ request, locals }) => {
-		const pendingId = id.safeParse((await request.formData()).get('pendingId'));
+		const pendingId = id.safeParse((await readForm(request)).get('pendingId'));
 		if (!pendingId.success) error(404, 'Not found');
 		try {
 			await rejectPendingAction(getDb(), { id: pendingId.data, staffId: locals.staff!.id });

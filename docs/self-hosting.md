@@ -2409,12 +2409,12 @@ lifetime.
 
 A deactivation is `PATCH` or `PUT` with `active: false`, which is what Entra ID
 and Okta send when someone is disabled or unassigned. A SCIM `DELETE` is
-refused. Sent the way IdP clients send it, with no body, it answers `403` and
-*"Cross-site DELETE form submissions are forbidden"*: the framework's
-cross-site request check runs before this endpoint and applies to every route
-at once, so it cannot be relaxed for this one. That is why Entra ID's *Delete* action must be
-unticked. Entra sends it when a user is permanently deleted, which comes after
-the deactivation has already taken effect, so nothing is lost by refusing it.
+refused. IdP clients send it with no body and no `Origin` header, which is also
+what a request forged from another site can look like, so the application's
+cross-site check answers `403` and *"Cross-site DELETE form submissions are
+forbidden"*. That is why Entra ID's *Delete* action must be unticked. Entra
+sends it when a user is permanently deleted, which comes after the deactivation
+has already taken effect, so nothing is lost by refusing it.
 
 ### What the endpoint supports
 

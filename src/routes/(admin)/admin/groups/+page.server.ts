@@ -3,13 +3,14 @@ import { createGroup, groupSchema, listGroups } from '#lib/server/access/groups.
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => ({ groups: await listGroups(getDb()) });
 
 export const actions: Actions = {
 	create: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = groupSchema.safeParse({
 			slug: form.get('slug'),
 			position: form.get('position') ?? 0

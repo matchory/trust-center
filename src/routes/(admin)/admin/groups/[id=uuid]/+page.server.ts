@@ -59,25 +59,24 @@ export const actions: Actions = {
 
 	remove: async (event) => {
 		const db = getDb();
-		const group = await getGroup(db, event.params.id);
-		if (!group) error(404, 'Group not found');
-
 		try {
-			await deleteGroup(db, event.params.id);
+			await db.transaction(async (tx) => {
+				const group = await getGroup(tx, event.params.id);
+				if (!group || !(await deleteGroup(tx, event.params.id))) return;
+				await recordEvent(tx, {
+					action: 'access_group.deleted',
+					actor: { type: 'staff', id: event.locals.staff!.id },
+					subjectType: 'access_group',
+					subjectId: event.params.id,
+					ip: clientIp(event) ?? undefined,
+					meta: { slug: group.slug, documentCount: group.documentCount }
+				});
+			});
 		} catch (cause) {
 			if (cause instanceof ScopeGroupInUse)
 				return fail<AdminActionFailure>(409, { field: 'group', message: 'in_use' });
 			throw cause;
 		}
-
-		await recordEvent(db, {
-			action: 'access_group.deleted',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'access_group',
-			subjectId: event.params.id,
-			ip: clientIp(event) ?? undefined,
-			meta: { slug: group.slug, documentCount: group.documentCount }
-		});
 
 		redirect(303, localizePath('/admin/groups', event.locals.locale));
 	}

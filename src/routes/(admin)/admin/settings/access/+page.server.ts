@@ -14,6 +14,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import {
 	ACCEPTANCE_SCOPES,
@@ -68,7 +69,7 @@ const responseTimeField = z.preprocess(
 
 export const actions: Actions = {
 	default: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 
 		const grantDefaultDays = days.safeParse(form.get('grantDefaultDays'));
 		if (!grantDefaultDays.success)
@@ -92,55 +93,57 @@ export const actions: Actions = {
 		const personalEmail = form.has('refusesPersonalEmail');
 
 		const db = getDb();
-		const [previousResponseTime, previousPersonalEmail] = await Promise.all([
-			responseTimeDays(db),
-			refusesPersonalEmail(db)
-		]);
+		await db.transaction(async (tx) => {
+			const [previousResponseTime, previousPersonalEmail] = await Promise.all([
+				responseTimeDays(tx),
+				refusesPersonalEmail(tx)
+			]);
 
-		await setDefaultGrantDays(db, grantDefaultDays.data);
-		await setDefaultTemplateId(db, parsedTemplateId.data);
-		await setAcceptanceScope(db, parsedScope.data);
-		await setAcceptanceDueDays(db, parsedDueDays.data);
+			await setDefaultGrantDays(tx, grantDefaultDays.data);
+			await setDefaultTemplateId(tx, parsedTemplateId.data);
+			await setAcceptanceScope(tx, parsedScope.data);
+			await setAcceptanceDueDays(tx, parsedDueDays.data);
 
-		await recordEvent(db, {
-			action: 'settings.access.updated',
-			actor: { type: 'staff', id: event.locals.staff!.id },
-			subjectType: 'setting',
-			subjectId: 'access',
-			ip: clientIp(event) ?? undefined,
-			meta: {
-				grantDefaultDays: grantDefaultDays.data,
-				defaultTemplateId: parsedTemplateId.data,
-				acceptanceScope: parsedScope.data,
-				acceptanceDueDays: parsedDueDays.data
+			await recordEvent(tx, {
+				action: 'settings.access.updated',
+				actor: { type: 'staff', id: event.locals.staff!.id },
+				subjectType: 'setting',
+				subjectId: 'access',
+				ip: clientIp(event) ?? undefined,
+				meta: {
+					grantDefaultDays: grantDefaultDays.data,
+					defaultTemplateId: parsedTemplateId.data,
+					acceptanceScope: parsedScope.data,
+					acceptanceDueDays: parsedDueDays.data
+				}
+			});
+
+			const actor = { type: 'staff', id: event.locals.staff!.id } as const;
+
+			if (parsedResponseTime.data !== previousResponseTime) {
+				await setResponseTimeDays(tx, parsedResponseTime.data);
+				await recordEvent(tx, {
+					action: 'settings.access.response_time_set',
+					actor,
+					subjectType: 'setting',
+					subjectId: 'access',
+					ip: clientIp(event) ?? undefined,
+					meta: { responseTimeDays: parsedResponseTime.data }
+				});
+			}
+
+			if (personalEmail !== previousPersonalEmail) {
+				await setRefusesPersonalEmail(tx, personalEmail);
+				await recordEvent(tx, {
+					action: 'settings.access.personal_email_notice_set',
+					actor,
+					subjectType: 'setting',
+					subjectId: 'access',
+					ip: clientIp(event) ?? undefined,
+					meta: { refusesPersonalEmail: personalEmail }
+				});
 			}
 		});
-
-		const actor = { type: 'staff', id: event.locals.staff!.id } as const;
-
-		if (parsedResponseTime.data !== previousResponseTime) {
-			await setResponseTimeDays(db, parsedResponseTime.data);
-			await recordEvent(db, {
-				action: 'settings.access.response_time_set',
-				actor,
-				subjectType: 'setting',
-				subjectId: 'access',
-				ip: clientIp(event) ?? undefined,
-				meta: { responseTimeDays: parsedResponseTime.data }
-			});
-		}
-
-		if (personalEmail !== previousPersonalEmail) {
-			await setRefusesPersonalEmail(db, personalEmail);
-			await recordEvent(db, {
-				action: 'settings.access.personal_email_notice_set',
-				actor,
-				subjectType: 'setting',
-				subjectId: 'access',
-				ip: clientIp(event) ?? undefined,
-				meta: { refusesPersonalEmail: personalEmail }
-			});
-		}
 
 		return { saved: true };
 	}
