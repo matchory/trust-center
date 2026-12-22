@@ -3,7 +3,26 @@ import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+
+// `style-src 'self'` refuses the announcer's inline style; its rules live in `app.css` instead.
+const ANNOUNCER_STYLE = /\n\t\tstyle="position: absolute;[^"]*"/;
+function announcerWithoutInlineStyle(): Plugin {
+	return {
+		name: 'announcer-without-inline-style',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!id.includes('@sveltejs/kit/src/runtime/components/root.svelte')) return null;
+			if (!ANNOUNCER_STYLE.test(code)) {
+				throw new Error(
+					"SvelteKit's route announcer no longer has the inline style this plugin strips; " +
+						'check root.svelte and drop or update announcerWithoutInlineStyle.'
+				);
+			}
+			return code.replace(ANNOUNCER_STYLE, '');
+		}
+	};
+}
 
 export default defineConfig({
 	// Ships raw `.svelte` files, which Node cannot import when Vite externalizes them in dev.
@@ -11,6 +30,7 @@ export default defineConfig({
 		noExternal: ['@lucide/svelte']
 	},
 	plugins: [
+		announcerWithoutInlineStyle(),
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide'

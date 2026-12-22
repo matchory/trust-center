@@ -1,0 +1,22 @@
+import template from '../../../error.html?raw';
+
+const ESCAPES: Record<string, string> = {
+	'&': '&amp;',
+	'<': '&lt;',
+	'>': '&gt;',
+	'"': '&quot;',
+	"'": '&#39;'
+};
+
+export function staticErrorResponse(status: number, message: string, json: boolean): Response {
+	const headers = { 'cache-control': 'no-store' };
+	if (json) return Response.json({ message }, { status, headers });
+	// Functions, so a `$&` in a message is not read as a replacement pattern.
+	const body = template
+		.replaceAll('%sveltekit.status%', () => String(status))
+		.replace('%sveltekit.error.message%', () => message.replace(/[&<>"']/g, (c) => ESCAPES[c]!));
+	return new Response(body, {
+		status,
+		headers: { ...headers, 'content-type': 'text/html; charset=utf-8' }
+	});
+}

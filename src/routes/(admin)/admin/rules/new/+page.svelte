@@ -21,7 +21,7 @@
 	};
 </script>
 
-<PageHeader title={`${m.nav_rules()} · ${m.admin_new()}`} />
+<PageHeader title={m.admin_new_rule_title()} />
 
 <form method="POST" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
 	<Panel>

@@ -9,11 +9,16 @@ import { addsStrongScope, readPrincipalForm } from '../shared';
 import { scopeCoverage } from '../coverage';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	requireAdmin(locals);
 
-	return { coverage: scopeCoverage(), labels: await listLabels(getDb()) };
+	return {
+		coverage: scopeCoverage(),
+		labels: await listLabels(getDb()),
+		breadcrumb: m.admin_new_api_client_title()
+	};
 };
 
 export const actions: Actions = {

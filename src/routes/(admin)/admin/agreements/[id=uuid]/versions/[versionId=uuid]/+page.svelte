@@ -1,6 +1,5 @@
 <script lang="ts">
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
-	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
@@ -10,7 +9,6 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import MarkdownEditor from '#lib/components/admin/MarkdownEditor.svelte';
-	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -26,13 +24,7 @@
 	});
 </script>
 
-<PageHeader
-	title={m.admin_agreement_version_heading({ version: data.version.version })}
-	back={{
-		href: localizePath(`/admin/agreements/${data.template.id}`, data.locale),
-		label: nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug
-	}}
-/>
+<PageHeader title={m.admin_agreement_version_heading({ version: data.version.version })} />
 
 <StaleNotice {form} />
 

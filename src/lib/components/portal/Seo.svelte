@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { documentTitle } from '#lib/document-title.ts';
 
 	let {
 		baseUrl,
@@ -29,7 +30,7 @@
 </script>
 
 <svelte:head>
-	<title>{title} · {siteName}</title>
+	<title>{documentTitle(title, siteName)}</title>
 	<meta name="description" content={description} />
 
 	{#if noindex}

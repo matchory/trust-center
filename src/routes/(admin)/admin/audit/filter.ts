@@ -1,4 +1,7 @@
+import { SUBJECT_KINDS } from '#lib/admin/audit-subject.ts';
 import { ACTOR_TYPES, type AuditFilter } from '#lib/server/audit/index.ts';
+
+const isSubjectKind = (value: string) => (SUBJECT_KINDS as readonly string[]).includes(value);
 
 export function text(params: URLSearchParams, key: string): string {
 	return params.get(key)?.trim() ?? '';
@@ -18,6 +21,9 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 	const to = text(params, 'to');
 	const before = text(params, 'before');
 	const after = text(params, 'after');
+	const subjectType = text(params, 'subjectType');
+	const subjectId = text(params, 'subjectId');
+	const subject = isSubjectKind(subjectType) && subjectId !== '';
 
 	return {
 		action: action || undefined,
@@ -25,6 +31,8 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 		from: day(from, false),
 		to: day(to, true),
 		beforeSeq: /^\d+$/.test(before) ? BigInt(before) : undefined,
-		afterSeq: /^\d+$/.test(after) ? BigInt(after) : undefined
+		afterSeq: /^\d+$/.test(after) ? BigInt(after) : undefined,
+		subjectType: subject ? subjectType : undefined,
+		subjectId: subject ? subjectId : undefined
 	};
 }

@@ -99,7 +99,7 @@ test('the top bar names where you are, and keeps the theme control', async ({ pa
 	await expect(crumb).toContainText('Grants');
 	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveCount(0);
 
-	await expect(page.getByTestId('theme-dark')).toBeVisible();
+	await expect(page.getByTestId('theme-toggle')).toBeVisible();
 	await expect(page.getByTestId('sign-out')).toBeVisible();
 });
 

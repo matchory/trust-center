@@ -378,7 +378,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	'access_report.generated': ['requesterCount', 'grantCount', 'acceptanceCount', 'downloadCount'],
 	// The filter and the row count, never the rows: they hold personal data.
-	'audit_export.generated': ['filterAction', 'filterActorType', 'from', 'to', 'rowCount'],
+	'audit_export.generated': [
+		'filterAction',
+		'filterActorType',
+		'filterSubjectType',
+		'from',
+		'to',
+		'rowCount'
+	],
 	'request_export.generated': ['segment', 'rowCount'],
 
 	'settings.access.updated': [

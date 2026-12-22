@@ -6,8 +6,12 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
 import { createControlOp } from '#lib/server/ops/content/controls.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async () => ({ groups: await listControlGroups(getDb()) });
+export const load: PageServerLoad = async () => ({
+	groups: await listControlGroups(getDb()),
+	breadcrumb: m.admin_new_control_title()
+});
 
 export const actions: Actions = {
 	default: formAction(createControlOp, {

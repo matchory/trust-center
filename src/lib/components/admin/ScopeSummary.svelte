@@ -27,7 +27,7 @@
 
 <span data-testid="scope-summary" class="inline-flex items-center text-sm text-ink-muted">
 	<Layers size={14} class="mr-1 shrink-0" aria-hidden="true" />
-	{parts.length > 0 ? parts.join(' · ') : m.admin_scope_empty()}
+	{parts.length > 0 ? parts.join(', ') : m.admin_scope_empty()}
 	{#if change}
 		<a href={change.href} class="ml-2 text-accent underline underline-offset-4">
 			{m.admin_change()}

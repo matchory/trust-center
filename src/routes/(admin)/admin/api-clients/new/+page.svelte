@@ -14,7 +14,7 @@
 	let { data, form }: PageProps = $props();
 </script>
 
-<PageHeader title={`${m.nav_api_clients()} · ${m.admin_new()}`} />
+<PageHeader title={m.admin_new_api_client_title()} />
 
 <form method="POST" action="?/create" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
 	<Panel>

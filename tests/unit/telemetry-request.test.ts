@@ -55,23 +55,27 @@ describe('no span attribute carries a secret or an identity', () => {
 });
 
 describe('a request that throws before resolve', () => {
-	// `handle` itself throws this 404, so a span started any later would miss it.
 	it('still emits a span and a duration data point, carrying the thrown status', async () => {
 		const resolve = fakeResolve();
+		const event = fakeEvent('/de/admin/controls', '', '/(admin)/admin/controls');
+		Object.assign(event, {
+			request: new Request('https://trust.example.com/de/admin/controls', {
+				method: 'POST',
+				headers: { origin: 'https://trust.example.com' }
+			})
+		});
 
-		await expect(
-			handle({ event: fakeEvent('/en/documents', '', null), resolve })
-		).rejects.toMatchObject({ status: 404 });
+		await expect(handle({ event, resolve })).rejects.toMatchObject({ status: 303 });
 
 		expect(resolve).not.toHaveBeenCalled();
 
 		const finished = spans();
 		expect(finished).toHaveLength(1);
-		expect(finished[0]?.attributes['http.request.method']).toBe('GET');
-		expect(finished[0]?.attributes['http.response.status_code']).toBe(404);
+		expect(finished[0]?.attributes['http.request.method']).toBe('POST');
+		expect(finished[0]?.attributes['http.response.status_code']).toBe(303);
 
 		const points = await metrics.points('http.server.request.duration');
 		expect(points).toHaveLength(1);
-		expect(points[0]?.attributes['http.response.status_code']).toBe(404);
+		expect(points[0]?.attributes['http.response.status_code']).toBe(303);
 	});
 });

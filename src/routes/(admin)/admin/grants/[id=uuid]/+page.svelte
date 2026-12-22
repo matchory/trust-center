@@ -16,11 +16,7 @@
 	let state = $derived(data.blocked.length > 0 ? ('blocked' as const) : data.grant.state);
 </script>
 
-<PageHeader
-	title={data.grant.email}
-	description={`${data.grant.name} · ${data.grant.company}`}
-	back={{ href: localizePath('/admin/grants', data.locale), label: m.nav_grants() }}
-/>
+<PageHeader title={data.grant.email} description={`${data.grant.name} · ${data.grant.company}`} />
 
 {#each data.blocked as blocked (blocked.slug)}
 	<div class="mb-6 max-w-prose">

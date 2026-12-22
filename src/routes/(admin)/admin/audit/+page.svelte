@@ -6,6 +6,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
 	import { auditSubjectSentence } from '#lib/admin/audit-subject.ts';
 	import { formatDateTime } from '#lib/format.ts';
@@ -20,6 +21,9 @@
 
 	let copied: string | null = $state(null);
 
+	let filtered = $derived(Object.values(data.filter).some(Boolean));
+	let paged = $derived(page.url.searchParams.has('before') || page.url.searchParams.has('after'));
+
 	async function copy(row: Row) {
 		await navigator.clipboard.writeText(JSON.stringify(row, null, 2));
 		copied = row.id;
@@ -28,19 +32,28 @@
 
 <PageHeader title={m.nav_audit()} description={m.admin_audit_intro()}>
 	{#snippet actions()}
-		<Button
-			href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
-			size="sm"
-			variant="secondary"
-			data-testid="audit-export"
-		>
-			{m.admin_audit_export()}
-		</Button>
+		{#if data.events.length > 0}
+			<Button
+				href={`${localizePath('/admin/audit/export', data.locale)}${page.url.search}`}
+				size="sm"
+				variant="secondary"
+				data-testid="audit-export"
+			>
+				{m.admin_audit_export()}
+			</Button>
+		{/if}
 	{/snippet}
 </PageHeader>
 
 <form method="GET" data-testid="audit-filters" class="mb-4">
 	<Panel>
+		{#if data.filter.subjectId}
+			<input type="hidden" name="subjectType" value={data.filter.subjectType} />
+			<input type="hidden" name="subjectId" value={data.filter.subjectId} />
+			<p class="mb-3 text-sm text-ink-muted" data-testid="audit-filter-subject">
+				{m.admin_audit_filter_subject()}
+			</p>
+		{/if}
 		<div class="flex flex-wrap items-end gap-3 text-sm">
 			<label class="flex flex-col gap-1">
 				<span class="text-ink-muted">{m.admin_audit_action()}</span>
@@ -69,15 +82,17 @@
 				<Input type="date" name="to" data-testid="audit-filter-to" value={data.filter.to} />
 			</label>
 
-			<Button size="sm" data-testid="audit-filter-apply">
+			<Button data-testid="audit-filter-apply">
 				{m.admin_audit_apply()}
 			</Button>
 			<a href={localizePath('/admin/audit', data.locale)} class="px-1 py-1 underline">
 				{m.admin_audit_clear()}
 			</a>
-			<span class="text-sm text-ink-muted" data-testid="audit-export-cap">
-				{m.admin_audit_export_cap({ count: data.exportCap })}
-			</span>
+			{#if data.events.length > 0}
+				<span class="text-sm text-ink-muted" data-testid="audit-export-cap">
+					{m.admin_audit_export_cap({ count: data.exportCap })}
+				</span>
+			{/if}
 		</div>
 	</Panel>
 </form>
@@ -92,7 +107,7 @@
 
 {#snippet actorCell(row: Row)}{actorTypeLabel(row.actorType)}{#if row.actorClientHost}
 		<span class="text-ink-muted">
-			· {m.admin_audit_through_agent({ host: row.actorClientHost })}
+			({m.admin_audit_through_agent({ host: row.actorClientHost })})
 		</span>{/if}{/snippet}
 
 {#snippet subjectCell(row: Row)}
@@ -116,14 +131,14 @@
 		</div>
 		<div>
 			<dt class="text-ink-muted">{m.admin_audit_ua()}</dt>
-			<dd class="break-all">{row.ua ?? '—'}</dd>
+			<dd class="wrap-anywhere">{row.ua ?? '—'}</dd>
 		</div>
 		{#if row.actorClientHost}
 			<p class="text-ink-muted">{m.admin_audit_agent_transport()}</p>
 		{/if}
 		<div>
 			<dt class="text-ink-muted">{m.admin_audit_request_id()}</dt>
-			<dd class="break-all">{row.requestId ?? '—'}</dd>
+			<dd class="wrap-anywhere">{row.requestId ?? '—'}</dd>
 		</div>
 	</dl>
 
@@ -136,10 +151,27 @@
 	</Button>
 {/snippet}
 
+{#snippet emptyState()}
+	{#if filtered}
+		<EmptyState
+			data-testid="audit-no-matches"
+			title={m.admin_audit_no_matches_title()}
+			message={m.admin_audit_no_matches_message()}
+		/>
+	{:else}
+		<EmptyState
+			data-testid="audit-empty"
+			title={m.admin_audit_empty_title()}
+			message={m.admin_audit_empty_message()}
+		/>
+	{/if}
+{/snippet}
+
 <!-- No `searchText`: the log is paginated on the server, so a search box would cover only this page. -->
 <DataTable
 	rows={data.events}
 	testIdPrefix="audit"
+	empty={filtered || !paged ? emptyState : null}
 	density="dense"
 	expand={expanded}
 	columns={[

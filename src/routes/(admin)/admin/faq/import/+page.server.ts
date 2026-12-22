@@ -21,6 +21,7 @@ import { QUESTION_MAX, TRANSLATION_MAX } from '#lib/server/ops/content/shared.ts
 import { readUpload, UploadRejected } from '#lib/server/upload.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
 const MB = 1024 * 1024;
 
@@ -38,6 +39,7 @@ const ALLOWED_TYPES = [
 ];
 
 export const load: PageServerLoad = async () => ({
+	breadcrumb: m.admin_import_title(),
 	categories: await listAnswerCategories(getDb()),
 	locales: getConfig().locales,
 	maxMb: Math.floor(maxBytes() / MB),

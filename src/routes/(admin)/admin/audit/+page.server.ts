@@ -63,7 +63,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			action: filter.action ?? '',
 			actorType: filter.actorType ?? '',
 			from: text(params, 'from'),
-			to: text(params, 'to')
+			to: text(params, 'to'),
+			subjectType: filter.subjectType ?? '',
+			subjectId: filter.subjectId ?? ''
 		},
 		actorTypes: ACTOR_TYPES,
 		older,

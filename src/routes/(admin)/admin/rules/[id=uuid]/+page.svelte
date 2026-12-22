@@ -8,7 +8,6 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
-	import { localizePath } from '#lib/i18n/locale.ts';
 	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -22,10 +21,7 @@
 	};
 </script>
 
-<PageHeader
-	title={data.rule.pattern}
-	back={{ href: localizePath('/admin/rules', data.locale), label: m.nav_rules() }}
-/>
+<PageHeader title={data.rule.pattern} />
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
 	<Panel>

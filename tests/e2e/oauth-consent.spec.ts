@@ -151,6 +151,20 @@ test('a consent form not issued to this session is refused', async ({ page, requ
 		maxRedirects: 0
 	});
 	expect(forged.status()).toBe(403);
+
+	const rendered = await request.post(`/de/admin/oauth/consent?/approve`, {
+		form: { request: query('s5'), token: 'forged' },
+		headers: {
+			cookie: cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join('; '),
+			origin: new URL(test.info().project.use.baseURL!).origin,
+			accept: 'text/html'
+		},
+		maxRedirects: 0
+	});
+	expect(rendered.status()).toBe(403);
+	expect(await rendered.text()).toContain(
+		'Dieses Formular wurde nicht für Sie ausgestellt. Starten Sie erneut in Ihrem Agenten.'
+	);
 });
 
 test('a consent form submitted twice creates one grant', async ({ page }) => {

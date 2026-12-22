@@ -72,7 +72,8 @@ test('a user in no mapped group is refused', async ({ page }) => {
 	expect(location).toMatch(/^\/[a-z]{2}\/auth\/sso\/failed\?reason=no_role$/);
 	expect((await page.request.get(location)).status()).toBe(403);
 	await expect(page.getByTestId('root-error')).toBeVisible();
-	await expect(page.getByTestId('root-error-sign-in')).toHaveAttribute('href', '/auth/sso/login');
+	await expect(page.getByTestId('root-error-ask-admin')).toBeVisible();
+	await expect(page.getByTestId('root-error-sign-in')).toHaveCount(0);
 
 	// The dev IdP sets cookies on `localhost` too, since they are not port-scoped, so only ours
 	// counts.

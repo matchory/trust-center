@@ -159,7 +159,7 @@ async function probeDocumentsAndFiles(
 	const ids = new Set([...documentIds, ...filesByDocument.keys()]);
 	if (empty(ids)) return {};
 
-	const titles = await documentTitles(db, [...ids]);
+	const titles = await documentTitles(db, [...ids], getConfig().defaultLocale);
 	const names: AuditNames = {};
 	for (const [documentId, title] of titles) {
 		if (documentIds.has(documentId)) names[`document:${documentId}`] = named(title);
@@ -170,7 +170,13 @@ async function probeDocumentsAndFiles(
 	return names;
 }
 
-async function documentTitles(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
+export async function documentTitles(
+	db: Db,
+	ids: readonly string[],
+	locale: string
+): Promise<Map<string, string>> {
+	if (ids.length === 0) return new Map();
+
 	const [rows, translations] = await Promise.all([
 		db
 			.select({ id: document.id, slug: document.slug })
@@ -191,7 +197,7 @@ async function documentTitles(db: Db, ids: readonly string[]): Promise<Map<strin
 		rows.map((row) => {
 			const own = byDocument.get(row.id) ?? [];
 			const titles = Object.fromEntries(own.map((entry) => [entry.locale, entry.title]));
-			return [row.id, nameOf(titles, defaultLocale, defaultLocale) ?? row.slug];
+			return [row.id, nameOf(titles, locale, defaultLocale) ?? row.slug];
 		})
 	);
 }

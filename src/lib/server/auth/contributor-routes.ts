@@ -4,7 +4,8 @@ export const CONTRIBUTOR_ROUTE_IDS: ReadonlySet<string> = new Set([
 	'/(admin)/admin/library',
 	'/(admin)/admin/agents',
 	'/(admin)/admin/oauth/consent',
-	'/(admin)/admin/theme'
+	'/(admin)/admin/theme',
+	'/(admin)/admin/refused'
 ]);
 
 export function contributorMayReach(routeId: string | null): boolean {

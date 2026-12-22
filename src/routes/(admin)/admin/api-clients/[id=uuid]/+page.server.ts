@@ -27,6 +27,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	if (!principal) error(404);
 
 	return {
+		breadcrumb: principal.name,
 		apiEnabled: getConfig().api.enabled,
 		coverage: scopeCoverage(),
 		labels: await listLabels(getDb()),

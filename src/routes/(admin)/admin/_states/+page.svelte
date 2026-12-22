@@ -76,8 +76,6 @@
 	</section>
 {/snippet}
 
-<svelte:head><title>States sheet</title></svelte:head>
-
 <h1 class="text-2xl text-ink">States sheet</h1>
 <p class="mb-4 text-base text-ink-muted">
 	Every primitive, every variant, every state — rendered from the real components. Dev only.

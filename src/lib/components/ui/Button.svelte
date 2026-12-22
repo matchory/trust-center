@@ -29,8 +29,9 @@
 		ghost: 'text-ink-muted hover:bg-panel-muted hover:text-ink active:bg-line'
 	};
 
-	// Padding, not a height: `.portal-shell` in app.css resizes `md` by its padding.
-	const SIZE = { sm: 'px-2.5 py-1 text-sm', md: 'px-3.5 py-2 text-sm' };
+	// A minimum, not a fixed height: the portal restyles `md` (app.css, `.portal-shell`)
+	// and long labels wrap.
+	const SIZE = { sm: 'min-h-8 px-2.5 py-0.5 text-base', md: 'min-h-9 px-3.5 py-1 text-base' };
 
 	let classes = $derived(
 		`inline-flex items-center justify-center gap-1.5 rounded-lg font-medium ${VARIANT[variant]} ${SIZE[size]}` +

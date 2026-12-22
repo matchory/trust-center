@@ -34,8 +34,9 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	}
 
 	await gotoAdmin(page, '/de/admin/audit?action=nothing.matches.this');
+	await expect(page.getByTestId('audit-no-matches')).toContainText('Keine passenden Ereignisse');
 	await expect(page.getByTestId(/^audit-action-/)).toHaveCount(0);
-	await expect(page.getByText('Noch keine Einträge.')).toBeVisible();
+	await expect(page.locator('table')).toHaveCount(0);
 });
 
 test('the log pages forward again, and the newest page offers no Newer', async ({ page }) => {
@@ -132,7 +133,11 @@ test('an approver is refused the audit log and is not offered it in the nav', as
 
 	const response = await gotoAdmin(page, '/de/admin/audit');
 	expect(response?.status()).toBe(403);
-	await expect(page.getByText(/restricted to administrators/i)).toBeVisible();
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=audit$/);
+	await expect(page.getByTestId('admin-error')).toContainText(
+		'Ihre Rolle umfasst den Bereich „Audit-Log“ nicht.'
+	);
+	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
 });
 
 test('the ledger tones an action by what happened, and copies a record', async ({ page }) => {

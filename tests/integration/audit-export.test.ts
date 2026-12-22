@@ -1,7 +1,8 @@
-import { like } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { desc, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { subscription } from '../../src/lib/server/db/schema';
+import { auditEvent, subscription } from '../../src/lib/server/db/schema';
 import { actions as subscribeActions } from '../../src/routes/(portal)/subscribe/+page.server';
 import { GET } from '../../src/routes/(admin)/admin/audit/export/+server';
 
@@ -55,12 +56,10 @@ function subscribeEvent(email: string, ua: string): any {
 	};
 }
 
-async function exportCsv(action: string): Promise<string> {
+async function exportCsv(filter: Record<string, string>): Promise<string> {
 	const response = await (GET as unknown as (event: unknown) => Promise<Response>)({
 		locals: { staff: { id: '00000000-0000-0000-0000-0000000000ad', role: 'admin' } },
-		url: new URL(
-			`https://trust.example.test/de/admin/audit/export?action=${encodeURIComponent(action)}`
-		)
+		url: new URL(`https://trust.example.test/de/admin/audit/export?${new URLSearchParams(filter)}`)
 	});
 
 	expect(response.status).toBe(200);
@@ -78,7 +77,7 @@ describe('the audit CSV export, against a formula-leading User-Agent', () => {
 			submitted: true
 		});
 
-		const csv = await exportCsv('subscription.requested');
+		const csv = await exportCsv({ action: 'subscription.requested' });
 
 		// Without this the assertions below would pass on an export that never held the value.
 		expect(csv, 'the hostile User-Agent must reach the export').toContain(marker);
@@ -88,4 +87,23 @@ describe('the audit CSV export, against a formula-leading User-Agent', () => {
 
 		expect(csv).toContain(`"'${hostile}"`);
 	});
+});
+
+describe('the event an export writes', () => {
+	it.each(['document', 'requester'])(
+		'says the export was narrowed to one %s, but not to which',
+		async (subjectType) => {
+			const subjectId = randomUUID();
+			await exportCsv({ subjectType, subjectId });
+
+			const [event] = await db
+				.select({ meta: auditEvent.meta })
+				.from(auditEvent)
+				.where(eq(auditEvent.action, 'audit_export.generated'))
+				.orderBy(desc(auditEvent.seq))
+				.limit(1);
+			expect(event!.meta).toMatchObject({ filterSubjectType: subjectType });
+			expect(JSON.stringify(event!.meta)).not.toContain(subjectId);
+		}
+	);
 });

@@ -43,6 +43,11 @@ const TRANSLATED: { table: string; translations: string; fk: string }[] = [
 	{ table: 'document', translations: 'document_translation', fk: 'document_id' },
 	{ table: 'control', translations: 'control_translation', fk: 'control_id' },
 	{ table: 'certification', translations: 'certification_translation', fk: 'certification_id' },
+	{
+		table: 'posture_statement',
+		translations: 'posture_statement_translation',
+		fk: 'statement_id'
+	},
 	{ table: 'subprocessor', translations: 'subprocessor_translation', fk: 'subprocessor_id' },
 	{ table: 'answer', translations: 'answer_translation', fk: 'answer_id' },
 	{ table: 'update_post', translations: 'update_post_translation', fk: 'post_id' },

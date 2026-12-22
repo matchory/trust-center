@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initials } from '../../src/lib/admin/initials';
+import { initials } from '../../src/lib/initials';
 
 describe('initials', () => {
 	it('takes the first and last word of a name', () => {

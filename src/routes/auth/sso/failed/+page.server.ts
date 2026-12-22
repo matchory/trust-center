@@ -18,10 +18,17 @@ const MESSAGES: Record<SignInFailure, () => string> = {
 	disabled: m.auth_failed_disabled
 };
 
+// The other reasons wait on an administrator.
+const RETRYABLE: ReadonlySet<SignInFailure> = new Set(['expired', 'exchange', 'idp']);
+
 // From a page load: an endpoint's own error would be the bare static page.
 export const load: PageServerLoad = ({ url, setHeaders }) => {
 	const reason = url.searchParams.get('reason');
 	if (!isSignInFailure(reason)) error(404, 'Not Found');
 	setHeaders({ 'x-robots-tag': 'noindex, nofollow' });
-	error(SIGN_IN_FAILURES[reason], { message: MESSAGES[reason](), code: 'sign-in-failed' });
+	error(SIGN_IN_FAILURES[reason], {
+		message: MESSAGES[reason](),
+		code: 'sign-in-failed',
+		retry: RETRYABLE.has(reason)
+	});
 };

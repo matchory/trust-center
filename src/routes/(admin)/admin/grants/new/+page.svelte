@@ -15,7 +15,7 @@
 		MAX_INVITES_PER_HOUR,
 		parseInviteAddresses
 	} from '#lib/admin/invite-addresses.ts';
-	import { endonym, localizePath } from '#lib/i18n/locale.ts';
+	import { endonym } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
@@ -37,9 +37,8 @@
 </script>
 
 <PageHeader
-	title={`${m.nav_grants()} · ${m.admin_invite()}`}
+	title={m.admin_invite()}
 	description={data.mailOff ? m.admin_invite_intro_mail_off() : m.admin_invite_intro()}
-	back={{ href: localizePath('/admin/grants', data.locale), label: m.nav_grants() }}
 />
 
 {#if form?.invited}

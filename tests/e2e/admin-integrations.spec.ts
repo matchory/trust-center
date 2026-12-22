@@ -61,7 +61,11 @@ test('an approver is refused and never offered the link', async ({ page }) => {
 
 	const response = await gotoAdmin(page, '/de/admin/settings/integrations');
 	expect(response?.status()).toBe(403);
-	await expect(page.getByText(/restricted to administrators/i)).toBeVisible();
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=settings\/integrations$/);
+	await expect(page.getByTestId('admin-error')).toContainText(
+		'Ihre Rolle umfasst den Bereich „Anbindungen“ nicht.'
+	);
+	await expect(page.getByTestId('admin-error-back')).toHaveAttribute('href', '/de/admin');
 });
 
 test('the audit sink panel reports a deployment with no sink honestly', async ({ page }) => {

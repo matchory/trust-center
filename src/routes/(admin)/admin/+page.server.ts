@@ -21,5 +21,8 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 })
 	]);
 
-	return { ...snapshot, requests, segment };
+	const anyRequest =
+		requests.length > 0 || (await listRequestsForAdmin(db, { limit: 1 })).length > 0;
+
+	return { ...snapshot, requests, segment, anyRequest };
 };

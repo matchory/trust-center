@@ -3,9 +3,10 @@
 </script>
 
 <dl
-	class="grid max-w-2xl grid-cols-[auto_1fr] gap-x-8 gap-y-3 text-base
+	class="grid max-w-2xl grid-cols-[fit-content(30%)_minmax(0,1fr)] items-baseline gap-x-4 gap-y-3 text-base
+		sm:grid-cols-[fit-content(45%)_minmax(0,1fr)] sm:gap-x-8
 		[&>dt]:text-sm [&>dt]:font-medium [&>dt]:text-ink-muted
-		[&>dt]:self-center [&>dd]:text-ink"
+		[&>dd]:wrap-anywhere [&>dd]:text-ink"
 >
 	{@render children()}
 </dl>
