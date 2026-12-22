@@ -1,4 +1,4 @@
-import type { ScopeTier } from '#lib/access-types.ts';
+import type { AccessRuleAction, ScopeTier } from '#lib/access-types.ts';
 import type { ControlStatus, DocumentStatus } from '#lib/content-types.ts';
 import type { AuditActor } from '#lib/server/audit/index.ts';
 import type { StaffRole } from '#lib/server/auth/roles.ts';
@@ -27,6 +27,12 @@ export const DOCUMENT_STATUS_TONE = {
 	published: 'ok',
 	archived: 'neutral'
 } as const satisfies Record<DocumentStatus, string>;
+
+export const RULE_ACTION: Record<AccessRuleAction, () => string> = {
+	auto_approve: m.admin_rule_action_auto_approve,
+	review: m.admin_rule_action_review,
+	deny: m.admin_rule_action_deny
+};
 
 const ACTOR: Record<AuditActor['type'], () => string> = {
 	staff: m.admin_audit_actor_type_staff,

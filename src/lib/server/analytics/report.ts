@@ -1,3 +1,4 @@
+import type { GrantDisplayState } from '../../nda-types';
 import { PDFDocument } from 'pdf-lib';
 import { parseAgreementBody } from '../../markdown/subset';
 import { grantState } from '../access/grants';
@@ -33,14 +34,28 @@ function requesterList(detail: CompanyDetail): string {
 		.join('\n');
 }
 
-function grantWording(grant: CompanyDetail['grants'][number], generatedAt: Date): string {
+type GrantDisplayStates = ReadonlyMap<string, GrantDisplayState>;
+
+function grantWording(
+	grant: CompanyDetail['grants'][number],
+	generatedAt: Date,
+	displayStates: GrantDisplayStates
+): string {
+	// Not worded as an agreement outstanding: here the wait is not the requester's.
+	const shown = displayStates.get(grant.id);
+	if (shown === 'ready' || shown === 'undeliverable' || (shown === 'blocked' && !grant.expiresAt)) {
+		return 'not yet in force — it confers no access until its term starts';
+	}
+
 	switch (grantState(grant, generatedAt)) {
 		case 'revoked':
 			return `revoked ${formatAt(grant.revokedAt!)}`;
 		case 'expired':
 			return `expired ${formatAt(grant.expiresAt!)}`;
 		case 'active':
-			return `expires ${formatAt(grant.expiresAt!)}`;
+			return shown === 'blocked'
+				? `in force until ${formatAt(grant.expiresAt!)}, but conferring no access at the time of this report — a required agreement has no version that can be accepted`
+				: `expires ${formatAt(grant.expiresAt!)}`;
 		case 'pending_acceptance':
 			return (
 				'not yet in force — it confers no access until the agreement is accepted' +
@@ -78,12 +93,16 @@ function grantScope(grant: CompanyDetail['grants'][number]): string {
 	return parts.length === 0 ? 'no scope recorded' : parts.join('; ');
 }
 
-function grantList(detail: CompanyDetail, generatedAt: Date): string {
+function grantList(
+	detail: CompanyDetail,
+	generatedAt: Date,
+	displayStates: GrantDisplayStates
+): string {
 	if (detail.grants.length === 0) return 'No access grant has been issued to this domain.';
 	return detail.grants
 		.map(
 			(g) =>
-				`- Granted ${formatAt(g.grantedAt)} — ${grantWording(g, generatedAt)}. ` +
+				`- Granted ${formatAt(g.grantedAt)} — ${grantWording(g, generatedAt, displayStates)}. ` +
 				`Scope: ${grantScope(g)}.`
 		)
 		.join('\n');
@@ -116,7 +135,12 @@ function downloadList(detail: CompanyDetail): string {
 		.join('\n');
 }
 
-export function reportBody(detail: CompanyDetail, generatedAt: Date, baseUrl: string): string {
+export function reportBody(
+	detail: CompanyDetail,
+	generatedAt: Date,
+	baseUrl: string,
+	displayStates: GrantDisplayStates = new Map()
+): string {
 	const domain = escapeInline(detail.domain);
 
 	return `Access report for **${domain}**, generated ${formatAt(generatedAt)} via ${baseUrl}.
@@ -133,7 +157,7 @@ ${requesterList(detail)}
 
 ## Access grants
 
-${grantList(detail, generatedAt)}
+${grantList(detail, generatedAt, displayStates)}
 
 ## Agreement acceptances
 
@@ -151,6 +175,7 @@ export interface RenderReportInput {
 	generatedAt: Date;
 	baseUrl: string;
 	fontDir: string;
+	displayStates: GrantDisplayStates;
 }
 
 export async function renderReport(input: RenderReportInput): Promise<Uint8Array> {
@@ -160,7 +185,9 @@ export async function renderReport(input: RenderReportInput): Promise<Uint8Array
 
 	layoutAgreement(
 		pdf,
-		parseAgreementBody(reportBody(input.detail, input.generatedAt, input.baseUrl)),
+		parseAgreementBody(
+			reportBody(input.detail, input.generatedAt, input.baseUrl, input.displayStates)
+		),
 		faces,
 		{
 			title,

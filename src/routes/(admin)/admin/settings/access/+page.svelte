@@ -9,6 +9,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import { ACCEPTANCE_SCOPES } from '#lib/nda-types.ts';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -17,7 +18,7 @@
 
 <PageHeader title={m.admin_access_settings()} />
 
-<form method="POST" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
+<form method="POST" use:enhance={guardSubmit} class="grid max-w-2xl gap-4">
 	<Panel>
 		<div class="grid gap-4">
 			<Field label={m.admin_grant_default_days()}>
@@ -51,6 +52,17 @@
 						</option>
 					{/each}
 				</Select>
+				{#if data.templates.length === 0}
+					<span class="text-sm text-ink-muted" data-testid="nda-default-template-empty">
+						{m.admin_agreement_default_template_empty()}
+						<a
+							href={localizePath('/admin/agreements/new', data.locale)}
+							class="text-accent underline underline-offset-4"
+						>
+							{m.admin_agreement_default_template_create()}
+						</a>
+					</span>
+				{/if}
 			</Field>
 
 			{#if form?.field === 'defaultTemplateId'}

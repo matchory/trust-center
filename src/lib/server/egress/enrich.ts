@@ -119,31 +119,36 @@ const enrichAccessRequest: Enricher = async (db, row, context) => {
 	};
 };
 
-const enrichGrantRevoked: Enricher = async (db, row, context) => {
-	if (row.subjectId === null) return { skip: 'missing' };
+type Grant = typeof accessGrant.$inferSelect;
 
-	const [grant] = await db
-		.select()
-		.from(accessGrant)
-		.where(eq(accessGrant.id, row.subjectId))
-		.limit(1);
-	if (!grant) return { skip: 'missing' };
+const enrichGrant =
+	(summary: (grant: Grant, company: string) => string): Enricher =>
+	async (db, row, context) => {
+		if (row.subjectId === null) return { skip: 'missing' };
 
-	const person = identity(await loadRequester(db, grant.requesterId));
-	if ('skip' in person) return person;
+		const [grant] = await db
+			.select()
+			.from(accessGrant)
+			.where(eq(accessGrant.id, row.subjectId))
+			.limit(1);
+		if (!grant) return { skip: 'missing' };
 
-	return {
-		data: {
-			...person.person,
-			grantId: grant.id,
-			termDays: grant.termDays,
-			expiresAt: grant.expiresAt?.toISOString() ?? null,
-			revokedAt: grant.revokedAt?.toISOString() ?? null
-		},
-		summary: `Access for ${person.person.company} was revoked`,
-		link: `${context.baseUrl}${localizePath('/admin/grants', context.locale)}`
+		const person = identity(await loadRequester(db, grant.requesterId));
+		if ('skip' in person) return person;
+
+		return {
+			data: {
+				...person.person,
+				...(row.meta as Record<string, unknown> | null),
+				grantId: grant.id,
+				termDays: grant.termDays,
+				expiresAt: grant.expiresAt?.toISOString() ?? null,
+				revokedAt: grant.revokedAt?.toISOString() ?? null
+			},
+			summary: summary(grant, person.person.company),
+			link: `${context.baseUrl}${localizePath('/admin/grants', context.locale)}`
+		};
 	};
-};
 
 /** Never from `nda_acceptance`: its columns survive an erasure as evidence, not for export. */
 const enrichNdaAcceptance =
@@ -251,7 +256,14 @@ const ENRICHERS: Record<string, Enricher> = {
 	'access_request.approved': enrichAccessRequest,
 	'access_request.denied': enrichAccessRequest,
 	'access_request.info_requested': enrichAccessRequest,
-	'access_grant.revoked': enrichGrantRevoked,
+	'access_request.closed': enrichAccessRequest,
+	'access_grant.activated': enrichGrant((_grant, company) => `Access for ${company} began`),
+	// No expiry means the term never began.
+	'access_grant.revoked': enrichGrant((grant, company) =>
+		grant.expiresAt
+			? `Access for ${company} was revoked`
+			: `The approval of access for ${company} was revoked before it began`
+	),
 	'nda_acceptance.recorded': enrichNdaAcceptance('accepted'),
 	'nda_record.downloaded': enrichNdaAcceptance('downloaded'),
 	'document.downloaded': enrichDocumentDownloaded

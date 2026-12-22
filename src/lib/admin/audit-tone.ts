@@ -1,6 +1,7 @@
 export type BadgeTone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
 
 export const AUDIT_VERB_TONE = {
+	activated: 'ok',
 	approved: 'ok',
 	asserted: 'ok',
 	auto_send_approved: 'ok',
@@ -43,6 +44,7 @@ export const AUDIT_VERB_TONE = {
 	downloaded: 'info',
 	generated: 'info',
 
+	closed: 'neutral',
 	info_requested: 'neutral',
 	logout: 'neutral',
 	pending: 'neutral',

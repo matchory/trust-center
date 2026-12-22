@@ -196,11 +196,12 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		await gotoAdmin(page, '/de/admin/grants?segment=all');
 		const revoke = page
 			.locator('tr', { hasText: 'p.kowalski@jungheinrich.example' })
-			.locator('[data-testid^="grant-revoke-"]');
+			.locator('summary[data-testid^="grant-revoke-"]');
 		const revokeId = await revoke.getAttribute('data-testid');
 		if (!revokeId) throw new Error('no revoke control on the grant just approved');
 		await page.getByTestId(revokeId.replace('grant-revoke-', 'grant-actions-')).click();
-		await submitAndWait(page, revokeId, '?/revoke');
+		await page.getByTestId(revokeId).click();
+		await submitAndWait(page, `${revokeId}-confirm`, '?/revoke');
 
 		const [template] = await db
 			.select({ id: ndaTemplate.id })

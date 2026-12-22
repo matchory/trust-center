@@ -82,9 +82,11 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	await awaitHydration(page);
 	await expect(page.getByTestId('grant-pending-acceptance')).toBeVisible();
 	await expect(page.getByTestId('grant-pending-acceptance')).toContainText(
-		'Für 1 Dokument ist eine NDA erforderlich'
+		'Für 1 Dokument ist Ihre Zustimmung zu einer Vereinbarung nötig'
 	);
-	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toContainText('NDA ausstehend');
+	await expect(page.getByTestId(`access-waiting-${documentSlug}`)).toContainText(
+		'Vereinbarung ausstehend'
+	);
 	await expect(page.getByTestId(`access-document-${documentSlug}`)).toHaveCount(0);
 	await expect(page.getByTestId('access-download-all')).toHaveCount(0);
 
@@ -102,6 +104,10 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 
 	await expect(page.getByTestId('agreement-body')).toBeVisible();
 	await expect(page.getByTestId('agreement-accept')).toHaveText('Verbindlich zustimmen');
+	const agreementName = `Vereinbarung ${agreementSlug.slice('vereinbarung-'.length)}`;
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText(agreementName);
+	await expect(page.getByTestId('agreement-back')).toHaveAttribute('href', '/de/access');
+	await expect(page.getByTestId('agreement-typed-name')).toHaveValue('E2E Person');
 	await page.getByTestId('agreement-typed-name').fill('Šimon Čech');
 	await submitAndWait(page, 'agreement-accept', `/access/agreements/`);
 	await expect(page.getByTestId('agreements-none')).toBeVisible();
@@ -122,7 +128,7 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	expect(
 		(recordMail[0]!.payload as { attachments?: { filename: string; storageKey: string }[] })
 			.attachments?.[0]
-	).toMatchObject({ filename: 'acceptance.pdf' });
+	).toMatchObject({ filename: `${agreementName} v1 (Zustimmungsnachweis).pdf` });
 
 	const [activated] = await db.select().from(accessGrant).where(eq(accessGrant.id, grant!.id));
 	expect(activated?.expiresAt).not.toBeNull();
@@ -149,6 +155,13 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	const record = await page.request.get(recordHref);
 	expect(record.status()).toBe(200);
 	expect(record.headers()['content-type']).toContain('application/pdf');
+	// RFC 8187: parentheses are not attr-chars, so they are escaped too.
+	const recordName = `${agreementName} v1 (Zustimmungsnachweis).pdf`;
+	expect(record.headers()['content-disposition']).toBe(
+		`attachment; filename="${recordName}"; filename*=UTF-8''${encodeURIComponent(recordName)
+			.replaceAll('(', '%28')
+			.replaceAll(')', '%29')}`
+	);
 	expect(await drawnText(await record.body())).toContain('Šimon Čech');
 });
 
@@ -157,6 +170,7 @@ test('a second request by a requester holding a current acceptance activates at 
 }) => {
 	await signInAsAdmin(page);
 	const first = await seedRequestForAgreement(page, db);
+	await attachFile(first.documentId);
 
 	await gotoAdmin(page, `/de/admin/requests/${first.requestId}`);
 	await submitAndWait(page, 'decision-approve', '?/approve');

@@ -10,6 +10,7 @@ import {
 	accessRequest,
 	accessRequestDocument,
 	document,
+	documentFile,
 	documentGroup,
 	requester,
 	setting
@@ -18,6 +19,7 @@ import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom, proposeRequirements } from '../nda/requirements';
 import { acceptanceScope, defaultTemplateId } from '../nda/settings';
+import { signableAgreements } from '../nda/templates';
 import {
 	grantGroups,
 	grantTiers,
@@ -113,6 +115,20 @@ export function grantIsLive(now: Date): SQL {
 	)!;
 }
 
+export function grantIsWaiting(): SQL {
+	return and(
+		isNull(accessGrant.expiresAt),
+		isNull(accessGrant.revokedAt),
+		isNull(accessGrant.closedAt)
+	)!;
+}
+
+/** Publishing asks for no file, and a document's last one can be deleted. */
+const hasFile = sql<boolean>`EXISTS (
+	SELECT 1 FROM ${documentFile}
+	WHERE ${documentFile.documentId} = ${document.id} AND ${documentFile.isCurrent}
+)`;
+
 export async function documentGrantCount(
 	db: Db,
 	documentId: string,
@@ -144,10 +160,11 @@ interface ConferredRow {
 	documentId: string;
 	expiresAt: Date | null;
 	tier: string;
+	hasFile: boolean;
 	groupTemplateIds: (string | null)[];
 }
 
-function conferredSelect(db: Db, where: SQL | undefined) {
+function conferredSelect(db: Db, where: SQL | undefined, covers: SQL = grantConfersDocument()) {
 	return db
 		.select({
 			grantId: accessGrant.id,
@@ -155,10 +172,11 @@ function conferredSelect(db: Db, where: SQL | undefined) {
 			documentId: document.id,
 			expiresAt: accessGrant.expiresAt,
 			tier: document.tier,
+			hasFile,
 			groupTemplateId: accessGroup.ndaTemplateId
 		})
 		.from(accessGrant)
-		.innerJoin(document, grantConfersDocument())
+		.innerJoin(document, covers)
 		.leftJoin(documentGroup, eq(documentGroup.documentId, document.id))
 		.leftJoin(accessGroup, eq(accessGroup.id, documentGroup.groupId))
 		.where(where);
@@ -180,43 +198,35 @@ function foldConferred(rows: readonly ConferredSelectRow[]): ConferredRow[] {
 			documentId: row.documentId,
 			expiresAt: row.expiresAt,
 			tier: row.tier,
+			hasFile: row.hasFile,
 			groupTemplateIds: bucket.map((entry) => entry.groupTemplateId)
 		};
 	});
 }
 
-/** May only remove rows: re-evaluating agreements must never widen a past decision. */
-async function narrowByAgreements(
+function rowsAreGated(rows: readonly ConferredRow[]): boolean {
+	return rows.some((row) => row.tier === 'nda' || row.groupTemplateIds.some((id) => id !== null));
+}
+
+/**
+ * The current mapping, not the rows frozen at the decision. An `nda` document with no default
+ * agreement is `unresolvable`: never deliverable.
+ */
+async function currentRequirements(
 	db: Db,
-	rows: readonly ConferredRow[],
-	options: DeliveryOptions
-): Promise<ConferredRow[]> {
-	if (rows.length === 0) return [];
-
-	const gated = rows.some(
-		(row) => row.tier === 'nda' || row.groupTemplateIds.some((id) => id !== null)
-	);
-	if (!gated) return [...rows];
-
-	const [defaultTemplate, waivers, scope, people] = await Promise.all([
+	rows: readonly ConferredRow[]
+): Promise<{ required: Map<string, string[]>; unresolvable: Set<string>; waived: Set<string> }> {
+	const [defaultTemplate, waivers] = await Promise.all([
 		defaultTemplateId(db),
 		db
 			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
 			.from(accessGrantNda)
 			.where(
 				and(
-					inArray(
-						accessGrantNda.grantId,
-						rows.map((row) => row.grantId)
-					),
+					inArray(accessGrantNda.grantId, [...new Set(rows.map((row) => row.grantId))]),
 					eq(accessGrantNda.disposition, 'waived')
 				)
-			),
-		acceptanceScope(db),
-		db
-			.select({ id: requester.id, companyDomain: requester.companyDomain })
-			.from(requester)
-			.where(inArray(requester.id, [...new Set(rows.map((row) => row.requesterId))]))
+			)
 	]);
 
 	const required = new Map<string, string[]>();
@@ -234,19 +244,117 @@ async function narrowByAgreements(
 				)
 			);
 		} catch (cause) {
-			// Fails closed: an `nda`-tier document with no default agreement is undeliverable, not ungated.
 			if (!(cause instanceof DefaultTemplateMissing)) throw cause;
 			unresolvable.add(row.documentId);
 		}
 	}
 
-	const waived = new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`));
+	return {
+		required,
+		unresolvable,
+		waived: new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`))
+	};
+}
+
+export interface GrantObligation {
+	requesterId: string;
+	owed: string[];
+	/** Documents that can be downloaded once what it owes is accepted. */
+	deliverable: number;
+	owedByDocument: string[][];
+	unresolvable: number;
+}
+
+/** Ignores the clock: a waiting grant owes too. One that covers nothing published is absent. */
+export async function owedAgreements(
+	db: Db,
+	where: SQL | undefined
+): Promise<Map<string, GrantObligation>> {
+	const rows = await coveredRows(db, where);
+	const obligations = new Map<string, GrantObligation>();
+	if (rows.length === 0) return obligations;
+
+	const { required, unresolvable, waived } = rowsAreGated(rows)
+		? await currentRequirements(db, rows)
+		: { required: new Map<string, string[]>(), unresolvable: new Set(), waived: new Set() };
+
+	for (const row of rows) {
+		const obligation = obligations.get(row.grantId) ?? {
+			requesterId: row.requesterId,
+			owed: [],
+			deliverable: 0,
+			owedByDocument: [],
+			unresolvable: 0
+		};
+		obligations.set(row.grantId, obligation);
+
+		if (unresolvable.has(row.documentId)) {
+			obligation.unresolvable++;
+			continue;
+		}
+
+		const asks = (required.get(row.documentId) ?? []).filter(
+			(templateId) => !waived.has(`${row.grantId}:${templateId}`)
+		);
+		for (const templateId of asks) {
+			if (!obligation.owed.includes(templateId)) obligation.owed.push(templateId);
+		}
+
+		if (!row.hasFile) continue;
+		obligation.deliverable++;
+		obligation.owedByDocument.push(asks);
+	}
+
+	for (const obligation of obligations.values()) obligation.owed.sort();
+	return obligations;
+}
+
+async function coveredRows(db: Db, where: SQL | undefined): Promise<ConferredRow[]> {
+	return foldConferred(
+		await conferredSelect(
+			db,
+			where,
+			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())!
+		)
+	);
+}
+
+/** May only remove rows: re-evaluating agreements must never widen a past decision. */
+async function narrowByAgreements(
+	db: Db,
+	rows: readonly ConferredRow[],
+	options: DeliveryOptions
+): Promise<ConferredRow[]> {
+	return (await applyGate(db, rows, options)).delivered;
+}
+
+type HeldRow = ConferredRow & { outstanding: string[] };
+
+/** An unresolvable document is in neither list: no agreement would open it. */
+async function applyGate(
+	db: Db,
+	rows: readonly ConferredRow[],
+	options: DeliveryOptions
+): Promise<{ delivered: ConferredRow[]; held: HeldRow[] }> {
+	if (rows.length === 0) return { delivered: [], held: [] };
+
+	if (!rowsAreGated(rows)) return { delivered: [...rows], held: [] };
+
+	const [{ required, unresolvable, waived }, scope, people] = await Promise.all([
+		currentRequirements(db, rows),
+		acceptanceScope(db),
+		db
+			.select({ id: requester.id, companyDomain: requester.companyDomain })
+			.from(requester)
+			.where(inArray(requester.id, [...new Set(rows.map((row) => row.requesterId))]))
+	]);
+
 	const domains = new Map(people.map((row) => [row.id, row.companyDomain]));
 
-	const held = new Map<string, boolean>();
+	const known = new Map<string, boolean>();
 	const holds = async (requesterId: string, templateId: string): Promise<boolean> => {
 		const cacheKey = `${requesterId}:${templateId}`;
-		const cached = held.get(cacheKey);
+		const cached = known.get(cacheKey);
 		if (cached !== undefined) return cached;
 
 		const companyDomain = domains.get(requesterId);
@@ -260,27 +368,28 @@ async function narrowByAgreements(
 				locales: options.locales
 			})) !== null;
 
-		held.set(cacheKey, valid);
+		known.set(cacheKey, valid);
 		return valid;
 	};
 
 	const delivered: ConferredRow[] = [];
+	const held: HeldRow[] = [];
 
 	for (const row of rows) {
 		if (unresolvable.has(row.documentId)) continue;
 
-		let satisfied = true;
+		const outstanding: string[] = [];
 		for (const templateId of required.get(row.documentId) ?? []) {
 			if (waived.has(`${row.grantId}:${templateId}`)) continue;
 			if (await holds(row.requesterId, templateId)) continue;
-			satisfied = false;
-			break;
+			outstanding.push(templateId);
 		}
 
-		if (satisfied) delivered.push(row);
+		if (outstanding.length === 0) delivered.push(row);
+		else held.push({ ...row, outstanding });
 	}
 
-	return delivered;
+	return { delivered, held };
 }
 
 export async function countGrantDocuments(
@@ -291,7 +400,7 @@ export async function countGrantDocuments(
 	// Nothing gated means nothing to narrow, so the aggregate answers without loading the rows.
 	const [summary] = await db
 		.select({
-			total: sql<number>`count(DISTINCT ${document.id})::int`,
+			total: sql<number>`(count(DISTINCT ${document.id}) FILTER (WHERE ${hasFile}))::int`,
 			gated: sql<
 				boolean | null
 			>`bool_or(${document.tier} = 'nda' OR ${accessGroup.ndaTemplateId} IS NOT NULL)`
@@ -307,7 +416,7 @@ export async function countGrantDocuments(
 
 	const rows = foldConferred(await conferredSelect(db, eq(accessGrant.id, grantId)));
 
-	return (await narrowByAgreements(db, rows, options)).length;
+	return (await narrowByAgreements(db, rows, options)).filter((row) => row.hasFile).length;
 }
 
 /** Unlike `countGrantDocuments`, counts for a grant whose clock has not started. */
@@ -317,7 +426,12 @@ export async function countGrantScope(db: Db, grantId: string): Promise<number> 
 		.from(accessGrant)
 		.innerJoin(
 			document,
-			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
+			and(
+				publishedDocument(),
+				hasFile,
+				inArray(document.tier, [...PHASE_TIERS]),
+				grantCoversDocument()
+			)
 		)
 		.where(eq(accessGrant.id, grantId));
 
@@ -351,86 +465,69 @@ export async function grantedDocuments(
 	return [...latest].map(([documentId, expiresAt]) => ({ documentId, expiresAt }));
 }
 
-export async function documentsAwaitingAcceptance(
+/**
+ * `waiting` opens on acceptance; `unavailable` needs an agreement nobody can accept, or a file. For
+ * display only: `mayDownload` never asks it.
+ */
+export async function heldBackDocuments(
 	db: Db,
 	requesterId: string,
+	options: DeliveryOptions,
 	now = new Date()
-): Promise<string[]> {
-	const rows = await db
-		.selectDistinct({ documentId: document.id })
-		.from(accessGrant)
-		.innerJoin(
-			document,
-			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
-		)
-		.where(
-			and(eq(accessGrant.requesterId, requesterId), isNull(accessGrant.expiresAt), grantIsLive(now))
-		);
+): Promise<{ waiting: string[]; unavailable: string[] }> {
+	const rows = await coveredRows(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
+	);
+	const { delivered, held } = await applyGate(db, rows, options);
+	const signable = await signableAgreements(
+		db,
+		held.flatMap((row) => row.outstanding),
+		options.locales
+	);
+	const outstandingByGrant = new Map(
+		[...groupByKey(held, (row) => row.grantId)].map(([grantId, bucket]) => [
+			grantId,
+			bucket.flatMap((row) => row.outstanding)
+		])
+	);
 
-	return rows.map((row) => row.documentId);
+	const waiting = new Set<string>();
+	const unavailable = new Set<string>();
+	for (const row of [...held, ...delivered.map((row) => ({ ...row, outstanding: [] }))]) {
+		const blockers =
+			row.expiresAt === null ? (outstandingByGrant.get(row.grantId) ?? []) : row.outstanding;
+		if (blockers.length === 0) {
+			// A running grant lists its documents itself, with or without a file.
+			if (row.expiresAt === null && !row.hasFile) unavailable.add(row.documentId);
+			continue;
+		}
+		const list = blockers.every((templateId) => signable.has(templateId)) ? waiting : unavailable;
+		list.add(row.documentId);
+	}
+
+	return {
+		waiting: [...waiting],
+		unavailable: [...unavailable].filter((id) => !waiting.has(id))
+	};
 }
 
 export async function agreementOwed(
 	db: Db,
 	requesterId: string,
 	templateId: string,
+	options: DeliveryOptions,
 	now = new Date()
 ): Promise<boolean> {
-	const [frozen] = await db
-		.select({ grantId: accessGrantNda.grantId })
-		.from(accessGrantNda)
-		.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
-		.where(
-			and(
-				eq(accessGrant.requesterId, requesterId),
-				eq(accessGrantNda.ndaTemplateId, templateId),
-				eq(accessGrantNda.disposition, 'required'),
-				grantIsLive(now)
-			)
-		)
-		.limit(1);
-	if (frozen) return true;
+	if ((await signableAgreements(db, [templateId], options.locales)).size === 0) return false;
+
+	const owed = await owedAgreements(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
+	);
+	if ([...owed.values()].some((grant) => grant.owed.includes(templateId))) return true;
 
 	const defaultTemplate = await defaultTemplateId(db);
-	const requires = (scoped: Parameters<typeof proposeFrom>[0]): boolean => {
-		try {
-			return proposeFrom(scoped, { defaultTemplateId: defaultTemplate }).includes(templateId);
-		} catch (cause) {
-			if (cause instanceof DefaultTemplateMissing) return false;
-			throw cause;
-		}
-	};
-
-	const conferred = foldConferred(
-		await conferredSelect(db, eq(accessGrant.requesterId, requesterId))
-	);
-	if (conferred.length > 0) {
-		const waived = new Set(
-			(
-				await db
-					.select({ grantId: accessGrantNda.grantId })
-					.from(accessGrantNda)
-					.where(
-						and(
-							inArray(
-								accessGrantNda.grantId,
-								conferred.map((row) => row.grantId)
-							),
-							eq(accessGrantNda.ndaTemplateId, templateId),
-							eq(accessGrantNda.disposition, 'waived')
-						)
-					)
-			).map((row) => row.grantId)
-		);
-
-		const owed = conferred.some(
-			(row) =>
-				!waived.has(row.grantId) &&
-				requires([{ id: row.documentId, tier: row.tier, groupTemplateIds: row.groupTemplateIds }])
-		);
-		if (owed) return true;
-	}
-
 	const open = await db
 		.select({ id: accessRequest.id })
 		.from(accessRequest)
@@ -474,11 +571,20 @@ export async function mayDownload(
 	return (await grantedDocuments(db, requesterId, { ...options, documentId })).length > 0;
 }
 
+/** Whether this call revoked it, so a second submit records no event. */
 export async function revokeGrant(db: Db, grantId: string, staffUserId: string): Promise<boolean> {
+	// The predicates keep a second submit or a stale form from rewriting how a grant ended.
 	const revoked = await db
 		.update(accessGrant)
 		.set({ revokedAt: new Date(), revokedByStaffId: staffUserId })
-		.where(and(eq(accessGrant.id, grantId), isNull(accessGrant.revokedAt)))
+		.where(
+			and(
+				eq(accessGrant.id, grantId),
+				isNull(accessGrant.revokedAt),
+				isNull(accessGrant.closedAt),
+				or(isNull(accessGrant.expiresAt), gt(accessGrant.expiresAt, sql`now()`))
+			)
+		)
 		.returning({ id: accessGrant.id });
 
 	return revoked.length > 0;

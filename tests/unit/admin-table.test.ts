@@ -72,4 +72,13 @@ describe('columnDefsFrom', () => {
 		expect(defs[0]!.accessorFn).toBeDefined();
 		expect(defs[0]!.enableSorting).toBe(true);
 	});
+
+	it('keeps rows without a value last in both directions', () => {
+		const [def] = columnDefsFrom<Row>(
+			[{ key: 'expiresAt', header: 'Expires', sortValue: () => undefined }],
+			null
+		);
+
+		expect(def!.sortUndefined).toBe('last');
+	});
 });

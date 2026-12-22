@@ -9,7 +9,7 @@
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
-	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
+	import AuditEventList from '#lib/components/admin/AuditEventList.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -46,7 +46,8 @@
 					<RequestStateBadge
 						status={request.status}
 						decidedByStaffId={request.decidedByStaffId}
-						waitingHours={(Date.now() - request.createdAt.getTime()) / 3_600_000}
+						closedByErasure={request.closedByErasure}
+						waitingSince={request.createdAt}
 					/>
 					<ScopeSummary tiers={request.tiers} documentCount={request.documentCount} />
 				</li>
@@ -82,19 +83,7 @@
 	</Panel>
 
 	<Panel title={m.admin_audit_log()}>
-		<ul class="grid gap-2 text-sm" data-testid="requester-events">
-			{#each data.events as event (event.id)}
-				<li class="grid gap-0.5">
-					<span class="wrap-anywhere">{event.sentence}</span>
-					<span class="flex flex-wrap gap-x-3 text-ink-muted">
-						<span>{formatDate(event.at, data.locale)}</span>
-						<AuditActionName action={event.action} />
-					</span>
-				</li>
-			{:else}
-				<li class="text-ink-muted">{m.admin_no_entries()}</li>
-			{/each}
-		</ul>
+		<AuditEventList entries={data.events} locale={data.locale} testId="requester-events" />
 	</Panel>
 
 	{#if form?.field}

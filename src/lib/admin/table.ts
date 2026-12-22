@@ -47,7 +47,7 @@ export interface AdminColumn<Row = unknown> {
 	hideBelow?: 'sm' | 'md' | 'lg';
 	cell?: Snippet<[Row]>;
 	/** Also the column's accessor: TanStack refuses to sort a column without one. */
-	sortValue?: (row: Row) => string | number;
+	sortValue?: (row: Row) => string | number | undefined;
 }
 
 export type RowAction = {
@@ -96,6 +96,7 @@ export function columnDefsFrom<Row extends RowData>(
 		accessorFn:
 			column.sortValue ?? (index === 0 && searchText ? (row: Row) => searchText(row) : undefined),
 		enableSorting: column.sortValue !== undefined,
-		sortFn: 'compare'
+		sortFn: 'compare',
+		sortUndefined: 'last'
 	}));
 }

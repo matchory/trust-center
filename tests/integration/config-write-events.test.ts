@@ -6,7 +6,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedStaff } from '../setup/fixtures';
+import { SeededRows, seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
 const audit = vi.hoisted(() => ({ fails: false }));
 vi.mock('../../src/lib/server/audit/index', async (importOriginal) => {
@@ -45,6 +45,7 @@ async function modules() {
 }
 
 const mark = randomUUID().slice(0, 8);
+const seeded = new SeededRows();
 const principals: string[] = [];
 let staffId: string;
 let settings: { key: string; value: unknown }[];
@@ -69,6 +70,7 @@ afterAll(async () => {
 	await deleteApiClients(db, principals);
 	await db.delete(schema.label).where(sql`${schema.label.key} LIKE ${`%${mark}%`}`);
 	await db.delete(schema.accessGroup).where(sql`${schema.accessGroup.slug} LIKE ${`%${mark}%`}`);
+	await seeded.cleanUp(db);
 	// Shared by the whole suite, so put back.
 	const now = await db.select({ key: schema.setting.key }).from(schema.setting);
 	for (const { key } of now) {
@@ -135,12 +137,25 @@ interface Write {
 	make: () => Promise<{ act: () => Promise<unknown>; state: () => Promise<unknown> }>;
 }
 
-const row = async (table: 'label' | 'accessGroup' | 'accessRule', id: string) => {
+const row = async (table: 'label' | 'accessGroup' | 'accessRule' | 'accessGrant', id: string) => {
 	const { db, schema } = await modules();
 	return db.select().from(schema[table]).where(eq(schema[table].id, id));
 };
 
 const WRITES: Write[] = [
+	{
+		name: 'revoking a grant',
+		make: async () => {
+			const { db } = await modules();
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/grants/[id=uuid]/+page.server');
+			const requesterId = await seedRequester(db);
+			seeded.requesters.push(requesterId);
+			const id = await seedGrant(db, { requesterId });
+			seeded.grants.push(id);
+			return { act: () => post(actions, 'revoke', {}, id), state: () => row('accessGrant', id) };
+		}
+	},
 	{
 		name: 'deleting a label',
 		make: async () => {

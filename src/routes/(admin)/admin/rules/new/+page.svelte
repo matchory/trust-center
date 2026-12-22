@@ -1,99 +1,25 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
-	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
-	import Field from '#lib/components/ui/Field.svelte';
-	import Input from '#lib/components/ui/Input.svelte';
-	import Select from '#lib/components/ui/Select.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
-	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import RuleFields from '../RuleFields.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	const ACTION_LABEL: Record<string, () => string> = {
-		auto_approve: () => m.admin_rule_action_auto_approve(),
-		review: () => m.admin_rule_action_review(),
-		deny: () => m.admin_rule_action_deny()
-	};
 </script>
 
 <PageHeader title={m.admin_new_rule_title()} />
 
-<form method="POST" use:enhance={guardSubmit} class="grid max-w-lg gap-4">
+<form method="POST" use:enhance={guardSubmit} class="group/rule grid max-w-2xl gap-4">
 	<Panel>
 		<div class="grid gap-4">
-			<Field label={m.admin_rule_pattern()}>
-				<Input
-					data-testid="rule-pattern"
-					name="pattern"
-					required
-					placeholder="acme.example"
-					class="font-mono"
-				/>
-				<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>
-			</Field>
-
-			<Field label={m.admin_rule_action()}>
-				<Select data-testid="rule-action" name="action">
-					{#each ACCESS_RULE_ACTIONS as action (action)}
-						<option value={action} selected={action === 'review'}>
-							{ACTION_LABEL[action]?.() ?? action}
-						</option>
-					{/each}
-				</Select>
-			</Field>
-
-			<fieldset class="grid gap-1">
-				<legend class="text-sm font-medium">{m.admin_rule_tiers()}</legend>
-				{#each SCOPE_TIERS as tier (tier)}
-					<label class="flex items-center gap-2 text-sm">
-						<input
-							data-testid="rule-tier-{tier}"
-							type="checkbox"
-							name="tiers"
-							value={tier}
-							checked={tier === 'request'}
-						/>
-						{tierLabel(tier, 'list')}
-						{#if tier === 'nda'}
-							<span class="text-ink-muted">{m.admin_rule_tier_nda_pending()}</span>
-						{/if}
-					</label>
-				{/each}
-				<span class="text-sm text-ink-muted">{m.admin_rule_tiers_hint()}</span>
-			</fieldset>
-
-			<Field label={m.admin_priority()}>
-				<Input type="number" data-testid="rule-priority" name="priority" value="100" />
-				<span class="text-sm text-ink-muted">{m.admin_priority_hint()}</span>
-			</Field>
-
-			<Field label={m.admin_rule_label()}>
-				<Select data-testid="rule-required-label" name="requiredLabelId">
-					<option value="">{m.admin_rule_label_none()}</option>
-					{#each data.labels as label (label.id)}
-						<option value={label.id}>{label.key}</option>
-					{/each}
-				</Select>
-				<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>
-			</Field>
-
-			<Field label={m.admin_note()}>
-				<Input data-testid="rule-note" name="note" />
-			</Field>
-
-			{#if form?.field === 'pattern'}
-				<p data-testid="error-pattern" class="text-sm text-danger">{m.admin_error_pattern()}</p>
-			{:else if form?.field}
-				<p data-testid="error-rule" class="text-sm text-danger">{m.admin_error_required()}</p>
-			{/if}
+			<RuleFields rule={null} labels={data.labels} {form} />
 
 			<Button variant="primary" data-testid="rule-create" class="justify-self-start">
-				{m.admin_new()}
+				{m.admin_create()}
 			</Button>
 		</div>
 	</Panel>

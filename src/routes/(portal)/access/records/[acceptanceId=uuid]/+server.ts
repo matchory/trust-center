@@ -4,6 +4,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { headRefused, refuseForeignNavigation } from '#lib/server/delivery/serve.ts';
 import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
+import { agreementTitles, attachmentDisposition, recordFilename } from '#lib/server/nda/names.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { STORED_BYTES_CSP } from '#lib/server/http/stored-bytes.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
@@ -34,6 +35,7 @@ export const GET: RequestHandler = async (event) => {
 		.select({
 			id: ndaAcceptance.id,
 			storageKey: ndaAcceptance.recordPdfKey,
+			templateId: ndaTemplate.id,
 			slug: ndaTemplate.slug,
 			version: ndaTemplateVersion.version
 		})
@@ -65,6 +67,9 @@ export const GET: RequestHandler = async (event) => {
 		throw cause;
 	}
 
+	const title = (await agreementTitles(db, [row.templateId], locals.locale)).get(row.templateId)!;
+	const filename = recordFilename(title, row.version, locals.locale);
+
 	await recordEvent(db, {
 		action: 'nda_record.downloaded',
 		actor: { type: 'requester', id: requester.id },
@@ -75,13 +80,11 @@ export const GET: RequestHandler = async (event) => {
 		meta: { slug: row.slug, version: row.version }
 	});
 
-	const filename = `${row.slug}-v${row.version}-acceptance.pdf`;
-
 	return new Response(body, {
 		headers: {
 			'content-type': 'application/pdf',
 			'content-length': String(size),
-			'content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+			'content-disposition': attachmentDisposition(filename),
 			'cache-control': 'no-store',
 			'x-content-type-options': 'nosniff',
 			'content-security-policy': STORED_BYTES_CSP

@@ -50,6 +50,21 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
+  day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with
+  the deadline, but reads the mapping, the version in force and the acceptance scope as they are when
+  it runs, at most one `grants:remind` run (6 hours) after the deadline. If an operator publishes a
+  new version, moves a group to another agreement or narrows the scope in between, a grant accepted
+  in time is closed; if they take the agreement away, one never accepted starts. Decided 2026-12-22:
+  none of the three keeps a history to read. What to do, if it ever matters: record the verdict's
+  inputs when the deadline passes, or activate at acceptance for everybody a colleague's acceptance
+  covers.
+
+- **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
+  waiver is a choice on the decision (`src/lib/server/access/requests.ts`); a live grant that owes
+  an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
+  request.
+
 ---
 
 ## Deferred by design
@@ -180,6 +195,37 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-22
+
+**`AGREEMENT-OWED-VS-GATE` — what a grant owes now follows the current mapping, everywhere.**
+Decided with the owner: "the current mapping wins". `owedAgreements` (`access/grants.ts`) gives
+what each grant owes now: every agreement its covered documents currently require (`proposeFrom`
+over their groups and the current default), less the agreements waived on that grant. It shares
+`currentRequirements` with the download gate (`narrowByAgreements`), so both run the one
+derivation.
+- Readers changed: `outstandingAgreements`, `agreementOwed`, `blockedGrants` and
+  `activateGrants`. An inert grant now activates on accepting the agreement its documents require
+  today. `/access` also runs activation, for a grant whose documents stopped asking for anything.
+- The `required` rows in `access_grant_nda` stay as the record of the decision; nothing reads them
+  to decide any more. The console's grant page heads them "Agreements when it was decided".
+- `waived` rows still decide: a waiver holds wherever the mapping asks for the agreement it
+  waived. A newly required agreement only narrows access, as the gate's comment requires.
+- Tests: `agreement-owed-live.test.ts` covers a group moved to another agreement after the
+  decision (the list, the accept check, activation, the blocked badge and the gate agree) and a
+  waiver under both mappings. Fixtures that recorded a requirement with no document behind it now
+  put one behind it (`gateGrantBehind`).
+- A grant that can deliver nothing right now (its documents unpublished, or at the NDA tier with no
+  default agreement) owes nothing either, and is told apart: its term does not start, and
+  `grants:remind` sends no mail about it, does not close it and moves its deadline on
+  (`postponeUnaskedDeadlines`). The job also starts the grants that stopped owing anything. Each
+  start is an `access_grant.activated` event, and one the job makes is mailed. A published document
+  without a file still asks for its agreement, but starts no term.
+- An agreement with no version in force is asked of nobody: no to-do, no link, no reminder. The
+  documents behind it show as not available right now, and the console says "Blocked".
+- A passed deadline is judged by when each agreement was accepted (`waitingVerdict` in
+  `nda/waiting.ts`): accepted in time, the grant starts whenever that is noticed; an agreement that
+  could be accepted and was not, in time, closes it; otherwise the deadline moves on.
 
 ### Closed 2026-12-20
 

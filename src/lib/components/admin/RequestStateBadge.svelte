@@ -9,15 +9,20 @@
 	let {
 		status,
 		decidedByStaffId,
-		waitingHours = 0,
+		closedByErasure = false,
+		waitingSince = null,
 		...rest
 	}: {
 		status: AccessRequestStatus;
 		decidedByStaffId: string | null;
-		waitingHours?: number;
+		closedByErasure?: boolean;
+		waitingSince?: Date | null;
 	} & HTMLAttributes<HTMLSpanElement> = $props();
 
 	const byRule = $derived(decidedByRule({ status, decidedByStaffId }));
+	const waitingHours = $derived(
+		waitingSince ? (Date.now() - waitingSince.getTime()) / 3_600_000 : 0
+	);
 	const aged = $derived(status === 'pending' && waitingHours > 24);
 
 	const TONE: Record<AccessRequestStatus, 'ok' | 'neutral' | 'danger' | 'warn' | 'info'> = {
@@ -46,18 +51,26 @@
 
 	// Annotated: the ternary widens to `string`, which `Badge` refuses.
 	let tone: 'ok' | 'neutral' | 'danger' | 'warn' | 'info' = $derived(
-		byRule && status === 'approved' ? 'info' : aged ? 'warn' : TONE[status]
+		closedByErasure
+			? 'neutral'
+			: byRule && status === 'approved'
+				? 'info'
+				: aged
+					? 'warn'
+					: TONE[status]
 	);
 	let icon: Component | null = $derived(
-		aged ? Clock : byRule && status === 'denied' ? CircleSlash : GLYPH[status]
+		aged ? Clock : closedByErasure || (byRule && status === 'denied') ? CircleSlash : GLYPH[status]
 	);
 	let dot = $derived(status === 'pending');
 	let label = $derived(
-		byRule && status === 'approved'
-			? m.admin_request_state_auto_approved()
-			: aged
-				? m.admin_request_state_pending_aged({ days: Math.floor(waitingHours / 24) })
-				: LABEL[status]()
+		closedByErasure
+			? m.admin_request_state_closed()
+			: byRule && status === 'approved'
+				? m.admin_request_state_auto_approved()
+				: aged
+					? m.admin_request_state_pending_aged({ days: Math.floor(waitingHours / 24) })
+					: LABEL[status]()
 	);
 </script>
 

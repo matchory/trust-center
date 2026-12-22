@@ -1,11 +1,16 @@
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
+import { getBranding } from '../content/branding';
+import { hasGatedDocuments } from '../content/documents';
 import { getDb } from '../db/instance';
 import {
+	announceStartedGrant,
 	closeUnacceptedGrants,
+	postponeUnaskedDeadlines,
 	sendAcceptanceReminders,
 	sendExpiryReminders
 } from '../access/expiry';
+import { closeErasedRequests } from '../access/requests';
 import { runAuditSinkBatch, runAuditSinkShip } from '../auditsink';
 import {
 	accessRequest,
@@ -17,6 +22,8 @@ import {
 import { runEgressClaim, runEgressDeliveries } from '../egress';
 import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
+import { activateWaitingGrants } from '../nda/activation';
+import { acceptanceDueDays } from '../nda/settings';
 import {
 	expireUnsentQuestions,
 	redactDeliveredMail,
@@ -88,15 +95,40 @@ export async function sweepUnverifiedRequests(db: Db, linkTtlMinutes: number): P
 	});
 }
 
+export async function settleWaitingGrants(
+	db: Db,
+	options: {
+		reminderDays: number;
+		dueDays: number;
+		locales: readonly string[];
+		baseUrl: string;
+		linkTtlMinutes: number;
+	}
+): Promise<void> {
+	await activateWaitingGrants(db, {
+		locales: options.locales,
+		onStarted: (tx, grantId) => announceStartedGrant(tx, grantId, options)
+	});
+	await postponeUnaskedDeadlines(db, options);
+	await sendAcceptanceReminders(db, options);
+	await closeUnacceptedGrants(db, options);
+}
+
 export async function drainMailQueue(db: Db): Promise<void> {
-	const { mail } = getConfig();
+	const { mail, baseUrl, magicLinkTtlMinutes } = getConfig();
 
 	try {
 		await drainOutbox(db, {
 			limit: 25,
 			mailer: getMailer(),
 			from: mail.from,
-			storage: getStorage()
+			storage: getStorage(),
+			context: {
+				organization: (await getBranding(db)).organizationName,
+				baseUrl,
+				linkTtlMinutes: magicLinkTtlMinutes,
+				canRequest: await hasGatedDocuments(db)
+			}
 		});
 	} catch (cause) {
 		// Queueing without draining is a supported configuration.
@@ -146,7 +178,10 @@ export const JOBS: readonly Job[] = [
 	{
 		name: 'requests:sweep',
 		everyMs: 15 * 60 * 1000,
-		run: (db) => sweepUnverifiedRequests(db, getConfig().magicLinkTtlMinutes)
+		run: async (db) => {
+			await sweepUnverifiedRequests(db, getConfig().magicLinkTtlMinutes);
+			await closeErasedRequests(db);
+		}
 	},
 	{
 		name: 'grants:remind',
@@ -157,9 +192,13 @@ export const JOBS: readonly Job[] = [
 				reminderDays: config.accessGrantReminderDays,
 				locales: config.locales
 			});
-			// Separate: the expiry reminder's `expires_at > now()` excludes the grants this one is for.
-			await sendAcceptanceReminders(db, { reminderDays: config.accessGrantReminderDays });
-			await closeUnacceptedGrants(db);
+			await settleWaitingGrants(db, {
+				reminderDays: config.accessGrantReminderDays,
+				dueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
+				locales: config.locales,
+				baseUrl: config.baseUrl,
+				linkTtlMinutes: config.magicLinkTtlMinutes
+			});
 		}
 	},
 	{

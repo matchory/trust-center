@@ -29,6 +29,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'documentCount',
 		'requirements'
 	],
+	'access_request.closed': [],
 	'access_request.info_requested': [
 		'domain',
 		'grantId',
@@ -51,6 +52,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedDenyRuleId'
 	],
 	'access_grant.revoked': [],
+	'access_grant.activated': ['termDays', 'reason', 'templateIds'],
 	// No keys: the address that asked is personal data.
 	'requester.sign_in_requested': [],
 	'requester.signed_in': [],

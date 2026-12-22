@@ -4,6 +4,9 @@ import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 // Named to sort first: these lists are empty only on the freshly provisioned database.
 
 const EMPTY_LISTS = [
+	{ path: '/de/admin/requests', testId: 'requests-empty', title: 'Noch keine Anfragen' },
+	{ path: '/de/admin/grants', testId: 'grants-empty', title: 'Noch keine Freigaben' },
+	{ path: '/de/admin/rules', testId: 'rules-empty', title: 'Noch keine Zugangsregeln' },
 	{ path: '/de/admin/requesters', testId: 'requesters-empty', title: 'Noch keine Anfragenden' },
 	{
 		path: '/de/admin/audit?action=nothing.matches.this',

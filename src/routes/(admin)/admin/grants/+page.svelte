@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { nameOf } from '#lib/admin/names.ts';
+	import { blockedAgreementSentence } from '#lib/admin/agreements.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
@@ -10,6 +11,7 @@
 	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '#lib/admin-types.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
+	import { grantHasEnded } from '#lib/nda-types.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
 
@@ -34,7 +36,7 @@
 	/>
 {/snippet}
 
-{#snippet companyCell(row: Row)}{row.company}{/snippet}
+{#snippet companyCell(row: Row)}<span class="wrap-anywhere">{row.company}</span>{/snippet}
 
 {#snippet scopeCell(row: Row)}
 	<ScopeSummary
@@ -52,8 +54,8 @@
 		{@const remaining = Math.ceil((row.expiresAt.getTime() - Date.now()) / 86_400_000)}
 		{formatDay(row.expiresAt, data.locale)}
 		{#if remaining >= 0}
-			<span class={remaining <= EXPIRING_WINDOW_DAYS ? 'text-warn' : 'text-ink-muted'}>
-				· {m.admin_grant_days_left({ days: remaining })}
+			<span class="ml-2 {remaining <= EXPIRING_WINDOW_DAYS ? 'text-warn' : 'text-ink-muted'}">
+				{m.admin_grant_days_left({ days: remaining })}
 			</span>
 		{/if}
 	{:else}
@@ -84,9 +86,26 @@
 	{/snippet}
 </PageHeader>
 
+{#snippet emptyState()}
+	<EmptyState
+		data-testid="grants-empty"
+		title={m.admin_grants_empty_title()}
+		message={m.admin_grants_empty_message()}
+	>
+		<Button
+			variant="secondary"
+			href={localizePath('/admin/grants/new', data.locale)}
+			data-testid="grants-empty-create"
+		>
+			{m.admin_grants_empty_action()}
+		</Button>
+	</EmptyState>
+{/snippet}
+
 <DataTable
 	rows={data.grants}
 	testIdPrefix="grant"
+	empty={data.counts.all === 0 ? emptyState : null}
 	searchText={(row) => [row.email, row.name, row.company, row.displayState].join(' ')}
 	segments={GRANT_SEGMENTS.map((value) => ({
 		value,
@@ -104,13 +123,16 @@
 			testId: `grant-open-${row.id}`,
 			context: row.email
 		},
-		...(row.state === 'active'
+		...(!grantHasEnded(row.displayState)
 			? [
 					{
 						label: m.admin_revoke(),
-						action: '?/revoke',
+						action: `?/revoke&segment=${data.segment}`,
 						fields: { grantId: row.id },
 						tone: 'danger' as const,
+						confirm: row.expiresAt
+							? m.admin_grant_revoke_confirm({ email: row.email })
+							: m.admin_grant_revoke_waiting_confirm({ email: row.email }),
 						testId: `grant-revoke-${row.id}`,
 						context: row.email
 					}
@@ -131,7 +153,7 @@
 			cell: companyCell,
 			sortValue: (row) => row.company
 		},
-		{ key: 'scope', header: m.admin_scope(), cell: scopeCell },
+		{ key: 'scope', header: m.admin_scope(), hideBelow: 'md', cell: scopeCell },
 		{
 			key: 'grantedAt',
 			header: m.admin_granted_at(),
@@ -142,8 +164,9 @@
 		{
 			key: 'expiresAt',
 			header: m.admin_expires_at(),
+			hideBelow: 'md',
 			cell: expiresAtCell,
-			sortValue: (row) => row.expiresAt?.getTime() ?? Number.MAX_SAFE_INTEGER
+			sortValue: (row) => row.expiresAt?.getTime()
 		},
 		{ key: 'state', header: m.admin_status(), cell: stateCell }
 	]}
@@ -152,7 +175,9 @@
 		{#each row.blocked as blocked (blocked.slug)}
 			<Notice
 				tone="danger"
-				title={m.admin_grant_state_blocked()}
+				title={row.displayState === 'blocked'
+					? m.admin_grant_state_blocked()
+					: m.admin_grant_partly_blocked()}
 				action={data.staff.role === 'admin'
 					? {
 							href: localizePath(`/admin/agreements/${blocked.id}`, data.locale),
@@ -161,13 +186,7 @@
 					: null}
 				data-testid="grant-blocked-{row.id}"
 			>
-				{m.admin_grant_blocked({
-					name: nameOf(blocked.names, data.locale, data.defaultLocale) ?? blocked.slug,
-					locales:
-						blocked.locales.length > 0
-							? ` (${m.admin_agreement_blocked_locales({ locales: blocked.locales.join(', ') })})`
-							: ''
-				})}
+				{blockedAgreementSentence(blocked, data.locale, data.defaultLocale)}
 			</Notice>
 		{/each}
 	{/snippet}

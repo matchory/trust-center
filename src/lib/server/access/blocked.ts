@@ -1,7 +1,5 @@
-import { and, eq } from 'drizzle-orm';
 import { groupByKey } from '../collections';
-import { accessGrant, accessGrantNda } from '../db/schema';
-import { grantIsLive } from './grants';
+import { grantIsLive, owedAgreements } from './grants';
 import { listTemplates } from '../nda/templates';
 import type { Db } from '../db';
 
@@ -18,14 +16,13 @@ export async function blockedGrants(
 	locales: readonly string[],
 	now = new Date()
 ): Promise<Map<string, BlockedAgreement[]>> {
-	const [requirements, templates] = await Promise.all([
-		db
-			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
-			.from(accessGrantNda)
-			.innerJoin(accessGrant, eq(accessGrant.id, accessGrantNda.grantId))
-			.where(and(eq(accessGrantNda.disposition, 'required'), grantIsLive(now))),
+	const [owed, templates] = await Promise.all([
+		owedAgreements(db, grantIsLive(now)),
 		listTemplates(db, locales)
 	]);
+	const requirements = [...owed].flatMap(([grantId, grant]) =>
+		grant.owed.map((templateId) => ({ grantId, templateId }))
+	);
 
 	const blockedById = new Map(
 		templates

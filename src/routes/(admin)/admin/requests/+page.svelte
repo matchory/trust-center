@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DataTable from '#lib/components/admin/DataTable.svelte';
+	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -25,22 +26,18 @@
 				b.createdAt.getTime() - a.createdAt.getTime()
 		)
 	);
-
-	function waitingHours(row: Row): number {
-		return (Date.now() - row.createdAt.getTime()) / 3_600_000;
-	}
 </script>
 
 {#snippet requesterCell(row: Row)}
 	<IdentityCell
 		primary={row.email}
-		secondary="{row.name} · {row.company}"
+		secondary="{row.name}, {row.company}"
 		name={row.name}
 		href={localizePath(`/admin/requests/${row.id}`, data.locale)}
 	/>
 {/snippet}
 
-{#snippet domainCell(row: Row)}<span class="mono">{row.companyDomain}</span>{/snippet}
+{#snippet domainCell(row: Row)}<span class="mono wrap-anywhere">{row.companyDomain}</span>{/snippet}
 
 {#snippet scopeCell(row: Row)}
 	<ScopeSummary tiers={row.tiers} documentCount={row.documentCount} />
@@ -51,7 +48,8 @@
 	<RequestStateBadge
 		status={row.status}
 		decidedByStaffId={row.decidedByStaffId}
-		waitingHours={waitingHours(row)}
+		closedByErasure={row.closedByErasure}
+		waitingSince={row.createdAt}
 		data-testid="request-status-{row.id}"
 	/>
 	{#if rule}
@@ -67,20 +65,31 @@
 
 <PageHeader title={m.nav_requests()} description={m.admin_requests_intro()}>
 	{#snippet actions()}
-		<Button
-			href={`${localizePath('/admin/requests/export', data.locale)}${page.url.search}`}
-			size="sm"
-			variant="secondary"
-			data-testid="request-export"
-		>
-			{m.admin_requests_export()}
-		</Button>
+		{#if rows.length > 0}
+			<Button
+				href={`${localizePath('/admin/requests/export', data.locale)}${page.url.search}`}
+				size="sm"
+				variant="secondary"
+				data-testid="request-export"
+			>
+				{m.admin_requests_export()}
+			</Button>
+		{/if}
 	{/snippet}
 </PageHeader>
+
+{#snippet emptyState()}
+	<EmptyState
+		data-testid="requests-empty"
+		title={m.admin_requests_empty_title()}
+		message={m.admin_requests_empty_message()}
+	/>
+{/snippet}
 
 <DataTable
 	{rows}
 	testIdPrefix="request"
+	empty={data.counts.all === 0 ? emptyState : null}
 	searchText={(row) => [row.email, row.name, row.company, row.status].join(' ')}
 	segments={REQUEST_SEGMENTS.map((value) => ({
 		value,
@@ -100,14 +109,16 @@
 		{
 			key: 'domain',
 			header: m.admin_domain(),
+			hideBelow: 'lg',
 			cell: domainCell,
 			sortValue: (row) => row.companyDomain
 		},
-		{ key: 'scope', header: m.admin_scope(), cell: scopeCell },
+		{ key: 'scope', header: m.admin_scope(), hideBelow: 'md', cell: scopeCell },
 		{ key: 'status', header: m.admin_status(), cell: statusCell },
 		{
 			key: 'requestedAt',
 			header: m.admin_requested_at(),
+			hideBelow: 'md',
 			cell: requestedAtCell,
 			sortValue: (row) => row.createdAt.getTime()
 		}

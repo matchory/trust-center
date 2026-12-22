@@ -202,25 +202,55 @@ export async function publishVersion(
 	});
 }
 
-/** Completeness is re-checked because `LOCALES` can gain a locale after a version is published. */
-export async function effectiveVersion(
+export async function signableAgreements(
 	db: Db,
-	templateId: string,
+	templateIds: Iterable<string>,
 	locales: readonly string[]
-): Promise<EffectiveVersion | null> {
+): Promise<Set<string>> {
+	return new Set((await versionsInForce(db, [...new Set(templateIds)], locales)).keys());
+}
+
+/** The one rule for both what a requester signs and what the console says is in force. */
+function versionInForce<V extends { id: string }>(
+	candidatesNewestFirst: readonly V[],
+	localesByVersion: Map<string, readonly { locale: string }[]>,
+	locales: readonly string[]
+): { winner: V | null; blocked: string[] } {
+	let blocked: string[] = [];
+	for (const candidate of candidatesNewestFirst) {
+		const found = new Set((localesByVersion.get(candidate.id) ?? []).map((row) => row.locale));
+		const missing = locales.filter((locale) => !found.has(locale));
+		if (missing.length === 0) return { winner: candidate, blocked: [] };
+		if (blocked.length === 0) blocked = missing;
+	}
+	return { winner: null, blocked };
+}
+
+/** Completeness is re-checked because `LOCALES` can gain a locale after a version is published. */
+export async function versionsInForce(
+	db: Db,
+	templateIds: readonly string[],
+	locales: readonly string[]
+): Promise<Map<string, { id: string; version: number }>> {
+	const inForce = new Map<string, { id: string; version: number }>();
+	if (templateIds.length === 0) return inForce;
+
 	const candidates = await db
-		.select({ id: ndaTemplateVersion.id, version: ndaTemplateVersion.version })
+		.select({
+			id: ndaTemplateVersion.id,
+			templateId: ndaTemplateVersion.templateId,
+			version: ndaTemplateVersion.version
+		})
 		.from(ndaTemplateVersion)
 		.where(
 			and(
-				eq(ndaTemplateVersion.templateId, templateId),
+				inArray(ndaTemplateVersion.templateId, [...templateIds]),
 				isNull(ndaTemplateVersion.retiredAt),
 				lte(ndaTemplateVersion.effectiveFrom, sql`now()`)
 			)
 		)
 		.orderBy(desc(ndaTemplateVersion.effectiveFrom));
-
-	if (candidates.length === 0) return null;
+	if (candidates.length === 0) return inForce;
 
 	const present = await db
 		.select({ versionId: ndaTemplateBody.versionId, locale: ndaTemplateBody.locale })
@@ -231,14 +261,21 @@ export async function effectiveVersion(
 				candidates.map((row) => row.id)
 			)
 		);
-
 	const localesByVersion = groupByKey(present, (row) => row.versionId);
 
-	const winner = candidates.find((candidate) => {
-		const found = new Set((localesByVersion.get(candidate.id) ?? []).map((row) => row.locale));
-		return locales.every((locale) => found.has(locale));
-	});
+	for (const [templateId, newestFirst] of groupByKey(candidates, (row) => row.templateId)) {
+		const { winner } = versionInForce(newestFirst, localesByVersion, locales);
+		if (winner) inForce.set(templateId, winner);
+	}
+	return inForce;
+}
 
+export async function effectiveVersion(
+	db: Db,
+	templateId: string,
+	locales: readonly string[]
+): Promise<EffectiveVersion | null> {
+	const winner = (await versionsInForce(db, [templateId], locales)).get(templateId);
 	if (!winner) return null;
 
 	const bodyRows = await db
@@ -276,7 +313,8 @@ export async function listTemplates(
 					isNull(ndaTemplateVersion.retiredAt),
 					lte(ndaTemplateVersion.effectiveFrom, sql`now()`)
 				)
-			),
+			)
+			.orderBy(desc(ndaTemplateVersion.effectiveFrom)),
 		db
 			.select({ versionId: ndaTemplateBody.versionId, locale: ndaTemplateBody.locale })
 			.from(ndaTemplateBody)
@@ -289,23 +327,12 @@ export async function listTemplates(
 	const localeRows = groupByKey(bodies, (row) => row.versionId);
 
 	return rows.map((row) => {
-		const candidates = (versionRows.get(row.id) ?? []).sort((a, b) => b.version - a.version);
-
-		let effectiveVersionNumber: number | null = null;
-		let blockedLocales: string[] = [];
-
-		for (const candidate of candidates) {
-			const have = new Set((localeRows.get(candidate.id) ?? []).map((entry) => entry.locale));
-			const missing = locales.filter((locale) => !have.has(locale));
-
-			if (missing.length === 0) {
-				effectiveVersionNumber = candidate.version;
-				blockedLocales = [];
-				break;
-			}
-
-			if (blockedLocales.length === 0) blockedLocales = missing;
-		}
+		const { winner, blocked: blockedLocales } = versionInForce(
+			versionRows.get(row.id) ?? [],
+			localeRows,
+			locales
+		);
+		const effectiveVersionNumber = winner?.version ?? null;
 
 		return {
 			id: row.id,

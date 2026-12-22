@@ -14,6 +14,14 @@ export const GRANT_STATES = [
 ] as const;
 export type GrantState = (typeof GRANT_STATES)[number];
 
-/** `blocked` is derived when read, so it must never join the stored `GRANT_STATES`. */
-export const GRANT_DISPLAY_STATES = [...GRANT_STATES, 'blocked'] as const;
+/** The added states are derived at read time and never stored. */
+export const GRANT_DISPLAY_STATES = [...GRANT_STATES, 'blocked', 'undeliverable', 'ready'] as const;
 export type GrantDisplayState = (typeof GRANT_DISPLAY_STATES)[number];
+
+/**
+ * Takes the display state: just past a deadline the columns read `unaccepted` while
+ * the grant may still start.
+ */
+export function grantHasEnded(state: GrantDisplayState): boolean {
+	return state === 'revoked' || state === 'expired' || state === 'unaccepted';
+}

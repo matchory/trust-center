@@ -1,11 +1,18 @@
-import { and, asc, eq, gt, isNull, lte, sql } from 'drizzle-orm';
-import { countGrantDocuments } from './grants';
+import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { countGrantDocuments, grantIsWaiting } from './grants';
 import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
+import { grantAgreements } from '../nda/acceptance';
+import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
+import { issueMagicLink } from '../identity/magic-link';
+import { unlessPurged } from '../identity/requester';
+import { localizePath } from '../../i18n/locale';
+import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
 
 export interface ExpiringGrant {
 	grantId: string;
+	requesterId: string;
 	expiresAt: Date;
 	email: string;
 	name: string;
@@ -19,6 +26,7 @@ export async function expiringSoon(
 	const rows = await db
 		.select({
 			grantId: accessGrant.id,
+			requesterId: accessGrant.requesterId,
 			expiresAt: accessGrant.expiresAt,
 			email: requester.email,
 			name: requester.name,
@@ -46,35 +54,149 @@ export async function sendExpiryReminders(
 ): Promise<{ queued: number }> {
 	const due = await expiringSoon(db, { days: options.reminderDays, unremindedOnly: true });
 
+	let queued = 0;
 	for (const row of due) {
-		await enqueueEmail(db, {
-			to: row.email,
-			template: 'grant_expiring',
-			locale: row.locale,
-			payload: {
-				expiresAt: row.expiresAt.toISOString().slice(0, 10),
-				documentCount: await countGrantDocuments(db, row.grantId, { locales: options.locales })
-			}
-		});
+		const sent = await unlessPurged(db, row.requesterId, async (tx) => {
+			const documentCount = await countGrantDocuments(tx, row.grantId, {
+				locales: options.locales
+			});
+			// Not stamped: a document published before the expiry is still worth a reminder.
+			if (documentCount === 0) return false;
 
-		// Stamped per grant, so a crash mid-loop resends at most one.
-		await db
-			.update(accessGrant)
-			.set({ expiryReminderSentAt: new Date() })
-			.where(eq(accessGrant.id, row.grantId));
+			await enqueueEmail(tx, {
+				to: row.email,
+				template: 'grant_expiring',
+				locale: row.locale,
+				payload: {
+					expiresAt: row.expiresAt.toISOString().slice(0, 10),
+					documentCount
+				}
+			});
+
+			// In the mail's transaction: a crash mid-loop reminds nobody twice.
+			await tx
+				.update(accessGrant)
+				.set({ expiryReminderSentAt: new Date() })
+				.where(eq(accessGrant.id, row.grantId));
+			return true;
+		});
+		if (sent) queued++;
 	}
 
-	return { queued: due.length };
+	return { queued };
+}
+
+async function verdicts(
+	db: Db,
+	grants: readonly { id: string; acceptanceDueAt: Date | null }[],
+	options: { locales: readonly string[] }
+): Promise<Map<string, WaitingVerdict>> {
+	if (grants.length === 0) return new Map();
+
+	const now = new Date();
+	const agreements = await grantAgreements(
+		db,
+		inArray(
+			accessGrant.id,
+			grants.map((grant) => grant.id)
+		),
+		options
+	);
+	return new Map(
+		grants.map((grant) => [
+			grant.id,
+			waitingVerdict(
+				{
+					// `access_grant_inert_check` guarantees one on a waiting grant.
+					acceptanceDueAt: grant.acceptanceDueAt!,
+					deliverable: agreements.get(grant.id)?.deliverable ?? 0,
+					owed: agreements.get(grant.id)?.owed ?? []
+				},
+				now
+			)
+		])
+	);
+}
+
+/** Locks in id order, as `activateGrants` updates, so a page load and the job cannot deadlock. */
+async function updateWaiting(
+	db: Db,
+	grantIds: readonly string[],
+	set: PgUpdateSetSource<typeof accessGrant>
+): Promise<number> {
+	if (grantIds.length === 0) return 0;
+
+	return db.transaction(async (tx) => {
+		const locked = await tx
+			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(and(grantIsWaiting(), inArray(accessGrant.id, [...grantIds])))
+			.orderBy(asc(accessGrant.id))
+			.for('update');
+		if (locked.length === 0) return 0;
+
+		await tx
+			.update(accessGrant)
+			.set(set)
+			.where(
+				inArray(
+					accessGrant.id,
+					locked.map((row) => row.id)
+				)
+			);
+		return locked.length;
+	});
+}
+
+/**
+ * The new deadline lies past the reminder window, so the next run does not move it again, and
+ * the reminder's stamp is cleared, or the new deadline would pass unannounced.
+ */
+export async function postponeUnaskedDeadlines(
+	db: Db,
+	options: { reminderDays: number; dueDays: number; locales: readonly string[] }
+): Promise<{ postponed: number }> {
+	const due = await db
+		.select({
+			id: accessGrant.id,
+			acceptanceDueAt: accessGrant.acceptanceDueAt
+		})
+		.from(accessGrant)
+		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
+		.where(
+			and(
+				grantIsWaiting(),
+				isNull(requester.purgedAt),
+				lte(
+					accessGrant.acceptanceDueAt,
+					sql`now() + make_interval(days => ${options.reminderDays})`
+				)
+			)
+		);
+	const verdict = await verdicts(db, due, options);
+	const unasked = due.filter((row) => verdict.get(row.id) === 'postpone');
+
+	return {
+		postponed: await updateWaiting(
+			db,
+			unasked.map((row) => row.id),
+			{
+				acceptanceDueAt: sql`now() + make_interval(days => ${options.reminderDays + options.dueDays})`,
+				acceptanceReminderSentAt: null
+			}
+		)
+	};
 }
 
 /** Has a stamp of its own: `expiry_reminder_sent_at` would suppress the later expiry warning. */
 export async function sendAcceptanceReminders(
 	db: Db,
-	options: { reminderDays: number }
+	options: { reminderDays: number; locales: readonly string[] }
 ): Promise<{ queued: number }> {
-	const due = await db
+	const candidates = await db
 		.select({
 			grantId: accessGrant.id,
+			requesterId: accessGrant.requesterId,
 			acceptanceDueAt: accessGrant.acceptanceDueAt,
 			email: requester.email,
 			locale: requester.locale
@@ -83,9 +205,7 @@ export async function sendAcceptanceReminders(
 		.innerJoin(requester, eq(accessGrant.requesterId, requester.id))
 		.where(
 			and(
-				isNull(accessGrant.expiresAt),
-				isNull(accessGrant.revokedAt),
-				isNull(accessGrant.closedAt),
+				grantIsWaiting(),
 				isNull(accessGrant.acceptanceReminderSentAt),
 				gt(accessGrant.acceptanceDueAt, sql`now()`),
 				lte(
@@ -96,38 +216,98 @@ export async function sendAcceptanceReminders(
 			)
 		);
 
-	for (const row of due) {
-		await enqueueEmail(db, {
-			to: row.email,
-			template: 'acceptance_expiring',
-			locale: row.locale,
-			payload: {
-				dueAt: row.acceptanceDueAt!.toISOString().slice(0, 10)
-			}
-		});
+	const verdict = await verdicts(
+		db,
+		candidates.map((row) => ({ id: row.grantId, acceptanceDueAt: row.acceptanceDueAt })),
+		options
+	);
+	const due = candidates.filter((row) => verdict.get(row.grantId) === 'wait');
 
-		await db
-			.update(accessGrant)
-			.set({ acceptanceReminderSentAt: new Date() })
-			.where(eq(accessGrant.id, row.grantId));
+	let queued = 0;
+	for (const row of due) {
+		const sent = await unlessPurged(db, row.requesterId, async (tx) => {
+			await enqueueEmail(tx, {
+				to: row.email,
+				template: 'acceptance_expiring',
+				locale: row.locale,
+				payload: {
+					dueAt: row.acceptanceDueAt!.toISOString().slice(0, 10)
+				}
+			});
+
+			await tx
+				.update(accessGrant)
+				.set({ acceptanceReminderSentAt: new Date() })
+				.where(eq(accessGrant.id, row.grantId));
+			return true;
+		});
+		if (sent) queued++;
 	}
 
-	return { queued: due.length };
+	return { queued };
 }
 
-export async function closeUnacceptedGrants(db: Db): Promise<{ closed: number }> {
-	const closed = await db
-		.update(accessGrant)
-		.set({ closedAt: new Date() })
-		.where(
-			and(
-				isNull(accessGrant.expiresAt),
-				isNull(accessGrant.revokedAt),
-				isNull(accessGrant.closedAt),
-				lte(accessGrant.acceptanceDueAt, sql`now()`)
-			)
-		)
-		.returning({ id: accessGrant.id });
+/** An erased requester's is closed whatever the verdict: nothing else would ever end it. */
+export async function closeUnacceptedGrants(
+	db: Db,
+	options: { locales: readonly string[] }
+): Promise<{ closed: number }> {
+	const passed = await db
+		.select({
+			id: accessGrant.id,
+			acceptanceDueAt: accessGrant.acceptanceDueAt,
+			purgedAt: requester.purgedAt
+		})
+		.from(accessGrant)
+		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
+		.where(and(grantIsWaiting(), lte(accessGrant.acceptanceDueAt, sql`now()`)));
+	const verdict = await verdicts(db, passed, options);
 
-	return { closed: closed.length };
+	return {
+		closed: await updateWaiting(
+			db,
+			passed.flatMap((row) => (row.purgedAt || verdict.get(row.id) === 'close' ? [row.id] : [])),
+			{ closedAt: new Date() }
+		)
+	};
+}
+
+export async function announceStartedGrant(
+	db: Db,
+	grantId: string,
+	options: { baseUrl: string; linkTtlMinutes: number; locales: readonly string[] }
+): Promise<void> {
+	const [grant] = await db
+		.select({
+			requesterId: accessGrant.requesterId,
+			requestId: accessGrant.requestId,
+			expiresAt: accessGrant.expiresAt,
+			email: requester.email,
+			locale: requester.locale
+		})
+		.from(accessGrant)
+		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
+		.where(eq(accessGrant.id, grantId))
+		.limit(1);
+	if (!grant?.expiresAt) return;
+
+	const { token } = await issueMagicLink(db, {
+		purpose: 'sign_in',
+		requesterId: grant.requesterId,
+		ttlMinutes: options.linkTtlMinutes
+	});
+	await enqueueEmail(db, {
+		to: grant.email,
+		template: grant.requestId ? 'request_approved' : 'access_started',
+		locale: grant.locale,
+		payload: {
+			url: `${options.baseUrl}${localizePath(
+				`/access/verify?token=${encodeURIComponent(token)}`,
+				grant.locale
+			)}`,
+			documentCount: await countGrantDocuments(db, grantId, { locales: options.locales }),
+			expiresAt: grant.expiresAt.toISOString().slice(0, 10),
+			linkTtlMinutes: options.linkTtlMinutes
+		}
+	});
 }

@@ -1,18 +1,15 @@
 import { redirect } from '@sveltejs/kit';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { grantedDocumentList, waitingDocumentList } from '#lib/server/access/your-documents.ts';
+import { grantedDocumentList, heldBackDocumentList } from '#lib/server/access/your-documents.ts';
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
+import { activateGrants } from '#lib/server/nda/activation.ts';
+import { agreementTitles } from '#lib/server/nda/names.ts';
 import { acceptanceScope } from '#lib/server/nda/settings.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import {
-	ndaAcceptance,
-	ndaTemplate,
-	ndaTemplateTranslation,
-	ndaTemplateVersion
-} from '#lib/server/db/schema/index.ts';
+import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -22,6 +19,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const db = getDb();
 	const config = getConfig();
+
+	// A grant whose documents no longer need the agreement it waited on starts here,
+	// instead of waiting out its deadline.
+	await activateGrants(db, requester.id, {
+		scope: await acceptanceScope(db),
+		locales: config.locales
+	});
+
 	const granted = await grantedDocumentList(db, requester.id, {
 		locale: locals.locale,
 		locales: config.locales
@@ -37,43 +42,43 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		.select({
 			acceptanceId: ndaAcceptance.id,
 			acceptedAt: ndaAcceptance.acceptedAt,
+			templateId: ndaTemplate.id,
 			slug: ndaTemplate.slug,
-			version: ndaTemplateVersion.version,
-			name: ndaTemplateTranslation.name
+			version: ndaTemplateVersion.version
 		})
 		.from(ndaAcceptance)
 		.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
 		.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
-		.leftJoin(
-			ndaTemplateTranslation,
-			and(
-				eq(ndaTemplateTranslation.templateId, ndaTemplate.id),
-				eq(ndaTemplateTranslation.locale, locals.locale)
-			)
-		)
 		.where(and(eq(ndaAcceptance.requesterId, requester.id), isNotNull(ndaAcceptance.recordPdfKey)))
 		.orderBy(desc(ndaAcceptance.acceptedAt));
 
-	const acceptanceRecords = records.map((row) => ({ ...row, name: row.name ?? row.slug }));
+	const titles = await agreementTitles(
+		db,
+		[...new Set(records.map((row) => row.templateId))],
+		locals.locale
+	);
+	const acceptanceRecords = records.map((row) => ({
+		...row,
+		name: titles.get(row.templateId)!
+	}));
 
-	const waiting =
-		outstanding.length > 0
-			? await waitingDocumentList(db, requester.id, {
-					locale: locals.locale,
-					granted: granted.documents
-				})
-			: [];
+	const { waiting, unavailable } = await heldBackDocumentList(db, requester.id, {
+		locale: locals.locale,
+		locales: config.locales,
+		granted: granted.documents
+	});
 
 	const ready = granted.documents.filter((row) => row.fileId !== null);
 	const storedBytes = ready.reduce((sum, row) => sum + (row.sizeBytes ?? 0), 0);
 
 	return {
 		expiresAt: granted.expiresAt,
-		endsTogether: granted.endsTogether && waiting.length === 0,
+		endsTogether: granted.endsTogether && waiting.length === 0 && unavailable.length === 0,
 		outstanding,
 		records: acceptanceRecords,
 		documents: granted.documents,
 		waiting,
+		unavailable,
 		readyCount: ready.length,
 		downloadAll: ready.length >= 2 && storedBytes <= BUNDLE_MAX_BYTES,
 		bundleBusy: url.searchParams.get('bundle') === 'busy'

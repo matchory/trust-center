@@ -458,6 +458,70 @@ describe('enrichEvent', () => {
 		expect(outcome.model.link).toBe('https://trust.example.com/en/admin/grants');
 	});
 
+	it('names whose access began, and skips it once they are erased', async () => {
+		const requesterId = await insertRequester();
+		const templateId = crypto.randomUUID();
+		const [grant] = await db
+			.insert(accessGrant)
+			.values({ requesterId, termDays: 30, expiresAt: new Date('2027-01-01T00:00:00Z') })
+			.returning({ id: accessGrant.id });
+		await recordEvent(db, {
+			action: 'access_grant.activated',
+			actor: { type: 'system', id: null },
+			subjectType: 'access_grant',
+			subjectId: grant!.id,
+			meta: { termDays: 30, reason: 'agreements_accepted', templateIds: [templateId] }
+		});
+
+		const event = await newestEvent('access_grant.activated');
+		expect(await enrichEvent(db, event, CONTEXT)).toMatchObject({
+			kind: 'model',
+			model: {
+				verified: true,
+				summary: 'Access for Acme GmbH began',
+				link: 'https://trust.example.com/en/admin/grants',
+				data: {
+					company: 'Acme GmbH',
+					grantId: grant!.id,
+					expiresAt: '2027-01-01T00:00:00.000Z',
+					reason: 'agreements_accepted',
+					templateIds: [templateId]
+				}
+			}
+		});
+
+		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, requesterId));
+		expect(await enrichEvent(db, event, CONTEXT)).toEqual({
+			kind: 'skip',
+			reason: 'subject_purged'
+		});
+	});
+
+	it('does not say access ended when a revoked grant’s term never began', async () => {
+		const requesterId = await insertRequester({ name: 'Lior Kaplan' });
+		const [grant] = await db
+			.insert(accessGrant)
+			.values({
+				requesterId,
+				termDays: 90,
+				expiresAt: null,
+				acceptanceDueAt: new Date(Date.now() + 86_400_000)
+			})
+			.returning({ id: accessGrant.id });
+		await recordEvent(db, {
+			action: 'access_grant.revoked',
+			actor: { type: 'staff', id: crypto.randomUUID() },
+			subjectType: 'access_grant',
+			subjectId: grant!.id
+		});
+
+		const outcome = await enrichEvent(db, await newestEvent('access_grant.revoked'), CONTEXT);
+		if (outcome.kind !== 'model') throw new Error(outcome.kind);
+		expect(outcome.model.summary).toMatch(
+			/^The approval of access for .+ was revoked before it began$/
+		);
+	});
+
 	it('skips an NDA acceptance whose subject row is gone', async () => {
 		await recordEvent(db, {
 			action: 'nda_record.downloaded',

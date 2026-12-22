@@ -239,6 +239,7 @@
 				<RequestStateBadge
 					status={row.status}
 					decidedByStaffId={row.decidedByStaffId}
+					closedByErasure={row.closedByErasure}
 					data-testid="overview-requests-status-{row.id}"
 				/>
 			{:else if key === 'created'}{formatDate(row.createdAt, data.locale)}

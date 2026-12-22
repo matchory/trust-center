@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { groupByKey } from '../collections';
+import { closedByErasure } from '../access/erasure';
 import { grantState } from '../access/grants';
 import {
 	accessGrant,
@@ -241,6 +242,7 @@ export interface AdminRequesterDetail extends AdminRequesterRow {
 		createdAt: Date;
 		decidedAt: Date | null;
 		decidedByStaffId: string | null;
+		closedByErasure: boolean;
 	}[];
 	grants: {
 		id: string;
@@ -270,9 +272,11 @@ export async function getRequesterForAdmin(
 				status: accessRequest.status,
 				createdAt: accessRequest.createdAt,
 				decidedAt: accessRequest.decidedAt,
-				decidedByStaffId: accessRequest.decidedByStaffId
+				decidedByStaffId: accessRequest.decidedByStaffId,
+				closedByErasure
 			})
 			.from(accessRequest)
+			.innerJoin(requester, eq(accessRequest.requesterId, requester.id))
 			.where(eq(accessRequest.requesterId, id))
 			.orderBy(desc(accessRequest.createdAt)),
 		db
@@ -341,4 +345,20 @@ export async function getRequesterForAdmin(
 	}));
 
 	return { ...row, grantCount: grants.length, requests, grants };
+}
+
+/** Holds the person's row `FOR SHARE`; a purge takes it `FOR UPDATE`, so the two never overlap. */
+export async function unlessPurged<T>(
+	db: Db,
+	requesterId: string,
+	body: (tx: Db) => Promise<T>
+): Promise<T | null> {
+	return db.transaction(async (tx) => {
+		const [person] = await tx
+			.select({ id: requester.id })
+			.from(requester)
+			.where(and(eq(requester.id, requesterId), isNull(requester.purgedAt)))
+			.for('share');
+		return person ? body(tx) : null;
+	});
 }
