@@ -141,7 +141,7 @@ describe('operations parity', () => {
 			/\b(create|update|delete|set)(Control|Answer)(Translation|Evidence)?\b/
 		);
 		expect(source).not.toMatch(
-			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
+			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setSubprocessorLogo|reorderSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
 		);
 		// No colon after: the template editor's form action is itself named `createVersion`.
 		expect(source).not.toMatch(

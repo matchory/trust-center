@@ -1,5 +1,7 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { pickTranslation } from '../../i18n/locale';
+import { lastPosition, writeOrder } from './positions';
+import { hasTranslation } from './translated';
 import { livePost } from './updates';
 import type { Db } from '../db';
 import {
@@ -9,10 +11,37 @@ import {
 	updatePostSubprocessor
 } from '../db/schema';
 
+export const logoDigestVersion = (sha256: string) => sha256.slice(0, 12);
+
+export function subprocessorLogoUrl(id: string, sha256: string): string {
+	return `/api/subprocessors/${id}/logo?v=${logoDigestVersion(sha256)}`;
+}
+
+export interface SubprocessorLogo {
+	url: string;
+	contentType: string;
+	source: 'uploaded' | 'fetched';
+}
+
+function logoOf(row: {
+	id: string;
+	logoSha256: string | null;
+	logoContentType: string | null;
+	logoSource: string | null;
+}): SubprocessorLogo | null {
+	if (!row.logoSha256 || !row.logoContentType || !row.logoSource) return null;
+	return {
+		url: subprocessorLogoUrl(row.id, row.logoSha256),
+		contentType: row.logoContentType,
+		source: row.logoSource as SubprocessorLogo['source']
+	};
+}
+
 export interface PublicSubprocessor {
 	id: string;
 	slug: string;
 	name: string;
+	logoUrl: string | null;
 	legalEntity: string;
 	country: string;
 	region: string;
@@ -26,8 +55,12 @@ export interface PublicSubprocessor {
 	isPurposeFallback: boolean;
 }
 
-export function publishedSubprocessor() {
-	return eq(subprocessor.published, true);
+/** A row with no translation in `locales` is listed nowhere, so every public read uses this. */
+export function shownSubprocessor(locales: readonly string[]) {
+	return and(
+		eq(subprocessor.published, true),
+		hasTranslation(subprocessorTranslation.subprocessorId, subprocessor.id, locales)
+	);
 }
 
 export async function listPublicSubprocessors(
@@ -37,7 +70,7 @@ export async function listPublicSubprocessors(
 	const rows = await db
 		.select()
 		.from(subprocessor)
-		.where(publishedSubprocessor())
+		.where(shownSubprocessor([opts.locale, opts.defaultLocale]))
 		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
 
 	if (rows.length === 0) return { current: [], former: [] };
@@ -77,6 +110,7 @@ export async function listPublicSubprocessors(
 			id: row.id,
 			slug: row.slug,
 			name: row.name,
+			logoUrl: logoOf(row)?.url ?? null,
 			legalEntity: row.legalEntity,
 			country: row.country,
 			region: row.region,
@@ -103,6 +137,7 @@ export interface NewSubprocessor {
 	legalEntity: string;
 	country: string;
 	region: string;
+	domain?: string | null;
 	hostingProvider: string | null;
 	dpaUrl: string | null;
 	startedAt: Date | null;
@@ -112,6 +147,8 @@ export interface NewSubprocessor {
 
 export interface AdminSubprocessor extends Omit<NewSubprocessor, 'position'> {
 	id: string;
+	domain: string | null;
+	logo: SubprocessorLogo | null;
 	published: boolean;
 	position: number;
 	updatedAt: Date;
@@ -143,31 +180,32 @@ export function noticeCoverage(input: {
 	return null;
 }
 
-export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocessor[]> {
+export async function listSubprocessorsForAdmin(
+	db: Db,
+	only: { id?: string } = {}
+): Promise<AdminSubprocessor[]> {
 	const rows = await db
 		.select()
 		.from(subprocessor)
+		.where(only.id ? eq(subprocessor.id, only.id) : undefined)
 		.orderBy(asc(subprocessor.position), asc(subprocessor.name));
 	if (rows.length === 0) return [];
+	const ids = rows.map((row) => row.id);
 
-	const translations = await db
-		.select()
-		.from(subprocessorTranslation)
-		.where(
-			inArray(
-				subprocessorTranslation.subprocessorId,
-				rows.map((row) => row.id)
-			)
-		);
-
-	const covering = await db
-		.select({
-			subprocessorId: updatePostSubprocessor.subprocessorId,
-			publishedAt: updatePost.publishedAt
-		})
-		.from(updatePostSubprocessor)
-		.innerJoin(updatePost, eq(updatePost.id, updatePostSubprocessor.postId))
-		.where(livePost());
+	const [translations, covering] = await Promise.all([
+		db
+			.select()
+			.from(subprocessorTranslation)
+			.where(inArray(subprocessorTranslation.subprocessorId, ids)),
+		db
+			.select({
+				subprocessorId: updatePostSubprocessor.subprocessorId,
+				publishedAt: updatePost.publishedAt
+			})
+			.from(updatePostSubprocessor)
+			.innerJoin(updatePost, eq(updatePost.id, updatePostSubprocessor.postId))
+			.where(and(livePost(), inArray(updatePostSubprocessor.subprocessorId, ids)))
+	]);
 
 	return rows.map((row) => ({
 		id: row.id,
@@ -176,6 +214,8 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
 		legalEntity: row.legalEntity,
 		country: row.country,
 		region: row.region,
+		domain: row.domain,
+		logo: logoOf(row),
 		hostingProvider: row.hostingProvider,
 		dpaUrl: row.dpaUrl,
 		startedAt: row.startedAt,
@@ -215,13 +255,13 @@ export async function getSubprocessorForAdmin(
 	db: Db,
 	id: string
 ): Promise<AdminSubprocessor | null> {
-	return (await listSubprocessorsForAdmin(db)).find((row) => row.id === id) ?? null;
+	return (await listSubprocessorsForAdmin(db, { id }))[0] ?? null;
 }
 
 export async function createSubprocessor(db: Db, input: NewSubprocessor): Promise<string> {
 	const [row] = await db
 		.insert(subprocessor)
-		.values({ ...input, position: input.position ?? 0 })
+		.values({ ...input, position: input.position ?? lastPosition(subprocessor.position) })
 		.returning({ id: subprocessor.id });
 
 	if (!row) throw new Error('failed to insert subprocessor');
@@ -231,7 +271,7 @@ export async function createSubprocessor(db: Db, input: NewSubprocessor): Promis
 export async function updateSubprocessor(
 	db: Db,
 	id: string,
-	input: Partial<NewSubprocessor & { published: boolean; position: number }>
+	input: Partial<Omit<NewSubprocessor, 'position'> & { published: boolean }>
 ): Promise<boolean> {
 	const changed = await db
 		.update(subprocessor)
@@ -240,6 +280,10 @@ export async function updateSubprocessor(
 		.returning({ id: subprocessor.id });
 	return changed.length > 0;
 }
+
+/** The caller holds a lock on every row. */
+export const reorderSubprocessors = (db: Db, ids: readonly string[]) =>
+	writeOrder(db, subprocessor, ids);
 
 export async function deleteSubprocessor(db: Db, id: string): Promise<boolean> {
 	const gone = await db
@@ -262,4 +306,41 @@ export async function setSubprocessorTranslation(
 			target: [subprocessorTranslation.subprocessorId, subprocessorTranslation.locale],
 			set: values
 		});
+}
+
+export async function getSubprocessorLogo(db: Db, id: string, locales: readonly string[]) {
+	const [row] = await db
+		.select({
+			storageKey: subprocessor.logoStorageKey,
+			contentType: subprocessor.logoContentType,
+			sha256: subprocessor.logoSha256,
+			shown: sql<boolean>`coalesce(${shownSubprocessor(locales)}, false)`
+		})
+		.from(subprocessor)
+		.where(eq(subprocessor.id, id));
+	return row ?? null;
+}
+
+export interface StoredLogo {
+	storageKey: string;
+	contentType: string;
+	sha256: string;
+	source: 'uploaded' | 'fetched';
+}
+
+export async function setSubprocessorLogo(
+	db: Db,
+	id: string,
+	logo: StoredLogo | null
+): Promise<void> {
+	await db
+		.update(subprocessor)
+		.set({
+			logoStorageKey: logo?.storageKey ?? null,
+			logoContentType: logo?.contentType ?? null,
+			logoSha256: logo?.sha256 ?? null,
+			logoSource: logo?.source ?? null,
+			updatedAt: new Date()
+		})
+		.where(eq(subprocessor.id, id));
 }

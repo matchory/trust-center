@@ -92,6 +92,8 @@ export const AUDIT_VERB_SENTENCE = {
 	variant_deleted: m.audit_sentence_variant_deleted,
 	references_set: m.audit_sentence_references_set,
 	framework_refs_set: m.audit_sentence_framework_refs_set,
+	logo_set: m.audit_sentence_logo_set,
+	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
 	signed_in: m.audit_sentence_signed_in,
@@ -530,6 +532,9 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'subprocessor.published': { kind: 'subprocessor', name: named },
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.deleted': { kind: 'subprocessor', name: nameOnly },
+	'subprocessor.reordered': { kind: 'subprocessor', name: none },
+	'subprocessor.logo_set': { kind: 'subprocessor', name: nameOnly },
+	'subprocessor.logo_removed': { kind: 'subprocessor', name: nameOnly },
 
 	'update.created': { kind: 'update_post', name: named },
 	'update.updated': { kind: 'update_post', name: named },
@@ -593,6 +598,7 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'nda_acceptance.recorded': m.audit_sentence_action_nda_acceptance_recorded,
 	'control.reordered': m.audit_sentence_action_control_reordered,
 	'certification.reordered': m.audit_sentence_action_certification_reordered,
+	'subprocessor.reordered': m.audit_sentence_action_subprocessor_reordered,
 	'posture.reordered': m.audit_sentence_action_posture_reordered
 };
 

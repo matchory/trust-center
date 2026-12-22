@@ -55,6 +55,8 @@ export const AUDIT_VERB_TONE = {
 	references_set: 'neutral',
 	reordered: 'neutral',
 	framework_refs_set: 'neutral',
+	logo_set: 'neutral',
+	logo_removed: 'neutral',
 	variant_deleted: 'neutral',
 	response_time_set: 'neutral',
 	review_set: 'neutral',

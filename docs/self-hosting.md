@@ -538,20 +538,30 @@ names each one the migration unpublished, by the system, with the reason
 and publishing or withdrawing several statements at once, is `posture.reorder`
 (`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
 
-**Upgrading to the version where lists are ordered by dragging** (no
-migration): `controls.update` and `certifications.update` no longer take
-`position`. **A `position` an older client still sends is ignored, not
-refused**, so a client that sorted rows that way stops doing so without an
-error. The order is now set for a whole list at once, with every id in the new
-order:
+**Upgrading to the version where lists are ordered by dragging, and a
+subprocessor has a website and a logo** (migration `0058`): `controls.update`,
+`certifications.update` and `subprocessors.update` no longer take `position`.
+**A `position` an older client still sends is ignored, not refused**, so a
+client that sorted rows that way stops doing so without an error. The order is
+now set for a whole list at once, with every id in the new order:
 
 | Operation | JSON API | MCP tool |
 |---|---|---|
 | `controls.reorder` | `PUT /api/v2/control-groups/{groupId}/controls/order` | `controls_reorder` |
 | `certifications.reorder` | `PUT /api/v2/certifications/order` | `certifications_reorder` |
+| `subprocessors.reorder` | `PUT /api/v2/subprocessors/order` | `subprocessors_reorder` |
 
 A control moved to another group goes last there. `posture.update` lost
-`position` in the same way; it has a note of its own.
+`position` in the same way; it has a note of its own. `subprocessors.update` takes
+a new field, `domain`, the vendor's website as a hostname: left out, it is
+unchanged, and `null` clears it, so a client written before it goes on working.
+`subprocessors.set_logo` is new. A logo set by an agent or an API client is
+recorded as `uploaded`, whatever `source` the call names.
+
+Stored logos are files the previous version does not know: its `storage:sweep`
+job deletes them once they are a day old. Run the jobs from the same version as
+the server, and before going back to an earlier version set `RUN_JOBS=false`
+there. That stops every other job too, mail included, so go forward again soon.
 
 **Upgrading to the version where a translation cannot be emptied** (no
 migration): the console, MCP and the JSON API used to accept two things and
@@ -559,12 +569,13 @@ store nothing. A language that has a translation, sent with its required texts
 empty, is now refused as `invalid` with the reason `not_removable`, on the
 first required field and that language: no translation can be removed yet. This
 holds for `controls.set_translations`, `certifications.set_translations`,
-`posture.set_translations`, `control_groups.update`,
-`document_categories.update` and `answer_categories.update`. A language sent
-with only an optional text (a control's description without its title) is
-refused as `invalid` on the missing field, for every type. A client that sends
-every language on each call must leave out the ones it has no text for, or send
-what is stored. A language never filled and sent empty is still accepted.
+`posture.set_translations`, `subprocessors.set_translations`,
+`control_groups.update`, `document_categories.update` and
+`answer_categories.update`. A language sent with only an optional text (a
+control's description without its title) is refused as `invalid` on the missing
+field, for every type. A client that sends every language on each call must
+leave out the ones it has no text for, or send what is stored. A language never
+filled and sent empty is still accepted.
 
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
@@ -1180,6 +1191,16 @@ Postgres is down would restart every replica at once, which cures nothing.
   nothing about your deployment, your staff or your visitors beyond the server's
   own address and the family's name. `GOOGLE_FONTS_ENABLED=false` stops all of
   it: the picker disappears and typefaces are uploaded only.
+- **A vendor's website, from the server, when staff ask for its logo.** On a
+  subprocessor's page in the console, entering the vendor's website domain
+  makes this server look for that site's own icon: its home page, the icons
+  its head declares on the same site, and `/favicon.ico`, over HTTPS and only
+  at public addresses: a few small requests, given up on after eight seconds. It
+  happens only when a person enters a domain or presses the button for it, at
+  most 30 times in ten minutes per person, and never for an agent. The logo is
+  stored when the subprocessor is saved and served from your deployment, so
+  visitors' browsers never contact the vendor. The requests carry nothing about
+  your deployment, your staff or your visitors beyond the server's own address.
 - **No outbound events unless you configure them.** `EVENT_EGRESS_ENABLED` is
   unset by default, and with it unset nothing is delivered to anywhere, no
   matter what endpoints exist in the database. If you turn it on and add an

@@ -163,6 +163,13 @@ const KINDS: Kind[] = [
 		extra: async () => ({ framework: 'ISO 27001', issuer: null })
 	},
 	{
+		plural: 'subprocessors',
+		write: 'set_translations',
+		table: 'subprocessor',
+		required: { purpose: 'Hosting', dataCategories: 'All' },
+		extra: async () => ({ name: 'H', legalEntity: 'H GmbH', country: 'DE', region: 'EU' })
+	},
+	{
 		plural: 'posture',
 		write: 'set_translations',
 		table: 'postureStatement',

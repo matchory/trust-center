@@ -32,6 +32,11 @@ const EMPTY_LISTS = [
 	},
 	{ path: '/de/admin/posture', testId: 'posture-empty', title: 'Noch keine Aussagen' },
 	{
+		path: '/de/admin/subprocessors',
+		testId: 'subprocessors-empty',
+		title: 'Noch keine Unterauftragsverarbeiter'
+	},
+	{
 		path: '/de/admin/audit?action=nothing.matches.this',
 		testId: 'audit-no-matches',
 		title: 'Keine passenden Ereignisse'

@@ -547,7 +547,7 @@ const SUBPROCESSOR_FIELDS = [
 	'legalEntity',
 	'country',
 	'region',
-	'position',
+	'domain',
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',

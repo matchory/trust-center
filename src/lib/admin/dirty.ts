@@ -41,6 +41,9 @@ export function changedNames(before: FormSnapshot, after: FormSnapshot): string[
 	return [...names].filter((name) => !same(before.get(name), after.get(name))).sort();
 }
 
+/** Says what a save shall do, so once saved it is empty again. */
+const COMMAND = 'logoChange';
+
 /**
  * After a save: what was posted counts as saved, as the server stored it. A field in `overwritten`
  * was changed since and lost that change to the reload.
@@ -54,7 +57,7 @@ export function savedSnapshot(
 	const overwritten: string[] = [];
 	for (const name of changedNames(posted, typed)) {
 		if (!same(reloaded.get(name), typed.get(name))) overwritten.push(name);
-		else if (posted.has(name)) saved.set(name, posted.get(name)!);
+		else if (posted.has(name)) saved.set(name, name === COMMAND ? [''] : posted.get(name)!);
 		else saved.delete(name);
 	}
 	return { saved, overwritten };

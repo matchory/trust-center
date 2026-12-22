@@ -3,15 +3,14 @@
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
+	import VendorLogo from '#lib/components/VendorLogo.svelte';
 	import { formatDay } from '#lib/format.ts';
+	import { countryName } from '#lib/countries.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-
-	const countryName = (code: string) =>
-		new Intl.DisplayNames([data.locale], { type: 'region' }).of(code) ?? code;
 
 	let withAgreement = $derived([...data.current, ...data.former].some((row) => row.dpaUrl));
 
@@ -87,7 +86,10 @@
 			{#each rows as row (row.id)}
 				<tr id="subprocessor-{row.slug}" data-testid="subprocessor-{row.slug}">
 					<td class="align-top">
-						<span class="block font-medium">{row.name}</span>
+						<span class="flex items-center gap-3">
+							<VendorLogo url={row.logoUrl} name={row.name} size="sm" />
+							<span class="font-medium">{row.name}</span>
+						</span>
 						{#if row.isPurposeFallback}<FallbackNotice locale={row.purposeLocale} />{/if}
 						{#if row.legalEntity !== row.name}
 							<span class="block p-small text-ink-muted">{row.legalEntity}</span>
@@ -115,7 +117,9 @@
 							</div>
 							<div>
 								<dt class="font-medium">{m.portal_subprocessors_col_where()}</dt>
-								<dd class="text-ink-muted">{countryName(row.country)}, {row.region}</dd>
+								<dd class="text-ink-muted">
+									{countryName(row.country, data.locale)}, {row.region}
+								</dd>
 							</div>
 							{#if row.dpaUrl}
 								<div>
@@ -128,7 +132,7 @@
 					<td class="align-top {WIDE}">{row.purpose}</td>
 					<td class="align-top {WIDE}">{row.dataCategories}</td>
 					<td class="align-top {WIDE}">
-						<span class="block">{countryName(row.country)}</span>
+						<span class="block">{countryName(row.country, data.locale)}</span>
 						<span class="block p-small text-ink-muted">{row.region}</span>
 					</td>
 					{#if withAgreement}
