@@ -19,6 +19,17 @@
 	} = $props();
 
 	const field = getFieldDescription();
+
+	// A value that goes away (a filter cleared by a link) is an empty field, not
+	// `undefined`: set as the default it became the text "undefined", which a
+	// form reset then put on screen, and set as the value it emptied the field
+	// again on every later update. A field never given one is left alone, so
+	// what was typed before the page started stays.
+	let given = false;
+	const text = $derived.by(() => {
+		given ||= value !== undefined;
+		return given ? (value ?? '') : undefined;
+	});
 </script>
 
 <!-- `text-base`, and `Button` labels use the same step: a field and the button
@@ -40,8 +51,8 @@
 <input
 	{...rest}
 	aria-describedby={rest['aria-describedby'] ?? field?.describedBy}
-	{value}
-	defaultValue={rest.defaultValue ?? value}
+	value={text}
+	defaultValue={rest.defaultValue ?? text}
 	aria-invalid={invalid || undefined}
 	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
 		? 'border-danger'
