@@ -2400,6 +2400,7 @@ them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
 attempted.
+
 The callback is a URL anyone can call, so `staff.login_failed` is recorded only
 so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
 `state_mismatch`, which includes a callback that carries no sign-in cookie, as
