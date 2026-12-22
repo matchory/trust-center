@@ -32,12 +32,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-	// Children before parents throughout, the same order and the same reason as
-	// nda-delivery.test.ts's `reset`: `nda_acceptance.version_id` is ON DELETE
-	// RESTRICT, so an acceptance row left here makes `delete from
-	// nda_template_version` fail in whichever file runs next — which is how this
-	// surfaced, as eleven failures in nda-templates.test.ts that had nothing to
-	// do with it. Every other file that writes nda_acceptance already cleans it.
+	// `nda_acceptance.version_id` is RESTRICT: a row left here fails another file's cleanup.
 	await db.delete(accessGrant);
 	await db.delete(ndaAcceptance);
 	await db.delete(documentTranslation);
@@ -77,7 +72,6 @@ async function insertRequester(overrides: Record<string, unknown> = {}): Promise
 	return row!.id;
 }
 
-/** document requires a category (NOT NULL FK), so every document fixture creates one. */
 async function insertCategory(): Promise<string> {
 	const [row] = await db
 		.insert(documentCategory)
@@ -86,7 +80,6 @@ async function insertCategory(): Promise<string> {
 	return row!.id;
 }
 
-/** An effective version needs a template above it; the acceptance tests need both. */
 async function insertNdaVersion(): Promise<{ templateId: string; versionId: string }> {
 	const [template] = await db
 		.insert(ndaTemplate)
@@ -131,18 +124,10 @@ describe('enrichEvent', () => {
 		expect(outcome.model.summary).toContain('Acme GmbH');
 		expect(outcome.model.link).toBe(`https://trust.example.com/en/admin/requests/${request!.id}`);
 		expect(outcome.model.seq).toBe(String(outcome.model.seq));
-		// Forensic columns never travel.
 		expect(JSON.stringify(outcome.model)).not.toContain('198.51.100.7');
 		expect(JSON.stringify(outcome.model)).not.toContain('Mozilla');
 	});
 
-	/**
-	 * A privacy feature must not cause a data-integrity failure. A consumer
-	 * receiving `name: ""`, `email: ""` cannot distinguish it from a person
-	 * with no name: n8n → HubSpot will create a junk contact, or error, or —
-	 * worst — upsert by an empty email and overwrite an unrelated record.
-	 * Blanks are the one shape a consumer cannot branch on (spec §4.5).
-	 */
 	it('skips an event whose requester has been purged', async () => {
 		const requesterId = await insertRequester();
 		const [request] = await db
@@ -156,9 +141,7 @@ describe('enrichEvent', () => {
 			subjectId: request!.id
 		});
 
-		// Exactly what purgeRequester writes — NOT blank columns. An
-		// implementation testing for an empty email gets the one field a CRM
-		// upserts on wrong.
+		// What `purgeRequester` writes, which is not blank columns.
 		await db
 			.update(requester)
 			.set({
@@ -192,11 +175,6 @@ describe('enrichEvent', () => {
 		expect(outcome).toEqual({ kind: 'skip', reason: 'subject_missing' });
 	});
 
-	/**
-	 * §6.6 guarantees `meta` holds no requester personal data, so the fallback
-	 * is safe by construction rather than by filtering — which is worth
-	 * preserving, because a filter is a thing somebody later forgets to extend.
-	 */
 	it('falls back to the audit row for an unregistered action', async () => {
 		await recordEvent(db, {
 			action: 'certification.created',
@@ -219,13 +197,6 @@ describe('enrichEvent', () => {
 		expect(JSON.stringify(outcome.model)).not.toContain('curl/8');
 	});
 
-	/**
-	 * `access_request.submitted` takes the fallback path deliberately: at the
-	 * moment it is written there is no requester row, and the name and address
-	 * are free text from a public, unauthenticated form. Enriching it would
-	 * make that form a delivery mechanism aimed at the operator's own staff
-	 * channel and CRM (spec §4.3).
-	 */
 	it('does not enrich access_request.submitted', async () => {
 		await recordEvent(db, {
 			action: 'access_request.submitted',
@@ -243,12 +214,6 @@ describe('enrichEvent', () => {
 		expect(outcome.model.data).toEqual({ documentCount: 2, tiers: ['request'] });
 	});
 
-	/**
-	 * Plan C5. `/api/documents/{fileId}` is the cookie-free public path, so
-	 * this event is routinely written with a null actor id and no requester
-	 * row. Treating that as a missing subject would silently drop every public
-	 * download notification an operator subscribed to.
-	 */
 	it('delivers a public document.downloaded with no requester', async () => {
 		const categoryId = await insertCategory();
 		const [doc] = await db
@@ -293,14 +258,6 @@ describe('enrichEvent', () => {
 		expect(outcome.model.data).not.toHaveProperty('email');
 	});
 
-	/**
-	 * The title is resolved through `pickTranslation` against the *context*
-	 * locale — `config.defaultLocale`, the operator's own — not against the
-	 * locale of the file that happened to be downloaded (spec §3.2). Pinning the
-	 * join to `documentFile.locale` instead put a German title in an
-	 * English-speaking team's channel because of which file a requester clicked,
-	 * and degraded to a raw slug whenever that locale had no translation row.
-	 */
 	it("titles a download in the context locale, not the downloaded file's locale", async () => {
 		const categoryId = await insertCategory();
 		const slug = `policy-${crypto.randomUUID()}`;
@@ -312,8 +269,6 @@ describe('enrichEvent', () => {
 			{ documentId: doc!.id, locale: 'en', title: 'Information Security Policy' },
 			{ documentId: doc!.id, locale: 'de', title: 'Informationssicherheitsrichtlinie' }
 		]);
-		// The German file, so the old locale-pinned join would title this card
-		// in German even though the payload's audience reads English.
 		const [file] = await db
 			.insert(documentFile)
 			.values({
@@ -342,21 +297,10 @@ describe('enrichEvent', () => {
 		if (outcome.kind !== 'model') return;
 		expect(outcome.model.data).toMatchObject({
 			title: 'Information Security Policy',
-			// The file's own locale still travels, so a consumer can tell which
-			// rendition was fetched — it just does not decide the title.
 			locale: 'de'
 		});
 	});
 
-	/**
-	 * The slug is the fallback whenever the *context* locale has no title —
-	 * there is no second-choice locale. `pickTranslation` is called with the
-	 * context locale as both the requested and the default one, so a document
-	 * translated in some other language is a content gap from the operator's
-	 * point of view, and a raw slug in a Teams card is how it reaches them as
-	 * one. The case below carries a German title and an English context, which
-	 * is the boundary a "no translation at all" fixture would leave untested.
-	 */
 	it('falls back to the slug when the context locale has no title', async () => {
 		const categoryId = await insertCategory();
 		const slug = `de-only-${crypto.randomUUID()}`;
@@ -393,7 +337,6 @@ describe('enrichEvent', () => {
 
 		expect(outcome.kind).toBe('model');
 		if (outcome.kind !== 'model') return;
-		// Not 'Informationssicherheit': the German title is not a second choice.
 		expect(outcome.model.data).toMatchObject({ title: slug });
 	});
 
@@ -563,17 +506,8 @@ describe('enrichEvent', () => {
 		expect(outcome.model.data.template).toBeDefined();
 	});
 
-	/**
-	 * Discriminating, not just passing: `nda_acceptance` keeps its own
-	 * typedName/email/company/companyDomain after a purge (purgeRequester's
-	 * comment — an Art. 17(3)(e) evidence exemption), so a naive fixture with
-	 * those columns already blank would pass even if the enricher read them
-	 * back instead of `requester`. This test leaves them populated with
-	 * values distinct from the (blanked) requester row, so an implementation
-	 * that "fixes" enrichNdaAcceptance to read `ndaAcceptance.email` — the
-	 * exact regression the function's why-comment warns against — fails this
-	 * test by returning a model instead of a skip.
-	 */
+	// `nda_acceptance` keeps its identity columns after a purge, so they are left filled here:
+	// reading them instead of `requester` must fail this test.
 	it('skips an NDA acceptance whose requester has been purged', async () => {
 		const requesterId = await insertRequester();
 		const { versionId } = await insertNdaVersion();
@@ -597,8 +531,6 @@ describe('enrichEvent', () => {
 			subjectId: acceptance!.id
 		});
 
-		// Exactly what purgeRequester writes to `requester` — it does NOT touch
-		// `nda_acceptance`'s identity columns, which stay populated above.
 		await db
 			.update(requester)
 			.set({

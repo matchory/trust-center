@@ -4,11 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The Agents page's "Allow again". A revocation by an admin, by SCIM or by a
- * refused sign-in is an admin's to lift; a person may lift only one they made
- * themselves. The rule is checked in the action and again in `reallowGrant`.
- */
 const ISSUER = 'https://identity.anthropic.com/issuers/reallow';
 
 beforeAll(() => {
@@ -53,7 +48,6 @@ async function staffMember(role: 'admin' | 'approver') {
 	return { id, role };
 }
 
-/** A revoked issuer grant of `owner`'s, revoked by `by` (null: the system). */
 async function revokedGrant(owner: string, by: string | null) {
 	const { db, schema, grants } = await modules();
 	const url = `https://agent.example/client.json?${randomUUID()}`;
@@ -156,7 +150,6 @@ describe('allowing a revoked grant again', () => {
 	it('the page lists a block the person cannot lift, and says which', async () => {
 		const approver = await staffMember('approver');
 		const admin = await staffMember('admin');
-		// Each on its own client, so each is a block of its own.
 		const theirs = await revokedGrant(approver.id, approver.id);
 		const admins = await revokedGrant(approver.id, admin.id);
 		const { load } = await import('../../src/routes/(admin)/admin/agents/+page.server');

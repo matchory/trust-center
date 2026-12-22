@@ -3,7 +3,6 @@ import { documentCategories } from '../../content/categories';
 import { document } from '../../db/schema';
 import { categoryOperations } from './categories';
 
-/** The document categories page's actions (`admin/documents/categories`) as operations. */
 const ops = categoryOperations({
 	plural: 'document_categories',
 	type: 'document_category',

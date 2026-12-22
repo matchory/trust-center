@@ -31,7 +31,6 @@ describe('the restricted Markdown subset', () => {
 		expect(isInSubset('A **bold and *italic* run**.')).toBe(true);
 	});
 
-	// Each of these is a node type remark-parse produces and this subset refuses.
 	it.each([
 		['an image', '![alt](https://example.test/logo.png)'],
 		['a link', 'See [the terms](https://example.test/terms).'],
@@ -55,8 +54,7 @@ describe('the restricted Markdown subset', () => {
 	});
 
 	it('treats a pipe table as ordinary paragraph text, not a table node', () => {
-		// No remark-gfm, deliberately: the parser never produces a `table` node,
-		// so this is prose rather than a rejected structure.
+		// Without remark-gfm the parser never produces a `table` node, so this is prose.
 		const root = parseAgreementBody('| a | b |\n| - | - |');
 		expect(root.children.every((child) => child.type === 'paragraph')).toBe(true);
 	});

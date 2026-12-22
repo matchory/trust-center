@@ -13,13 +13,10 @@
 
 	let contactEmail = $derived(data.branding.contactEmail);
 
-	// A <details> is not opened by a fragment naming it in every browser, and a
-	// result page will link here with `#question-…`. Opening it is an
-	// enhancement only: without script the page reads the same, one click away.
+	// Not every browser opens a <details> that a fragment names.
 	onMount(() => {
 		function openTarget() {
-			// A fragment is anything the sender typed: `#%` is not valid
-			// percent-encoding and throws. A fragment that cannot be read names nothing.
+			// `#%` is not valid percent-encoding and throws.
 			let id: string;
 			try {
 				id = decodeURIComponent(location.hash.slice(1));
@@ -71,9 +68,6 @@
 
 			<div class="p-card divide-y divide-line overflow-hidden bg-panel">
 				{#each group.answers as item (item.id)}
-					<!-- The whole summary is the control, so it is a comfortable target; the
-					     native marker is replaced by a chevron that turns when open. No
-					     transition on the turn: spec §5.4 allows colour changes only. -->
 					<details class="group" data-testid="answer-{item.slug}" id="question-{item.slug}">
 						<summary
 							class="flex cursor-pointer list-none items-start gap-4 px-5 py-4 font-medium marker:hidden hover:bg-accent-surface [&::-webkit-details-marker]:hidden"
@@ -90,9 +84,6 @@
 								class="mt-0.5 shrink-0 text-ink-muted group-open:rotate-180"
 							/>
 						</summary>
-						<!-- Plain text, never markdown: the Questions page is the surface most
-						     likely to be pasted into from a questionnaire, and rendering markup
-						     would mean shipping a sanitiser or an XSS hole. -->
 						<div class="max-w-[62ch] px-5 pr-14 pb-5 whitespace-pre-line">{item.answer}</div>
 					</details>
 				{/each}

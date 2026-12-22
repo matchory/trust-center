@@ -12,13 +12,11 @@ import type { z } from 'zod';
 import { OpError } from '#lib/server/ops/errors.ts';
 import type { PageServerLoad } from './$types';
 
-/** `answers.search`'s ceiling: the page asks for as many as the operation gives. */
 const SEARCH_LIMIT = 20;
 
 type Listed = z.infer<typeof listAnswers.output>;
 type Candidates = z.infer<typeof searchAnswersOp.output>;
 
-/** The category of each named answer: the one field a search candidate lacks. */
 async function categoryIds(db: Db, ids: string[]): Promise<[string, string][]> {
 	if (ids.length === 0) return [];
 	const found = await db
@@ -28,16 +26,7 @@ async function categoryIds(db: Db, ids: string[]): Promise<[string, string][]> {
 	return found.map((row) => [row.id, row.categoryId]);
 }
 
-/**
- * The answer library, read only, for whoever is signed in (spec: contributor
- * role, M2.1). A contributor's landing; an admin or an approver following a
- * link is not refused, they are only not offered it.
- *
- * Unlike every other console load, this one reads through the operations
- * rather than the data functions: the operation's role check is the
- * contributor's permission to read the library, so what the page shows cannot
- * drift from what their agent may read through the same operation.
- */
+// Reads through the operations, not the data functions: their role check is what lets a contributor in.
 export const load: PageServerLoad = async ({ url, locals }) => {
 	const db = getDb();
 	const { defaultLocale } = getConfig();
@@ -49,9 +38,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const opts = { db, locale: locals.locale };
 	const q = url.searchParams.get('q')?.trim() ?? '';
 
-	// Searching reads no list: the at most `SEARCH_LIMIT` candidates name their
-	// answers, and the one thing a candidate lacks, its category, is read for
-	// those rows alone rather than by loading every answer's translations.
 	const [listed, categories, candidates] = await Promise.all([
 		q ? null : (runOperation(listAnswers, actor, {}, opts) as Promise<Listed>),
 		listAnswerCategories(db),
@@ -64,8 +50,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 				) as Promise<Candidates>)
 			: null
 	]).catch((cause) => {
-		// A query past the operation's length limit is the one input a person can
-		// type that it refuses; that is a bad request, not a server failure.
 		if (cause instanceof OpError && cause.code === 'invalid') error(400, 'Invalid search.');
 		throw cause;
 	});

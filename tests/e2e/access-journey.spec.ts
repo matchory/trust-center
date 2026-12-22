@@ -34,9 +34,7 @@ if (!databaseUrl) {
 
 const SLUG = 'journey-gated-fixture';
 const CATEGORY_SLUG = 'journey-fixture';
-// Auto-approved, so the journey reaches a download without a staff decision —
-// triage has its own spec. Unique per run so this file's rule cannot decide
-// another spec's submission.
+// Unique per run, so this file's rule cannot decide another spec's submission.
 const AUTO_DOMAIN = `journey-auto-${Date.now()}.example`;
 
 let db: Db;
@@ -63,8 +61,7 @@ test.beforeAll(async () => {
 	});
 	await updateDocument(db, documentId, { status: 'published' });
 
-	// A real PDF: the watermarker refuses bytes it cannot parse, so a plausible
-	// string would fail the download rather than exercise it.
+	// A real PDF: the watermarker refuses bytes it cannot parse.
 	const storage = createLocalStorage(process.env.STORAGE_DIR ?? './data/storage');
 	const stored = await storage.put(newStorageKey(), await blankPdf(2));
 	storedBytes = stored.size;
@@ -98,8 +95,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 }) => {
 	const email = `journey-${randomUUID()}@${AUTO_DOMAIN}`;
 
-	// 1–2. The gated document is named on the public listing, with its badge and
-	// its request affordance — and no file to download.
 	await page.goto('/de/documents');
 	await expect(page.getByTestId(`document-${SLUG}`)).toBeVisible();
 	await expect(page.getByTestId(`request-access-${SLUG}`)).toBeVisible();
@@ -107,8 +102,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 
 	const publicHtml = await page.content();
 
-	// 3. Follow the listing's request link: the form arrives with that one
-	// document chosen, by name, and nothing else — not "everything".
 	await page.getByTestId(`request-access-${SLUG}`).click();
 	await expect(page).toHaveURL(new RegExp(`/de/request\\?document=${documentId}$`));
 	await awaitHydration(page);
@@ -121,9 +114,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 
-	// 4. The verification mail is queued, not sent inline — read the token out
-	// of the queue rather than out of Mailpit, which would buy flakiness for
-	// nothing.
 	const [queued] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, email));
 	expect(queued?.template).toBe('verify_request');
 	const linkUrl = String((queued?.payload as { url?: string } | null)?.url ?? '');
@@ -136,9 +126,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 		.where(eq(accessRequest.submittedEmail, email));
 	expect(request).toBeTruthy();
 
-	// 5. Following the link renders a confirmation and consumes nothing. This is
-	// the whole of decision 4: enterprise mail gateways prefetch links to scan
-	// them, and a single-use link burned by a scanner strands the requester.
 	await page.goto(`/de/access/verify?token=${encodeURIComponent(token!)}`);
 	await expect(page.getByTestId('verify-confirm')).toBeVisible();
 
@@ -148,7 +135,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 		.where(eq(magicLink.requestId, request!.id));
 	expect(beforeConfirm?.consumedAt).toBeNull();
 
-	// 6. The POST is what consumes it.
 	await page.getByTestId('verify-confirm').click();
 	await expect(page).toHaveURL(/\/de\/access$/);
 
@@ -157,14 +143,10 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 	expect(cookies[0]?.name).toBe('__Secure-tc_requester_session');
 	expect(cookies[0]?.path).toBe('/de/access');
 
-	// 7. The rule auto-approved, so the document is there.
 	await expect(page.getByTestId(`access-document-${SLUG}`)).toBeVisible();
 	const href = await page.getByTestId(`access-download-${SLUG}`).getAttribute('href');
 	if (!href) throw new Error('no download link on the gated portal');
 
-	// 8. The download is watermarked, uncacheable, and correctly sized — a
-	// content-length taken from the stored file would truncate the response at
-	// the byte the unstamped file ended.
 	const download = await page.request.get(href);
 	expect(download.status()).toBe(200);
 	expect(download.headers()['content-type']).toContain('application/pdf');
@@ -175,7 +157,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 	expect(body.byteLength).toBeGreaterThan(storedBytes);
 	expect(await drawnText(body)).toContain(email);
 
-	// 9. Every download is audited, and the stamp is recorded as applied.
 	const [file] = await db
 		.select({ id: documentFile.id })
 		.from(documentFile)
@@ -196,8 +177,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 		downloads.some((row) => (row.meta as { watermarked?: boolean })?.watermarked === true)
 	).toBe(true);
 
-	// 10. Revocation takes effect on the next attempt: no restart, no cache to
-	// invalidate, nothing to expire.
 	const [person] = await db
 		.select({ id: requester.id })
 		.from(requester)
@@ -211,7 +190,6 @@ test('a prospect requests, verifies, downloads, and is cut off on revocation', a
 	const afterRevoke = await page.request.get(href);
 	expect(afterRevoke.status()).toBe(404);
 
-	// 11. And the public listing never named the file, before or after.
 	expect(publicHtml).not.toContain(file!.id);
 	await page.goto('/de/documents');
 	expect(await page.content()).not.toContain(file!.id);

@@ -66,8 +66,6 @@ describe('scope sets', () => {
 
 	it('refuses a tier the database does not admit', async () => {
 		const grantId = await seedGrant(db);
-		// 'public' is meaningless in a grant scope: a public document needs no
-		// grant, so admitting it would be a scope entry that grants nothing.
 		await expect(setGrantTiers(db, grantId, ['public' as never])).rejects.toThrow();
 	});
 
@@ -90,10 +88,6 @@ describe('scope sets', () => {
 	});
 
 	it('honours both tiers, and still nothing outside the set', () => {
-		// 3b honours the NDA tier: an acceptance can be recorded, so a grant
-		// naming it is one the system can complete. The filter stays because its
-		// other job never went away — a value from a row or a form that is not a
-		// tier at all must not survive it.
 		expect(honouredTiers(['request', 'nda'])).toEqual(['request', 'nda']);
 		expect(honouredTiers(['nda'])).toEqual(['nda']);
 		expect(honouredTiers([])).toEqual([]);
@@ -102,11 +96,6 @@ describe('scope sets', () => {
 });
 
 describe('the contract migration', () => {
-	// The backfill's own assertion lived here until `all_request_tier` was
-	// dropped; with the source column gone there is nothing left to compare the
-	// tier rows against, and the migration that moved them has already run
-	// everywhere this suite reaches.
-
 	it('gives every grant a positive term', async () => {
 		const rows = await db.execute<{ bad: number }>(sql`
 			SELECT count(*)::int AS bad FROM access_grant
@@ -132,8 +121,6 @@ describe('the contract migration', () => {
 	});
 
 	it('refuses a grant with a term of zero days', async () => {
-		// NOT NULL alone would admit 0, which is a grant that expires the moment
-		// it starts — the shape `GREATEST(1, ...)` exists in the backfill to avoid.
 		const requesterId = await seedRequester(db);
 		await expect(
 			db.execute(sql`

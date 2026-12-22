@@ -6,8 +6,6 @@ import { DROPPED_KEYS_META_KEY, MetaKeyNotDeclared } from '../../src/lib/server/
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent } from '../../src/lib/server/db/schema';
 
-// The write applies the declared meta keys: an undeclared key never reaches the stored row,
-// by either writer, and outside production the write throws.
 let db: Db;
 let close: () => Promise<void>;
 
@@ -58,7 +56,6 @@ describe('an undeclared meta key at write time', () => {
 				tiers: [],
 				[DROPPED_KEYS_META_KEY]: ['email']
 			});
-			// `seq` is a bigint, which JSON cannot carry; the text is what is searched.
 			const row = JSON.stringify(rows[0], (_, value) =>
 				typeof value === 'bigint' ? String(value) : value
 			);

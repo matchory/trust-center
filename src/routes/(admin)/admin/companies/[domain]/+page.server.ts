@@ -10,28 +10,16 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const detail = await companyDetail(getDb(), params.domain.toLowerCase());
 	const now = new Date();
 
-	// Listed field by field rather than spread, so that what this page ships is
-	// a decision somebody made instead of whatever `companyDetail` happens to
-	// return. `detail.acceptances` is the omission that matters: a load's return
-	// value is serialised to the browser whether a component reads it or not,
-	// this page renders no acceptance panel, and an acceptance carries a typed
-	// signatory name and a template hash. Those belong in the report, which is
-	// rendered server-side and gated to an admin (spec §4).
+	// Field by field, not spread: `detail.acceptances` carries signatory names, and everything returned
+	// here reaches the browser.
 	return {
 		breadcrumb: detail.domain,
 		detail: {
 			domain: detail.domain,
 			requesters: detail.requesters,
 			downloads: detail.downloads,
-			// Derived here rather than in the component: `grantState()` is
-			// server-only, and it is the single source of truth for whether a grant
-			// is live. Rendering a bare `expires_at` instead let an expired grant
-			// read as live — on the very screen an operator checks the report
-			// against.
 			grants: detail.grants.map((grant) => ({ ...grant, state: grantState(grant, now) }))
 		},
-		// The report leaves the building under the organisation's name, so an
-		// approver may read this page but not generate one (spec §4).
 		canGenerateReport: locals.staff?.role === 'admin'
 	};
 };

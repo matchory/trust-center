@@ -4,12 +4,7 @@ import { CHECKS, NOT_STORED } from '../../tools/check-bounds.js';
 
 type Check = { table: string; column: string; bound: number; fields: string[] };
 
-/**
- * Every field of every operation's input that carries a length bound, as
- * `<operation>:<path>` with its bound: a string's `.max()`, or a list's. A
- * record's keys are `*`, so every translated field is
- * `<type>.set_translations:translations.*.*`.
- */
+/** `<operation>:<path>` to its length bound; a record's keys are `*`. */
 function boundedFields(): Map<string, number> {
 	const found = new Map<string, number>();
 	const walk = (schema: unknown, path: string, op: string) => {
@@ -42,10 +37,8 @@ function boundedFields(): Map<string, number> {
 				return walk(def.element, `${path}[]`, op);
 		}
 	};
-	// A read stores nothing, so no stored value can outgrow its bound
-	// (`answers.search`'s question is asked, never kept). The one exemption not
-	// written in the tool's tables: mcp.test.ts holds every agent-callable
-	// operation's `readOnly` to its name, so a write cannot claim it to pass here.
+	// A read stores nothing. mcp.test.ts holds `readOnly` to the operation's name, so a write cannot
+	// claim it to pass here.
 	for (const op of listOperations()) if (!op.readOnly) walk(op.input, '', op.name);
 	return found;
 }
@@ -75,7 +68,6 @@ describe('tools/check-bounds.js', () => {
 		const wider = NOT_STORED.flatMap(({ fields: inputs, within }) => {
 			if (!within) return [];
 			const outer = fields.get(within);
-			// The field it becomes must itself be measured, or nothing is.
 			if (!outer || !(CHECKS as Check[]).some((check) => check.fields.includes(within))) {
 				return [`${within} (not checked)`];
 			}
@@ -86,11 +78,9 @@ describe('tools/check-bounds.js', () => {
 
 	it('names no field the operations do not have', () => {
 		const fields = boundedFields();
-		// What says the walk above read anything at all.
 		expect(fields.get('subprocessors.update:name')).toBe(200);
 		expect(fields.get('controls.update:evidence')).toBe(200);
 		expect(fields.get('answers.set_translations:translations.*.*')).toBe(20_000);
-		// A whole agreement, which outgrows a translated field.
 		expect(fields.get('agreements.set_body:bodies.*')).toBe(200_000);
 
 		const stale = [

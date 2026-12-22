@@ -74,8 +74,7 @@
 					{endpoint.name}
 				</a>
 				<span class="rounded bg-panel-muted px-2 py-0.5 text-sm">{endpoint.format}</span>
-				<!-- The host and nothing else: a Teams Workflows URL carries its
-				     shared secret in the query string (spec §11). -->
+				<!-- The host only: a Teams Workflows URL carries its secret in the query string. -->
 				<span data-testid="endpoint-host" class="font-mono text-sm text-ink-muted">
 					{endpoint.host}
 				</span>
@@ -87,8 +86,6 @@
 			</div>
 
 			<div class="flex flex-wrap gap-4 text-sm text-ink-muted">
-				<!-- Only while enabled: a disabled endpoint is left out of fan-out, so
-				     its count stops growing and would understate what is waiting. -->
 				{#if endpoint.enabled}
 					<span data-testid="endpoint-pending">
 						{m.admin_integrations_pending({ count: endpoint.pendingDepth })}

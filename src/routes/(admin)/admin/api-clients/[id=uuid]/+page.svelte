@@ -21,8 +21,6 @@
 
 	const day = (value: Date | null) => (value ? formatDay(value, data.locale) : null);
 
-	// Kept across a save: the default reset on success would put the checkboxes
-	// back to what the page was first rendered with.
 	const keepValues = guarded(
 		() =>
 			async ({ update }) =>
@@ -36,8 +34,6 @@
 	};
 
 	function stateOf(credential: { revokedAt: Date | null; expiresAt: Date | null }) {
-		// Revoked outranks expired, as on the token list: a revoked credential
-		// stays revoked once its expiry passes.
 		if (credential.revokedAt)
 			return { tone: 'danger' as const, label: m.admin_grant_state_revoked() };
 		if (credential.expiresAt && credential.expiresAt.getTime() <= Date.now()) {
@@ -46,11 +42,8 @@
 		return { tone: 'ok' as const, label: m.admin_token_state_active() };
 	}
 
-	// The form's refusal for a field, in words. `message` carries the reason
-	// where one field has more than one.
 	const failed = (field: string) => (form?.field === field ? form : null);
 
-	// Two flags, because the client id and the secret each have a Copy button.
 	let copied = $state<'id' | 'secret' | null>(null);
 
 	async function copy(text: string, what: 'id' | 'secret') {
@@ -80,8 +73,6 @@
 {/if}
 
 {#if form?.secret}
-	<!-- A block, not a modal, for the reason the token reveal is one. It renders
-	     only on the `?/addSecret` POST's own response: see the action. -->
 	<div class="mb-6 max-w-prose">
 		<Notice
 			tone="warn"
@@ -245,11 +236,9 @@
 		<p class="mt-3 text-sm text-ink-muted">{m.admin_api_client_credentials_hint()}</p>
 	</Panel>
 
-	<!-- Not offered while disabled: the store refuses a disabled client a credential. -->
 	{#if !principal.disabled}
-		<!-- A plain native POST, never `use:enhance`: the secret is returned on this
-	     response and the reveal above is dismissed by navigating to the clean
-	     address. `addSecret` in `+page.server.ts` says why that is load-bearing. -->
+		<!-- Never `use:enhance`: the secret exists only in this response, and a real navigation to the clean
+		     address is what dismisses it. -->
 		<form method="POST" action="?/addSecret" class="grid gap-4">
 			<Panel title={m.admin_api_client_add_secret()}>
 				<div class="grid gap-4">

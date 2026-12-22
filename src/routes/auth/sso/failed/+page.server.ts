@@ -18,10 +18,7 @@ const MESSAGES: Record<SignInFailure, () => string> = {
 	disabled: m.auth_failed_disabled
 };
 
-// Where the callback sends a sign-in that ended without a session. Raised as
-// an error so the root error page renders it in the portal's chrome, with the
-// status the refusal always had. An unknown reason is a hand-typed address,
-// and gets the plain not-found page.
+// From a page load: an endpoint's own error would be the bare static page.
 export const load: PageServerLoad = ({ url, setHeaders }) => {
 	const reason = url.searchParams.get('reason');
 	if (!isSignInFailure(reason)) error(404, 'Not Found');

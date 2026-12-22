@@ -52,9 +52,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// Children before parents: `nda_acceptance.version_id` and
-	// `access_group.nda_template_id` are both ON DELETE RESTRICT, so rows left
-	// here fail another file's cleanup rather than this one's.
+	// Children first: rows left here (RESTRICT) fail another file's cleanup.
 	await db.delete(ndaAcceptance);
 	await db.delete(ndaTemplateVersion);
 	await db.delete(ndaTemplate);
@@ -67,7 +65,6 @@ async function person(): Promise<{ id: string; email: string }> {
 	return { id: row.id, email };
 }
 
-/** The cases above own no stored objects; this stands in where one is required. */
 const noStorage = createLocalStorage('./data/storage');
 
 describe('purgeRequester', () => {
@@ -77,8 +74,6 @@ describe('purgeRequester', () => {
 		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
 
 		const [after] = await db.select().from(requester).where(eq(requester.id, id));
-		// The row survives so grants and requests keep referential integrity;
-		// only the identifying columns go.
 		expect(after).toBeDefined();
 		expect(after!.purgedAt).not.toBeNull();
 		expect(after!.email).not.toContain('acme.example');
@@ -110,7 +105,6 @@ describe('purgeRequester', () => {
 		});
 		expect(result.eventsPseudonymized).toBe(1);
 
-		// The occurrence survives; the link to the person does not.
 		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.id, before[0]!.id));
 
 		expect(event).toBeDefined();
@@ -121,9 +115,6 @@ describe('purgeRequester', () => {
 	});
 
 	it('clears the address recorded before the person had proven anything', async () => {
-		// A request and a sign-in link are both recorded under the `system` actor,
-		// with the asker's address and browser. Matching on the actor alone left
-		// them behind after an erasure.
 		const { id } = await person();
 		const [request] = await db
 			.insert(accessRequest)
@@ -146,8 +137,6 @@ describe('purgeRequester', () => {
 				ua: 'Mozilla/5.0'
 			});
 		}
-		// Somebody else's sign-in request, and a staff action on this person: the
-		// first is another person's address, the second the operator's.
 		const other = await person();
 		await recordEvent(db, {
 			action: 'requester.sign_in_requested',
@@ -200,7 +189,6 @@ describe('purgeRequester', () => {
 			.where(and(eq(auditEvent.action, 'requester.purged'), eq(auditEvent.subjectId, id)));
 
 		expect(events).toHaveLength(1);
-		// Staff are outside the requester purge and may be named.
 		expect(events[0]!.actorId).toBe(staffUserId);
 	});
 
@@ -226,9 +214,6 @@ describe('purgeRequester', () => {
 
 		expect(revoked.length).toBeGreaterThan(0);
 
-		// The row stays — that a notification was queued is a fact about the
-		// system — but the address goes, and the pending send is stopped so a
-		// purge cannot mail a person who asked to be forgotten.
 		expect(await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))).toHaveLength(
 			0
 		);
@@ -239,10 +224,6 @@ describe('purgeRequester', () => {
 		expect(mail!.status).toBe('failed');
 	});
 
-	// Issue #11. A bounce names its recipient, and the mail that bounced is the
-	// one the purge used to leave alone: already failed, so not "pending", with
-	// the server's sentence in a column nothing erases. Through a real SMTP
-	// refusal, so the message nodemailer builds is the one tested.
 	it('leaves no trace of the address in a mail whose send was refused', async () => {
 		const { id, email } = await person();
 		const smtp = await refusingSmtpServer({
@@ -257,7 +238,6 @@ describe('purgeRequester', () => {
 				payload: { url: 'https://example.test' }
 			});
 			const [queued] = await db.select().from(outboundEmail).where(eq(outboundEmail.to, email));
-			// The last attempt, so this drain gives up and the row is `failed`.
 			await db
 				.update(outboundEmail)
 				.set({ attempts: 4, nextAttemptAt: new Date(Date.now() - 1000) })
@@ -288,9 +268,6 @@ describe('purgeRequester', () => {
 	});
 
 	it('cannot be used to delete an audit event', async () => {
-		// The trigger Phase 1 installed is what makes this true. Assert it here,
-		// because purge is the only code path that touches audit_event with
-		// anything but INSERT, and a widened UPDATE would be silent.
 		await expect(db.delete(auditEvent)).rejects.toThrow();
 	});
 });
@@ -340,8 +317,7 @@ describe('purging a signatory', () => {
 		});
 		colleagueId = colleague.id;
 
-		// A domain the rules deliberately admit: `validAcceptance` refuses a
-		// domain-scoped acceptance for anything an auto_approve rule does not match.
+		// `validAcceptance` refuses a domain scope that no auto_approve rule matches.
 		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });
 
 		({ acceptanceId } = await recordAcceptance(db, {
@@ -377,9 +353,6 @@ describe('purging a signatory', () => {
 	});
 
 	it('blanks the payload of every mail naming this person, not only the address', async () => {
-		// purgeRequester blanked only `to`; payloads are cleared by
-		// redactDeliveredMail after mailRetentionDays, an unrelated window. This
-		// phase adds the highest-value payload in the system to that gap.
 		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
 
 		const rows = await db.select().from(outboundEmail).where(eq(outboundEmail.to, ''));
@@ -388,8 +361,6 @@ describe('purging a signatory', () => {
 	});
 
 	it('deletes the record object and nulls the column naming it', async () => {
-		// The rendering names the person in full and in richer form than any
-		// column, and storage was untouched by the purge.
 		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
 
 		const [row] = await db.select().from(ndaAcceptance).where(eq(ndaAcceptance.id, acceptanceId));
@@ -398,8 +369,6 @@ describe('purging a signatory', () => {
 	});
 
 	it('rolls back when the record cannot be deleted, so a retry still finds it', async () => {
-		// Deleting after the commit left the signed record in the store, named by
-		// nothing: the purge was recorded and a retry had no key to find.
 		const failing: StorageAdapter = {
 			...storage,
 			delete: () => Promise.reject(new Error('store unavailable'))
@@ -423,10 +392,6 @@ describe('purging a signatory', () => {
 	});
 
 	it('leaves the acceptance identity fields intact', async () => {
-		// Art. 6(1)(b)/(f) with the 17(3)(e) exemption. Either the record identifies
-		// the counterparty or it should not be retained — pseudonymising these
-		// leaves a record saying somebody once typed a name, which is the same as
-		// not keeping it.
 		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
 
 		const [row] = await db.select().from(ndaAcceptance).where(eq(ndaAcceptance.id, acceptanceId));
@@ -439,9 +404,6 @@ describe('purging a signatory', () => {
 	});
 
 	it('keeps a domain-scoped colleague covered after one signatory is purged', async () => {
-		// Purging the one colleague who signed must not revoke coverage for everyone
-		// else at that company — which is the second reason company_domain is
-		// denormalized onto the acceptance.
 		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
 
 		expect(

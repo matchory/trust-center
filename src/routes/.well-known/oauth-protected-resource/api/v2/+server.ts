@@ -1,11 +1,7 @@
 import { getConfig } from '#lib/server/config/index.ts';
 import type { RequestHandler } from './$types';
 
-/**
- * RFC 9728 metadata for `/api/v2`, at the path RFC 9728 §3.1 derives from the
- * resource's: where a client finds the authorization server that issues
- * tokens for it. `/api/v2`'s 401 names this document.
- */
+/** RFC 9728 §3.1 derives this path from the resource's. */
 export const GET: RequestHandler = () => {
 	const { baseUrl } = getConfig();
 	return Response.json(

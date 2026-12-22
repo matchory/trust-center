@@ -12,7 +12,6 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 			defaultLocale: getConfig().defaultLocale
 		})
 	]);
-	// An empty section is not a page (spec §6.1).
 	if (!sections.includes('controls')) error(404, 'Not found');
 
 	const groups = all.map((group) => ({

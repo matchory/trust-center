@@ -10,21 +10,12 @@
 
 	let { data }: PageProps = $props();
 
-	// Intl rather than a country-name table: it names any ISO 3166-1 alpha-2
-	// code in the visitor's language, and it is built into the platform.
 	const countryName = (code: string) =>
 		new Intl.DisplayNames([data.locale], { type: 'region' }).of(code) ?? code;
 
-	// One column for both registers, drawn only when some subprocessor has an
-	// agreement to link: an empty column would read as information withheld.
 	let withAgreement = $derived([...data.current, ...data.former].some((row) => row.dpaUrl));
 
-	// Below 900px five columns leave the company a word per line, so the
-	// register keeps the company and what the hidden columns said moves under
-	// its name (the same split the documents page makes).
 	const WIDE = REGISTER_WIDE;
-	// Fixed widths for every column but the company, so the current and the
-	// former register line up instead of each following its own longest cell.
 	const PURPOSE = `${WIDE} min-[900px]:w-[27%]`;
 	const DATA = `${WIDE} min-[900px]:w-[22%]`;
 	const WHERE = `${WIDE} min-[900px]:w-44`;
@@ -56,8 +47,6 @@
 
 {#snippet agreement(row: (typeof data.current)[number])}
 	{#if row.dpaUrl}
-		<!-- The label begins with the visible words (WCAG 2.5.3) and says that the
-		     link leaves the portal for a new tab. -->
 		<a
 			href={row.dpaUrl}
 			rel="noreferrer noopener external"
@@ -98,7 +87,6 @@
 					<td class="align-top">
 						<span class="block font-medium">{row.name}</span>
 						{#if row.isPurposeFallback}<FallbackNotice locale={row.purposeLocale} />{/if}
-						<!-- Only when it adds something: most are registered under the name they trade as. -->
 						{#if row.legalEntity !== row.name}
 							<span class="block p-small text-ink-muted">{row.legalEntity}</span>
 						{/if}
@@ -112,9 +100,6 @@
 								{m.subprocessors_until({ date: formatDay(row.endedAt, data.locale) })}
 							</span>
 						{/if}
-						<!-- What the hidden columns say, once more, for the layouts that hide
-						     them. The wide cells below are display:none there, so no text is
-						     read twice. -->
 						<dl class="mt-3 grid gap-2 p-small min-[900px]:hidden">
 							<div>
 								<dt class="font-medium">{m.portal_subprocessors_col_purpose()}</dt>

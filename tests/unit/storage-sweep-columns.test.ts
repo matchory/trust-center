@@ -5,11 +5,8 @@ import * as schema from '../../src/lib/server/db/schema';
 import { STORAGE_KEY_COLUMNS, STORAGE_KEY_DOCUMENTS } from '../../src/lib/server/storage/sweep';
 
 /**
- * The storage sweep deletes every old object no row names. A column that
- * holds storage keys and that the sweep does not read makes it delete live
- * objects, and nothing else would notice until someone asked for the file. So
- * every column that could hold one is read here from the schema, and each must
- * be one the sweep consults or one named below with the reason it holds none.
+ * The storage sweep deletes every old object no row names, so a key column it does not read would
+ * cost live files. Each must be swept or named below.
  */
 const HOLDS_NO_STORAGE_KEY: Record<string, string> = {
 	'setting.key': "the setting's name",
@@ -25,7 +22,6 @@ const HOLDS_NO_STORAGE_KEY: Record<string, string> = {
 
 const name = (column: Column) => `${getTableName(column.table)}.${column.name}`;
 
-/** Text columns named like a key or a stored object, and every jsonb column. */
 function keyLikeColumns(): string[] {
 	const found: string[] = [];
 	for (const value of Object.values(schema)) {
@@ -49,8 +45,6 @@ describe('the storage sweep', () => {
 	});
 
 	it('finds the columns it is known to need', () => {
-		// The check above passes on a schema it cannot read at all; this is what
-		// says it read this one.
 		expect(keyLikeColumns()).toEqual(
 			expect.arrayContaining([
 				'document_file.storage_key',

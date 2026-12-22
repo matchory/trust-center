@@ -26,12 +26,10 @@ export interface PublicSubprocessor {
 	isPurposeFallback: boolean;
 }
 
-/** On the portal at all, ended entries included; exported for the search, which must agree with the list. */
 export function publishedSubprocessor() {
 	return eq(subprocessor.published, true);
 }
 
-/** Split rather than filtered: an ended entry stays visible under its own heading. */
 export async function listPublicSubprocessors(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
@@ -123,44 +121,16 @@ export interface AdminSubprocessor extends Omit<NewSubprocessor, 'position'> {
 
 export type NoticeCoverage = 'addition-unannounced' | 'removal-unannounced' | null;
 
-/**
- * Whether a subprocessor change has an announcement behind it (spec §7).
- * Computed from `published`, `started_at`, `ended_at` and the live covering
- * posts — no new state and no new timestamps.
- *
- * Deliberately not driven by `updated_at`: that column bumps on any edit, so a
- * typo fix in a hosting provider's name would raise a notice warning, and a
- * warning that fires on noise is one nobody reads (P4.10).
- *
- * `coveringPublishedAt` must already be filtered to LIVE posts — published_at
- * not null and not in the future. A draft or scheduled post is not coverage:
- * nobody has been told yet, and a warning that cleared the moment an
- * announcement was *written* would clear before the obligation is discharged.
- *
- * Both conditions are anchored to a window, not just a lower bound (P4.22).
- * The addition needs a covering post on/after `startedAt` AND — when there is
- * an `endedAt` — strictly before it. A post published on or after the removal
- * is evidence the removal was announced, not the addition: without that upper
- * bound, a subprocessor added silently and removed later *with* an
- * announcement would have its addition warning cleared retroactively by a
- * post announcing the opposite fact — the one case this exists for. (An
- * earlier version anchored only the lower bound and missed this; a lower
- * bound alone cannot reject a post that comes after the removal.)
- */
+/** Callers must pass live posts only: a draft or scheduled post has told nobody anything. */
 export function noticeCoverage(input: {
 	published: boolean;
 	startedAt: Date | null;
 	endedAt: Date | null;
 	coveringPublishedAt: readonly Date[];
 }): NoticeCoverage {
-	// An unpublished subprocessor was never disclosed, so nothing about it needs
-	// announcing — including its removal. The operator sees `published: false`
-	// in the same row and needs no second signal.
 	if (!input.published) return null;
 
-	// A covering post counts for a given event only if its publish date falls
-	// in that event's window: on/after the event itself, and — for the
-	// addition only — strictly before a later removal.
+	// The upper bound keeps a removal's announcement from covering an unannounced addition.
 	const covers = (lower: Date | null, upper: Date | null): boolean =>
 		input.coveringPublishedAt.some(
 			(at) =>
@@ -168,7 +138,6 @@ export function noticeCoverage(input: {
 				(upper === null || at.getTime() < upper.getTime())
 		);
 
-	// The removal first: it is the live obligation, and only one badge is shown.
 	if (input.endedAt && !covers(input.endedAt, null)) return 'removal-unannounced';
 	if (!covers(input.startedAt, input.endedAt)) return 'addition-unannounced';
 	return null;
@@ -191,8 +160,6 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
 			)
 		);
 
-	// The same predicate `listPublicUpdates` uses, and for the same reason: a
-	// draft or scheduled post has told nobody anything yet.
 	const covering = await db
 		.select({
 			subprocessorId: updatePostSubprocessor.subprocessorId,
@@ -235,12 +202,6 @@ export async function listSubprocessorsForAdmin(db: Db): Promise<AdminSubprocess
 	}));
 }
 
-/**
- * Just enough to render a picker. The update editor links posts to
- * subprocessors by id, and `listSubprocessorsForAdmin` would charge that
- * checkbox list for every translation and for the notice-coverage join — work
- * only the subprocessor list page displays.
- */
 export async function listSubprocessorOptions(
 	db: Db
 ): Promise<{ id: string; slug: string; name: string }[]> {

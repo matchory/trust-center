@@ -24,11 +24,8 @@ export const load: PageServerLoad = async ({ params }) => {
 	};
 };
 
-/** An empty input is "none": no issuer, no date, no certificate document. */
 const orNull = (value: FormDataEntryValue | null) => String(value ?? '').trim() || null;
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
 	saveMeta: formAction(updateCertificationOp, {
 		read: (form, event) => ({
@@ -55,8 +52,6 @@ export const actions: Actions = {
 		fallbackField: 'scope'
 	}),
 
-	// Either way the operator lands on the list: a second click, or a tab left
-	// open after somebody else deleted the certification, records nothing.
 	remove: formAction(deleteCertificationOp, {
 		read: (_form, event) => ({ id: event.params.id }),
 		onSuccess: (_result, event) =>

@@ -11,8 +11,6 @@
 	let { data }: PageProps = $props();
 </script>
 
-<!-- Read only on purpose: no form here writes, and no row links to an editor,
-     because the person this page is for may open no editor. -->
 <div data-testid="library">
 	<PageHeader title={m.nav_library()} />
 

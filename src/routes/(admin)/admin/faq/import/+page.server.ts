@@ -23,17 +23,10 @@ import type { Actions, PageServerLoad } from './$types';
 
 const MB = 1024 * 1024;
 
-/**
- * Five megabytes hold far more rows than the import takes, and never more than
- * the deployment accepts: an operator who lowered `MAX_UPLOAD_MB` lowered
- * `BODY_SIZE_LIMIT` with it, and a file between the two would otherwise be
- * answered by the adapter's bare 413 instead of this page.
- */
+// Never above `MAX_UPLOAD_MB`: past it the adapter answers with a bare 413 instead of this page.
 const maxBytes = () => Math.min(5 * MB, getConfig().maxUploadBytes);
 
-// Browsers report a csv as text/csv, application/vnd.ms-excel (Windows with
-// Excel installed), text/plain, or nothing at all. The extension decides which
-// reader runs; this list only keeps obviously other files out.
+// Browsers also report a csv as application/vnd.ms-excel, text/plain or nothing at all.
 const ALLOWED_TYPES = [
 	'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
 	'text/csv',
@@ -54,13 +47,6 @@ export const load: PageServerLoad = async () => ({
 	answerMax: TRANSLATION_MAX
 });
 
-/**
- * The import is a multipart upload, which the console's form adapter cannot carry, so it is
- * hand-written over `runConsoleOperation`: the checks, the transaction and the audit
- * events are the ones an agent's `answers.import` runs. The page's fields come
- * back with a failure and a result alike, so a dry run's next step is choosing
- * the file again and not typing everything again.
- */
 export const actions: Actions = {
 	default: async (event) => {
 		const form = await event.request.formData();
@@ -81,7 +67,6 @@ export const actions: Actions = {
 		if (!isColumn(values.questionColumn)) return refuse('questionColumn', 'column');
 		if (!isColumn(values.answerColumn)) return refuse('answerColumn', 'column');
 		if (!isSkipRows(values.skipRows)) return refuse('skipRows', 'skip');
-		// The tier is the operation's to refuse, as it does for an agent.
 
 		let upload;
 		try {
@@ -110,8 +95,6 @@ export const actions: Actions = {
 			if (cause instanceof SheetTooLarge) return refuse('file', 'too-many-rows');
 			if (cause instanceof WorkbookTooLarge) return refuse('file', 'unpacked');
 			if (cause instanceof CsvNotUtf8) return refuse('file', 'encoding');
-			// Only the parser runs here, so whatever it throws is a file it could
-			// not read; a missing sheet is the one reason worth naming.
 			if (cause instanceof SheetUnreadable) return refuse('sheet', 'sheet');
 			return refuse('file', 'unreadable');
 		}
@@ -127,8 +110,6 @@ export const actions: Actions = {
 			});
 			return { result, dryRun: values.dryRun, values };
 		} catch (cause) {
-			// A cell past the operation's bounds, or holding a NUL, is the only way
-			// rows fail; the reason says which, as `too-long` or `nul`.
 			const failure = formFailure(cause, 'file');
 			return fail<AdminActionFailure & { values: typeof values }>(failure.status, {
 				...failure.data,

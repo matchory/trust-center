@@ -13,9 +13,6 @@
 
 	let { data }: PageProps = $props();
 
-	// The badge's state, not the column's: `blockedGrants` reports live grants
-	// only (spec §4), so a revoked or lapsed grant keeps its own state and a live
-	// one that cannot render its agreement says so.
 	let state = $derived(data.blocked.length > 0 ? ('blocked' as const) : data.grant.state);
 </script>
 
@@ -26,8 +23,6 @@
 />
 
 {#each data.blocked as blocked (blocked.slug)}
-	<!-- A4: a problem that stops a grant working gets its own block, never a red
-	     sentence squeezed into a cell. -->
 	<div class="mb-6 max-w-prose">
 		<Notice tone="danger" title={m.admin_grant_state_blocked()} data-testid="grant-detail-blocked">
 			{m.admin_grant_blocked({
@@ -70,8 +65,6 @@
 		{/if}
 
 		{#if data.grant.revokedAt}
-			<!-- The date and nothing else: no revocation reason is recorded, and
-			     none is invented here (spec §9.3, amended). -->
 			<dt>{m.admin_grant_state_revoked()}</dt>
 			<dd>{formatDay(data.grant.revokedAt, data.locale)}</dd>
 		{/if}

@@ -45,15 +45,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The documents editor's actions as operations (operations spec §Operations),
- * one to one with `admin/documents/*`, so their audit events are the
- * console's events. A file travels as base64 in `documents.upload_file`, which
- * is the one upload path: the console's multipart action encodes what it read
- * and calls it. Every content section is open to approvers, so every
- * operation here needs `approver`.
- */
-
 const documentAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -66,7 +57,7 @@ const documentAdmin = z.object({
 		z.object({ locale: z.string(), title: z.string(), summary: z.string().nullable() })
 	),
 	groupIds: z.array(z.string()),
-	// Never the storage key: it is the one thing that locates an object.
+	// Never the storage key.
 	files: z.array(
 		z.object({
 			id: z.string(),
@@ -112,13 +103,11 @@ async function adminShape(db: Db, id: string) {
 	};
 }
 
-/** A document's title per locale: the name a person reads it by. */
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
 
 const TRANSLATED = { required: ['title'], optional: ['summary'] } as const;
 
-/** What `documents.update` names when it waits under review; the tier has its own rule. */
 const REVIEWED = {
 	slug: 'web address',
 	categoryId: 'category',
@@ -139,7 +128,6 @@ async function writeTranslations(
 	}
 }
 
-/** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType: 'document',
@@ -182,8 +170,6 @@ export const createDocumentOp = defineOperation({
 		'Create a draft document in a category and tier, with its title (and summary) per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
 	scope: 'content:write',
-	// A new document is a draft, which no visitor sees, so creating one needs
-	// nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	foreignKeyFields: { document_category_id_document_category_id_fk: 'categoryId' },
@@ -239,10 +225,7 @@ export const updateDocumentOp = defineOperation({
 	},
 	input: updateInput,
 	output: documentAdmin,
-	// On a published document, the tier and the access groups decide who may
-	// read it and on what terms: `nda` to `request` drops the agreement, a
-	// group carries an NDA template. Each is the person's to confirm. A draft
-	// is edited freely, and a public document's groups gate nothing.
+	// On a published document, tier and groups decide who may read it and under which agreement.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -256,7 +239,6 @@ export const updateDocumentOp = defineOperation({
 			.from(document)
 			.where(eq(document.id, input.id));
 		if (row?.status !== 'published') return null;
-		// The groups asked for by slug, so the person reads what they confirm.
 		const asked =
 			input.groupIds.length === 0
 				? []
@@ -280,8 +262,6 @@ export const updateDocumentOp = defineOperation({
 		const tierChanges = input.tier !== current.tier;
 		const groupsChange = current.tier !== 'public' && !sameSet(input.groupIds, current.groupIds);
 		if (!tierChanges && !groupsChange) return 'allowed';
-		// What the person confirms must be exactly what the description says,
-		// so the confirmed change travels alone (see publishOnly).
 		const field = tierChanges ? 'tier' : 'groupIds';
 		const unchanged =
 			input.slug === current.slug &&
@@ -297,7 +277,6 @@ export const updateDocumentOp = defineOperation({
 		}
 		return 'confirm';
 	},
-	// `current` is null for a document that is not published.
 	review: {
 		type: 'documents',
 		when: (input, current) => !!current && changesOf(input, current, REVIEWED).length > 0
@@ -320,16 +299,12 @@ export const updateDocumentOp = defineOperation({
 		const groups = current?.askedGroupSlugs.join(', ') || 'none';
 		return `Set the access groups of the published document ${label} to: ${groups}`;
 	},
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const { slug, categoryId, tier, position, groupIds } = input;
 		await updateDocument(ctx.db, input.id, { slug, categoryId, tier, position });
 		await setDocumentGroups(ctx.db, input.id, groupIds);
-		// Always `document.updated`: publication is `set_status`'s business, and
-		// deriving it here as well would emit `document.published` on a slug edit.
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: 'document.updated',
@@ -406,20 +381,14 @@ export const setDocumentStatus = defineOperation({
 			})
 			.from(document)
 			.where(eq(document.id, input.id))
-			// Locked, as an upload's is: "nothing changes" must still hold when
-			// `run` reads the status, or a change would run unconfirmed.
+			// Locked, so "nothing changes" still holds when `run` reads the status.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
 	},
-	// Publication is the person's decision whichever way it goes: a document
-	// taken down also cuts off every grant holder reading it. The status it
-	// already has changes nothing, so there is nothing to confirm.
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
 	describe: (input, current) => {
 		const label = current?.label ?? input.id;
-		// Publishing a public-tier document opens it to every visitor, which the
-		// person must be able to tell from the wording alone.
 		return input.status === 'published'
 			? current?.tier === 'public'
 				? `Publish the document ${label} to every visitor`
@@ -434,8 +403,6 @@ export const setDocumentStatus = defineOperation({
 		status: z.enum(DOCUMENT_STATUSES)
 	}),
 	output: documentAdmin,
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
@@ -443,14 +410,8 @@ export const setDocumentStatus = defineOperation({
 			.select({ status: document.status })
 			.from(document)
 			.where(eq(document.id, input.id));
-		// The status it already has: nothing is written, and above all no event.
-		// The log is append-only, so "returned to draft" for a document that
-		// never left it would be a wrong row for good.
 		if (row!.status === input.status) return adminShape(ctx.db, input.id);
 		await updateDocument(ctx.db, input.id, { status: input.status });
-		// Publication, archival and the return to draft get their own audit
-		// actions rather than hiding inside document.updated: they are the events
-		// an auditor asks about.
 		await recordEvent(ctx.db, {
 			action:
 				input.status === 'published'
@@ -476,16 +437,11 @@ export const deleteDocumentOp = defineOperation({
 	role: 'approver',
 	scope: 'content:write',
 	destructive: true,
-	// Never needs confirmation: a published document is refused, and what is
-	// left is not visible to anyone.
 	agent: 'allowed',
 	input: byId,
 	output: z.object({ deleted: z.literal(true) }),
 	run: async (ctx, input) => {
-		// The ladder `DOC-TAKEDOWN-IS-DELETE` put on the console, enforced here
-		// rather than only in the markup: a published document must be taken
-		// down before it can be destroyed, because this deletes every stored
-		// file and leaves the audit trail with nothing left to name.
+		// Deleting destroys every stored file, so a published document must be taken down first.
 		const [row] = await ctx.db
 			.select({ status: document.status })
 			.from(document)
@@ -502,7 +458,6 @@ export const deleteDocumentOp = defineOperation({
 				actor: actorToAudit(ctx.actor),
 				ip: ctx.ip,
 				ua: ctx.ua,
-				// Read before the row goes: the event names what was deleted, as it read.
 				name: auditName(await titlesOf(ctx.db, input.id))
 			})
 		);
@@ -512,8 +467,7 @@ export const deleteDocumentOp = defineOperation({
 
 const uploadInput = z.object({
 	documentId: z.string().uuid(),
-	// Checked here rather than in `run`: the pending action's description quotes
-	// it, and a description is read by a person before anything has run.
+	// Checked here, not in `run`: the description quotes it before anything has run.
 	locale: z
 		.string()
 		.refine((value) => getConfig().locales.includes(value), 'not an enabled locale'),
@@ -521,8 +475,6 @@ const uploadInput = z.object({
 	contentBase64: z.base64(),
 	validFrom: optionalDate,
 	validUntil: optionalDate,
-	// The server sets it on an upload that waits (`pinUpdatedAt`); an agent may send it
-	// too, and it must match the document's current version or the call is a conflict.
 	expectedUpdatedAt: expectedUpdatedAt.optional()
 });
 
@@ -534,12 +486,8 @@ type CheckedUpload = {
 };
 
 /**
- * The verdicts on uploads in flight, by their parsed input. An agent's upload
- * is judged before its mode is decided, because a pending action stores its
- * input: unjudged, any bytes sent to a published document would be kept. `run`
- * needs the same verdict, and is handed the same input object, so the file is
- * decoded and parsed once per call. A confirmed upload is parsed from the
- * stored input, a new object, and is judged again under the limits of the day.
+ * Keyed by the parsed input, which `run` receives as the same object, so a file is judged once.
+ * Judged before the mode: a pending action stores its input, whatever the bytes are.
  */
 const checkedUploads = new WeakMap<object, Promise<CheckedUpload>>();
 
@@ -561,8 +509,6 @@ async function checkUpload(input: z.infer<typeof uploadInput>): Promise<CheckedU
 			maxBytes: config.maxUploadBytes,
 			allowedTypes: ['application/pdf']
 		});
-		// Bytes are not what watermarking costs, pages are (readPdfPageCount):
-		// refused before storage, and the count it read is kept on the file.
 		const pageCount = await readPdfPageCount(
 			bytes,
 			config.maxPdfPages,
@@ -585,19 +531,13 @@ export const uploadDocumentFile = defineOperation({
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
-	// A new version of a published document is what its readers download from
-	// then on, so an agent's waits for its person, as deleting one does. A
-	// draft's or an archived one's is uploaded freely.
 	current: async (ctx, input) => {
-		// Before the row is locked: reading a PDF is the slow part.
+		// Before the row is locked: reading a PDF is slow.
 		await checkedUpload(input);
 		const [row] = await ctx.db
 			.select({ slug: document.slug, status: document.status, updatedAt: document.updatedAt })
 			.from(document)
 			.where(eq(document.id, input.documentId))
-			// Locked, as a delete's is: a publish must not slip in between the
-			// decision and the upload. Held through the storage write, which only
-			// an agent's call pays; the console decides no mode.
 			.for('update');
 		if (!row) return null;
 		return {
@@ -608,8 +548,6 @@ export const uploadDocumentFile = defineOperation({
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
 	describe: (input, current) =>
 		`Upload ${baseName(input.filename)} as the new ${input.locale} file of the published document ${current?.label ?? input.documentId}`,
-	// The name the description quotes is read with this version (see
-	// controls.delete).
 	pin: pinUpdatedAt,
 	input: uploadInput,
 	output: z.object({
@@ -623,8 +561,7 @@ export const uploadDocumentFile = defineOperation({
 			.select({ id: document.id })
 			.from(document)
 			.where(eq(document.id, input.documentId));
-		// Before anything is stored, and without a lock: a document that is not
-		// there must not leave an object behind for nothing to name.
+		// Before anything is stored, or a missing document would leave an orphaned object.
 		if (!owner) throw new OpError('not_found');
 
 		const { pageCount, ...file } = await checkedUpload(input);
@@ -632,8 +569,7 @@ export const uploadDocumentFile = defineOperation({
 		const storage = getStorage();
 		const stored = await storage.put(newStorageKey(), file.bytes);
 		try {
-			// Locked only now, so a slow write to storage never holds the row. A
-			// document deleted since the check above is `not_found` all the same.
+			// Locked only now, so a slow storage write never holds the row.
 			if (input.expectedUpdatedAt) {
 				await lockCurrent(ctx.db, document, input.documentId, input.expectedUpdatedAt);
 			} else {
@@ -680,11 +616,7 @@ export const uploadDocumentFile = defineOperation({
 				.where(eq(documentFile.id, fileId));
 			return { fileId, version: row!.version, sizeBytes: stored.size, pageCount };
 		} catch (cause) {
-			// The row and its event roll back with the transaction; the object
-			// is outside it, and would otherwise sit in storage with nothing
-			// naming it. A failure at COMMIT, after this returns, or of a
-			// confirmation around this operation, leaves it unnamed all the
-			// same: the storage sweep collects it once it is a day old.
+			// The object is outside the transaction and would not roll back.
 			await storage.delete(stored.key).catch(() => {});
 			throw cause;
 		}
@@ -716,8 +648,7 @@ export const deleteDocumentFileOp = defineOperation({
 				and(eq(documentFile.documentId, document.id), eq(documentFile.id, input.fileId))
 			)
 			.where(eq(document.id, input.documentId))
-			// The document only: the file side of an outer join cannot be locked,
-			// and the document's status is what the mode is decided from.
+			// Postgres cannot lock the nullable side of an outer join.
 			.for('update', { of: document });
 		if (!row) return null;
 		return {
@@ -725,17 +656,11 @@ export const deleteDocumentFileOp = defineOperation({
 			label: named(await titlesOf(ctx.db, input.documentId), ctx.locale, row.slug)
 		};
 	},
-	// Only a published document's files are in front of visitors; a draft's or
-	// an archived one's are edited freely.
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
-	// Names the file, so the person confirming sees which of the document's
-	// versions goes, not only that one does.
 	describe: (input, current) =>
 		current?.locale
 			? `Delete the ${current.isCurrent ? 'current ' : ''}${current.locale} file (version ${current.version}) of the published document ${current.label}`
 			: `Delete a file of the published document ${current?.label ?? input.documentId}`,
-	// The document's version, not a file's: a file has none, and the name the
-	// description names is the document's (see controls.delete).
 	pin: pinUpdatedAt,
 	input: z.object({
 		documentId: z.string().uuid(),

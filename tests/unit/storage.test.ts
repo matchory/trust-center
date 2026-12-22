@@ -35,8 +35,6 @@ storageContract('local storage', () => storage);
 
 describe('local storage listing', () => {
 	it('lists only what has the shape of a key, in key order', async () => {
-		// A file an operator left in the volume is not the store's to report,
-		// and so never the sweep's to delete.
 		const own = await mkdtemp(join(tmpdir(), 'tc-storage-list-'));
 		const local = createLocalStorage(own);
 		const keys = [newStorageKey(), newStorageKey(), newStorageKey()].sort();
@@ -55,8 +53,6 @@ describe('local storage listing', () => {
 
 describe('discardObjects', () => {
 	it('tries every key, and a store that refuses fails nothing', async () => {
-		// Called after the rows' transaction committed: the deletion has
-		// happened, and what the store leaves is the sweep's.
 		const tried: string[] = [];
 		const refusing: StorageAdapter = {
 			...storage,

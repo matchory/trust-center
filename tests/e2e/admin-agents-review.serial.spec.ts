@@ -13,8 +13,7 @@ import { createPendingAction } from '../../src/lib/server/ops/pending';
 import { reviewedTypes, setReviewedTypes } from '../../src/lib/server/ops/review';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 
-// Serial, not an `app` spec: the review setting is global, and an agent's edit
-// in a parallel spec would start waiting while it is on.
+// Serial: the review setting is global and would make an agent's edit in a parallel spec wait.
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");

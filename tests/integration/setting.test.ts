@@ -32,16 +32,7 @@ afterAll(async () => {
 	await close();
 });
 
-// Half the cases here assert on the *absence* of a key — the state a fresh
-// deployment is in — and `setting` is a single global table with no per-test
-// axis to scope by. `nda-grants.test.ts` leaves `nda.default_template_id`
-// behind, and Vitest's sequencer does not order files alphabetically, so
-// whether that row is present when this file runs is a property of file
-// ordering rather than of anything this file does. That is the whole of the
-// intermittency: run after nda-grants and "has no default template" fails;
-// run before it, or behind a file that clears the table, and it passes.
-// Establish the precondition instead of inheriting it, the same clean slate
-// subscription-notify.test.ts takes for the same reason.
+// Other files leave rows in this global table, and half the cases assert an absent key.
 beforeEach(async () => {
 	await db.delete(schema.setting);
 });
@@ -76,9 +67,6 @@ describe('nda settings', () => {
 	});
 
 	it('falls back rather than throwing on a malformed stored value', async () => {
-		// Reachable only by editing the table by hand, and a malformed value must
-		// not take the decision page down with it — the same rule defaultGrantDays
-		// already follows.
 		await db
 			.insert(setting)
 			.values({ key: ACCEPTANCE_SCOPE_SETTING_KEY, value: 'everyone' })
@@ -92,9 +80,7 @@ describe('nda settings', () => {
 	});
 
 	it('round-trips a chosen default template, and clears it back to none', async () => {
-		// `null` deletes the row rather than storing a JSON null: drizzle maps a JS
-		// `null` parameter to SQL NULL for any column type, which the `value` NOT
-		// NULL column rejects. Regression coverage for that, not in the brief.
+		// Drizzle maps `null` to SQL NULL, which the column rejects, so it deletes the row.
 		const templateId = await createTemplate(db, { slug: 'settings-default-template' });
 
 		try {

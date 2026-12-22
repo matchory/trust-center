@@ -20,9 +20,6 @@ describe('renderTemplate', () => {
 	});
 
 	it('renders every declared template in every served locale', () => {
-		// A template added without its German string is a defect that ships
-		// silently otherwise — the fallback is an English mail to a German
-		// prospect, which is exactly what spec §7 exists to prevent.
 		for (const id of MAIL_TEMPLATES) {
 			for (const locale of ['de', 'en'] as const) {
 				const rendered = renderTemplate(id, locale, SAMPLE);
@@ -34,7 +31,6 @@ describe('renderTemplate', () => {
 	});
 
 	it('substitutes every placeholder it is given', () => {
-		// A leftover {placeholder} in a sent mail is visible to the recipient.
 		for (const id of MAIL_TEMPLATES) {
 			for (const locale of ['de', 'en'] as const) {
 				const rendered = renderTemplate(id, locale, SAMPLE);
@@ -46,9 +42,6 @@ describe('renderTemplate', () => {
 	});
 
 	it('tells an approved requester with an outstanding agreement where to go next', () => {
-		// `request_approved` says access is ready. Under this phase an approval
-		// sometimes means one step remains, and the two land the reader in
-		// different places — so they are two templates, not one with a clause.
 		const rendered = renderTemplate('request_acceptance_required', 'en', {
 			url: 'https://trust.example/en/access',
 			documentCount: 3,
@@ -69,8 +62,6 @@ describe('renderTemplate', () => {
 	});
 
 	it('writes dates the way the mail language writes them', () => {
-		// The payload holds an ISO day; "endet am 2026-12-01" was what German
-		// recipients read before the renderer formatted it.
 		expect(renderTemplate('grant_expiring', 'de', SAMPLE).text).toContain('01.12.2026');
 		expect(renderTemplate('grant_expiring', 'en', SAMPLE).text).toContain('Dec 1, 2026');
 		expect(renderTemplate('grant_expiring', 'en', SAMPLE).text).not.toContain('2026-12-01');
@@ -112,9 +103,6 @@ describe('subscription templates', () => {
 		expect(mail.text).toContain('https://trust.example/de/subscribe/manage?token=xyz');
 	});
 
-	// The label is chosen here rather than by the notify job, so it renders in
-	// the row's locale at send time — and a correction to the wording reaches
-	// mail that is already queued.
 	it('labels an item that fell back to another language', () => {
 		const mail = renderTemplate('subscription_notice', 'de', {
 			url: 'https://trust.example/de/subscribe/manage?token=xyz',
@@ -138,9 +126,6 @@ describe('subscription templates', () => {
 		expect(mail.text).toContain('Nur Deutsch (only available in German)');
 	});
 
-	// P4.4: this template exists so the confirmed case is indistinguishable from
-	// the other two, and it carries the manage link because that is the recovery
-	// path for a subscriber who has lost every mail we sent.
 	it('renders the already-subscribed mail with the manage link', () => {
 		const mail = renderTemplate('subscription_already', 'de', {
 			url: 'https://trust.example/de/subscribe/manage?token=xyz'

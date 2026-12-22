@@ -11,12 +11,8 @@
 
 	let { data }: PageProps = $props();
 
-	// An evidence link always points at the unfiltered documents page, so the
-	// row it names is there whatever filter the visitor last used.
 	let documentsPath = $derived(localizePath('/documents', data.locale));
 
-	// Below 900px the evidence column moves under the description, where a
-	// narrow register has room for it (the home page's split, by the same rule).
 	const WIDE = REGISTER_WIDE;
 </script>
 

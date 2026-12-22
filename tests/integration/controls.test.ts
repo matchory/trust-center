@@ -110,8 +110,6 @@ describe('control repository', () => {
 		const groups = await listPublicControlGroups(db, { locale: 'de', defaultLocale: 'de' });
 		const evidence = groups[0]?.controls[0]?.evidence ?? [];
 
-		// A control may cite a gated document internally, but the portal must
-		// not name one: it would leak both its existence and its title.
 		expect(evidence.map((item) => item.slug)).toEqual(['soa']);
 	});
 

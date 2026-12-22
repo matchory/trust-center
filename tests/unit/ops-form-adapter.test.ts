@@ -8,7 +8,7 @@ import {
 } from '../../src/lib/server/ops/adapters/form';
 import { OpError } from '../../src/lib/server/ops/errors';
 
-// The runner needs a database; the adapter's own mapping of what it throws does not.
+// The runner needs a database; mapping what it throws does not.
 const refusal = vi.hoisted(() => ({ cause: undefined as unknown }));
 vi.mock('../../src/lib/server/ops/run', () => ({
 	runOperation: async () => {
@@ -25,9 +25,6 @@ function thrown(fn: () => unknown): unknown {
 	throw new Error('expected a throw');
 }
 
-// The console keeps its failure shapes when its actions move onto operations
-// (operations spec §Transports): pages read `form.field`, `form.locale` and
-// `form.message`, and nothing about them may change.
 describe('formFailure maps each OpError code to the console’s failure shape', () => {
 	it('invalid → 400 naming the top-level field, and the locale for a translation', () => {
 		expect(formFailure(new OpError('invalid', { field: 'evidence.0' }), 'slug')).toMatchObject({

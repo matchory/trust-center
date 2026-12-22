@@ -7,15 +7,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { control, controlGroup, servicePrincipal } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
-/**
- * A service principal syncs content over HTTP, set up through the console and
- * then driven with an `APIRequestContext` alone. This project's server has
- * API_ENABLED (and MCP_ENABLED, which the percent-escape check below needs).
- *
- * Principals are never deleted, so this file disables the one it registers.
- * Only a handful of tokens are fetched: a token's issuance is audited and, in
- * time, limited.
- */
+/** Principals are never deleted, so the one registered here is disabled afterwards. */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 
@@ -109,8 +101,7 @@ test('a secret client gets a token, creates a control and publishes it', async (
 	expect(token).toMatch(/^tct_/);
 	const bearer = { authorization: `Bearer ${token}` };
 
-	// `not_applicable` is outside SHOWN_CONTROL_STATUSES, so even published the
-	// row never reaches the portal the serial specs count.
+	// `not_applicable` is never shown, so this row cannot reach the portal the serial specs count.
 	const created = await request.post('/api/v2/controls', {
 		headers: bearer,
 		data: { slug: `svc-${randomUUID().slice(0, 8)}`, groupId, status: 'not_applicable' }
@@ -129,7 +120,6 @@ test('a secret client gets a token, creates a control and publishes it', async (
 			evidence: []
 		}
 	});
-	// A principal's publish is done at once, never queued for a person.
 	expect(publish.status()).toBe(200);
 	const [after] = await db
 		.select({ published: control.published })
@@ -141,7 +131,6 @@ test('a secret client gets a token, creates a control and publishes it', async (
 	await gotoAdmin(page, '/en/admin/audit?action=control.published');
 	await expect(page.getByText(clientName).first()).toBeVisible();
 
-	// Written by the calls above, not by the token request.
 	await gotoAdmin(page, `/en/admin/api-clients/${principalId}`);
 	await expect(page.getByTestId('api-client-last-call')).toHaveText(/^Last call: \S.*\d/);
 });
@@ -188,9 +177,6 @@ test('no escaped path or pending action opens to a principal', async ({ request 
 	expect(pending.status()).toBe(403);
 });
 
-// A principal's token is no console session, whatever its scopes: the hook
-// refuses a write to an admin route without one, and decides by the route as
-// well as by the path, so a percent-escaped segment is refused too.
 test('a principal token cannot drive the console', async ({ request }) => {
 	const issued = await request.post('/auth/oauth/token', {
 		headers: { authorization: basic() },
@@ -198,11 +184,8 @@ test('a principal token cannot drive the console', async ({ request }) => {
 	});
 	const { access_token: token, scope } = await issued.json();
 	expect(scope).toBe('content:read content:write content:publish');
-	// Same-origin, so the refusal is the missing session and not the
-	// cross-site form check.
+	// Same-origin, so the missing session is what refuses it.
 	const headers = { authorization: `Bearer ${token}`, origin: base(), accept: 'text/html' };
-	// By the names this case sends: other files register clients in
-	// parallel workers, so a table-wide count would race them.
 	const name = `escalated-${randomUUID().slice(0, 8)}`;
 	const attempts: { path: string; form: Record<string, string> }[] = [
 		{ path: '/en/admin/api-clients/new?/create', form: { name, scopes: 'content:read' } },
@@ -211,8 +194,6 @@ test('a principal token cannot drive the console', async ({ request }) => {
 	];
 	for (const { path, form } of attempts) {
 		const response = await request.post(path, { headers, form, maxRedirects: 0 });
-		// The hook sends a write without a staff session to sign in, as a 303
-		// for a browser's form post (as `{"type":"redirect"}` for an enhanced one).
 		expect(response.status(), path).toBe(303);
 		expect(response.headers()['location'], path).toBe('/auth/sso/login');
 	}

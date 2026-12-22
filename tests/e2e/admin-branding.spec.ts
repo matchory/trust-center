@@ -14,8 +14,7 @@ let closeDb: () => Promise<void>;
 let hadRow = false;
 let previous: unknown;
 
-// The branding setting is global and other specs read it, so what was there is
-// put back whether or not the tests below pass.
+// The branding setting is global and other specs read it.
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
 	const [row] = await db.select().from(setting).where(eq(setting.key, 'branding'));
@@ -33,22 +32,16 @@ test.afterAll(async () => {
 });
 
 test('the contrast readout answers as the operator picks a colour', async ({ page }) => {
-	// §9.6's one new mechanism, and §2.4's reason for it: an operator choosing a
-	// brand colour cannot see that it fails on their own portal until somebody
-	// with low vision cannot read it.
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/settings/branding');
 
 	const readout = page.getByTestId('branding-contrast');
 	await expect(readout).toBeVisible();
 
-	// Near-black on the default light surface passes comfortably.
 	await page.getByTestId('branding-primary-color').fill('#111111');
 	await expect(readout).toHaveAttribute('data-passes', 'true');
 	await expect(readout).toContainText(':1');
 
-	// A pale yellow cannot carry text on white, and the readout has to say so
-	// rather than showing a number nobody reads.
 	await page.getByTestId('branding-primary-color').fill('#ffee88');
 	await expect(readout).toHaveAttribute('data-passes', 'false');
 });
@@ -63,15 +56,10 @@ test('discard returns the form to what is saved', async ({ page }) => {
 
 	await page.getByTestId('branding-discard').click();
 
-	// A navigation, not a client-side reset: what comes back is the server's
-	// answer, which is the only thing that can be trusted to be what is saved.
 	await expect(page.getByTestId('branding-organization-name')).toHaveValue(saved);
 });
 
 test('the page says what branding does not affect', async ({ page }) => {
-	// The load-bearing half of §9.6's static copy. It is true only while the
-	// console's accent is a `--ui-` token and the operator's is `--tc-`, which
-	// `tests/unit/theme-tokens.test.ts` is what actually enforces.
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/settings/branding');
 
@@ -87,7 +75,6 @@ test('a colour that no text can sit on is refused, and nothing is saved', async 
 	await page.getByTestId('branding-ink-color').fill('#707070');
 	await page.getByTestId('branding-save').click();
 
-	// The refusal arrives; its absence of a success line proves nothing.
 	await expect(page.getByTestId('branding-issue-actionColor')).toBeVisible();
 	await expect(page.getByTestId('branding-saved')).toHaveCount(0);
 
@@ -125,8 +112,6 @@ test('saving twice keeps every theme field', async ({ page }) => {
 	await page.getByTestId('branding-save').click();
 	await expect(page.getByTestId('branding-saved')).toBeVisible();
 
-	// A second save from a fresh load, touching nothing: what the form shows is
-	// what the first save stored, and the second must not reset any of it.
 	await gotoAdmin(page, '/de/admin/settings/branding');
 	await page.getByTestId('branding-save').click();
 	await expect(page.getByTestId('branding-saved')).toBeVisible();
@@ -141,7 +126,6 @@ test('saving twice keeps every theme field', async ({ page }) => {
 		vulnerabilityPolicyUrl: 'https://acme.example/policy',
 		statusPageUrl: 'https://status.acme.example'
 	});
-	// The date shown is the file's Expires: a year after the save just made.
 	const savedAt = (row?.value as { savedAt: string }).savedAt;
 	const expiryYear = new Date(savedAt).getUTCFullYear() + 1;
 	await expect(page.getByTestId('branding-security-expires')).toContainText(String(expiryYear));
@@ -151,7 +135,6 @@ test('the preview opens the portal home in a new tab', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/settings/branding');
 
-	// A new tab, so unsaved edits on this page survive looking at the portal.
 	const preview = page.getByTestId('branding-preview');
 	await expect(preview).toHaveAttribute('href', /^\/de\/?$/);
 	await expect(preview).toHaveAttribute('target', '_blank');

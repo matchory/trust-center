@@ -2,7 +2,6 @@ import { isRedirect } from '@sveltejs/kit';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { applyHandleEnv } from '../helpers/hooks';
 
-// Each answer here arrives before any database work, so none is needed.
 beforeAll(applyHandleEnv);
 
 const routes = {

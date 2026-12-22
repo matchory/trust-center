@@ -6,11 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The subprocessor operations (operations spec §Operations): the console's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check and the agent modes the console never needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -229,8 +224,6 @@ describe('subprocessor operations', () => {
 		});
 	});
 
-	// The portal renders it as an href, and an agent may edit it on a
-	// published row without confirmation.
 	it('a dpaUrl that is not http or https is invalid on dpaUrl', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));
@@ -276,9 +269,6 @@ describe('subprocessor operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -370,7 +360,6 @@ describe('subprocessor operations', () => {
 		})) as AdminSubprocessor;
 		expect(ended).toMatchObject({ endedAt: '2026-01-31', published: true });
 
-		// A changed date is the same decision.
 		const moved = (await caught(
 			run(
 				'subprocessors.update',
@@ -380,7 +369,6 @@ describe('subprocessor operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(moved).toMatchObject({ code: 'confirmation_required' });
 
-		// And back: clearing it is too.
 		const cleared = (await caught(
 			run('subprocessors.update', agent, updateInput(ended, { published: true, endedAt: null }))
 		)) as { code: string; pendingActionId: string };
@@ -491,8 +479,6 @@ describe('subprocessor operations', () => {
 		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
 			published: true
 		});
-		// A confirmed delete is audited as the person's, naming the agent and the
-		// surface that confirmed (operations spec §Agent modes).
 		const { confirmPendingAction, db } = await modules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -525,8 +511,6 @@ describe('subprocessor operations', () => {
 			updateInput(published, { published: true, name: junk })
 		)) as AdminSubprocessor;
 
-		// A version the agent sends must be the current one: a made-up one is a
-		// conflict, not a request. Sent none, the server's own read is pinned.
 		expect(
 			await caught(
 				run('subprocessors.delete', agent, {
@@ -571,8 +555,6 @@ describe('subprocessor operations', () => {
 		expect(await events('subprocessor.deleted', created.id)).toHaveLength(0);
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
 	it('names, a position and a DPA address beyond their bounds are invalid', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));
@@ -604,9 +586,6 @@ describe('subprocessor operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a
-// subprocessor is created from its name, and every sentence about it quotes
-// the name.
 describe('a subprocessor is named by its name', () => {
 	const unique = () => `Hetzner Cloud ${randomUUID().slice(0, 8)}`;
 	const create = (actor: Actor, name: string, extra: Record<string, unknown> = {}) =>

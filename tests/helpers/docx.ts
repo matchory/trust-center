@@ -18,12 +18,6 @@ const RELS =
 	'<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
 	'</Relationships>';
 
-/**
- * A minimal but genuinely valid .docx — three parts in a ZIP. Written by hand
- * rather than with a library because the alternative is a binary fixture nobody
- * can read in a diff, and because a DOCX is only a ZIP of three XML files when
- * nothing in it is styled beyond a heading.
- */
 export function docxWith(paragraphs: readonly { text: string; heading?: boolean }[]): Uint8Array {
 	const body = paragraphs
 		.map((paragraph) => {
@@ -55,7 +49,6 @@ interface ZipEntry {
 	data: Buffer;
 }
 
-/** Store-only ZIP: no compression, so there is no deflate stream to get wrong. */
 function zipStored(entries: readonly ZipEntry[]): Uint8Array {
 	const locals: Buffer[] = [];
 	const centrals: Buffer[] = [];

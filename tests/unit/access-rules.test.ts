@@ -30,8 +30,6 @@ describe('patternMatches', () => {
 	it('matches a leading wildcard against subdomains only', () => {
 		expect(patternMatches('*.acme.example', 'eu.acme.example')).toBe(true);
 		expect(patternMatches('*.acme.example', 'a.b.acme.example')).toBe(true);
-		// The bare domain is NOT a subdomain of itself. An operator wanting both
-		// writes both rules, which is visible; inferring it is not.
 		expect(patternMatches('*.acme.example', 'acme.example')).toBe(false);
 	});
 
@@ -40,7 +38,6 @@ describe('patternMatches', () => {
 	});
 
 	it('does not treat the wildcard as a substring match', () => {
-		// The failure that would quietly hand documents to a lookalike domain.
 		expect(patternMatches('*.acme.example', 'evilacme.example')).toBe(false);
 	});
 
@@ -61,8 +58,6 @@ describe('candidatePatterns', () => {
 		expect(candidatePatterns('')).toEqual([]);
 	});
 
-	// Three levels would pass a matcher that stopped climbing after two
-	// wildcards; a fact asserted high in a deep tree is the case that loses.
 	it('climbs every level of a deep domain', () => {
 		expect(candidatePatterns('a.b.c.acme.example')).toEqual([
 			'a.b.c.acme.example',
@@ -73,9 +68,6 @@ describe('candidatePatterns', () => {
 		]);
 	});
 
-	// The list is one bound parameter per label, each a suffix of the domain,
-	// so its size is quadratic in an address nobody capped. 253 is the longest
-	// name DNS admits and the longest pattern `/api/v1/facts` stores.
 	it('offers nothing for a domain longer than a DNS name', () => {
 		const longest = `${'a.'.repeat(123)}example`;
 		expect(longest).toHaveLength(253);
@@ -84,10 +76,7 @@ describe('candidatePatterns', () => {
 		expect(candidatePatterns(`a.${longest}`)).toEqual([]);
 	});
 
-	// The property `labelIdsForDomain` rests on: the SQL may only narrow, so
-	// every pattern `patternMatches` accepts must be a candidate. Checked over
-	// every pairing of a set that includes the cases the matcher distinguishes
-	// — bare against wildcard, lookalike suffixes, case, and a leading dot.
+	// The SQL may only narrow, so every pattern `patternMatches` accepts has to be a candidate.
 	it('contains every pattern patternMatches accepts', () => {
 		const domains = [
 			'acme.example',
@@ -121,9 +110,6 @@ describe('candidatePatterns', () => {
 });
 
 describe('labelIdsForDomain', () => {
-	// A database that fails on any use: the refusal has to come before the
-	// query, or an over-long address still costs a statement with hundreds of
-	// parameters.
 	const unreachable = {
 		select: () => {
 			throw new Error('queried');
@@ -156,8 +142,6 @@ describe('matchRule', () => {
 	});
 
 	it('breaks a priority tie in favour of the more specific pattern', () => {
-		// Otherwise the outcome depends on row order, which is not a decision
-		// anybody made and would change under an unrelated reindex.
 		const matched = matchRule(
 			[
 				rule({ pattern: '*.acme.example', priority: 100, action: 'review' }),
@@ -195,10 +179,6 @@ describe('matchRule', () => {
 
 describe('decideFromRules', () => {
 	it('defaults to review when no rule matches', () => {
-		// The safe default: an unknown domain reaches a human, never a document.
-		// Phase 2 returned a `request` ceiling here; a set makes "review,
-		// granting nothing by pattern" expressible, which is what an unknown
-		// domain deserves.
 		const decision = decideFromRules([], 'stranger.example', []);
 
 		expect(decision.action).toBe('review');
@@ -222,11 +202,7 @@ describe('decideFromRules', () => {
 	});
 
 	it('keeps both tiers now that the phase honours them', () => {
-		// `nda` used to be dropped here, because nothing could record an
-		// acceptance. It is kept now — what stops a pattern match handing out
-		// gated documents is `scopeNeedsAHuman` in verify.ts, which sends a
-		// blanket carrying an agreement to a person instead of dropping the tier
-		// and quietly granting the rest.
+		// `scopeNeedsAHuman`, not this function, sends a blanket carrying an agreement to a person.
 		const decision = decideFromRules(
 			[rule({ pattern: 'acme.example', action: 'auto_approve', tiers: ['request', 'nda'] })],
 			'acme.example',
@@ -255,7 +231,6 @@ describe('RULE_PATTERN', () => {
 	});
 
 	it('rejects patterns that could never match anything', () => {
-		// Rejected at entry rather than discovered at decision time.
 		for (const pattern of ['*', '*.example', 'acme', '*acme.example', '', '.acme.example']) {
 			expect(RULE_PATTERN.test(pattern), pattern).toBe(false);
 		}
@@ -263,10 +238,7 @@ describe('RULE_PATTERN', () => {
 });
 
 describe('RULE_PATTERN containment (spec §12.2)', () => {
-	// Not a style rule. A catch-all pattern would let one rule fire for every
-	// domain, and a leaked `facts:write` token could then reach any domain by
-	// asserting a label — the containment the inbound API's §12.2 leans on is
-	// exactly "an operator must have written a rule for this domain first".
+	// A catch-all would let a leaked `facts:write` token reach any domain by asserting a label.
 	it('rejects every catch-all shape', () => {
 		for (const pattern of ['*', '*.', '*.example', 'example', '.example', '*.*', '**.example']) {
 			expect(RULE_PATTERN.test(pattern)).toBe(false);

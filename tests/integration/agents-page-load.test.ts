@@ -6,11 +6,6 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The Agents page puts the text a pending `agreements.set_body` would write in
- * front of the person deciding it: the description names the version, and
- * what requesters would sign is the text itself.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -86,7 +81,6 @@ it('returns the proposed text per locale for a pending set_body, and for nothing
 	const setBody = await createPendingAction(db, {
 		grantId,
 		operation: 'agreements.set_body',
-		// As the operation parsed it: an empty locale is one it leaves unchanged.
 		input: {
 			versionId: randomUUID(),
 			expectedUpdatedAt: new Date().toISOString(),

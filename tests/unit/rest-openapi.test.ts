@@ -47,7 +47,6 @@ describe('the OpenAPI document', () => {
 		expect(described.sort()).toEqual(
 			[
 				...REST_BINDINGS.map((binding) => `${binding.method} ${binding.path}`),
-				// The endpoints that are no operations, described by hand.
 				'GET /activity',
 				'GET /facts',
 				'PUT /facts'
@@ -90,7 +89,6 @@ describe('the OpenAPI document', () => {
 		const update = at('put', '/controls/{id}') as unknown as Record<string, unknown>;
 		expect(update.security).toEqual([{ oauth: ['content:write'] }, { bearer: [] }]);
 		expect(update['x-strong-scope']).toBe('content:publish');
-		// No principal may mark a review: an empty list, not a scope.
 		const reviewed = at('post', '/answers/{id}/review') as unknown as Record<string, unknown>;
 		expect(reviewed.security).toEqual([{ oauth: [] }]);
 		expect(reviewed).not.toHaveProperty('x-strong-scope');
@@ -128,7 +126,6 @@ describe('the OpenAPI document', () => {
 		expect(schema.properties).not.toHaveProperty('filename');
 		expect(schema.properties).not.toHaveProperty('documentId');
 		expect(schema.required).toContain('file');
-		// A text part cannot carry null: a missing one is read as null.
 		expect(schema.required).not.toContain('validFrom');
 		expect(schema.required).not.toContain('validUntil');
 	});

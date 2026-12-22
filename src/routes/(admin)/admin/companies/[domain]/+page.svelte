@@ -23,7 +23,6 @@
 			<DescriptionList>
 				{#each data.detail.requesters as person (person.id)}
 					<dt>
-						<!-- Requester pages are admin only. -->
 						{#if data.staff.role === 'admin'}
 							<a
 								href={localizePath(`/admin/requesters/${person.id}`, data.locale)}
@@ -64,14 +63,7 @@
 			<EmptyState message={m.admin_company_empty()} />
 		{:else}
 			<DescriptionList>
-				<!-- Keyed on the requester too: `at` truncates to milliseconds, so two
-				     people at one company downloading one document in the same
-				     millisecond produced a duplicate key, which Svelte 5 throws on.
-				     On the document's id, not its name: two documents may share a
-				     title, and "Download all" records every file at one `at`.
-				     The time is the whole point of this panel (spec §4: which
-				     documents, and *when*), so it is rendered to the second — two
-				     downloads on one day must not read as one. -->
+				<!-- All three parts: "Download all" records every file at one `at`, and Svelte throws on a duplicate key. -->
 				{#each data.detail.downloads as download (`${download.requesterId}-${download.documentId}-${download.at.toISOString()}`)}
 					<dt>{download.slug}</dt>
 					<dd>

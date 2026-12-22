@@ -25,43 +25,20 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The list, create, update and delete operations of a kind of category (FAQ
- * categories, document categories, control groups), one to one with its
- * console page, so their audit events are the console's events. A category has
- * no published state, so every operation is open to an agent unless its type
- * is under review; what nobody may do is delete one that still holds anything.
- */
 export interface CategoryKind {
-	/** The operations' prefix, permanent: `answer_categories`. */
+	/** Permanent. */
 	plural: string;
-	/** The audit subject and action prefix, permanent: `answer_category`. */
+	/** Permanent. */
 	type: string;
-	/** What a person calls one, and many: `FAQ category`, `FAQ categories`. */
 	noun: string;
 	nouns: string;
-	/** The word a refusal to delete uses for one: `category`, `group`. */
 	short: string;
 	store: CategoryStore;
-	/**
-	 * What a category holds, which a delete must refuse: the column naming the
-	 * category, and the word for them. Checked under a lock rather than left to
-	 * the foreign key, because two of the three cascade.
-	 */
+	/** Checked under a lock, not left to the foreign key: two of the three cascade. */
 	holds: { column: PgColumn; word: string };
-	/** Renaming a category that holds a published item changes a heading visitors read. */
 	review: { type: ReviewType; published: SQL };
-	/** A control group carries a description per locale beside its name. */
 	description: boolean;
-	/**
-	 * Whether a name in the default locale is required, on create and on
-	 * update alike, so that name can never be emptied. The portal's document
-	 * list skips a document category with none for every visitor whose language
-	 * it has no name in either, while the request page still offers its
-	 * documents. The FAQ falls back to a name in any locale, and keeps the rule
-	 * so its headings are in the deployment's language wherever one was given.
-	 * Control groups have no such rule.
-	 */
+	/** The portal skips a document category that has no name in the reader's or the default locale. */
 	requireDefaultName: boolean;
 }
 
@@ -92,7 +69,6 @@ export function categoryOperations(kind: CategoryKind) {
 		return toShape(row);
 	}
 
-	/** The audit fields every event of an operation carries besides its meta. */
 	const audited = (ctx: OpContext, id: string) => ({
 		actor: actorToAudit(ctx.actor),
 		subjectType: kind.type,
@@ -101,7 +77,6 @@ export function categoryOperations(kind: CategoryKind) {
 		ua: ctx.ua
 	});
 
-	/** A locale with an empty name is skipped; one with a name is written. */
 	const readNames = (translations: Record<string, Record<string, string>>) =>
 		readTranslationInput(translations, {
 			required,
@@ -181,7 +156,6 @@ export function categoryOperations(kind: CategoryKind) {
 		input: z.object({
 			id: z.string().uuid(),
 			expectedUpdatedAt,
-			// Omitted is unchanged: the console's form has no position input.
 			position: positionField.optional(),
 			translations: translationsInput
 		}),
@@ -253,11 +227,8 @@ export function categoryOperations(kind: CategoryKind) {
 		input: z.object({ id: z.string().uuid() }),
 		output: z.object({ deleted: z.literal(true) }),
 		run: async (ctx, input) => {
-			// Locked first: inserting what a category holds takes a key-share lock on
-			// it, so nothing can arrive between the check and the delete. Checked
-			// here rather than left to the foreign key, because a document's and a
-			// control's cascade: deleting a non-empty category would destroy them,
-			// published ones included, and write no event for any.
+			// Locked first: an insert into the category takes a key-share lock, so nothing arrives before the
+			// delete.
 			const table = store.table as PgTable & typeof store.table;
 			const [row] = await ctx.db
 				.select({ id: store.table.id })
@@ -278,9 +249,7 @@ export function categoryOperations(kind: CategoryKind) {
 				});
 			}
 
-			// Read before the row goes: the event names what was deleted, as it read.
 			const name = auditName(await namesOf(ctx.db, store.key, store.translations.name, input.id));
-			// Only a row that went is recorded: the log is append-only.
 			if (!(await store.delete(ctx.db, input.id))) throw new OpError('not_found');
 			await recordEvent(ctx.db, {
 				action: `${kind.type}.deleted`,

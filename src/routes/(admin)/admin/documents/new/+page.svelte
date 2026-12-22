@@ -33,8 +33,6 @@
 		<Input data-testid="document-title" name="title.{data.defaultLocale}" required />
 	</Field>
 
-	<!-- The one way this field fails: the category was deleted after the page
-	     loaded, and the operation names the field (`foreignKeyFields`). -->
 	<Field
 		label={m.admin_category()}
 		error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}

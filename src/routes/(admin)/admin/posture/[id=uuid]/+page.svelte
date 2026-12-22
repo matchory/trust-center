@@ -41,21 +41,15 @@
 			url: m.admin_posture_link_url()
 		})[kind];
 
-	// Only the target field for the chosen kind is shown; the action ignores the
-	// other two, so switching kinds never leaves a stale target behind.
 	// svelte-ignore state_referenced_locally
 	let linkKind = $state<PostureLinkKind>(data.statement.linkKind);
 </script>
 
 <PageHeader title={data.breadcrumb} />
 
-<!-- Either form refused because the record changed since this page loaded:
-     a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid max-w-lg gap-3">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.statement.updatedAt.toISOString()} />
 	<Panel>
 		<div class="grid gap-3">
@@ -148,8 +142,6 @@
 </form>
 
 <form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8">
-	<!-- The version this page loaded: saving over a newer one is refused
-	     rather than silently overwriting it (operations spec §Operations). -->
 	<input type="hidden" name="expectedUpdatedAt" value={data.statement.updatedAt.toISOString()} />
 	<LocaleTabs locales={data.locales} initial={data.locale} completeness={completenessFor}>
 		{#snippet children(locale)}

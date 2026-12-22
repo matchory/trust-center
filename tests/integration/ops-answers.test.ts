@@ -7,11 +7,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The FAQ answer operations (operations spec §Operations): the console's actions,
- * one to one, so their audit events are the console's events, plus the
- * concurrency check and the agent modes the console never needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -47,7 +42,7 @@ let categoryId: string;
 afterAll(async () => {
 	const { db, schema } = await modules();
 	if (answers.length > 0) await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
-	// After the answers: a category that still holds one is RESTRICT.
+	// After the answers: a category that holds one is RESTRICT.
 	if (categoryId) {
 		await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, categoryId));
 	}
@@ -197,7 +192,6 @@ describe('answer operations', () => {
 			updateInput(gated, { published: true, tier: 'public' })
 		);
 
-		// Published on a gated tier is not on the public FAQ, so it is an update.
 		expect(await events('answer.updated', created.id)).toHaveLength(2);
 		const [published] = await events('answer.published', created.id);
 		expect(published).toMatchObject({
@@ -256,9 +250,6 @@ describe('answer operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('publishing an answer with a stale version is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -358,7 +349,6 @@ describe('answer operations', () => {
 		});
 		expect(decided.outcome).toBe('confirmed');
 
-		// The answer's own events name who approved it, as actor or as `confirmedBy`.
 		const written = [
 			...(await events('answer.updated', created.id)),
 			...(await events('answer.published', created.id))
@@ -395,7 +385,6 @@ describe('answer operations', () => {
 				run('answers.update', agent, updateInput(published, { tier: 'public', published: true }))
 			)
 		).toMatchObject({ code: 'confirmation_required' });
-		// A published answer's other fields stay the agent's to edit.
 		const edited = (await run(
 			'answers.update',
 			agent,
@@ -434,7 +423,6 @@ describe('answer operations', () => {
 		)) as AdminAnswer;
 		const label = created.slug;
 
-		// nda -> request, request -> public, public -> nda: one case of each wording.
 		const cases = [
 			['request', `Move the published FAQ answer ${label} from the nda tier to request`],
 			['public', `Make the published FAQ answer ${label} public`],
@@ -465,7 +453,6 @@ describe('answer operations', () => {
 			(event) => (event.meta as { confirmedVia?: string }).confirmedVia === 'console'
 		);
 		const published = await events('answer.published', created.id);
-		// Two of the three landed on a gated tier (updated); the public one is `published`.
 		expect(confirmedEvents).toHaveLength(2);
 		expect(published[0]!.meta).toMatchObject({ tier: 'public', confirmedVia: 'console' });
 	});
@@ -547,8 +534,6 @@ describe('answer operations', () => {
 			pendingActionId: string;
 		};
 		expect(refusal.code).toBe('confirmation_required');
-		// A confirmed delete is audited as the person's, naming the agent and the
-		// surface that confirmed (operations spec §Agent modes).
 		const { confirmPendingAction, db } = await modules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -564,8 +549,6 @@ describe('answer operations', () => {
 		});
 	});
 
-	// See the same case on controls: the description's slug is the one read
-	// when the agent asked.
 	it('a pending delete fails as stale once the answer changed, and deletes nothing', async () => {
 		const { db, schema } = await modules();
 		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
@@ -650,8 +633,6 @@ describe('answer operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): an answer is
-// created from its question, and every sentence about it quotes the question.
 describe('an answer is named by its question', () => {
 	const question = () => `Where is our data hosted ${randomUUID().slice(0, 8)}`;
 
@@ -716,7 +697,6 @@ describe('an answer is named by its question', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		// The caller's locale is `en` (see `run`).
 		expect(pending?.description).toBe(`Publish the FAQ answer “${name}”`);
 	});
 
@@ -730,8 +710,6 @@ describe('an answer is named by its question', () => {
 		})) as AdminAnswer;
 		answers.push(created.id);
 
-		// An unpublished answer's tier is the agent's to set without asking, so
-		// the publish sentence is the one place the person learns of it.
 		const moved = (await run(
 			'answers.update',
 			agent,
@@ -899,7 +877,6 @@ describe('an answer is named by its question', () => {
 			expect(off.autoSendApprovedAt).toBeNull();
 			expect(await events('answer.auto_send_revoked', created.id)).toHaveLength(1);
 
-			// Already off: nothing is written, so no second event.
 			await run('answers.set_auto_send', inConsole(id), {
 				id: created.id,
 				expectedUpdatedAt: (
@@ -915,11 +892,6 @@ describe('an answer is named by its question', () => {
 			state: { autoSend: boolean; changedSinceReview: boolean };
 		};
 
-		/**
-		 * Written, reviewed, then published and approved for sending without
-		 * review, by a person. Reviewed before it is published, as a draft is:
-		 * publishing leaves the text the review read, so the approval counts.
-		 */
 		async function approvedAnswer(id: string, question: string): Promise<Shaped> {
 			const created = await newAnswer(inConsole(id));
 			let current = (await run('answers.set_translations', inConsole(id), {
@@ -953,7 +925,6 @@ describe('an answer is named by its question', () => {
 			const current = await approvedAnswer(id, question);
 			const interval = { published: true, position: current.position };
 
-			// Raising it would turn an overdue review fresh, and the approval back on.
 			const refusal = (await caught(
 				run(
 					'answers.update',
@@ -968,7 +939,6 @@ describe('an answer is named by its question', () => {
 			const waiting = (await run('answers.get', inConsole(id), { id: current.id })) as Shaped;
 			expect(waiting.reviewIntervalDays).toBeNull();
 
-			// With anything else it is refused, not queued.
 			expect(
 				await caught(
 					run(
@@ -987,10 +957,8 @@ describe('an answer is named by its question', () => {
 			expect(confirmed.outcome).toBe('confirmed');
 			const applied = (await run('answers.get', inConsole(id), { id: current.id })) as Shaped;
 			expect(applied.reviewIntervalDays).toBe(1095);
-			// Not something a reader sees: the approval still counts.
 			expect(applied.state.autoSend).toBe(true);
 
-			// Without the approval, the interval is the agent's to change.
 			const revoked = (await run('answers.set_auto_send', inConsole(id), {
 				id: current.id,
 				expectedUpdatedAt: applied.updatedAt,
@@ -1021,7 +989,6 @@ describe('an answer is named by its question', () => {
 			};
 			expect(await search()).toMatchObject({ autoSend: true, changedSinceReview: false });
 
-			// References are not what a reader of the answer sees: nothing changes.
 			const referenced = (await run('answers.set_references', agent, {
 				id: approved.id,
 				expectedUpdatedAt: approved.updatedAt,
@@ -1039,11 +1006,9 @@ describe('an answer is named by its question', () => {
 			const read = (await run('answers.get', inConsole(id), { id: approved.id })) as Shaped & {
 				autoSendApprovedAt: string | null;
 			};
-			// The approval itself stands; it only does not count.
 			expect(read.autoSendApprovedAt).not.toBeNull();
 			expect(read.state.autoSend).toBe(false);
 
-			// An agent's review waits for the person, and counts once confirmed.
 			const refusal = (await caught(
 				run('answers.mark_reviewed', agent, { id: approved.id, expectedUpdatedAt: read.updatedAt })
 			)) as { code: string; pendingActionId: string };
@@ -1095,7 +1060,6 @@ describe('an answer is named by its question', () => {
 					row('rejected_match', 'staff'),
 					row('rejected_answer', 'buyer_agent')
 				]);
-			// One reference to a control this test creates, one to nothing.
 			const [group] = await db
 				.insert(schema.controlGroup)
 				.values({ slug: `ops-answers-group-${randomUUID().slice(0, 8)}` })
@@ -1124,7 +1088,6 @@ describe('an answer is named by its question', () => {
 					detail: 'thin'
 				});
 			} finally {
-				// The control goes with its group; its reference row stays, dangling.
 				await db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, group!.id));
 			}
 		});

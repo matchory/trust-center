@@ -1,18 +1,4 @@
 <script lang="ts">
-	/**
-	 * A6's and A7's dashed replacement target.
-	 *
-	 * A drop target **around** the caller's own `<input type="file">` rather
-	 * than instead of it: with no JavaScript the input is still there and still
-	 * works, which is why neither call site's test id had to move. The handlers
-	 * only assign what was dropped to the input the form already posts.
-	 *
-	 * The caller keeps the input — its `name`, `accept`, `required` and test id
-	 * are the form's business — and this owns the three handlers, the highlight
-	 * and the flag that drives it. That flag was a page-level `$state` in both
-	 * copies of this before phase 6, once per locale on the document editor and
-	 * once on branding.
-	 */
 	let { class: className = '', children }: { class?: string; children: import('svelte').Snippet } =
 		$props();
 

@@ -23,10 +23,6 @@
 
 <div class="max-w-[620px] pt-4">
 	{#if form?.failed}
-		<!-- One outcome for an expired, used, unknown or throttled link, and it
-		     says which of them none of the time (spec §6.9). The first way out is
-		     the resume form, which helps anybody who has confirmed an address
-		     before; somebody who never did needs the request form itself. -->
 		<section data-testid="verify-failed" aria-labelledby="verify-failed-title">
 			<h1 id="verify-failed-title" class="p-title">{m.portal_verify_failed_title()}</h1>
 			<p class="mt-4 p-lead text-ink-muted">{m.portal_verify_failed_body()}</p>
@@ -47,8 +43,6 @@
 	{:else}
 		<h1 class="p-title">{m.portal_verify_title()}</h1>
 		<p class="mt-4 p-lead text-ink-muted">{m.portal_verify_why()}</p>
-		<!-- POST, not GET: a link scanner following the URL must not be able to
-		     consume the token before the person reading the mail does. -->
 		<form method="POST" class="mt-8">
 			<input type="hidden" name="token" value={data.token} />
 			<Button type="submit" variant="action" data-testid="verify-confirm">

@@ -7,11 +7,6 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The certification operations (operations spec §Operations): the console's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check and the agent modes the console never needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -224,7 +219,6 @@ describe('certification operations', () => {
 		expect(current.position).toBe(1);
 	});
 
-	// The console marks the field that named the missing row, not the form.
 	it('a certificate document that does not exist is invalid on certificateDocumentId', async () => {
 		const id = await person();
 		const created = await newCertification(inConsole(id));
@@ -252,9 +246,6 @@ describe('certification operations', () => {
 		).toMatchObject({ code: 'conflict', field: 'slug' });
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -305,10 +296,6 @@ describe('certification operations', () => {
 		expect(waiting).toHaveLength(1);
 	});
 
-	// A certification has one required translated field, so a locale cannot be
-	// half-filled: the console skips one whose scope is empty. The half-filled
-	// refusal is pinned on answers, which require two. What remains to refuse
-	// here is a locale the deployment does not enable.
 	it('set_translations skips an empty locale and refuses one that is not enabled', async () => {
 		const id = await person();
 		const created = await newCertification(inConsole(id));
@@ -336,10 +323,7 @@ describe('certification operations', () => {
 		).toMatchObject({ code: 'invalid', locale: 'fr' });
 	});
 
-	// OPS-DELETE-MODE-RACE: a person publishes the row while an agent's delete
-	// is deciding its mode. The publish is held open until the delete is
-	// waiting on the row, so the delete can only see it by locking: read
-	// before its transaction, it saw a draft and deleted a published row.
+	// Read without the row lock, the certification being published would still look like a draft.
 	it('a delete racing a publish waits for it and asks for confirmation', async () => {
 		const { db } = await modules();
 		const id = await person();
@@ -362,7 +346,6 @@ describe('certification operations', () => {
 			(value) => ({ value }),
 			(error: unknown) => ({ error })
 		);
-		// Until the delete waits on the publisher's row lock.
 		for (let tries = 0; ; tries++) {
 			const [row] = (await db.execute(
 				sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock'`
@@ -395,8 +378,6 @@ describe('certification operations', () => {
 		expect(await run('certifications.get', agent, { id: created.id })).toMatchObject({
 			published: true
 		});
-		// A confirmed delete is audited as the person's, naming the agent and the
-		// surface that confirmed (operations spec §Agent modes).
 		const { confirmPendingAction, db } = await modules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -429,8 +410,6 @@ describe('certification operations', () => {
 			updateInput(published, { published: true, framework: junk })
 		)) as AdminCertification;
 
-		// A version the agent sends must be the current one: a made-up one is a
-		// conflict, not a request. Sent none, the server's own read is pinned.
 		expect(
 			await caught(
 				run('certifications.delete', agent, {
@@ -475,8 +454,6 @@ describe('certification operations', () => {
 		expect(await events('certification.deleted', created.id)).toHaveLength(0);
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
 	it('a framework, a position and an issuer beyond their bounds, and a NUL, are invalid', async () => {
 		const id = await person();
 		const created = await newCertification(inConsole(id));
@@ -499,7 +476,6 @@ describe('certification operations', () => {
 			code: 'invalid',
 			field: 'position'
 		});
-		// A slug is part of every link to the certification on the portal.
 		expect(await refused({ slug: 'a'.repeat(201) })).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -513,7 +489,6 @@ describe('certification operations', () => {
 				})
 			)
 		).toMatchObject({ code: 'invalid', field: 'framework' });
-		// At the bound it is stored.
 		expect(
 			await run(
 				'certifications.update',
@@ -524,9 +499,6 @@ describe('certification operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a
-// certification is created from its framework, and every sentence about it
-// quotes the framework.
 describe('a certification is named by its framework', () => {
 	const framework = () => `ISO/IEC 27001:2022 ${randomUUID().slice(0, 8)}`;
 

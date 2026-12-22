@@ -11,9 +11,7 @@ import type { Db } from '../db';
 import type { StorageAdapter } from '../storage';
 
 export interface RecordInput {
-	/** The four faces, from config. Passed in, like every other module below a route. */
 	fontDir: string;
-	/** The agreement's name in the signatory's locale. */
 	title: string;
 	version: number;
 	bodyMd: string;
@@ -22,19 +20,10 @@ export interface RecordInput {
 	company: string;
 	acceptedAt: Date;
 	ip: string | null;
-	/** The hash of the accepted bytes, drawn in full. */
 	sha256: string;
-	/** The signatory's locale — the record is written in the language they read. */
 	locale: string;
 }
 
-/**
- * §10.2. The evidence, rendered: what the agreement was, the text as it stood,
- * and who accepted it from where and when.
- *
- * The hash is drawn in full rather than truncated. A hash you cannot compare is
- * decoration, and comparing is the only thing this line is for.
- */
 export async function renderRecord(input: RecordInput): Promise<Uint8Array> {
 	const locale = assertIsLocale(input.locale);
 	const pdf = await PDFDocument.create();
@@ -51,8 +40,6 @@ export async function renderRecord(input: RecordInput): Promise<Uint8Array> {
 				{ label: m.record_field_company({}, { locale }), value: input.company },
 				{
 					label: m.record_field_accepted_at({}, { locale }),
-					// UTC, spelled out: a record read in another timezone years later
-					// must not be ambiguous about when it was signed.
 					value: `${input.acceptedAt.toISOString().replace('T', ' ').slice(0, 19)} UTC`
 				},
 				{
@@ -68,14 +55,7 @@ export async function renderRecord(input: RecordInput): Promise<Uint8Array> {
 	return pdf.save();
 }
 
-/**
- * Stores the rendered bytes and points the acceptance at them.
- *
- * The put comes first, deliberately, and neither half is wrapped with anything
- * else: if storage succeeds and the update fails the object is orphaned, which
- * costs disk. The other order would leave the row naming an object that does
- * not exist — a record that says the evidence is filed when it is not.
- */
+/** Put first: a failure then orphans an object instead of leaving a row that names a missing one. */
 export async function storeRecord(
 	db: Db,
 	storage: StorageAdapter,

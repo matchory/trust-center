@@ -10,8 +10,7 @@ import { signInAsApprover } from '../helpers/admin';
 import { SeededRows, seedAgreement } from '../setup/fixtures';
 
 /**
- * An `app` spec: it posts only to rows it seeded, and only bodies a shared
- * setting would refuse, so nothing global changes whichever way the guard answers.
+ * Posts only bodies a shared setting would refuse, so nothing global changes if the guard fails.
  */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -36,7 +35,6 @@ test.beforeAll(async () => {
 	});
 	requesterId = person.id;
 	seeded.requesters.push(requesterId);
-	// A pattern no other spec's requester matches.
 	ruleId = await createRule(db, {
 		pattern: `*.approver-boundary-${suffix}.example`,
 		action: 'auto_approve',
@@ -64,7 +62,6 @@ test.afterAll(async () => {
 	}
 });
 
-/** A native form POST from the console's own origin, so only the role can refuse it. */
 async function post(page: Page, path: string, form: Record<string, string>) {
 	return page.request.post(path, {
 		form,

@@ -121,14 +121,11 @@ describe('readSheetRows', () => {
 	});
 
 	it('takes the delimiter that splits most lines alike, outside quotes, a comma when tied', () => {
-		// Blank lines and delimiters inside quotes are not counted.
 		expect(csvDelimiter('\n\n"a;b;c",d,e\n"x;y",z,w\n')).toBe(',');
 		expect(csvDelimiter('"a,b,c";d')).toBe(';');
 		expect(csvDelimiter('one cell')).toBe(',');
 		expect(csvDelimiter('a;b,c')).toBe(',');
-		// One line each, alike on none: the one appearing most often.
 		expect(csvDelimiter('a,b,c\nx;y;z;w')).toBe(';');
-		// A newline inside quotes does not end the line.
 		expect(csvDelimiter('a;"b\nc,d,e"\nf;g')).toBe(';');
 	});
 
@@ -159,7 +156,6 @@ describe('readSheetRows', () => {
 	});
 
 	it('refuses a csv that is not UTF-8, such as Windows-1252', async () => {
-		// "Gerät;Ja" with the ä as 0xE4, as German Excel's plain "CSV" saves it.
 		const bytes = new Uint8Array([...csv('Ger'), 0xe4, ...csv('t;Ja\n')]);
 		await expect(readSheetRows(bytes, 'csv', OPTS)).rejects.toBeInstanceOf(CsvNotUtf8);
 	});
@@ -199,7 +195,6 @@ describe('readSheetRows', () => {
 
 	it('refuses a workbook that inflates past the cap, by counting what it inflates to', async () => {
 		const zip = new JSZip();
-		// 11 MB of zeros deflate to about 11 KB, whatever size the zip declares.
 		zip.file('bomb.bin', Buffer.alloc(11 * 1024 * 1024), { compression: 'DEFLATE' });
 		const bomb = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
 		expect(bomb.length).toBeLessThan(1024 * 1024);

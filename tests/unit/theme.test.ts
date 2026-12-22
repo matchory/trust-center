@@ -26,17 +26,12 @@ describe('themeAttribute', () => {
 		expect(themeAttribute(value)).toBe(expected);
 	});
 
-	// "System" writes nothing, so the CSS falls through to
-	// prefers-color-scheme. An absent cookie and a stored "system" therefore
-	// mean the same thing, and only one of them needs storing.
 	it.each(['system', null, undefined, 'nonsense'])('writes nothing for %o', (value) => {
 		expect(themeAttribute(value)).toBe('');
 	});
 });
 
 describe('isAdminRoute', () => {
-	// Route ids carry the group, verified against .svelte-kit/types — which is
-	// what makes this independent of the locale prefix in the URL.
 	it.each(['/(admin)/admin', '/(admin)/admin/grants', '/(admin)/admin/settings/branding'])(
 		'recognises %s',
 		(routeId) => {
@@ -44,9 +39,8 @@ describe('isAdminRoute', () => {
 		}
 	);
 
-	// A portal response must never carry the attribute: portal pages are
-	// cacheable and cookie-free, and HTML varying by cookie lets a shared cache
-	// serve one visitor's theme to another (spec §5.1).
+	// Portal pages are cacheable, so HTML that varied by a cookie would serve one visitor's theme to
+	// another.
 	it.each(['/(portal)/documents', '/api/documents/[fileId=uuid]', '/branding.css', null])(
 		'refuses %o',
 		(routeId) => {
@@ -63,9 +57,8 @@ describe('safeReturnPath', () => {
 		}
 	);
 
-	// A second slash or a backslash turns the value into an authority, and the
-	// 303 leaves the origin. There is no redirectTo precedent in this codebase
-	// to copy, which is why this is spelled out and tested.
+	// A second slash or a backslash turns the value into an authority, and the redirect leaves the
+	// origin.
 	it.each(['//evil.example', '/\\evil.example', 'https://evil.example', 'admin', '', 7, null])(
 		'falls back to /admin for %o',
 		(value) => {
@@ -73,9 +66,7 @@ describe('safeReturnPath', () => {
 		}
 	);
 
-	// The URL parser strips these three before parsing, so each of these reaches
-	// the browser as `//evil.example`. Validating the raw string passes a URL
-	// nobody ever resolves.
+	// The URL parser strips these three, so each reaches the browser as `//evil.example`.
 	it.each(['/\t/evil.example', '/\r/evil.example', '/\n/evil.example', '/\t\t/evil.example'])(
 		'falls back to /admin for %j, which the parser would re-form as //evil.example',
 		(value) => {
@@ -83,8 +74,6 @@ describe('safeReturnPath', () => {
 		}
 	);
 
-	// The proof, rather than a restatement of the regex: whatever comes back must
-	// resolve against the app's origin and stay there.
 	it.each([
 		'/admin',
 		'//evil.example',
@@ -100,9 +89,8 @@ describe('safeReturnPath', () => {
 });
 
 describe('the cookie', () => {
-	// The __Host- prefix mandates Secure, Path=/ and no Domain; a browser
-	// silently rejects any Set-Cookie that breaks one, deletions included. Same
-	// reasoning, and the same shape, as STAFF_COOKIE_OPTIONS.
+	// A browser silently rejects a `__Host-` cookie without Secure and Path=/, or with a Domain,
+	// deletions included.
 	it('is __Host- prefixed and carries options the prefix permits', () => {
 		expect(THEME_COOKIE).toBe('__Host-tc_theme');
 		expect(THEME_COOKIE_OPTIONS).toEqual({

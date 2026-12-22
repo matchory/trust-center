@@ -4,11 +4,6 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
-	/**
-	 * An item's web address on its edit form, the one place a person types a
-	 * slug: the label, the hint that changing it breaks links, and why a refused
-	 * one was refused — taken is not the same mistake as malformed.
-	 */
 	let {
 		value,
 		form,

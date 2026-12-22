@@ -29,9 +29,6 @@
 	const translationFor = (locale: string) =>
 		data.document.translations.find((translation) => translation.locale === locale) ?? null;
 
-	// The same fallback order the documents list uses, so a document is called
-	// the same thing on both screens: the operator's locale, then the
-	// deployment's default, then the slug.
 	let documentTitle = $derived(
 		translationFor(data.locale)?.title ??
 			translationFor(data.defaultLocale)?.title ??
@@ -46,13 +43,6 @@
 		].join(' · ')
 	);
 
-	/**
-	 * `title` only. `summary` is deliberately excluded: the column is nullable
-	 * (`db/schema/documents.ts:72` — `text('summary')`, no `.notNull()`), so a
-	 * locale an operator chose to leave without a summary is *complete*, not one
-	 * field short. Counting it left a permanent amber "missing" on a finished
-	 * translation, which on a compliance console reads as unfinished work.
-	 */
 	const completenessFor = (locale: string) => {
 		const translation = translationFor(locale);
 		const fields = [translation?.title];
@@ -61,13 +51,6 @@
 
 	const filesFor = (locale: string) => data.document.files.filter((file) => file.locale === locale);
 
-	/**
-	 * The page count joins the version and size rather than taking a column of
-	 * its own — the list is a row of metadata, and a fourth column of mostly
-	 * three-character values would cost more width than it explains. It is
-	 * omitted when null, which is what every file stored before the column
-	 * existed carries: "0 pages" would read as an empty PDF, not as no answer.
-	 */
 	const fileMeta = (file: (typeof data.document.files)[number]) =>
 		[
 			`v${file.version}`,
@@ -75,22 +58,9 @@
 			...(file.pageCount === null ? [] : [m.admin_file_pages({ count: file.pageCount })])
 		].join(' · ');
 
-	// A6's take-down gate. Local state rather than a `required` checkbox inside
-	// the form, because the button has to *read* as unavailable before it is
-	// pressed — a native validation message after the click is a refusal the
-	// operator discovers too late to be a confirmation.
 	let takedownConfirmed = $state(false);
-
-	// Which pane is being dragged over — a locale rather than a boolean, because
-	// every pane is on screen now and two drop targets must not both light up.
 </script>
 
-<!-- A6 **leads with the file**: the current file, what it is, and a dashed
-     target to replace it — then the translations, then everything else. The
-     build led with the metadata form and left this at the bottom of each locale
-     pane, which is the reverse of the order the screen is used in.
-     One panel per locale, where A6 draws one: a document's files are per-locale
-     in this data model, and the figure does not know that. -->
 {#snippet filePanel(locale: string)}
 	<Panel title={`${m.admin_file()} (${locale})`}>
 		<ul class="mb-4 divide-y text-sm">
@@ -105,8 +75,6 @@
 
 					<form method="POST" action="?/deleteFile" use:enhance={guardSubmit} class="ml-auto">
 						<input type="hidden" name="fileId" value={file.id} />
-						<!-- Not a `Button`, so it reads the guard itself: deleting a file
-						     moves the document's version like every other form here. -->
 						<button class="text-danger underline" disabled={submitGuard.busy}>
 							{m.admin_delete()}
 						</button>
@@ -126,7 +94,6 @@
 		>
 			<input type="hidden" name="locale" value={locale} />
 
-			<!-- §9.5's replace dropzone, shared with A7's logo control. -->
 			<FileDropzone class="sm:col-span-2">
 				<span>{m.admin_file_drop()}</span>
 				<input
@@ -157,28 +124,13 @@
 	</Panel>
 {/snippet}
 
-<!-- A6 titles this page with the document's **translated title** and puts the
-     slug in a sub-line beside what the document is — `soc2-type-ii · nda tier ·
-     2 groups`. The slug is the operator's URL handle, not the document's name,
-     and it was the whole heading until phase 6.
-     A6's fourth element, a download count, has no source: downloads are only in
-     the audit log with the document id inside `meta`, so counting them is a
-     jsonb scan rather than a column. Left out rather than approximated. -->
 <PageHeader title={documentTitle} description={subline}>
 	{#snippet actions()}
 		<Badge tone={DOCUMENT_STATUS_TONE[data.document.status]} data-testid="document-status">
 			{documentStatusLabel(data.document.status)}
 		</Badge>
 
-		<!-- Publish only. Taking a document *down* moved into the take-down block
-		     with its warning and its grant count (`DOC-TAKEDOWN-IS-DELETE`), so
-		     one operation has one control — a header Archive beside a block that
-		     also unpublishes is the same write under two words. This button stays
-		     because it is also the undo: re-publishing is how an unpublished
-		     document comes back. -->
 		<form method="POST" action="?/setStatus" use:enhance={guardSubmit}>
-			<!-- The version this page loaded: saving over a newer one is refused
-			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<input type="hidden" name="status" value="published" />
 			<Button variant="primary" data-testid="document-publish">
@@ -188,8 +140,6 @@
 	{/snippet}
 </PageHeader>
 
-<!-- Any form refused because the document changed since this page loaded:
-     a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
 <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -207,10 +157,6 @@
 			layout="stacked"
 		>
 			{#snippet children(locale)}
-				<!-- Associated with the translation form by id rather than nested in it.
-		     This pane also carries the upload and delete forms, and a <form>
-		     inside a <form> is dropped by the parser — wrapping the tab strip
-		     would silently disable uploading. -->
 				<div class="mb-8">
 					<Panel>
 						<div class="grid gap-3">
@@ -249,35 +195,23 @@
 			use:enhance={guardSubmit}
 			class="mb-8"
 		>
-			<!-- The version this page loaded: saving over a newer one is refused
-			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<Button variant="secondary" data-testid="translation-save">
 				{m.admin_save()}
 			</Button>
 		</form>
 
-		<!-- Last, because A6 does not draw it at all: its tier, groups and portal
-		     order live in the "Who can see it" rail, which is a rail this phase
-		     files rather than rebuilds (`REDESIGN-STRUCTURAL-GAPS`). Until then the
-		     fields have to be somewhere, and somewhere is after the two things the
-		     screen is actually opened for. -->
 		<form
 			method="POST"
 			action="?/saveMeta"
 			use:enhance={guardSubmit}
 			class="mb-8 grid max-w-lg gap-3"
 		>
-			<!-- The version this page loaded: saving over a newer one is refused
-			     rather than silently overwriting it (operations spec §Operations). -->
 			<input type="hidden" name="expectedUpdatedAt" value={data.document.updatedAt.toISOString()} />
 			<Panel>
 				<div class="grid gap-3">
 					<SlugField value={data.document.slug} {form} />
 
-					<!-- A category or a group fails one way: it was deleted after the
-					     page loaded, and the operation names the field
-					     (`foreignKeyFields`). -->
 					<Field
 						label={m.admin_category()}
 						error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
@@ -339,27 +273,11 @@
 		<Panel title={m.admin_document_visibility()}>
 			<div data-testid="document-visibility" class="grid gap-2 text-sm">
 				{#if data.document.status !== 'published'}
-					<!-- Reachability needs both tier and status: the delivery route and
-					     the portal listing both gate on `status = 'published'`, so an
-					     unpublished document's scope below is not wrong, only not yet in
-					     effect — and a freshly created document is `draft`, so this is the
-					     ordinary case, not an edge one. One line above both branches,
-					     rather than a check inside each, so the class of "reachable
-					     according to the rail, unreachable in fact" is closed in one place. -->
 					<p class="text-warn">{m.admin_document_visibility_unpublished()}</p>
 				{/if}
 				{#if data.document.tier === 'public'}
-					<!-- No grant gates a `public` document, so `ScopeSummary` (built for
-					     the `request`/`nda` tiers a grant actually restricts) would render
-					     its empty-scope fallback here — which reads as an assurance of
-					     restriction that isn't true. Stated directly instead, and the
-					     live-grant count is left out: "0 live grants" beside a sentence
-					     that already says no grant is involved is noise, not information. -->
 					<p>{m.admin_document_visibility_public()}</p>
 				{:else}
-					<!-- Who can see it, from the scope the document already carries. The
-					     same component the queue and the grants list use, so three
-					     screens cannot come to describe one scope three ways. -->
 					<ScopeSummary
 						tiers={[data.document.tier]}
 						groupIds={data.groupIds}
@@ -393,20 +311,6 @@
 			</ul>
 		</Panel>
 
-		<!-- §9.5's danger block, and A10's rule that destructive is outlined
-		     until pressed.
-
-		     **Two operations on a ladder, not one button** (`DOC-TAKEDOWN-IS-DELETE`).
-		     A6 draws this block as `Unpublish document` — *"the file and its audit
-		     trail are kept"* — and the build offered a delete that destroys every
-		     stored file, behind the same wording. They are different operations and
-		     only one is reversible, which is not a distinction a compliance product
-		     may leave to a reader of a paragraph.
-
-		     So a published document can only be taken *down*, and only a document
-		     already down can be deleted. The reversible step needs no checkbox and
-		     the irreversible one does — the gate is where the asymmetry becomes
-		     visible, rather than something both share. -->
 		<Panel title={m.admin_document_takedown()}>
 			<div class="grid gap-3" data-testid="document-takedown">
 				{#if data.document.status === 'published'}
@@ -416,14 +320,7 @@
 							: m.admin_document_takedown_unpublish_body({ count: data.liveGrantCount })}
 					</Notice>
 
-					<!-- `?/setStatus`, the action the header's Archive button used to
-					     post to — the reversible half existed all along and was simply
-					     not what this block offered. `document-archive` moves here with
-					     it: spec §10 freezes test ids against renaming, not against an
-					     element moving to where its operation belongs. -->
 					<form method="POST" action="?/setStatus" use:enhance={guardSubmit} class="grid gap-3">
-						<!-- The version this page loaded: saving over a newer one is refused
-						     rather than silently overwriting it (operations spec §Operations). -->
 						<input
 							type="hidden"
 							name="expectedUpdatedAt"
@@ -453,12 +350,6 @@
 							<span>{m.admin_document_takedown_confirm()}</span>
 						</label>
 
-						<!-- Replaces the `window.confirm()` this button used to guard
-						     itself with. A checkbox naming the cost is a confirmation; a
-						     dialog saying "are you sure" is a keystroke. It also unblocks
-						     the suite: a JS dialog freezes Playwright's event loop until a
-						     handler dismisses it, which is why `admin-requesters.spec.ts`
-						     carries one for its own screen. -->
 						<Button
 							variant="danger"
 							data-testid="document-delete"

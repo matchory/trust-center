@@ -22,30 +22,9 @@ import { publishedSubprocessor } from './subprocessors';
 import { hasTranslation } from './translated';
 import { livePost } from './updates';
 
-// Declared in content-types so the posture schema's check constraint can name the
-// same five keys without importing this module.
 export type { PortalSectionKey };
 
-/**
- * Which portal sections have anything a visitor in this locale would see
- * (spec §6.1: an empty section is left out of the navigation, the home page
- * and the sitemap, and answers 404).
- *
- * One statement of five `EXISTS`, because the portal layout asks this on every
- * request. Each predicate is the one that section's page filters on (imported
- * from the list's own module): documents of every listed tier, since the
- * documents page names gated ones too, and only controls the page draws a row
- * for, so a portal whose published controls are all "not applicable" has no
- * controls section.
- *
- * Each also asks for what the list needs to draw the row at all: a translation
- * in the visitor's locale or the default one, of the row and of the category or
- * group it sits under. Without that a published but untranslated record put its
- * section in the navigation and the sitemap with an empty page behind it. The
- * answer therefore depends on the locale, but only for content that exists in a
- * non-default locale alone: anything translated into the default locale is
- * present everywhere.
- */
+/** Uses each page's own predicate and translation rule, or a section could be linked with an empty page. */
 export async function presentSections(
 	db: Db,
 	locales: { locale: string; defaultLocale: string }

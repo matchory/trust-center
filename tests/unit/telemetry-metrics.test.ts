@@ -24,8 +24,6 @@ describe('recordRequestDuration', () => {
 		expect(points[0]?.attributes['http.request.method']).toBe('GET');
 	});
 
-	// Same rule as the span: an unmatched path must not mint one time series
-	// per probe.
 	it('omits http.route for an unmatched request', async () => {
 		recordRequestDuration(requestAttributes({ method: 'GET', routeId: null, status: 404 }), 0.01);
 
@@ -36,12 +34,8 @@ describe('recordRequestDuration', () => {
 });
 
 /**
- * Both instruments record **seconds**, and the SDK's default explicit bucket
- * boundaries are shaped for milliseconds — so a histogram that does not declare
- * its own reports every request under five seconds in one bucket and makes p50,
- * p95 and p99 indistinguishable. The attribute tests above pass either way,
- * which is how that shipped once; these read the boundaries off an exported
- * data point, which is the only assertion that can tell the two apart.
+ * The SDK's default buckets are shaped for milliseconds and these record seconds, so the boundaries
+ * are read off an exported point.
  */
 async function histogramBoundaries(name: string): Promise<number[] | undefined> {
 	const points = (await metrics.points(name)) as DataPoint<Histogram>[];
@@ -60,9 +54,6 @@ describe('histogram bucket boundaries', () => {
 		]);
 	});
 
-	// Wider tail than the request histogram on purpose: a job tick legitimately
-	// runs for tens of seconds, and the request boundaries would put every real
-	// mail drain in the overflow bucket.
 	it('gives trustcenter.job.tick.duration a tail that reaches minutes', async () => {
 		recordJobTick({ name: 'mail:drain', outcome: 'ok', seconds: 12 });
 
@@ -74,11 +65,8 @@ describe('histogram bucket boundaries', () => {
 
 describe('recordEgressDelivery', () => {
 	/**
-	 * §10 names the two attributes exhaustively, and the value of that rule is
-	 * in what is *absent*: the endpoint's `name` is unvalidated operator free
-	 * text and its host can be a literal IP, both of which §8 bans outright.
-	 * Asserting the exact key set is what makes an added third attribute fail
-	 * here rather than reaching a monitoring platform.
+	 * The exact key set: an endpoint's name is free text and its host can be an IP, so neither may be
+	 * a label.
 	 */
 	it('labels the counter and the histogram with the endpoint UUID and outcome, and nothing else', async () => {
 		const endpointId = '5c2a1e1e-0000-4000-8000-000000000001';
@@ -96,9 +84,6 @@ describe('recordEgressDelivery', () => {
 		}
 	});
 
-	// One HTTP call on a 10 s timeout, so the request boundaries answer the same
-	// question — and the job set's 300 s tail would put every real delivery in
-	// the first three buckets.
 	it('gives the duration histogram the request-shaped boundaries', async () => {
 		recordEgressDelivery({
 			endpointId: '5c2a1e1e-0000-4000-8000-000000000002',
@@ -117,8 +102,6 @@ describe('recordEgressFanout', () => {
 		recordEgressFanout(0);
 		expect(await metrics.points('trustcenter.egress.fanout')).toHaveLength(0);
 
-		// Most ticks enqueue nothing; a counter that emitted a zero-valued point
-		// every fifteen seconds would be a time series carrying no information.
 		recordEgressFanout(3);
 		const points = await metrics.points('trustcenter.egress.fanout');
 		expect(points).toHaveLength(1);

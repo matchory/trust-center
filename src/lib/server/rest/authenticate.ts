@@ -20,13 +20,7 @@ export interface Authenticated {
 	caller: { ip?: string; ua?: string };
 }
 
-/**
- * Who calls `/api/v2`, or the refusal to send. One allowance for the whole
- * API, per client or grant: a client's content calls, activity polls and facts
- * draw on the same bucket. It follows who is calling, not which token it holds,
- * and is spent before any scope is checked, so a client calling what it may not
- * is throttled too.
- */
+/** The limit is spent before any scope is checked, so refused calls are throttled too. */
 export async function authenticateApi(
 	db: Db,
 	event: RequestEvent

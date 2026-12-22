@@ -22,14 +22,11 @@
 		agreements: m.nav_agreements
 	};
 
-	/** The issuer's own id, the last segment of its URL, which tells two workspaces apart. */
 	const issuerId = (issuer: string) => issuer.slice(issuer.lastIndexOf('/') + 1);
 </script>
 
 <PageHeader title={m.nav_agents()} />
 
-<!-- A contributor's agent has no tool that publishes or withdraws, so nothing
-     waits for them here and the sentence saying so would be untrue for them. -->
 <p class="mb-6 max-w-2xl text-sm text-ink-muted" data-testid="agents-intro">
 	{m.admin_agents_intro()}
 	{#if data.staff.role !== 'contributor'}
@@ -71,9 +68,7 @@
 								{m.admin_agents_reject()}
 							</Button>
 						</form>
-						<!-- The text an agreement's version would get: what requesters sign,
-						     which its description does not say. The agent wrote it, so it is
-						     printed as text, never rendered as Markdown or HTML. -->
+						<!-- Written by the agent: print it as text, never render it as Markdown or HTML. -->
 						{#each action.bodies ?? [] as entry (entry.locale)}
 							<div class="basis-full">
 								<span class="block text-xs font-medium text-ink-muted">
@@ -112,8 +107,6 @@
 						<span class="min-w-0 grow">
 							<span class="block font-medium">{grant.clientHost}</span>
 							<span class="block text-ink-muted">
-								<!-- A grant names one resource, so a client connected to both
-								     shows twice; this is what tells the two apart. -->
 								<span data-testid="agent-resource-{grant.id}">
 									{grant.resource.endsWith('/api/v2')
 										? m.admin_agents_resource_api()

@@ -49,13 +49,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The agreement editor's actions as operations (operations phase 2 spec), one
- * to one with `admin/agreements/*`, so their audit events are the console's
- * events. Every content section is open to approvers, so every operation here
- * needs `approver`.
- */
-
 const templateRow = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -83,11 +76,6 @@ const templateAdmin = templateRow.extend({
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
-/**
- * The template as the editor shows it, plus every version's text: an agent
- * drafting the next version reads the last one's, which the console shows a
- * page further down.
- */
 async function adminShape(db: Db, id: string) {
 	const row: AdminTemplateDetail | null = await getTemplate(db, id, getConfig().locales);
 	if (!row) throw new OpError('not_found');
@@ -115,17 +103,10 @@ async function adminShape(db: Db, id: string) {
 	};
 }
 
-/** A template's name per locale: what a requester and the console read it by. */
 const namesOfTemplate = (db: Db, id: string) =>
 	namesOf(db, ndaTemplateTranslation.templateId, ndaTemplateTranslation.name, id);
 
-/**
- * The names and descriptions a call writes, per locale. With the name the
- * only required field, the shared rule reads a locale with only a description
- * as untranslated and skips it: the text would be dropped while the call
- * reported success. A filled locale is one with anything in it, and it needs
- * its name.
- */
+/** A locale with only a description is refused: the shared rule would skip it and drop the text. */
 function readTranslations(translations: Record<string, Record<string, string>>) {
 	const values = readTranslationInput(translations, {
 		required: ['name'],
@@ -153,7 +134,6 @@ async function writeTranslations(
 	}
 }
 
-/** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType,
@@ -162,11 +142,6 @@ const audited = (ctx: OpContext, subjectType: string, id: string) => ({
 	ua: ctx.ua
 });
 
-// --- Templates --------------------------------------------------------------
-
-// Admin only, reads included, matching the console's `ADMIN_ONLY_ROUTES`.
-
-/** Published once any version has been, since requesters may be asked to sign it. */
 async function templateCurrent(ctx: OpContext, id: string) {
 	const [row] = await ctx.db
 		.select({ slug: ndaTemplate.slug, updatedAt: ndaTemplate.updatedAt })
@@ -219,8 +194,6 @@ export const createAgreement = defineOperation({
 		'Create an agreement template with no versions, with its name (and description) per locale. Without a slug, one is made from the name in the default locale. Draft its text with agreements.create_version.',
 	role: 'admin',
 	scope: 'content:write',
-	// A template with no version in force is shown to nobody: no requester is
-	// asked to accept it until a person publishes a version.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: z.object({
@@ -269,8 +242,6 @@ export const updateAgreement = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
 		await updateTemplate(ctx.db, input.id, { slug: input.slug });
-		// A template has no published state, so the console's `saveMetaAction`
-		// always named this `.updated`.
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: 'nda_template.updated',
@@ -316,8 +287,6 @@ export const setAgreementTranslations = defineOperation({
 	}
 });
 
-// --- Versions ---------------------------------------------------------------
-
 export const createAgreementVersion = defineOperation({
 	name: 'agreements.create_version',
 	title: 'Create agreement version',
@@ -325,14 +294,11 @@ export const createAgreementVersion = defineOperation({
 		'Start the next version of an agreement template, numbered after the highest so far, as an empty draft.',
 	role: 'admin',
 	scope: 'content:write',
-	// A draft is shown to nobody until it is published.
 	agent: 'allowed',
 	input: z.object({ templateId: z.string().uuid() }),
 	output: z.object({ versionId: z.string(), version: z.number() }),
 	run: async (ctx, input) => {
-		// `createVersion` locks the template row but does not ask whether it
-		// exists; without this a missing template surfaces as the version's
-		// foreign key rather than as the template not being there.
+		// Without this a missing template surfaces as the version's foreign key.
 		const [template] = await ctx.db
 			.select({ id: ndaTemplate.id })
 			.from(ndaTemplate)
@@ -348,7 +314,6 @@ export const createAgreementVersion = defineOperation({
 	}
 });
 
-/** One version as `agreements.get` shows it, which is what a version's operations return. */
 async function versionShape(db: Db, templateId: string, versionId: string) {
 	const version = (await adminShape(db, templateId)).versions.find(
 		(entry) => entry.id === versionId
@@ -357,13 +322,7 @@ async function versionShape(db: Db, templateId: string, versionId: string) {
 	return version;
 }
 
-/**
- * The version, locked, with what an agent's mode and a pending action's
- * description are decided from. `of` the version only: the join reads the
- * template's slug and has no business holding its row against an edit. The
- * label is the template's name in the caller's locale, which the description
- * quotes.
- */
+/** `of` the version only, so the join does not lock the template. */
 async function lockedVersion(db: Db, versionId: string) {
 	const [row] = await db
 		.select({
@@ -382,11 +341,6 @@ async function lockedVersion(db: Db, versionId: string) {
 	return row ?? null;
 }
 
-/**
- * The locked version with the agreement's name its pending action quotes. Only
- * `current` needs it: `describe` is its one reader, so the runs that relock the
- * version do not read the names again.
- */
 async function labelledVersion(ctx: OpContext, versionId: string) {
 	const row = await lockedVersion(ctx.db, versionId);
 	if (!row) return null;
@@ -396,12 +350,6 @@ async function labelledVersion(ctx: OpContext, versionId: string) {
 
 type LockedVersion = Awaited<ReturnType<typeof labelledVersion>>;
 
-/**
- * The version a publish or retire runs on, checked against what the caller
- * saw when it sent one. It is optional: the console's buttons send none, and
- * a pending action always carries the one its description was read with
- * (`pinUpdatedAt`).
- */
 async function versionFor(
 	ctx: OpContext,
 	input: { versionId: string; expectedUpdatedAt?: string }
@@ -414,13 +362,7 @@ async function versionFor(
 	return row;
 }
 
-/**
- * The bodies a `set_body` writes: in the enabled locales' order, trimmed,
- * empty ones skipped as the console skips an empty textarea. Every one is
- * checked against the subset here, before any is written and before an
- * agent's mode is decided, so a bad second locale leaves no first one behind
- * and a body nobody could publish is never put to a person.
- */
+/** All are checked before any is written, so a bad second locale leaves no first one behind. */
 function submittedBodies(bodies: Record<string, string>) {
 	const { locales } = getConfig();
 	const unknown = Object.keys(bodies).find((locale) => !locales.includes(locale));
@@ -471,12 +413,6 @@ export const setAgreementBody = defineOperation({
 	}),
 	output: versionAdmin,
 	current: (ctx, input) => labelledVersion(ctx, input.versionId),
-	// The next requester signs whatever a published version says, retired or
-	// not (spec §The table): the owner's decision is that its text waits for
-	// the person. A draft is shown to nobody, and a call with no text changes
-	// none, as the console's empty save. An accepted version is refused for
-	// everyone by `run`, so it is not put to a person who could only confirm a
-	// refusal; a missing one is `run`'s not-found for the same reason.
 	agent: (input, current: LockedVersion) => {
 		const submitted = submittedBodies(input.bodies);
 		return current?.effectiveFrom && !current.firstAcceptedAt && submitted.length > 0
@@ -485,15 +421,11 @@ export const setAgreementBody = defineOperation({
 	},
 	describe: (_input, current) =>
 		`Change the text of version ${current!.version} of the agreement ${current!.label}, which requesters are, or may again be, asked to sign`,
-	// The version moves with its text, so a change confirmed after another
-	// one fails as stale rather than overwriting what the person never read.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
 		const submitted = submittedBodies(input.bodies);
-		// `firstAcceptedAt` is set by acceptance without moving `updated_at`, so a
-		// pending change confirmed after somebody signed passes the version check
-		// above and is refused here, under the row's lock.
+		// Acceptance does not move `updated_at`, so the version check above cannot see it.
 		const row = (await lockedVersion(ctx.db, input.versionId))!;
 		if (row.firstAcceptedAt) {
 			throw new OpError('precondition', { field: 'body', detail: 'immutable' });
@@ -542,21 +474,14 @@ export const publishAgreementVersion = defineOperation({
 		const have = new Set(bodies.map((body) => body.locale));
 		return { ...row, complete: getConfig().locales.every((locale) => have.has(locale)) };
 	},
-	// Publishing decides what every requester from now on signs (spec §The
-	// table). A version that is missing, already published, or without a text
-	// in an enabled locale is refused by `run` for everyone, so there is
-	// nothing to put to a person.
 	agent: (_input, current) =>
 		current && !current.effectiveFrom && current.complete ? 'confirm' : 'allowed',
 	describe: (_input, current) =>
 		`Publish version ${current!.version} of the agreement ${current!.label}: requesters are asked to sign it from now on`,
-	// The text confirmed is the text published: a body changed in between
-	// moves the version and fails the confirmation as stale.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		const row = await versionFor(ctx, input);
-		// `publishVersion` would only move `effective_from` later, which can
-		// reorder which version `effectiveVersion` puts in force.
+		// Publishing again would move `effective_from`, which can change the version in force.
 		if (row.effectiveFrom) {
 			throw new OpError('precondition', { field: 'publish', detail: 'already-published' });
 		}
@@ -589,10 +514,6 @@ export const retireAgreementVersion = defineOperation({
 	input: versionInput,
 	output: versionAdmin,
 	current: (ctx, input) => labelledVersion(ctx, input.versionId),
-	// Retiring changes what requesters are asked to sign, and can leave them
-	// with nothing to sign at all (spec §The table). A version that is
-	// missing, a draft, or already retired is refused or left as it is by
-	// `run` for everyone, so there is nothing to put to a person.
 	agent: (_input, current: LockedVersion) =>
 		current?.effectiveFrom && !current.retiredAt ? 'confirm' : 'allowed',
 	describe: (_input, current) =>
@@ -603,8 +524,6 @@ export const retireAgreementVersion = defineOperation({
 		if (!row.effectiveFrom) {
 			throw new OpError('precondition', { field: 'retire', detail: 'not-published' });
 		}
-		// Already retired: a double submit, or a form from a stale tab. Nothing
-		// changed, so the append-only log records nothing.
 		if (await retireVersion(ctx.db, row.templateId, input.versionId)) {
 			await recordEvent(ctx.db, {
 				action: 'nda_template_version.retired',

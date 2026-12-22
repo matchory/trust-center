@@ -5,15 +5,11 @@ test('an operator picks a theme and it survives a reload', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin');
 
-	// "System" is the default and writes no attribute at all, so the CSS falls
-	// through to prefers-color-scheme.
 	await expect(page.locator('html')).not.toHaveAttribute('data-theme');
 
 	await page.getByTestId('theme-dark').click();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
-	// A cookie, not client state: the point of the form POST is that nothing
-	// has to run in the browser for the server to render the right theme.
 	await gotoAdmin(page, '/de/admin/grants');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
@@ -35,9 +31,6 @@ test('a portal page never carries the attribute, even with the cookie set', asyn
 	await page.getByTestId('theme-dark').click();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
-	// Portal responses are cacheable and cookie-free. HTML that varied by a
-	// cookie would let a shared cache serve one visitor's theme to another
-	// (spec §5.1) — so the attribute is written for admin route ids only.
 	await page.goto('/de/documents');
 	await expect(page.locator('html')).not.toHaveAttribute('data-theme');
 });

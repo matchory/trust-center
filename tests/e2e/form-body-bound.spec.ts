@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
-// Tracing records every request body, and serialising a megabyte delays the
-// send so the probe below runs too early to fail. Only settable per file.
+// Tracing records every request body; serialising a megabyte delays the send, so the probe below
+// would run too early to fail.
 test.use({ trace: 'off' });
 
 test('one anonymous form body does not stall the server for anyone else', async ({ request }) => {

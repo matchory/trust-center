@@ -1,7 +1,4 @@
-/**
- * Child-process entry for `boundedParse`, run by Node directly (type stripping), so only
- * erasable TypeScript here. Prints what happened as one JSON line.
- */
+/** Run by Node directly (type stripping), so only erasable TypeScript here. */
 import { readFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
 

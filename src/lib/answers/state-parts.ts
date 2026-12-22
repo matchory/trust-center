@@ -2,11 +2,6 @@ import { formatDay } from '../format';
 import { m } from '../paraglide/messages.js';
 import type { AnswerState } from './state';
 
-/**
- * An answer's state as the sentences the console shows for it, one per part.
- * One place for both the answer's own page and the attention list, so the same
- * answer is never described in two wordings.
- */
 export function stateParts(state: AnswerState, reviewedAt: Date | null, locale: string): string[] {
 	const reviewed = reviewedAt ? { date: formatDay(reviewedAt, locale) } : null;
 	return [

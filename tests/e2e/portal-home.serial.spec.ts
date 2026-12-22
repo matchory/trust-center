@@ -28,9 +28,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Serial: the cases count rows and assert absence, and the fixture theme is
-// global. Everything seeded here is removed in afterAll.
-
 let db: Db;
 let closeDb: (() => Promise<void>) | undefined;
 let seed: PortalSeed | undefined;
@@ -59,9 +56,7 @@ test.describe('default theme', () => {
 		await page.goto('/en');
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
 		await expect(page.locator('h1')).toHaveCount(1);
-		// The tab ends in the organisation's name already, so it does not repeat the heading.
 		await expect(page).toHaveTitle('Overview · Trust Center');
-		// The product has no lead of its own; only the operator's is shown.
 		await expect(page.getByTestId('home-lead')).toHaveCount(0);
 		await expect(page.locator('meta[name="description"]')).toHaveAttribute(
 			'content',
@@ -87,16 +82,13 @@ test.describe('default theme', () => {
 		const second = panel.getByTestId(`certification-${expiring!.slug}`);
 		await expect(second).toContainText('Audited by Bureau Veritas.');
 		await expect(second.locator('[data-tone="warn"]')).toHaveText('Expiring soon');
-		// No certificate is attached to this one, so it offers no link.
 		await expect(second.getByRole('link')).toHaveCount(0);
 
-		// Label and statement are a pair to a screen reader, not two headings.
 		await expect(panel.locator('dl dt')).toHaveText(['ISO/IEC 27001:2022', 'ISO 22301:2019']);
 		await expect(panel.getByTestId('stand-last-updated').locator('time')).toHaveAttribute(
 			'datetime',
 			/^\d{4}-\d{2}-\d{2}T/
 		);
-		// No status page is configured by default.
 		await expect(panel.getByTestId('stand-status-page')).toHaveCount(0);
 	});
 
@@ -132,14 +124,9 @@ test.describe('default theme', () => {
 			`/en/request?document=${nda.id}`
 		);
 
-		// The general way in is the header's, on every page; the home page does
-		// not repeat it.
 		await expect(page.getByTestId('header-request-access')).toHaveAttribute('href', '/en/request');
 	});
 
-	// PORTAL-PUBLIC-PACK: where P1 draws it, the public documents in one ZIP,
-	// served on a public path that sets no cookie and is never cached. Asked for
-	// by a form's POST, so nothing that follows links builds an archive.
 	test('offers the public documents in one ZIP, and only those', async ({ page }) => {
 		await page.goto('/en');
 		const origin = new URL(page.url()).origin;
@@ -150,8 +137,6 @@ test.describe('default theme', () => {
 		await expect(form).toHaveAttribute('method', 'POST');
 		await expect(form).toHaveAttribute('action', '/en/documents/pack');
 
-		// A native submission: the browser sends the page's Origin, which is what
-		// the hook's cross-site check lets through.
 		const downloading = page.waitForEvent('download');
 		await pack.click();
 		const download = await downloading;
@@ -166,37 +151,28 @@ test.describe('default theme', () => {
 		expect(response.headers()['cache-control']).toBe('no-store');
 		expect(response.headers()['set-cookie']).toBeUndefined();
 
-		// What a link follower sends builds nothing.
 		for (const method of ['GET', 'HEAD'] as const) {
 			const refused = await page.request.fetch('/en/documents/pack', { method });
 			expect(refused.status()).toBe(405);
 			expect(refused.headers()['allow']).toBe('POST');
 		}
-		// A form on another site is held by the hook.
 		const forged = await page.request.post('/en/documents/pack', {
 			headers: { origin: 'https://attacker.example' },
 			form: {}
 		});
 		expect(forged.status()).toBe(403);
 
-		// What the route's busy redirect lands on. Concurrency is one and the
-		// address can be opened from a bookmark, so the sentence claims neither
-		// that several are being built nor that one is.
 		await page.goto('/en?pack=busy');
 		await expect(page.getByTestId('home-public-pack-busy')).toHaveText(
 			'The archive could not be prepared. Try again shortly, or download the documents individually.'
 		);
 
-		// Only under a locale: the unprefixed path is outside what robots.txt
-		// disallows, and the hooks would otherwise negotiate it a language.
 		expect((await page.request.post('/documents/pack', { headers: { origin } })).status()).toBe(
 			404
 		);
 
-		// The fixture's files are English only, and a locale falls back only to
-		// the default one, which here is German: the German page offers no public
-		// file, so it offers no pack. Asserted once the page has rendered the
-		// band the button belongs to, or the absence would hold before it had.
+		// The files are English only and German is the default, so there is no pack here. The band
+		// first, or the absence would hold before it rendered.
 		await page.goto('/de');
 		await expect(page.getByTestId('home-documents')).toBeVisible();
 		await expect(page.getByTestId('home-public-pack')).toHaveCount(0);
@@ -205,15 +181,12 @@ test.describe('default theme', () => {
 	test('summarises the controls per group and lists the latest three changes', async ({ page }) => {
 		await page.goto('/en');
 		const controls = page.getByTestId('home-controls');
-		// Four seeded controls, one not applicable: it is neither shown nor counted.
 		await expect(controls.getByRole('link', { name: 'All 3 controls' })).toHaveAttribute(
 			'href',
 			'/en/controls'
 		);
 		await expect(controls.getByRole('listitem')).toHaveCount(2);
 		await expect(controls.getByRole('listitem').nth(0)).toContainText('Access control');
-		// Counted out of the group's shown controls, so work under way is not hidden
-		// behind a bare number: one in place, one in progress.
 		await expect(controls.getByRole('listitem').nth(0)).toContainText('1 of 2 in place');
 		await expect(controls.getByRole('listitem').nth(1)).toContainText('Resilience');
 		await expect(controls.getByRole('listitem').nth(1)).toContainText('0 of 1 in place');
@@ -239,8 +212,6 @@ test.describe('default theme', () => {
 	});
 
 	test('a public document with no file offers nothing, at either width', async ({ page }) => {
-		// Public, published and listed, but with no file to download: there is no
-		// action, and no empty wrapper under the title at narrow widths either.
 		const [doc] = await db
 			.insert(documentTable)
 			.values({
@@ -261,19 +232,16 @@ test.describe('default theme', () => {
 				await page.goto('/en');
 				const row = page.getByTestId(`home-document-${doc!.slug}`);
 				await expect(row).toContainText('Security whitepaper');
-				// The row has rendered, so these counts are about it, not about timing.
 				await expect(row.getByRole('link')).toHaveCount(0);
 				await expect(row.getByTestId(`narrow-action-${doc!.slug}`)).toHaveCount(0);
 			}
 
-			// And a row that offers something draws it under the title when narrow.
 			const { request } = seed!.documents;
 			await expect(page.getByTestId(`narrow-action-${request.slug}`)).toBeVisible();
 			await expect(
 				page.getByTestId(`narrow-action-${request.slug}`).getByRole('link')
 			).toHaveAttribute('href', `/en/request?document=${request.id}`);
 		} finally {
-			// Translations cascade with the document.
 			await db.delete(documentTable).where(eq(documentTable.id, doc!.id));
 		}
 	});
@@ -282,8 +250,7 @@ test.describe('default theme', () => {
 		page
 	}) => {
 		const posture = await seedPostureStatements(db, seed!);
-		// Exactly the rows that were published go back, so the restore cannot
-		// publish one the seed left unpublished.
+		// Only the published rows, so the restore cannot publish one the seed left unpublished.
 		const subprocessorIds = (
 			await db
 				.select({ id: subprocessor.id })
@@ -295,8 +262,6 @@ test.describe('default theme', () => {
 			const hosting = page.getByTestId(`posture-${posture.hosting}`);
 			await expect(hosting.getByRole('link')).toHaveAttribute('href', '/en/subprocessors');
 
-			// No published subprocessor: the section is absent, and a link to it
-			// would be a link to a 404.
 			await db
 				.update(subprocessor)
 				.set({ published: false })
@@ -317,10 +282,9 @@ test.describe('default theme', () => {
 		await page.goto('/en');
 		await expect(page.getByTestId('home-updates')).toBeVisible();
 		const text = await page.locator('body').innerText();
-		// Whole words: a bare /tier/ also matches inside ordinary ones. Not
-		// "scope", which the seeded penetration test's own summary begins with.
+		// Whole words: a bare /tier/ matches inside ordinary ones. Not "scope": a seeded summary uses
+		// it.
 		expect(text).not.toMatch(/\b(tier|slug|grant)\b/i);
-		// "NDA required" is the plain-word label; the internal key is lower case.
 		expect(text).not.toMatch(/\bnda\b/);
 		expect(text).not.toContain(seed!.documents.request.slug);
 	});
@@ -338,7 +302,6 @@ test.describe('default theme', () => {
 			await expect(page.getByTestId('subscribe-submitted')).toBeVisible();
 			await expect(page).toHaveURL(/\/en\/subscribe/);
 
-			// Every kind arrived, as the line above the field promises.
 			const [row] = await db
 				.select({ id: subscription.id })
 				.from(subscription)
@@ -354,9 +317,7 @@ test.describe('default theme', () => {
 					.sort()
 			).toEqual([...UPDATE_KINDS].sort());
 		} finally {
-			// A pending confirmation mail left behind would be claimed by a later
-			// file's drainOutbox (CLAUDE.md: a leftover row is a leftover action).
-			// Topics cascade with the subscription.
+			// A pending mail left behind would be claimed by a later file's `drainOutbox`.
 			await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
 			await db.delete(subscription).where(eq(subscription.email, email));
 		}
@@ -415,14 +376,10 @@ test.describe('default theme', () => {
 	});
 });
 
-// PORTAL-HOME-COPY: the operator's own title and lead, per locale, from the
-// branding settings; an empty field shows the product's title again, and no lead.
 test.describe('the operator’s title and lead', () => {
 	test('replace the product’s in the locale they were written for, and only there', async ({
 		page
 	}) => {
-		// `withBranding` with no patch: it puts back exactly what was stored,
-		// whatever the settings form saves in between.
 		await withBranding(db, {}, async () => {
 			await signInAsAdmin(page);
 			await gotoAdmin(page, '/en/admin/settings/branding');
@@ -440,7 +397,6 @@ test.describe('the operator’s title and lead', () => {
 				'What our customers ask us first.'
 			);
 
-			// German was not written, so German keeps the product's own words.
 			await page.goto('/de');
 			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');
 
@@ -487,8 +443,6 @@ test.describe('fixture theme', () => {
 		await expect(link).toHaveAttribute('rel', 'noreferrer noopener external');
 	});
 
-	// "Audited by ." would claim an audit by nobody; without an issuer the row
-	// says nothing of one and keeps its validity.
 	test('a certification without an issuer shows no "Audited by"', async ({ page }) => {
 		const [target, other] = seed!.certifications;
 		const [before] = await db
@@ -513,8 +467,6 @@ test.describe('fixture theme', () => {
 	});
 });
 
-// Not a test: a look at the home page, run on demand with SHOTS=1 and compared
-// by eye against docs/design/portal/P1-home.png. `screenshots/` is git-ignored.
 test.describe('screenshots', () => {
 	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
 

@@ -6,11 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The answer category operations (operations spec §Operations): the console's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check and the agent modes the console never needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -40,8 +35,7 @@ const answers: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Answers go first: the file deletes only what it created, and a category
-	// with answers cannot be deleted (RESTRICT). Translations cascade.
+	// Answers first: a category that holds one is RESTRICT.
 	if (answers.length > 0) {
 		await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
 	}
@@ -325,8 +319,6 @@ describe('answer category operations', () => {
 		}
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
 	it('a position outside the column is invalid on create and on update', async () => {
 		const id = await person();
 		expect(
@@ -353,9 +345,6 @@ describe('answer category operations', () => {
 	});
 });
 
-// The portal's FAQ hides a category with no name in the reader's or default
-// locale, while presence and search count its answers: the default name is
-// what keeps them in agreement.
 describe('the FAQ heading', () => {
 	it("follows the reader's locale", async () => {
 		const { db, schema } = await modules();
@@ -380,8 +369,6 @@ describe('the FAQ heading', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a category
-// is created from its name, and its events name it.
 describe('a answer category is named by its name', () => {
 	const unique = () => `Verträge ${randomUUID().slice(0, 8)}`;
 	const create = (actor: Actor, translations: Record<string, Record<string, string>>) =>

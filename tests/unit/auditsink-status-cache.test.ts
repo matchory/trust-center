@@ -1,25 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * The two admin-area hot paths of the audit-sink status surface, and the
- * properties their memoisation must not lose:
- *
- * - the nav badge runs on **every** admin page render (B1 §4.2), and must
- *   still run no query at all while the sink is off — which is the default —
- *   while a stuck sink stays visible to an operator who never opens the
- *   integrations page (spec §9);
- * - the coverage panel counts only the tail above the last batched sequence
- *   (B1 §4.1), so no render may scan a table which is append-only, never
- *   pruned and grows with the deployment's age — and on the default
- *   deployment, where no batch has ever been cut, it must count nothing at
- *   all.
- *
- * Mocked rather than driven through a database, on the reasoning
- * `auditsink-switch.test.ts` records: the property under test is which
- * queries are NOT run, and a test that proves absence has to control every
- * collaborator. `auditsink-status.test.ts` covers what the queries answer.
- */
+/** Mocked, because the property is which queries are not run. */
 const sinkEnabled = vi.fn(() => true);
 const s3Configured = vi.fn(() => true);
 
@@ -45,7 +27,6 @@ vi.mock('../../src/lib/server/config', () => ({
 	})
 }));
 
-// No `objectLock`, so the status call never reaches the network here.
 vi.mock('../../src/lib/server/auditsink/s3', () => ({
 	createS3Adapter: () => ({ name: 's3', ship: async () => null, attest: async () => {} })
 }));
@@ -67,22 +48,18 @@ vi.mock('../../src/lib/server/auditsink/attest', () => ({
 const { auditSinkBacklog, auditSinkStatus, resetAuditSinkStatusCache, BACKLOG_THRESHOLD_MS } =
 	await import('../../src/lib/server/auditsink/status');
 
-/** What the fake batches record, and how many events sit above that. */
 let batchedMaxSeq = '0';
-/** The oldest event above every batch's boundary, as the badge reads it; null for none. */
 let unqueuedAt: string | null = null;
 let tailCount = 0;
 let queries: string[] = [];
 
 /**
- * The queries are told apart by their own text rather than by call order: the
- * assertions below are about *which* statement was skipped, and a positional
- * fake would keep passing after the one that matters moved.
+ * Told apart by text, not call order: a positional fake would still pass after the query that
+ * matters moved.
  */
 const db = {
 	execute: (query: unknown) => {
-		// The tail query binds its boundary as a `bigint`, which `JSON.stringify`
-		// throws on outright — hence the replacer rather than the default.
+		// `JSON.stringify` throws on the bound `bigint`.
 		const text = JSON.stringify(query, (_, value) =>
 			typeof value === 'bigint' ? value.toString() : value
 		);
@@ -101,7 +78,6 @@ const db = {
 	}
 } as unknown as Db;
 
-/** Every query that touches the append-only, never-pruned ledger. */
 const ledgerQueries = () => queries.filter((text) => text.includes('audit_event'));
 
 const tailQueries = () => ledgerQueries().filter((text) => text.includes('count(*)'));
@@ -140,8 +116,6 @@ describe('the audit sink nav badge', () => {
 	});
 
 	it('does not cache while the sink is off, so switching it on is not delayed', async () => {
-		// The guards stand ahead of the memo: an off deployment stores nothing,
-		// so the first render after the switch asks for real.
 		sinkEnabled.mockReturnValue(false);
 		await auditSinkBacklog(db);
 
@@ -171,8 +145,6 @@ describe('the audit sink nav badge', () => {
 	});
 
 	it('raises an event no batch has taken, when nothing is pending to any sink', async () => {
-		// The batch job stopping: every sink is caught up on what was cut, and
-		// the log keeps growing behind the last cut. Shipments alone read healthy.
 		const since = new Date(Date.now() - BACKLOG_THRESHOLD_MS - 60_000);
 		unqueuedAt = since.toISOString();
 
@@ -189,9 +161,6 @@ describe('the audit sink nav badge', () => {
 	});
 
 	it('raises a newly stuck sink within the cache window', async () => {
-		// The badge is the only signal on a deployment with no metrics collector
-		// (spec §9), so a memo that outlived the state it recorded would hide the
-		// failure this whole surface exists to show.
 		await auditSinkBacklog(db);
 		const stuckSince = new Date(Date.now() - BACKLOG_THRESHOLD_MS - 60_000);
 		pendingShipments.mockResolvedValue({ count: 9, oldestAt: stuckSince });
@@ -225,16 +194,12 @@ describe("the coverage panel's unshipped tail", () => {
 
 		expect(status.coverage.unshippedTail).toBe(1);
 		expect(tailQueries()).toHaveLength(1);
-		// The boundary is in the predicate, which is the whole point: the scan is
-		// an index range bounded by the gap, not by the ledger's age (B1 §4.1).
 		expect(tailQueries()[0]).toContain('seq >');
 		expect(ledgerQueries()).toHaveLength(1);
 	});
 
 	it('counts nothing at all while no batch covers any event', async () => {
-		// The default deployment (`AUDIT_SINK_ENABLED=false`) has no boundary, so
-		// "not yet shipped" would be the whole ledger — exactly the unbounded
-		// count this figure retires. It reports no tail instead of counting one.
+		// With no batch there is no boundary, so a tail would count the whole ledger.
 		const status = await auditSinkStatus(db);
 
 		expect(status.coverage.unshippedTail).toBeNull();
@@ -242,10 +207,7 @@ describe("the coverage panel's unshipped tail", () => {
 	});
 
 	it('answers from the ledger on every render, memoising nothing', async () => {
-		// Deliberately uncached, unlike the badge: the query is bounded by the
-		// gap, so there is nothing worth amortising, and a memo would hold an
-		// outstanding count stale for its window exactly while a sink is falling
-		// behind — which is the one moment an operator reads this figure.
+		// Uncached, unlike the badge: a memo would go stale just while a sink falls behind.
 		batchedMaxSeq = '2';
 		tailCount = 1;
 		await auditSinkStatus(db);

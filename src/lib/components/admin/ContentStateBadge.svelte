@@ -5,7 +5,6 @@
 	import type { Component } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 
-	/** Publication and translation state, for the content editors (A6, A10). */
 	type ContentState = 'draft' | 'published' | 'untranslated';
 
 	let { state, ...rest }: { state: ContentState } & HTMLAttributes<HTMLSpanElement> = $props();

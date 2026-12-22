@@ -14,7 +14,6 @@
 
 	let { data, form }: PageProps = $props();
 
-	// What the last submit said, so choosing the file again is the only retyping.
 	const values = $derived(form?.values);
 	const result = $derived(form && 'result' in form ? form : null);
 
@@ -32,22 +31,16 @@
 			m.admin_import_error_too_long({ questionMax: data.questionMax, answerMax: data.answerMax }),
 		nul: () => m.admin_import_error_nul()
 	};
-	// A field's refusal: a code the page words itself, or the server's own text
-	// for an upload it refused (too large, no file).
 	const errorFor = (field: string) =>
 		form && 'field' in form && form.field === field
 			? (errors[form.message ?? '']?.() ?? form.message ?? m.admin_import_error_file())
 			: null;
-	// A select's value the operation refused: a locale disabled since the page
-	// loaded, or a value no option offers.
 	const refusedChoice = (field: string) =>
 		form && 'field' in form && form.field === field ? m.admin_error_choose_listed() : null;
 </script>
 
 <PageHeader title={m.admin_import_title()} />
 
-<!-- A plain multipart POST: a file does not go through `use:enhance`, and the
-     result is the page the action answers with. -->
 <form
 	method="POST"
 	enctype="multipart/form-data"

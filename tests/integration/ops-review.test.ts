@@ -41,7 +41,6 @@ async function modules() {
 	};
 }
 
-/** Every row this file creates, by table, deleted in an order the foreign keys accept. */
 const created = new Map<string, string[]>();
 const track = (table: string, id: string) => {
 	created.set(table, [...(created.get(table) ?? []), id]);
@@ -51,7 +50,6 @@ let staffId: string;
 beforeAll(async () => {
 	const { db, schema } = await modules();
 	staffId = await seedStaff(db);
-	// An admin, so every type is theirs to change, agreements included.
 	await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -183,11 +181,9 @@ const en = (row: Row, field: string) =>
 interface Case {
 	name: string;
 	type: string;
-	/** The table `bump` moves the version of, as another edit would. */
 	table: string;
 	make: (publish: boolean) => Promise<Row>;
 	change: (item: Row) => { op: string; input: Record<string, unknown> };
-	/** The item as the change leaves it, and the value the change writes. */
 	read: (id: string) => Promise<unknown>;
 	changed: unknown;
 }
@@ -285,7 +281,6 @@ const CASES: Case[] = [
 		name: 'control group name',
 		type: 'controls',
 		table: 'controlGroup',
-		// A group is "published" when it holds a published control.
 		make: async (publish) => {
 			const group = await run('control_groups.create', inConsole(), {
 				slug: slug('group'),
@@ -572,7 +567,6 @@ async function reviewing(type: string) {
 	await review.setReviewedTypes(db, [type as never]);
 }
 
-/** Another edit to the row, as far as its version goes. */
 async function bump(table: string, id: string) {
 	const { db, schema } = await modules();
 	const target = schema[table as 'answer'];

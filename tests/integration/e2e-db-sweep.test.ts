@@ -3,9 +3,6 @@ import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { sweepStaleE2eDatabases } from '../setup/e2e-db';
 
-// The sweep runs against the dev Postgres other sessions share, so what is
-// under test is mostly what it leaves alone. Databases are created in this
-// suite's Testcontainers Postgres, never the dev one.
 let admin: postgres.Sql;
 const created: string[] = [];
 

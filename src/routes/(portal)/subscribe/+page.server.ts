@@ -17,22 +17,13 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ setHeaders }) => {
-	// A public form, identical for everyone, so it stays cacheable exactly as
-	// /request is. The confirm and manage pages are NOT — they carry a token,
-	// and spec §10.3 is where that divergence is argued.
 	setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
 };
 
-// The submitted choices travel back with every refusal so the page can redraw
-// the form as the visitor left it: without script the page is rebuilt from this
-// payload alone. Only valid kinds are echoed, never an arbitrary string.
 type SubscribeFailure = { field: string; topics: UpdateKind[]; email: string };
 
 const schema = z.object({
 	email: z.string().trim().toLowerCase().email(),
-	// Refused here rather than by a constraint: a subscription that matches
-	// nothing is a row that exists to send no mail, and would read as a bug
-	// from both ends (spec §5).
 	topics: z.array(z.enum(UPDATE_KINDS)).min(1)
 });
 
@@ -59,9 +50,6 @@ export const actions: Actions = {
 		const config = getConfig();
 		const ip = clientIp(event);
 
-		// Two limiters, mirroring /request: the email limiter stops one address
-		// being mail-bombed, the ip limiter stops one client enumerating many. A
-		// null ip falls back to a shared bucket rather than skipping the check.
 		for (const key of [
 			rateLimitKey('subscribe:email', parsed.data.email),
 			rateLimitKey('subscribe:ip', limiterAddress(ip))
@@ -78,23 +66,11 @@ export const actions: Actions = {
 		});
 
 		if (result.kind === 'already') {
-			// Changes nothing and audits nothing (P4.4, P4.17): an unauthenticated
-			// caller must not edit — or append audit rows against — a stranger's
-			// subscription. The mail is the only trace, and outbound_email holds it.
-			// It carries the manage link, which is the recovery path for someone
-			// who has lost every mail we sent them.
-			//
-			// The token is issued here rather than returned by `subscribe`, so a
-			// stranger's credential never reaches a response body — only their
-			// mailbox. Null only when an unsubscribe has just removed the row.
-			//
-			// The subscription's own locale, not the submitter's (spec §6.4): a
-			// re-submission from a browser in another language must still mail the
-			// address the language it originally chose, with a matching link.
+			// Changes and records nothing: the caller has not proven the address is theirs. The manage
+			// link goes to its mailbox only, never into the response.
 			const found = await issueManageToken(db, result.subscriptionId);
 			if (found) {
-				// Clamped, as every other subscriber-facing mail is: a locale the
-				// operator has since disabled would make this recovery link 404.
+				// Clamped: a link in a locale disabled since would 404.
 				const locale = subscriptionLocale(found.locale, config.locales, config.defaultLocale);
 				await enqueueEmail(db, {
 					to: parsed.data.email,
@@ -119,23 +95,16 @@ export const actions: Actions = {
 		});
 
 		await recordEvent(db, {
-			// `system`, not `subscriber`: nobody has proven they control that
-			// address yet, exactly as `access_request.submitted` reasons. The
-			// `subscriber` actor starts at confirmation, which is the moment
-			// consent becomes a fact worth attributing (spec §10.1).
 			actor: { type: 'system', id: null },
 			action: 'subscription.requested',
 			subjectType: 'subscription',
 			subjectId: result.subscriptionId,
 			ip: ip ?? undefined,
 			ua: event.request.headers.get('user-agent') ?? undefined,
-			// No address and no topic list: spec §10.2 confines subscriber personal
-			// data to ip, ua and actor_id. The row itself holds the rest.
 			meta: { topicCount: parsed.data.topics.length }
 		});
 
-		// Identical in all three cases. This is the enumeration resistance: known
-		// address, unknown address and confirmed address all end here.
+		// The same answer in every case, so addresses cannot be enumerated.
 		return { submitted: true };
 	}
 };

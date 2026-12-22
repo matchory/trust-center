@@ -15,9 +15,6 @@ export const load: PageServerLoad = async () => ({ categories: await listCategor
 
 const names = (form: FormData) => translationsFromForm(form, getConfig().locales, ['name']);
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs. The id
-// arrives in a form field, one form per row, so the operation validates it.
 export const actions: Actions = {
 	create: formAction(createDocumentCategoryOp, {
 		read: (form) => ({
@@ -27,15 +24,12 @@ export const actions: Actions = {
 		fallbackField: 'name'
 	}),
 
-	// The page has no position input, so none is sent and the position stays.
 	update: formAction(updateDocumentCategoryOp, {
 		read: (form) => ({
 			id: form.get('id'),
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			translations: names(form)
 		}),
-		// Every row of the list is a form of its own, so a missing name is
-		// reported under the row that was submitted.
 		onFailure: (cause, _event, input) => {
 			const { id } = input as { id: string };
 			if (cause.code === 'invalid' && cause.field === 'name') {
@@ -45,8 +39,6 @@ export const actions: Actions = {
 		fallbackField: 'id'
 	}),
 
-	// A second submit of the same form deletes nothing, records nothing, and
-	// leaves the page as it is.
 	remove: formAction(deleteDocumentCategoryOp, {
 		read: (form) => ({ id: form.get('id') }),
 		onNotFound: () => {},

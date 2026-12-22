@@ -36,13 +36,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The certifications editor's actions as operations (operations spec
- * §Operations), one to one with `admin/certifications/*`, so their audit
- * events are the console's events. Every content section is open to
- * approvers, so every operation here needs `approver`.
- */
-
 const certificationAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -59,7 +52,6 @@ const certificationAdmin = z.object({
 
 const byId = z.object({ id: z.string().uuid() });
 
-/** The day an operation speaks of; the columns hold midnight UTC. */
 const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
 
 async function adminShape(db: Db, id: string) {
@@ -72,7 +64,6 @@ async function adminShape(db: Db, id: string) {
 	};
 }
 
-/** The framework of one certification, or null when there is no such row. */
 async function frameworkOf(db: Db, id: string) {
 	const [row] = await db
 		.select({ framework: certification.framework })
@@ -83,7 +74,6 @@ async function frameworkOf(db: Db, id: string) {
 
 const TRANSLATED = { required: ['scope'] } as const;
 
-/** What `certifications.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
 	slug: 'web address',
 	framework: 'framework',
@@ -104,7 +94,6 @@ async function writeTranslations(
 	}
 }
 
-/** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType: 'certification',
@@ -151,8 +140,6 @@ export const createCertificationOp = defineOperation({
 		'Create an unpublished certification, with its scope per locale. The issuer is optional. Without a slug, one is made from the framework.',
 	role: 'approver',
 	scope: 'content:write',
-	// A new certification is never public (the console's create form has no
-	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	input: z.object({
@@ -259,8 +246,6 @@ export const updateCertificationOp = defineOperation({
 					changesOf(input, current, REVIEWED, ['certificateDocumentId'])
 				)
 			: `${input.published ? 'Publish' : 'Withdraw'} the certification ${current?.label ?? input.slug}`,
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
@@ -340,8 +325,6 @@ export const deleteCertificationOp = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,
-	// Deleting a published certification takes it off the portal: a change of
-	// what visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -352,8 +335,6 @@ export const deleteCertificationOp = defineOperation({
 			})
 			.from(certification)
 			.where(eq(certification.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: quoted(row.framework, row.slug) };
@@ -367,13 +348,11 @@ export const deleteCertificationOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
 		}
-		// Read before the row goes: the event names what was deleted, as it read.
 		const name = await frameworkOf(ctx.db, input.id);
 		if (!(await deleteCertification(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'certification.deleted',
 			...audited(ctx, input.id),
-			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
 			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };

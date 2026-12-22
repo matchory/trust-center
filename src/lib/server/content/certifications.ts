@@ -5,7 +5,6 @@ import { certification, certificationTranslation, document, documentFile } from 
 import { publishedDocument } from './documents';
 import type { PublicCertification } from '../../portal/stand';
 
-/** On the portal at all; exported so the "last updated" date counts by the list's own rule. */
 export function publishedCertification() {
 	return eq(certification.published, true);
 }
@@ -46,9 +45,7 @@ export async function listPublicCertifications(
 						and(
 							inArray(documentFile.documentId, documentIds),
 							eq(documentFile.isCurrent, true),
-							// The certificate link is only offered when the linked
-							// document is itself publicly visible — otherwise the badge
-							// would hand out a download the portal refuses to serve.
+							// Only a public document: otherwise the badge offers a download the portal refuses.
 							eq(document.tier, 'public'),
 							publishedDocument()
 						)

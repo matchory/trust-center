@@ -20,8 +20,6 @@ describe('requestAttributes', () => {
 		});
 	});
 
-	// An unmatched request has no route id. Emitting the raw path instead would
-	// give a path scanner one attribute value per probe.
 	it('omits http.route entirely for an unmatched request', () => {
 		const attributes = requestAttributes({ method: 'GET', routeId: null, status: 404 });
 		expect(attributes).not.toHaveProperty('http.route');
@@ -40,8 +38,6 @@ describe('withSpan', () => {
 		expect(finished[0]?.attributes['job.name']).toBe('x');
 	});
 
-	// A span left open by a throwing callback leaks the active context into
-	// whatever runs next, so the failure shows up somewhere unrelated.
 	it('ends the span and marks it an error when the callback throws', async () => {
 		await expect(
 			withSpan('boom', {}, async () => {
@@ -55,16 +51,10 @@ describe('withSpan', () => {
 		expect(finished[0]?.status.message).toBeUndefined();
 	});
 
-	// An SMTP bounce routinely embeds the recipient ("550 no such user <addr>"),
-	// so the error message on the failure path of every withSpan call site is
-	// not safe to export verbatim — a span status is exported like any other
-	// span data, and `purgeRequester` cannot reach it. This is the failure-path
-	// counterpart to tests/unit/telemetry-request.test.ts's query-string case.
+	// An SMTP bounce can name the recipient, and `purgeRequester` cannot reach an exported span.
 	it('carries the failing address nowhere when the callback throws with one in its message', async () => {
 		await expect(
 			withSpan('mail send', {}, async () => {
-				// All three of the shapes the assertion screens for, in one message:
-				// an address, a token, and an IP. A real SMTP failure can carry any.
 				throw new Error('550 no such user <person@acme.example> token=SECRET from 10.0.0.4');
 			})
 		).rejects.toThrow();

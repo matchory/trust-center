@@ -20,10 +20,6 @@
 		{ key: 'delete', header: '' }
 	]);
 
-	// `id` is the `domain_label` row's own uuid, not a display key: a fact has
-	// no natural short identifier the way a label's key or a rule's pattern
-	// alone would be (the same pattern can carry several labels), so DataTable
-	// rows and test-ids on the uuid directly.
 	let rows = $derived(
 		data.facts.map((fact) => ({
 			id: fact.id,

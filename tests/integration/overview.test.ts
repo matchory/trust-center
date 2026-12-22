@@ -24,13 +24,6 @@ import {
 	seedStaff
 } from '../setup/fixtures';
 
-/**
- * The snapshot calls `getConfig()` for the audit sink and for mail, and the
- * integration suite runs with no application environment — the same reason
- * `auditsink-status.test.ts` mocks it. The sink off, which is the default
- * deployment; mail configured, so the attention panel holds only what each
- * case seeds (the mail-off item is `tests/unit/attention.test.ts`'s).
- */
 let mcpEnabled = true;
 vi.mock('../../src/lib/server/config', () => ({
 	getConfig: () => ({
@@ -69,7 +62,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** A live grant expiring `n` days from now, owned by a requester of its own. */
 async function liveGrant(n: number): Promise<string> {
 	const requesterId = await seedRequester(db, {
 		email: `overview-${randomUUID()}@overview.example`
@@ -82,7 +74,6 @@ async function liveGrant(n: number): Promise<string> {
 	return grantId;
 }
 
-/** A published document carrying a translation in each of `locales`. */
 async function documentWithTranslations(locales: readonly string[]): Promise<string> {
 	const slug = `overview-${randomUUID().slice(0, 8)}`;
 	const documentId = await seedDocument(db, { slug, tier: 'public' });
@@ -92,7 +83,6 @@ async function documentWithTranslations(locales: readonly string[]): Promise<str
 		await db.insert(documentTranslation).values({ documentId, locale, title: `Title ${locale}` });
 	}
 
-	// `seedDocument` mints the category, so the cleanup has to name it too.
 	const [category] = await db
 		.select({ id: documentCategory.id })
 		.from(documentCategory)
@@ -103,9 +93,7 @@ async function documentWithTranslations(locales: readonly string[]): Promise<str
 }
 
 it('counts a grant that ended inside the window against the ones that started', async () => {
-	// §8.1's sub-line is a *net* change, so a window that gained two grants and
-	// lost one reads +1. Measured as a delta across this test's own rows: the
-	// numbers are deployment-wide and the suite shares one database.
+	// Measured as a delta: the numbers are deployment-wide and the suite shares one database.
 	const before = await overviewSnapshot(db, { locales: LOCALES });
 
 	await liveGrant(30);
@@ -115,14 +103,10 @@ it('counts a grant that ended inside the window against the ones that started', 
 	const after = await overviewSnapshot(db, { locales: LOCALES });
 
 	expect(after.tiles.activeGrants.count - before.tiles.activeGrants.count).toBe(1);
-	// Two started, one ended: +1.
 	expect(after.tiles.activeGrants.net30 - before.tiles.activeGrants.net30).toBe(1);
 });
 
 it('names the nearest two grants expiring inside the window', async () => {
-	// The sub-line is "nearest two by name" (spec §8.1), ordered by expiry
-	// rather than by creation — an operator reads it to know who to talk to
-	// first.
 	await liveGrant(1);
 	await liveGrant(5);
 
@@ -135,9 +119,6 @@ it('names the nearest two grants expiring inside the window', async () => {
 });
 
 it('leaves an expired grant out of the live count', async () => {
-	// A lapsed grant confers nothing — `grantedDocuments` filters on
-	// `expires_at`, so there is no window in which one still works, and the
-	// tile must not suggest otherwise.
 	const before = await overviewSnapshot(db, { locales: LOCALES });
 
 	await liveGrant(-1);
@@ -147,9 +128,6 @@ it('leaves an expired grant out of the live count', async () => {
 });
 
 it('surfaces a blocked grant in both the tile and the attention panel', async () => {
-	// The two read one set — §4's `blockedGrants` — and this is the assertion
-	// that says the snapshot wired them to the same one rather than to two
-	// queries that could drift apart.
 	const before = await overviewSnapshot(db, { locales: ['en'] });
 
 	const { templateId } = await seedGrantRequiringAgreement(db, seeded, { locales: ['en'] });
@@ -167,12 +145,8 @@ it('surfaces a blocked grant in both the tile and the attention panel', async ()
 });
 
 it('counts a record missing a translation in an enabled locale', async () => {
-	// §8.3's completeness figure. One UNION ALL rather than seven queries, on
-	// the page an operator hits most — and a delta, because the count is
-	// deployment-wide and the suite shares one database.
 	const before = await overviewSnapshot(db, { locales: LOCALES });
 
-	// English only, so it is incomplete the moment German is enabled.
 	await documentWithTranslations(['en']);
 
 	const after = await overviewSnapshot(db, { locales: LOCALES });
@@ -190,8 +164,6 @@ it('does not count a record translated into every enabled locale', async () => {
 });
 
 it('ignores a translation in a locale nobody enabled', async () => {
-	// The count is against the *enabled* set: a leftover French body does not
-	// make a German-and-English deployment complete.
 	const before = await overviewSnapshot(db, { locales: LOCALES });
 
 	await documentWithTranslations(['en', 'fr']);
@@ -201,13 +173,7 @@ it('ignores a translation in a locale nobody enabled', async () => {
 });
 
 it('dates the portal from the newest content publish, whatever the type', async () => {
-	// §8.3 asks for "the latest publish" and there is no portal-wide action:
-	// `resolveMetaAction` composes `${type}.published` per content type, so the
-	// read matches the suffix. Nothing else in the suite covered it.
-	//
-	// No cleanup, and none is possible: `audit_event` forbids DELETE by trigger
-	// (drizzle/0003, 0004). So this asserts a *relation to now* rather than a
-	// count, and it cannot disturb another file.
+	// `audit_event` forbids DELETE, so this asserts a relation to now rather than a count.
 	const before = new Date();
 	await db.insert(auditEvent).values({
 		actorType: 'staff',
@@ -223,12 +189,7 @@ it('dates the portal from the newest content publish, whatever the type', async 
 });
 
 it('ignores an action that merely ends in something else', async () => {
-	// The suffix is `.published`, matched with a leading wildcard. An action
-	// like `answer.updated` written after a publish must not become the date.
-	//
-	// Its own publish first: under `--sequence.shuffle.tests` this may run
-	// before the case above, and comparing two nulls would pass without
-	// asserting anything.
+	// Its own publish first: shuffled ahead of the case above, it would compare two nulls.
 	await db.insert(auditEvent).values({
 		actorType: 'staff',
 		action: 'document.published',
@@ -250,8 +211,6 @@ it('ignores an action that merely ends in something else', async () => {
 	expect(after.lastPublishedAt?.getTime()).toBe(withPublish.lastPublishedAt?.getTime());
 });
 
-// The item links to `/admin/agents`, which is a 404 with MCP off; an action
-// left pending from before it was turned off must not send anyone there.
 it("lists an agent's pending action only while MCP is on", async () => {
 	const staffId = await seedStaff(db);
 	agentRows.staff.push(staffId);

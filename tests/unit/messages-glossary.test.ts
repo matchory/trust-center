@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { catalog } from '../helpers/messages';
 
-/**
- * The German glossary, enforced. Each term below was once the word-for-word
- * rendering of an engineer's English ("Senke" for sink, "Stapel" for batch),
- * or the second word for a concept that already had one. The glossary itself
- * is the copy design's appendix A; this is the part of it a test can hold.
- */
 const DE_FORBIDDEN = [
 	'Senke',
 	'Stapel',
@@ -27,10 +21,6 @@ const DE_FORBIDDEN = [
 	'Label'
 ];
 
-/**
- * The machinery an operator never needs to read about. An environment variable
- * an operator must set is the one exception, and only in a hint.
- */
 const EN_FORBIDDEN = [
 	/\bbatch(es)?\b/i,
 	/\bsequence\b/i,
@@ -40,10 +30,6 @@ const EN_FORBIDDEN = [
 ];
 const ENV_VAR = /\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/;
 
-/**
- * Messages that tell an operator which setting to change. The variable's name
- * is the one piece of machinery such a message cannot do without.
- */
 const ENV_VAR_ALLOWED = new Set([
 	'admin_api_clients_api_off',
 	'admin_scim_off',
@@ -59,12 +45,7 @@ const ENV_VAR_ALLOWED = new Set([
 	'admin_decision_request_info_mail_off'
 ]);
 
-/**
- * Strings with legal weight: printed into the acceptance-record PDF that is
- * stored as evidence, stamped onto every watermarked download, or a privacy
- * disclosure. They change in one deliberate commit, shown to legal, and the
- * snapshot is what keeps an earlier area from changing them in passing.
- */
+/** Strings with legal weight, held by a snapshot: a change to one needs legal's review. */
 const LEGAL_PREFIXES = ['record_', 'download_confidentiality_notice', 'agreement_erasure_notice'];
 
 const en = catalog('en');
@@ -85,8 +66,7 @@ describe('the copy glossary', () => {
 	it('keeps German to the glossary', () => {
 		expect(
 			offences(de, (text) => {
-				// A substring, not a word: German builds these into compounds and
-				// inflections ("Audit-Log-Senke", "Zugriffsregeln"), every one of them wrong.
+				// A substring, not a word: German builds these into compounds.
 				return DE_FORBIDDEN.find((word) => text.includes(word)) ?? null;
 			})
 		).toEqual([]);

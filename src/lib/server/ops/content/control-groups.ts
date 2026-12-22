@@ -3,11 +3,6 @@ import { controlGroups } from '../../content/categories';
 import { control } from '../../db/schema';
 import { categoryOperations } from './categories';
 
-/**
- * The control groups page's actions (`admin/controls/groups`) as operations. A
- * group's names and descriptions travel with `create` and `update`, as the
- * page's forms send them.
- */
 const ops = categoryOperations({
 	plural: 'control_groups',
 	type: 'control_group',

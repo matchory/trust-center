@@ -11,39 +11,21 @@ import {
 import { assertKey, isStorageKey } from './local';
 
 const TIMEOUT_MS = 30_000;
-/**
- * A PUT's timeout grows by one second per MiB of body, because the wait for
- * its response headers includes sending the body. A flat 30 s failed every
- * upload over 30 MiB on a link to the store slower than 1 MiB/s.
- */
+/** A PUT's response headers arrive only after the body is sent, so its timeout grows with it. */
 const UPLOAD_BYTES_PER_MS = (1024 * 1024) / 1000;
 const ATTEMPTS = 3;
 const RETRY_DELAY_MS = 200;
-/** S3's own maximum for one listing request. */
 const LIST_PAGE_SIZE = 1000;
 
 type Operation = StorageError['operation'];
 
 export interface S3StorageOptions {
-	/** Injected in tests only; production passes nothing and uses global fetch. */
 	fetch?: typeof fetch;
 	timeoutMs?: number;
-	/** The wait before the first retry, doubled for each one after. */
 	retryDelayMs?: number;
-	/** Keys per listing request; smaller in tests, to page through a few. */
 	listPageSize?: number;
 }
 
-/**
- * Storage in an S3-compatible bucket. Every object is read through the audited
- * download endpoints like a local one, so this never signs a URL for anyone
- * else to use, and the bucket must not be public.
- *
- * Object Get, Put and Delete serve every request: `stat` is a `HEAD` on the
- * object, never a listing. `list` (ListObjectsV2, `s3:ListBucket`) is used by
- * the storage sweep alone; without that permission AWS also answers a missing
- * object with 403, which this cannot tell from bad keys.
- */
 export function createS3Storage(
 	config: S3StorageConfig,
 	options: S3StorageOptions = {}
@@ -57,8 +39,7 @@ export function createS3Storage(
 	const doFetch = options.fetch ?? fetch;
 	const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
 	const retryDelayMs = options.retryDelayMs ?? RETRY_DELAY_MS;
-	// Path-style for a configured endpoint, because an S3-compatible store on a
-	// bare host or an IP has no virtual-hosted form to resolve.
+	// Path-style: an S3-compatible store on a bare host or an IP has no virtual-hosted form.
 	const origin = config.endpoint
 		? `${config.endpoint.replace(/\/+$/, '')}/${config.bucket}`
 		: `https://${config.bucket}.s3.${config.region}.amazonaws.com`;
@@ -66,17 +47,12 @@ export function createS3Storage(
 	const listPrefix = config.prefix ? `${config.prefix}/` : '';
 	const listPageSize = options.listPageSize ?? LIST_PAGE_SIZE;
 
-	/**
-	 * The timeout covers waiting for the response headers and is cleared once
-	 * they arrive. `AbortSignal.timeout` would stay armed for the whole body and
-	 * cut off a large download to a slow client mid-file.
-	 */
+	// Cleared at the headers: `AbortSignal.timeout` would cut off a large download to a slow client.
 	async function attempt(
 		operation: Operation,
 		url: string,
 		init: { method: string; body?: Uint8Array<ArrayBuffer> }
 	): Promise<Response> {
-		// Signed per attempt, so a retry never reuses a signature or a consumed request.
 		const signed = await client.sign(url, init);
 		const controller = new AbortController();
 		const uploadMs = (init.body?.byteLength ?? 0) / UPLOAD_BYTES_PER_MS;
@@ -95,15 +71,7 @@ export function createS3Storage(
 		}
 	}
 
-	/**
-	 * Retries what a remote store does transiently: a timeout, a dropped
-	 * connection, a 5xx or a 429 (S3's SlowDown is a 503). Local disk almost
-	 * never failed, and callers were written against that: a document's objects
-	 * are removed after the transaction that deleted their rows has committed,
-	 * so one transient answer would leave an object nothing refers to until the
-	 * storage sweep finds it. Every operation here is safe to repeat, because a key is written once
-	 * and never reused. A 4xx is an answer, not a hiccup, and is returned at once.
-	 */
+	/** Safe to repeat, because a key is written once and never reused. */
 	async function send(
 		operation: Operation,
 		key: string,
@@ -136,7 +104,6 @@ export function createS3Storage(
 		}
 	}
 
-	/** Drains the body so the connection is released, and keeps none of it. */
 	async function fail(operation: Operation, response: Response): Promise<never> {
 		await response.body?.cancel().catch(() => {});
 		throw new StorageError(operation, response.status);
@@ -182,11 +149,6 @@ export function createS3Storage(
 				throw new StorageError('delete', response.status);
 		},
 
-		/**
-		 * ListObjectsV2 under the prefix, one page per request. A listing's
-		 * body is read, unlike an error's, but only for the key and the time
-		 * of each object; a key without a store key's shape is skipped.
-		 */
 		async *list(): AsyncIterable<ListedObject> {
 			let token: string | undefined;
 			do {
@@ -216,7 +178,6 @@ export function createS3Storage(
 	};
 }
 
-/** The text of the first `<tag>` in `xml`, with S3's entity escapes undone. */
 function xmlText(xml: string, tag: string): string | undefined {
 	const match = new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xml);
 	return match?.[1]
@@ -227,12 +188,7 @@ function xmlText(xml: string, tag: string): string | undefined {
 		.replaceAll('&amp;', '&');
 }
 
-/**
- * The system error code behind a failed fetch, such as `ENOTFOUND`,
- * `ECONNREFUSED` or `CERT_HAS_EXPIRED`: undici throws a bare `fetch failed`
- * and puts the reason in `cause`. Only the code is kept, never a message,
- * which can carry a host or a path into the logs.
- */
+// undici hides the reason in `cause`. Only the code is kept: a message can carry a host or a path.
 function systemCode(error: unknown): string | undefined {
 	let current = error;
 	for (let depth = 0; current instanceof Error && depth < 4; depth++) {

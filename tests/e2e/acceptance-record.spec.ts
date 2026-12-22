@@ -19,9 +19,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// The record endpoint runs without the /access layout's guard; its ownership check is the only
-// one. Two signatories share a company domain and agreement version.
-
 let db: Db;
 let closeDb: () => Promise<void>;
 let templateId: string;
@@ -70,8 +67,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-	// Requesters first: their acceptances cascade, and a version is RESTRICT
-	// while an acceptance still points at it.
+	// Requesters first: a version is RESTRICT while an acceptance still points at it.
 	if (requesterIds.length > 0)
 		await db.delete(requester).where(inArray(requester.id, requesterIds));
 	if (templateId) {
@@ -88,7 +84,6 @@ test("a requester gets their own acceptance record and nobody else's", async ({
 	browser,
 	clientAddress
 }) => {
-	// The owner is served first, so the refusals below are about who asks.
 	await signInAs(db, context, owner.requesterId, 'en');
 	const own = await page.request.get(`/en/access/records/${owner.acceptanceId}`);
 	expect(own.status()).toBe(200);
@@ -98,8 +93,6 @@ test("a requester gets their own acceptance record and nobody else's", async ({
 	expect(unknown.status()).toBe(404);
 	const notFound = await unknown.text();
 
-	// A colleague at the same company, signed in, holding a record of the same
-	// version, asks for the owner's: the same answer as an id that never existed.
 	const other = await browser.newContext({
 		extraHTTPHeaders: { [CLIENT_ADDRESS_HEADER]: clientAddress }
 	});
@@ -115,7 +108,6 @@ test("a requester gets their own acceptance record and nobody else's", async ({
 		await other.close();
 	}
 
-	// And with no session at all.
 	const anonymous = await browser.newContext({
 		extraHTTPHeaders: { [CLIENT_ADDRESS_HEADER]: clientAddress }
 	});

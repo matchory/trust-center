@@ -7,8 +7,7 @@ export const updatePost = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		slug: text('slug').notNull().unique(),
 		kind: text('kind').notNull(),
-		// Null means unpublished and a future value means scheduled — one column
-		// answering both questions, so a post cannot be published and undated.
+		// Null is unpublished, a future value is scheduled.
 		publishedAt: timestamp('published_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()

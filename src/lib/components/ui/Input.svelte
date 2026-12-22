@@ -1,10 +1,7 @@
 <script lang="ts">
 	import type { HTMLInputAttributes } from 'svelte/elements';
 
-	// `class` is pulled out of the rest props on purpose. A literal `class=`
-	// attribute written after `{...rest}` wins over a caller's, so spreading and
-	// then setting the attribute would silently discard every `class` a call
-	// site passes — a styling bug with no error and no type failure.
+	// `class` is taken out of `rest`: a `class=` after `{...rest}` discards the caller's.
 	let {
 		invalid = false,
 		mono = false,
@@ -18,8 +15,6 @@
 	} = $props();
 </script>
 
-<!-- `ink-faint` fails 4.5:1 and therefore lives here, on the placeholder and
-     the disabled state, rather than anywhere a page could reach it. -->
 <input
 	{...rest}
 	bind:value

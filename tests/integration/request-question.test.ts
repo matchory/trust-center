@@ -22,12 +22,6 @@ import { createLocalStorage } from '../../src/lib/server/storage/local';
 import type { MailAdapter, OutgoingMail } from '../../src/lib/server/mail';
 import type { StorageAdapter } from '../../src/lib/server/storage';
 
-/**
- * `REQUEST-INFO-BRANCH`: "Send a question" mails the requester the text staff
- * typed, and the answer goes back by email to a person. What is at stake is
- * that the header and the sentence agree — a mail that asks for a reply with no
- * reply address sends the answer to a sending address nobody may read.
- */
 const FROM = 'trust-center@test.invalid';
 const QUESTION = 'Which legal entity will sign the contract?';
 
@@ -48,8 +42,7 @@ afterAll(async () => {
 	await close();
 });
 
-// Backs off what other files left pending rather than deleting it, so the
-// drain below claims only this file's rows (`mail-queue.test.ts` says why).
+// Backs off what other files left pending, so the drain below claims only this file's rows.
 beforeEach(async () => {
 	await db
 		.update(outboundEmail)
@@ -92,8 +85,6 @@ describe('questionReplyTo', () => {
 		expect(questionReplyTo(null, undefined)).toBeNull();
 	});
 
-	// The asker's address is an IdP claim nothing validates before it lands
-	// here. Anything but exactly one address falls back as an absent one does.
 	it('passes over an asker address that is not exactly one address', async () => {
 		const unsafe = 'asker@matchory.example, other@evil.example';
 
@@ -127,8 +118,6 @@ describe('a queued question', () => {
 	it('asks for no reply when there is nowhere for one to go', async () => {
 		const { row, mail } = await askAndDrain(null);
 
-		// Omitted rather than empty, so the drain and the template read one
-		// condition.
 		expect(row.payload).not.toHaveProperty('replyTo');
 		expect(mail!.replyTo).toBeUndefined();
 		expect(mail!.text).toContain(QUESTION);
@@ -145,10 +134,6 @@ describe('a queued question', () => {
 
 describe('a requester purge', () => {
 	it('leaves no copy of a question asked about their request', async () => {
-		// The question is staff-written text about this person's request, so it
-		// goes where their address goes. Its only copy is the queued mail's
-		// payload — not `access_request.reason`, which a purge leaves in place
-		// and egress ships, and not audit meta, which nothing can redact.
 		const question = `Which entity will sign? ${randomUUID()}`;
 		const email = `asked-${randomUUID()}@asked-${Date.now()}.example`;
 		const staffId = await seedStaff(db);
@@ -174,8 +159,6 @@ describe('a requester purge', () => {
 			throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
 		}
 
-		// What the route does on "Send a question": the status, and the question
-		// to the queue.
 		await decideRequest(db, {
 			requestId,
 			staffUserId: staffId,
@@ -204,8 +187,7 @@ describe('a requester purge', () => {
 			return row!;
 		};
 
-		// Precondition: there is a copy to remove, or the assertion below could
-		// never fail.
+		// Precondition: with no copy to remove, the assertion below could never fail.
 		expect(await copies()).toEqual({ mail: 1, request: 0, audit: 0 });
 
 		const [request] = await db
@@ -226,24 +208,19 @@ describe('a requester purge', () => {
 
 		expect(await copies()).toEqual({ mail: 0, request: 0, audit: 0 });
 
-		// The purge blanks `to`, so this file's address-based cleanup no longer
-		// finds these rows; they go by id.
+		// By id: the purge blanked the addresses this file's cleanup looks for.
 		await db.delete(outboundEmail).where(
 			inArray(
 				outboundEmail.id,
 				queued.map((row) => row.id)
 			)
 		);
-		// The purged requester, by id — its address is blanked too — and the
-		// request and its links cascade from it. What it wrote to `audit_event`
-		// stays: the log is append-only and refuses the delete.
 		await db.delete(requester).where(eq(requester.id, request!.requesterId!));
 		await db.delete(staffUser).where(eq(staffUser.id, staffId));
 	});
 });
 
 describe('asking a question twice', () => {
-	// What the route passes for "Send a question", less the scope it ignores.
 	const ask = (requestId: string, staffUserId: string, questionAskedAt: Date | null) =>
 		decideRequest(db, {
 			requestId,
@@ -286,8 +263,6 @@ describe('asking a question twice', () => {
 		}
 
 		try {
-			// Concurrent, as a double click on a native POST is: both carry what the
-			// page showed, which was no question yet.
 			const outcomes = await Promise.allSettled([
 				ask(requestId, staffId, null),
 				ask(requestId, staffId, null)
@@ -300,23 +275,16 @@ describe('asking a question twice', () => {
 			expect(refused).toHaveLength(1);
 			expect(refused[0]).toBeInstanceOf(QuestionNotCurrent);
 
-			// The value the page now renders, round-tripped as the form does. A
-			// mismatch here — microseconds the form cannot carry — would refuse
-			// every follow-up question.
 			const shown = (await getRequestForAdmin(db, requestId))!.questionAskedAt;
 			expect(shown).toBeInstanceOf(Date);
 			const posted = new Date(shown!.toISOString());
 
-			// A colleague's tab from before the question still carries nothing.
 			await expect(ask(requestId, staffId, null)).rejects.toBeInstanceOf(QuestionNotCurrent);
 
-			// Two milliseconds of the database's own clock, so the follow-up's
-			// `now()` cannot truncate to the millisecond the first question holds.
-			// In that one case the comparison below fails, and so does the last
-			// refusal: a form carrying the old value would still match.
+			// Two milliseconds of the database's clock, or the follow-up's `now()` may truncate to
+			// the first question's millisecond.
 			await db.execute(sql`SELECT pg_sleep(0.002)`);
 
-			// A follow-up from the page as it stands is a deliberate second question.
 			await expect(ask(requestId, staffId, posted)).resolves.toMatchObject({
 				status: 'info_requested'
 			});
@@ -324,7 +292,6 @@ describe('asking a question twice', () => {
 			expect(after!.getTime()).toBeGreaterThan(posted.getTime());
 			await expect(ask(requestId, staffId, posted)).rejects.toBeInstanceOf(QuestionNotCurrent);
 		} finally {
-			// The requester cascades to the request.
 			await db.delete(requester).where(eq(requester.email, email));
 			await db.delete(staffUser).where(eq(staffUser.id, staffId));
 		}

@@ -3,11 +3,7 @@ import { sql } from 'drizzle-orm';
 import { rateLimit } from './db/schema';
 import type { Db } from './db';
 
-/**
- * The scope prefix stays readable so an operator reading the table can tell
- * which limiter a row belongs to; the identifier is hashed so the table never
- * becomes an index of who asked for what.
- */
+/** The identifier is hashed so the table never becomes an index of who asked for what. */
 export function rateLimitKey(scope: string, identifier: string): string {
 	const digest = createHash('sha256').update(identifier.trim().toLowerCase()).digest('hex');
 	return `${scope}:${digest.slice(0, 32)}`;
@@ -18,27 +14,11 @@ export interface RateLimitResult {
 	retryAfterSeconds: number;
 }
 
-/**
- * One statement, no read-then-write. The upsert either starts a new window
- * (because none exists, or the stored one has aged out) or increments the
- * current one, and returns the resulting count. Two concurrent callers
- * therefore cannot both observe "count 2, limit 3" and both proceed to 4 —
- * which is the failure mode that makes a limiter decorative.
- *
- * Counters live in Postgres rather than in memory because multi-replica is a
- * supported deployment (RUN_MIGRATIONS=false exists for it), and a per-replica
- * counter is not a limit.
- *
- * `cost` is for a limit on how much one caller does rather than on how often it
- * asks — fifty invitations in one submit count as fifty. A refused attempt has
- * still been counted, as every attempt is.
- */
+/** One statement: with a read first, two concurrent callers could both pass the limit. */
 export async function consumeRateLimit(
 	db: Db,
 	input: { key: string; limit: number; windowSeconds: number; cost?: number }
 ): Promise<RateLimitResult> {
-	// What this call spends: one, unless one request carries several units of
-	// what the limit counts (a batch of MCP messages, a list of invitations).
 	const cost = input.cost ?? 1;
 	const window = sql`make_interval(secs => ${input.windowSeconds})`;
 
@@ -70,24 +50,11 @@ export async function consumeRateLimit(
 }
 
 export interface SpendResult extends RateLimitResult {
-	/** What the window still admits after this call. */
 	remaining: number;
 }
 
-/**
- * `consumeRateLimit` for a limit whose refusal must cost nothing: the cost is
- * counted only if all of it fits, and a refused call leaves the count where it
- * was. For a limit on how much a person sends (the hourly invitation limit),
- * where a refused submit sent nothing and should not use up what is left.
- *
- * Still one statement and no read-then-write. The fit is the upsert's own
- * condition, evaluated on the row it has locked: two concurrent callers cannot
- * both see room for themselves, because the second is evaluated against the
- * first's count. A refused call's `remaining` is read from the statement's
- * snapshot instead, as the upsert returns nothing when it writes nothing, so a
- * concurrent spend can make it an over-estimate; it is only ever reported, and
- * nothing is decided on it.
- */
+// The fit is the upsert's own condition on the locked row, so two callers cannot both pass. A
+// refused call's `remaining` is an estimate.
 export async function consumeRateLimitIfItFits(
 	db: Db,
 	input: { key: string; limit: number; windowSeconds: number; cost: number }
@@ -137,13 +104,6 @@ export async function consumeRateLimitIfItFits(
 	};
 }
 
-/**
- * Gives back what `consumeRateLimitIfItFits` charged for work that was then
- * not done: an invitation an address was refused, after the submit's whole
- * cost had been counted up front. One statement, never below zero, and only
- * inside the window the charge was made in: a window that has since rolled
- * over owes nothing.
- */
 export async function refundRateLimit(
 	db: Db,
 	input: { key: string; windowSeconds: number; cost: number }

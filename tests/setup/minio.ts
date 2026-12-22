@@ -5,23 +5,12 @@ const ACCESS_KEY = 'auditsink';
 const SECRET_KEY = 'auditsinksecret';
 const BUCKET = 'audit';
 const REGION = 'us-east-1';
-/**
- * A second, plain bucket for the storage adapter. Storage deletes must really
- * remove objects, which the audit bucket's default retention exists to prevent.
- */
+/** Without object lock: under the audit bucket's retention, deletes remove nothing. */
 const STORAGE_BUCKET = 'storage';
 
 let container: StartedTestContainer | undefined;
 
-/**
- * The bucket is created **with object lock**, mirroring `mc mb --with-lock`, so
- * the integration tests exercise the same WORM behaviour the spike verified
- * (specs/2026-09-04-audit-sink-spike.md) rather than a plain bucket that would
- * pass the retry test for the wrong reason.
- *
- * Created over the S3 API with aws4fetch — already a dependency — instead of a
- * second `mc` image, which would double the pull for two requests.
- */
+/** With object lock: a plain bucket would pass the retry test for the wrong reason. */
 async function createLockedBucket(endpoint: string): Promise<void> {
 	const client = new AwsClient({
 		accessKeyId: ACCESS_KEY,
@@ -38,8 +27,7 @@ async function createLockedBucket(endpoint: string): Promise<void> {
 		throw new Error(`MinIO: creating the locked bucket failed with ${created.status}`);
 	}
 
-	// One day, so a failed teardown cannot leave a developer's Docker volume
-	// holding undeletable objects for a meaningful length of time.
+	// One day, so a failed teardown does not leave undeletable objects for long.
 	const retention = await client.fetch(`${endpoint}/${BUCKET}?object-lock=`, {
 		method: 'PUT',
 		headers: { 'content-type': 'application/xml' },
@@ -67,18 +55,7 @@ async function createPlainBucket(endpoint: string): Promise<void> {
 	}
 }
 
-/**
- * Pinned by release tag and digest, on a registry that serves it without a
- * login. Two sources have been withdrawn from under this suite, each taking it
- * down in CI while machines with the image cached stayed green:
- * `quay.io/minio/minio` began refusing pulls (401) when MinIO stopped
- * publishing images, and Chainguard's free tier garbage-collected the pinned
- * digest within a week, then refused anonymous layer downloads for `latest`.
- *
- * `pgsty/minio` is Pigsty's community fork of the same server (AGPL), so the
- * object-lock behaviour the audit-sink spike verified is MinIO's own code, and
- * Docker Hub keeps a tagged release's digest for as long as the tag stands.
- */
+/** A fork of the same server: MinIO itself no longer publishes images. */
 const IMAGE =
 	'pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372';
 
@@ -86,17 +63,14 @@ export async function setup() {
 	try {
 		container = await new GenericContainer(IMAGE)
 			.withCommand(['server', '/data'])
-			// The image runs as an unprivileged user that owns nothing at `/data`.
-			// A tmpfs is writable by it, and the data is thrown away either way.
+			// The image runs as an unprivileged user that cannot write `/data`.
 			.withTmpFs({ '/data': 'rw' })
 			.withEnvironment({ MINIO_ROOT_USER: ACCESS_KEY, MINIO_ROOT_PASSWORD: SECRET_KEY })
 			.withExposedPorts(9000)
 			.withWaitStrategy(Wait.forHttp('/minio/health/live', 9000))
 			.start();
 	} catch (cause) {
-		// Vitest reports a failed global setup as "No test files found" above a
-		// bare Docker error; say which image it was so the next reader need not
-		// work it out from a status code.
+		// Vitest reports a failed global setup only as "No test files found".
 		throw new Error(`The S3 test server could not be started from ${IMAGE}.`, { cause });
 	}
 

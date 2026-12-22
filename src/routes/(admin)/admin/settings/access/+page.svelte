@@ -129,8 +129,6 @@
 				</p>
 			{/if}
 
-			<!-- Not a `Field`: its label is a heading above the control, and a
-			     checkbox carries its own text beside it. -->
 			<div class="grid gap-1">
 				<label class="flex items-center gap-2 text-sm font-medium text-ink">
 					<input

@@ -22,40 +22,21 @@ import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 import { reviewedTypes } from './review';
 
-/**
- * The role an agent acts with: the lower of the one its person consented to
- * and the one they hold now. A promotion therefore reaches an existing agent
- * only through a new consent, and a demotion as soon as the person's row has
- * it, which is at their next sign-in (the only writer of `staff_user.role`).
- */
 export function lowerRole(a: Role, b: Role): Role {
 	return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
 }
 
 export interface RunOptions {
 	db?: Db;
-	/** For a confirmed pending action: the person already decided. */
 	skipAgentMode?: boolean;
 	confirmation?: Confirmation;
-	/**
-	 * Given when `db` is a transaction this call does not own (a confirmation's):
-	 * the keys the operation discarded go to the owner, to be deleted after its
-	 * own commit, since this call's commit is only a savepoint's release.
-	 */
+	/** Given when `db` is a transaction this call does not own: its own commit is only a savepoint. */
 	discard?: (keys: readonly string[]) => void;
 	locale?: string;
 	ip?: string;
 	ua?: string;
 }
 
-/**
- * Every call of every operation, from every transport, goes through here and
- * in this order (operations spec §Operations): the person is read fresh, the
- * role checked, the input parsed, the agent mode applied, and the work done in
- * one transaction. A service principal is read fresh in the person's place and
- * checked by scope instead of role, the scope decided with the mode. A check
- * added here is a check every entry point has.
- */
 export async function runOperation(
 	op: AnyOperation,
 	actor: Actor,
@@ -78,8 +59,7 @@ export async function runOperation(
 	}
 	const input = parsed.data;
 
-	// Collected per call and dropped with a transaction that fails, so an object
-	// is deleted only once nothing can roll its row back.
+	// Deleted only after the commit, so no rollback can leave a row naming a missing object.
 	const discarded: string[] = [];
 	const ctx: OpContext = {
 		db,
@@ -94,12 +74,7 @@ export async function runOperation(
 		}
 	};
 
-	// The console is the person acting; only an agent's or a service
-	// principal's call has a mode. It is decided in the operation's own
-	// transaction, from a `current` that locks what it reads, so a row published
-	// between the decision and the write cannot be deleted under an `allowed`
-	// the decision no longer holds for. A confirmation skips it: the person
-	// decided. That is a staff actor's alone; a principal has no person to ask.
+	// The mode is decided in the operation's own transaction, on rows `current` has locked.
 	const grantId =
 		who.kind === 'staff' && who.via.kind === 'oauth' && !opts.skipAgentMode
 			? who.via.grantId
@@ -107,19 +82,13 @@ export async function runOperation(
 	let pending: { id: string } | undefined;
 
 	try {
-		// A transaction is not typed as `Db`, but it carries the same query API
-		// every data function uses, which is all an operation is handed.
 		const output = await db.transaction(async (raw) => {
 			const tx = raw as unknown as Db;
 			const txCtx = { ...ctx, db: tx };
-			// Decided once for every caller that has a mode: a principal and an
-			// agent read the same `current` and the same mode, and differ only in
-			// what `confirm` means for them.
 			if (who.kind === 'service' || grantId) {
 				const current = op.current ? await op.current(txCtx, input) : undefined;
 				let mode = typeof op.agent === 'function' ? op.agent(input, current) : op.agent;
 				if (mode === 'never') throw new OpError('forbidden');
-				// A principal has no person to ask, so review never applies to it.
 				if (
 					mode === 'allowed' &&
 					grantId &&
@@ -129,14 +98,11 @@ export async function runOperation(
 					mode = 'confirm';
 				}
 				if (who.kind === 'service') {
-					// What would wait for an agent's person needs the strong scope
-					// instead: there is no person to ask, and no pending action is made.
 					const required = mode === 'confirm' ? op.strongScope : op.scope;
 					if (!required) throw new OpError('forbidden');
 					if (!who.scopes.includes(required)) throw new OpError('forbidden', { scope: required });
 				} else if (mode === 'confirm') {
-					// Committed with the transaction, and the error thrown after it:
-					// thrown here, it would roll the pending action back.
+					// Thrown after the commit: thrown here, it would roll the pending action back.
 					pending = {
 						id: await createPendingAction(tx, {
 							grantId: grantId!,
@@ -158,9 +124,7 @@ export async function runOperation(
 		if (op.uniqueField && uniqueViolationField(cause, op.uniqueField)) {
 			throw new OpError('conflict', { field: op.uniqueField });
 		}
-		// An id that names nothing (23503) or a row still referenced (23001, an
-		// explicit RESTRICT): the caller's mistake, said as one. Agents send ids
-		// they made up, and a database message is no answer to give them.
+		// 23001 is an explicit RESTRICT, 23503 a missing target.
 		const code = pgErrorCode(cause);
 		if (code === '23503' || code === '23001') {
 			const constraint = pgConstraintName(cause);
@@ -176,10 +140,6 @@ export async function runOperation(
 	}
 }
 
-/**
- * The person, read per call, never carried by the token or the session: one
- * disabled through SCIM or demoted at sign-in is refused on the next call.
- */
 async function personOf(
 	db: Db,
 	actor: StaffActor,
@@ -191,8 +151,6 @@ async function personOf(
 		.where(eq(staffUser.id, actor.staffId));
 	if (!person || person.disabledAt) throw new OpError('forbidden');
 	let role = person.role as Role;
-	// Read per call as the person is, from the grant the agent acts through, so
-	// every transport and a confirmed pending action are capped alike.
 	if (actor.via.kind === 'oauth') {
 		const [grant] = await db
 			.select({ consentedRole: oauthGrant.consentedRole })
@@ -205,14 +163,6 @@ async function personOf(
 	return { ...actor, role };
 }
 
-/**
- * The principal, read per call as a person is: disabled, or a scope taken
- * away, is refused on the next call rather than at the token's expiry. It acts
- * with what both its token and its current grant allow, so an empty set may do
- * nothing. Which scope the call needs is decided later, in the transaction,
- * because a mode that would ask an agent's person needs the strong one; one
- * holding neither scope is refused here, before anything is read.
- */
 async function servicePrincipalOf(
 	db: Db,
 	actor: ServiceActor,
@@ -224,11 +174,8 @@ async function servicePrincipalOf(
 		.where(eq(servicePrincipal.id, actor.principalId));
 	if (!principal || principal.disabledAt) throw new OpError('forbidden');
 	const scopes = actor.tokenScopes.filter((scope) => principal.scopes.includes(scope));
-	// A person's judgement (no scope at all) is not a principal's to make.
 	if (op.scope === null) throw new OpError('forbidden');
-	// Refused before the transaction when it holds neither scope the call could
-	// need: `current` locks a row and answers `not_found` or `conflict`, which
-	// would tell a principal with no business here which ids exist.
+	// Before the transaction: `current` would tell a principal without the scope which ids exist.
 	const strong = op.strongScope;
 	if (!scopes.includes(op.scope) && !(strong && scopes.includes(strong))) {
 		throw new OpError('forbidden', { scope: op.scope });
@@ -236,10 +183,6 @@ async function servicePrincipalOf(
 	return { ...actor, scopes };
 }
 
-/**
- * The reason a transport words, from the Zod issue: a bound by what it bounds,
- * or the one a refinement names in its `params` (`textField`'s NUL).
- */
 function reasonOf(issue: z.core.$ZodIssue): OpErrorReason | undefined {
 	if (issue.code === 'too_big') {
 		if (issue.origin === 'string') return 'too_long';

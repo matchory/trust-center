@@ -1,10 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
 
-	/**
-	 * An editor's refusal because the record changed since the page loaded: a
-	 * person's edit, or their agent's, landed first. Every editor says it alike.
-	 */
 	let { form }: { form?: { message?: string } | null } = $props();
 </script>
 

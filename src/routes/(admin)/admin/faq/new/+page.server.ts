@@ -8,25 +8,17 @@ import { createAnswerOp } from '#lib/server/ops/content/answers.ts';
 import { QUESTION_MAX } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// `?question=…&locale=…` is how an unanswered question (the attention page)
-// arrives: the field of that locale is pre-filled. A locale nobody enabled falls
-// back to the default, so a stale link still opens a form that can be saved.
-
 export const load: PageServerLoad = async ({ url }) => {
 	const { locales, defaultLocale } = getConfig();
 	const asked = url.searchParams.get('locale');
 	return {
 		categories: await listAnswerCategories(getDb()),
 		formLocale: asked !== null && locales.includes(asked) ? asked : defaultLocale,
-		// Bounded like the field it fills: a link is typed by anyone.
 		question: (url.searchParams.get('question') ?? '').slice(0, QUESTION_MAX)
 	};
 };
 
 export const actions: Actions = {
-	// `answers.create`: publishing is not offered here, so an answer starts
-	// unpublished and reaches a reader only when somebody decides on the edit
-	// page that it should.
 	default: formAction(createAnswerOp, {
 		read: (form) => ({
 			translations: translationsFromForm(form, getConfig().locales, ['question', 'answer']),

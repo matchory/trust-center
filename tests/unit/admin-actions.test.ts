@@ -40,10 +40,7 @@ describe('resolveMetaAction', () => {
 
 describe('uniqueViolationField', () => {
 	it('reports a duplicate for the shape Drizzle actually throws', () => {
-		// Drizzle wraps the driver error, so the code is on `cause.cause`. Written
-		// against `cause.code` this never matches, and the duplicate-slug 500 looks
-		// fixed while every route still returns one — which is exactly how
-		// `deleteGroup`'s 23503 handler shipped in 3a.
+		// Drizzle wraps the driver error, so the code is on its `cause`.
 		expect(uniqueViolationField({ query: 'insert …', cause: { code: '23505' } }, 'slug')).toEqual({
 			field: 'slug',
 			message: 'duplicate'
@@ -51,7 +48,6 @@ describe('uniqueViolationField', () => {
 	});
 
 	it('reads an unwrapped driver error too', () => {
-		// So this keeps working if a future Drizzle stops wrapping.
 		expect(uniqueViolationField({ code: '23505' }, 'slug')).toEqual({
 			field: 'slug',
 			message: 'duplicate'
@@ -59,8 +55,6 @@ describe('uniqueViolationField', () => {
 	});
 
 	it('passes an unrelated failure through rather than swallowing it', () => {
-		// A foreign-key violation reported to an operator as "that slug is taken"
-		// is worse than the 500 this replaces.
 		expect(uniqueViolationField({ code: '23503' }, 'slug')).toBeNull();
 		expect(uniqueViolationField({ cause: { code: '23503' } }, 'slug')).toBeNull();
 		expect(uniqueViolationField(new Error('connection lost'), 'slug')).toBeNull();
@@ -93,9 +87,6 @@ describe('readTranslations', () => {
 	});
 
 	it('skips a locale nobody translated rather than failing on it', () => {
-		// The "not translated" state is normal and visible in the tab strip; a
-		// form that refused to save because one locale is blank would make
-		// translating a document a single transaction across every language.
 		const result = readTranslations(
 			formOf({ 'question.de': 'Frage', 'answer.de': 'Antwort' }),
 			['de', 'en'],

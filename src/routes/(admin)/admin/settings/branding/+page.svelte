@@ -24,40 +24,23 @@
 
 	let { data, form }: PageProps = $props();
 
-	/**
-	 * The two colours the readout is about, held as local state because it
-	 * updates as the operator drags the picker — before anything is saved and
-	 * without a round trip. Seeded from the saved values; `data` is the fallback
-	 * on a fresh load, not a source these track.
-	 */
 	// svelte-ignore state_referenced_locally
 	let primary = $state(data.branding.primaryColor);
 	// svelte-ignore state_referenced_locally
 	let surface = $state(data.branding.surfaceColor);
 	// svelte-ignore state_referenced_locally
 	let sameAsAccent = $state(data.branding.actionColor === null);
-	// A native colour input has no empty state, so while "same as accent" is on
-	// it shows the accent it stands for rather than black.
 	// svelte-ignore state_referenced_locally
 	let action = $state(data.branding.actionColor ?? data.branding.primaryColor);
 
-	// What the page warns about: a refused save names every fault in what was
-	// submitted; otherwise it is whatever the stored theme still gets wrong (a
-	// value saved before these rules existed keeps rendering, and keeps warning).
 	let refusedIssues = $derived(
 		(form as { issues?: { field: string; message: string }[] } | null)?.issues
 	);
 	let issues = $derived(refusedIssues ?? data.issues);
 
-	// The operator's brand colour as *text on their own portal's surface*, which
-	// is the pair §2.4 measures and the pair a reader actually has to resolve.
-	// Not against the console: this page changes nothing here (see the copy
-	// below).
 	let ratio = $derived(contrastRatio(primary, surface));
 	let passes = $derived(ratio >= WCAG_AA_TEXT);
 
-	// Both fields are optional, so "missing" here means "shows the product's
-	// own text", which is what the chip's count tells the operator.
 	const homeCompleteness = (locale: string) => ({
 		missing: [data.branding.homeTitle[locale], data.branding.homeLead[locale]].filter((v) => !v)
 			.length,
@@ -77,17 +60,8 @@
 	</Notice>
 {/if}
 
-<!-- A7 lays this screen out in two columns, with "What this affects" as a right
-     rail rather than a panel below the fold. It is what an operator checks
-     *while* changing a colour — the boundary between the portal and this
-     console — so it belongs beside the fields, not under them. -->
 <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-	<!-- No `max-w-lg`: the grid column is the measure now, and A7 draws these
-	     fields spanning their panel. -->
 	<form method="POST" enctype="multipart/form-data" use:enhance={guardSubmit} class="grid gap-4">
-		<!-- Two named panels, as A7 groups them. One unnamed panel made
-		     "organisation name" and "imprint URL" read as the same kind of
-		     setting; they are not, and only one of the two is a colour decision. -->
 		<Panel title={m.admin_branding_identity()}>
 			<div class="grid gap-4">
 				<Field label={m.admin_organization_name()}>
@@ -150,14 +124,6 @@
 							bind:value={primary}
 							class="h-9 w-16 rounded border border-line"
 						/>
-						<!-- A7 pairs the swatch with the hex. A native colour input can
-						     only be dragged, and an operator arrives holding a brand hex
-						     from a style guide — so the one interaction this screen exists
-						     for was the one it did not offer. Bound to the same value, so
-						     either control moves the readout and the form still posts one
-						     field. No `name`: the swatch above is what submits.
-						     Not a `Field` of its own — it labels nothing new, it is a
-						     second way into the same one. -->
 						<input
 							type="text"
 							data-testid="branding-primary-hex"
@@ -178,8 +144,6 @@
 							bind:value={surface}
 							class="h-9 w-16 rounded border border-line"
 						/>
-						<!-- The same pairing, and the same reasons, for the second half of
-						     the measured pair. -->
 						<input
 							type="text"
 							data-testid="branding-surface-hex"
@@ -191,18 +155,6 @@
 					</div>
 				</Field>
 
-				<!-- §9.6's one new mechanism. `data-passes` carries the verdict for the
-				     suite, because the number alone cannot be asserted stably — it moves
-				     with the picker — and the verdict is what the operator is being told.
-				     With no JavaScript this renders the saved pair's ratio, which is
-				     still true, just not live.
-				     A badge rather than a sentence, corrected in phase 6 against A7,
-				     which draws the readout as a green `5.4:1` beside the field. The
-				     failing state was already loud; the passing one was grey prose, so
-				     the mechanism §9.6 calls this screen's only new one said nothing at
-				     all in the case it is in almost all of the time. A10's rule decides
-				     the rest: non-neutral badges carry a glyph, and tone decides the
-				     shape. -->
 				<p data-testid="branding-contrast" data-passes={passes} class="flex items-center gap-2">
 					<Badge tone={passes ? 'ok' : 'danger'} icon={passes ? Check : OctagonAlert}>
 						{m.admin_branding_contrast({ ratio: ratio.toFixed(2) })}
@@ -226,8 +178,6 @@
 
 				<Field label={m.admin_branding_action_color()} hint={m.admin_branding_action_color_hint()}>
 					<div class="flex items-center gap-2">
-						<!-- The colour input always posts one. "Same as accent" is the
-						     checkbox's to say, so a stored null survives a save. -->
 						<input
 							type="color"
 							data-testid="branding-action-color"
@@ -318,10 +268,6 @@
 		<Panel title={m.admin_branding_logos()}>
 			<div class="grid gap-4">
 				<Field label={m.admin_logo()}>
-					<!-- A7 draws the current logo as a preview tile beside a dashed
-					     replacement target, where this was a bare "Choose File / No file
-					     chosen". `FileDropzone` is the document editor's, extracted when
-					     this became its second copy. -->
 					<div class="flex flex-wrap items-stretch gap-3">
 						<div
 							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
@@ -355,9 +301,6 @@
 
 				<Field label={m.admin_branding_logo_dark()} hint={m.admin_branding_logo_dark_hint()}>
 					<div class="flex flex-wrap items-stretch gap-3">
-						<!-- The dark ramp's canvas whatever the console's own mode: this
-						     logo is only ever shown on a dark ground, so that is the
-						     ground to judge it on. -->
 						<div
 							class="flex w-40 shrink-0 items-center justify-center rounded-md border border-line
 								px-3 py-4"
@@ -436,8 +379,6 @@
 				</Field>
 
 				<p class="text-sm text-ink-muted" data-testid="branding-security-expires">
-					<!-- The three states `securityTxt()` publishes in: nothing without a
-					     contact, nothing once the expiry has passed. -->
 					{#if !data.branding.securityContactEmail}
 						{m.admin_branding_security_unpublished()}
 					{:else if !data.securityExpires}
@@ -456,9 +397,6 @@
 		</Panel>
 
 		{#if form?.field && !refusedIssues && (form.message || !form.field.startsWith('font'))}
-			<!-- An upload's refusal arrives as its own sentence; anything else is a
-			     value the stored shape would not take. A typeface slot without a
-			     sentence is explained beside the slots, not here. -->
 			<p data-testid="branding-error" class="text-sm text-danger">
 				{form.message ?? m.admin_branding_error_invalid()}
 			</p>
@@ -468,21 +406,12 @@
 			<p data-testid="branding-saved" class="text-sm text-ok">{m.admin_saved()}</p>
 		{/if}
 
-		<!-- Outside both panels, as A7 draws them: they act on the form, not on
-		     either group of fields. -->
 		<div class="flex flex-wrap items-center gap-3">
 			<Button variant="primary" data-testid="branding-save">
 				{m.admin_save()}
 			</Button>
 
-			<!-- A link, not a `type="reset"`: there is no client state to roll
-			     back, so discarding *is* re-reading the server — and after a
-			     failed submit a reset would restore the rejected values, which is
-			     the opposite of what the word means. `data-sveltekit-reload`
-			     forces a real navigation rather than SvelteKit's client router,
-			     which treats a link to the page it is already on as a no-op and
-			     never re-runs the load — leaving every field exactly as the
-			     operator left it instead of what is saved. -->
+			<!-- `data-sveltekit-reload`: the client router never re-runs the load for a link to the current page. -->
 			<a
 				href={localizePath('/admin/settings/branding', data.locale)}
 				data-sveltekit-reload
@@ -492,8 +421,6 @@
 				{m.admin_discard()}
 			</a>
 
-			<!-- Opens the portal as visitors see it; a new tab so unsaved edits here
-			     are not lost. -->
 			<a
 				href={localizePath('/', data.locale)}
 				target="_blank"
@@ -513,17 +440,6 @@
 	</form>
 
 	<Notice tone="info" title={m.admin_branding_affects_title()} data-testid="branding-affects">
-		<!-- Static copy, and the last item is the load-bearing one: it is true
-		     because the console's accent is a `--ui-` token and the operator's is
-		     `--tc-`, and `tests/unit/theme-tokens.test.ts` (which forbids `--tc-`
-		     in app.css) is what keeps it true. If that boundary ever moves, this
-		     line becomes a lie on a compliance product's settings screen.
-		     A list rather than a paragraph, as A7 draws it, and the last item
-		     carries a *negative* glyph rather than a tick. What an operator is
-		     checking here is the boundary — one prose sentence ending "they do
-		     not affect this console" puts the only thing they came to confirm at
-		     the end of a paragraph, in the same voice as the three things that
-		     are affected. -->
 		<ul class="grid gap-1.5">
 			{#each [m.admin_branding_affects_portal(), m.admin_branding_affects_mail(), m.admin_branding_affects_pdf()] as item (item)}
 				<li class="flex items-start gap-2">

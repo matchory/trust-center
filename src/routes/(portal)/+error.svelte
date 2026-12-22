@@ -4,10 +4,7 @@
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
-	// Rendered inside the portal layout, so the visitor keeps the navigation and
-	// the way to ask for access; an absent section answers 404 here (spec §6.1).
 	let notFound = $derived(page.status === 404);
-	// The search's limiter says so itself; any other 429 shows the generic message.
 	let throttled = $derived(page.error?.code === 'search-throttled');
 	let title = $derived(
 		throttled

@@ -10,13 +10,6 @@ import {
 	documentCategoryTranslation
 } from '../db/schema';
 
-/**
- * FAQ categories, document categories and control groups are one shape: a
- * slug, a position and a name per locale (a control group's also a
- * description). This is their one implementation, so a fix to how one is
- * written reaches all three. Each content module keeps its own exported names
- * over it.
- */
 export type CategoryTable = typeof answerCategory | typeof documentCategory | typeof controlGroup;
 type TranslationTable =
 	| typeof answerCategoryTranslation
@@ -35,7 +28,6 @@ export interface CategoryRow {
 export interface CategoryStore {
 	table: CategoryTable;
 	translations: TranslationTable;
-	/** The translation table's column naming the category. */
 	key: typeof answerCategoryTranslation.categoryId;
 	list(db: Db): Promise<CategoryRow[]>;
 	create(db: Db, input: { slug: string; position?: number }): Promise<string>;
@@ -46,20 +38,16 @@ export interface CategoryStore {
 		locale: string,
 		values: { name: string; description?: string | null }
 	): Promise<void>;
-	/** Whether the row existed. What it holds is the caller's to check first. */
 	delete(db: Db, id: string): Promise<boolean>;
 }
 
 function categoryStore(spec: {
 	table: CategoryTable;
 	translations: TranslationTable;
-	/** The translation table's foreign key, by its property name. */
 	key: 'categoryId' | 'groupId';
-	/** Only a control group's translations have one. */
 	description: boolean;
 }): CategoryStore {
-	// The three tables share these columns by name; typed as one of them so a
-	// query builder over the union need not be spelled out three times.
+	// The three tables share these columns; typed as one to avoid a query builder over the union.
 	const table = spec.table as typeof answerCategory;
 	const translations = spec.translations as typeof answerCategoryTranslation;
 	const key = (
@@ -132,7 +120,6 @@ function categoryStore(spec: {
 					.insert(translations)
 					.values({ [spec.key]: id, locale, ...set } as typeof translations.$inferInsert)
 					.onConflictDoUpdate({ target: [key, translations.locale], set });
-				// A translation edit is an edit of the category: the version a caller saw is stale after it.
 				await tx.update(table).set({ updatedAt: new Date() }).where(eq(table.id, id));
 			});
 		},

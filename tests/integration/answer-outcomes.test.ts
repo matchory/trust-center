@@ -8,12 +8,7 @@ import { normalizeQuestion } from '../../src/lib/answers/normalize';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * What an agent reports back after filling a questionnaire: which answers it
- * used, changed or rejected, and which questions nothing answered. Gaps have no
- * answer to cascade from, so every gap this file creates is removed by its
- * normalised text, which carries this file's own token.
- */
+// Gaps have no answer to cascade from, so each is removed by its normalised text.
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -49,9 +44,7 @@ const gapTexts: string[] = [];
 let categoryId: string;
 
 const run_ = randomUUID().replace(/-/g, '').slice(0, 10);
-/** A word no other row in the database contains. */
 const token = (name: string) => `${name}${run_}`;
-/** A question of this file's own; its normalised text is registered for cleanup. */
 function ask(text: string) {
 	const question = `${text} ${run_}?`;
 	gapTexts.push(normalizeQuestion(question));
@@ -182,7 +175,6 @@ describe('answers.record_outcome', () => {
 		expect(variants[0]).toMatchObject({ question, source: 'staff', locale: 'en' });
 		expect(await gapsOf(normalizeQuestion(question))).toHaveLength(0);
 
-		// The same phrasing again is one more outcome and no second variant.
 		await run('answers.record_outcome', inConsole(id), {
 			answerId,
 			locale: 'en',
@@ -234,7 +226,6 @@ describe('answers.record_outcome', () => {
 		expect(await variantsOf(answerId)).toHaveLength(0);
 	});
 
-	/** Searches for `question` in English and says whether `answerId` is among the results. */
 	async function found(answerId: string, question: string) {
 		const { db, searchLibrary } = await modules();
 		const rows = await searchLibrary(db, {

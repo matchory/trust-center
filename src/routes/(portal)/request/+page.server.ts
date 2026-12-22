@@ -22,16 +22,10 @@ import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { multiLineText, refusedForControl, singleLineText } from '#lib/server/text-input.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/** Answers that carry what a visitor typed, their address included. */
 const PRIVATE = { 'cache-control': 'private, no-store' };
 
 export const load: PageServerLoad = async ({ locals, request, setHeaders, url }) => {
-	// The form itself is public and identical for everyone, but it must not be
-	// indexed: it is a submission surface, not content. `?document=` makes it
-	// vary by URL, which a shared cache already keys on, so the header stays.
-	// Only for a GET: after a native POST this load renders the action's answer,
-	// and the action has already marked that private — Kit refuses a header set
-	// twice.
+	// Not after a POST: the action has already set this header, and setting it twice throws.
 	if (request.method === 'GET' || request.method === 'HEAD') {
 		setHeaders({ 'cache-control': 'public, max-age=0, s-maxage=60, must-revalidate' });
 	}
@@ -46,11 +40,7 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 		defaultGrantDays(db, config.accessGrantDefaultDays)
 	]);
 
-	// `requestableDocuments` decides what may be asked for, exactly the set
-	// `submitRequest` accepts; the documents page's read model only lends its
-	// order, its fallback-aware titles and the summaries. A requestable document
-	// that page omits (no title in either locale) still has to be choosable, so
-	// it follows at the end under the slug `requestableDocuments` falls back to.
+	// `requestableDocuments` is what `submitRequest` accepts; `listed` only lends order and titles.
 	const byId = new Map(requestable.map((doc) => [doc.id, doc]));
 	const ordered = listed
 		.flatMap((category) => category.documents)
@@ -81,37 +71,21 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 			}))
 	];
 
-	// A link from the documents page names one document. Anything else — a
-	// public document, an unknown id, garbage, the parameter twice — is ignored
-	// without a word, and nothing from the URL is echoed into the page.
 	const asked = url.searchParams.getAll('document');
 	const preselected = asked.length === 1 && byId.has(asked[0]!) ? asked[0]! : null;
 
 	return {
-		// Set by the /access layout's redirect, and by nothing else. It decides
-		// only which of the two forms leads — a first-time visitor must not be
-		// told their session expired, because they never had one.
 		resume: url.searchParams.get('resume') === '1',
 		documents,
 		preselected,
-		// Every duration on the page comes from here, so none is a promise the
-		// deployment has not configured (spec §6.9). The link lifetime is the
-		// value both actions hand to the links they issue.
 		linkTtlMinutes: config.magicLinkTtlMinutes,
 		grantDays,
 		responseDays,
 		refusesPersonalEmail: refuses,
-		// Deployment configuration only, never anything about the visitor, so the
-		// response stays the same for every address.
 		senderAddress: senderAddress(config.mail)
 	};
 };
 
-/**
- * What the visitor typed, returned with every refusal so the page is redrawn
- * as they left it — without script the page is rebuilt from this alone. Only
- * ids are echoed for the documents, and the page draws only those it lists.
- */
 type RequestEcho = {
 	documents: string[];
 	everything: boolean;
@@ -126,11 +100,9 @@ type ResumeFailure = { resumeField: string };
 const uuid = z.string().uuid();
 
 const schema = z.object({
-	// 254 is the longest address a mail server accepts in a path; nothing
-	// longer can receive the link, and the domain behind it is matched against
-	// rules and facts.
+	// 254 is the longest address SMTP accepts.
 	email: z.string().trim().toLowerCase().max(254).email(),
-	// Bounded because the watermark prints them on every page of every gated download.
+	// The watermark prints these on every page.
 	name: singleLineText().trim().min(1).max(200),
 	company: singleLineText().trim().min(1).max(200),
 	justification: multiLineText().trim().max(2000).optional()
@@ -138,7 +110,7 @@ const schema = z.object({
 
 export const actions: Actions = {
 	request: async (event) => {
-		// Before anything can return: every answer from here names what was typed.
+		// First, because every answer from here on names what was typed.
 		event.setHeaders(PRIVATE);
 
 		const form = await event.request.formData();
@@ -149,16 +121,10 @@ export const actions: Actions = {
 			justification: String(form.get('justification') ?? '').trim() || undefined
 		});
 
-		// A value that is not even a uuid would reach the uuid column and fail as
-		// a 500 on a public page. Dropped here; `submitRequest` stays the
-		// authority on which well-formed ids may be asked for.
 		const documentIds = form
 			.getAll('documents')
 			.map(String)
 			.filter((value) => uuid.safeParse(value).success);
-		// "Everything available to my company" is the blanket the form used to
-		// offer as one checkbox per tier, so it maps to exactly those tiers and
-		// `submitRequest` receives the shape it always has.
 		const tiers: string[] = form.get('everything') === 'on' ? [...PHASE_TIERS] : [];
 
 		const echo: RequestEcho = {
@@ -178,10 +144,7 @@ export const actions: Actions = {
 			});
 		}
 
-		// An empty scope is the visitor's own mistake — nothing chosen — and says
-		// nothing about any address or document, so it is the one refusal
-		// answered on the form. Before the limiters: a visitor who forgot to tick
-		// a box has not used up one of their five tries by finding out.
+		// Before the limiters: forgetting to tick a box must not use up a try.
 		if (documentIds.length === 0 && tiers.length === 0) {
 			return fail<RequestFailure>(400, { field: 'scope', ...echo });
 		}
@@ -190,10 +153,7 @@ export const actions: Actions = {
 		const config = getConfig();
 		const ip = clientIp(event);
 
-		// Two limiters, deliberately. The email limiter stops one address being
-		// mail-bombed; the address limiter stops one client enumerating many. A
-		// missing client address must not disable the limiter, so a null ip falls
-		// back to a shared bucket rather than skipping the check.
+		// By email, so nobody is mail-bombed; by client address, so one client cannot try many.
 		for (const key of [
 			rateLimitKey('request:email', parsed.data.email),
 			rateLimitKey('request:ip', limiterAddress(ip))
@@ -234,8 +194,6 @@ export const actions: Actions = {
 				subjectId: requestId,
 				ip: ip ?? undefined,
 				ua: event.request.headers.get('user-agent') ?? undefined,
-				// No email, name, or company: spec §10 confines requester personal
-				// data to ip, ua, and actor_id. The row itself holds the submission.
 				meta: {
 					documentCount: documentIds.length,
 					tiers
@@ -243,28 +201,13 @@ export const actions: Actions = {
 			});
 		} catch (cause) {
 			if (!(cause instanceof RequestRejected)) throw cause;
-			// A rejected scope must not be distinguishable from success: a
-			// caller probing for which document ids exist learns nothing either way.
+			// A rejected scope looks like success, or a caller could probe which documents exist.
 		}
 
-		// Always the same result, always the same shape. This is spec §9.1's
-		// enumeration resistance: known email, unknown email, rejected scope, and
-		// accepted scope all end here. The address is the visitor's own input,
-		// returned so the page can name it; it is never looked up.
 		return { submitted: true, email: parsed.data.email };
 	},
 
-	/**
-	 * Spec §9.9's return visit: a requester whose session lapsed asks for a new
-	 * sign-in link rather than filing a request they have already filed.
-	 *
-	 * The response is `{ resumed: true }` for every outcome — known address,
-	 * unknown address, revoked grant — because this is the second public surface
-	 * that takes an address from an anonymous caller, and §9.1's enumeration
-	 * resistance has to hold on both. `requestSignInLink` answers null for an
-	 * address it does not know, writing no row and recording no event, so there
-	 * is nothing to observe afterwards either.
-	 */
+	/** The answer is the same whether or not the address is known. */
 	resume: async (event) => {
 		event.setHeaders(PRIVATE);
 
@@ -279,15 +222,8 @@ export const actions: Actions = {
 		const config = getConfig();
 		const ip = clientIp(event);
 
-		// Its own buckets, not the request form's: one address should not be able
-		// to exhaust the other surface's budget, and the two limits answer
-		// different questions. Same shape otherwise — the address limiter stops
-		// one client enumerating many addresses, the email limiter stops one
-		// address being mail-bombed, and a missing client address falls back to a
-		// shared bucket rather than disabling the check.
-		//
-		// Charged before the lookup, so an unknown address costs a caller exactly
-		// what a known one does.
+		// Its own buckets, charged before the lookup, so an unknown address costs what a known one
+		// does.
 		for (const key of [
 			rateLimitKey('signin:email', parsed.data.email),
 			rateLimitKey('signin:ip', limiterAddress(ip))
@@ -312,16 +248,11 @@ export const actions: Actions = {
 			await enqueueEmail(db, {
 				to: parsed.data.email,
 				template: 'sign_in',
-				// The requester's stored locale, not the one browsing: it is the
-				// language they last identified themselves in, and it is what the
-				// approval and expiry mails already use.
 				locale: issued.locale,
 				payload: { url }
 			});
 		}
 
-		// Always the same result, always the same shape; the address is the one
-		// typed, echoed rather than looked up.
 		return { resumed: true, email: parsed.data.email };
 	}
 };

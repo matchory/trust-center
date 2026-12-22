@@ -51,8 +51,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	// Every case counts the queue for its own requester, but a stray row from a
-	// prior case would still be picked up by the job's own query.
+	// The job's query picks up any case's rows.
 	await db.delete(outboundEmail);
 });
 
@@ -109,7 +108,6 @@ describe('sendExpiryReminders', () => {
 
 		const queued = await reminders(email);
 		expect(queued).toHaveLength(1);
-		// Never "0 documents": the count is the grant's own scope.
 		expect(queued[0]?.payload).toMatchObject({ documentCount: 1 });
 
 		const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
@@ -117,8 +115,6 @@ describe('sendExpiryReminders', () => {
 	});
 
 	it('does not queue a second reminder on the next run', async () => {
-		// expiry_reminder_sent_at is what makes this true. Without it the job
-		// mails the same person every tick until the grant lapses.
 		const { email } = await seed({ expiresAt: days(3) });
 
 		await sendExpiryReminders(db, { reminderDays: REMINDER_DAYS, locales: LOCALES });
@@ -144,8 +140,6 @@ describe('sendExpiryReminders', () => {
 	});
 
 	it('ignores an already-expired grant', async () => {
-		// A reminder after the fact is noise, and the lapse itself needs no job:
-		// grantedDocuments filters on expiresAt, so access ends on its own.
 		const { email } = await seed({ expiresAt: days(-1) });
 
 		await sendExpiryReminders(db, { reminderDays: REMINDER_DAYS, locales: LOCALES });
@@ -187,10 +181,7 @@ describe('the acceptance nudge and the closing sweep', () => {
 	});
 
 	it('does not spend the expiry reminder on an inert grant', async () => {
-		// Reusing expiry_reminder_sent_at would stamp it while the grant is inert,
-		// and sendExpiryReminders filters isNull(expiryReminderSentAt) — so access
-		// would later end with no warning, for every grant that went through an NDA,
-		// with nothing failing and nothing logged.
+		// Stamping `expiry_reminder_sent_at` here would suppress the later expiry reminder.
 		const { grantId } = await seed({ expiresAt: null, acceptanceDueAt: soon() });
 		await sendAcceptanceReminders(db, { reminderDays: 3 });
 
@@ -210,18 +201,12 @@ describe('the acceptance nudge and the closing sweep', () => {
 
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
 		expect(row?.closedAt).not.toBeNull();
-		// Correctness never depended on the sweep — the activation predicate already
-		// excluded this grant. The row is what Phase 5 will count.
 		expect(grantState(row!, new Date())).toBe('unaccepted');
 	});
 });
 
 describe('expiringSoon', () => {
 	it('lists a grant the reminder job has already written to', async () => {
-		// The tile counts what is expiring; the job counts what is expiring and
-		// unreminded. Sharing one predicate is the point — a tile that called the
-		// job's own set would under-report by exactly the grants it had warned
-		// about, which is the reading spec §8.1 warns against.
 		const { grantId } = await seed({ expiresAt: days(3) });
 		await db
 			.update(accessGrant)
@@ -236,8 +221,6 @@ describe('expiringSoon', () => {
 	});
 
 	it('excludes a grant that has already lapsed, and one outside the window', async () => {
-		// "Expiring" is a live grant inside the window. A lapsed one is not a
-		// warning, it is history; one 30 days out is not yet news.
 		const lapsed = await seed({ expiresAt: days(-1) });
 		const distant = await seed({ expiresAt: days(30) });
 
@@ -248,9 +231,6 @@ describe('expiringSoon', () => {
 	});
 
 	it('excludes a revoked grant, and a purged requester', async () => {
-		// Both are rows the reminder job already refuses, and the tile must
-		// refuse them too: a revoked grant is over, and a purged requester's
-		// email column no longer names them.
 		const revoked = await seed({ expiresAt: days(2), revoked: true });
 		const purged = await seed({ expiresAt: days(2) });
 		await db

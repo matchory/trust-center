@@ -5,12 +5,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { oauthClient, oauthGrant, oauthToken } from '../../src/lib/server/db/schema';
 import { signInAsAdmin } from '../helpers/admin';
 
-/**
- * Connecting an agent (operations spec §Identity and OAuth), through the real
- * console and sign-in. The client's metadata document is seeded as already
- * fetched: the e2e server cannot reach a public address, and the fetch and its
- * guard are `oauth-clients.test.ts`'s.
- */
+/** The client document is seeded as already fetched: the server cannot reach a public address. */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 
@@ -74,7 +69,6 @@ test('consent page names the client, where approving leads, and the role', async
 	await signInAsAdmin(page);
 	await page.goto(`/en/admin/oauth/consent?${query('s1')}`);
 
-	// The client as its document declares itself, with its homepage.
 	await expect(page.getByTestId('consent-heading')).toContainText(
 		/^Claude Code wants to access (this trust center|the trust center of .+)$/
 	);
@@ -83,7 +77,6 @@ test('consent page names the client, where approving leads, and the role', async
 	await expect(homepage).toHaveAttribute('href', `https://${host}/about`);
 	await expect(homepage).toHaveAttribute('rel', 'noopener noreferrer nofollow');
 	await expect(homepage).toHaveAttribute('target', '_blank');
-	// What the client cannot choose: the destination in bold, both addresses in full.
 	const destination = page.getByTestId('consent-redirect-host');
 	await expect(destination).toHaveText('127.0.0.1:53682');
 	expect(await destination.evaluate((node) => node.tagName)).toBe('STRONG');
@@ -135,7 +128,6 @@ test('authorize without a staff session goes through sign-in and back to consent
 }) => {
 	await page.goto(`/auth/oauth/authorize?${query('s4')}`);
 
-	// The dev identity provider's form, as signInAs fills it.
 	await page.getByPlaceholder('Enter any login').fill(`admin${test.info().parallelIndex}`);
 	await page.getByPlaceholder('and password').fill('any-password');
 	await page.getByRole('button', { name: /sign-?in|continue|login/i }).click();
@@ -161,8 +153,6 @@ test('a consent form not issued to this session is refused', async ({ page, requ
 	expect(forged.status()).toBe(403);
 });
 
-// A double click sends the form twice; the second is the same consent, not a
-// second connection (`OPS-1A-MINORS`).
 test('a consent form submitted twice creates one grant', async ({ page }) => {
 	await signInAsAdmin(page);
 	const request = query('s6');
@@ -195,10 +185,7 @@ test('a consent form submitted twice creates one grant', async ({ page }) => {
 	expect(new Set(codes.map((code) => code.grantId)).size).toBe(1);
 });
 
-// An ending the person may not overrule (an admin's, SCIM's, a refused
-// sign-in's) blocks consent for that client too, and the page says so before
-// the person decides. A client of its own, so the block refuses nothing the
-// other tests here consent to.
+// A client of its own, so the block refuses nothing the other tests consent to.
 test('consent is blocked for a client whose connection SCIM ended', async ({ page }) => {
 	const ownHost = `blocked-${randomUUID().slice(0, 8)}.example`;
 	const ownClientIdUrl = `https://${ownHost}/oauth/client.json`;

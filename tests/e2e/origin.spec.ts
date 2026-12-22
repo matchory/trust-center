@@ -1,11 +1,7 @@
 import { expect, test } from './fixtures';
 
 /**
- * This project's server is configured with BASE_URL=https://trust.example.test
- * while listening on http://localhost:4174. Every assertion here fails if any
- * of these values is derived from the request host instead of the configured
- * origin — which is exactly the bug b72f18c fixed and that no single-origin
- * test could have caught.
+ * The server listens on http://localhost:4174, so a value taken from the request host fails here.
  */
 const CONFIGURED = 'https://trust.example.test';
 
@@ -50,10 +46,7 @@ test('robots.txt names the sitemap at BASE_URL', async ({ request }) => {
 test('with agents and SCIM off, no spelling of their paths reaches its route', async ({
 	request
 }) => {
-	// This server leaves MCP_ENABLED and SCIM_ENABLED unset. The router decodes a percent-escape
-	// before it matches, so a gate that reads the path as written lets `/%6Dcp`
-	// through to the `/mcp` route. Driven over HTTP because only the real
-	// router shows the difference.
+	// The router decodes a percent-escape before it matches, so `/%6Dcp` reaches the `/mcp` route.
 	for (const [method, path] of [
 		['POST', '/mcp'],
 		['POST', '/%6Dcp'],
@@ -91,8 +84,6 @@ test('with agents off, a preflight to an agent path is a 404 with no CORS header
 });
 
 test('with agents off, a request in the 2026-07-28 shape is a 404', async ({ request }) => {
-	// That era is served by a second handler inside the route; the gate is in
-	// front of the route, so it must refuse this shape as it refuses the other.
 	for (const path of ['/mcp', '/%6Dcp']) {
 		const response = await request.fetch(path, {
 			method: 'POST',

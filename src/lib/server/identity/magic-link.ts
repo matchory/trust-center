@@ -31,15 +31,7 @@ export async function issueMagicLink(
 	return { token, expiresAt };
 }
 
-/**
- * Single-use by construction: the UPDATE that stamps `consumed_at` is also the
- * predicate that requires it to be null, so two concurrent consumptions of the
- * same token cannot both return a row — the second updates nothing. Doing this
- * as SELECT-then-UPDATE would be a race with a real prize.
- *
- * `purpose` is part of the WHERE clause rather than checked afterwards, so a
- * link presented for the wrong purpose is not consumed by the attempt.
- */
+/** One conditional UPDATE: SELECT-then-UPDATE would let two requests consume the same token. */
 export async function consumeMagicLink(
 	db: Db,
 	token: string,

@@ -18,45 +18,19 @@ import type { AccessRuleAction, ScopeTier } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
 
-/**
- * Raised when the version the form rendered is no longer the one a requester
- * would be shown, or its bytes changed underneath them.
- *
- * Without this, a version published while somebody is reading produces a record
- * whose `template_sha256` pins bytes the signatory demonstrably never saw — a
- * hash that lies with the full authority of the record. The
- * `(requester_id, version_id)` constraint gives no protection: a stale version
- * is a different row and inserts cleanly.
- */
+/** Without this the record could pin the hash of a text the signatory never saw. */
 export class VersionMoved extends Error {}
 
 export interface AcceptanceInput {
 	requesterId: string;
 	versionId: string;
 	typedName: string;
-	/** The hash of the body the form rendered, carried back from the page. */
 	sha256: string;
 	ip: string | null;
 	ua: string | null;
-	/**
-	 * The enabled locales. An argument rather than a `getConfig()` call, and not
-	 * optional: what counts as *the* effective version depends on which locales
-	 * must be complete, so a check made without them could refuse the very
-	 * version the page rendered.
-	 */
 	locales: readonly string[];
 }
 
-/**
- * §6.1. One transaction: re-read what is effective, refuse anything else, copy
- * the requester's identity onto the row, insert idempotently, and freeze the
- * version.
- *
- * The identity columns are copied rather than joined, for the reason the schema
- * gives: `purgeRequester` blanks them, and a record that keeps a typed name
- * while losing the email holds personal data it can no longer attach to a
- * contracting party.
- */
 export async function recordAcceptance(
 	db: Db,
 	input: AcceptanceInput
@@ -70,18 +44,12 @@ export async function recordAcceptance(
 
 		if (!version) throw new VersionMoved('no such version');
 
-		// Re-derived inside the transaction rather than trusted from the form,
-		// and through the same function the page rendered from — a second,
-		// simpler "is it published" test here would disagree with the page the
-		// moment a newer version stopped being locale-complete.
 		const effective = await effectiveVersion(tx, version.templateId, input.locales);
 
 		if (!effective || effective.versionId !== input.versionId) {
 			throw new VersionMoved('a newer version is now in force');
 		}
 
-		// The hash is the whole point of the record, so it is matched against the
-		// stored bytes rather than stored as whatever the form sent.
 		const rendered = Object.values(effective.bodies).some((body) => body.sha256 === input.sha256);
 		if (!rendered) throw new VersionMoved('the body changed while it was being read');
 
@@ -110,7 +78,6 @@ export async function recordAcceptance(
 				company: person.company,
 				companyDomain: person.companyDomain
 			})
-			// A double submit is the same acceptance, not a second one.
 			.onConflictDoNothing({
 				target: [ndaAcceptance.requesterId, ndaAcceptance.versionId]
 			})
@@ -132,8 +99,6 @@ export async function recordAcceptance(
 			return { acceptanceId: existing.id, created: false, effective };
 		}
 
-		// Stamped once. `first_accepted_at` is the immutability marker, and
-		// moving it on a later acceptance would misdate when the version froze.
 		await tx
 			.update(ndaTemplateVersion)
 			.set({ firstAcceptedAt: new Date() })
@@ -141,28 +106,13 @@ export async function recordAcceptance(
 				and(eq(ndaTemplateVersion.id, input.versionId), isNull(ndaTemplateVersion.firstAcceptedAt))
 			);
 
-		// Returned rather than re-read: this is the version the caller must render
-		// the record from, it was resolved and validated here inside the
-		// transaction, and asking again outside one invites a different answer.
 		return { acceptanceId: inserted.id, created: true, effective };
 	});
 }
 
 /**
- * Whether this requester is covered for this agreement right now, and by which
- * acceptance. The query §7.4's activation predicate leans on.
- *
- * Their own acceptance always counts. Under `domain` a colleague's counts as
- * well — but only for a domain an `auto_approve` rule matches. Nothing in the
- * schema distinguishes a corporate domain from `gmail.com`, and
- * `decideFromRules` returns `review` for an unmatched domain rather than
- * denying it, so without that bound one hand-approved free-mail requester would
- * satisfy the requirement for an unbounded population (§6.3).
- *
- * It is always the *effective* version that must have been accepted: §6.2 makes
- * a new version a new agreement, and an acceptance of the old one stays a true
- * record of what that person signed without being an acceptance of what the
- * document now requires.
+ * Under `domain` a colleague's acceptance counts too, but only where an `auto_approve` rule matches:
+ * otherwise one free-mail signatory would cover everybody at that provider.
  */
 export async function validAcceptance(
 	db: Db,
@@ -177,7 +127,6 @@ export async function validAcceptance(
 	const effective = await effectiveVersion(db, input.templateId, input.locales);
 	if (!effective) return null;
 
-	// A person's own acceptance counts whatever the scope: domain scope only widens.
 	const widen = input.scope === 'domain' && (await domainIsRuleMatched(db, input.companyDomain));
 
 	const [row] = await db
@@ -200,44 +149,8 @@ export async function validAcceptance(
 }
 
 /**
- * Whether an operator has deliberately said this domain is a company they deal
- * with. `matchRule` rather than a second matcher: two implementations of "which
- * rule wins" drift, and this one gates a widening.
- *
- * **It does not read `domain_label`, and it refuses a rule that carries a label
- * requirement** (inbound API spec §5.6). Not for convenience: a label-gated
- * rule does not make the statement this function asks for. It says "this
- * domain, *if* a third-party system currently vouches for it" — a condition an
- * operator wrote for auto-approval, and not evidence for widening an NDA's
- * scope to a whole domain.
- *
- * **This is deliberately inconsistent with `decideFromRules`
- * (`../access/rules.ts`), where a rule whose label *is* satisfied is honoured
- * like any other.** That is the whole point, and the inconsistency is not a bug
- * to be tidied away by sharing the filter: the two functions ask different
- * questions of the same rule table. `decideFromRules` asks "what should happen
- * to this request now", which a live fact may legitimately answer;
- * `domainIsRuleMatched` asks "has an operator stated that this is a company we
- * deal with", which a fact a third party can retract may not.
- *
- * This is what keeps spec §5.4 true rather than hoped for. Reached from
- * `narrowByAgreements` on every gated download and from `activateGrants`, which
- * starts a grant's term clock; if a label read appeared here, asserting a label
- * would activate an inert grant and retracting one would remove documents from
- * a live grant mid-term.
- *
- * Narrowing only: every rule set that widened acceptance before D2 still does,
- * and only label-gated rules — which could not previously exist — do not.
- *
- * The narrowing is structurally sharper than "label-gated rules are skipped",
- * and it is worth naming. `decideFromRules` drops label-unmet rules *before*
- * `matchRule` runs, so a lower-priority rule can win; this function keeps every
- * rule as a candidate and rejects only if a label-gated one *wins*. So a
- * high-priority label-gated rule shadows an unconditional `auto_approve`
- * underneath it and yields `false` here, where `decideFromRules` with the label
- * met would approve. Still strictly narrowing, and impossible for a rule set
- * written before D2, so the safety claim above stands — but the two functions
- * disagree in more configurations than a reader would guess.
+ * Unlike `decideFromRules`, never honours a label-gated rule, nor a rule it shadows: a fact a third
+ * party can retract must not widen an agreement or start a grant's clock.
  */
 async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 	const rules = await db
@@ -269,11 +182,6 @@ async function domainIsRuleMatched(db: Db, domain: string): Promise<boolean> {
 	return matched?.action === 'auto_approve' && matched.requiredLabelId === null;
 }
 
-/**
- * Exported for the §5.6 test and for nothing else. The predicate it wraps is
- * the reason spec §5.4 is true, and a property that load-bearing must be
- * assertable directly rather than inferred from a download that did not happen.
- */
 export const domainScopeWidens = domainIsRuleMatched;
 
 export interface OutstandingAgreement {
@@ -283,22 +191,11 @@ export interface OutstandingAgreement {
 	description: string | null;
 }
 
-/**
- * What this requester still owes: every agreement a live grant of theirs
- * records as `required` and which they hold no valid acceptance of. The
- * click-through's list, and the acceptance nudge's count.
- *
- * Waived rows are not here by construction — the disposition filter is the
- * whole of the bypass, which is why §7.3 needs the waiver recorded rather than
- * omitted.
- */
 export async function outstandingAgreements(
 	db: Db,
 	requesterId: string,
 	options: {
-		/** The enabled set, which decides which version is effective. */
 		locales: readonly string[];
-		/** The one to name the agreements in — the reader's, not the operator's. */
 		locale: string;
 		scope: AcceptanceScope;
 	}
@@ -319,7 +216,6 @@ export async function outstandingAgreements(
 			and(
 				eq(accessGrant.requesterId, requesterId),
 				eq(accessGrantNda.disposition, 'required'),
-				// A revoked grant is over; nobody owes an agreement for it.
 				isNull(accessGrant.revokedAt)
 			)
 		);
@@ -353,9 +249,6 @@ export async function outstandingAgreements(
 	const byTemplate = groupByKey(names, (row) => row.templateId);
 	const outstanding: OutstandingAgreement[] = [];
 
-	// One `validAcceptance` per template rather than one query: the set is what
-	// this one requester's grants name, which is small, and the alternative is a
-	// second SQL expression of the rule `validAcceptance` already owns.
 	for (const row of required) {
 		const held = await validAcceptance(db, {
 			requesterId,

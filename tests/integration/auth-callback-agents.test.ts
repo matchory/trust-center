@@ -3,15 +3,6 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-/**
- * What a sign-in means for a person's agents (operations spec §Identity and
- * OAuth): an agent outlives its person's last sign-in by a set number of days,
- * so only a sign-in that was let through may count as one, and a sign-in
- * refused because the person is gone ends what acts for them.
- *
- * The identity provider is the one thing replaced: `completeLogin` answers
- * with the claims each case sets.
- */
 const BASE = 'https://trust.example.com';
 let claims: Record<string, unknown> = {};
 
@@ -51,7 +42,6 @@ beforeAll(async () => {
 	key = { privateKey, jwk: { ...(await exportJWK(publicKey)), kid: 'callback', alg: 'ES256' } };
 });
 
-/** What Claude would get for this person now: an assertion exchanged at the token endpoint. */
 async function claudeExchange(email: string) {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const { exchangeAssertion } = await import('../../src/lib/server/oauth/enterprise');
@@ -119,7 +109,6 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-/** A person who signed in six days ago and connected an agent. */
 async function person(overrides: { disabledAt?: Date } = {}) {
 	const { db, schema } = await modules();
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
@@ -186,7 +175,6 @@ async function signIn(
 	}
 }
 
-/** A refusal redirects to the failure page, which answers with the refusal's status. */
 function refused(reason: string) {
 	return { status: 303, location: `/de/auth/sso/failed?reason=${reason}` };
 }
@@ -239,8 +227,6 @@ describe('the sign-in callback and a person’s agents', () => {
 		}
 	});
 
-	// The row was never linked to its SCIM record, so the deactivation could not
-	// disable it, and `disabled_at` is all a refresh and `/mcp` look at.
 	it('a sign-in refused as deactivated ends the person’s agents, and does not count', async () => {
 		const { db, schema } = await modules();
 		const who = await person();
@@ -249,8 +235,6 @@ describe('the sign-in callback and a person’s agents', () => {
 		expect(await signIn(who)).toMatchObject(refused('scim_inactive'));
 
 		const state = await after(who);
-		// Cleared, not kept: the sign-in window is what an assertion exchange
-		// reads, and the last good sign-in must not keep it open.
 		expect(state.lastLoginAt).toBeNull();
 		expect(state.revokedAt).not.toBeNull();
 		const events = await db
@@ -269,9 +253,6 @@ describe('the sign-in callback and a person’s agents', () => {
 		});
 	});
 
-	// Removed from every group at the IdP: the sign-in is refused before any
-	// row is written, but the row it would have written is the one the subject
-	// already names, and its agents must not outlive the person's access.
 	it('a sign-in refused for want of a role ends the person’s agents', async () => {
 		const { db, schema } = await modules();
 		const who = await person();
@@ -307,8 +288,6 @@ describe('the sign-in callback and a person’s agents', () => {
 
 		expect(await signIn(who, ['somewhere-else'])).toMatchObject(refused('no_role'));
 
-		// A session left open would consent a new agent with the role the row
-		// still holds, so the refusal ends it with the grants.
 		const live = (id: string) =>
 			db
 				.select()
@@ -318,8 +297,6 @@ describe('the sign-in callback and a person’s agents', () => {
 		expect(await live(who.id)).toHaveLength(0);
 	});
 
-	// `disabled_at` is not set by either refusal, so the sign-in window is the
-	// only thing the exchange can find: it must be closed by the refusal.
 	it('after a refusal for want of a role, Claude cannot connect the person', async () => {
 		const who = await person();
 		expect(await signIn(who, ['somewhere-else'])).toMatchObject(refused('no_role'));

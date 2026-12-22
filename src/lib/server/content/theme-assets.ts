@@ -13,7 +13,6 @@ const MAX_FONT_BYTES = 1_048_576;
 const hasFile = (value: FormDataEntryValue | null): value is File =>
 	value instanceof File && value.size > 0;
 
-/** Best effort by design: an orphaned object is harmless, a failed save is not. */
 export const discard = (keys: string[]) =>
 	Promise.all(
 		keys.map((key) =>
@@ -32,22 +31,15 @@ export type AssetOutcome =
 	| {
 			ok: true;
 			assets: ThemeAssets;
-			/** Objects this request stored: discarded if the save does not follow. */
 			written: string[];
-			/** Objects the saved setting no longer points at: discarded after the save. */
 			replaced: string[];
 			logoReplaced: boolean;
 	  }
 	| { ok: false; failure: ActionFailure<AdminActionFailure> };
 
 /**
- * Applies the file slots of the branding form to what is stored. A slot with no
- * file means "leave it", so only what this submission touches changes.
- *
- * Nothing replaced is deleted here: the caller deletes `replaced` after the
- * setting is saved and `written` if it is not, so a refusal anywhere leaves the
- * setting pointing at objects that still exist and no new object orphaned. On
- * refusal this has already discarded `written`.
+ * The caller deletes `replaced` after the save, or `written` if the save fails, so the setting never
+ * points at a missing object.
  */
 export async function applyThemeAssets(form: FormData, current: Branding): Promise<AssetOutcome> {
 	const fonts = { ...current.fonts };
@@ -72,15 +64,13 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		const file = form.get(`font${weight}`);
 		if (!hasFile(file)) continue;
 
-		// Size first: it is checked before any byte is read into memory.
+		// Checked before any byte is read into memory.
 		const bytes = file.size <= MAX_FONT_BYTES ? new Uint8Array(await file.arrayBuffer()) : null;
 		const contentType = bytes && sniffFontType(bytes);
 		if (!bytes || !contentType) {
 			return refuse(fail<AdminActionFailure>(400, { field: `font${weight}` }));
 		}
 
-		// A storage failure here must not leave the weights stored earlier in this
-		// loop behind, exactly as the logo slots below discard on a throw.
 		const key = newStorageKey();
 		const stored = await getStorage()
 			.put(key, bytes)
@@ -95,9 +85,7 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		fonts[weight] = { storageKey: key, contentType, sha256: stored.sha256 };
 	}
 
-	// A face for weight 400 is what every other weight hangs off (see
-	// fontFaceCss); without it none would be declared, so refuse rather than
-	// store files that can never render.
+	// Without a face for 400, `fontFaceCss` declares none of them.
 	if (Object.keys(fonts).length > 0 && !fonts['400']) {
 		return refuse(fail<AdminActionFailure>(400, { field: 'font400' }));
 	}
@@ -108,8 +96,6 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 		darkLogoContentType = null;
 	}
 
-	// The file field is optional: an empty one means "keep the current logo",
-	// which is why readUpload's "no file" rejection is not an error here.
 	for (const slot of ['logoDark', 'logo'] as const) {
 		if (!hasFile(form.get(slot))) continue;
 
@@ -152,16 +138,7 @@ export async function applyThemeAssets(form: FormData, current: Branding): Promi
 	};
 }
 
-/**
- * A stored theme asset as a response: the logos and the typefaces go through
- * the storage port like every other stored object, so no publicly reachable
- * URL to storage exists (spec §6.5). Unlike the document endpoint this writes
- * no audit event (a logo is a page asset, not a document access), which is
- * why it may be cached.
- *
- * A record with a key but no content type is incomplete, not a reason to
- * guess: sniffing an operator-supplied file is how an SVG becomes a script.
- */
+/** Never sniffs a missing content type: that is how an SVG becomes a script. */
 export async function serveThemeAsset(
 	storageKey: string | null | undefined,
 	contentType: string | null | undefined,

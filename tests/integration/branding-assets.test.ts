@@ -6,11 +6,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The font and dark-logo routes and the branding action that feeds them. The
- * suite shares one database, so the `branding` setting row is put back exactly
- * as found (or removed, if there was none) after the file.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -160,8 +155,6 @@ describe('GET /api/branding/logo-dark', () => {
 	});
 });
 
-// Browsers ask for /favicon.ico by themselves on every page that names no icon,
-// which every console page and error page is.
 describe('GET /favicon.ico', () => {
 	it('answers 404 when no logo is set', async () => {
 		await setBrandingTo({});
@@ -197,8 +190,7 @@ describe('branding settings load', () => {
 	}
 
 	it('warns about a stored theme that breaks a rule written after it was saved', async () => {
-		// setBranding stores what the schema takes; the theme's own rules are the
-		// action's, so this is the state an older deployment can be in.
+		// `setBranding` skips the theme rules, as a row saved by an older version would.
 		await setBrandingTo({ inkColor: '#707070' });
 
 		const data = await load();
@@ -221,7 +213,6 @@ describe('branding settings load', () => {
 });
 
 describe('branding action: fonts and dark logo', () => {
-	/** `null` leaves a field out of the submission altogether. */
 	async function submit(fields: Record<string, string | File | null>) {
 		const { actions } =
 			await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
@@ -237,7 +228,6 @@ describe('branding action: fonts and dark logo', () => {
 
 		const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
 		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
-		// The action reads only `request`, `locals` and the client address.
 		return (actions.default as (event: unknown) => Promise<unknown>)({ ...event, request });
 	}
 
@@ -288,7 +278,6 @@ describe('branding action: fonts and dark logo', () => {
 		expect(tooBig.data).toMatchObject({ field: 'font400' });
 	});
 
-	/** The keys `put` was asked to store while `run` ran: what a refused request must not leave behind. */
 	async function keysWritten(run: () => Promise<unknown>): Promise<string[]> {
 		const { getStorage } = await modules();
 		const spy = vi.spyOn(getStorage(), 'put');
@@ -311,8 +300,6 @@ describe('branding action: fonts and dark logo', () => {
 		expect(result!.status).toBe(400);
 		expect(result!.data).toMatchObject({ field: 'font400' });
 		expect((await branding.getBranding(db)).fonts).toEqual({});
-		// The 700 file was written before the missing 400 was noticed; refusing
-		// has to take it back out, or every refusal leaks an object.
 		expect(written).toHaveLength(1);
 		expect(await storedExists(written[0]!)).toBe(false);
 	});
@@ -321,7 +308,6 @@ describe('branding action: fonts and dark logo', () => {
 		await setBrandingTo({});
 		const logo = new File([PNG as BlobPart], 'dark.png', { type: 'image/png' });
 		let result: { status: number; data: unknown } | undefined;
-		// A valid font and logo are stored, then the theme is refused for its ink.
 		const written = await keysWritten(async () => {
 			result = (await submit({
 				font400: file(WOFF2),
@@ -369,8 +355,6 @@ describe('branding action: fonts and dark logo', () => {
 		await setBrandingTo(theme);
 		const { db, branding } = await modules();
 
-		// Saved twice, from a form that posts none of the theme fields: the carried
-		// value is the stored one, not the schema default.
 		await submit({ inkColor: '#00162e' });
 		const first = await branding.getBranding(db);
 		await submit({ inkColor: '#00162e' });
@@ -403,7 +387,6 @@ describe('branding action: fonts and dark logo', () => {
 		const { db, branding } = await modules();
 		const logo = () => new File([PNG as BlobPart], 'logo.png', { type: 'image/png' });
 
-		// Refused: the setting still points at the old logo, which must still exist.
 		let written: string[] = [];
 		written = await keysWritten(() => submit({ logo: logo(), inkColor: '#cccccc' }));
 		expect((await branding.getBranding(db)).logoStorageKey).toBe(oldKey);
@@ -411,7 +394,6 @@ describe('branding action: fonts and dark logo', () => {
 		expect(written).toHaveLength(1);
 		expect(await storedExists(written[0]!)).toBe(false);
 
-		// Accepted: the new object is stored and the replaced one is gone.
 		const result = await submit({ logo: logo() });
 		const saved = await branding.getBranding(db);
 		expect(result).toEqual({ saved: true });
@@ -544,9 +526,6 @@ describe('branding action: fonts and dark logo', () => {
 		expect(saved.fonts['400']?.contentType).toBe('font/ttf');
 	});
 
-	// The home page's title and lead (PORTAL-HOME-COPY): per enabled locale, an
-	// emptied field removes the entry so the portal falls back to its own text,
-	// and a form that omits the fields leaves them as they were.
 	it('saves the home title and lead per locale, and an emptied field falls back', async () => {
 		await setBrandingTo({ homeTitle: { en: 'Old title' }, homeLead: { de: 'Alter Absatz' } });
 		const { db, branding, schema } = await modules();

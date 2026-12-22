@@ -33,21 +33,17 @@ describe('the syslog sink configuration', () => {
 	});
 
 	it('refuses udp outright', () => {
-		// Spec §5.3: silent loss disqualifies a compliance record, and there is
-		// no variable anywhere that re-enables it.
 		expect(() => parse({ AUDIT_SINK_SYSLOG_URL: 'udp://siem.example.com:514' })).toThrow();
 	});
 
 	it('refuses a URL with no host', () => {
-		// `url.hostname` is '' for both, and net.connect defaults a falsy host to
-		// localhost — a "configured" sink would otherwise quietly point at itself.
+		// `url.hostname` is '' for both, and `net.connect` defaults a falsy host to localhost.
 		expect(() => parse({ AUDIT_SINK_SYSLOG_URL: 'tls://' })).toThrow();
 		expect(() => parse({ AUDIT_SINK_SYSLOG_URL: 'tls:///path' })).toThrow();
 	});
 
 	it('strips the brackets from an IPv6 literal host', () => {
-		// URL#hostname keeps them ('[::1]'), but net.connect does not strip them
-		// and fails getaddrinfo ENOTFOUND [::1] forever rather than connecting.
+		// `URL.hostname` keeps the brackets, with which `net.connect` never resolves.
 		const { syslog } = parse({ AUDIT_SINK_SYSLOG_URL: 'tls://[::1]:6514' }).auditSink;
 
 		expect(syslog?.host).toBe('::1');
@@ -69,10 +65,7 @@ describe('the syslog sink configuration', () => {
 	});
 
 	it('treats an empty-string facility and message cap as unset, not a value to reject', () => {
-		// A `.env` copied from .env.example verbatim spells "unset" as `KEY=`,
-		// same as every other AUDIT_SINK_SYSLOG_* variable — without
-		// blankAsUndefined this fails the enum, and the byte cap coerces '' to 0
-		// and fails .positive(), refusing to boot on the documented default spelling.
+		// `.env.example` spells "unset" as `KEY=`.
 		const { syslog } = parse({
 			AUDIT_SINK_SYSLOG_URL: 'tls://siem.example.com',
 			AUDIT_SINK_SYSLOG_FACILITY: '',
@@ -83,8 +76,6 @@ describe('the syslog sink configuration', () => {
 	});
 
 	it('converts escaped newlines in a PEM variable into real ones', () => {
-		// A PEM block is multi-line and `docker run -e` is not; without this the
-		// CA variable is unusable in the shape this product ships in (D9).
 		const { syslog } = parse({
 			AUDIT_SINK_SYSLOG_URL: 'tls://siem.example.com',
 			AUDIT_SINK_SYSLOG_CA: '-----BEGIN CERTIFICATE-----\\nMIIB\\n-----END CERTIFICATE-----'
@@ -113,8 +104,6 @@ describe('the syslog sink configuration', () => {
 	});
 
 	it('accepts the sink enabled with syslog alone and no S3', () => {
-		// The B1 boot rule was S3-shaped: extended, not replaced, or enabling
-		// the sink with syslog alone would refuse to boot.
 		const { auditSink } = parse({
 			AUDIT_SINK_ENABLED: 'true',
 			AUDIT_SINK_SYSLOG_URL: 'tls://siem.example.com'

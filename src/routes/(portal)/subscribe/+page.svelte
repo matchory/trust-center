@@ -14,17 +14,11 @@
 
 	let { data, form }: PageProps = $props();
 
-	// The success payload has no choices to restore; a refusal always has.
 	let refused = $derived(form && 'field' in form ? form : null);
 
 	const id = $props.id();
 </script>
 
-<!-- Indexable, unlike the two token-bearing pages below it (backlog
-     `SUBSCRIBE-INDEX`). The portal footer links it, so every indexed
-     portal page links to it; `noindex` here also suppressed its canonical URL
-     and its hreflang alternates and kept it out of the sitemap, which is a
-     lot of SEO damage for a page that holds no secret. -->
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_subscribe_title()}
@@ -58,8 +52,6 @@
 
 	{#if !data.mailOff}
 		<form method="POST" use:enhance class="mb-12 grid max-w-[624px] gap-10">
-			<!-- Not a labelled region: the group inside carries the name, and a
-			     labelled section around it had it announced twice on the way in. -->
 			<section>
 				<h2 id="{id}-topics" class="p-group">{m.portal_subscribe_topics_title()}</h2>
 				<p id="{id}-topics-hint" class="mt-1 mb-3 p-small text-ink-muted">
@@ -72,8 +64,6 @@
 					class="grid gap-2"
 				>
 					{#each UPDATE_KINDS as topic (topic)}
-						<!-- All selected on a fresh form. After a refusal the page is drawn from
-						     what was submitted, so the choices survive without script too. -->
 						<ChoiceCard
 							name="topics"
 							value={topic}
@@ -85,8 +75,6 @@
 					{/each}
 				</div>
 				{#if form?.field === 'topics'}
-					<!-- A circle, not the warning triangle: a field error is not a notice
-					     (spec §8, NOTICE-GLYPH-COLLISION). -->
 					<FieldError id="{id}-topics-error" class="mt-2">
 						{m.subscribe_error_topics()}
 					</FieldError>

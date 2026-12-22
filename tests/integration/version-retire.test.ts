@@ -6,11 +6,6 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedGrantRequiringAgreement, SeededRows, seedStaff } from '../setup/fixtures';
 
-/**
- * `?/retire` on the version page: the operator's half of §4's first drift
- * (NDA-VERSION-RETIRE-UNREACHABLE). Before it, every blocked-grant test wrote
- * `nda_template_version.retired_at` directly, because nothing else did.
- */
 const LOCALES = ['de', 'en'];
 
 beforeAll(async () => {
@@ -41,7 +36,6 @@ async function modules() {
 beforeAll(async () => {
 	const { db, schema } = await modules();
 	staffId = await seedStaff(db);
-	// `seedStaff` makes an approver; agreements are an admin's.
 	await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, staffId));
 });
 
@@ -59,7 +53,6 @@ async function retire(templateId: string, versionId: string): Promise<unknown> {
 			params: { id: templateId, versionId },
 			locals: { staff: { id: staffId } } as never
 		}),
-		// The button's form, which posts nothing but itself.
 		request: new Request('https://trust.example.com/', { method: 'POST', body: new FormData() })
 	};
 	try {
@@ -108,8 +101,6 @@ it('retires the version, records it, and the grant requiring it reads as blocked
 });
 
 it('records nothing when the version is already retired', async () => {
-	// A double submit, or a form from a stale tab. The log is append-only, so an
-	// event for a retirement that changed nothing could never be taken back.
 	const { db } = await modules();
 	const { templateId } = await seedGrantRequiringAgreement(db, seeded, { locales: LOCALES });
 	const version = await versionOf(templateId);
@@ -121,8 +112,6 @@ it('records nothing when the version is already retired', async () => {
 });
 
 it('falls back to the version published before it, so the grant is not blocked', async () => {
-	// What the page's sentence promises: another version still in force and
-	// complete in every language takes the retired one's place.
 	const { db, templates, blockedGrants } = await modules();
 	const { grantId, templateId } = await seedGrantRequiringAgreement(db, seeded, {
 		locales: LOCALES
@@ -142,8 +131,6 @@ it('falls back to the version published before it, so the grant is not blocked',
 });
 
 it('refuses a draft, and writes nothing', async () => {
-	// Retired before it was published, a draft could still be published later
-	// and then never be in force — a state with no way out.
 	const { db, templates } = await modules();
 	const { templateId } = await seedGrantRequiringAgreement(db, seeded, { locales: LOCALES });
 	const { versionId: draft } = await templates.createVersion(db, templateId);

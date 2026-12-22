@@ -10,20 +10,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
-	// Taken from the page's own data rather than imported from
-	// `#lib/server/auditsink/status`: nothing under `#lib/server` may be reached
-	// from a component, and the load's return type is the same type anyway.
 	type Status = PageData['auditSink'];
 	type Sink = Status['sinks'][number];
 	type Lock = NonNullable<Sink['objectLock']>;
 
-	/**
-	 * Read-only by design (spec §10): every fact here is set in the environment
-	 * or produced by the job, so a form would only offer to change something
-	 * this page cannot change. The one form here changes nothing either: it
-	 * runs the left-out-events check, which reads the whole log and so is not
-	 * run on every visit.
-	 */
 	let {
 		status,
 		locale,
@@ -34,9 +24,6 @@
 		gapCheck: { count: number; events: { seq: string; at: Date; action: string }[] } | null;
 	} = $props();
 
-	// The shared audit formatter, which renders UTC and says so: an operator
-	// correlating a stuck sink with server logs must not read a timestamp that
-	// silently shifted by their own offset.
 	const when = (at: Date) => formatDateTime(at, locale);
 
 	const LOCK_LABEL: Record<Lock, () => string> = {
@@ -46,10 +33,6 @@
 		unknown: () => m.admin_auditsink_lock_unknown()
 	};
 
-	// `none` is the one status that is a finding rather than a fact: the bucket
-	// applies no retention, so the guarantee the panel exists to evidence is
-	// absent. `unknown` is amber because it is a gap in what we can see, not a
-	// known failure.
 	const LOCK_TONE: Record<Lock, string> = {
 		compliance: 'text-ok',
 		governance: 'text-ok',
@@ -57,12 +40,6 @@
 		unknown: 'text-warn'
 	};
 
-	/**
-	 * The uncovered tail: how many recorded events are above the highest
-	 * sequence any batch covers. Null is not zero and must not read like it —
-	 * it means no batch covers anything yet, so the whole log is outstanding and
-	 * there is no boundary to count from (§10).
-	 */
 	function tailLine(): string {
 		const tail = status.coverage.unshippedTail;
 
@@ -94,10 +71,6 @@
 			<DescriptionList>
 				<dt>{m.admin_auditsink_coverage()}</dt>
 				<dd class="grid gap-0.5 tabular" data-testid="auditsink-coverage">
-					<!-- Muted like every other coverage line, deliberately: a large tail
-					     on a deployment whose sink is off is the operator's own
-					     configuration, not a fault, and the six-hour nav badge is this
-					     subsystem's one alarm (spec §9). -->
 					<span class="text-ink-muted" data-testid="auditsink-tail">{tailLine()}</span>
 					{#if status.coverage.lastBatchAt}
 						<span class="text-ink-muted">

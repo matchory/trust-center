@@ -25,16 +25,12 @@
 		securityContactEmail: string | null;
 		vulnerabilityPolicyUrl: string | null;
 		statusPageUrl: string | null;
-		/** False without a mail server: a subscription could never be confirmed. */
 		subscribe?: boolean;
 	} = $props();
 
 	const LINK = 'hover:underline hover:underline-offset-4';
 </script>
 
-<!-- A dark ground in both schemes (the ink colour in light, the muted panel in
-     dark; spec §6.1), so the logo is the dark-ground one, or the light one on a
-     light chip, never a dark wordmark straight on the ground. -->
 <footer data-testid="portal-footer" class="p-footer p-small mt-[72px]">
 	<div class="mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-6 gap-y-4 px-8 py-7">
 		{#if hasDarkLogo || hasLogo}
@@ -47,7 +43,6 @@
 				testid="footer-logo"
 			/>
 		{:else}
-			<!-- Free text: a long word wraps rather than widening the page. -->
 			<span class="min-w-0 font-semibold wrap-anywhere">{organizationName}</span>
 		{/if}
 		{#if hasDarkLogo || hasLogo || organizationName !== DEFAULT_ORGANIZATION_NAME}

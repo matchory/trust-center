@@ -38,13 +38,6 @@ import {
 	withIsoUpdatedAt
 } from './shared';
 
-/**
- * The controls editor's actions as operations (operations spec §Operations),
- * one to one with `admin/controls/*`, so their audit events are the console's
- * events. Every content section is open to approvers, so every operation here
- * needs `approver`.
- */
-
 const controlAdmin = z.object({
 	id: z.string(),
 	slug: z.string(),
@@ -68,17 +61,14 @@ async function adminShape(db: Db, id: string) {
 	return withIsoUpdatedAt(row);
 }
 
-/** `shownControl()`'s status clause, over a value rather than a column. */
 const shownStatus = (status: string) =>
 	(SHOWN_CONTROL_STATUSES as readonly string[]).includes(status);
 
-/** A control's title per locale: the name a person reads it by. */
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, controlTranslation.controlId, controlTranslation.title, id);
 
 const TRANSLATED = { required: ['title'], optional: ['description'] } as const;
 
-/** What `controls.update` names when it waits under review; the flag has its own rule. */
 const REVIEWED = {
 	slug: 'web address',
 	groupId: 'group',
@@ -101,7 +91,6 @@ async function writeTranslations(
 	}
 }
 
-/** The audit fields every event of an operation carries besides its meta. */
 const audited = (ctx: OpContext, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType: 'control',
@@ -143,8 +132,6 @@ export const createControlOp = defineOperation({
 		'Create an unpublished control in a group, with its title (and description) per locale. Without a slug, one is made from the title in the default locale.',
 	role: 'approver',
 	scope: 'content:write',
-	// A new control is never public (the console's create form has no
-	// published flag), so creating one needs nobody's confirmation.
 	agent: 'allowed',
 	uniqueField: 'slug',
 	foreignKeyFields: { control_group_id_control_group_id_fk: 'groupId' },
@@ -199,13 +186,7 @@ export const updateControlOp = defineOperation({
 		evidence: idListField
 	}),
 	output: controlAdmin,
-	// Publishing or withdrawing is a person's decision (spec §Agent modes), and
-	// what they confirm must be exactly what the description says: a publish
-	// that also rewrites the control is refused, so the agent makes its other
-	// changes first (they need nobody) and asks for the publish alone. The
-	// portal shows a control that is published and in a shown status
-	// (`shownControl`), so on a published control a status crossing that line
-	// withdraws or shows it as the flag does, and is decided the same way.
+	// A status crossing `shownControl`'s line shows or withdraws the control as the flag does.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({
@@ -271,8 +252,6 @@ export const updateControlOp = defineOperation({
 			shownStatus(input.status) ? 'shows it on' : 'takes it off'
 		} the portal`;
 	},
-	// A change that waits is pinned to the version it was described from, and a
-	// stale one is a conflict at once rather than a request that fails later.
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
@@ -285,7 +264,6 @@ export const updateControlOp = defineOperation({
 			published: input.published
 		};
 		await updateControl(ctx.db, id, meta);
-		// The complete set every time, as the console submits it.
 		await setControlEvidence(ctx.db, id, evidence);
 		const shape = await adminShape(ctx.db, id);
 		await recordEvent(ctx.db, {
@@ -351,15 +329,11 @@ export const deleteControlOp = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	destructive: true,
-	// Deleting a published control takes it off the portal: a change of what
-	// visitors see, which is the person's to confirm, as a withdrawal is.
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
 			.select({ slug: control.slug, published: control.published, updatedAt: control.updatedAt })
 			.from(control)
 			.where(eq(control.id, input.id))
-			// Locked: the runner decides the mode from this in the delete's own
-			// transaction, so a publish cannot slip in between.
 			.for('update');
 		if (!row) return null;
 		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
@@ -373,13 +347,11 @@ export const deleteControlOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
 		}
-		// Read before the row goes: the event names what was deleted, as it read.
 		const name = auditName(await titlesOf(ctx.db, input.id));
 		if (!(await deleteControl(ctx.db, input.id))) throw new OpError('not_found');
 		await recordEvent(ctx.db, {
 			action: 'control.deleted',
 			...audited(ctx, input.id),
-			// Nothing to say about an unnamed item nobody confirmed: no meta, as before names.
 			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
 		});
 		return { deleted: true as const };

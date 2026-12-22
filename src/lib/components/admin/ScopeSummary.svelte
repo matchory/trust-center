@@ -4,15 +4,6 @@
 	import { Layers } from '@lucide/svelte';
 	import type { ScopeTier } from '#lib/access-types.ts';
 
-	/**
-	 * One rendering of a scope, shared by the grants list, the request queue and
-	 * the requester detail page. Scope is three parallel sets, and three copies
-	 * of this could disagree about what somebody holds — the same reason
-	 * `grantCoversDocument` is named once on the server.
-	 *
-	 * A request carries no groups (§4.2 keeps them off the public form), so
-	 * `groupIds` defaults to empty rather than being required.
-	 */
 	let {
 		tiers,
 		documentCount,

@@ -6,7 +6,6 @@
 		groups,
 		locale
 	}: {
-		/** Only groups with a shown control; `shown` excludes the ones that do not apply. */
 		groups: {
 			id: string;
 			name: string;
@@ -28,8 +27,7 @@
 			{m.portal_home_controls_all({ count: total })}
 		</a>
 	</div>
-	<!-- role="list": preflight removes the list style, and Safari with
-	     VoiceOver then drops list semantics. -->
+	<!-- role="list": Safari drops the semantics of a list without a list style. -->
 	<ul role="list" class="border-t border-line">
 		{#each groups as group (group.id)}
 			<li class="flex items-start gap-4 border-b border-line py-4">

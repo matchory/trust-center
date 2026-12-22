@@ -21,10 +21,6 @@
 		{ key: 'delete', header: '' }
 	]);
 
-	// `id` here is the table's row identity, not the record's: DataTable keys and
-	// test-ids each row by `id`, and task 12's e2e spec drives rows by
-	// `label-row-<key>`, not the label's own uuid. So `id` carries the key, and
-	// the uuid the delete action actually needs travels alongside as `recordId`.
 	let rows = $derived(
 		data.labels.map((label) => ({
 			id: label.key,

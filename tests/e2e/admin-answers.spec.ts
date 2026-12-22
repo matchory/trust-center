@@ -6,8 +6,7 @@ import { answer, answerGap, answerOutcome } from '../../src/lib/server/db/schema
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
-// Own slugs, no counts: the `app` project runs spec files in parallel on one
-// database, so every assertion is about a row this file made.
+// Parallel specs share the database: assert only on rows this file made, never on counts.
 const suffix = Date.now().toString(36);
 const question = `Attention ${suffix}`;
 const gapQuestion = `Do you encrypt backups ${suffix}?`;
@@ -46,8 +45,6 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 	await page.getByTestId('answer-create').click();
 	await expect(page).toHaveURL(/\/admin\/faq\/[0-9a-f-]{36}$/);
 
-	// Carried from the answer editor's tasks: it had never been rendered in a
-	// browser, so one element of every section it gained must be there.
 	await expect(page.getByTestId('answer-state')).toContainText('not reviewed yet');
 	await expect(page.getByTestId('answer-mark-reviewed')).toBeVisible();
 	await expect(page.getByTestId('answer-auto-send')).toBeVisible();
@@ -56,9 +53,6 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 	await expect(page.getByTestId('answer-references')).toBeVisible();
 	await expect(page.getByTestId('answer-framework-ref-0')).toBeVisible();
 
-	// The list holds 50 and the database is shared with every other spec, so the
-	// answer is made to rank first: never reviewed, thin, uncited and rejected
-	// every time it was offered is the highest attention an answer can have.
 	const [created] = await db
 		.select()
 		.from(answer)
@@ -86,9 +80,6 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 	const gapRow = page.getByTestId(`gap-${gap!.id}`);
 	await expect(gapRow).toContainText(gapQuestion);
 
-	// The gap is in English and the deployment's default is German: the form
-	// carries the gap's question in English and asks for the default language
-	// too, because the address is made from that one. Created through it.
 	await gapRow.getByTestId('gap-write').click();
 	await expect(page.getByTestId('answer-question-gap')).toHaveValue(gapQuestion);
 	await page.getByTestId('answer-answer-gap').fill('Yes, encrypted.');
@@ -100,7 +91,6 @@ test('an answer nobody reviewed is listed to look at, and a gap can be answered 
 
 	await gotoAdmin(page, '/en/admin/faq/attention');
 	await page.getByTestId(`gap-dismiss-${gap!.id}`).click();
-	// Absence cannot fail; the dismissal arriving is what is asserted.
 	await expect(page.getByTestId('gap-dismissed')).toBeVisible();
 	expect(await db.select().from(answerGap).where(eq(answerGap.id, gap!.id))).toHaveLength(0);
 });
@@ -113,8 +103,7 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 
 	const first = `Import first ${suffix}?`;
 	const second = `Import second ${suffix}?`;
-	// A header row, then two rows; one cell with a quoted comma. English is not
-	// the deployment's default locale, so the slug must come from these questions.
+	// English is not the default locale, so the slug must come from these questions.
 	const csv = `Question,Answer\n"${first}","Yes, always."\n${second},No.\n`;
 	const upload = { name: 'questionnaire.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) };
 
@@ -126,8 +115,6 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 		await expect(page.getByTestId('import-dry-run')).toBeChecked();
 		await page.getByTestId('import-submit').click();
 		await expect(page.getByTestId('import-created')).toHaveText('2 would be created');
-		// The check wrote nothing: the arrival of the result is asserted above, and
-		// this reads the database for the rows it would have made.
 		expect(await db.select().from(answer).where(eq(answer.categoryId, categoryId))).toHaveLength(0);
 
 		await page.getByTestId('import-file').setInputFiles(upload);
@@ -135,7 +122,6 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 		await page.getByTestId('import-submit').click();
 		await expect(page.getByTestId('import-created')).toHaveText('2 created');
 
-		// Asking again reports what the library now holds instead of making twins.
 		await page.getByTestId('import-file').setInputFiles(upload);
 		await page.getByTestId('import-submit').click();
 		await expect(page.getByTestId('import-created')).toHaveText('0 created');
@@ -158,8 +144,6 @@ test('a questionnaire is checked first, then imported as unpublished drafts', as
 });
 
 test('a workbook that unpacks past the bound is refused with that reason', async ({ page }) => {
-	// Eleven megabytes of zeros deflate to a few kilobytes: the upload is small,
-	// what it unpacks to is not, and that is what the page has to say.
 	const zip = new JSZip();
 	zip.file('xl/bomb.bin', Buffer.alloc(11 * 1024 * 1024), { compression: 'DEFLATE' });
 	const buffer = await zip.generateAsync({ type: 'nodebuffer' });
@@ -179,8 +163,6 @@ test('a workbook that unpacks past the bound is refused with that reason', async
 test('a locale the deployment no longer offers is refused under the locale, not the file', async ({
 	page
 }) => {
-	// Reachable without tampering: an operator who disables a language between
-	// the page loading and the submit. Simulated by offering one nobody enabled.
 	categories.push(
 		await insertAnswerCategory(db, `locale-${suffix}`, { names: { en: `Locale ${suffix}` } })
 	);
@@ -196,7 +178,6 @@ test('a locale the deployment no longer offers is refused under the locale, not 
 		select.add(new Option('Klingon', 'tlh', true, true));
 	});
 	await page.getByTestId('import-submit').click();
-	// The refusal arriving is what is asserted, under the field it is about.
 	await expect(page.getByText('Choose one of the listed options.')).toBeVisible();
 	await expect(page.getByTestId('import-file-error')).toHaveCount(0);
 });

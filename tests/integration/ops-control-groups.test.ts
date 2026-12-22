@@ -6,11 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The control group operations (operations spec §Operations): the console's
- * actions, one to one, so their audit events are the console's events, plus
- * the concurrency check and the agent modes the console never needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -40,8 +35,6 @@ const controls: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// The controls go first, whatever group they sit in: the file deletes only
-	// what it created, and a group's cascade must not be what removes them.
 	if (controls.length > 0) {
 		await db.delete(schema.control).where(inArray(schema.control.id, controls));
 	}
@@ -303,8 +296,6 @@ describe('control group operations', () => {
 		}
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
 	it('a position outside the column is invalid on create and on update', async () => {
 		const id = await person();
 		expect(
@@ -331,8 +322,6 @@ describe('control group operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a group is
-// created from its name, and its events name it.
 describe('a control group is named by its name', () => {
 	const unique = () => `Access control ${randomUUID().slice(0, 8)}`;
 	const create = (actor: Actor, translations: Record<string, Record<string, string>>) =>

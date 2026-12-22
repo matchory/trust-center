@@ -29,16 +29,6 @@ import { blankPdf } from './pdf';
 import { storage } from './theme';
 import type { Db } from '../../src/lib/server/db';
 
-/**
- * A requester holding documents on the gated `/access` page, written straight
- * through the server modules so a spec can start where P4 starts: signed in,
- * some documents ready, some waiting on an agreement. Every slug and address
- * carries a per-call suffix, and `cleanupAccess` removes exactly what this
- * wrote, so two specs (or two workers) never meet.
- *
- * Here rather than in a spec because three files need it, and Playwright
- * refuses to let one spec import another.
- */
 export interface AccessSeed {
 	email: string;
 	name: string;
@@ -96,7 +86,7 @@ export async function seedAccess(
 		});
 		await updateDocument(db, id, { status: 'published' });
 
-		// A real PDF in both languages: the watermarker refuses anything else.
+		// A real PDF: the watermarker refuses anything else.
 		const stored = await storage().put(newStorageKey(), await blankPdf(1));
 		storageKeys.push(stored.key);
 		let fileId = '';
@@ -173,7 +163,6 @@ export async function seedAccess(
 	};
 }
 
-/** Signs the seeded requester in at `/{locale}/access`, the path the real cookie is scoped to. */
 export async function signInAs(
 	db: Db,
 	context: BrowserContext,
@@ -195,11 +184,7 @@ export async function signInAs(
 	]);
 }
 
-/**
- * Requester first: grants, sessions and acceptances go with it, and a grant
- * requiring the template must be gone before the template is. Documents take
- * their files, translations and grant rows with them.
- */
+/** Requester first: a grant requiring the template must be gone before the template is. */
 export async function cleanupAccess(db: Db, seed: AccessSeed): Promise<void> {
 	await db.delete(requester).where(eq(requester.id, seed.requesterId));
 	if (seed.templateId) {

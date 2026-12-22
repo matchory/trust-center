@@ -39,8 +39,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		categories,
 		owners,
 		variantQuestionMax: VARIANT_QUESTION_MAX,
-		// What an answer may cite, named as the reader reads each (the control
-		// evidence select's pattern); a certification's name is its framework.
 		referenceChoices: {
 			control: controls.map((row) => ({ id: row.id, names: row.titles, slug: row.slug })),
 			document: documents.map((row) => ({ id: row.id, names: row.titles, slug: row.slug })),
@@ -56,8 +54,6 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs.
 export const actions: Actions = {
 	saveMeta: formAction(updateAnswerOp, {
 		read: (form, event) => ({
@@ -68,7 +64,6 @@ export const actions: Actions = {
 			published: form.get('published') === 'on',
 			tier: form.get('tier'),
 			position: Number(form.get('position') ?? 0),
-			// An empty field is none: the default owner-less, default-interval state.
 			ownerStaffId: form.get('ownerStaffId') || null,
 			reviewIntervalDays: form.get('reviewIntervalDays')
 				? Number(form.get('reviewIntervalDays'))
@@ -121,8 +116,6 @@ export const actions: Actions = {
 		read: (form, event) => ({
 			id: event.params.id,
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			// The complete set every time, so an empty selection clears it. Each
-			// value is `kind:id`; the operation parses the id as a uuid.
 			references: form.getAll('reference').map((value) => {
 				const [kind, ...id] = String(value).split(':');
 				return { kind, targetId: id.join(':') };
@@ -137,7 +130,6 @@ export const actions: Actions = {
 			return {
 				id: event.params.id,
 				expectedUpdatedAt: form.get('expectedUpdatedAt'),
-				// Paired by position; a row left blank is no mapping.
 				refs: form
 					.getAll('ref')
 					.map((ref, index) => ({ framework: frameworks[index], ref: String(ref).trim() }))
@@ -147,7 +139,6 @@ export const actions: Actions = {
 		fallbackField: 'refs'
 	}),
 
-	// Either way the operator lands on the list.
 	remove: formAction(deleteAnswerOp, {
 		read: (_form, event) => ({ id: event.params.id }),
 		onSuccess: (_result, event) => redirect(303, localizePath('/admin/faq', event.locals.locale)),

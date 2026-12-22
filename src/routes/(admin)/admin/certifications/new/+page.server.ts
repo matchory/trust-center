@@ -8,7 +8,6 @@ export const actions: Actions = {
 	default: formAction(createCertificationOp, {
 		read: (form) => ({
 			framework: form.get('framework'),
-			// The issuer is optional: an empty input is no auditor, not an empty name.
 			issuer: String(form.get('issuer') ?? '').trim() || null
 		}),
 		onSuccess: (result, event) =>

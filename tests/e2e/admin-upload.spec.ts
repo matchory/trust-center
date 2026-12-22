@@ -17,9 +17,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Matches playwright.config.ts's webServer env, which lowers both caps so the
-// refusals below are reachable without a 25 MB, thousand-page fixture. What is
-// under test is how an over-cap upload is handled, not the numbers.
 const MAX_PAGES = 5;
 const MAX_BYTES = 1024 * 1024;
 
@@ -34,7 +31,6 @@ test.afterAll(async () => {
 	await closeDb();
 });
 
-/** A published document with no file yet, ready to receive one. */
 async function emptyDocument(page: import('@playwright/test').Page): Promise<string> {
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
@@ -53,15 +49,10 @@ async function emptyDocument(page: import('@playwright/test').Page): Promise<str
 	return page.url().split('/').pop()!;
 }
 
-/** This spec always uploads into the German pane; `uploadFile` is the shared
- *  step, and every case here builds its own buffer. */
 const upload = (page: import('@playwright/test').Page, name: string, buffer: Buffer) =>
 	uploadFile(page, 'de', { name, buffer });
 
 test('an operator uploads a PDF and it becomes the current file', async ({ page }) => {
-	// The caps below are unit-tested; the route applying them had never been
-	// driven by a browser, and 3c adds a second upload route that would inherit
-	// that gap.
 	await signInAsAdmin(page);
 	const documentId = await emptyDocument(page);
 
@@ -78,22 +69,6 @@ test('an operator uploads a PDF and it becomes the current file', async ({ page 
 	await expect(page.getByText('report.pdf')).toBeVisible();
 });
 
-/**
- * The version-2 path, which nothing drove before (backlog UPLOAD-REPLACE-E2E).
- *
- * `is_current` is what decides which bytes a grant holder receives: the portal's
- * access page joins `document_file` on `is_current = true`, so a grant that
- * references the *document* resolves to whichever row carries the flag. A
- * replacement that inserted a new row without clearing the old one would leave
- * the previous file being served, with nothing failing and nothing logged — and
- * `addDocumentFile` clears the old row and inserts the new one inside one
- * transaction precisely because the partial unique index allows only one current
- * row per (document, locale) at any instant.
- *
- * The two uploads carry different page counts so the assertions can tell the
- * rows apart by more than their order: "a row flipped" and "the *right* row is
- * current" are different claims, and only the second one is worth a browser.
- */
 test('a replacement upload supersedes the previous file', async ({ page }) => {
 	await signInAsAdmin(page);
 	const documentId = await emptyDocument(page);
@@ -107,8 +82,6 @@ test('a replacement upload supersedes the previous file', async ({ page }) => {
 		.where(eq(documentFile.documentId, documentId))
 		.orderBy(documentFile.version);
 
-	// Both rows are kept — a replacement supersedes, it does not delete. The
-	// previous version stays addressable by its own id.
 	expect(files).toHaveLength(2);
 
 	const [first, second] = files;
@@ -119,17 +92,10 @@ test('a replacement upload supersedes the previous file', async ({ page }) => {
 	expect(second!.filename).toBe('v2.pdf');
 	expect(second!.version).toBe(2);
 	expect(second!.isCurrent).toBe(true);
-	// Identifies the current row by its content rather than by its flag alone,
-	// so a swap that flipped the flag onto the wrong row cannot pass.
 	expect(second!.pageCount).toBe(3);
 
-	// The database's own invariant, stated as the portal reads it: the access
-	// page's join takes whatever single row carries the flag, so "exactly one,
-	// and it is v2" is the property a grant holder actually depends on.
 	expect(files.filter((file) => file.isCurrent)).toHaveLength(1);
 
-	// And the operator can see which one is live. The badge is what an operator
-	// checks before telling a customer the new document is up.
 	await gotoAdmin(page, `/de/admin/documents/${documentId}`);
 	await expect(page.getByRole('listitem').filter({ hasText: 'v2.pdf' })).toContainText('Aktuell');
 	await expect(page.getByRole('listitem').filter({ hasText: 'v1.pdf' })).not.toContainText(
@@ -143,8 +109,6 @@ test('an over-cap page count is refused with the reason, not a 500', async ({ pa
 
 	await upload(page, 'too-many-pages.pdf', Buffer.from(await blankPdf(MAX_PAGES + 1)));
 
-	// The form says why. A 500 here would tell an operator nothing and look like
-	// the application is broken rather than the file being wrong.
 	await expect(page.getByText(/too many pages/i)).toBeVisible();
 	expect(
 		await db.select().from(documentFile).where(eq(documentFile.documentId, documentId))
@@ -155,8 +119,6 @@ test('an over-size file is refused the same way', async ({ page }) => {
 	await signInAsAdmin(page);
 	const documentId = await emptyDocument(page);
 
-	// A real PDF, padded past the byte cap while staying under the page cap, so
-	// it is the size check that answers and not the page one.
 	const padded = Buffer.concat([
 		Buffer.from(await blankPdf(1)),
 		Buffer.from(`\n% ${'x'.repeat(MAX_BYTES)}\n`)
@@ -173,9 +135,6 @@ test('an over-size file is refused the same way', async ({ page }) => {
 test('a name somebody already used gets the next free address rather than 500ing', async ({
 	page
 }) => {
-	// Postgres reports a taken slug as 23505. The address is made from the name
-	// now, so a second category of the same name is not a mistake to refuse: it
-	// takes `-2`, and both rows exist under their own addresses.
 	await signInAsAdmin(page);
 	const stamp = `${Date.now()}-${randomUUID().slice(0, 8)}`;
 
@@ -197,9 +156,6 @@ test('a name somebody already used gets the next free address rather than 500ing
 });
 
 test('the import route refuses a pdf over the page cap', async ({ page }) => {
-	// §14 folded the upload cases into 3b because 3c adds a second route that
-	// reads an operator-supplied PDF; without these two it would inherit the
-	// gap the documents route no longer has.
 	await gotoAdmin(page, await draftVersion(page));
 
 	await page.getByTestId('import-file-de').setInputFiles({

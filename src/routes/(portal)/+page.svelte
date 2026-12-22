@@ -22,19 +22,12 @@
 
 	const documentsId = $props.id();
 
-	// The operator's own words for this locale when they wrote them (settings,
-	// branding); otherwise the product's, which are true for every operator.
-	// The product has no lead of its own: a sentence every operator shares says
-	// nothing about any of them, so without one the title stands alone and only
-	// the meta description falls back.
 	let title = $derived(
 		data.branding.homeTitle[data.locale] ??
 			(data.hasOrganizationName
 				? m.portal_home_title({ organisation: data.branding.organizationName })
 				: m.portal_home_title_we())
 	);
-	// The tab already ends in the organisation's name (Seo), so the product's own
-	// title there would say it twice: "Nordwind Trust Center · Nordwind".
 	let tabTitle = $derived(data.branding.homeTitle[data.locale] ?? m.nav_overview());
 	let lead = $derived(data.branding.homeLead[data.locale] ?? null);
 	let hasPanel = $derived(
@@ -46,10 +39,6 @@
 	let showControls = $derived(data.sections.includes('controls') && data.controlGroups.length > 0);
 	let showUpdates = $derived(data.sections.includes('updates') && data.updates.length > 0);
 
-	// Below 900px four columns squeeze the title into a word per line, so the
-	// register keeps the document alone: the access pill and the action move
-	// under the title, as the documents page does. The date stays on the
-	// documents page.
 	const WIDE = REGISTER_WIDE;
 </script>
 
@@ -63,40 +52,25 @@
 	defaultLocale={data.defaultLocale}
 />
 
-<!-- Title and panel side by side from 900px, so a reviewer's first screen
-     answers "certified, until when, where is the proof" (spec §6.2). Without a
-     panel the title block takes the width. -->
 <div
 	class="grid items-start gap-9 pt-4 pb-14{hasPanel
 		? ' min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,440px)] min-[900px]:gap-14'
 		: ''}"
 >
 	<div>
-		<!-- The title carries the organisation's name, or the operator's own title,
-		     either of which can be one long word; so can the operator's lead. 22ch,
-		     not narrower: the default title is the name plus "Trust Center", and at
-		     15ch `hyphens: auto` split an ordinary name ("Nordwind Logis-tik"). -->
 		<h1 class="max-w-[22ch] p-title text-balance wrap-anywhere">{title}</h1>
 		{#if lead}
 			<p class="mt-5 max-w-[46ch] p-lead text-ink-muted wrap-anywhere" data-testid="home-lead">
 				{lead}
 			</p>
 		{/if}
-		<!-- Nothing to search on an empty portal, and a field that can only answer
-		     "nothing matches" would be a dead end. -->
 		{#if data.sections.length > 0}
 			<div class="mt-8 max-w-[460px]" data-testid="home-search">
 				<SearchField action={localizePath('/search', data.locale)} />
 			</div>
 		{/if}
-		<!-- P1 draws the pack's button here. No request link beside it: the
-		     header's "Request access" is on every page but the request form, so a
-		     second one here said the same thing twice on one screen. -->
 		{#if data.publicPack}
-			<!-- A plain native POST, never `use:enhance`: the answer is the archive
-			     as a download, and it works without JavaScript. POST so nothing
-			     that follows links builds one; no token in the form, so the page
-			     stays the same for every visitor (the route says why). -->
+			<!-- A native POST: `use:enhance` cannot receive a download. -->
 			<form
 				method="POST"
 				action={localizePath('/documents/pack', data.locale)}
@@ -187,8 +161,6 @@
 							<FallbackNotice locale={item.translationLocale} />
 						{/if}
 						<AccessPill tier={item.tier} where="list" class="mt-1.5 min-[900px]:hidden" />
-						<!-- Not drawn when the row offers nothing: an empty wrapper would still
-						     add its margin under the row. -->
 						{#if offered}
 							<span class="mt-2 block min-[900px]:hidden" data-testid="narrow-action-{item.slug}">
 								{@render action()}
@@ -209,10 +181,8 @@
 {/if}
 
 {#if showControls || showUpdates}
-	<!-- One column that may shrink below its content, not the implicit `auto`
-	     one: that column is as wide as its widest unbreakable line, and a German
-	     group name beside its count was 1px wider than a 320px window on CI's
-	     fonts, which scrolled the whole page sideways. -->
+	<!-- `minmax(0,1fr)`: an `auto` column is as wide as its longest word and scrolls a 320px
+	     page. -->
 	<div
 		class="grid grid-cols-[minmax(0,1fr)] gap-14{showDocuments ? ' pt-14' : ''}{showControls &&
 		showUpdates

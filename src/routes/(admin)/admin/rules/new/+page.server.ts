@@ -28,16 +28,8 @@ export const actions: Actions = {
 		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
 
 		const db = getDb();
-		// No duplicate guard here, deliberately: `access_rule.pattern` carries no
-		// unique constraint, and two rules for one domain is a legitimate
-		// configuration — `matchRule` breaks the tie by priority. A catch for
-		// 23505 would be dead code claiming a rule this table does not have.
 		const id = await createRule(db, parsed.data);
 
-		// The rule is operator configuration rather than requester data, so `meta`
-		// is where it belongs — everything but the note body, for the reason
-		// `ruleAuditMeta` records. Not a spread of `parsed.data`: a field added to
-		// `ruleSchema` must not reach a published column by default.
 		await recordEvent(db, {
 			action: 'access_rule.created',
 			actor: { type: 'staff', id: event.locals.staff!.id },

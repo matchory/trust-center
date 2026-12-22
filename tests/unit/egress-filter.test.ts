@@ -20,13 +20,6 @@ describe('matchesPattern', () => {
 		expect(matchesPattern('a.*', 'ab.c')).toBe(false);
 	});
 
-	/**
-	 * The LIKE-underscore trap (spec §4.1). This log contains both
-	 * `staff.login_failed` and `staff.login.denied`, so a LIKE-based filter on
-	 * the former also matches a hypothetical `staff.loginXfailed` — a silent
-	 * widening of an egress filter, which is the one class of bug this
-	 * subsystem cannot afford.
-	 */
 	it('treats an underscore as a literal, not a wildcard', () => {
 		expect(matchesPattern('staff.login_failed', 'staff.login_failed')).toBe(true);
 		expect(matchesPattern('staff.login_failed', 'staff.loginXfailed')).toBe(false);

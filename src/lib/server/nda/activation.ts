@@ -5,12 +5,6 @@ import { validAcceptance } from './acceptance';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
 
-/**
- * The predicate in full (§7.4). "Every requirement satisfied" is not
- * sufficient: three of these clauses exist to stop activation *resurrecting* a
- * grant that ended for some other reason. Each has a named failure it prevents,
- * stated in `tests/unit/nda-activation.test.ts`.
- */
 export function isActivatable(
 	grant: {
 		expiresAt: Date | null;
@@ -30,20 +24,6 @@ export function isActivatable(
 	return grant.required.every((templateId) => satisfied.has(templateId));
 }
 
-/**
- * Start the clock on every grant of this requester's whose agreements are now
- * satisfied, and record which acceptance did it.
- *
- * A set operation rather than a per-grant call because one acceptance can
- * activate several grants — a prospect who asked twice before signing once.
- *
- * Called from two places, and the second one *is* §9.9's return-visit fast
- * path: a requester who already holds a valid acceptance has every requirement
- * satisfied the moment `decideRequest` records them, so their grant activates
- * in the same transaction with no second click-through. There is no separate
- * fast-path code to keep in step, which is why §9.9 went two phases without an
- * entry point.
- */
 export async function activateGrants(
 	db: Db,
 	requesterId: string,
@@ -59,9 +39,6 @@ export async function activateGrants(
 
 	if (!person) return { activated: [] };
 
-	// Only inert grants can activate, so the query asks for exactly those. The
-	// rest of the predicate is re-applied in JS, where it is readable and where
-	// its unit tests can reach it.
 	const grants = await db
 		.select({
 			id: accessGrant.id,
@@ -92,8 +69,6 @@ export async function activateGrants(
 
 	const requiredByGrant = groupByKey(requirementRows, (row) => row.grantId);
 
-	// One lookup per distinct template, not per grant: two inert grants of the
-	// same requester routinely require the same agreement.
 	const satisfied = new Set<string>();
 	const acceptanceByTemplate = new Map<string, string>();
 
@@ -122,16 +97,13 @@ export async function activateGrants(
 
 	await db.transaction(async (tx) => {
 		for (const grant of activatable) {
-			// The clock starts now, not at approval: a prospect who took a week to
-			// read the agreement does not lose a week of access (P3.1).
 			await tx
 				.update(accessGrant)
 				.set({
 					expiresAt: new Date(now.getTime() + grant.termDays * 86_400_000),
 					acceptanceDueAt: null
 				})
-				// Re-stated rather than trusted from the read above: two concurrent
-				// activations of the same grant must not both write a clock.
+				// Restated, so two concurrent activations cannot both start the clock.
 				.where(and(eq(accessGrant.id, grant.id), isNull(accessGrant.expiresAt)));
 
 			const acceptanceIds = [
@@ -145,9 +117,6 @@ export async function activateGrants(
 
 			if (acceptanceIds.length === 0) continue;
 
-			// Which acceptance activated which grant is a fact about *this*
-			// activation, not about the acceptance — a grant may activate months
-			// after the acceptance it relies on (§12 deviation 11).
 			await tx
 				.insert(accessGrantAcceptance)
 				.values(acceptanceIds.map((acceptanceId) => ({ grantId: grant.id, acceptanceId })))

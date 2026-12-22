@@ -6,8 +6,6 @@ import { newStorageKey } from '../../src/lib/server/storage/local';
 import { createS3Storage } from '../../src/lib/server/storage/s3';
 import { fakeEvent } from '../helpers/hooks';
 
-// A failing bucket's error, the error hook's log line and its response carry none of the
-// credentials the request was signed with.
 const ACCESS_KEY = 'SENTINELACCESSKEY0000';
 const SECRET_KEY = 'Sentinel0storage0secret0do0not0log';
 
@@ -44,9 +42,7 @@ function expectNoCredentials(text: string) {
 
 describe('a storage failure', () => {
 	for (const [how, endpoint, status] of [
-		// MinIO refuses the signature: the store answered.
 		['refused by the store', () => process.env.TEST_S3_ENDPOINT!, 403],
-		// Nothing listens: the store never answered.
 		['unreachable', () => 'http://127.0.0.1:9', 'network']
 	] as const) {
 		it(`${how} carries no credentials into the error, the log line or the response`, async () => {

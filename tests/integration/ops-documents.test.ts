@@ -6,12 +6,6 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
-/**
- * The document operations (operations spec §Operations), files excepted: the
- * console's actions, one to one, so their audit events are the console's
- * events, plus the concurrency check and the agent modes the console never
- * needed.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -54,8 +48,7 @@ const groups: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// Documents first: they reference the categories, and their group rows and
-	// files cascade with them.
+	// Documents first: they reference the categories.
 	if (documents.length > 0) {
 		await db.delete(schema.document).where(inArray(schema.document.id, documents));
 	}
@@ -292,7 +285,6 @@ describe('document operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'tier' });
 		expect((await get(agent, published.id)).tier).toBe('request');
 
-		// A published document edited without crossing the public boundary runs.
 		expect(await run('documents.update', agent, updateInput(live, { position: 5 }))).toMatchObject({
 			position: 5
 		});
@@ -302,8 +294,6 @@ describe('document operations', () => {
 		).toMatchObject({ tier: 'public' });
 	});
 
-	// `nda` to `request` lets a requester read it without the agreement: not
-	// a public boundary, still the person's to confirm.
 	it('any tier change of a published document through an agent needs confirmation', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -330,7 +320,6 @@ describe('document operations', () => {
 		expect((await get(agent, created.id)).tier).toBe('nda');
 	});
 
-	// A group decides who may request the document, and may carry an NDA.
 	it('changing the access groups of a published gated document through an agent needs confirmation', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -365,7 +354,6 @@ describe('document operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 		expect((await get(agent, created.id)).groupIds).toEqual([a]);
 
-		// The same order, repeated: no change, so nothing to confirm.
 		expect(
 			await run('documents.update', agent, updateInput(live, { groupIds: [a, a] }))
 		).toMatchObject({ groupIds: [a] });
@@ -412,7 +400,6 @@ describe('document operations', () => {
 				.select()
 				.from(schema.pendingAction)
 				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
-				// Without an order the newest row is wherever the heap had room.
 				.orderBy(schema.pendingAction.createdAt);
 			const description = rows.at(-1)!.description;
 			if (text) expect(description).toContain(text);
@@ -420,9 +407,6 @@ describe('document operations', () => {
 		}
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale tier change through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -453,9 +437,6 @@ describe('document operations', () => {
 		expect(waiting).toEqual([]);
 	});
 
-	// A change that waits, sent with a version the agent read before somebody
-	// else's edit, is a conflict at once: queued, it would take a pending slot
-	// and fail only when the person confirms it (`pinUpdatedAt`).
 	it('a stale set_status through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -536,8 +517,6 @@ describe('document operations', () => {
 		expect(archived).toMatchObject({ meta: { status: 'archived' } });
 	});
 
-	// Agents send ids they made up. One that names nothing is the caller's
-	// mistake on the field that named it, not a database error.
 	it('a category or an access group that does not exist is invalid on that field', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id), 'request');
@@ -563,8 +542,6 @@ describe('document operations', () => {
 		).toMatchObject({ code: 'invalid', field: 'groupIds' });
 	});
 
-	// The log is append-only: "returned to draft" for a document that was a
-	// draft all along would stay in it for good.
 	it('set_status to the status a document already has writes nothing and records nothing', async () => {
 		const { db, schema } = await modules();
 		const id = await person();
@@ -587,7 +564,6 @@ describe('document operations', () => {
 
 		let changes = 0;
 		for (const status of ['draft', 'published', 'archived']) {
-			// A draft is a draft already; the other two are reached first.
 			if (status !== 'draft') {
 				await set(inConsole(id), status);
 				changes += 1;
@@ -595,8 +571,6 @@ describe('document operations', () => {
 			expect(await statusEvents()).toHaveLength(changes);
 			const before = await get(agent, created.id);
 
-			// Asked again in the console, and by an agent, which is answered at once:
-			// nothing changes, so there is nothing for its person to confirm.
 			for (const actor of [inConsole(id), agent]) {
 				expect(await set(actor, status)).toMatchObject({ status, updatedAt: before.updatedAt });
 			}
@@ -609,7 +583,6 @@ describe('document operations', () => {
 				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
 		).toHaveLength(0);
 
-		// A real return to draft is still recorded, from archived as from published.
 		await set(inConsole(id), 'draft');
 		expect(await events('document.unpublished', created.id)).toHaveLength(1);
 	});
@@ -657,8 +630,6 @@ describe('document operations', () => {
 		expect(await events('document.translation.updated', created.id)).toHaveLength(0);
 	});
 
-	// The console's rule, with one required field: a locale without a title is
-	// skipped, so a summary alone is never stored; a blank summary is null.
 	it('set_translations stores a title with an optional summary, skips a locale without a title, and logs the locales', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id));
@@ -725,8 +696,6 @@ describe('document operations', () => {
 		});
 	});
 
-	// What Postgres would refuse, or store without limit, is refused before it
-	// is asked (see controls.update).
 	it('a position and access groups beyond their bounds are invalid', async () => {
 		const id = await person();
 		const created = await newDocument(inConsole(id), 'request');
@@ -748,8 +717,6 @@ describe('document operations', () => {
 	});
 });
 
-// The console names things, it does not slug them (12 Dec 2026): a document is
-// created from its title, and every sentence about it quotes the title.
 describe('a document is named by its title', () => {
 	const title = () => `Penetration test report ${randomUUID().slice(0, 8)}`;
 
@@ -821,7 +788,6 @@ describe('a document is named by its title', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		// The caller's locale is `en` (see `run`).
 		expect(pending?.description).toBe(`Publish the document “${name}”`);
 	});
 
