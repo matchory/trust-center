@@ -93,7 +93,20 @@
 		}
 	}
 
+	// What the two inputs held before anything was staged, which is what an undo
+	// goes back to. Not empty: after a save they hold that save's change, and the
+	// save bar takes that as saved.
+	let held = { change: '', source: 'uploaded' as 'uploaded' | 'fetched' };
+	function hold() {
+		if (staged) return;
+		held = {
+			change: changeInput?.value ?? '',
+			source: sourceInput?.value === 'fetched' ? 'fetched' : 'uploaded'
+		};
+	}
+
 	function stage(file: File, source: 'uploaded' | 'fetched', from: string | null) {
+		hold();
 		release();
 		staged = { kind: 'file', url: URL.createObjectURL(file), source, from };
 		mark(`${source}:${from ?? file.name}:${file.size}`, source);
@@ -175,6 +188,7 @@
 		// Without JavaScript the button submits the save with the removal; with
 		// it, the removal waits for the save like every other change.
 		event.preventDefault();
+		hold();
 		release();
 		clearFile();
 		staged = { kind: 'remove' };
@@ -186,7 +200,7 @@
 		release();
 		clearFile();
 		staged = null;
-		mark('');
+		mark(held.change, held.source);
 	}
 
 	const shown = $derived(

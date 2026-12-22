@@ -8,7 +8,7 @@ import {
 } from '../../src/lib/server/content/subprocessors';
 import { createDb } from '../../src/lib/server/db';
 import { auditEvent, subprocessor } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 
 /**
  * The subprocessor editor and its create page. Each test seeds its own
@@ -352,6 +352,13 @@ test.describe('subprocessor editor', () => {
 			// Served from this server, to the console while unpublished: it loads.
 			await expect(logo).toHaveJSProperty('naturalWidth', 1);
 
+			// Undone right after a save, a change leaves nothing to save: what it
+			// goes back to is what the save stored, not an empty field.
+			await page.getByTestId('subprocessor-logo-remove').click();
+			await expect(page.getByTestId('save-bar')).toBeVisible();
+			await page.getByTestId('subprocessor-logo-undo').click();
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
 			// Removing waits for the save, and the discard brings it back.
 			await page.getByTestId('subprocessor-logo-remove').click();
 			await expect(status).toHaveText('Wird beim Speichern entfernt.');
@@ -422,12 +429,8 @@ test.describe('subprocessor editor', () => {
 			await signInAsAdmin(page);
 			await gotoAdmin(page, `/de/admin/subprocessors/${id}`);
 
-			let message = '';
-			page.once('dialog', (dialog) => {
-				message = dialog.message();
-				void dialog.accept();
-			});
-			await page.getByTestId('delete').click();
+			const message = await openConfirm(page, 'delete');
+			await page.getByTestId('delete-confirm').click();
 			await expect(page).toHaveURL(/\/de\/admin\/subprocessors$/);
 			expect(message).toBe(
 				`Unterauftragsverarbeiter „${name}“ löschen? Er verschwindet aus der Liste im Portal, auch aus der der ehemaligen: Um seine Entfernung festzuhalten, setzen Sie besser ein Ende. Neuigkeiten, die ihn ankündigen, nennen ihn danach nicht mehr. Das lässt sich nicht rückgängig machen.`
