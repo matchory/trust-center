@@ -351,13 +351,22 @@ export async function importBody(
 }
 
 /**
+ * Opens a `ConfirmAction` and returns what it says will happen. Nothing has
+ * happened yet: that is `{testId}-confirm`.
+ */
+export async function openConfirm(page: Page, testId: string): Promise<string> {
+	await page.getByTestId(testId).click();
+	return (await page.getByTestId(`${testId}-sentence`).innerText()).trim();
+}
+
+/**
  * Publishes the version whose page is open, once a save has settled: the
  * button waits for the saved text in every language, and asks first.
  */
 export async function publishVersion(page: Page) {
 	await expect(page.getByTestId('version-publish')).toBeEnabled();
-	page.once('dialog', (dialog) => dialog.accept());
-	await submitAndWait(page, 'version-publish', '?/publish');
+	await openConfirm(page, 'version-publish');
+	await submitAndWait(page, 'version-publish-confirm', '?/publish');
 	await expect(page.getByTestId('version-status')).toHaveText(/In Kraft|In force/);
 }
 

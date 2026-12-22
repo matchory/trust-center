@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { untrack } from 'svelte';
 	import { markdownElements, versionStanding } from '#lib/admin/agreements.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
 	import AgreementVersionBadge from '#lib/components/admin/AgreementVersionBadge.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import MarkdownEditor from '#lib/components/admin/MarkdownEditor.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -54,14 +56,28 @@
 	// form action's data invalidation.
 	let editors: Record<string, { setMarkdown: (markdown: string) => void }> = $state({});
 
+	const imported = $derived(form && 'imported' in form ? (form.imported ?? null) : null);
+
+	// Each import is applied once, when its answer arrives. The editors are read
+	// untracked: a discard draws new ones, and following them put the import
+	// back into an editor the save bar had just taken as saved.
+	let applied: object | null = null;
 	$effect(() => {
-		const imported = form && 'imported' in form ? form.imported : null;
-		if (imported) editors[imported.locale]?.setMarkdown(imported.markdown);
+		if (!imported || imported === applied) return;
+		applied = imported;
+		untrack(() => editors[imported.locale]?.setMarkdown(imported.markdown));
 	});
 
+	// The import whose text was since saved or discarded: what it left out is
+	// about a text no longer waiting in the editor.
+	let settled = $state.raw<object | null>(null);
+
 	// After a save or a discard the editors hold the saved text again.
+	let wasDirty = false;
 	$effect(() => {
 		if (!dirty) texts = { ...data.bodies };
+		if (wasDirty && !dirty) settled = untrack(() => imported);
+		wasDirty = dirty;
 	});
 
 	type Preview = { root: ReturnType<typeof parseAgreementBody> } | { refused: string | null };
@@ -250,11 +266,11 @@
 									{(IMPORT_REASON[form.message ?? ''] ?? IMPORT_REASON.unreadable!)()}
 								</p>
 							{/if}
-							{#if form && 'imported' in form && form.imported?.locale === locale && form.imported.dropped.length > 0}
+							{#if imported && imported !== settled && imported.locale === locale && imported.dropped.length > 0}
 								<p data-testid="import-dropped-{locale}" class="text-sm text-warn">
 									{m.admin_agreement_import_dropped({
 										elements:
-											markdownElements(form.imported.dropped, data.locale) ??
+											markdownElements(imported.dropped, data.locale) ??
 											m.admin_agreement_import_dropped_unknown()
 									})}
 								</p>
@@ -315,25 +331,28 @@
 				<p data-testid="version-sentence">{sentence}</p>
 
 				{#if standing === 'draft'}
-					<form method="POST" action="?/publish" use:enhance={guardSubmit} class="grid gap-2">
-						<input type="hidden" name="expectedUpdatedAt" value={version.updatedAt.toISOString()} />
+					<div class="grid gap-2">
 						<p class="text-ink-muted">{publishSentence}</p>
-						<Button
-							variant={!dirty && !publishBlocked ? 'primary' : 'secondary'}
-							data-testid="version-publish"
-							class="justify-self-start"
+						<ConfirmAction
+							action="?/publish"
+							testId="version-publish"
+							tone="primary"
+							label={m.admin_agreement_publish()}
+							sentence={m.admin_agreement_publish_confirm({
+								version: version.version,
+								sentence: publishSentence
+							})}
 							disabled={dirty || !!publishBlocked}
-							aria-describedby={dirty || publishBlocked ? publishHintId : undefined}
-							onclick={(event) => {
-								const question = m.admin_agreement_publish_confirm({
-									version: version.version,
-									sentence: publishSentence
-								});
-								if (!confirm(question)) event.preventDefault();
-							}}
+							describedBy={publishHintId}
 						>
-							{m.admin_agreement_publish()}
-						</Button>
+							{#snippet fields()}
+								<input
+									type="hidden"
+									name="expectedUpdatedAt"
+									value={version.updatedAt.toISOString()}
+								/>
+							{/snippet}
+						</ConfirmAction>
 						{#if publishBlocked}
 							<p id={publishHintId} data-testid="version-incomplete" class="text-ink-muted">
 								{publishBlocked}
@@ -341,7 +360,7 @@
 						{:else if dirty}
 							<p id={publishHintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
 						{/if}
-					</form>
+					</div>
 				{/if}
 
 				{#if form?.field === 'publish'}
@@ -357,23 +376,23 @@
 				{/if}
 
 				{#if version.effectiveFrom && !version.retiredAt}
-					<form method="POST" action="?/retire" use:enhance={guardSubmit} class="grid gap-2">
-						<input type="hidden" name="expectedUpdatedAt" value={version.updatedAt.toISOString()} />
+					<div class="grid gap-2">
 						<p class="text-ink-muted">{m.admin_agreement_version_retire_hint()}</p>
-						<Button
-							variant="danger"
-							data-testid="version-retire"
-							class="justify-self-start"
-							onclick={(event) => {
-								const question = m.admin_agreement_version_retire_confirm({
-									version: version.version
-								});
-								if (!confirm(question)) event.preventDefault();
-							}}
+						<ConfirmAction
+							action="?/retire"
+							testId="version-retire"
+							label={m.admin_agreement_version_retire()}
+							sentence={m.admin_agreement_version_retire_confirm({ version: version.version })}
 						>
-							{m.admin_agreement_version_retire()}
-						</Button>
-					</form>
+							{#snippet fields()}
+								<input
+									type="hidden"
+									name="expectedUpdatedAt"
+									value={version.updatedAt.toISOString()}
+								/>
+							{/snippet}
+						</ConfirmAction>
+					</div>
 				{/if}
 
 				<!-- A new draft starting from this version's text, posted to the

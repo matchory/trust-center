@@ -68,10 +68,19 @@
 		void remount();
 	}
 
-	async function remount(): Promise<void> {
-		await editor?.destroy();
-		editor = null;
-		await mount();
+	// One after another: building an editor waits for its imports, and a text
+	// that arrived meanwhile once left two in the same place, each writing the
+	// field. The last one built is built from the newest text.
+	let building: Promise<void> = Promise.resolve();
+	let gone = false;
+
+	function remount(): Promise<void> {
+		building = building.then(async () => {
+			await editor?.destroy();
+			editor = null;
+			if (!gone) await mount();
+		});
+		return building;
 	}
 
 	async function mount(): Promise<void> {
@@ -179,12 +188,13 @@
 	}
 
 	onMount(() => {
-		void mount();
+		void remount();
 		document.addEventListener('submit', syncBeforeSubmit, true);
 
 		return () => {
 			document.removeEventListener('submit', syncBeforeSubmit, true);
-			void editor?.destroy();
+			gone = true;
+			void remount();
 		};
 	});
 </script>

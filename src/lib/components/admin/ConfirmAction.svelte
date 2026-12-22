@@ -10,7 +10,7 @@
 	/**
 	 * An action that loses something (a secret rotated, a credential revoked, a
 	 * rule or an endpoint deleted), or that is a claim made in the person's name
-	 * (`tone="neutral"`), behind a disclosure that says what is lost or claimed
+	 * (`tone="neutral"`), or that is the page's one main action (`primary`), behind a disclosure that says what is lost or claimed
 	 * with the confirming submit inside. A disclosure rather than
 	 * `window.confirm`: it works without JavaScript, it is styled like the
 	 * console, and the sentence is read where the button is, not in a browser
@@ -24,6 +24,8 @@
 		testId,
 		size = 'md',
 		tone = 'danger',
+		disabled = false,
+		describedBy,
 		fields
 	}: {
 		action: string;
@@ -31,10 +33,15 @@
 		/** What disappears, or stops working, once confirmed. */
 		sentence: string;
 		confirmLabel?: string;
-		/** The disclosure's test id; the confirming submit is `{testId}-confirm`. */
+		/** The disclosure's test id; the confirming submit is `{testId}-confirm`,
+		 *  what it says `{testId}-sentence`. */
 		testId: string;
 		size?: 'sm' | 'md';
-		tone?: 'danger' | 'neutral';
+		tone?: 'danger' | 'neutral' | 'primary';
+		/** Offered but not available yet: drawn as the button it opens from, turned off. */
+		disabled?: boolean;
+		/** The id of what says why it is disabled. */
+		describedBy?: string;
 		/** Hidden inputs the action needs, such as the row's id. */
 		fields?: Snippet;
 	} = $props();
@@ -43,15 +50,16 @@
 
 	// `danger` is the outlined danger button (A10), so the first press only opens.
 	const TONE = {
-		danger: 'border-danger text-danger hover:bg-danger-surface',
-		neutral: 'border-line-strong text-ink hover:bg-panel-muted'
+		danger: 'border-danger bg-panel text-danger hover:bg-danger-surface',
+		neutral: 'border-line-strong bg-panel text-ink hover:bg-panel-muted',
+		primary: 'border-accent bg-accent text-accent-ink hover:bg-accent-hover'
 	};
 
 	// Closed again once the action has gone through, so a disclosure that stays
 	// on the page (a key rotated, a row still listed) does not sit open asking
 	// to confirm what is already done. A refusal leaves it open beside its reason.
 	let open = $state(false);
-	let summary: HTMLElement;
+	let summary = $state<HTMLElement>();
 
 	const submit = guarded(() => async ({ result, update }) => {
 		// Read before the reload, which may take this row and change its label.
@@ -59,7 +67,7 @@
 		const alike = [...document.querySelectorAll<HTMLElement>('summary[data-confirm]')].filter(
 			(other) => other.dataset.confirm === action
 		);
-		const at = alike.indexOf(summary);
+		const at = alike.findIndex((other) => other === summary);
 
 		await update();
 		if (result.type !== 'success' && result.type !== 'redirect') return;
@@ -83,32 +91,44 @@
 	});
 </script>
 
-<details class="grid gap-2" bind:open>
-	<summary
-		bind:this={summary}
+{#if disabled}
+	<Button
+		{size}
 		data-testid={testId}
-		data-confirm={action}
-		class="inline-flex w-fit cursor-pointer list-none items-center rounded-lg border bg-panel text-base font-medium {TONE[
-			tone
-		]} {SIZE[size]} [&::-webkit-details-marker]:hidden"
+		class="justify-self-start"
+		aria-describedby={describedBy}
+		disabled
 	>
 		{label}
-	</summary>
-	<form
-		method="POST"
-		{action}
-		use:enhance={submit}
-		class="mt-2 grid max-w-prose gap-2 rounded-lg border border-line bg-panel-muted p-3"
-	>
-		{@render fields?.()}
-		<p class="text-sm wrap-anywhere">{sentence}</p>
-		<Button
-			variant={tone === 'danger' ? 'danger' : 'primary'}
-			{size}
-			class="justify-self-start"
-			data-testid="{testId}-confirm"
+	</Button>
+{:else}
+	<details class="grid gap-2" bind:open>
+		<summary
+			bind:this={summary}
+			data-testid={testId}
+			data-confirm={action}
+			class="inline-flex w-fit cursor-pointer list-none items-center rounded-lg border text-base font-medium {TONE[
+				tone
+			]} {SIZE[size]} [&::-webkit-details-marker]:hidden"
 		>
-			{confirmLabel}
-		</Button>
-	</form>
-</details>
+			{label}
+		</summary>
+		<form
+			method="POST"
+			{action}
+			use:enhance={submit}
+			class="mt-2 grid max-w-prose gap-2 rounded-lg border border-line bg-panel-muted p-3"
+		>
+			{@render fields?.()}
+			<p class="text-sm wrap-anywhere" data-testid="{testId}-sentence">{sentence}</p>
+			<Button
+				variant={tone === 'danger' ? 'danger' : 'primary'}
+				{size}
+				class="justify-self-start"
+				data-testid="{testId}-confirm"
+			>
+				{confirmLabel}
+			</Button>
+		</form>
+	</details>
+{/if}

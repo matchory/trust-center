@@ -7,7 +7,8 @@ import {
 	importBody,
 	publishVersion,
 	signInAsAdmin,
-	submitAndWait
+	submitAndWait,
+	openConfirm
 } from '../helpers/admin';
 import { docxWith } from '../helpers/docx';
 import { awaitHydration } from '../helpers/hydration';
@@ -195,13 +196,8 @@ test('a published version is read-only, and offers no second publish', async ({ 
 	await expect(page.getByTestId('version-publish')).toBeEnabled();
 
 	// The confirmation says what publishing does before anything happens.
-	let question = '';
-	page.once('dialog', (dialog) => {
-		question = dialog.message();
-		void dialog.dismiss();
-	});
-	await page.getByTestId('version-publish').click();
-	await expect.poll(() => question).toContain('Fassung 1 veröffentlichen?');
+	const question = await openConfirm(page, 'version-publish');
+	expect(question).toContain('Fassung 1 veröffentlichen?');
 	expect(question).toContain('Veröffentlichen setzt diese Fassung in Kraft');
 	await gotoAdmin(page, url);
 	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
@@ -245,8 +241,8 @@ test('a publish from a page opened before another save is refused as stale', asy
 	await expect(other.getByTestId('save-bar')).toHaveCount(0);
 	await other.close();
 
-	page.once('dialog', (dialog) => dialog.accept());
-	await submitAndWait(page, 'version-publish', '?/publish');
+	await openConfirm(page, 'version-publish');
+	await submitAndWait(page, 'version-publish-confirm', '?/publish');
 	await expect(page.getByTestId('stale-edit')).toBeVisible();
 	await gotoAdmin(page, url);
 	await expect(page.getByTestId('version-status')).toHaveText('Entwurf');
@@ -301,6 +297,40 @@ test('imports a docx into a draft body without saving it, and previews it', asyn
 	await page.reload();
 	await awaitHydration(page);
 	await expect(page.getByTestId('body-de')).not.toHaveValue(/Vertraulichkeitsvereinbarung/);
+});
+
+// The discard draws the editor again; the import must not land in it a second
+// time, unannounced, as the text the page believes is saved.
+test('discarding an import leaves the saved text, and nothing unsaved', async ({ page }) => {
+	await gotoAdmin(page, await draftVersion(page));
+	for (const locale of ['de', 'en']) await fillBody(page, locale, `Gespeichert ${locale}.`);
+	await submitAndWait(page, 'save-bar-save', '?/save');
+
+	await importBody(page, 'de', {
+		name: 'nda.docx',
+		mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+		buffer: Buffer.from(docxWith([{ text: 'Importierter Text.' }]))
+	});
+	await expect(page.getByTestId('body-de')).toHaveValue(/Importierter Text/);
+	await expect(page.getByTestId('save-bar')).toBeVisible();
+
+	await page.getByTestId('save-bar-discard').click();
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+	await expect(page.getByTestId('body-de-editor').locator('.ProseMirror')).toHaveText(
+		'Gespeichert de.'
+	);
+	await expect(page.getByTestId('body-de')).toHaveValue('Gespeichert de.');
+	await expect(page.getByTestId('preview-de')).toContainText('Gespeichert de.');
+	await expect(page.getByTestId('version-publish')).toBeEnabled();
+
+	// The next import is a new one, the same file or not.
+	await importBody(page, 'de', {
+		name: 'nda.docx',
+		mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+		buffer: Buffer.from(docxWith([{ text: 'Importierter Text.' }]))
+	});
+	await expect(page.getByTestId('body-de')).toHaveValue(/Importierter Text/);
+	await expect(page.getByTestId('save-bar')).toBeVisible();
 });
 
 test('a refused import says why in words', async ({ page }) => {
@@ -402,8 +432,8 @@ test('a published version can be retired from its page, once confirmed', async (
 	await submitAndWait(page, 'save-bar-save', '?/save');
 	await publishVersion(page);
 
-	page.once('dialog', (dialog) => dialog.accept());
-	await submitAndWait(page, 'version-retire', '?/retire');
+	await openConfirm(page, 'version-retire');
+	await submitAndWait(page, 'version-retire-confirm', '?/retire');
 
 	// Positive, and from a fresh load: the badge reads the stored column.
 	await gotoAdmin(page, url);
