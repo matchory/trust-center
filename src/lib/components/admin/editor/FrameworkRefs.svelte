@@ -99,7 +99,8 @@
 			<Input
 				id="ref-{item.key}"
 				name={named(item) ? 'ref' : undefined}
-				bind:value={item.ref}
+				value={item.ref}
+				oninput={(event) => (item.ref = event.currentTarget.value)}
 				aria-label={m.admin_answer_framework_ref()}
 				placeholder={m.admin_placeholder_framework_ref()}
 				class="w-40"

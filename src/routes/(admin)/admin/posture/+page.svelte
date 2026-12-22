@@ -191,7 +191,8 @@
 		<SegmentedFilter {segments} active={data.segment} testIdPrefix="posture-segment" />
 		<Input
 			data-testid="posture-search"
-			bind:value={query}
+			value={query}
+			oninput={(event) => (query = event.currentTarget.value)}
 			placeholder={m.admin_search()}
 			class="w-64"
 		/>

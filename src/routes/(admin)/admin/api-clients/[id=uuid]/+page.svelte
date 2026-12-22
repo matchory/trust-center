@@ -19,14 +19,6 @@
 	let { data, form }: PageProps = $props();
 
 	let principal = $derived(data.principal);
-	/**
-	 * The saved name through a derived of its own: `Input` keeps a typed value
-	 * only until the expression feeding it is read again, and `principal` is a
-	 * new object after every submit on this page (disabling, a credential's
-	 * forms), which would put the saved name back over an edit not saved yet.
-	 * A string compares equal to itself, so an unchanged name moves nothing.
-	 */
-	let savedName = $derived(principal.name);
 
 	const day = (value: Date | null) => (value ? formatDay(value, data.locale) : null);
 
@@ -176,7 +168,7 @@
 						name="name"
 						required
 						maxlength={100}
-						value={savedName}
+						value={principal.name}
 					/>
 				</Field>
 

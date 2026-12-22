@@ -149,6 +149,7 @@
 						action: '?/revoke',
 						fields: { grantId: row.id },
 						tone: 'danger' as const,
+						confirm: m.admin_grant_revoke_confirm({ email: row.email }),
 						testId: `grant-revoke-${row.id}`,
 						context: row.email
 					}

@@ -225,7 +225,8 @@
 						<Field label={m.admin_name()} hint={m.admin_invite_identity_hint()}>
 							<Input
 								data-testid="invite-name"
-								bind:value={invitee.name}
+								value={invitee.name}
+								oninput={(event) => (invitee.name = event.currentTarget.value)}
 								maxlength={200}
 								autocomplete="off"
 								placeholder={m.admin_placeholder_person_name()}
@@ -234,7 +235,8 @@
 						<Field label={m.admin_company()}>
 							<Input
 								data-testid="invite-company"
-								bind:value={invitee.company}
+								value={invitee.company}
+								oninput={(event) => (invitee.company = event.currentTarget.value)}
 								maxlength={200}
 								autocomplete="off"
 								placeholder={m.admin_placeholder_company()}

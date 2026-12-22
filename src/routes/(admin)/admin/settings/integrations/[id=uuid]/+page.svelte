@@ -18,17 +18,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	/**
-	 * The saved name and URL, each through a derived of its own: `Input` keeps
-	 * a typed value only until the expression feeding it is read again, and
-	 * `data.endpoint` is a new object after every submit on this page (enabling,
-	 * the secret's forms), which would put the saved value back over an edit
-	 * not saved yet. A string compares equal to itself, so an unchanged value
-	 * moves nothing.
-	 */
-	let savedName = $derived(data.endpoint.name);
-	let savedUrl = $derived(data.endpoint.url);
 </script>
 
 <PageHeader
@@ -57,13 +46,19 @@
 	<Panel>
 		<div class="grid gap-3">
 			<Field label={m.admin_integrations_name()}>
-				<Input data-testid="endpoint-name" name="name" value={savedName} required />
+				<Input data-testid="endpoint-name" name="name" value={data.endpoint.name} required />
 			</Field>
 
 			<!-- The full URL appears here and on no other page: this is the form that
 			     edits it (spec §11). -->
 			<Field label={m.admin_integrations_url()}>
-				<Input data-testid="endpoint-url" name="url" type="url" value={savedUrl} required />
+				<Input
+					data-testid="endpoint-url"
+					name="url"
+					type="url"
+					value={data.endpoint.url}
+					required
+				/>
 			</Field>
 
 			<Field label={m.admin_integrations_format()}>
@@ -149,7 +144,13 @@
      refused, which the notice above already says. -->
 {#if data.signingKeyConfigured || data.egressEnabled}
 	<div class="mb-8 grid max-w-2xl gap-3">
-		<Panel title={m.admin_integrations_secret_panel()}>
+		<Panel
+			title={data.signingKeyConfigured && data.egressEnabled
+				? m.admin_integrations_secret_panel()
+				: data.signingKeyConfigured
+					? m.admin_integrations_signature_panel()
+					: m.admin_integrations_test_panel()}
+		>
 			<div class="grid gap-3">
 				<div class="flex flex-wrap items-start gap-3">
 					{#if data.signingKeyConfigured}
@@ -212,5 +213,5 @@
 	action="?/delete"
 	testId="endpoint-delete"
 	label={m.admin_integrations_delete()}
-	sentence={m.admin_integrations_delete_confirm({ name: savedName })}
+	sentence={m.admin_integrations_delete_confirm({ name: data.endpoint.name })}
 />

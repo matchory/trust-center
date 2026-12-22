@@ -10,7 +10,7 @@
 		invalid = false,
 		mono = false,
 		class: className = '',
-		value = $bindable(),
+		value,
 		...rest
 	}: HTMLInputAttributes & {
 		invalid?: boolean;
@@ -28,10 +28,20 @@
      is read, and iOS zooms the page into any field under 16px on focus.
      `ink-faint` fails 4.5:1 and therefore lives here, on the placeholder and
      the disabled state, rather than anywhere a page could reach it. -->
+<!-- One-way, never `bind:value`: a bound prop that the parent passes without
+     a binding is re-derived whenever the parent's data object is replaced, and
+     the re-derivation put the saved value back over what was being typed each
+     time any other form on the page was submitted. A caller that follows the
+     typing passes `oninput`; one fed from saved data passes only `value`, and
+     an unchanged string moves nothing. The default value follows it too: an
+     enhanced save resets its form, and a field created in the browser has no
+     default of its own, so the reset emptied it (the bound version restored
+     itself on reset; this one must say what to restore to). -->
 <input
 	{...rest}
 	aria-describedby={rest['aria-describedby'] ?? field?.describedBy}
-	bind:value
+	{value}
+	defaultValue={rest.defaultValue ?? value}
 	aria-invalid={invalid || undefined}
 	class="h-9 rounded-lg border bg-panel px-3 text-base text-ink placeholder:text-ink-faint disabled:bg-panel-muted disabled:text-ink-faint {invalid
 		? 'border-danger'
