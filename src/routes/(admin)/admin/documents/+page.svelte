@@ -373,6 +373,7 @@
 {/if}
 
 <OrderedTable
+	expectedField="expectedOrder"
 	{sections}
 	columns={[
 		{ key: 'title', header: m.admin_title(), cell: titleCell },

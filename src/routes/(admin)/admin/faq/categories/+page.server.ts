@@ -6,7 +6,12 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { answerCategories } from '#lib/server/content/categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { answer } from '#lib/server/db/schema/index.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	translationsFromForm,
+	expectedOrderFrom,
+	staleOrder
+} from '#lib/server/ops/adapters/form.ts';
 import {
 	createAnswerCategoryOp,
 	reorderAnswerCategoriesOp
@@ -31,14 +36,20 @@ export const actions: Actions = {
 		read: (form) => ({ translations: translationsFromForm(form, getConfig().locales, ['name']) }),
 		onSuccess: (_result, event) =>
 			redirect(303, localizePath('/admin/faq/categories', event.locals.locale)),
+		echo: true,
 		fallbackField: 'name'
 	}),
 
-	// The console posts the order it shows and no `expectedOrder`: a category
-	// added or deleted since the page loaded makes the ids disagree with the
-	// list, which the operation refuses as a precondition.
+	// The console posts the order it shows and the order it loaded
+	// (`expectedOrder`): a move somebody else made since is refused as stale
+	// rather than overwritten, and a row added or deleted since makes the ids
+	// disagree with the list, which the operation refuses as a precondition.
 	reorder: formAction(reorderAnswerCategoriesOp, {
-		read: (form) => ({ ids: form.getAll('id').map(String) }),
+		read: (form) => ({
+			ids: form.getAll('id').map(String),
+			expectedOrder: expectedOrderFrom(form)
+		}),
+		onFailure: staleOrder('ids'),
 		fallbackField: 'ids'
 	})
 };

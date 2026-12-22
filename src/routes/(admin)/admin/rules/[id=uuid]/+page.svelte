@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { labelOption } from '#lib/admin/labels.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
@@ -83,7 +84,7 @@
 					</option>
 					{#each data.labels as label (label.id)}
 						<option value={label.id} selected={label.id === data.rule.requiredLabelId}>
-							{label.name}
+							{labelOption(label, data.labels)}
 						</option>
 					{/each}
 				</Select>

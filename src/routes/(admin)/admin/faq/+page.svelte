@@ -178,6 +178,7 @@
 {/if}
 
 <OrderedTable
+	expectedField="expectedOrder"
 	{sections}
 	columns={[
 		{ key: 'question', header: m.admin_question(), cell: questionCell },

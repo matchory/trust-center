@@ -49,7 +49,10 @@
 		locales: readonly string[];
 		defaultLocale: string;
 		creating: boolean;
-		form: { field?: string; locale?: string; message?: string } | null | undefined;
+		form:
+			| { field?: string; locale?: string; message?: string; values?: Record<string, string> }
+			| null
+			| undefined;
 		/** The prefix of every test id: `category`, `group`. */
 		testId: string;
 		createTitle: string;
@@ -143,6 +146,7 @@
 							<Input
 								data-testid="{testId}-name-{code}"
 								name="name.{code}"
+								value={form?.values?.[`name.${code}`] ?? ''}
 								placeholder={code === defaultLocale ? placeholder : undefined}
 								aria-invalid={nameError && (form?.locale ?? defaultLocale) === code
 									? true
@@ -154,6 +158,7 @@
 								<Textarea
 									data-testid="{testId}-description-{code}"
 									name="description.{code}"
+									value={form?.values?.[`description.${code}`] ?? ''}
 									rows={2}
 								/>
 							</Field>
@@ -182,6 +187,7 @@
 {/if}
 
 <OrderedTable
+	expectedField="expectedOrder"
 	{sections}
 	columns={[
 		{ key: 'name', header: m.admin_name(), cell: nameCell },

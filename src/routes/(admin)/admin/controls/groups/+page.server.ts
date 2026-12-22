@@ -6,7 +6,12 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { controlGroups } from '#lib/server/content/categories.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { control } from '#lib/server/db/schema/index.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	translationsFromForm,
+	expectedOrderFrom,
+	staleOrder
+} from '#lib/server/ops/adapters/form.ts';
 import {
 	createControlGroupOp,
 	reorderControlGroupsOp
@@ -33,14 +38,20 @@ export const actions: Actions = {
 		}),
 		onSuccess: (_result, event) =>
 			redirect(303, localizePath('/admin/controls/groups', event.locals.locale)),
+		echo: true,
 		fallbackField: 'name'
 	}),
 
-	// The console posts the order it shows and no `expectedOrder`: a group
-	// added or deleted since the page loaded makes the ids disagree with the
-	// list, which the operation refuses as a precondition.
+	// The console posts the order it shows and the order it loaded
+	// (`expectedOrder`): a move somebody else made since is refused as stale
+	// rather than overwritten, and a row added or deleted since makes the ids
+	// disagree with the list, which the operation refuses as a precondition.
 	reorder: formAction(reorderControlGroupsOp, {
-		read: (form) => ({ ids: form.getAll('id').map(String) }),
+		read: (form) => ({
+			ids: form.getAll('id').map(String),
+			expectedOrder: expectedOrderFrom(form)
+		}),
+		onFailure: staleOrder('ids'),
 		fallbackField: 'ids'
 	})
 };

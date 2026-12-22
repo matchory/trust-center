@@ -12,7 +12,28 @@ import type { Db } from '../db';
  * `message` carries a reason the form cannot derive from the field name — an
  * upload rejected for its type or size is the case that needs it.
  */
-export type AdminActionFailure = { field: string; locale?: string; message?: string };
+export type AdminActionFailure = {
+	field: string;
+	locale?: string;
+	message?: string;
+	/**
+	 * What a refused create form held, for the form to show again: without
+	 * JavaScript the page is rendered anew and its inputs would come back empty.
+	 */
+	values?: Record<string, string>;
+};
+
+/**
+ * A submitted form's typed values, by input name, to hand back with a refusal
+ * (`values`). Hidden bookkeeping (`_`-prefixed) and files are left out.
+ */
+export function typedValues(form: FormData): Record<string, string> {
+	return Object.fromEntries(
+		[...form.entries()].flatMap(([name, value]) =>
+			typeof value === 'string' && !name.startsWith('_') ? [[name, value]] : []
+		)
+	);
+}
 
 /**
  * Postgres reports a unique violation as 23505. No route under `src/` handled

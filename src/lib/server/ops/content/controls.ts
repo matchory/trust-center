@@ -434,8 +434,9 @@ export const reorderControlsOp = defineOperation({
 		groupId: z.string().uuid(),
 		ids: orderListField,
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
-		// version. Optional for the console, whose list posts the order it
-		// shows; a pending reorder always carries the one it was described from.
+		// version. The console posts the order its list loaded, and a pending
+		// reorder carries the one it was described from; optional for a caller
+		// that means to set the order whatever it now is.
 		expectedOrder: orderListField.optional()
 	}),
 	output: z.array(controlAdmin),

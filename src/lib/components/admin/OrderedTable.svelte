@@ -1,5 +1,6 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { onMount, tick } from 'svelte';
 	import { GripVertical } from '@lucide/svelte';
 	import { createTable } from '@tanstack/svelte-table';
@@ -39,7 +40,8 @@
 		menu = null,
 		dragGroup = null,
 		foreign = null,
-		hidden = []
+		hidden = [],
+		expectedField = null
 	}: {
 		sections: readonly Section[];
 		columns: readonly AdminColumn<NoInfer<Row>>[];
@@ -96,6 +98,13 @@
 		 * loaded, for an operation to refuse a move made from a stale tab.
 		 */
 		hidden?: readonly { name: string; value: string }[];
+		/**
+		 * Posts each section's order as the page loaded it, under this name
+		 * (`expectedOrder`; linked sections under `<name>.<field>`), so an order
+		 * moved by somebody else since then is refused as stale rather than
+		 * overwritten by a tab that never showed it.
+		 */
+		expectedField?: string | null;
 		/** More items for a row's menu, after the moves: actions the list owns, such as pinning. */
 		menu?: import('svelte').Snippet<[Row, string]> | null;
 		/**
@@ -143,6 +152,13 @@
 			if (!order) return section;
 			return { ...section, rows: order.flatMap((id) => byId.get(id) ?? []) };
 		});
+	});
+
+	// A refused order reloads nothing by itself, and the order on screen may be
+	// one the server has since moved past (a stale tab): read it again, so the
+	// list shows the order as it stands while the refusal says why.
+	$effect(() => {
+		if (refused) void invalidateAll();
 	});
 
 	let canMove = $derived(interactive && !filterActive && !submitGuard.busy);
@@ -717,6 +733,17 @@
 			{#each hidden as input, index (index)}
 				<input type="hidden" name={input.name} value={input.value} />
 			{/each}
+			{#if expectedField}
+				{#each sections as section (section.id)}
+					{#each section.rows as row (row.id)}
+						<input
+							type="hidden"
+							name="{expectedField}.{linked.fields[section.id]}"
+							value={row.id}
+						/>
+					{/each}
+				{/each}
+			{/if}
 			{#each ordered as section (section.id)}
 				{#each section.rows as row (row.id)}
 					<input type="hidden" name={linked.fields[section.id]} value={row.id} />
@@ -735,6 +762,12 @@
 				{#each hidden as input, index (index)}
 					<input type="hidden" name={input.name} value={input.value} />
 				{/each}
+				{#if expectedField}
+					<!-- The section as the page loaded it, not as a move left it. -->
+					{#each sections.find((loaded) => loaded.id === section.id)?.rows ?? [] as row (row.id)}
+						<input type="hidden" name={expectedField} value={row.id} />
+					{/each}
+				{/if}
 				{#each section.rows as row (row.id)}
 					<input type="hidden" name="id" value={row.id} />
 				{/each}

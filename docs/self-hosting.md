@@ -564,6 +564,16 @@ cannot be changed. The migration names every existing label by its key, so
 nothing reads differently until you rename them under **Labels**. A new
 label's key is made from its name unless you type one.
 
+**Upgrading to the version where document groups have an editor of their own**
+(migration `0063`): a document group's editor saves its names, agreement and
+documents in one save against the group's version, and adds or removes
+documents from the group's side. For consumers of the activity feed or the
+audit sink: `access_group.created` no longer carries `ndaTemplateId` (a group
+is created from its names; the agreement is set in its editor, which records
+`access_group.updated` as before), and three events are new:
+`access_group.reordered` (`ids`), `access_group.members.updated` (`slug`,
+`added`, `removed`, document ids) and `label.updated` (`key`, `name`).
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 

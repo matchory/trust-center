@@ -108,13 +108,6 @@ export function pinUpdatedAt<I extends { expectedUpdatedAt?: string }>(
 }
 
 /**
- * A `position` as its `integer` column holds it. An integer beyond int4 is a
- * valid JSON number and a Postgres error (22003), which would reach the caller
- * as a fault rather than as the field at fault.
- */
-export const positionField = z.int32();
-
-/**
  * The sizes an operation accepts. The console's forms and the `text` columns
  * behind them set none, and a person pasting into a form is bounded by
  * patience; an agent is not, and what it writes is rendered on a public page
@@ -164,7 +157,8 @@ export const FRAMEWORK_REFS_MAX = 50;
 
 /**
  * Free text for a `text` column, up to `max` characters. No NUL, which the
- * column cannot hold (22021): the same reasoning as `positionField`.
+ * column cannot hold (22021), which would reach the caller as a fault rather
+ * than as the field at fault.
  */
 export const textField = (max: number) =>
 	z

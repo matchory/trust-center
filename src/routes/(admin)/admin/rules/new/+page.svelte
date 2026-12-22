@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { labelOption } from '#lib/admin/labels.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
@@ -70,7 +71,7 @@
 				<Select data-testid="rule-required-label" name="requiredLabelId">
 					<option value="">{m.admin_rule_label_none()}</option>
 					{#each data.labels as label (label.id)}
-						<option value={label.id}>{label.name}</option>
+						<option value={label.id}>{labelOption(label, data.labels)}</option>
 					{/each}
 				</Select>
 				<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>

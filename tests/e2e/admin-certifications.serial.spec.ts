@@ -169,6 +169,34 @@ test.describe('certifications list', () => {
 		}
 	});
 
+	test('a reorder from a tab that missed somebody else’s move is refused, and theirs stays', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { own } = await seedThree(fx);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, '/de/admin/certifications');
+
+			// Somebody else swaps the first two after the page loaded.
+			await fx.db
+				.update(certification)
+				.set({ position: 10_002 })
+				.where(inArray(certification.id, [own[0]!]));
+			await fx.db
+				.update(certification)
+				.set({ position: 10_001 })
+				.where(inArray(certification.id, [own[1]!]));
+
+			await page.getByTestId(`certification-menu-${own[2]}`).click();
+			await page.getByTestId(`certification-${own[2]}`).getByTestId('move-up').click();
+			await expect(page.getByTestId('reorder-refused')).toBeVisible();
+			await expect.poll(() => orderOf(page, own)).toEqual([own[1], own[0], own[2]]);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	// Without a scope the home page skips a published certification, so its
 	// chip does not say "published"; a filter that hides rows turns moves off.
 	test('the status chip is the portal’s truth, and filters stop the moves', async ({ page }) => {

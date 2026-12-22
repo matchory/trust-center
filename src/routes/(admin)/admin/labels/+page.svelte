@@ -68,6 +68,7 @@
 					<Input
 						data-testid="label-name"
 						name="name"
+						value={form?.values?.name ?? ''}
 						required
 						maxlength={200}
 						placeholder={m.admin_placeholder_label_name()}
@@ -79,6 +80,7 @@
 					<Input
 						data-testid="label-key"
 						name="key"
+						value={form?.values?.key ?? ''}
 						maxlength={50}
 						placeholder={m.admin_placeholder_label_key()}
 						class="font-mono"
@@ -87,7 +89,11 @@
 				</Field>
 
 				<Field label={m.admin_label_description()}>
-					<Input data-testid="label-description" name="description" />
+					<Input
+						data-testid="label-description"
+						name="description"
+						value={form?.values?.description ?? ''}
+					/>
 				</Field>
 
 				{#if form?.field === 'key'}

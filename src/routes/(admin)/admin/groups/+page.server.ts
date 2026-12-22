@@ -11,7 +11,8 @@ import {
 import {
 	type AdminActionFailure,
 	duplicateFail,
-	readTranslations
+	readTranslations,
+	typedValues
 } from '#lib/server/admin/actions.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -48,11 +49,22 @@ export const actions: Actions = {
 			required: ['name'],
 			optional: ['description']
 		});
-		if ('missing' in read) return fail<AdminActionFailure>(400, read.missing);
+		if ('missing' in read)
+			return fail<AdminActionFailure>(400, { ...read.missing, values: typedValues(form) });
 		const name = read.values.get(defaultLocale)?.name;
-		if (!name) return fail<AdminActionFailure>(400, { field: 'name', locale: defaultLocale });
+		if (!name)
+			return fail<AdminActionFailure>(400, {
+				field: 'name',
+				locale: defaultLocale,
+				values: typedValues(form)
+			});
 		const base = slugFrom(name);
-		if (!base) return fail<AdminActionFailure>(400, { field: 'slug', locale: defaultLocale });
+		if (!base)
+			return fail<AdminActionFailure>(400, {
+				field: 'slug',
+				locale: defaultLocale,
+				values: typedValues(form)
+			});
 
 		const db = getDb();
 		try {
@@ -82,23 +94,34 @@ export const actions: Actions = {
 			});
 		} catch (cause) {
 			// Two creates racing for one slug: the loser is told, not given a 500.
-			return duplicateFail(cause, 'slug');
+			const failure = duplicateFail(cause, 'slug');
+			failure.data.values = typedValues(form);
+			return failure;
 		}
 		redirect(303, localizePath('/admin/groups', event.locals.locale));
 	},
 
-	// The console posts the order it shows: a group added or deleted since the
-	// page loaded makes the ids disagree with the list, which is refused as a
-	// precondition and leaves the order as it was.
+	// The console posts the order it shows and the order it loaded: a group
+	// moved, added or deleted since the page loaded is refused as stale and
+	// leaves the order as it was.
 	reorder: async (event) => {
 		const form = await event.request.formData();
 		const parsed = orderInput.safeParse(form.getAll('id').map(String));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'ids' });
 		const ids = parsed.data;
+		// The order the page loaded: a move somebody else made since is refused
+		// as stale rather than overwritten.
+		const expected = orderInput.safeParse(form.getAll('expectedOrder').map(String));
+		if (!expected.success) return fail<AdminActionFailure>(400, { field: 'ids' });
 
 		const db = getDb();
 		const done = await db.transaction(async (tx) => {
-			if (!(await reorderGroups(tx, ids))) return false;
+			const outcome = await reorderGroups(
+				tx,
+				ids,
+				expected.data.length > 0 ? expected.data : undefined
+			);
+			if (outcome !== 'done') return false;
 			// About the list, not one group: no subject id, and no name.
 			await recordEvent(tx, {
 				action: 'access_group.reordered',

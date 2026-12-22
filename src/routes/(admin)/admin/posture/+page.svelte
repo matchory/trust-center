@@ -212,6 +212,7 @@
 {/if}
 
 <OrderedTable
+	expectedField="expectedOrder"
 	{sections}
 	columns={[
 		{ key: 'label', header: m.admin_posture_label(), cell: labelCell },

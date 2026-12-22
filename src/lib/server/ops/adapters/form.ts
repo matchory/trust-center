@@ -1,6 +1,6 @@
 import { error, fail, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
 import type { z } from 'zod';
-import type { AdminActionFailure } from '../../admin/actions';
+import { typedValues, type AdminActionFailure } from '../../admin/actions';
 import { clientIp } from '../../http/client-ip';
 import type { AnyOperation, Operation } from '../define';
 import { OpError, type OpErrorReason } from '../errors';
@@ -151,6 +151,8 @@ interface FormActionOptions {
 		event: AdminEvent,
 		input: unknown
 	) => ActionFailure<AdminActionFailure> | void;
+	/** Hands the typed values back with a refusal, for a create form to show again. */
+	echo?: boolean;
 	fallbackField: string;
 }
 
@@ -171,11 +173,11 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 				opts.onNotFound(event);
 				return { saved: true };
 			}
-			if (opts.onFailure && cause instanceof OpError) {
-				const failure = opts.onFailure(cause, event, input);
-				if (failure) return failure;
-			}
-			return formFailure(cause, opts.fallbackField);
+			let failure: ActionFailure<AdminActionFailure> | void = undefined;
+			if (opts.onFailure && cause instanceof OpError) failure = opts.onFailure(cause, event, input);
+			failure ??= formFailure(cause, opts.fallbackField);
+			if (opts.echo) failure.data.values = typedValues(form);
+			return failure;
 		}
 		opts.onSuccess?.(result, event);
 		return { saved: true };
@@ -258,3 +260,27 @@ export function saveAction(opts: SaveActionOptions) {
 		return { saved: true as const };
 	};
 }
+
+/**
+ * The order a console list loaded, as its `OrderedTable` posts it
+ * (`expectedField`), for a reorder operation's `expectedOrder`: a tab that
+ * missed somebody else's move is refused as stale instead of overwriting it.
+ * Absent when nothing was posted, which only a hand-made request does.
+ */
+export function expectedOrderFrom(form: FormData, name = 'expectedOrder'): string[] | undefined {
+	const ids = form.getAll(name).map(String);
+	return ids.length > 0 ? ids : undefined;
+}
+
+/**
+ * A reorder refused because the order changed since the page loaded, answered
+ * as the list's own refusal (`field`, `precondition`): the list says the same
+ * for a row added or removed meanwhile, and reloads the order as it stands.
+ */
+export const staleOrder =
+	(field: string) =>
+	(cause: OpError): ActionFailure<AdminActionFailure> | void => {
+		if (cause.code === 'conflict' && cause.field === 'expectedOrder') {
+			return fail<AdminActionFailure>(409, { field, message: 'precondition' });
+		}
+	};

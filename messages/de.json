@@ -779,7 +779,8 @@
 			}
 		}
 	],
-	"admin_group_members_hint": "Einer Gruppe ordnen Sie ein Dokument auf seiner eigenen Seite zu.",
+	"admin_group_members_hint": "Welche Gruppen ein Dokument hat, lässt sich auch auf der Seite des Dokuments festlegen.",
+	"admin_group_members_add": "Dokument hinzufügen",
 	"admin_hosting_provider": "Hosting-Anbieter",
 	"admin_integrations": "Anbindungen",
 	"admin_integrations_delete": "Endpunkt löschen",
@@ -1632,6 +1633,7 @@
 	"audit_sentence_action_control_reordered": "{actor} ordnete die Maßnahmen neu, die {subject} enthält",
 	"audit_sentence_action_document_reordered": "{actor} ordnete die Dokumente neu, die {subject} enthält",
 	"audit_sentence_action_access_group_reordered": "{actor} änderte die Reihenfolge der Dokumentgruppen",
+	"audit_sentence_action_access_group_members_updated": "{actor} änderte, welche Dokumente {subject} enthält",
 	"audit_sentence_action_control_group_reordered": "{actor} änderte die Reihenfolge der Maßnahmengruppen",
 	"audit_sentence_action_document_category_reordered": "{actor} änderte die Reihenfolge der Dokumentkategorien",
 	"audit_sentence_action_answer_category_reordered": "{actor} änderte die Reihenfolge der FAQ-Kategorien",

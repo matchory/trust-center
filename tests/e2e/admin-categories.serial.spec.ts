@@ -177,6 +177,34 @@ for (const kind of KINDS) {
 			}
 		});
 
+		test('a reorder from a tab that missed somebody else’s move is refused, and theirs stays', async ({
+			page
+		}) => {
+			test.skip(
+				kind.name !== 'document categories' && kind.name !== 'document groups',
+				'one category kind and document groups carry this case'
+			);
+			const fx = openDb();
+			try {
+				const { own } = await seedThree(fx, kind);
+				await signInAsAdmin(page);
+				await gotoAdmin(page, kind.path);
+
+				// Somebody else swaps the first two after the page loaded.
+				await fx.db.update(kind.table).set({ position: 10_002 }).where(eq(kind.table.id, own[0]!));
+				await fx.db.update(kind.table).set({ position: 10_001 }).where(eq(kind.table.id, own[1]!));
+
+				await page.getByTestId(`${kind.testId}-menu-${own[2]}`).click();
+				await page.getByTestId(`${kind.testId}-${own[2]}`).getByTestId('move-up').click();
+				await expect(page.getByTestId('reorder-refused')).toBeVisible();
+
+				// The list reloads the order as it stands: theirs, untouched.
+				await expect.poll(() => orderOf(page, kind, own)).toEqual([own[1], own[0], own[2]]);
+			} finally {
+				await fx.close();
+			}
+		});
+
 		test('a reorder from a page that missed a new one is refused', async ({ page }) => {
 			const fx = openDb();
 			try {

@@ -1,4 +1,4 @@
-import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { type AdminActionFailure, typedValues } from '#lib/server/admin/actions.ts';
 import { fail, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { findSkippedEvents } from '#lib/server/auditsink/gaps.ts';
@@ -82,7 +82,7 @@ export const actions: Actions = {
 			// operator typo — the same `fail(400, { field })` shape
 			// /admin/settings/access uses, not a 500.
 			if (cause instanceof EndpointInvalid) {
-				return fail<AdminActionFailure>(400, { field: cause.field });
+				return fail<AdminActionFailure>(400, { field: cause.field, values: typedValues(form) });
 			}
 			throw cause;
 		}

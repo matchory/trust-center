@@ -230,6 +230,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'access_group.updated': ['slug', 'position', 'ndaTemplateId'],
 	'access_group.translation.updated': ['locales'],
 	'access_group.deleted': ['slug', 'documentCount'],
+	// Documents added to and removed from the group in its own editor, by id.
+	'access_group.members.updated': ['slug', 'added', 'removed'],
 	// About the whole list: `ids` is every group in the order written.
 	'access_group.reordered': ['ids'],
 

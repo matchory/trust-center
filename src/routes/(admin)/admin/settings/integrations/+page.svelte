@@ -43,13 +43,19 @@
 		<Panel title={m.admin_integrations_new()}>
 			<div class="grid gap-3">
 				<Field label={m.admin_integrations_name()}>
-					<Input data-testid="endpoint-name" name="name" required />
+					<Input
+						data-testid="endpoint-name"
+						name="name"
+						value={form?.values?.name ?? ''}
+						required
+					/>
 				</Field>
 
 				<Field label={m.admin_integrations_url()}>
 					<Input
 						data-testid="endpoint-url"
 						name="url"
+						value={form?.values?.url ?? ''}
 						type="url"
 						required
 						placeholder={m.admin_placeholder_endpoint_url()}
@@ -59,7 +65,7 @@
 				<Field label={m.admin_integrations_format()}>
 					<Select data-testid="endpoint-format" name="format">
 						{#each data.formats as format (format)}
-							<option value={format}>{format}</option>
+							<option value={format} selected={form?.values?.format === format}>{format}</option>
 						{/each}
 					</Select>
 				</Field>
@@ -68,6 +74,7 @@
 					<Textarea
 						data-testid="endpoint-patterns"
 						name="patterns"
+						value={form?.values?.patterns ?? ''}
 						rows={3}
 						required
 						class="font-mono text-sm"

@@ -148,6 +148,7 @@
 {/if}
 
 <OrderedTable
+	expectedField="expectedOrder"
 	{sections}
 	columns={[
 		{ key: 'framework', header: m.admin_framework(), cell: frameworkCell },

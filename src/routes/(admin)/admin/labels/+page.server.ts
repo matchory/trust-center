@@ -10,9 +10,11 @@ import {
 	listLabels
 } from '#lib/server/access/labels.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
-import { duplicateFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { duplicateFail, typedValues, type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { label as labelTable } from '#lib/server/db/schema/index.ts';
+import { freeSlug } from '#lib/server/slug.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -54,17 +56,28 @@ export const actions: Actions = {
 			// every action in the file, so an untyped literal here would drop the
 			// property from that union rather than leaving it optional.
 			return fail<AdminActionFailure>(400, {
-				field: String(parsed.error.issues[0]?.path[0] ?? 'key')
+				field: String(parsed.error.issues[0]?.path[0] ?? 'key'),
+				values: typedValues(form)
 			});
 		}
 
 		const db = getDb();
 
+		// A key made from the name takes the next free one (`-2`, `-3`), as a
+		// slug does; a key typed is the operator's contract with a CRM and is
+		// refused when taken, never changed.
+		const typed = String(form.get('key') ?? '').trim() !== '';
+		const key = typed
+			? parsed.data.key
+			: await freeSlug(db, labelTable.key, parsed.data.key.slice(0, 47).replace(/-+$/, ''));
+
 		let id: string;
 		try {
-			id = await createLabel(db, parsed.data);
+			id = await createLabel(db, { ...parsed.data, key });
 		} catch (cause) {
-			return duplicateFail(cause, 'key');
+			const failure = duplicateFail(cause, 'key');
+			failure.data.values = typedValues(form);
+			return failure;
 		}
 
 		await recordEvent(db, {
@@ -73,7 +86,7 @@ export const actions: Actions = {
 			subjectType: 'label',
 			subjectId: id,
 			ip: clientIp(event) ?? undefined,
-			meta: { key: parsed.data.key, name: parsed.data.name }
+			meta: { key, name: parsed.data.name }
 		});
 
 		// The list without `?new`: the form closes and the new label is in it.

@@ -872,8 +872,9 @@ export const reorderDocumentsOp = defineOperation({
 		categoryId: z.string().uuid(),
 		ids: orderListField,
 		// The order the caller last read, as `expectedUpdatedAt` is a row's
-		// version. Optional for the console, whose list posts the order it
-		// shows; a pending reorder always carries the one it was described from.
+		// version. The console posts the order its list loaded, and a pending
+		// reorder carries the one it was described from; optional for a caller
+		// that means to set the order whatever it now is.
 		expectedOrder: orderListField.optional()
 	}),
 	output: z.array(documentRow),
@@ -1051,8 +1052,9 @@ export const pinDocumentsOp = defineOperation({
 	input: z.object({
 		pinned: pinnedList,
 		// The pinned list the caller last read, as `expectedUpdatedAt` is a
-		// row's version. Optional for the console, whose list posts the pins it
-		// shows; a pending call always carries the one it was described from.
+		// row's version. The console posts the pins its list loaded, and a pending
+		// call carries the one it was described from; optional for a caller that
+		// means to set the pins whatever they now are.
 		expectedOrder: pinnedList.optional()
 	}),
 	output: z.array(documentRow),

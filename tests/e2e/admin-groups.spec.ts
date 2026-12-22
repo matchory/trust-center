@@ -31,6 +31,20 @@ test.describe('admin document groups', () => {
 		await submitAndWait(page, 'save-bar-save', '?/save');
 		await expect(page.getByTestId('group-name-en')).toHaveValue(`Customer bundle ${suffix}`);
 
+		// A save over a version somebody else moved meanwhile is refused.
+		const url = page.url();
+		await gotoAdmin(page, url);
+		const other = await page.context().newPage();
+		await gotoAdmin(other, url);
+		await other.getByTestId('group-name-en').fill(`Theirs ${suffix}`);
+		await submitAndWait(other, 'save-bar-save', '?/save');
+		await other.close();
+		await page.getByTestId('group-name-en').fill(`Mine ${suffix}`);
+		await submitAndWait(page, 'save-bar-save', '?/save');
+		await expect(page.getByTestId('stale-edit')).toBeVisible();
+		await gotoAdmin(page, url);
+		await expect(page.getByTestId('group-name-en')).toHaveValue(`Theirs ${suffix}`);
+
 		// An empty group: deleting it says what goes and what stays.
 		await expect(page.getByTestId('group-delete-sentence')).toContainText(
 			'Its 0 documents stay, just no longer in this group.'
@@ -80,6 +94,46 @@ test.describe('admin document groups', () => {
 		await expect(page.getByTestId(`group-held-pentest-pack-${suffix}`)).toHaveText('1 Dokument');
 
 		await page.getByTestId(`group-row-pentest-pack-${suffix}`).getByRole('link').click();
-		await expect(page.getByTestId('group-members')).toContainText(`doc-${suffix}`);
+		const chips = page.locator('[data-testid^="members-chip-"]');
+		await expect(chips).toContainText(`doc-${suffix}`);
+
+		// And from the group's side: removed here, in the one save.
+		await page.locator('[data-remove]').first().click();
+		await expect(page.getByTestId('save-bar-changes')).toContainText('Dokumente in dieser Gruppe');
+		await submitAndWait(page, 'save-bar-save', '?/save');
+		await gotoAdmin(page, '/de/admin/groups');
+		await expect(page.getByTestId(`group-held-pentest-pack-${suffix}`)).toHaveText('0 Dokumente');
+
+		// Added back from the group's side, through the picker's search.
+		await page.getByTestId(`group-row-pentest-pack-${suffix}`).getByRole('link').click();
+		await page.getByTestId('members-add').click();
+		await page.locator('[data-testid^="members-option-"]', { hasText: `doc-${suffix}` }).click();
+		await submitAndWait(page, 'save-bar-save', '?/save');
+		await expect(chips).toContainText(`doc-${suffix}`);
+		await gotoAdmin(page, '/de/admin/groups');
+		await expect(page.getByTestId(`group-held-pentest-pack-${suffix}`)).toHaveText('1 Dokument');
+	});
+});
+
+// Without JavaScript the refused create comes back at the action's own address,
+// rendered anew: the form stays open and holds what was typed.
+test.describe('with JavaScript disabled', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('a refused create keeps its form open with what was typed', async ({ page }) => {
+		await signInAsAdmin(page);
+		await page.goto('/de/admin/documents/categories?new');
+		await page.getByTestId('category-name-en').fill('Only English');
+		await page.getByTestId('category-create').click();
+
+		await expect(page.getByTestId('error-category-name')).toBeVisible();
+		await expect(page.getByTestId('category-name-en')).toHaveValue('Only English');
+
+		await page.goto('/de/admin/groups?new');
+		await page.getByTestId('group-name-en').fill('Only English');
+		await page.getByTestId('group-description-en').fill('Kept');
+		await page.getByTestId('group-create').click();
+		await expect(page.getByTestId('error-group-name')).toBeVisible();
+		await expect(page.getByTestId('group-description-en')).toHaveValue('Kept');
 	});
 });
