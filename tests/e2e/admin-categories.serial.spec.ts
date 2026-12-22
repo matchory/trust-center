@@ -140,6 +140,34 @@ function countReloads(page: Page) {
 	return () => count;
 }
 
+/**
+ * Holds the page's data reload until released, to look at the page while it is
+ * on its way.
+ */
+async function holdReload(page: Page) {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const asked = page.waitForRequest((request) => request.url().includes('__data.json'));
+	await page.route('**/__data.json*', async (route) => {
+		await released;
+		await route.continue();
+	});
+	return {
+		/** Resolves once the reload is under way and the submit had time to end without it. */
+		async underWay() {
+			await asked;
+			await page.waitForTimeout(250);
+		},
+		async release() {
+			release();
+			await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
+			await page.unroute('**/__data.json*');
+		}
+	};
+}
+const submitting = (page: Page) =>
+	page.evaluate(() => 'submitting' in document.documentElement.dataset);
+
 for (const kind of KINDS) {
 	test.describe(kind.name, () => {
 		test('are listed by name, and reordered from the keyboard menu', async ({ page }) => {
@@ -204,7 +232,13 @@ for (const kind of KINDS) {
 				await fx.db.update(kind.table).set({ position: 10_001 }).where(eq(kind.table.id, own[1]!));
 
 				await page.getByTestId(`${kind.testId}-menu-${own[2]}`).click();
+				// The reload is part of the submit: until it is in, no second move can
+				// start from the order that was just refused.
+				const reload = await holdReload(page);
 				await page.getByTestId(`${kind.testId}-${own[2]}`).getByTestId('move-up').click();
+				await reload.underWay();
+				expect(await submitting(page)).toBe(true);
+				await reload.release();
 				await expect(page.getByTestId('reorder-refused')).toBeVisible();
 
 				// The list reloads the order as it stands: theirs, untouched.

@@ -16,14 +16,15 @@ const config = vi.hoisted(() => ({
 	}
 }));
 const createScimSecret = vi.hoisted(() => vi.fn());
-const listScimSecrets = vi.hoisted(() => vi.fn(async () => []));
+const revokeScimSecret = vi.hoisted(() => vi.fn());
+const listScimSecrets = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
 
 vi.mock('../../src/lib/server/config/index.ts', () => ({ getConfig: () => config }));
 vi.mock('../../src/lib/server/db/instance.ts', () => ({ getDb: () => ({}) }));
 vi.mock('../../src/lib/server/scim/secret.ts', () => ({
 	createScimSecret,
 	listScimSecrets,
-	revokeScimSecret: vi.fn()
+	revokeScimSecret
 }));
 
 const { actions, load } =
@@ -52,14 +53,33 @@ describe('the sign-in page', () => {
 		});
 	});
 
-	it('hands the page no endpoint and no secrets while SCIM is off', async () => {
+	// A live secret opens the endpoint again the moment SCIM is turned on, so
+	// it must stay visible, and revocable, while SCIM is off.
+	it('hands the page no endpoint and only the live secrets while SCIM is off', async () => {
 		config.scim.enabled = false;
+		const live = { id: 'live', createdAt: new Date(0), revokedAt: null, lastUsedAt: null };
+		const revoked = { ...live, id: 'revoked', revokedAt: new Date(1) };
+		listScimSecrets.mockResolvedValueOnce([live, revoked]);
 
 		const data = (await load({ locals } as never)) as Record<string, unknown>;
 
 		expect(data.scimUrl).toBeNull();
-		expect(data.secrets).toEqual([]);
-		expect(listScimSecrets).not.toHaveBeenCalled();
+		expect(data.secrets).toEqual([live]);
+	});
+
+	it('revokes a secret while SCIM is off', async () => {
+		config.scim.enabled = false;
+		revokeScimSecret.mockResolvedValue(true);
+		const id = '7d9f3c0e-5b1a-4c52-9f0e-2f6f0a3f1b11';
+		const request = new Request('https://trust.example.com/', {
+			method: 'POST',
+			body: new URLSearchParams({ id })
+		});
+
+		await expect(actions.revokeSecret!({ locals, request } as never)).resolves.toEqual({
+			revoked: true
+		});
+		expect(revokeScimSecret).toHaveBeenCalledWith({}, { id, staffId: 'staff-1' });
 	});
 
 	it('never puts the client secret in what it hands the page', async () => {

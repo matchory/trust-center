@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import OrderedTable from '#lib/components/admin/OrderedTable.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -146,6 +147,7 @@
 							<Input
 								data-testid="{testId}-name-{code}"
 								name="name.{code}"
+								maxlength={TRANSLATION_MAX}
 								value={form?.values?.[`name.${code}`] ?? ''}
 								placeholder={code === defaultLocale ? placeholder : undefined}
 								aria-invalid={nameError && (form?.locale ?? defaultLocale) === code
@@ -158,6 +160,7 @@
 								<Textarea
 									data-testid="{testId}-description-{code}"
 									name="description.{code}"
+									maxlength={TRANSLATION_MAX}
 									value={form?.values?.[`description.${code}`] ?? ''}
 									rows={2}
 								/>

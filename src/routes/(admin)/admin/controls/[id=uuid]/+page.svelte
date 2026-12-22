@@ -125,6 +125,7 @@
 						<input
 							data-testid="translation-title-{locale}"
 							name="title.{locale}"
+							maxlength={TRANSLATION_MAX}
 							value={translationFor(locale)?.title ?? ''}
 							aria-label="{m.admin_title()} ({endonym(locale)})"
 							placeholder={m.admin_title()}
@@ -136,6 +137,7 @@
 								data-testid="translation-description-{locale}"
 								name="description.{locale}"
 								rows={4}
+								maxlength={TRANSLATION_MAX}
 								value={translationFor(locale)?.description ?? ''}
 							/>
 						</Field>

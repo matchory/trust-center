@@ -69,7 +69,12 @@
 				hint={m.admin_create_locale_hint({ language: endonym(data.defaultLocale) })}
 				error={textError(form, 'scope', { max: TRANSLATION_MAX, required: false })}
 			>
-				<Textarea data-testid="certification-scope" name="scope.{data.defaultLocale}" rows={3} />
+				<Textarea
+					data-testid="certification-scope"
+					name="scope.{data.defaultLocale}"
+					rows={3}
+					maxlength={TRANSLATION_MAX}
+				/>
 			</Field>
 
 			<Panel title={m.admin_certificate()}>

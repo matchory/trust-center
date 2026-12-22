@@ -173,7 +173,8 @@ export async function setGroupAgreement(
  * refused as stale instead of undoing this.
  *
  * A document deleted since the page loaded is no longer there to join, and is
- * left out of the insert and of the answer: the person's other changes stand.
+ * left out of the insert and of the answer: the person's other changes stand,
+ * and the editor's save names what is gone (`existingDocumentIds`).
  */
 export async function changeGroupMembers(
 	db: Db,
@@ -220,6 +221,16 @@ export async function changeGroupMembers(
 		await db.update(document).set({ updatedAt: new Date() }).where(inArray(document.id, moved));
 	}
 	return { added, removed };
+}
+
+/** Which of these documents still exist. */
+export async function existingDocumentIds(db: Db, ids: readonly string[]): Promise<string[]> {
+	if (ids.length === 0) return [];
+	const rows = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(inArray(document.id, [...ids]));
+	return rows.map((row) => row.id);
 }
 
 /**

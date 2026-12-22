@@ -2,6 +2,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, tick } from 'svelte';
+	import { announcer } from '#lib/admin/announcer.svelte.ts';
 	import {
 		ADMIN_SECTIONS,
 		isSectionActive,
@@ -88,6 +89,9 @@
 	}
 
 	afterNavigate(closeDrawer);
+	// What was said was about the page left behind. An action that redirects
+	// speaks after its navigation, so its outcome is not lost here.
+	afterNavigate(announcer.clear);
 </script>
 
 {#snippet navGroups(inDrawer: boolean)}
@@ -264,6 +268,9 @@
 		</main>
 	</div>
 </div>
+
+<!-- Always in the page, so it is there before there is anything to say. -->
+<p class="sr-only" aria-live="polite" data-testid="admin-announcement">{announcer.text}</p>
 
 <!-- Clicking the backdrop lands on the dialog itself, since its content fills
      it edge to edge; that closes it, as the drawer pattern leads one to expect. -->

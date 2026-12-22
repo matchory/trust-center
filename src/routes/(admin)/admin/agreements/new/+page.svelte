@@ -59,6 +59,7 @@
 							data-testid="agreement-name"
 							name="name.{data.defaultLocale}"
 							required
+							maxlength={TRANSLATION_MAX}
 							aria-describedby={describedBy}
 							aria-invalid={nameError ? true : undefined}
 							placeholder={m.admin_placeholder_agreement_name()}
@@ -77,6 +78,7 @@
 					data-testid="agreement-description"
 					name="description.{data.defaultLocale}"
 					rows={3}
+					maxlength={TRANSLATION_MAX}
 				/>
 			</Field>
 		</form>

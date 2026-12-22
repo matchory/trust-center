@@ -350,9 +350,10 @@
 
 		<!-- A setting changed by leaving its field asks for a preview, and a click
 		     on the import meanwhile is held by the submit guard: said, so the
-		     click that did nothing is not a mystery. -->
+		     click that did nothing is not a mystery. By where the button sends,
+		     since Enter in a field presses the hidden default one. -->
 		<p class="text-sm text-ink-muted" aria-live="polite" data-testid="import-refreshing">
-			{submitGuard.busy && submitGuard.pressed?.hasAttribute('data-preview')
+			{submitGuard.busy && submitGuard.pressed?.getAttribute('formaction') === '?/preview'
 				? m.admin_import_refreshing()
 				: ''}
 		</p>

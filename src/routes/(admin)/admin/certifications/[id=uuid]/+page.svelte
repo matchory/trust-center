@@ -179,6 +179,7 @@
 								data-testid="translation-scope-{locale}"
 								name="scope.{locale}"
 								rows={3}
+								maxlength={TRANSLATION_MAX}
 								value={translationFor(locale)?.scope ?? ''}
 								oninput={(event) =>
 									(typedScopes[locale] = (event.currentTarget as HTMLTextAreaElement).value)}

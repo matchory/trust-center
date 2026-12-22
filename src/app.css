@@ -555,6 +555,25 @@
 	}
 }
 
+/* The editor's save bar as the server draws it, before the page has started.
+   Where scripts run it is about to be hidden until something changes, so
+   drawing it at once made it flash on every load. Held back rather than left
+   out: a page whose script is slow or never arrives still needs its save, so
+   the bar appears after three seconds unless the script has taken over. A
+   browser without scripting, or without this media feature, shows it at once. */
+@media (scripting: enabled) {
+	.save-bar-waiting {
+		animation: save-bar-waiting 0s 3s backwards;
+	}
+}
+
+@keyframes save-bar-waiting {
+	from,
+	to {
+		visibility: hidden;
+	}
+}
+
 /* Paper (spec §6.1): what can be clicked goes, what was said stays. Ink on
    white throughout, because browsers drop backgrounds by default and the
    footer's light-on-ink text would print as nothing. */

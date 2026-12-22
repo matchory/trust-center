@@ -1,12 +1,16 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { tick } from 'svelte';
+	import { announcer } from '#lib/admin/announcer.svelte.ts';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { Snippet } from 'svelte';
 
 	/**
 	 * An action that loses something (a secret rotated, a credential revoked, a
-	 * rule or an endpoint deleted), behind a disclosure that says what is lost
+	 * rule or an endpoint deleted), or that is a claim made in the person's name
+	 * (`tone="neutral"`), behind a disclosure that says what is lost or claimed
 	 * with the confirming submit inside. A disclosure rather than
 	 * `window.confirm`: it works without JavaScript, it is styled like the
 	 * console, and the sentence is read where the button is, not in a browser
@@ -19,6 +23,7 @@
 		confirmLabel = label,
 		testId,
 		size = 'md',
+		tone = 'danger',
 		fields
 	}: {
 		action: string;
@@ -29,29 +34,63 @@
 		/** The disclosure's test id; the confirming submit is `{testId}-confirm`. */
 		testId: string;
 		size?: 'sm' | 'md';
+		tone?: 'danger' | 'neutral';
 		/** Hidden inputs the action needs, such as the row's id. */
 		fields?: Snippet;
 	} = $props();
 
 	const SIZE = { sm: 'min-h-8 px-2.5 py-0.5', md: 'min-h-9 px-3.5 py-1' };
 
+	// `danger` is the outlined danger button (A10), so the first press only opens.
+	const TONE = {
+		danger: 'border-danger text-danger hover:bg-danger-surface',
+		neutral: 'border-line-strong text-ink hover:bg-panel-muted'
+	};
+
 	// Closed again once the action has gone through, so a disclosure that stays
 	// on the page (a key rotated, a row still listed) does not sit open asking
 	// to confirm what is already done. A refusal leaves it open beside its reason.
 	let open = $state(false);
+	let summary: HTMLElement;
+
 	const submit = guarded(() => async ({ result, update }) => {
+		// Read before the reload, which may take this row and change its label.
+		const said = m.admin_confirm_done({ action: label });
+		const alike = [...document.querySelectorAll<HTMLElement>('summary[data-confirm]')].filter(
+			(other) => other.dataset.confirm === action
+		);
+		const at = alike.indexOf(summary);
+
 		await update();
-		if (result.type === 'success' || result.type === 'redirect') open = false;
+		if (result.type !== 'success' && result.type !== 'redirect') return;
+		open = false;
+		announcer.say(said);
+		// A redirect's new page places focus itself.
+		if (result.type === 'redirect') return;
+
+		// The confirming button is hidden or gone, and SvelteKit has put focus on
+		// the page's body. Back to where the person was; where the row went, to
+		// the one that took its place, the one before it, or the page's heading.
+		await tick();
+		const next = [summary, ...alike.slice(at + 1), ...alike.slice(0, at).reverse()].find(
+			(candidate) => candidate?.isConnected
+		);
+		if (next) return next.focus();
+		const heading = document.querySelector<HTMLElement>('main h1');
+		if (!heading) return;
+		heading.tabIndex = -1;
+		heading.focus({ preventScroll: true });
 	});
 </script>
 
 <details class="grid gap-2" bind:open>
-	<!-- Drawn as the outlined danger button (A10), so the first press only opens. -->
 	<summary
+		bind:this={summary}
 		data-testid={testId}
-		class="inline-flex cursor-pointer list-none items-center rounded-lg border border-danger bg-panel text-base font-medium text-danger hover:bg-danger-surface {SIZE[
-			size
-		]} [&::-webkit-details-marker]:hidden"
+		data-confirm={action}
+		class="inline-flex cursor-pointer list-none items-center rounded-lg border bg-panel text-base font-medium {TONE[
+			tone
+		]} {SIZE[size]} [&::-webkit-details-marker]:hidden"
 	>
 		{label}
 	</summary>
@@ -63,7 +102,12 @@
 	>
 		{@render fields?.()}
 		<p class="text-sm">{sentence}</p>
-		<Button variant="danger" {size} class="justify-self-start" data-testid="{testId}-confirm">
+		<Button
+			variant={tone === 'danger' ? 'danger' : 'primary'}
+			{size}
+			class="justify-self-start"
+			data-testid="{testId}-confirm"
+		>
 			{confirmLabel}
 		</Button>
 	</form>

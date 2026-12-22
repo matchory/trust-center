@@ -6,6 +6,7 @@
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { stateParts } from '#lib/answers/state-parts.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import AddressPanel from '#lib/components/admin/editor/AddressPanel.svelte';
@@ -195,29 +196,21 @@
 	{#if item.disabled}
 		<Button data-testid={item.testId} class="justify-self-start" disabled>{item.label}</Button>
 	{:else}
-		<details class="group grid gap-2">
-			<summary
-				data-testid={item.testId}
-				class="inline-flex min-h-9 cursor-pointer list-none items-center rounded-lg border border-line-strong bg-panel px-3.5 py-1 text-base font-medium text-ink hover:bg-panel-muted [&::-webkit-details-marker]:hidden"
-			>
-				{item.label}
-			</summary>
-			<form
-				method="POST"
-				action={item.action}
-				use:enhance={guardSubmit}
-				class="mt-2 grid gap-2 rounded-lg border border-line bg-panel-muted p-3"
-			>
+		<ConfirmAction
+			action={item.action}
+			label={item.label}
+			sentence={item.sentence}
+			confirmLabel={item.confirm}
+			testId={item.testId}
+			tone="neutral"
+		>
+			{#snippet fields()}
 				<input type="hidden" name="expectedUpdatedAt" value={version} />
 				{#if item.approved !== undefined}
 					<input type="hidden" name="approved" value={item.approved} />
 				{/if}
-				<p>{item.sentence}</p>
-				<Button variant="primary" class="justify-self-start" data-testid="{item.testId}-confirm">
-					{item.confirm}
-				</Button>
-			</form>
-		</details>
+			{/snippet}
+		</ConfirmAction>
 	{/if}
 {/snippet}
 

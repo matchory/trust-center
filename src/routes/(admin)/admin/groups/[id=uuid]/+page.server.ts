@@ -6,6 +6,7 @@ import { m } from '#lib/paraglide/messages.js';
 import {
 	changeGroupMembers,
 	deleteGroup,
+	existingDocumentIds,
 	getGroup,
 	groupGrantCount,
 	lockGroupVersion,
@@ -16,7 +17,7 @@ import {
 import { ScopeGroupInUse } from '#lib/server/access/scope.ts';
 import { type AdminActionFailure, readTranslations } from '#lib/server/admin/actions.ts';
 import { queryEvents, recordEvent } from '#lib/server/audit/index.ts';
-import { auditHistory } from '#lib/server/audit/subject-names.ts';
+import { auditHistory, deletedDocumentNames } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { pgErrorCode } from '#lib/server/db/errors.ts';
@@ -170,7 +171,16 @@ export const actions: Actions = {
 			}
 			throw cause;
 		}
-		return { saved: true };
+		// Asked after the save, and of every document the page sent: one deleted
+		// since the page loaded is not in the group now, whether it was being
+		// added or was a member, and without a word it would just be missing.
+		const sent = [...new Set(members.data)];
+		const existing = new Set(await existingDocumentIds(db, sent));
+		const gone = await deletedDocumentNames(
+			db,
+			sent.filter((id) => !existing.has(id))
+		);
+		return { saved: true, gone: [...gone.values()] };
 	},
 
 	remove: async (event) => {

@@ -113,6 +113,7 @@
 							<Input
 								data-testid="agreement-name-{locale}"
 								name="name.{locale}"
+								maxlength={TRANSLATION_MAX}
 								value={template.names[locale] ?? ''}
 								placeholder={m.admin_placeholder_agreement_name()}
 							/>
@@ -128,6 +129,7 @@
 								data-testid="agreement-description-{locale}"
 								name="description.{locale}"
 								rows={3}
+								maxlength={TRANSLATION_MAX}
 								value={template.descriptions[locale] ?? ''}
 							/>
 						</Field>

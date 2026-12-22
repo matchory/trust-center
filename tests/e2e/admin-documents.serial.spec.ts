@@ -107,6 +107,34 @@ test.beforeAll(async () => {
 	}
 });
 
+/**
+ * Holds the page's data reload until released, to look at the page while it is
+ * on its way.
+ */
+async function holdReload(page: Page) {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const asked = page.waitForRequest((request) => request.url().includes('__data.json'));
+	await page.route('**/__data.json*', async (route) => {
+		await released;
+		await route.continue();
+	});
+	return {
+		/** Resolves once the reload is under way and the submit had time to end without it. */
+		async underWay() {
+			await asked;
+			await page.waitForTimeout(250);
+		},
+		async release() {
+			release();
+			await page.waitForFunction(() => !('submitting' in document.documentElement.dataset));
+			await page.unroute('**/__data.json*');
+		}
+	};
+}
+const submitting = (page: Page) =>
+	page.evaluate(() => 'submitting' in document.documentElement.dataset);
+
 test.describe('documents list', () => {
 	test('a category is reordered from the keyboard and by drag, with tier words and status chips', async ({
 		page
@@ -273,6 +301,17 @@ test.describe('documents list', () => {
 			await expect(page.getByTestId(`document-pinned-${b}`)).toHaveCount(0);
 			expect(await pins(fx)).toEqual([]);
 			expect(reloads).toBe(2);
+
+			// The reload is part of the submit: until it is in, no second pin can
+			// start from the pins that were just refused.
+			await fx.db.update(documentTable).set({ pinPosition: 0 }).where(eq(documentTable.id, b));
+			const reload = await holdReload(page);
+			await page.getByTestId(`document-menu-${a}`).click();
+			await page.getByTestId(`document-${a}`).getByTestId('pin').click();
+			await reload.underWay();
+			expect(await submitting(page)).toBe(true);
+			await reload.release();
+			await expect(page.getByTestId(`document-pinned-${b}`)).toBeVisible();
 		} finally {
 			await fx.close();
 		}
