@@ -2,13 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRule, domainLabel, label, staffUser } from '../../src/lib/server/db/schema';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { patternMatches } from '../../src/lib/server/access/rules';
 import { rejectionCause } from '../helpers/db';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 import {
 	createLabel,
+	createLabelFromName,
 	deleteLabel,
 	labelIdsForDomain,
 	labelsByKey,
@@ -92,6 +93,42 @@ async function seedClient(): Promise<string> {
 	createdClientIds.push(principalId);
 	return principalId;
 }
+
+// Two people create a label of the same name at once. The other's insert is
+// held uncommitted, so this one reads the key as free, waits on the unique
+// index, and learns it is taken only when the other commits.
+it('takes the next free key when another create wins the one made from the name', async () => {
+	const key = `race-${randomUUID().slice(0, 8)}`;
+	let commit!: () => void;
+	const released = new Promise<void>((resolve) => (commit = resolve));
+	let inserted!: () => void;
+	const isInserted = new Promise<void>((resolve) => (inserted = resolve));
+	const other = db.transaction(async (tx) => {
+		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }));
+		inserted();
+		await released;
+	});
+	await isInserted;
+
+	const mine = createLabelFromName(db, { key, name: 'Mine', description: null });
+	try {
+		await expect
+			.poll(async () => {
+				const [row] = await db.execute<{ n: string }>(sql`
+						SELECT count(*)::text AS n FROM pg_stat_activity
+						WHERE wait_event_type = 'Lock' AND datname = current_database()`);
+				return Number(row!.n);
+			})
+			.toBeGreaterThan(0);
+	} finally {
+		commit();
+		await other;
+	}
+
+	const created = await mine;
+	createdLabelIds.push(created.id);
+	expect(created.key).toBe(`${key}-2`);
+});
 
 describe('label schema', () => {
 	// `rejectionCause` returns the database's own message, not an error object:

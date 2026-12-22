@@ -2,7 +2,7 @@ import { asc, count, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { accessRule, domainLabel, label } from '../db/schema';
 import { pgErrorCode } from '../db/errors';
-import { slugFrom } from '../slug';
+import { freeSlug, slugFrom } from '../slug';
 import { candidatePatterns, patternMatches } from './rules';
 import type { Db } from '../db';
 
@@ -87,6 +87,33 @@ export async function createLabel(
 	if (!row) throw new Error('failed to create label');
 
 	return row.id;
+}
+
+/** How often a derived key is tried again after losing a race for it. */
+const DERIVED_KEY_ATTEMPTS = 5;
+
+/**
+ * Creates a label whose key was made from its name: the key, or the next free
+ * one (`-2`, `-3`). Another create can take that key between the read and the
+ * insert. The person never typed it, so rather than being told it is taken,
+ * they get the next one, read again now that the winner has committed.
+ *
+ * Not for a caller's transaction: a refused insert would have ended it.
+ */
+export async function createLabelFromName(
+	db: Db,
+	input: LabelInput
+): Promise<{ id: string; key: string }> {
+	// Room for a suffix within the key's bound.
+	const base = input.key.slice(0, LABEL_KEY_MAX - 3).replace(/-+$/, '');
+	for (let attempt = 1; ; attempt++) {
+		const key = await freeSlug(db, label.key, base);
+		try {
+			return { id: await createLabel(db, { ...input, key }), key };
+		} catch (cause) {
+			if (pgErrorCode(cause) !== '23505' || attempt === DERIVED_KEY_ATTEMPTS) throw cause;
+		}
+	}
 }
 
 /**

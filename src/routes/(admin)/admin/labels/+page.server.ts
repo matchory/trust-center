@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import {
 	createLabel,
+	createLabelFromName,
 	deleteLabel,
 	labelSchema,
 	LabelInUse,
@@ -13,8 +14,6 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { duplicateFail, typedValues, type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { label as labelTable } from '#lib/server/db/schema/index.ts';
-import { freeSlug } from '#lib/server/slug.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -63,17 +62,16 @@ export const actions: Actions = {
 
 		const db = getDb();
 
-		// A key made from the name takes the next free one (`-2`, `-3`), as a
-		// slug does; a key typed is the operator's contract with a CRM and is
-		// refused when taken, never changed.
+		// A key made from the name takes the next free one, also when another
+		// create wins it first; a key typed is the operator's contract with a CRM
+		// and is refused when taken, never changed.
 		const typed = String(form.get('key') ?? '').trim() !== '';
-		const key = typed
-			? parsed.data.key
-			: await freeSlug(db, labelTable.key, parsed.data.key.slice(0, 47).replace(/-+$/, ''));
 
 		let id: string;
+		let key = parsed.data.key;
 		try {
-			id = await createLabel(db, { ...parsed.data, key });
+			if (typed) id = await createLabel(db, parsed.data);
+			else ({ id, key } = await createLabelFromName(db, parsed.data));
 		} catch (cause) {
 			const failure = duplicateFail(cause, 'key');
 			failure.data.values = typedValues(form);
