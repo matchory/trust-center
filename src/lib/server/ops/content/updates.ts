@@ -261,14 +261,11 @@ export const updateUpdateOp = defineOperation({
 		publishedAt: z.iso.datetime({ offset: true }).nullable(),
 		// Left out, the links stay: a client from before directions does not know
 		// the field.
-		subprocessors: announcedField.optional(),
-		// What `subprocessors` replaced. Refused rather than ignored: the call
-		// would be answered as done with the links it sets left as they were.
-		subprocessorIds: z
-			.never({ error: 'replaced by subprocessors, a list of { id, direction }' })
-			.optional()
-			.describe('Replaced by subprocessors; a call that sends it is refused.')
+		subprocessors: announcedField.optional()
 	}),
+	// What `subprocessors` replaced. Refused rather than ignored: the call
+	// would be answered as done with the links it sets left as they were.
+	replaced: { subprocessorIds: 'replaced by subprocessors, a list of { id, direction }' },
 	output: updateAdmin,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db

@@ -120,6 +120,17 @@ export interface OperationDefinition<I extends z.ZodType, O extends z.ZodType, C
 	 */
 	foreignKeyFields?: Record<string, string>;
 	input: I;
+	/**
+	 * Input fields an earlier version took and a later one replaced, with what
+	 * to send instead. A call naming one is refused as `invalid` on that field
+	 * before the input is parsed: the schema drops an unknown key, and the call
+	 * would be answered as done with what it meant to set left as it was. They
+	 * live here, not in `input`, because a `never()` field publishes `{ not: {} }`,
+	 * which some clients and generators reject. Nor is `input` loosened to catch
+	 * them: a stored pending request that still carries one must parse without
+	 * it, so that `dropsAny` finds it outdated.
+	 */
+	replaced?: Record<string, string>;
 	output: O;
 	/** The business logic. It writes its own audit event, with `actorToAudit`. */
 	run: (ctx: OpContext, input: z.infer<I>) => Promise<z.infer<O>>;

@@ -247,6 +247,10 @@ describe('a field this version added, left out by an older client', () => {
 		expect(
 			await caught(run('updates.update', { ...base(kept), subprocessorIds: [sub.id] }))
 		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
+		// An agent's call is refused the same way, before any mode is decided.
+		expect(
+			await caught(run('updates.update', { ...base(kept), subprocessorIds: [sub.id] }, agent()))
+		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
 
 		// Dating it is still a change by itself with the links left out.
 		const dated = { ...base(kept), publishedAt: '2030-01-01T00:00:00Z' };
@@ -294,6 +298,28 @@ describe('a request an agent left waiting before the upgrade', () => {
 		expect(await run('controls.get', { id: control.id })).toMatchObject({ published: false });
 		expect(await eventCount('pending_action.confirmed', id)).toBe(0);
 		expect(await eventCount('control.published', control.id)).toBe(0);
+	});
+
+	it('is refused as outdated when it carries the replaced subprocessorIds', async () => {
+		const { db, schema } = await modules();
+		const post = await run('updates.create', { slug: slug(), kind: 'advisory' });
+		const input = {
+			id: post.id,
+			expectedUpdatedAt: post.updatedAt,
+			slug: post.slug,
+			kind: 'advisory',
+			publishedAt: '2030-01-01T00:00:00Z'
+		};
+		const { pendingActionId } = await caught(run('updates.update', input, agent()));
+		await db
+			.update(schema.pendingAction)
+			.set({ input: { ...input, subprocessorIds: [randomUUID()] } })
+			.where(eq(schema.pendingAction.id, pendingActionId!));
+		const { pending } = await modules();
+		expect(
+			await pending.confirmPendingAction(db, { id: pendingActionId!, staffId, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'precondition', reason: 'outdated' } });
+		expect(await eventCount('pending_action.confirmed', pendingActionId!)).toBe(0);
 	});
 
 	it('goes through when nothing in it changed', async () => {
