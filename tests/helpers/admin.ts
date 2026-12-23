@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { accessRequest, outboundEmail } from '../../src/lib/server/db/schema';
 import { awaitHydration } from './hydration';
@@ -27,16 +27,34 @@ export async function signInAs(page: Page, account: string, landing: RegExp = /\
 	await expect(page).toHaveURL(landing, { timeout: 20_000 });
 }
 
+type Cookies = Awaited<ReturnType<BrowserContext['cookies']>>;
+const sessions = new Map<string, Cookies>();
+
+/**
+ * The slot's session from this worker's last real sign-in, when the server still honours it;
+ * otherwise the OIDC flow. `signInAs` is always the flow.
+ */
+async function signInAsSlot(page: Page, account: string, landing: RegExp = /\/admin$/) {
+	const kept = sessions.get(account);
+	if (kept) {
+		await page.context().addCookies(kept);
+		await page.goto('/admin');
+		if (landing.test(page.url())) return;
+	}
+	await signInAs(page, account, landing);
+	sessions.set(account, await page.context().cookies());
+}
+
 export async function signInAsAdmin(page: Page) {
-	await signInAs(page, slotAccount('admin'));
+	await signInAsSlot(page, slotAccount('admin'));
 }
 
 export async function signInAsApprover(page: Page) {
-	await signInAs(page, slotAccount('approver'));
+	await signInAsSlot(page, slotAccount('approver'));
 }
 
 export async function signInAsContributor(page: Page) {
-	await signInAs(page, slotAccount('contributor'), /\/admin\/library$/);
+	await signInAsSlot(page, slotAccount('contributor'), /\/admin\/library$/);
 }
 
 export async function gotoAdmin(page: Page, path: string) {
