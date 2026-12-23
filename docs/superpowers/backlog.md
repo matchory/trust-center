@@ -105,11 +105,6 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   that cannot be rendered keeps the name. Decide first whether a gated file's thumbnail is shown
   to staff only.
 
-- **`HINTS-TRIM` — the muted hints beside inputs and controls sprawl.** Reported by the owner on
-  2026-12-23, across the console. A copy pass in both catalogs: one short sentence per hint, and
-  none where the label already says it. `CONSOLE-GUIDED-FLOWS` under *Deferred by design* names
-  the settings hints as part of what the console redesign left.
-
 - **`CHARTS` — the overview, insights and the audit log show figures and no charts.** Asked for by
   the owner on 2026-12-23: a charting library for insights and the overview, event frequency over
   time above the audit log (as a log viewer draws it), and sparklines where a list shows a count.
@@ -258,6 +253,15 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-23
+
+- **`HINTS-TRIM` — the muted hints beside inputs and controls sprawled.** Reported by the owner.
+  A copy pass over the console's 81 hints in both catalogs: 23 rewritten, most to one sentence,
+  none losing a limit or a warning a person needs before they act (the key formats, the
+  private-key warning, the wildcard that leaves out the bare domain). The retire hint on an
+  agreement version went from 362 characters to 263 and still names all three outcomes. The two
+  hints on the grant page are left to the waiver change, which rewrites them. Not touched: the
+  page intros (`admin_*_intro`), which are paragraphs by design and belong to
+  `CONSOLE-GUIDED-FLOWS`.
 
 - **`TRANSLATION-REMOVE` — no surface removed a translation on purpose.** Emptying one is still
   refused; removing one is now a call of its own. Each of the eleven content types has
