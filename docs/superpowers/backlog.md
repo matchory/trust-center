@@ -74,6 +74,25 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
   request.
 
+- **`DOCUMENT-THUMBNAIL` — an uploaded file is shown by its original name only.** Reported by the
+  owner on 2026-12-23, trying the document editor on a phone. Nothing renders a PDF page today.
+  What to do: render the first page when a file is uploaded, store the image beside the file
+  under a generated key, and serve it through a mediated route on the file's own terms; a file
+  that cannot be rendered keeps the name. Decide first whether a gated file's thumbnail is shown
+  to staff only.
+
+- **`HINTS-TRIM` — the muted hints beside inputs and controls sprawl.** Reported by the owner on
+  2026-12-23, across the console. A copy pass in both catalogs: one short sentence per hint, and
+  none where the label already says it. `CONSOLE-GUIDED-FLOWS` under *Deferred by design* names
+  the settings hints as part of what the console redesign left.
+
+- **`CHARTS` — the overview, insights and the audit log show figures and no charts.** Asked for by
+  the owner on 2026-12-23: a charting library for insights and the overview, event frequency over
+  time above the audit log (as a log viewer draws it), and sparklines where a list shows a count.
+  What to settle first: a library that renders on the server and loads nothing from a third-party
+  origin (the CSP has none), and the audit log's histogram as an aggregate query of its own, since
+  the log is read by keyset pages.
+
 ---
 
 ## Deferred by design
@@ -89,6 +108,19 @@ The specs they cite are not in the repository; the entry is the record.
   versus page-level content, how overrides survive a product string being renamed or removed, and
   whether an agent may change visitor-facing copy without confirmation (it changes what a visitor
   sees, so by the operations rule it waits for the person).
+
+- **`DOCUMENT-DIFF` — nothing shows what changed between two versions.** The owner's idea,
+  2026-12-23: a diff as git draws one, for two versions of an agreement and for documents in
+  general. An agreement version's text is Markdown, so two versions compare as text. An uploaded
+  PDF has to have its text extracted first and compares far less cleanly. Waits on a design:
+  whether the first delivery is agreement versions only, and where the comparison is reached from.
+
+- **`PORTAL-CHAT` — a visitor cannot ask the portal a question.** The owner's idea, 2026-12-23: a
+  chat agent on the portal that answers from the answer library, planned with the first LLM
+  connection. Waits on a design. It would be the portal's first request to a model provider, on
+  pages that today make no external request and set no cookie; it must answer from what the
+  visitor may read (`publicAnswer()` and the tiers), never from a gated answer; and it needs a
+  limit on what one visitor can spend.
 
 - **`DASHBOARD-EMPTY-FUNNEL` — the funnel panel shows five labelled zeros rather than an empty
   state.** Judged correct in the analytics review (a list of labelled zeros — Submitted 0 … Granted 0
@@ -200,6 +232,15 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-23
+
+- **`TOUCH-DRAG` — a list could be reordered by touch only after a long press, which also
+  selected text.** Reported by the owner from a phone. The lists drag through the browser's own
+  drag and drop, which a touch screen starts only after a hold. `OrderedTable` now starts a touch
+  or pen drag from the handle at once, through pointer events, onto the same drop targets as the
+  mouse, the other table of a `dragGroup` included; the handle takes no selection and no scroll.
+  `admin-controls.spec.ts` drives it with real touch input. Not yet tried on a device.
 
 ### Closed 2026-12-22
 
