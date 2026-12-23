@@ -438,6 +438,25 @@ it.each(['document_categories', 'answer_categories'])(
 	}
 );
 
+it('a control group keeps its default-locale name while it holds a published control', async () => {
+	const mods = await modules();
+	const kind = kindOf('control_groups');
+	const empty = await make('control_groups');
+	await remove(kind, inConsole(), empty.id, empty.updatedAt, 'de');
+	expect((await stateOf(kind, empty.id)).locales).toEqual(['en']);
+
+	const item = await make('control_groups');
+	await kind.publish(mods, item.id);
+	const { version } = await stateOf(kind, item.id);
+	for (const actor of [inConsole(), agent(), principal('content:publish')]) {
+		expect(await caught(remove(kind, actor, item.id, version, 'de'))).toMatchObject({
+			code: 'precondition',
+			field: 'locale'
+		});
+	}
+	expect((await stateOf(kind, item.id)).locales).toEqual(['de', 'en']);
+});
+
 it('removing an answer’s text undoes its review, as changing it does', async () => {
 	const { db, schema } = await modules();
 	const item = await make('answers');

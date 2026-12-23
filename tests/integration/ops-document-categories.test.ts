@@ -197,6 +197,19 @@ describe('document category operations', () => {
 		expect(await events('document_category.updated', created.id)).toHaveLength(0);
 	});
 
+	it('update with another locale alone leaves the stored default-locale name as it is', async () => {
+		const id = await people.person();
+		const created = await newCategory(inConsole(id));
+
+		const updated = (await run('document_categories.update', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			translations: { en: { name: 'Contracts' } }
+		})) as AdminCategory;
+
+		expect(updated.names).toEqual({ de: 'Verträge', en: 'Contracts' });
+	});
+
 	it("update ignores a position it is sent: the order is document_categories.reorder's", async () => {
 		const id = await people.person();
 		const created = await newCategory(inConsole(id));

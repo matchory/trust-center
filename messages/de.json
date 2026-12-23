@@ -488,6 +488,8 @@
 	"admin_categories": "Kategorien",
 	"admin_category": "Kategorie",
 	"admin_category_name_required": "Bitte geben Sie einen Namen auf {language} ein.",
+	"admin_category_default_name_kept": "Der Name in der Standardsprache lässt sich nicht entfernen.",
+	"admin_control_group_default_name_kept": "Dieser Name bleibt, solange die Gruppe veröffentlichte Maßnahmen enthält: Ohne Namen in der Standardsprache zeigt das Portal die Gruppe und ihre Maßnahmen überall dort nicht mehr, wo die Gruppe keinen Namen in der Sprache der Besuchenden hat.",
 	"admin_category_name_latin": "Verwenden Sie im Namen auf {language} mindestens einen lateinischen Buchstaben oder eine Ziffer.",
 	"admin_category_name_retry": "Jemand anderes hat gerade etwas mit demselben Namen angelegt. Bitte versuchen Sie es noch einmal.",
 	"admin_category_unnamed": "Diese Kategorie hat keinen Namen, deshalb werden ihre Dokumente im Portal nicht aufgeführt.",

@@ -259,6 +259,18 @@ next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-23
 
+- **A control group's default-locale name could be removed from under its published controls.**
+  Found by the review of #210. `listPublicControlGroups`, search and presence skip a group with no
+  name in the reader's or the default locale, so the removal took the group and its controls off
+  the portal while its question spoke of a text. `control_groups.delete_translation` now refuses
+  the default locale while the group holds a published control, for everybody, and the editor
+  says why under the name. A group that holds none can still lose it.
+
+- **A category update over MCP or the API had to resend the default-locale name.** Found by the
+  same review. `document_categories.update` and `answer_categories.update` refused a call that
+  named only another locale, though their summary says a locale left out is unchanged. The name
+  is now required only where none is stored.
+
 - **`TRANSLATION-REMOVE` — no surface removed a translation on purpose.** Emptying one is still
   refused; removing one is now a call of its own. Each of the eleven content types has
   `<type>.delete_translation` (id, version, locale), from one definition

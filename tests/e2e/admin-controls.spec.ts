@@ -801,6 +801,28 @@ test.describe('controls editor', () => {
 		}
 	});
 
+	test('a group keeps its default-language name while it holds a published control, and says why', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { groupId, groupName, ids } = await seedGroup(fx);
+			await fx.db.update(control).set({ published: true }).where(eq(control.id, ids[0]!));
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/groups/${groupId}`);
+
+			await openConfirm(page, 'remove-translation-de');
+			await submitAndWait(page, 'remove-translation-de-confirm', '?/removeTranslation');
+
+			await expect(page.getByTestId('error-group-name')).toHaveText(
+				'Dieser Name bleibt, solange die Gruppe veröffentlichte Maßnahmen enthält: Ohne Namen in der Standardsprache zeigt das Portal die Gruppe und ihre Maßnahmen überall dort nicht mehr, wo die Gruppe keinen Namen in der Sprache der Besuchenden hat.'
+			);
+			await expect(page.getByTestId('group-name-de')).toHaveValue(groupName);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('a translation is removed from its language tab once confirmed, beside an unsaved edit', async ({
 		page
 	}) => {
