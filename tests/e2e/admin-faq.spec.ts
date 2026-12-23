@@ -226,6 +226,22 @@ async function eventsOf(db: Db, answerId: string) {
 	return rows.map((row) => row.action);
 }
 
+test('a category offers to remove a name in any language but the default', async ({ page }) => {
+	const fx = openDb();
+	try {
+		const { categoryId, name } = await seedCategory(fx);
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/de/admin/faq/categories/${categoryId}`);
+
+		await expect(page.getByTestId('category-name-de')).toHaveValue(name);
+		await expect(page.getByTestId('remove-translation-de')).toHaveCount(0);
+		await page.getByTestId('locale-tab-en').click();
+		await expect(page.getByTestId('remove-translation-en')).toBeVisible();
+	} finally {
+		await fx.close();
+	}
+});
+
 test.describe('faq editor', () => {
 	test('one save writes the classification, both languages, citations, mappings and phrasings', async ({
 		page

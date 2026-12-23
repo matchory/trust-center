@@ -14,6 +14,7 @@ import {
 	formAction,
 	formFailure,
 	landOn,
+	removeTranslationAction,
 	runConsoleOperation,
 	saveAction,
 	textOrNull,
@@ -25,6 +26,7 @@ import {
 import {
 	deleteDocumentFileOp,
 	deleteDocumentOp,
+	deleteDocumentTranslationOp,
 	setDocumentStatus,
 	setDocumentTranslations,
 	updateDocumentOp,
@@ -87,6 +89,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 const isMeta = (name: string) => ['slug', 'categoryId', 'tier', 'groupIds'].includes(name);
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteDocumentTranslationOp),
+
 	save: saveAction({
 		steps: (form, event) => {
 			const id = event.params.id!;

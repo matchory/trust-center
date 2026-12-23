@@ -27,7 +27,7 @@ import { freeSlug, slugFrom } from '../../slug';
 import { nameOf } from '#lib/admin/names.ts';
 import { OpError } from '../errors';
 
-type Versioned =
+export type Versioned =
 	| typeof control
 	| typeof answer
 	| typeof controlGroup
@@ -181,8 +181,8 @@ export async function readTranslationChange(
 	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
 }
 
-export const NOT_REMOVABLE =
-	'A translation cannot be removed: one that exists is refused when sent with its required texts empty.';
+export const notRemovable = (plural: string) =>
+	`Emptying a translation does not remove it: one that exists is refused when sent with its required texts empty. ${plural}.delete_translation removes one.`;
 
 export function withIsoUpdatedAt<T extends { updatedAt: Date }>(
 	row: T

@@ -4,7 +4,7 @@
 	import { nameOf } from '#lib/admin/names.ts';
 	import { postureSectionLabel, postureStatusLabel } from '#lib/admin/posture.ts';
 	import { filledLocales, publishedState, readableSentence } from '#lib/admin/publishing.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -128,6 +128,7 @@
 	meta={data.statement.status === 'none' ? null : postureStatusLabel(data.statement.status)}
 	portalHref={data.portalHref}
 	{formId}
+	removeTranslation
 	action="?/save"
 	version={data.statement.updatedAt}
 	{fieldLabels}
@@ -139,6 +140,7 @@
 			locales={data.locales}
 			initial={data.locale}
 			refused={form}
+			removal={removalOf(formId, data.breadcrumb)}
 			completeness={(locale) => completeness(translationFor(locale), ['label', 'statement'])}
 		>
 			{#snippet children(locale)}

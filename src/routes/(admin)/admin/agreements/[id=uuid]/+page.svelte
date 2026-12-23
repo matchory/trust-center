@@ -7,7 +7,7 @@
 	} from '#lib/admin/agreements.ts';
 	import { slugError, textError, translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -67,6 +67,7 @@
 	meta={null}
 	portalHref={null}
 	{formId}
+	removeTranslation
 	action="?/save"
 	version={template.updatedAt}
 	{fieldLabels}
@@ -78,6 +79,10 @@
 			locales={data.locales}
 			initial={data.locale}
 			refused={form}
+			removal={removalOf(
+				formId,
+				nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug
+			)}
 			completeness={(locale) => completeness({ name: template.names[locale] }, ['name'])}
 		>
 			{#snippet children(locale)}

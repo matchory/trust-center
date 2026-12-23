@@ -27,7 +27,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	auditName,
 	changesOf,
 	createSlug,
@@ -54,6 +54,7 @@ import {
 	withIsoUpdatedAt,
 	listed
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const controlAdmin = z.object({
 	id: z.string(),
@@ -311,7 +312,7 @@ export const updateControlOp = defineOperation({
 export const setControlTranslations = defineOperation({
 	name: 'controls.set_translations',
 	title: 'Set control translations',
-	summary: `Write a control's title (required) and description per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put controls under review, a change to a published one waits for your person.`,
+	summary: `Write a control's title (required) and description per locale. A locale left out is unchanged. ${notRemovable('controls')} When an admin has put controls under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -484,6 +485,24 @@ export const reorderControlsOp = defineOperation({
 	}
 });
 
+export const deleteControlTranslationOp = deleteTranslationOperation({
+	name: 'controls.delete_translation',
+	title: 'Remove control translation',
+	summary: removalSummary("a control's title and description", 'On a published control it'),
+	role: 'approver',
+	table: control,
+	owner: controlTranslation.controlId,
+	action: 'control',
+	subjectType: 'control',
+	output: controlAdmin,
+	published: (_ctx, row) => row.published,
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_control_published,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	touch: (db, id) => updateControl(db, id, {}),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const CONTROL_OPERATIONS = [
 	listControls,
 	getControl,
@@ -491,5 +510,6 @@ export const CONTROL_OPERATIONS = [
 	updateControlOp,
 	reorderControlsOp,
 	setControlTranslations,
+	deleteControlTranslationOp,
 	deleteControlOp
 ];

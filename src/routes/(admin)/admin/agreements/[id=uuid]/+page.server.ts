@@ -8,6 +8,7 @@ import { getTemplate } from '#lib/server/nda/templates.ts';
 import {
 	changedIn,
 	formAction,
+	removeTranslationAction,
 	saveAction,
 	translationFailure,
 	translationsFromForm,
@@ -16,6 +17,7 @@ import {
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	createAgreementVersion,
+	deleteAgreementTranslationOp,
 	setAgreementTranslations,
 	updateAgreement
 } from '#lib/server/ops/content/agreements.ts';
@@ -37,6 +39,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteAgreementTranslationOp),
+
 	save: saveAction({
 		steps: (form, event) => {
 			const id = event.params.id!;
