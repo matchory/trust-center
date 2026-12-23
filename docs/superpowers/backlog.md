@@ -59,6 +59,18 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   the slowest of them: a sign-in, two page loads and eleven fills. Not shown to fail on a quiet
   machine. What to decide: a longer timeout for the long editor cases, or fewer workers when the
   machine is shared.
+  The same day, with the load average near 56, one run never got its first server: Playwright gave
+  up after the 300 seconds `webServer.timeout` allows, with the build's output printed and no
+  `Listening` line. Seen once; the three full runs after it passed.
+
+- **`UNIT-LOAD-TIMEOUTS` — a full `pnpm test:unit` times out under the same load.** On 2026-12-23,
+  with the load average between 12 and 18, three full runs each ended with 4 to 9 failures, all
+  timeouts: the 5-second default in `hooks-cors`, `hooks-form-limit`, `hooks-staff` and `sitemap`,
+  and the 20-second limits in `mail-not-configured` and `upload-inflation`. The six files pass
+  together when run alone on the loaded machine, and the whole suite passes on a quiet one. Each of
+  the hook files imports the whole server hook, so its first case pays for that import. What to
+  decide: a longer limit for the cases that import the hook, or fewer workers when the machine is
+  shared.
 
 - **`AGENT-CLIENT-SECRET` — Gemini and Microsoft Copilot cannot connect.** The authorization server
   knows an agent only by its Client ID Metadata Document, as a public client. Gemini Enterprise's
