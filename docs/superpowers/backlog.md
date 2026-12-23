@@ -72,6 +72,14 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   decide: a longer limit for the cases that import the hook, or fewer workers when the machine is
   shared.
 
+- **`SAMPLE-ACCESS-DATA` — the sample data stops at published content.** `pnpm dev:seed`
+  (`tools/sample/seed.mjs`) fills what `/api/v2` can write. A development instance still has no
+  agreements, access rules, labels, requests in each state, grants, acceptances, subscribers or
+  history for the Insights charts, so those console pages are empty in a preview. Scripts that
+  filled them once, through the console's form actions and one SQL file, exist but were written
+  against an earlier schema and are not in the repository. What is needed is a second seed step
+  that drives the access flow the way a requester and a staff member would.
+
 - **`AGENT-CLIENT-SECRET` — Gemini and Microsoft Copilot cannot connect.** The authorization server
   knows an agent only by its Client ID Metadata Document, as a public client. Gemini Enterprise's
   custom MCP connector takes a client ID and a client secret an administrator pastes in, and says
