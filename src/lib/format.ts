@@ -37,6 +37,28 @@ export function formatCount(value: number, locale: string): string {
 	return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
+export function formatShare(share: number, locale: string): string {
+	return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(
+		share
+	);
+}
+
+/** Minutes up to an hour and a half, hours up to two days, days beyond. */
+export function formatDuration(seconds: number, locale: string): string {
+	const [value, unit] =
+		seconds < 5400
+			? [seconds / 60, 'minute']
+			: seconds < 172_800
+				? [seconds / 3600, 'hour']
+				: [seconds / 86_400, 'day'];
+	return new Intl.NumberFormat(locale, {
+		style: 'unit',
+		unit,
+		unitDisplay: 'short',
+		maximumFractionDigits: value < 10 ? 1 : 0
+	}).format(value);
+}
+
 export function formatDate(date: Date, locale: string): string {
 	return new Intl.DateTimeFormat(locale, {
 		year: 'numeric',

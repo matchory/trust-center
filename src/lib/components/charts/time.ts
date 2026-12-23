@@ -1,4 +1,4 @@
-import { utcDay } from '#lib/format.ts';
+import { formatCount, utcDay } from '#lib/format.ts';
 import { lastInstant, type BucketUnit } from '#lib/time-buckets.ts';
 
 const FORMATS: Record<
@@ -41,4 +41,19 @@ export function bucketLabel(
 export function bucketDays(start: string, unit: BucketUnit): { from: string; to: string } {
 	const date = new Date(start);
 	return { from: utcDay(date), to: utcDay(lastInstant(date, unit)) };
+}
+
+/** The axes and tooltip every chart over time buckets has; `named` turns a chart's x value into its label. */
+export function timeChartProps<X>(locale: string, named: (x: X, form: 'axis' | 'full') => string) {
+	const count = (value: number) => formatCount(Math.abs(value), locale);
+	return {
+		xAxis: { format: (x: X) => named(x, 'axis'), tickSpacing: 80 },
+		// A small scale is ticked at halves, which no count is.
+		yAxis: { ticks: 3, format: (value: number) => (Number.isInteger(value) ? count(value) : '') },
+		tooltip: {
+			hideTotal: true,
+			header: { format: (x: X) => named(x, 'full') },
+			item: { format: count }
+		}
+	};
 }

@@ -1,5 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
-import type { PgTable } from 'drizzle-orm/pg-core';
+import { and, asc, desc, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessGrantDocument,
@@ -22,12 +21,12 @@ import { closedByErasure } from '../access/erasure';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
-import { bucketOf, fillBuckets } from '../db/buckets';
+import { bucketOf, fillSeries } from '../db/buckets';
 import { bucketStarts } from '../../time-buckets';
 import type { AnalyticsWindow } from '../../analytics-types';
 import type { ScopeTier } from '../../access-types';
 
-export function windowStart(days: AnalyticsWindow, now = new Date()): Date {
+export function windowStart(days: number, now = new Date()): Date {
 	return new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 }
 
@@ -55,65 +54,139 @@ const titleOfDocument = () =>
 
 const documentOfEvent = sql`${document.id}::text = ${auditEvent.meta}->>'documentId'`;
 
+const DOWNLOADED = eq(auditEvent.action, 'document.downloaded');
+
+/** The event's own tier, since the document's can change after the download. */
+const GATED_DOWNLOAD = sql`${auditEvent.meta}->>'tier' <> 'public'`;
+
+const APPROVED = sql`${accessRequest.status} = 'approved'`;
+
+/** Needs `requester` joined. */
+const DENIED = sql`(${accessRequest.status} = 'denied' AND NOT ${closedByErasure})`;
+
+// postgres-js refuses a Date bound through a raw `sql` template.
+const instant = (date: Date) => sql`${date.toISOString()}::timestamptz`;
+
 export async function downloads(
 	db: Db,
 	days: AnalyticsWindow
-): Promise<{ publicCount: number; gatedCount: number; top: { slug: string; count: number }[] }> {
-	const since = windowStart(days);
-
-	const [[totals], top] = await Promise.all([
-		// The event's own tier, since the document's can change after the download.
-		db
-			.select({
-				publicCount: sql<number>`count(*) FILTER (WHERE ${auditEvent.meta}->>'tier' = 'public')::int`,
-				gatedCount: sql<number>`count(*) FILTER (WHERE ${auditEvent.meta}->>'tier' <> 'public')::int`
-			})
-			.from(auditEvent)
-			.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since))),
-
-		db
-			.select({
-				slug: documentKey,
-				count: sql<number>`count(*)::int`
-			})
-			.from(auditEvent)
-			.leftJoin(document, documentOfEvent)
-			.where(and(eq(auditEvent.action, 'document.downloaded'), gte(auditEvent.at, since)))
-			.groupBy(documentKey)
-			.orderBy(desc(sql`count(*)`))
-			.limit(10)
-	]);
-
-	return {
-		publicCount: totals?.publicCount ?? 0,
-		gatedCount: totals?.gatedCount ?? 0,
-		top
-	};
+): Promise<{ slug: string; count: number }[]> {
+	return db
+		.select({
+			slug: documentKey,
+			count: sql<number>`count(*)::int`
+		})
+		.from(auditEvent)
+		.leftJoin(document, documentOfEvent)
+		.where(and(DOWNLOADED, gte(auditEvent.at, windowStart(days))))
+		.groupBy(documentKey)
+		.orderBy(desc(sql`count(*)`))
+		.limit(10);
 }
 
-/** Requests and downloads per UTC day of the window; the first day holds only what the window does. */
+/** A day up to 30 days, a week beyond: ninety columns are too thin to read or to point at. */
+export function activityUnit(days: number): 'day' | 'week' {
+	return days > 30 ? 'week' : 'day';
+}
+
+/** Per UTC bucket of the window; the first bucket holds only what the window does. */
 export async function activity(db: Db, days: AnalyticsWindow, now = new Date()) {
 	const since = windowStart(days, now);
-	const perDay = (table: PgTable, at: AnyColumn, where?: SQL) =>
-		db
-			.select({ bucket: bucketOf(at, 'day'), count: sql<number>`count(*)::int` })
-			.from(table)
-			.where(and(gte(at, since), where))
-			.groupBy(sql`1`);
+	const unit = activityUnit(days);
 
 	const [requests, downloaded] = await Promise.all([
-		perDay(accessRequest, accessRequest.createdAt),
-		perDay(auditEvent, auditEvent.at, eq(auditEvent.action, 'document.downloaded'))
+		db
+			.select({
+				bucket: bucketOf(accessRequest.createdAt, unit),
+				approved: sql<number>`count(*) FILTER (WHERE ${APPROVED})::int`,
+				denied: sql<number>`count(*) FILTER (WHERE ${DENIED})::int`,
+				open: sql<number>`count(*) FILTER (WHERE NOT ${APPROVED} AND NOT ${DENIED})::int`
+			})
+			.from(accessRequest)
+			.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
+			.where(gte(accessRequest.createdAt, since))
+			.groupBy(sql`1`),
+		db
+			.select({
+				bucket: bucketOf(auditEvent.at, unit),
+				gated: sql<number>`count(*) FILTER (WHERE ${GATED_DOWNLOAD})::int`,
+				open: sql<number>`count(*) FILTER (WHERE NOT ${GATED_DOWNLOAD})::int`
+			})
+			.from(auditEvent)
+			.where(and(DOWNLOADED, gte(auditEvent.at, since)))
+			.groupBy(sql`1`)
 	]);
 
-	const starts = bucketStarts(since, now, 'day')!;
+	const starts = bucketStarts(since, now, unit)!;
 	return {
-		unit: 'day' as const,
-		requests: fillBuckets(starts, requests),
-		downloads: fillBuckets(starts, downloaded)
+		unit,
+		requests: fillSeries(starts, requests, { approved: 0, denied: 0, open: 0 }),
+		downloads: fillSeries(starts, downloaded, { gated: 0, open: 0 })
 	};
 }
 
+export type Headline = {
+	requests: number;
+	decided: number;
+	approved: number;
+	medianDecisionSeconds: number | null;
+	downloads: number;
+};
+
+/** The window and the window of the same length before it. */
+export async function headline(
+	db: Db,
+	days: AnalyticsWindow,
+	now = new Date()
+): Promise<{ current: Headline; previous: Headline }> {
+	const since = instant(windowStart(days, now));
+	const before = windowStart(days * 2, now);
+
+	const inWindow = (column: typeof accessRequest.createdAt | typeof auditEvent.at) => ({
+		current: sql`${column} >= ${since}`,
+		previous: sql`${column} < ${since}`
+	});
+	const requested = inWindow(accessRequest.createdAt);
+	const downloaded = inWindow(auditEvent.at);
+	const decided = sql`(${APPROVED} OR ${DENIED})`;
+	const waited = sql`extract(epoch FROM ${accessRequest.decidedAt} - ${accessRequest.createdAt})`;
+	const requestsIn = (period: SQL) => ({
+		requests: sql<number>`count(*) FILTER (WHERE ${period})::int`,
+		decided: sql<number>`count(*) FILTER (WHERE ${period} AND ${decided})::int`,
+		approved: sql<number>`count(*) FILTER (WHERE ${period} AND ${APPROVED})::int`,
+		medianDecisionSeconds: sql<
+			number | null
+		>`(percentile_cont(0.5) WITHIN GROUP (ORDER BY ${waited})
+			FILTER (WHERE ${period} AND ${decided}))::float8`
+	});
+
+	const [[current], [previous], [events]] = await Promise.all([
+		db
+			.select(requestsIn(requested.current))
+			.from(accessRequest)
+			.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
+			.where(gte(accessRequest.createdAt, before)),
+		db
+			.select(requestsIn(requested.previous))
+			.from(accessRequest)
+			.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
+			.where(gte(accessRequest.createdAt, before)),
+		db
+			.select({
+				current: sql<number>`count(*) FILTER (WHERE ${downloaded.current})::int`,
+				previous: sql<number>`count(*) FILTER (WHERE ${downloaded.previous})::int`
+			})
+			.from(auditEvent)
+			.where(and(DOWNLOADED, gte(auditEvent.at, before)))
+	]);
+
+	return {
+		current: { ...current!, downloads: events?.current ?? 0 },
+		previous: { ...previous!, downloads: events?.previous ?? 0 }
+	};
+}
+
+/** Of the requests submitted in the window, how far each got. */
 export async function funnel(
 	db: Db,
 	days: AnalyticsWindow
@@ -121,36 +194,118 @@ export async function funnel(
 	submitted: number;
 	verified: number;
 	approved: number;
-	denied: number;
-	granted: number;
+	downloaded: number;
 }> {
-	const since = windowStart(days);
+	const [row] = await db
+		.select({
+			submitted: sql<number>`count(*)::int`,
+			verified: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} <> 'unverified')::int`,
+			approved: sql<number>`count(*) FILTER (WHERE ${APPROVED})::int`,
+			// `actor_type` too: ids are only unique per actor type, and the index leads with it.
+			downloaded: sql<number>`count(*) FILTER (WHERE ${APPROVED} AND EXISTS (
+				SELECT 1 FROM ${auditEvent}
+				WHERE ${auditEvent.actorType} = 'requester'
+					AND ${auditEvent.actorId} = ${accessRequest.requesterId}::text
+					AND ${DOWNLOADED}
+					AND ${GATED_DOWNLOAD}
+					AND ${auditEvent.at} >= ${accessRequest.decidedAt}
+			))::int`
+		})
+		.from(accessRequest)
+		.where(gte(accessRequest.createdAt, windowStart(days)));
 
-	const [[requests], [grants]] = await Promise.all([
-		db
-			.select({
-				submitted: sql<number>`count(*)::int`,
-				verified: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} <> 'unverified')::int`,
-				approved: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'approved')::int`,
-				denied: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} = 'denied' AND NOT ${closedByErasure})::int`
-			})
-			.from(accessRequest)
-			// Left: an unverified request has no requester yet.
-			.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
-			.where(gte(accessRequest.createdAt, since)),
+	return row ?? { submitted: 0, verified: 0, approved: 0, downloaded: 0 };
+}
 
+/** Upper bounds in seconds; the last bin is everything slower. */
+export const DECISION_BINS = [3600, 4 * 3600, 86_400, 3 * 86_400, 7 * 86_400] as const;
+
+/** How long the window's decided requests waited from submission, and who decided them. */
+export async function decisions(
+	db: Db,
+	days: AnalyticsWindow
+): Promise<{ bins: number[]; byRule: number; byStaff: number }> {
+	const waited = sql`extract(epoch FROM ${accessRequest.decidedAt} - ${accessRequest.createdAt})`;
+	const rows = await db
+		.select({
+			bin: sql<number>`width_bucket(${waited}, ARRAY[${sql.raw(DECISION_BINS.join(', '))}]::numeric[])`,
+			// Null on a decided request means a rule decided it.
+			byRule: sql<number>`count(*) FILTER (WHERE ${accessRequest.decidedByStaffId} IS NULL)::int`,
+			count: sql<number>`count(*)::int`
+		})
+		.from(accessRequest)
+		.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
+		.where(
+			and(
+				gte(accessRequest.createdAt, windowStart(days)),
+				sql`${accessRequest.decidedAt} IS NOT NULL`,
+				sql`(${APPROVED} OR ${DENIED})`
+			)
+		)
+		.groupBy(sql`1`);
+
+	const bins = Array.from({ length: DECISION_BINS.length + 1 }, () => 0);
+	let byRule = 0;
+	let total = 0;
+	for (const row of rows) {
+		bins[row.bin] = row.count;
+		byRule += row.byRule;
+		total += row.count;
+	}
+	return { bins, byRule, byStaff: total - byRule };
+}
+
+/** Requests by UTC weekday (Monday first) and hour of submission. */
+export async function arrivals(db: Db, days: AnalyticsWindow): Promise<number[][]> {
+	const local = sql`${accessRequest.createdAt} AT TIME ZONE 'UTC'`;
+	const rows = await db
+		.select({
+			weekday: sql<number>`extract(isodow FROM ${local})::int`,
+			hour: sql<number>`extract(hour FROM ${local})::int`,
+			count: sql<number>`count(*)::int`
+		})
+		.from(accessRequest)
+		.where(gte(accessRequest.createdAt, windowStart(days)))
+		.groupBy(sql`1`, sql`2`);
+
+	const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
+	for (const row of rows) grid[row.weekday - 1]![row.hour] = row.count;
+	return grid;
+}
+
+/** Grants that began and grants that were revoked or lapsed, per bucket of the window. */
+export async function grantFlow(db: Db, days: AnalyticsWindow, now = new Date()) {
+	const since = windowStart(days, now);
+	const unit = activityUnit(days);
+	const sinceText = instant(since);
+	const nowText = instant(now);
+	// Revoked wins: a revoked grant's `expires_at` is a day it never reached.
+	const endedAt = sql`coalesce(${accessGrant.revokedAt}, ${accessGrant.expiresAt})`;
+
+	const [started, ended] = await Promise.all([
 		db
-			.select({ granted: sql<number>`count(*)::int` })
+			.select({ bucket: bucketOf(accessGrant.grantedAt, unit), count: sql<number>`count(*)::int` })
 			.from(accessGrant)
 			.where(gte(accessGrant.grantedAt, since))
+			.groupBy(sql`1`),
+		db
+			.select({
+				bucket: bucketOf(endedAt, unit),
+				count: sql<number>`count(*)::int`
+			})
+			.from(accessGrant)
+			.where(sql`${endedAt} >= ${sinceText} AND ${endedAt} <= ${nowText}`)
+			.groupBy(sql`1`)
 	]);
 
+	const endedBy = new Map(ended.map((row) => [row.bucket, row.count]));
+	const starts = bucketStarts(since, now, unit)!;
 	return {
-		submitted: requests?.submitted ?? 0,
-		verified: requests?.verified ?? 0,
-		approved: requests?.approved ?? 0,
-		denied: requests?.denied ?? 0,
-		granted: grants?.granted ?? 0
+		buckets: fillSeries(starts, started, { count: 0 }).map(({ start, count }) => ({
+			start,
+			started: count,
+			ended: endedBy.get(start) ?? 0
+		}))
 	};
 }
 

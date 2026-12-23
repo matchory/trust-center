@@ -35,6 +35,7 @@
 		params.set('to', days.to);
 		params.delete('before');
 		params.delete('after');
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		return goto(`?${params}`, { reset: false });
 	}
 
@@ -124,11 +125,11 @@
 				})}
 			>
 				<TimeColumns
-					buckets={frequency.buckets}
+					rows={frequency.buckets}
+					series={[{ key: 'count', label: m.admin_audit_frequency_events(), tone: 'accent' }]}
 					unit={frequency.unit}
 					locale={data.locale}
 					label={m.admin_audit_frequency_title()}
-					valueLabel={m.admin_audit_frequency_events()}
 					onpick={(bucket) => showBucket(bucket, frequency.unit)}
 					data-testid="audit-frequency"
 				/>

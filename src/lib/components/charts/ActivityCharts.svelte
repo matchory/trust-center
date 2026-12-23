@@ -1,50 +1,113 @@
 <script lang="ts">
 	import { formatCount } from '#lib/format.ts';
-	import type { BucketCount, BucketUnit } from '#lib/time-buckets.ts';
+	import type { ChartState } from 'layerchart';
+	import { ChartGroup } from 'layerchart';
+	import type { BucketUnit } from '#lib/time-buckets.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import ChartLegend from './ChartLegend.svelte';
+	import { seriesTotal, type Series, type SeriesRow } from './series';
+	import TimeArea from './TimeArea.svelte';
 	import TimeColumns from './TimeColumns.svelte';
 
 	let {
 		activity,
+		grants = null,
 		locale
 	}: {
-		activity: {
-			unit: BucketUnit;
-			requests: readonly BucketCount[];
-			downloads: readonly BucketCount[];
-		};
+		activity: { unit: BucketUnit; requests: readonly SeriesRow[]; downloads: readonly SeriesRow[] };
+		/** With grants the charts are stacked over one time axis; without, they sit side by side. */
+		grants?: readonly { start: string; started: number; ended: number }[] | null;
 		locale: string;
 	} = $props();
 
-	const total = (buckets: readonly BucketCount[]) =>
-		formatCount(
-			buckets.reduce((sum, bucket) => sum + bucket.count, 0),
-			locale
-		);
+	const REQUESTS: Series[] = [
+		{ key: 'approved', label: m.admin_dashboard_funnel_approved(), tone: 'accent' },
+		{ key: 'denied', label: m.admin_dashboard_funnel_denied(), tone: 'muted' },
+		{ key: 'open', label: m.admin_activity_undecided(), tone: 'quiet' }
+	];
+	const DOWNLOADS: Series[] = [
+		{ key: 'gated', label: m.admin_dashboard_downloads_gated(), tone: 'accent' },
+		{ key: 'open', label: m.admin_dashboard_downloads_public(), tone: 'tint' }
+	];
+	const GRANTS: Series[] = [
+		{ key: 'started', label: m.admin_insights_grants_started(), tone: 'accent' },
+		{ key: 'ended', label: m.admin_insights_grants_ended(), tone: 'muted' }
+	];
 
-	let series = $derived([
-		{ key: 'requests', label: m.admin_activity_requests(), buckets: activity.requests },
-		{ key: 'downloads', label: m.admin_activity_downloads(), buckets: activity.downloads }
-	]);
+	let grantRows = $derived(
+		grants?.map((row) => ({ ...row, ended: row.ended === 0 ? 0 : -row.ended })) ?? null
+	);
+
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	type Context = ChartState<any, any, any>;
+	let requestChart: Context | undefined = $state();
+	let downloadChart: Context | undefined = $state();
+	let grantChart: Context | undefined = $state();
+
+	const legend = (series: Series[], rows: readonly SeriesRow[]) =>
+		series.map(({ key, label, tone }) => ({
+			key,
+			label,
+			tone,
+			value: formatCount(seriesTotal(rows, key), locale)
+		}));
 </script>
 
-<div class="grid gap-6 md:grid-cols-2 [&>*]:min-w-0">
-	{#each series as entry (entry.key)}
-		<div>
-			<p class="flex items-baseline gap-2 text-sm text-ink-muted">
-				{entry.label}
-				<span class="text-lg text-ink tabular" data-testid="activity-total-{entry.key}">
-					{total(entry.buckets)}
-				</span>
-			</p>
+{#snippet heading(
+	label: string,
+	series: Series[],
+	rows: readonly SeriesRow[],
+	context: Context | undefined
+)}
+	<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+		<h3 class="text-sm font-medium text-ink">{label}</h3>
+		<ChartLegend items={legend(series, rows)} {context} />
+	</div>
+{/snippet}
+
+<!-- By index: the columns are placed by bucket start as text, the area by date. -->
+<ChartGroup series={false} pointer={{ match: 'index', tooltip: false }}>
+	<div class="grid gap-x-8 gap-y-6 [&>*]:min-w-0 {grantRows ? '' : 'md:grid-cols-2'}">
+		<div class="grid gap-2">
+			{@render heading(m.admin_activity_requests(), REQUESTS, activity.requests, requestChart)}
 			<TimeColumns
-				buckets={entry.buckets}
+				rows={activity.requests}
+				series={REQUESTS}
 				unit={activity.unit}
 				{locale}
-				label={entry.label}
-				valueLabel={entry.label}
-				data-testid="activity-{entry.key}"
+				label={m.admin_activity_requests()}
+				timeAxis={!grantRows}
+				bind:context={requestChart}
+				data-testid="activity-requests"
 			/>
 		</div>
-	{/each}
-</div>
+		<div class="grid gap-2">
+			{@render heading(m.admin_activity_downloads(), DOWNLOADS, activity.downloads, downloadChart)}
+			<TimeArea
+				rows={activity.downloads}
+				series={DOWNLOADS}
+				unit={activity.unit}
+				{locale}
+				label={m.admin_activity_downloads()}
+				timeAxis={!grantRows}
+				bind:context={downloadChart}
+				data-testid="activity-downloads"
+			/>
+		</div>
+		{#if grantRows}
+			<div class="grid gap-2">
+				{@render heading(m.admin_insights_grants(), GRANTS, grantRows, grantChart)}
+				<TimeColumns
+					rows={grantRows}
+					series={GRANTS}
+					unit={activity.unit}
+					{locale}
+					label={m.admin_insights_grants()}
+					diverging
+					bind:context={grantChart}
+					data-testid="activity-grants"
+				/>
+			</div>
+		{/if}
+	</div>
+</ChartGroup>

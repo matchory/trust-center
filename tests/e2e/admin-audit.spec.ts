@@ -189,7 +189,7 @@ test('the subject column reads as a sentence, in single-line rows', async ({ pag
 	await expect(subject).toContainText('meldete sich an');
 
 	// Between one line (up to 34px, by platform font) and a wrapped one (48px).
-	const row = page.locator('tbody tr').first();
+	const row = page.locator('tbody tr[data-testid^="audit-"]').first();
 	const box = await row.boundingBox();
 	expect(box!.height).toBeLessThan(40);
 });
@@ -216,7 +216,7 @@ test('an event made through an agent names the agent beside the person', async (
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/en/admin/audit?action=${action}`);
-	const row = page.locator('tbody tr').first();
+	const row = page.locator('tbody tr[data-testid^="audit-"]').first();
 	await expect(row).toContainText('through agent claude.ai');
 	await expect(row.getByTestId(/^audit-subject-/)).toContainText('(claude.ai)');
 	await expect(row.getByTestId(/^audit-subject-/)).toContainText('the agent of');

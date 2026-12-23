@@ -17,10 +17,30 @@ test('the dashboard renders its panels for an approver', async ({ page }) => {
 	await signInAsApprover(page);
 	await gotoAdmin(page, '/de/admin/insights');
 
-	await expect(page.getByRole('heading', { name: 'Downloads' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Von der Anfrage zum Zugang' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Am häufigsten angefragt' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Unternehmen' })).toBeVisible();
+	for (const name of [
+		'Aktivität',
+		'Von der Anfrage zum Zugang',
+		'Zeit bis zur Entscheidung',
+		'Wann Anfragen eingehen',
+		'Am häufigsten heruntergeladen',
+		'Am häufigsten angefragt',
+		'Unternehmen'
+	]) {
+		await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+	}
+	await expect(page.getByTestId('insights-requests')).toBeVisible();
+	await expect(page.getByTestId('activity-grants')).toBeVisible();
+	await expect(page.getByTestId('dashboard-funnel').locator('.lc-bar')).toHaveCount(4);
+
+	const arrivals = page.getByTestId('insights-arrivals');
+	await arrivals.locator('.lc-tooltip-rect').first().hover();
+	await expect(page.locator('.lc-tooltip-root')).toContainText(/\d{2}:00 UTC: \d+ Anfragen?/);
+
+	// Selecting a legend item leaves only its series drawn.
+	const requests = page.getByTestId('activity-requests');
+	await expect(requests.locator('.lc-bars')).toHaveCount(3);
+	await page.getByRole('button', { name: /^Abgelehnt/ }).click();
+	await expect(requests.locator('.lc-bars')).toHaveCount(1);
 });
 
 test('an admin sees the report link on a company page', async ({ page }) => {
