@@ -10,17 +10,7 @@ import { fakeRequestEvent } from '../helpers/request-event';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
 import { seedDocument, seedRequester } from '../setup/fixtures';
 
-/**
- * `serveDocumentFile` reaches for `getDb()`, `getConfig()` and `getStorage()` —
- * three lazy singletons that read `process.env` on first call — so the
- * environment has to be complete before the first call, not before the import.
- * That is what actually made this module look untestable: not the
- * `RequestEvent` (see tests/helpers/request-event.ts, which turned out to need
- * five fields), but three singletons reached for rather than passed in.
- *
- * Vitest runs integration files in isolated forks (`pool: 'forks'`,
- * `fileParallelism: false`), so owning `process.env` here affects no other file.
- */
+// The singletons read `process.env` on first call. Each file runs in its own fork.
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -46,7 +36,7 @@ async function seedFile(
 	const { documentFile } = await import('../../src/lib/server/db/schema');
 
 	const db = getDb();
-	const documentId = await seedDocument(db, { slug: `serve-${randomUUID()}`, tier });
+	const documentId = await seedDocument(db, { slug: `serve-${randomUUID()}`, tier, file: false });
 
 	const key = newStorageKey();
 	const stored = await getStorage().put(key, bytes ?? (await blankPdf(3)));
@@ -70,9 +60,6 @@ async function seedFile(
 }
 
 describe('the delivery span', () => {
-	// Spec §7.2 singled out this path because it *buffers*. The public tier
-	// streams and the gated tier buffers; both go through the same span, so the
-	// two are comparable in one query.
 	it('wraps the public stream, naming the tier and the stored size', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { fileId } = await seedFile('public');
@@ -92,16 +79,7 @@ describe('the delivery span', () => {
 		expectNoSensitiveAttributes(deliver[0]);
 	});
 
-	// The reason the span had to move up rather than stay on `stampPdf`: the
-	// stamp span covers the CPU cost of stamping and nothing else, so the
-	// storage read that precedes it — the thing §7.2 actually named — was
-	// invisible. Asserting that the watermark span is a *child* of the delivery
-	// span is what pins that: the difference between the two is the buffering.
-	//
-	// The recipient assertions ride along here rather than in a case of their
-	// own, because a separate case would run after `beforeEach` reset the
-	// exporter and would pass over an empty array — a vacuous shape that
-	// asserts nothing.
+	// The recipient checks sit here because `beforeEach` resets the exporter: alone they would see no spans.
 	it('encloses the watermark span on the gated path, so the buffering is measurable', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');
@@ -139,6 +117,8 @@ describe('the delivery span', () => {
 		);
 
 		expect(response.status).toBe(200);
+		// Read, so the download's slot is not held until its deadline.
+		await response.arrayBuffer();
 
 		const deliver = spans().find((span) => span.name === 'document deliver');
 		const watermark = spans().find((span) => span.name === 'document watermark');
@@ -147,14 +127,10 @@ describe('the delivery span', () => {
 		expect(watermark?.parentSpanContext?.spanId).toBe(deliver?.spanContext().spanId);
 		expect(deliver?.attributes['document.watermarked']).toBe(true);
 
-		// Spec §8: this is the path that holds a name, a company and an email.
 		expectNoSensitiveAttributes(deliver, 'Acme', 'A Holder');
 		expectNoSensitiveAttributes(watermark, 'Acme', 'A Holder');
 	});
 
-	// A row whose object is gone must still 404 rather than 500, and the span
-	// must close on that path — an open span leaks its context into whatever
-	// runs next.
 	it('ends the span when the stored object is missing', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');
@@ -175,7 +151,7 @@ describe('the delivery span', () => {
 
 		const deliver = spans().filter((span) => span.name === 'document deliver');
 		expect(deliver).toHaveLength(1);
-		expect(deliver[0]?.status.code).toBe(2); // SpanStatusCode.ERROR
+		expect(deliver[0]?.status.code).toBe(2);
 	});
 });
 
@@ -232,7 +208,6 @@ describe('a superseded file', () => {
 });
 
 describe('a stored file past the upload bound', () => {
-	// A file stored before uploads were bounded by what they inflate to (F-10).
 	it('fails the gated download, names the file, and records nothing', async () => {
 		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');
@@ -272,5 +247,105 @@ describe('a stored file past the upload bound', () => {
 			.where(and(eq(auditEvent.action, 'document.downloaded'), eq(auditEvent.subjectId, fileId)));
 		expect(events).toHaveLength(0);
 		expect(spans().find((span) => span.name === 'document watermark')).toBeUndefined();
+	});
+});
+
+describe('watermarked downloads at once', () => {
+	async function holder() {
+		const { getDb } = await import('../../src/lib/server/db/instance');
+		const { createGrant } = await import('../../src/lib/server/access/grants');
+		const db = getDb();
+		const { fileId, documentId } = await seedFile('request');
+		const requesterId = await seedRequester(db, { email: `busy-${randomUUID()}@acme.example` });
+		await createGrant(db, {
+			requesterId,
+			requestId: null,
+			documentIds: [documentId],
+			tiers: [],
+			groupIds: [],
+			termDays: 30,
+			expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+			acceptanceDueAt: null
+		});
+		return {
+			fileId,
+			requester: { id: requesterId, email: 'b@acme.example', name: 'B', company: 'Acme' }
+		};
+	}
+
+	async function get(
+		input: Awaited<ReturnType<typeof holder>>,
+		setHeaders?: (headers: Record<string, string>) => void
+	) {
+		const { serveDocumentFile } = await import('../../src/lib/server/delivery/serve');
+		return serveDocumentFile(
+			fakeRequestEvent({
+				params: { fileId: input.fileId },
+				locals: { locale: 'de', requester: input.requester },
+				// Its own address, so the hourly limit is not what refuses.
+				clientAddress: `198.51.100.${Math.floor(Math.random() * 250) + 1}`,
+				setHeaders
+			}),
+			{ tiers: ['request'], gated: true }
+		);
+	}
+
+	/** Whether every slot is free: a slot leaked by any path leaves one short. */
+	async function allFree(): Promise<boolean> {
+		const { STAMP_CONCURRENCY, claimStampSlot } =
+			await import('../../src/lib/server/delivery/serve');
+		const held = Array.from({ length: STAMP_CONCURRENCY }, () => claimStampSlot());
+		for (const release of held) release?.();
+		return held.every(Boolean);
+	}
+
+	it('answers 503 with a Retry-After while every slot is held, and serves again after', async () => {
+		const { STAMP_CONCURRENCY, claimStampSlot } =
+			await import('../../src/lib/server/delivery/serve');
+		const file = await holder();
+
+		const held = Array.from({ length: STAMP_CONCURRENCY }, () => claimStampSlot());
+		const headers: Record<string, string> = {};
+		try {
+			expect(held.every(Boolean)).toBe(true);
+			await expect(get(file, (set) => Object.assign(headers, set))).rejects.toMatchObject({
+				status: 503
+			});
+			expect(Number(headers['retry-after'])).toBeGreaterThan(0);
+		} finally {
+			for (const release of held) release?.();
+		}
+
+		const response = await get(file);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
+		expect(await allFree()).toBe(true);
+	});
+
+	it('lets nobody hold a slot by not reading what was stamped', async () => {
+		// One requester asking for more than every slot and reading none of it
+		// must not turn another requester's download into a 503.
+		const { STAMP_CONCURRENCY } = await import('../../src/lib/server/delivery/serve');
+		const hoarder = await holder();
+		const other = await holder();
+
+		const unread = [];
+		for (let slot = 0; slot <= STAMP_CONCURRENCY; slot++) unread.push(await get(hoarder));
+		expect(unread.map((response) => response.status)).toEqual(unread.map(() => 200));
+
+		const response = await get(other);
+		expect(response.status).toBe(200);
+		await response.arrayBuffer();
+		expect(await allFree()).toBe(true);
+
+		for (const held of unread) await held.body?.cancel();
+	});
+
+	it('frees its slot when the download is refused', async () => {
+		const file = await holder();
+
+		await expect(get({ ...file, fileId: randomUUID() })).rejects.toMatchObject({ status: 404 });
+
+		expect(await allFree()).toBe(true);
 	});
 });

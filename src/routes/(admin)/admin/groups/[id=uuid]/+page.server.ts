@@ -1,92 +1,150 @@
 import { error, fail, redirect } from '@sveltejs/kit';
+import { z } from 'zod';
 import { nameOf } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import {
 	deleteGroup,
+	existingDocumentIds,
 	getGroup,
-	groupSchema,
-	setGroupTranslations,
-	updateGroup
+	groupGrantCounts,
+	saveGroup
 } from '#lib/server/access/groups.ts';
 import { ScopeGroupInUse } from '#lib/server/access/scope.ts';
-import {
-	type AdminActionFailure,
-	duplicateFail,
-	invalidFail,
-	readTranslations
-} from '#lib/server/admin/actions.ts';
+import { type AdminActionFailure, readTranslations } from '#lib/server/admin/actions.ts';
+import { deletedDocumentNames, subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { pgErrorCode } from '#lib/server/db/errors.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
+import { changedIn } from '#lib/server/ops/adapters/form.ts';
+import { orderListField } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
 	const group = await getGroup(db, params.id);
 	if (!group) error(404, 'Group not found');
-	const templates = await listTemplates(db, getConfig().locales);
+	const { locales, defaultLocale } = getConfig();
+	const [templates, documents, grants, history] = await Promise.all([
+		listTemplates(db, locales),
+		listDocumentsForAdmin(db),
+		groupGrantCounts(db, params.id),
+		subjectHistory(db, 'access_group', params.id)
+	]);
+	const name = nameOf(group.names, locals.locale, defaultLocale) ?? group.slug;
 	return {
 		group,
-		breadcrumb: nameOf(group.names, locals.locale, getConfig().defaultLocale) ?? group.slug,
-		templates
+		name,
+		templates,
+		documents: documents.map((doc) => ({
+			id: doc.id,
+			slug: doc.slug,
+			tier: doc.tier,
+			titles: doc.titles
+		})),
+		grants,
+		history,
+		breadcrumb: name
 	};
 };
 
+const agreementInput = z.string().uuid().nullable();
+
 export const actions: Actions = {
-	saveMeta: async (event) => {
-		const form = await event.request.formData();
-		const parsed = groupSchema.safeParse({
-			slug: form.get('slug'),
-			position: form.get('position') ?? 0,
-			ndaTemplateId: form.get('ndaTemplateId') || null
-		});
-		if (!parsed.success) return invalidFail(parsed.error, 'slug');
+	save: async (event) => {
+		const form = await readForm(event.request);
+		const changed = changedIn(form);
+		const agreementChanged = changed((name) => name === 'ndaTemplateId');
+		const namesChanged = changed((name) => /^(name|description)\./.test(name));
+		const membersChanged = changed((name) => name === 'members');
 
-		let found: boolean;
-		try {
-			found = await updateGroup(getDb(), event.params.id, parsed.data, staffAct(event));
-		} catch (cause) {
-			// Renaming one group's slug onto another's is the same mistake as typing
-			// a taken one on the create form.
-			return duplicateFail(cause, 'slug');
-		}
-		// A form from a tab left open after the group was deleted changes nothing.
-		if (!found) error(404, 'Not found');
-		return { saved: true };
-	},
-
-	saveTranslations: async (event) => {
-		const read = readTranslations(await event.request.formData(), getConfig().locales, {
-			required: ['name'],
-			optional: ['description']
-		});
-		if ('missing' in read) return fail<AdminActionFailure>(400, read.missing);
-
-		const values = new Map(
-			[...read.values].map(([locale, entry]) => [
-				locale,
-				{ name: entry.name!, description: entry.description ?? null }
-			])
+		const agreement = agreementInput.safeParse(form.get('ndaTemplateId') || null);
+		if (!agreement.success) return fail<AdminActionFailure>(400, { field: 'ndaTemplateId' });
+		// Compared with what the choice started from, so a change made in a document's own editor
+		// meanwhile stays.
+		const members = orderListField.safeParse(
+			(form.has('_members_noscript')
+				? form.getAll('members_noscript')
+				: form.getAll('members')
+			).map(String)
 		);
-		if (!(await setGroupTranslations(getDb(), event.params.id, values, staffAct(event)))) {
-			error(404, 'Not found');
+		const loaded = orderListField.safeParse(form.getAll('_membersLoaded').map(String));
+		if (!members.success || !loaded.success) {
+			return fail<AdminActionFailure>(400, { field: 'members' });
 		}
-		return { saved: true };
+
+		const db = getDb();
+		const stale = () =>
+			fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });
+		const expected = String(form.get('expectedUpdatedAt') ?? '');
+		// `saveGroup` checks the version again under its lock; at that version these names still hold.
+		const group = await getGroup(db, event.params.id);
+		if (!group) error(404, 'Group not found');
+		if (group.updatedAt.toISOString() !== expected) return stale();
+
+		const read = readTranslations(
+			form,
+			getConfig().locales,
+			{ required: ['name'], optional: ['description'] },
+			Object.keys(group.names)
+		);
+		if (namesChanged && 'missing' in read) return fail<AdminActionFailure>(400, read.missing);
+		const renamed = namesChanged && 'values' in read ? [...read.values] : [];
+		const now = new Set(members.data);
+		const before = new Set(loaded.data);
+
+		let outcome: Awaited<ReturnType<typeof saveGroup>>;
+		try {
+			outcome = await saveGroup(
+				db,
+				event.params.id,
+				{
+					expectedUpdatedAt: expected,
+					ndaTemplateId: agreementChanged ? agreement.data : undefined,
+					texts: new Map(
+						renamed.map(([locale, values]) => [
+							locale,
+							{ name: values.name!, description: values.description ?? null }
+						])
+					),
+					members: membersChanged
+						? {
+								add: members.data.filter((id) => !before.has(id)),
+								remove: loaded.data.filter((id) => !now.has(id))
+							}
+						: { add: [], remove: [] }
+				},
+				staffAct(event)
+			);
+		} catch (cause) {
+			if (pgErrorCode(cause) === '23503') {
+				return fail<AdminActionFailure>(400, { field: 'ndaTemplateId' });
+			}
+			throw cause;
+		}
+		if (outcome === 'missing') error(404, 'Group not found');
+		if (outcome === 'stale') return stale();
+
+		const sent = [...new Set(members.data)];
+		const existing = new Set(await existingDocumentIds(db, sent));
+		const gone = await deletedDocumentNames(
+			db,
+			sent.filter((id) => !existing.has(id))
+		);
+		return { saved: true, gone: [...gone.values()] };
 	},
 
 	remove: async (event) => {
-		let found: boolean;
 		try {
-			found = await deleteGroup(getDb(), event.params.id, staffAct(event));
+			await deleteGroup(getDb(), event.params.id, staffAct(event));
 		} catch (cause) {
-			// A grant still names this group, and deleting it would silently
-			// narrow that grant. The operator revokes or re-scopes first.
 			if (cause instanceof ScopeGroupInUse)
-				return fail<AdminActionFailure>(409, { field: 'group', message: 'in_use' });
+				return fail<AdminActionFailure>(409, { field: 'id', message: 'precondition' });
 			throw cause;
 		}
-		if (!found) error(404, 'Group not found');
 
 		redirect(303, localizePath('/admin/groups', event.locals.locale));
 	}

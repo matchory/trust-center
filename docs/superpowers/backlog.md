@@ -50,6 +50,30 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
+  (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
+  `refuseEmptied` in `agreements.ts` for a version's text), because it
+  used to be dropped under a "saved"; nothing else can take a language off an item, in the console,
+  over MCP or in the JSON API. What to do: a removal of its own on the language tab, behind a
+  confirmation, over an operation per type. On a published item it changes what a visitor in that
+  language reads (the fallback, labelled as one), and a removed default-locale name can take a
+  document category off the page, so for an agent it waits for the person.
+
+- **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
+  day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with
+  the deadline, but reads the mapping, the version in force and the acceptance scope as they are when
+  it runs, at most one `grants:remind` run (6 hours) after the deadline. If an operator publishes a
+  new version, moves a group to another agreement or narrows the scope in between, a grant accepted
+  in time is closed; if they take the agreement away, one never accepted starts. Decided 2026-12-22:
+  none of the three keeps a history to read. What to do, if it ever matters: record the verdict's
+  inputs when the deadline passes, or activate at acceptance for everybody a colleague's acceptance
+  covers.
+
+- **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
+  waiver is a choice on the decision (`src/lib/server/access/decide.ts`); a live grant that owes
+  an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
+  request.
+
 ---
 
 ## Deferred by design
@@ -145,10 +169,6 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
-  - **`NO-ROLE-NEW-SUBJECT` — a refused sign-in under a new IdP subject finds no row.** When the
-    IdP issues a new `sub` for the same address, the `no_role` refusal looks the row up by subject,
-    finds nothing, and leaves `last_login_at` set: Claude can auto-connect the old row until the
-    sign-in window lapses.
   - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
     spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
     needs RFC 7591.
@@ -158,10 +178,10 @@ The specs they cite are not in the repository; the entry is the record.
   - **`INVITE-WAIVERS` — "agreement already on file".** A record of a company's paper agreement and
     a rule for when it satisfies a requirement. It changes how access is decided, so it needs its own
     spec (portal design spec §1, §13).
-  - **`CONSOLE-GUIDED-FLOWS` — the admin forms reworked for non-technical staff.** Not designed yet;
-    it also decides whether the console adopts the product typeface. Carries the portal reviews'
-    leftovers: over-long settings hints, no per-field "what a visitor sees" on the typeface inputs,
-    and posture statements' guided treatment.
+  - **`CONSOLE-GUIDED-FLOWS` — what the console redesign left of it.** The admin forms are reworked:
+    one editor per type with a rail that says what visitors see, sectioned lists, and posture
+    statements among them. Left: over-long settings hints, a short note per typeface input on what a
+    visitor sees, and whether the console adopts the product typeface, which is the owner's to decide.
   - **`REDESIGN-DEFERRED-SURFACES` — global search, the notification bell, staff last-sign-in,
     requester withdrawal.** Four phases, none with a data model; an inert search box would be a
     promise the console does not keep.
@@ -180,6 +200,86 @@ The specs they cite are not in the repository; the entry is the record.
 
 Kept with the date and the evidence, so the backlog records what was once considered — and so the
 next reader does not re-verify what has been verified.
+
+### Closed 2026-12-22
+
+**`DOCUMENT-DATE-ON-REGROUP` — a document's groups no longer date it on the portal.**
+`document.content_changed_at` (migration `0065`) is the date the home page, the access page and
+"last updated" show. Texts, files, category, address, tier and status move it; group membership
+moves only `updated_at`, the version an open editor saves against.
+
+**`AGREEMENT-TEXT-LOCK` — a version's text is fixed once it is published, not only once accepted.**
+Decided by the owner. `agreements.set_body` refuses a published version for the console, agents and
+API clients alike (`precondition`, `body`, `published`), so nothing about a text waits for a person
+any more, and `setVersionBody` refuses it under the version's row lock. A correction is a new
+version, which everybody accepts again; the publish question and the agent's request say so. This
+replaces what "Operations phase 2" below says about the text of a published, unaccepted version. The
+Agents page still shows the proposed text of a request stored before the upgrade; that display can
+go one release later.
+
+**`DESIGN-PASS-LEFTOVERS` — the six things the visual pass left to decide.** Decided with the owner:
+- **Sign-in page.** The steps of an access request stand beside the request form, below the sign-in.
+- **A held-back document** still says "Not available right now". A note under the list now says what
+  that means, that nothing is asked of the reader, and whom to write to when a contact address is
+  set. It does not say why: that is the operator's own affair.
+- **An unmatched address** keeps the portal's navigation and languages: the root layout loads what
+  the header is drawn from (`portalShell`) when `route.id` is null. An unknown address under
+  `/admin` keeps the bare page, signed in or out.
+- **The request form** puts "Everything" first, then the documents as compact rows under their
+  category's name, each summary cut to a line. Nothing is folded away.
+- **An agent's pending change** is described in every compiled language. `describe` takes the
+  locale, `sentences` (`ops/sentences.ts`) renders each one when the request is stored, and
+  `pending_action.descriptions` (migration 0064) holds all but English. Stored as sentences rather
+  than message keys: a key would name nothing once an upgrade renamed the message. A request from
+  before the migration reads in English, and so does everything an agent sees.
+- **Console lists** stack each row below 640 px (`STACKED` in `admin/table.ts`), in both shared
+  tables. The header row goes with it, so a list on a phone has no sorting; the columns a list hides
+  on narrow screens stay hidden.
+
+**`REFUSED-NON-SECTION` — a refused company page or access report is named.** `refuseRole` sends the
+route id without its parameters, and the refusal page looks it up in `REFUSED_PAGES`
+(`admin/refusal.ts`) as well as in `ADMIN_SECTIONS`. Only a key of either is ever worded.
+
+**`DOCUMENT-DELETE-CASCADE-RACE` — the deadlock is reproduced and gone.** `lockDocumentForDelete`
+reads the links again under the document's lock and starts over, from a savepoint, when one is new.
+`posture-lock-order.test.ts` holds it: without the second read it fails with 40P01.
+
+**`AGREEMENT-OWED-VS-GATE` — what a grant owes now follows the current mapping, everywhere.**
+Decided with the owner: "the current mapping wins". `owedAgreements` (`access/grants.ts`) gives
+what each grant owes now: every agreement its covered documents currently require (`proposeFrom`
+over their groups and the current default), less the agreements waived on that grant. It shares
+`currentRequirements` with the download gate (`narrowByAgreements`), so both run the one
+derivation.
+- Readers changed: `outstandingAgreements`, `agreementOwed`, `blockedGrants` and
+  `activateGrants`. An inert grant now activates on accepting the agreement its documents require
+  today. `/access` also runs activation, for a grant whose documents stopped asking for anything.
+- The `required` rows in `access_grant_nda` stay as the record of the decision; nothing reads them
+  to decide any more. The console's grant page heads them "Agreements when it was decided".
+- `waived` rows still decide: a waiver holds wherever the mapping asks for the agreement it
+  waived. A newly required agreement only narrows access, as the gate's comment requires.
+- Tests: `agreement-owed-live.test.ts` covers a group moved to another agreement after the
+  decision (the list, the accept check, activation, the blocked badge and the gate agree) and a
+  waiver under both mappings. Fixtures that recorded a requirement with no document behind it now
+  put one behind it (`gateGrantBehind`).
+- A grant that can deliver nothing right now (its documents unpublished, or at the NDA tier with no
+  default agreement) owes nothing either, and is told apart: its term does not start, and
+  `grants:remind` sends no mail about it, does not close it and moves its deadline on
+  (`postponeUnaskedDeadlines`). The job also starts the grants that stopped owing anything. Each
+  start is an `access_grant.activated` event, and one the job makes is mailed. A published document
+  without a file still asks for its agreement, but starts no term.
+- An agreement with no version in force is asked of nobody: no to-do, no link, no reminder. The
+  documents behind it show as not available right now, and the console says "Blocked".
+- A passed deadline is judged by when each agreement was accepted (`waitingVerdict` in
+  `nda/waiting.ts`): accepted in time, the grant starts whenever that is noticed; an agreement that
+  could be accepted and was not, in time, closes it; otherwise the deadline moves on.
+
+### Closed 2026-12-21
+
+**`NO-ROLE-NEW-SUBJECT` — a refusal under a new IdP subject closes the address's row.** When no row
+has the subject, the `no_role` refusal ends the sessions and agents of the one row an assertion
+exchange would find for the address, on the exchange's terms (`exchangeAddress`, exactly one row,
+the grant offered), and never for an address the IdP marks as unverified. Test:
+`auth-callback-agents.test.ts` (under a new subject, and the cases that close nothing).
 
 ### Closed 2026-12-20
 

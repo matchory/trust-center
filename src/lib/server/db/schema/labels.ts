@@ -2,29 +2,15 @@ import { sql } from 'drizzle-orm';
 import { check, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { servicePrincipal } from './service-principals';
 
-/**
- * An operator-defined label an external system may assert against a domain
- * (spec §4). Rows, not free text: the API may only assert a key that already
- * exists, because a client scoped to a set of labels can reach every label the
- * moment naming a new one creates it.
- */
+/** Created by staff only: a client naming new labels would defeat its label scope. */
 export const label = pgTable('label', {
 	id: uuid('id').primaryKey().defaultRandom(),
 	key: text('key').notNull().unique(),
+	name: text('name').notNull(),
 	description: text('description'),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
-/**
- * A fact: this domain pattern carries this label, asserted by this API client.
- *
- * `pattern` reuses `RULE_PATTERN` and `patternMatches` from
- * `access/rules.ts` verbatim (spec §5.1) — one implementation of "does this
- * domain match this pattern", not two that drift.
- *
- * `asserted_by` survives the client being disabled: a fact outlives the
- * integration that wrote it, which is exactly why spec §9 gives staff a delete.
- */
 export const domainLabel = pgTable(
 	'domain_label',
 	{
@@ -32,9 +18,7 @@ export const domainLabel = pgTable(
 		pattern: text('pattern').notNull(),
 		labelId: uuid('label_id')
 			.notNull()
-			// Cascade, unlike the rule reference: a fact is re-assertable state a
-			// CRM owns, so a label's removal removing its facts loses nothing an
-			// operator authored. A rule is policy, and deleting one silently would.
+			// Cascade, unlike a rule's label: a fact can be asserted again.
 			.references(() => label.id, { onDelete: 'cascade' }),
 		assertedBy: uuid('asserted_by')
 			.notNull()
@@ -43,20 +27,12 @@ export const domainLabel = pgTable(
 	},
 	(table) => [
 		unique('domain_label_pattern_label_unique').on(table.pattern, table.labelId),
-		// The lookup matches stored patterns by equality against lowercase
-		// candidates (`candidatePatterns`), so a row in any other spelling would
-		// stop matching without a word. The writer normalises; this refuses what
-		// did not come through it.
+		// Lookups compare against lowercase candidates, so another spelling would silently never match.
 		check('domain_label_pattern_normal', sql`${table.pattern} = lower(btrim(${table.pattern}))`)
 	]
 );
 
-/**
- * Which labels an API client may assert (spec §5.3). Without this bound, declarative
- * sync and scoped clients contradict each other: a client scoped to `customer`
- * sending the full set for a domain would retract `partner`, a label it was
- * explicitly not trusted with.
- */
+/** Also bounds what a sync may retract, so a client cannot remove labels it is not trusted with. */
 export const servicePrincipalLabel = pgTable(
 	'service_principal_label',
 	{

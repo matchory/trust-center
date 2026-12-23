@@ -8,18 +8,8 @@ import { and, desc, eq, gt, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oauth/assertion';
+import { dbModules } from '../helpers/ops';
 
-/**
- * The authorization server's HTTP surface (operations spec §Identity and
- * OAuth), called as SvelteKit calls it. The client is seeded with a cached
- * metadata document, so nothing here fetches from the network; the fetch and
- * its guard are `oauth-clients.test.ts`'s.
- *
- * Both agent switches are on here, because `agentResources()` lists only the
- * resources whose switch is on and the cases below ask for each. The hooks'
- * gate is `agent-surface.test.ts`'s and `origin.spec.ts`'s: the handlers are
- * called directly beneath it.
- */
 const BASE = 'https://trust.example.com';
 
 beforeAll(async () => {
@@ -34,17 +24,11 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
 		API_ENABLED: 'true',
-		// Required beside a trusted issuer, which `withIssuers` sets.
+		// Required beside a trusted issuer.
 		AGENT_EMAIL_DOMAINS: 'example.com',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'oauth-endpoints-'))
 	});
 });
-
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
 
 const clientIdUrl = `https://agent-${randomUUID().slice(0, 8)}.example/oauth/client.json`;
 const REDIRECT = 'http://127.0.0.1:53682/callback';
@@ -52,7 +36,7 @@ const staff: string[] = [];
 let clientRowId: string;
 
 beforeAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const [row] = await db
 		.insert(schema.oauthClient)
 		.values({
@@ -67,7 +51,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const grants = await db
 		.select({ id: schema.oauthGrant.id })
 		.from(schema.oauthGrant)
@@ -139,10 +123,7 @@ function authorizeQuery(overrides: Record<string, string | null> = {}) {
 const CLAUDE_ISSUER = 'https://identity.anthropic.com/issuers/test';
 const JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 
-/**
- * Config is read once per process, so a case that needs a trusted issuer (or
- * none) sets the variable and re-imports the route under a fresh module graph.
- */
+/** Config is read once per process, hence the fresh module graph. */
 async function withIssuers<T>(issuers: string, run: () => Promise<T>): Promise<T> {
 	const before = process.env.AGENT_TRUSTED_ISSUERS;
 	process.env.AGENT_TRUSTED_ISSUERS = issuers;
@@ -156,7 +137,6 @@ async function withIssuers<T>(issuers: string, run: () => Promise<T>): Promise<T
 	}
 }
 
-/** As `withIssuers`: config is read once, so the switches are set before a fresh import. */
 async function withSwitches<T>(mcp: string, api: string, run: () => Promise<T>): Promise<T> {
 	const before = { mcp: process.env.MCP_ENABLED, api: process.env.API_ENABLED };
 	process.env.MCP_ENABLED = mcp;
@@ -296,7 +276,6 @@ describe('/auth/oauth/authorize', () => {
 		expect(new URL(location!).searchParams.get('error')).toBe('invalid_target');
 	});
 
-	// A grant names one resource; a token good at both would cost both when lost.
 	it('authorize naming two resources is refused', async () => {
 		const params = new URLSearchParams(authorizeQuery());
 		params.append('resource', `${BASE}/api/v2`);
@@ -304,8 +283,6 @@ describe('/auth/oauth/authorize', () => {
 		expect(new URL(location!).searchParams.get('error')).toBe('invalid_target');
 	});
 
-	// Unauthenticated, and each call can make this server fetch a document on a
-	// stranger's behalf: an address gets a bounded number a minute.
 	it('refuses an address past its per-minute allowance with 429', async () => {
 		const { GET } = await import('../../src/routes/auth/oauth/authorize/+server');
 		const { AUTHORIZE_LIMIT_PER_MINUTE } = await import('../../src/lib/server/oauth/authorize');
@@ -341,7 +318,7 @@ describe('/auth/oauth/token', () => {
 	}
 
 	async function code(resource = `${BASE}/mcp`) {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { createGrant } = await import('../../src/lib/server/oauth/grants');
 		const { issueCode } = await import('../../src/lib/server/oauth/tokens');
 		const staffId = await seedStaff(db);
@@ -373,8 +350,6 @@ describe('/auth/oauth/token', () => {
 		expect(body).toMatchObject({ token_type: 'Bearer', expires_in: 900 });
 	});
 
-	// RFC 8707 §2.2 makes the parameter optional; a default of either resource
-	// would refuse every client of the other.
 	it('a code for the JSON API is exchanged without repeating its resource', async () => {
 		const { status } = await token({
 			grant_type: 'authorization_code',
@@ -386,8 +361,6 @@ describe('/auth/oauth/token', () => {
 		expect(status).toBe(200);
 	});
 
-	// The refresh path takes the same default, and a client that left it out of
-	// the exchange will leave it out here too.
 	it('a JSON API refresh token is redeemed without repeating its resource', async () => {
 		const first = await token({
 			grant_type: 'authorization_code',
@@ -403,11 +376,11 @@ describe('/auth/oauth/token', () => {
 		});
 		expect(status).toBe(200);
 
-		const { db } = await modules();
-		const { verifyAccessToken } = await import('../../src/lib/server/oauth/tokens');
+		const { db } = await dbModules();
+		const { verifyAgentToken } = await import('../../src/lib/server/http/agent-auth');
 		const { access_token } = body as { access_token: string };
-		await expect(verifyAccessToken(db, access_token, `${BASE}/api/v2`)).resolves.toBeDefined();
-		await expect(verifyAccessToken(db, access_token, `${BASE}/mcp`)).rejects.toMatchObject({
+		await expect(verifyAgentToken(db, access_token, `${BASE}/api/v2`)).resolves.toBeDefined();
+		await expect(verifyAgentToken(db, access_token, `${BASE}/mcp`)).rejects.toMatchObject({
 			code: 'invalid_token'
 		});
 	});
@@ -449,7 +422,6 @@ describe('/auth/oauth/token', () => {
 			)
 		).toMatchObject({ status: 400, body: { error: 'invalid_target' } });
 
-		// The code is still good for the request that names one.
 		expect(
 			await token({
 				grant_type: 'authorization_code',
@@ -482,8 +454,6 @@ describe('/auth/oauth/token', () => {
 		});
 	});
 
-	// The bare 401 is the client credentials grant's alone: this grant has one
-	// fixed client, so its reason gives nothing away and is the operator's only clue.
 	it('jwt-bearer for another client is 400 invalid_client with its reason', async () => {
 		await withIssuers(CLAUDE_ISSUER, async () => {
 			expect(
@@ -495,8 +465,6 @@ describe('/auth/oauth/token', () => {
 		});
 	});
 
-	// Refused by the route, before the exchange decodes anything: the exchange's
-	// own refusal of the same assertion is `invalid_grant`.
 	it('an assertion over the length cap is invalid_request before it is read', async () => {
 		await withIssuers(CLAUDE_ISSUER, async () => {
 			const assertion = `${'a'.repeat(MAX_ASSERTION_LENGTH)}.b.c`;
@@ -558,7 +526,7 @@ describe('/auth/oauth/token: client credentials', () => {
 	const ADDRESS = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
 
 	afterAll(async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 		if (principals.length > 0) {
 			await db
@@ -580,7 +548,7 @@ describe('/auth/oauth/token: client credentials', () => {
 	});
 
 	async function withSecret(scopes: ('content:read' | 'content:write')[] = ['content:read']) {
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { addSecretCredential, createPrincipal } =
 			await import('../../src/lib/server/service-principals/store');
 		const staffId = await seedStaff(db);
@@ -702,11 +670,10 @@ describe('/auth/oauth/token: client credentials', () => {
 	});
 
 	it('refuses a principal its 61st token in an hour, and no other principal', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { consumeRateLimit, rateLimitKey } = await import('../../src/lib/server/ratelimit');
 		const p = await withSecret();
 		const other = await withSecret();
-		// Fifty-nine issued already: the sixtieth is the last the hour admits.
 		await consumeRateLimit(db, {
 			key: rateLimitKey('sp-issue:principal', p.id),
 			limit: 60,
@@ -751,8 +718,7 @@ describe('/auth/oauth/token: client credentials', () => {
 		const p = await withSecret();
 		for (const name of ['client_secret', 'client_assertion', 'client_assertion_type']) {
 			const body = new URLSearchParams(grant(p));
-			// For the assertion fields, the only authentication offered: with the
-			// secret beside them the request would be refused for carrying two.
+			// Two authentications in one request would be refused for that.
 			if (name !== 'client_secret') {
 				body.delete('client_secret');
 				body.append(name, 'first');
@@ -815,11 +781,8 @@ describe('/auth/oauth/revoke', () => {
 		expect(status).toBe(200);
 	});
 
-	// RFC 7009 §2.2.1: a 200 tells the client its token is gone and it may
-	// forget it. Said when the database could not be asked, that is a token
-	// still live that nobody will revoke again.
 	it('a fault is a 503, not a 200 that says the token is revoked', async () => {
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
 		const select = vi.spyOn(db, 'select').mockImplementationOnce(() => {
 			throw new Error('connection lost');
@@ -845,13 +808,6 @@ describe('/auth/oauth/revoke', () => {
 	});
 });
 
-/**
- * What the token and revocation endpoints leave in the audit log: a code
- * exchanged, tokens renewed, either refused, and a connection its client ended,
- * each with the address and client it came from. Refusals are recorded only
- * for a code or token this server issued, and a bounded number per grant, so
- * nobody without one can write to a log that cannot be pruned.
- */
 describe('the audit trail of the token endpoints', () => {
 	const UA = 'agent-cli/1.0';
 
@@ -872,7 +828,7 @@ describe('the audit trail of the token endpoints', () => {
 	}
 
 	async function grantWithCode() {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { createGrant } = await import('../../src/lib/server/oauth/grants');
 		const { issueCode } = await import('../../src/lib/server/oauth/tokens');
 		const staffId = await seedStaff(db);
@@ -911,7 +867,7 @@ describe('the audit trail of the token endpoints', () => {
 		});
 
 	async function events(grantId: string, action: string) {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		return db
 			.select()
 			.from(schema.auditEvent)
@@ -936,7 +892,6 @@ describe('the audit trail of the token endpoints', () => {
 			ua: UA,
 			meta: { clientHost: new URL(clientIdUrl).host }
 		});
-		// Nothing a token could be read out of.
 		const tokens = body as { access_token: string; refresh_token: string };
 		const written = JSON.stringify({ ...recorded, seq: undefined });
 		for (const secret of [code, tokens.access_token, tokens.refresh_token, verifier]) {
@@ -998,7 +953,7 @@ describe('the audit trail of the token endpoints', () => {
 			'sign_in_lapsed'
 		]
 	])('records a renewal refused for %s', async (_name, change, reason) => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { staffId, grantId, code } = await grantWithCode();
 		const first = (await exchange(code)).body as { refresh_token: string };
 		await db.update(schema.staffUser).set(change).where(eq(schema.staffUser.id, staffId));
@@ -1011,9 +966,6 @@ describe('the audit trail of the token endpoints', () => {
 		expect(await events(grantId, 'oauth_grant.token_refreshed')).toHaveLength(0);
 	});
 
-	// The grace period answers a spent token once more. Who was answered is
-	// what an auditor asks if it was not the client, so the event carries where
-	// the request came from, in its own columns and nowhere else.
 	it('records the second set of a twice-used refresh token with where it was asked from', async () => {
 		const { grantId, code } = await grantWithCode();
 		const first = (await exchange(code)).body as { refresh_token: string };
@@ -1026,9 +978,6 @@ describe('the audit trail of the token endpoints', () => {
 		expect(recorded[0]!.meta).toEqual({ clientHost: new URL(clientIdUrl).host });
 	});
 
-	// A third presentation is refused and the connection kept: a burst from one
-	// client, most likely. Refused in silence it would be the one refusal of
-	// this endpoint that leaves no trace.
 	it('records a refresh token presented a third time inside the grace period', async () => {
 		const { grantId, code } = await grantWithCode();
 		const first = (await exchange(code)).body as { refresh_token: string };
@@ -1051,8 +1000,6 @@ describe('the audit trail of the token endpoints', () => {
 		expect(await events(grantId, 'oauth_grant.revoked')).toHaveLength(0);
 	});
 
-	// A client that keeps retrying a refusal it will always get must not fill a
-	// log that is never pruned.
 	it('stops recording a grant’s refusals past five in an hour', async () => {
 		const { grantId, code } = await grantWithCode();
 
@@ -1064,7 +1011,7 @@ describe('the audit trail of the token endpoints', () => {
 	});
 
 	it('records nothing for a code this server never issued', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const [before] = await db
 			.select({ seq: schema.auditEvent.seq })
 			.from(schema.auditEvent)

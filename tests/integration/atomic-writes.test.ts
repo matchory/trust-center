@@ -32,14 +32,6 @@ import { useTestConfig } from '../helpers/config';
 import { queuedMailCleanup } from '../helpers/db';
 import { failingInsert } from '../helpers/failing-insert';
 
-/**
- * A write and what it owes — its mail, its event — commit together or not at
- * all. Each case fails the one step after the write and asserts the write is
- * gone with it: queued after the commit, a decision stood with nobody told and
- * its retry refused as already decided; recorded after the commit, a change
- * stood with nothing in the log to say who made it.
- */
-
 const STAFF_ADDRESS = 'staff@atomic.example';
 
 let db: Db;
@@ -194,8 +186,7 @@ describe('a write whose mail cannot be queued', () => {
 		const verify = (handle: Db) =>
 			verifyRequest(handle, { token: magicLinkToken, ip: null, ua: null, locale: 'de' });
 
-		// The staff notification is the mail that fails here: the request is one
-		// no rule decides, so it waits for a person.
+		// The mail that fails here is the staff notification.
 		await expect(verify(failingInsert(db, outboundEmail))).rejects.toThrow();
 		const [row] = await db.select().from(accessRequest).where(eq(accessRequest.id, requestId));
 		expect(row!.status).toBe('unverified');
@@ -245,7 +236,6 @@ describe('a console write whose event cannot be recorded', () => {
 		const id = await createRule(db, rule, by());
 		expect(await events(id, 'access_rule.created')).toHaveLength(1);
 
-		// A second delete finds nothing, and records nothing.
 		expect(await deleteRule(db, id, by())).toBe(true);
 		expect(await deleteRule(db, id, by())).toBe(false);
 		expect(await events(id, 'access_rule.deleted')).toHaveLength(1);
@@ -294,11 +284,7 @@ describe('a console write whose event cannot be recorded', () => {
 describe('two of the same write at once', () => {
 	const by = () => ({ staffId });
 
-	/**
-	 * Runs `writes` while another transaction holds `row` locked, then lets go:
-	 * both writes have read before either can write, which is the interleaving a
-	 * double submit only sometimes produces.
-	 */
+	/** Holds the row, so both writes have read before either can write. */
 	async function racing<T>(lockRow: (tx: Db) => Promise<unknown>, writes: () => Promise<T>[]) {
 		let release!: () => void;
 		let locked!: () => void;

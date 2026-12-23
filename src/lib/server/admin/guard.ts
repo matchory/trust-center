@@ -1,19 +1,29 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect, type RequestEvent } from '@sveltejs/kit';
+import { localizePath } from '../../i18n/locale';
 
-/**
- * The admin-only gate, in one place. Three surfaces need it — the audit log,
- * integrations and API clients — and each has its own reason and its own
- * message, but the role test and the narrowing that follows it are the same
- * every time. Three copies of a role test is how one of them comes to be
- * forgotten, and a fourth admin-only surface must not have to rediscover that
- * `locals.staff` is only non-null after the check.
- *
- * The message stays the caller's: refusing with the reason this particular
- * surface is restricted is what makes a 403 answerable.
- */
 export function requireAdminRole(locals: App.Locals, message: string): { id: string } {
 	if (locals.staff?.role !== 'admin') {
 		error(403, message);
 	}
 	return { id: locals.staff.id };
+}
+
+/** The staff cookie is `SameSite=Lax`: a link on another site would record an export as theirs. */
+export function redirectForeignNavigation(
+	event: Pick<RequestEvent, 'request' | 'locals' | 'url'>,
+	page: string
+): void {
+	if (foreign(event)) redirect(303, localizePath(page, event.locals.locale));
+}
+
+function foreign({ request, url }: Pick<RequestEvent, 'request' | 'url'>): boolean {
+	const site = request.headers.get('sec-fetch-site');
+	if (site !== null) return site === 'cross-site' || site === 'same-site';
+	const referer = request.headers.get('referer');
+	if (referer === null) return false;
+	try {
+		return new URL(referer).origin !== url.origin;
+	} catch {
+		return true;
+	}
 }

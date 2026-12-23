@@ -1,8 +1,6 @@
 import Provider from 'oidc-provider';
 
 const ISSUER = process.env.ISSUER ?? 'http://localhost:5556';
-// Comma-separated so the same client registration can serve both `pnpm dev`
-// (port 5173) and the Playwright e2e preview server (port 4173).
 const REDIRECT_URIS = (
 	process.env.REDIRECT_URIS ?? 'http://localhost:5173/auth/sso/callback'
 ).split(',');
@@ -36,11 +34,8 @@ const USERS = {
 
 const BY_SUB = Object.fromEntries(Object.values(USERS).map((u) => [u.sub, u]));
 
-// One numbered identity per Playwright parallel slot: `admin0`, `approver3`, …
-// Signing in revokes every other live session for that staff member (see
-// revokeAllStaffSessions — a deliberate security property), so two workers
-// signing in as the same fixture account revoke each other mid-test. The suite
-// gives each slot its own identity rather than giving up its parallelism.
+// One identity per Playwright slot: signing in revokes that person's other sessions, so workers
+// sharing an account would sign each other out.
 const SLOT_ACCOUNT = /^(admin|approver|contributor)(\d+)$/;
 
 const SLOT_ROLES = {
@@ -77,25 +72,16 @@ const provider = new Provider(ISSUER, {
 	claims: {
 		openid: ['sub'],
 		email: ['email'],
-		// Groups ride on `profile` because the app requests only standard scopes
-		// by default, as Entra ID requires; `groups` stays for anyone asking for it.
-		// `preferred_username` too, which is where Entra ID and Okta release the
-		// sign-in name SCIM matches against (OIDC_USERNAME_CLAIM).
+		// On `profile` because the app requests only standard scopes, as Entra ID requires.
 		profile: ['name', 'groups', 'preferred_username'],
 		groups: ['groups']
 	},
-	// With the default conformIdTokenClaims:true, the authorization-code flow
-	// restricts the ID token to `sub` and serves email/groups from userinfo only.
-	// completeLogin() reads claims straight off the ID token, so disable it.
+	// Without this the ID token carries only `sub`, and the app reads its claims from the ID token.
 	conformIdTokenClaims: false,
 	features: {
 		devInteractions: { enabled: true }
 	},
 	async findAccount(_ctx, id) {
-		// The login screen invites "any login", so a fixture's email address is
-		// accepted too: every fixture's email is `{sub}@example.test`. An unknown
-		// name leaves the provider with no account, which it reports only as a
-		// bare server_error page.
 		const sub = id.endsWith('@example.test') ? id.slice(0, -'@example.test'.length) : id;
 		const user = BY_SUB[sub] ?? slotAccount(sub);
 		if (!user) return undefined;
@@ -114,8 +100,6 @@ const provider = new Provider(ISSUER, {
 	}
 });
 
-// The built-in dev interaction screen accepts any password; the login name
-// selects which fixture account is returned.
 provider.listen(5556, () => {
 	console.log(`dev-idp listening on ${ISSUER}`);
 });

@@ -1,19 +1,26 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
+import { documentShownIn } from '#lib/admin/documents.ts';
 import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { documentGroupIds, listGroups } from '#lib/server/access/groups.ts';
 import { documentGrantCount } from '#lib/server/access/grants.ts';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { queryEvents } from '#lib/server/audit/index.ts';
-import { auditHistory } from '#lib/server/audit/subject-names.ts';
+import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDocumentForAdmin, listCategories } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
+	changedIn,
 	formAction,
 	formFailure,
+	landOn,
 	runConsoleOperation,
-	translationsFromForm
+	saveAction,
+	textOrNull,
+	translationFailure,
+	translationsFromForm,
+	versionAfter,
+	type SaveStep
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteDocumentFileOp,
@@ -24,7 +31,14 @@ import {
 	uploadDocumentFile
 } from '#lib/server/ops/content/documents.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
-import { readUpload, UploadRejected } from '#lib/server/upload.ts';
+import { pdfInflatedMax } from '#lib/server/pdf/inflation.ts';
+import {
+	readPdfPageCount,
+	readUpload,
+	UploadRejected,
+	type UploadReason
+} from '#lib/server/upload.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 const ALLOWED_UPLOAD_TYPES = ['application/pdf'] as const;
@@ -34,94 +48,99 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const doc = await getDocumentForAdmin(db, params.id);
 	if (!doc) error(404, 'Document not found');
 
-	const [categories, groups, groupIds, liveGrantCount, events] = await Promise.all([
+	const [categories, groups, groupIds, liveGrantCount, history] = await Promise.all([
 		listCategories(db),
 		listGroups(db),
 		documentGroupIds(db, params.id),
-		// A6's take-down warning. §4-live, so an inert grant's holder counts:
-		// they were invited to this document and would lose it.
+		// Inert grants count too: their holders were invited to this document and would lose it.
 		documentGrantCount(db, params.id),
-		queryEvents(db, { subjectType: 'document', subjectId: params.id, limit: 5 })
+		subjectHistory(db, 'document', params.id)
 	]);
 
+	const { baseUrl, locales, defaultLocale } = getConfig();
+	const category = categories.find((row) => row.id === doc.categoryId);
+	const shownIn = documentShownIn(
+		doc.translations.map((translation) => translation.locale),
+		Object.keys(category?.names ?? {}),
+		locales,
+		defaultLocale
+	);
+	const portalPath = `${localizePath('/documents', locals.locale)}#document-${doc.slug}`;
+
 	return {
+		maxUploadMb: Math.floor(getConfig().maxUploadBytes / (1024 * 1024)),
+		maxPdfPages: getConfig().maxPdfPages,
 		document: doc,
 		breadcrumb:
-			nameOf(namesFrom(doc.translations, 'title'), locals.locale, getConfig().defaultLocale) ??
-			doc.slug,
+			nameOf(namesFrom(doc.translations, 'title'), locals.locale, defaultLocale) ?? doc.slug,
 		categories,
 		groups,
 		groupIds,
 		liveGrantCount,
-		/**
-		 * A6's History block, projected by `auditHistory` so no `ip` or `ua`
-		 * reaches the browser.
-		 *
-		 * `subjectType: 'document'` deliberately, which means file uploads and
-		 * deletions are **not** here: those are recorded against
-		 * `document_file` with the document id in `meta`. The block is about the
-		 * document's own life — published, archived, retitled — and the file list
-		 * above it already says what files exist.
-		 */
-		history: await auditHistory(db, events)
+		history,
+		shownIn,
+		portalHref: doc.status === 'published' && shownIn.includes(locals.locale) ? portalPath : null,
+		address: new URL(portalPath, baseUrl).href
 	};
 };
 
-function optionalDate(value: FormDataEntryValue | null): string | null {
-	return String(value ?? '').trim() || null;
-}
+const isMeta = (name: string) => ['slug', 'categoryId', 'tier', 'groupIds'].includes(name);
 
 export const actions: Actions = {
-	// Every write but the files is an operation (operations spec §Transports):
-	// the checks, transaction and audit event are the ones an agent's MCP call
-	// runs. No `isPublished` on `saveMeta`: publication is `setStatus`'s
-	// business, and it already records document.published.
-	saveMeta: formAction(updateDocumentOp, {
-		read: (form, event) => ({
-			id: event.params.id,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			slug: form.get('slug'),
-			categoryId: form.get('categoryId'),
-			tier: form.get('tier'),
-			position: Number(form.get('position') ?? 0),
-			groupIds: form.getAll('groupIds').map(String).filter(Boolean)
-		}),
+	save: saveAction({
+		steps: (form, event) => {
+			const id = event.params.id!;
+			const changed = changedIn(form);
+			const steps: SaveStep[] = [];
+
+			if (changed(isMeta)) {
+				steps.push({
+					op: updateDocumentOp,
+					input: () => ({
+						id,
+						expectedUpdatedAt: form.get('expectedUpdatedAt'),
+						slug: form.get('slug'),
+						categoryId: form.get('categoryId'),
+						tier: form.get('tier'),
+						groupIds: form.getAll('groupIds').map(String).filter(Boolean)
+					})
+				});
+			}
+
+			if (changed((name) => !isMeta(name))) {
+				steps.push({
+					op: setDocumentTranslations,
+					input: (previous) => ({
+						id,
+						expectedUpdatedAt: versionAfter(previous, form),
+						translations: translationsFromForm(form, getConfig().locales, ['title', 'summary'])
+					})
+				});
+			}
+			return steps;
+		},
+		onFailure: translationFailure,
 		fallbackField: 'slug'
 	}),
 
-	saveTranslations: formAction(setDocumentTranslations, {
+	setPublished: formAction(setDocumentStatus, {
 		read: (form, event) => ({
 			id: event.params.id,
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			translations: translationsFromForm(form, getConfig().locales, ['title', 'summary'])
-		}),
-		fallbackField: 'title'
-	}),
-
-	setStatus: formAction(setDocumentStatus, {
-		read: (form, event) => ({
-			id: event.params.id,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			status: form.get('status')
+			status: form.get('published') === 'true' ? 'published' : 'archived'
 		}),
 		fallbackField: 'status'
 	}),
 
-	// Hand-written, because it must read multipart; everything after the read is
-	// the operation an agent's upload runs, with the bytes as base64 (operations
-	// spec §Transports). The notices stay what they always were: `readUpload`
-	// words the type and size, and the operation's refusal of the bytes is
-	// mapped back to the `file` field the pane renders.
+	// Hand-written because it reads multipart; the write is the operation an agent's upload runs.
 	uploadFile: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const locale = String(form.get('locale'));
 		if (!getConfig().locales.includes(locale))
 			return fail<AdminActionFailure>(400, { field: 'locale' });
 
-		const rejected = (message: string) =>
-			// Carries the locale so the notice renders in the pane the operator
-			// uploaded from. Every pane is mounted now, so an unscoped notice
-			// appears once per locale.
+		const rejected = (message: UploadReason | 'filename' | 'dates') =>
+			// Every pane is mounted, so without the locale the notice would appear in each.
 			fail<AdminActionFailure>(400, { field: 'file', locale, message });
 
 		let upload;
@@ -131,7 +150,7 @@ export const actions: Actions = {
 				allowedTypes: ALLOWED_UPLOAD_TYPES
 			});
 		} catch (cause) {
-			if (cause instanceof UploadRejected) return rejected(cause.message);
+			if (cause instanceof UploadRejected) return rejected(cause.reason);
 			throw cause;
 		}
 
@@ -141,15 +160,20 @@ export const actions: Actions = {
 				locale,
 				filename: upload.filename,
 				contentBase64: Buffer.from(upload.bytes).toString('base64'),
-				validFrom: optionalDate(form.get('validFrom')),
-				validUntil: optionalDate(form.get('validUntil'))
+				validFrom: textOrNull(form.get('validFrom')),
+				validUntil: textOrNull(form.get('validUntil'))
 			});
 		} catch (cause) {
-			// Any refusal of the input renders in the pane the person uploaded
-			// from: a filename too long or a date that is not one has no field
-			// of its own in the form.
 			if (cause instanceof OpError && cause.code === 'invalid') {
-				return rejected(cause.detail ?? '');
+				if (cause.field === 'filename') return rejected('filename');
+				if (cause.field?.startsWith('valid')) return rejected('dates');
+				const { maxPdfPages, maxUploadBytes } = getConfig();
+				const readable = await readPdfPageCount(
+					upload.bytes,
+					Number.MAX_SAFE_INTEGER,
+					pdfInflatedMax(maxUploadBytes)
+				).catch(() => 0);
+				return rejected(readable > maxPdfPages ? 'pages' : 'unreadable');
 			}
 			return formFailure(cause, 'file');
 		}
@@ -158,26 +182,16 @@ export const actions: Actions = {
 	},
 
 	deleteFile: formAction(deleteDocumentFileOp, {
-		// Validated by the operation: an id that is not a uuid is a 400 on
-		// `fileId`, as it was, rather than a cast error from Postgres.
 		read: (form, event) => ({ documentId: event.params.id, fileId: form.get('fileId') }),
-		// A second submit of the same form (a double click, another tab) finds
-		// the file gone; that is the outcome the person asked for.
 		onNotFound: () => {},
 		fallbackField: 'fileId'
 	}),
 
-	// The ladder `DOC-TAKEDOWN-IS-DELETE` put on this screen is the operation's
-	// precondition, so the one screen this is reachable from is not the only
-	// thing standing in front of it. The answers stay what they were: a
-	// refusal is the page's 409, not a form message.
 	remove: formAction(deleteDocumentOp, {
 		read: (_form, event) => ({ id: event.params.id }),
-		onSuccess: (_result, event) =>
-			redirect(303, localizePath('/admin/documents', event.locals.locale)),
+		...landOn('/admin/documents'),
 		onFailure: (cause) => {
 			if (cause.code === 'precondition') error(409, 'Unpublish this document before deleting it.');
-			if (cause.code === 'not_found') error(404, 'No such document.');
 		},
 		fallbackField: 'slug'
 	})

@@ -12,8 +12,6 @@ import { limiterAddress } from '../../src/lib/server/http/client-ip';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import { seedDocument } from '../setup/fixtures';
 
-/** Submitted through the form's own action, so the sweep is held to whatever it records. */
-
 const LINK_TTL_MINUTES = 30;
 const CLIENT = '198.51.100.23';
 
@@ -23,8 +21,7 @@ let documentId: string;
 const email = `walked-away-${randomUUID()}@third-party.example`;
 let requestId: string | undefined;
 
-// The action reaches for the lazy `getDb()` singleton; routed to this file's
-// own pool so no second, never-closed pool is opened.
+// Unmocked, the action's `getDb()` would open a second pool that nothing closes.
 vi.mock('#lib/server/db/instance.ts', () => ({ getDb: () => db }));
 
 beforeAll(async () => {
@@ -96,7 +93,6 @@ it('an unconfirmed request swept after its link lapses leaves no address or brow
 		.where(eq(accessRequest.submittedEmail, email));
 	requestId = row!.id;
 
-	// Past the sweep's horizon (four link lifetimes).
 	await db
 		.update(accessRequest)
 		.set({ createdAt: new Date(Date.now() - LINK_TTL_MINUTES * 5 * 60_000) })

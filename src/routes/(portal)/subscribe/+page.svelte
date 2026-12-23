@@ -7,24 +7,17 @@
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import { PAGE_HEADER, PAGE_LEAD, PORTAL_INPUT_CLASS } from '#lib/components/portal/styles.ts';
 	import Button from '#lib/components/ui/Button.svelte';
-	import { UPDATE_KINDS } from '#lib/content-types.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { updateKindDescription, updateKindLabel } from '#lib/portal/words.ts';
+	import { updateKindDescription, updateKindTopic } from '#lib/portal/words.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
-	// The success payload has no choices to restore; a refusal always has.
 	let refused = $derived(form && 'field' in form ? form : null);
 
 	const id = $props.id();
 </script>
 
-<!-- Indexable, unlike the two token-bearing pages below it (backlog
-     `SUBSCRIBE-INDEX`). The portal footer links it, so every indexed
-     portal page links to it; `noindex` here also suppressed its canonical URL
-     and its hreflang alternates and kept it out of the sitemap, which is a
-     lot of SEO damage for a page that holds no secret. -->
 <Seo
 	baseUrl={data.baseUrl}
 	title={m.portal_subscribe_title()}
@@ -56,10 +49,12 @@
 		{/if}
 	</header>
 
-	{#if !data.mailOff}
+	{#if !data.mailOff && data.topics.length === 0}
+		<p data-testid="subscribe-nothing" class="max-w-[62ch] p-lead text-ink-muted">
+			{m.portal_subscribe_nothing()}
+		</p>
+	{:else if !data.mailOff}
 		<form method="POST" use:enhance class="mb-12 grid max-w-[624px] gap-10">
-			<!-- Not a labelled region: the group inside carries the name, and a
-			     labelled section around it had it announced twice on the way in. -->
 			<section>
 				<h2 id="{id}-topics" class="p-group">{m.portal_subscribe_topics_title()}</h2>
 				<p id="{id}-topics-hint" class="mt-1 mb-3 p-small text-ink-muted">
@@ -71,22 +66,18 @@
 					aria-describedby="{id}-topics-hint{form?.field === 'topics' ? ` ${id}-topics-error` : ''}"
 					class="grid gap-2"
 				>
-					{#each UPDATE_KINDS as topic (topic)}
-						<!-- All selected on a fresh form. After a refusal the page is drawn from
-						     what was submitted, so the choices survive without script too. -->
+					{#each data.topics as topic (topic)}
 						<ChoiceCard
 							name="topics"
 							value={topic}
-							checked={(refused?.topics ?? UPDATE_KINDS).includes(topic)}
-							title={updateKindLabel(topic)}
+							checked={(refused?.topics ?? data.topics).includes(topic)}
+							title={updateKindTopic(topic)}
 							description={updateKindDescription(topic)}
 							data-testid="subscribe-topic-{topic}"
 						/>
 					{/each}
 				</div>
 				{#if form?.field === 'topics'}
-					<!-- A circle, not the warning triangle: a field error is not a notice
-					     (spec §8, NOTICE-GLYPH-COLLISION). -->
 					<FieldError id="{id}-topics-error" class="mt-2">
 						{m.subscribe_error_topics()}
 					</FieldError>

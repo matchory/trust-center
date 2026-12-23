@@ -156,8 +156,6 @@ describe('staff sessions', () => {
 		expect(await validateStaffSession(db, laptop.token)).toBeNull();
 		expect(await validateStaffSession(db, desktop.token)).toBeNull();
 
-		// The session a fresh login mints afterwards must survive — this runs on
-		// every login, so revoking the new one too would lock everybody out.
 		const afterLogin = await createStaffSession(db, { staffUserId: user.id, ttlHours: 12 });
 		expect(await validateStaffSession(db, afterLogin.token)).not.toBeNull();
 	});

@@ -10,7 +10,6 @@ describe('handleError', () => {
 		const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const infos = vi.spyOn(console, 'log').mockImplementation(() => {});
 
-		// What drizzle raises when Postgres refuses a bound value.
 		const personal = [
 			'someone-else@acme.example',
 			'Nina Example',

@@ -7,14 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QUESTION_MAX } from '../../src/lib/server/ops/content/shared';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
+import { opsModules } from '../helpers/ops';
 
-/**
- * `answers.import`: a past questionnaire's rows become unpublished drafts.
- * The cases are the ones a real spreadsheet produces: a question repeated in
- * the file, one the library already holds with the same answer and with
- * another, and rows with nothing in them. None may crash and none may
- * overwrite what the library says.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -27,35 +21,25 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'answer-import-'))
 	});
-	const { db } = await modules();
+	const { db } = await opsModules();
 	categoryId = await insertAnswerCategory(db, 'answer-import');
 	staffId = await seedStaff(db);
 });
-
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	return { db: getDb(), schema, getOperation, runOperation };
-}
 
 let categoryId: string;
 let staffId: string;
 const suffix = randomUUID().slice(0, 8);
 
 afterAll(async () => {
-	const { db, schema } = await modules();
-	// The answers before their category (RESTRICT); every one of this file's
-	// carries the suffix in its slug or is the category's.
+	const { db, schema } = await opsModules();
+	// Answers before their category (RESTRICT).
 	await db.delete(schema.answer).where(eq(schema.answer.categoryId, categoryId));
 	await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, categoryId));
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
 async function run(name: string, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	return runOperation(
 		getOperation(name)!,
 		{ kind: 'staff', staffId, via: { kind: 'console' } },
@@ -98,7 +82,7 @@ const importRows = (
 	}) as Promise<Result>;
 
 async function counts() {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const answers = await db
 		.select({ id: schema.answer.id })
 		.from(schema.answer)
@@ -123,16 +107,11 @@ describe('answers.import', () => {
 
 		const result = await importRows([
 			{ row: 2, question: `Do you log access ${suffix}?`, answer: 'Yes, for a year.' },
-			// Same question as the library's, case and spacing aside; same answer
-			// but for whitespace: nothing to import, nothing to flag.
 			{ row: 3, question: same.toUpperCase().replace(' ', '  '), answer: 'Yes,  with\nAES-256. ' },
-			// The library says something else: reported, never overwritten.
 			{ row: 4, question: differs, answer: 'On premises.' },
-			// A phrasing the library knows as a variant, with another answer.
 			{ row: 5, question: viaVariant, answer: 'No.' },
 			{ row: 6, question: '', answer: 'An answer to nothing.' },
 			{ row: 7, question: `Unanswered ${suffix}?`, answer: '' },
-			// A repeat inside the file, whatever its answer.
 			{ row: 8, question: `do you log access ${suffix}`, answer: 'Something else.' }
 		]);
 
@@ -142,7 +121,7 @@ describe('answers.import', () => {
 			[5, variantId]
 		]);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [kept] = await db
 			.select({ answer: schema.answerTranslation.answer })
 			.from(schema.answerTranslation)
@@ -157,7 +136,7 @@ describe('answers.import', () => {
 		const result = await importRows([{ row: 2, question, answer: 'Yearly.' }], { tier: 'nda' });
 		expect(result.created).toBe(1);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [row] = await db
 			.select({
 				id: schema.answer.id,
@@ -176,8 +155,6 @@ describe('answers.import', () => {
 					eq(schema.answerTranslation.question, question)
 				)
 			);
-		// English is not the default locale; the slug is still made from the
-		// question it was imported with.
 		expect(row).toMatchObject({
 			slug: `do-you-pen-test-${suffix}`,
 			published: false,
@@ -203,7 +180,7 @@ describe('answers.import', () => {
 			{ row: 2, question: `Backup plan ${suffix}`, answer: 'B.' }
 		]);
 		expect(result.created).toBe(2);
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const slugs = await db
 			.select({ slug: schema.answer.slug })
 			.from(schema.answer)
@@ -215,9 +192,8 @@ describe('answers.import', () => {
 	});
 
 	it('steps past slugs the library holds, and pairs each answer with its row', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const base = `stepped-${suffix}`;
-		// The base and its first suffix are taken before the import runs.
 		for (const slug of [base, `${base}-2`]) {
 			const id = await existing(`Taken ${slug}?`, 'Old.');
 			await db.update(schema.answer).set({ slug }).where(eq(schema.answer.id, id));
@@ -262,7 +238,6 @@ describe('answers.import', () => {
 			answer: 'Two.'
 		});
 
-		// One event per answer, naming that answer's own slug.
 		const events = await db
 			.select({ subjectId: schema.auditEvent.subjectId, meta: schema.auditEvent.meta })
 			.from(schema.auditEvent)
@@ -283,8 +258,6 @@ describe('answers.import', () => {
 	});
 
 	it('two imports of one file at once create each answer once', async () => {
-		// A double submit of the import form: the second must see the first's
-		// answers as the library's, not race it to create them again.
 		const rows = [
 			{ row: 1, question: `Twice ${suffix} one?`, answer: 'One.' },
 			{ row: 2, question: `Twice ${suffix} two?`, answer: 'Two.' }
@@ -293,7 +266,7 @@ describe('answers.import', () => {
 		expect(results.map((result) => result.created).sort()).toEqual([0, 2]);
 		expect(results.map((result) => result.duplicate).sort()).toEqual([0, 2]);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const made = await db
 			.select({ slug: schema.answer.slug })
 			.from(schema.answer)
@@ -302,17 +275,15 @@ describe('answers.import', () => {
 	});
 
 	it('chooses again for a slug another transaction takes while it runs', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const question = `Raced ${suffix}`;
 		const slug = `raced-${suffix}`;
 		let imported: Promise<Result> | undefined;
 		await db.transaction(async (tx) => {
-			// Taken and not yet committed: the import cannot see it when it reads
-			// the slugs, so it chooses it, and its insert waits on this one.
+			// Uncommitted, so the import cannot see the slug, chooses it, and its insert waits on this one.
 			await tx.insert(schema.answer).values({ slug, categoryId });
 			imported = importRows([{ row: 1, question, answer: 'Yes.' }]);
-			// Committed only once the import's insert is waiting on this row, so the
-			// retry is what the assertion below sees, not a slug read after commit.
+			// Commit only once the insert waits, or the import would just read the slug and never retry.
 			for (let tries = 0; ; tries++) {
 				if (tries === 100) throw new Error('the import never waited on the held slug');
 				const waiting = (await db.execute(sql`
@@ -355,7 +326,6 @@ describe('answers.import', () => {
 			{ row: 3, answerId: existingId, slug: expect.stringContaining('import-existing-') }
 		]);
 
-		// And the real run agrees with what the check said.
 		expect(await importRows(rows)).toEqual(dry);
 		expect((await counts()).answers).toBe(before.answers + 1);
 	});
@@ -363,8 +333,6 @@ describe('answers.import', () => {
 	it('names the answer whose canonical question it is, not one it is a variant of', async () => {
 		const question = `Do you run a bug bounty ${suffix}?`;
 		const canonicalId = await existing(question, 'Yes, on a public platform.');
-		// Another answer holds the same question as a variant; loaded last, it
-		// once decided which answer a row was compared with.
 		const otherId = await existing(`Security research programme ${suffix}`, 'No.', question);
 
 		const same = await importRows([{ row: 2, question, answer: 'Yes, on a public platform.' }], {
@@ -377,7 +345,7 @@ describe('answers.import', () => {
 	});
 
 	it('refuses 2001 rows, a NUL, a locale nobody enabled and a category that does not exist', async () => {
-		const { runOperation, getOperation } = await modules();
+		const { runOperation, getOperation } = await opsModules();
 		const refusal = async (input: Record<string, unknown>) => {
 			try {
 				await runOperation(
@@ -410,7 +378,6 @@ describe('answers.import', () => {
 			await refusal({ rows: [{ row: 1, question: 'q'.repeat(QUESTION_MAX + 1), answer: 'a' }] })
 		).toMatchObject({ code: 'invalid', field: 'rows.0.question', reason: 'too_long' });
 		expect(await refusal({ locale: 'fr' })).toMatchObject({ code: 'invalid', field: 'locale' });
-		// A NUL from a csv is refused as input, not left to fault in Postgres.
 		expect(
 			await refusal({ dryRun: false, rows: [{ row: 1, question: 'q\u0000', answer: 'a' }] })
 		).toMatchObject({ code: 'invalid', field: 'rows.0.question', reason: 'nul' });
@@ -421,7 +388,7 @@ describe('answers.import', () => {
 	});
 
 	it('is an operation an agent may run without confirmation', async () => {
-		const { getOperation } = await modules();
+		const { getOperation } = await opsModules();
 		expect(getOperation('answers.import')!.agent).toBe('allowed');
 	});
 });

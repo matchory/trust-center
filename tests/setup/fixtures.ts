@@ -2,11 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import {
 	accessGrant,
+	accessGrantDocument,
 	accessGrantNda,
+	accessGroup,
 	accessRequest,
 	accessRule,
 	document,
 	documentCategory,
+	documentFile,
+	documentGroup,
 	documentTranslation,
 	ndaTemplate,
 	ndaTemplateVersion,
@@ -22,9 +26,17 @@ import {
 } from '../../src/lib/server/nda/templates';
 import type { Db } from '../../src/lib/server/db';
 
+/** For writes that record a staff event: the log stores the id and references nothing. */
+export const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 export async function seedDocument(
 	db: Db,
-	input: { slug: string; tier: 'public' | 'request' | 'nda'; status?: 'draft' | 'published' }
+	input: {
+		slug: string;
+		tier: 'public' | 'request' | 'nda';
+		status?: 'draft' | 'published';
+		file?: boolean;
+	}
 ): Promise<string> {
 	const [category] = await db
 		.insert(documentCategory)
@@ -41,7 +53,22 @@ export async function seedDocument(
 		})
 		.returning({ id: document.id });
 
+	if (input.file ?? true) await seedDocumentFile(db, row!.id);
 	return row!.id;
+}
+
+export async function seedDocumentFile(db: Db, documentId: string): Promise<void> {
+	await db.insert(documentFile).values({
+		documentId,
+		locale: 'de',
+		version: 1,
+		storageKey: `fixture-${randomUUID()}`,
+		sha256: 'a'.repeat(64),
+		sizeBytes: 1,
+		filename: 'fixture.pdf',
+		contentType: 'application/pdf',
+		isCurrent: true
+	});
 }
 
 export async function seedRequester(db: Db, input: { email?: string } = {}): Promise<string> {
@@ -60,12 +87,6 @@ export async function seedRequester(db: Db, input: { email?: string } = {}): Pro
 	return row!.id;
 }
 
-/**
- * A live grant by default: a requester, and an expiry far enough out that a
- * test asserting on scope never trips over the clock. Pass `expiresAt: null`
- * (with an `acceptanceDueAt`) to seed an inert grant instead, without
- * hand-rolling one.
- */
 export async function seedGrant(
 	db: Db,
 	input: {
@@ -91,7 +112,6 @@ export async function seedGrant(
 	return row!.id;
 }
 
-/** An approver, for the columns that record who decided something. */
 export async function seedStaff(db: Db): Promise<string> {
 	const [row] = await db
 		.insert(staffUser)
@@ -106,12 +126,6 @@ export async function seedStaff(db: Db): Promise<string> {
 	return row!.id;
 }
 
-/**
- * A grant waiting on an acceptance: no expiry, a deadline, and its frozen
- * requirement set. The pairing is what `access_grant_inert_check` enforces, so
- * building one by hand is how a test comes to describe a grant the database
- * would refuse.
- */
 export async function seedInertGrant(
 	db: Db,
 	input: { requesterId: string; requires: readonly string[]; dueInDays?: number }
@@ -138,10 +152,28 @@ export async function seedInertGrant(
 }
 
 /**
- * A verified request. `unverified` is deliberately not the default shape:
- * `access_request_verification_check` makes the two states mutually exclusive,
- * so a request carrying a requester is the one a scope set can hang off.
+ * Without a published document asking for the agreement, a `required` row owes nothing. In cleanup,
+ * the group goes before the template (RESTRICT).
  */
+export async function gateGrantBehind(
+	db: Db,
+	input: { grantId: string; templateId: string }
+): Promise<{ groupId: string; documentId: string; categoryId: string }> {
+	const suffix = randomUUID().slice(0, 8);
+	const [group] = await db
+		.insert(accessGroup)
+		.values({ slug: `gate-${suffix}`, position: 0, ndaTemplateId: input.templateId })
+		.returning({ id: accessGroup.id });
+	const documentId = await seedDocument(db, { slug: `gated-${suffix}`, tier: 'request' });
+	const [doc] = await db
+		.select({ categoryId: document.categoryId })
+		.from(document)
+		.where(inArray(document.id, [documentId]));
+	await db.insert(documentGroup).values({ documentId, groupId: group!.id });
+	await db.insert(accessGrantDocument).values({ grantId: input.grantId, documentId });
+	return { groupId: group!.id, documentId, categoryId: doc!.categoryId };
+}
+
 export async function seedRequest(
 	db: Db,
 	input: { requesterId?: string; status?: string } = {}
@@ -155,11 +187,6 @@ export async function seedRequest(
 	return row!.id;
 }
 
-/**
- * A rule and the tier set that scopes it. The two are one fact — a rule with no
- * tiers auto-approves no blanket — so seeding them apart is how a fixture comes
- * to describe a rule an operator could not have created.
- */
 export async function seedRule(
 	db: Db,
 	input: {
@@ -185,11 +212,6 @@ export async function seedRule(
 	return row!.id;
 }
 
-/**
- * A template with one published, locale-complete version — the shape every
- * later task's tests need and the only one a requester can ever be asked to
- * sign. Returns the hash so a test can pin what the form rendered.
- */
 export async function seedAgreement(
 	db: Db,
 	input: { slug: string; locales: readonly string[] }
@@ -206,31 +228,27 @@ export async function seedAgreement(
 	return { templateId, versionId, sha256 };
 }
 
-/** `n` days from now, the offset every expiry fixture is written in terms of. */
 export function inDays(n: number): Date {
 	return new Date(Date.now() + n * 24 * 60 * 60 * 1000);
 }
 
-/**
- * Rows a test created, so its cleanup can name them.
- *
- * The ordering knowledge lives here rather than in each file: `access_grant_nda`
- * references both a grant and a template, and `nda_template_version.template_id`
- * is ON DELETE RESTRICT — a version left behind fails a *later* file's template
- * cleanup, not the one that leaked it, which is the shape CLAUDE.md records
- * costing three sessions.
- */
+/** A leftover version (RESTRICT) fails a later file's cleanup, not the one that leaked it. */
 export class SeededRows {
 	readonly grants: string[] = [];
 	readonly requesters: string[] = [];
 	readonly templates: string[] = [];
 	readonly documents: string[] = [];
 	readonly categories: string[] = [];
+	readonly groups: string[] = [];
 
 	async cleanUp(db: Db): Promise<void> {
 		if (this.grants.length > 0) {
 			await db.delete(accessGrantNda).where(inArray(accessGrantNda.grantId, this.grants));
 			await db.delete(accessGrant).where(inArray(accessGrant.id, this.grants));
+		}
+		// Before the templates: `access_group.nda_template_id` is RESTRICT.
+		if (this.groups.length > 0) {
+			await db.delete(accessGroup).where(inArray(accessGroup.id, this.groups));
 		}
 		if (this.templates.length > 0) {
 			await db
@@ -253,14 +271,7 @@ export class SeededRows {
 	}
 }
 
-/**
- * A live grant requiring one agreement that is renderable in `locales` today.
- *
- * The starting point for both of §4's drifts: retire its versions, or ask
- * `blockedGrants` for a locale set the version has no body for. A grant cannot
- * be *created* blocked — `recordRequirements` refuses that — so a test for the
- * blocked reading has to build a healthy one and then break the world around it.
- */
+/** For a blocked grant, break this one's agreement: `recordRequirements` refuses to make one. */
 export async function seedGrantRequiringAgreement(
 	db: Db,
 	seeded: SeededRows,
@@ -277,6 +288,11 @@ export async function seedGrantRequiringAgreement(
 
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
 	seeded.grants.push(grantId);
+
+	const gate = await gateGrantBehind(db, { grantId, templateId });
+	seeded.groups.push(gate.groupId);
+	seeded.documents.push(gate.documentId);
+	seeded.categories.push(gate.categoryId);
 
 	return { grantId, templateId };
 }

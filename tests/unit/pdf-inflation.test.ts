@@ -8,10 +8,8 @@ import {
 import { blankPdf, textPdf } from '../helpers/pdf';
 
 const MB = 1024 * 1024;
-/** Every fixture's compressed stream inflates to twice this bound. */
 const BOUND = MB;
 
-/** One page, plus one stream object written as given: `dict` and `data` are the case under test. */
 function pdfWith(dict: string, data: Uint8Array, keyword = 'stream\n'): Uint8Array {
 	const objects = [
 		Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'),
@@ -36,7 +34,6 @@ const flate = (bytes: number) => new Uint8Array(deflateSync(Buffer.alloc(bytes, 
 const refused = (pdf: Uint8Array) =>
 	expect(assertPdfInflationWithinBounds(pdf, BOUND)).rejects.toBeInstanceOf(PdfInflationRefused);
 
-/** A white RGB PNG, so pdf-lib writes the image XObject a real producer would. */
 function whitePng(side: number): Uint8Array {
 	const chunk = (type: string, data: Buffer) => {
 		const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
@@ -129,7 +126,6 @@ describe('assertPdfInflationWithinBounds', () => {
 				Buffer.concat([Buffer.from(`9 0 obj\n${object}\nendobj\n`), pdfWith(dict, small)])
 			);
 		await refused(pointedAt('/LZWDecode', '/F 9 0 R'));
-		// An embedded file's specification, which is not a filter.
 		await expect(
 			assertPdfInflationWithinBounds(
 				pointedAt('<< /Type /EmbeddedFile >>', '/EF << /F 9 0 R >> /Filter /FlateDecode'),

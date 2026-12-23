@@ -5,13 +5,7 @@ import type { RequestHandler } from './$types';
 
 const NO_STORE = { 'cache-control': 'no-store' };
 
-/**
- * RFC 7009 revocation. Any token of a grant ends the whole grant: an agent
- * that disconnects is done acting for its person. A service principal's
- * token ends alone; its credential is the operator's to revoke. 200 for an unknown or
- * already revoked token as for a live one, so the answer says nothing about
- * which tokens exist.
- */
+/** 200 for an unknown token too, so the answer never says which tokens exist (RFC 7009). */
 export const POST: RequestHandler = async (event) => {
 	const { request } = event;
 	let token: FormDataEntryValue | null = null;
@@ -30,10 +24,7 @@ export const POST: RequestHandler = async (event) => {
 			ua: request.headers.get('user-agent') ?? undefined
 		});
 	} catch (cause) {
-		// A 200 tells the client its token is revoked and may be forgotten. When
-		// the revocation could not be made that is false, and the token is one
-		// nobody will revoke again: 503 has the client try later (RFC 7009
-		// §2.2.1). The message only, as `handleError` logs.
+		// A 200 would have the client forget a token that still works (RFC 7009 §2.2.1).
 		console.error(
 			JSON.stringify({
 				level: 'error',

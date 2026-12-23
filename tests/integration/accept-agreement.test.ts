@@ -67,9 +67,6 @@ function accept(
 
 describe('acceptAgreement', () => {
 	it('refuses a version of another agreement than the one in the URL', async () => {
-		// A requester owing A posts B's version to A's page: `agreementOwed(A)`
-		// passes, and without this the acceptance of B would be recorded and
-		// activate whatever B gates, with a log row naming A.
 		const a = await owing();
 		const b = await owing();
 
@@ -103,7 +100,6 @@ describe('acceptAgreement', () => {
 			expect.arrayContaining([a.email, 'staff@accept.example'])
 		);
 
-		// The same acceptance again records, renders and mails nothing more.
 		expect((await accept(db, a)).created).toBe(false);
 		const events = await db
 			.select({ id: auditEvent.id })

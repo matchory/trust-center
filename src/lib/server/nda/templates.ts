@@ -12,13 +12,10 @@ import {
 } from '../db/schema';
 import type { Db } from '../db';
 
-/** A version that has been signed cannot change; the operator publishes a new one. */
 export class VersionImmutable extends Error {}
 
-/** §5.2: a version is effective only when every enabled locale has a body. */
 export class VersionIncomplete extends Error {}
 
-/** The same slug shape every other content type uses. */
 export const templateSchema = z.object({
 	slug: slugField
 });
@@ -31,7 +28,6 @@ export interface TemplateVersionRow {
 	effectiveFrom: Date | null;
 	firstAcceptedAt: Date | null;
 	retiredAt: Date | null;
-	/** The version an operation's `expectedUpdatedAt` is checked against. */
 	updatedAt: Date;
 	locales: string[];
 }
@@ -42,7 +38,6 @@ export interface AdminTemplateRow {
 	updatedAt: Date;
 	names: Record<string, string>;
 	effectiveVersionNumber: number | null;
-	/** Enabled locales the newest published version has no body for (§5.2). */
 	blockedLocales: string[];
 }
 
@@ -86,9 +81,7 @@ export async function setTemplateTranslation(
 	locale: string,
 	values: { name: string; description: string | null }
 ): Promise<void> {
-	// The translation is part of the template as an operation sees it, so
-	// editing it moves the version a concurrent caller's `expectedUpdatedAt`
-	// is compared with.
+	// Editing a translation moves the version `expectedUpdatedAt` is checked against.
 	await db.transaction(async (tx) => {
 		await tx
 			.insert(ndaTemplateTranslation)
@@ -101,14 +94,7 @@ export async function setTemplateTranslation(
 	});
 }
 
-/**
- * Takes one published version out of force: the column `effectiveVersion`
- * filters on. Answers whether a row changed, so a second submit of the same
- * form — the version is already retired — records nothing in a log that is
- * append-only. A draft is never
- * matched: retired before it was published, it could be published later and
- * still never be in force.
- */
+/** Never matches a draft: retired and then published, it could never be in force. */
 export async function retireVersion(
 	db: Db,
 	templateId: string,
@@ -129,17 +115,7 @@ export async function retireVersion(
 	return rows.length > 0;
 }
 
-/**
- * The next version number for this family. Under READ COMMITTED — the
- * default, and what `createDb` leaves in place — a plain transaction does not
- * stop two concurrent calls both reading the same max and both inserting the
- * same next number: it only bundles the read and the write atomically for
- * *this* call, not against a concurrent one. What actually serializes two
- * operators is the `SELECT ... FOR UPDATE` on the template row below, which
- * makes the second call block until the first commits and then re-read the
- * now-higher max; `nda_template_version_template_id_version_unique` is the
- * backstop if anything ever bypasses this function.
- */
+/** The row lock serialises concurrent callers, who would otherwise read the same highest version. */
 export async function createVersion(
 	db: Db,
 	templateId: string
@@ -164,11 +140,6 @@ export async function createVersion(
 	});
 }
 
-/**
- * Validates against the subset *before* storing, so a body that cannot be
- * rendered never becomes a version somebody is asked to sign. The hash is over
- * the stored bytes, which is what the acceptance record pins.
- */
 export async function setVersionBody(
 	db: Db,
 	versionId: string,
@@ -179,14 +150,14 @@ export async function setVersionBody(
 
 	return db.transaction(async (tx) => {
 		const [version] = await tx
-			.select({ firstAcceptedAt: ndaTemplateVersion.firstAcceptedAt })
+			.select({ effectiveFrom: ndaTemplateVersion.effectiveFrom })
 			.from(ndaTemplateVersion)
 			.where(eq(ndaTemplateVersion.id, versionId))
-			.limit(1);
+			.for('update');
 
 		if (!version) throw new Error('no such version');
-		if (version.firstAcceptedAt) {
-			throw new VersionImmutable('this version has been accepted and can no longer be edited');
+		if (version.effectiveFrom) {
+			throw new VersionImmutable('this version is published and can no longer be edited');
 		}
 
 		const sha256 = sha256Of(bodyMd);
@@ -207,10 +178,6 @@ export async function setVersionBody(
 	});
 }
 
-/**
- * All-or-nothing (§5.2). `locales` is the *enabled* set: what a version must
- * be complete in to be published.
- */
 export async function publishVersion(
 	db: Db,
 	versionId: string,
@@ -227,11 +194,7 @@ export async function publishVersion(
 
 		if (missing.length > 0) throw new VersionIncomplete(`no body for: ${missing.join(', ')}`);
 
-		// The database's clock, not the application's. `effectiveVersion` asks
-		// `effective_from <= now()` in Postgres, so stamping this from Node makes
-		// the comparison span two clocks: with the database even milliseconds
-		// behind, a version just published is briefly not yet in force — and
-		// nobody can be shown the agreement they were just told to sign.
+		// The database's clock, which `effectiveVersion` compares with: Node's could run ahead of it.
 		await tx
 			.update(ndaTemplateVersion)
 			.set({ effectiveFrom: sql`now()`, updatedAt: new Date() })
@@ -239,38 +202,56 @@ export async function publishVersion(
 	});
 }
 
-/**
- * The version a requester would be shown right now: published, in force, not
- * retired, and complete in every enabled locale.
- *
- * Completeness is re-checked here rather than trusted from publish, because
- * `LOCALES` can gain a locale after a version was published. §5.2 requires that
- * to surface rather than leave a requester on an "unavailable" page while
- * `acceptance_due_at` ticks down with nobody told.
- */
-export async function effectiveVersion(
+export async function signableAgreements(
 	db: Db,
-	templateId: string,
+	templateIds: Iterable<string>,
 	locales: readonly string[]
-): Promise<EffectiveVersion | null> {
+): Promise<Set<string>> {
+	return new Set((await versionsInForce(db, [...new Set(templateIds)], locales)).keys());
+}
+
+/** The one rule for both what a requester signs and what the console says is in force. */
+function versionInForce<V extends { id: string }>(
+	candidatesNewestFirst: readonly V[],
+	localesByVersion: Map<string, readonly { locale: string }[]>,
+	locales: readonly string[]
+): { winner: V | null; blocked: string[] } {
+	let blocked: string[] = [];
+	for (const candidate of candidatesNewestFirst) {
+		const found = new Set((localesByVersion.get(candidate.id) ?? []).map((row) => row.locale));
+		const missing = locales.filter((locale) => !found.has(locale));
+		if (missing.length === 0) return { winner: candidate, blocked: [] };
+		if (blocked.length === 0) blocked = missing;
+	}
+	return { winner: null, blocked };
+}
+
+/** Completeness is re-checked because `LOCALES` can gain a locale after a version is published. */
+export async function versionsInForce(
+	db: Db,
+	templateIds: readonly string[],
+	locales: readonly string[]
+): Promise<Map<string, { id: string; version: number }>> {
+	const inForce = new Map<string, { id: string; version: number }>();
+	if (templateIds.length === 0) return inForce;
+
 	const candidates = await db
-		.select({ id: ndaTemplateVersion.id, version: ndaTemplateVersion.version })
+		.select({
+			id: ndaTemplateVersion.id,
+			templateId: ndaTemplateVersion.templateId,
+			version: ndaTemplateVersion.version
+		})
 		.from(ndaTemplateVersion)
 		.where(
 			and(
-				eq(ndaTemplateVersion.templateId, templateId),
+				inArray(ndaTemplateVersion.templateId, [...templateIds]),
 				isNull(ndaTemplateVersion.retiredAt),
 				lte(ndaTemplateVersion.effectiveFrom, sql`now()`)
 			)
 		)
 		.orderBy(desc(ndaTemplateVersion.effectiveFrom));
+	if (candidates.length === 0) return inForce;
 
-	if (candidates.length === 0) return null;
-
-	// `(versionId, locale)` is the whole completeness question; `bodyMd` is only
-	// needed to render, and three of this function's four callers never look at
-	// it. Reading every candidate's full body put a table scan's worth of
-	// contract text on the gated download path, where `validAcceptance` calls in.
 	const present = await db
 		.select({ versionId: ndaTemplateBody.versionId, locale: ndaTemplateBody.locale })
 		.from(ndaTemplateBody)
@@ -280,14 +261,21 @@ export async function effectiveVersion(
 				candidates.map((row) => row.id)
 			)
 		);
-
 	const localesByVersion = groupByKey(present, (row) => row.versionId);
 
-	const winner = candidates.find((candidate) => {
-		const found = new Set((localesByVersion.get(candidate.id) ?? []).map((row) => row.locale));
-		return locales.every((locale) => found.has(locale));
-	});
+	for (const [templateId, newestFirst] of groupByKey(candidates, (row) => row.templateId)) {
+		const { winner } = versionInForce(newestFirst, localesByVersion, locales);
+		if (winner) inForce.set(templateId, winner);
+	}
+	return inForce;
+}
 
+export async function effectiveVersion(
+	db: Db,
+	templateId: string,
+	locales: readonly string[]
+): Promise<EffectiveVersion | null> {
+	const winner = (await versionsInForce(db, [templateId], locales)).get(templateId);
 	if (!winner) return null;
 
 	const bodyRows = await db
@@ -310,7 +298,6 @@ export async function listTemplates(
 
 	const ids = rows.map((row) => row.id);
 
-	// Three batched queries, not three per row — the same shape `listGroups` uses.
 	const [names, versions, bodies] = await Promise.all([
 		db.select().from(ndaTemplateTranslation).where(inArray(ndaTemplateTranslation.templateId, ids)),
 		db
@@ -326,7 +313,8 @@ export async function listTemplates(
 					isNull(ndaTemplateVersion.retiredAt),
 					lte(ndaTemplateVersion.effectiveFrom, sql`now()`)
 				)
-			),
+			)
+			.orderBy(desc(ndaTemplateVersion.effectiveFrom)),
 		db
 			.select({ versionId: ndaTemplateBody.versionId, locale: ndaTemplateBody.locale })
 			.from(ndaTemplateBody)
@@ -339,30 +327,12 @@ export async function listTemplates(
 	const localeRows = groupByKey(bodies, (row) => row.versionId);
 
 	return rows.map((row) => {
-		// Completeness decides effectiveness here exactly as it does in
-		// `effectiveVersion`. Reporting the highest *published* version instead
-		// would have this page say "version 3 effective" while the click-through
-		// refuses to render it — which is the invisible failure §5.2 exists to
-		// prevent, and the admin list is where it has to become visible.
-		const candidates = (versionRows.get(row.id) ?? []).sort((a, b) => b.version - a.version);
-
-		let effectiveVersionNumber: number | null = null;
-		let blockedLocales: string[] = [];
-
-		for (const candidate of candidates) {
-			const have = new Set((localeRows.get(candidate.id) ?? []).map((entry) => entry.locale));
-			const missing = locales.filter((locale) => !have.has(locale));
-
-			if (missing.length === 0) {
-				effectiveVersionNumber = candidate.version;
-				blockedLocales = [];
-				break;
-			}
-
-			// Remember the newest blocked candidate, so the page can name what is
-			// missing rather than only saying there is nothing effective.
-			if (blockedLocales.length === 0) blockedLocales = missing;
-		}
+		const { winner, blocked: blockedLocales } = versionInForce(
+			versionRows.get(row.id) ?? [],
+			localeRows,
+			locales
+		);
+		const effectiveVersionNumber = winner?.version ?? null;
 
 		return {
 			id: row.id,

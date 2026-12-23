@@ -1,0 +1,14 @@
+import { describe, expect, it } from 'vitest';
+import { offeredTopics } from '../../src/lib/portal/update-kinds';
+
+describe('offeredTopics', () => {
+	it('offers a topic only while the portal shows what it is about', () => {
+		expect(offeredTopics([], false)).toEqual([]);
+		expect(offeredTopics(['controls', 'faq'], false)).toEqual([]);
+		expect(offeredTopics(['documents', 'subprocessors'], false)).toEqual([
+			'document',
+			'subprocessor'
+		]);
+		expect(offeredTopics(['updates'], true)).toEqual(['certification', 'advisory']);
+	});
+});

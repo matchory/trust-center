@@ -1,0 +1,125 @@
+{
+	"familyMetadataList": [
+		{
+			"family": "Inter",
+			"category": "Sans Serif",
+			"fonts": {
+				"300": {},
+				"400": {},
+				"400i": {},
+				"700": {}
+			},
+			"popularity": 4,
+			"isOpenSource": true
+		},
+		{
+			"family": "Inter Tight",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 30,
+			"isOpenSource": true
+		},
+		{
+			"family": "Lora",
+			"category": "Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 20,
+			"isOpenSource": true
+		},
+		{
+			"family": "Roboto Mono",
+			"category": "Monospace",
+			"fonts": {
+				"400": {}
+			},
+			"popularity": 16,
+			"isOpenSource": true
+		},
+		{
+			"family": "Merriweather",
+			"category": "Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 100,
+			"isOpenSource": true
+		},
+		{
+			"family": "Nunito",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 101,
+			"isOpenSource": true
+		},
+		{
+			"family": "Open Sans",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 102,
+			"isOpenSource": true
+		},
+		{
+			"family": "Oswald",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 103,
+			"isOpenSource": true
+		},
+		{
+			"family": "Poppins",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 104,
+			"isOpenSource": true
+		},
+		{
+			"family": "Raleway",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 105,
+			"isOpenSource": true
+		},
+		{
+			"family": "Ubuntu",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 106,
+			"isOpenSource": true
+		},
+		{
+			"family": "Work Sans",
+			"category": "Sans Serif",
+			"fonts": {
+				"400": {},
+				"700": {}
+			},
+			"popularity": 107,
+			"isOpenSource": true
+		}
+	]
+}

@@ -59,6 +59,7 @@ refusal is recorded in the audit log.
 | Variable | Required | Default | What it does |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | — | Postgres connection string. At start the app waits up to a minute for it to become reachable, logging `database not reachable yet (…)` meanwhile, so a network or a Postgres that comes up second does not fail the boot. A wrong password or database name fails at once. |
+| `DATABASE_POOL_MAX` | no | `10` | Connections each instance opens for requests and background jobs. The job runner holds one more of its own for its locks (§7a), so an instance uses up to this plus one. Keep the sum over all instances below Postgres's `max_connections`. |
 | `BASE_URL` | yes | — | The public origin this deployment is reached at. Used for the OIDC redirect URI, canonical URLs, and the sitemap. Must match what visitors type, including the scheme. A trailing slash is ignored. |
 | `LOCALES` | no | `de,en` | Locales this deployment serves. Must be a subset of the locales compiled into the image — the app refuses to start otherwise. See §5. |
 | `DEFAULT_LOCALE` | no | `de` | The locale an unprefixed request negotiates to, and the fallback shown when content is untranslated. Must be one of `LOCALES`. |
@@ -85,7 +86,7 @@ refusal is recorded in the audit log.
 | `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. |
 | `SMTP_URL` | for mail | — | e.g. `smtp://user:pass@host:587`. Unset means queued mail is never sent. |
 | `MAIL_FROM` | for mail | `trust-center@localhost` | Envelope sender for every message. |
-| `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is stripped of its address and payload. The row stays. |
+| `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is deleted, with its address and payload. |
 | `STAFF_NOTIFICATION_EMAIL` | no | — | Where "a new request is waiting for triage" notices go. Unset means none are sent. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | — | Your OTLP/HTTP collector, e.g. `https://otel.internal:4318`. Unset means no telemetry is exported and no OpenTelemetry SDK is loaded. See §11. |
 | `OTEL_SERVICE_NAME` | no | `trust-center` | The `service.name` attached to exported traces and metrics. |
@@ -121,10 +122,11 @@ refusal is recorded in the audit log.
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
 | `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
 | `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on. Off, its paths answer 404. Independent of the two switches above. See §15. |
+| `GOOGLE_FONTS_ENABLED` | no | `true` | Offers the Google Fonts picker on the branding page, for which this server fetches Google's family list and a chosen family's files. Off, the server never contacts Google and typefaces are uploaded only. Visitors' browsers never contact Google either way. See "Typeface". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
 | `PORT` | no | `3000` | Port the server listens on. |
-| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
+| `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. The branding page sends up to 30 MB of font files in one save, beside its logos; under a lower limit, a save past it is refused with a bare error. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
@@ -238,7 +240,9 @@ language:
   than failing every request.
 
 So switching a running deployment from `de,en` to `de` is a setting. **Adding a
-language is a rebuild**, because it needs a catalog a human has translated:
+language is a rebuild**, because it needs a catalog a human has translated. If
+you use agreements, read "Writing one" in §7c first: adding a language takes
+them out of force until you publish new versions.
 
 ```bash
 # 1. Add the catalog, translating every key present in messages/en.json.
@@ -450,6 +454,12 @@ exits 1 if there is one. Such a record still shows, but an edit from the
 console or an agent that sends the value back is refused until it is
 shortened.
 
+**Before any upgrade, decide what agents left waiting.** A request under
+**Waiting for you** on the Agents page is stored as the version that took it
+understood it. If the new version no longer takes one of its fields, confirming
+it is refused as outdated, nothing changes, and the agent has to ask again.
+Undecided requests lapse after 24 hours in any case.
+
 **Before upgrading to the version that adds the answer library** (migration
 `0049_answer_library`), check that the database is UTF8 (§1). The bundled
 Postgres is; for your own server, run `SHOW server_encoding;` against the
@@ -492,6 +502,186 @@ in `detail` rather than `message`, and an unusable cursor, limit or pattern is
 `422` rather than `400`. `API_RATE_LIMIT_PER_MINUTE` now covers all of `/api/v2`,
 agents included, and `MCP_RATE_LIMIT_PER_MINUTE` only `/mcp`.
 
+**Upgrading to the version where a grant follows its documents' current
+agreements:** which agreement a grant asks for is now read from its documents
+each time, in the requester's list, at activation and in the console, as
+downloads already did. What was required at the decision stays on the grant's
+page as a record; a waiver still applies. An approval that waits on an agreement
+its documents no longer ask for starts by itself once a document can be
+downloaded, at the latest with the next `grants:remind` run; a published
+document without a file does not count. Each start is recorded as
+`access_grant.activated`, by the system, with `termDays`, `reason`
+(`agreements_accepted` or `no_agreement_needed`) and `templateIds`. If you
+consume the activity feed or the audit sink, or an event endpoint filters on
+`access_grant.*`, expect it; an endpoint also gets the person and the company, as
+for a revocation. A request of somebody whose data was erased can no longer be
+decided: erasing a person closes their open requests, and the next
+`requests:sweep` closes those an earlier version left open. Each is recorded as
+`access_request.closed`, in the activity feed and the audit sink; event
+endpoints do not get it. If you mirror the queue, take it as the end of the
+request. The request export says `closed` in `status` for such a request.
+
+**Before upgrading to the version that adds the Google Fonts picker:** the
+server now contacts Google when someone opens the branding page or saves a
+family (§9). If yours must not, set `GOOGLE_FONTS_ENABLED=false` before the
+upgrade. An uploaded typeface is kept. While the previous version still runs
+beside the new one, or after going back to it, do not save the branding page
+there: it does not know the new typeface record, shows the product's typeface
+instead, and a save would drop yours.
+
+**Upgrading to the version where a published posture statement is a shown one**
+(migration `0056`): the home page shows six statements, and from this version
+a seventh cannot be published. If more than six are published, the migration
+unpublishes those after the sixth in the console's order. In every language
+where the first six all have text, the home page does not change. In a language
+where one of them has none, the portal skipped it and a statement after the
+sixth filled its place there; that statement is no longer shown. The audit log
+names each one the migration unpublished, by the system, with the reason
+(`home_page_limit`). `posture.update` no longer takes `position`: the order,
+and publishing or withdrawing several statements at once, is `posture.reorder`
+(`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
+
+**Upgrading to the version where lists are ordered by dragging, and a
+subprocessor has a website and a logo** (migration `0058`): `controls.update`,
+`answers.update`, `certifications.update` and `subprocessors.update` no longer
+take `position`. **A `position` an older client still sends is ignored, not
+refused**, so a client that sorted rows that way stops doing so without an
+error. The order is now set for a whole list at once, with every id in the new
+order:
+
+| Operation | JSON API | MCP tool |
+|---|---|---|
+| `controls.reorder` | `PUT /api/v2/control-groups/{groupId}/controls/order` | `controls_reorder` |
+| `answers.reorder` | `PUT /api/v2/answer-categories/{categoryId}/answers/order` | `answers_reorder` |
+| `certifications.reorder` | `PUT /api/v2/certifications/order` | `certifications_reorder` |
+| `subprocessors.reorder` | `PUT /api/v2/subprocessors/order` | `subprocessors_reorder` |
+
+A control or an answer moved to another group or category goes last there.
+`posture.update`, `documents.update` and the category and group updates lost
+`position` in the same way; they have notes of their own. `subprocessors.update` takes
+a new field, `domain`, the vendor's website as a hostname: left out, it is
+unchanged, and `null` clears it, so a client written before it goes on working.
+`subprocessors.set_logo` is new. A logo set by an agent or an API client is
+recorded as `uploaded`, whatever `source` the call names.
+
+Stored logos are files the previous version does not know: its `storage:sweep`
+job deletes them once they are a day old. Run the jobs from the same version as
+the server, and before going back to an earlier version set `RUN_JOBS=false`
+there. That stops every other job too, mail included, so go forward again soon.
+
+**Upgrading to the version where an update records what it announces**
+(migration `0059`): each link between an update and a subprocessor now says
+whether the update announces the subprocessor's addition or its removal, and
+the subprocessor list's notice warnings read exactly that, with no date
+windows. The migration gives every existing link a direction from dates: a link
+whose post is dated on or after the subprocessor's end is the removal, every
+other link the addition; a post with no date is dated by when it was written.
+Check the links in each update's editor afterwards. Because a post dated before
+a subprocessor's start now counts as announcing its addition, an "addition not
+announced" warning that stood only because the announcement came ahead of the
+start clears when you deploy. `updates.update` takes `subprocessors`, a list of
+`{ id, direction }` with `direction` `added` or `removed`, in place of
+`subprocessorIds`. Left out, the links stay as they are; a call that still sends
+`subprocessorIds` is refused as invalid, so it cannot pass for done.
+`updates.get`, `updates.list` and every other `updates.*` answer
+return `subprocessors` in the same shape. The audit events keep
+`subprocessorIds` (every subprocessor named) and add `removedSubprocessorIds`.
+
+Stop every server of the previous version before you migrate: once `0059` has
+run, such a server can no longer save an update that names a subprocessor, and
+answers with an error. The save is rolled back, so nothing is lost.
+
+**Upgrading to the version where the home page shows pinned documents**
+(migration `0060`): until now the home page showed the first five documents of
+the documents page, and from this version it shows the pinned documents that
+are published, in pin order, five at most. The migration pins the first five
+documents that are published in a listed tier, taken in the documents page's
+order (category order, then the order within the category), counting a
+document only if it has a title in some language and its category a name in
+some language. In every language where each of those five has a title, in that
+language or the default one, and its category a name, the home page does not
+change. In a language where one of them has none, the portal skipped it and a
+document after the fifth filled its place there; that document is no longer on
+the home page, and is still on the documents page. Pin documents and order them
+under **Documents**, in the "On the home page" section. Every pin takes one of
+the five places, whatever the document's status, and only a published one is
+shown; with no document pinned, the home page shows no documents.
+`documents.update` no longer takes `position`: the order within a
+category is `documents.reorder`
+(`PUT /api/v2/document-categories/{categoryId}/documents/order`, MCP tool
+`documents_reorder`), and the home page's documents are `documents.pin`
+(`PUT /api/v2/documents/pins`, MCP tool `documents_pin`). A document moved to
+another category goes last there. The migration writes no audit events: what
+it records is what the home page already showed. Pinning, unpinning and
+reordering the pins date the portal's "last updated" (migration `0061`).
+
+**Upgrading to the version where categories and groups are ordered by
+dragging** (no migration): `control_groups.update`,
+`document_categories.update` and `answer_categories.update` no longer take
+`position`, and their `create` no longer takes one either: a new one goes
+last. A `position` an older client sends is ignored. The order is
+`control_groups.reorder`, `document_categories.reorder` and
+`answer_categories.reorder` (`PUT /api/v2/control-groups/order`,
+`/api/v2/document-categories/order`, `/api/v2/answer-categories/order`; MCP
+tools `control_groups_reorder`, `document_categories_reorder`,
+`answer_categories_reorder`), each taking every id once, in the new order.
+
+**Upgrading to the version where labels have names** (migration `0062`): each
+label gets a display name, which every list and picker in the console shows;
+the key stays what an API client sends and what the audit log records, and it
+cannot be changed. The migration names every existing label by its key, so
+nothing reads differently until you rename them under **Labels**. A new
+label's key is made from its name unless you type one. While servers of the
+previous version still run, or after going back to one, creating a label fails
+there: that version does not write the name the table now requires.
+
+**Upgrading to the version where document groups have an editor of their own**
+(migration `0063`): a document group's editor saves its names, agreement and
+documents in one save against the group's version, and adds or removes
+documents from the group's side. For consumers of the activity feed or the
+audit sink: `access_group.created` no longer carries `ndaTemplateId` (a group
+is created from its names; the agreement is set in its editor, which records
+`access_group.updated` as before), and three events are new:
+`access_group.reordered` (`ids`), `access_group.members.updated` (`name`,
+`slug`, `added`, `removed`, document ids) and `label.updated` (`key`, `name`).
+Every `access_group.*` event about one group now carries its `name`, since the
+console no longer shows the `slug`: that is made from the first name and stays
+when the group is renamed.
+
+**Upgrading to the version where a document has a date of its own for visitors**
+(migration `0065`): the portal dates a document by its texts, files, category,
+address, tier and status, and no longer by the document groups it is put into or
+taken out of. Existing documents keep the date they show today. While servers of
+the previous version still run, or after going back to one, a text, category,
+address, tier or status changed there does not move that date; uploads do.
+
+**Upgrading to the version where a translation cannot be emptied** (no
+migration): the console, MCP and the JSON API used to accept two things and
+store nothing. A language that has a translation, sent with its required texts
+empty, is now refused as `invalid` with the reason `not_removable`, on the
+first required field and that language: no translation can be removed yet. A
+language sent with only an optional text (a control's description without its
+title) is refused as `invalid` on the missing field. This holds for every
+`*.set_translations`, for `control_groups.update`,
+`document_categories.update` and `answer_categories.update`, and, for the
+optional text alone, for each type's `create`. `agreements.set_body` refuses a
+draft's stored text sent empty in the same way, on the field `body`; it used
+to leave the text as it was. A client that sends every
+language on each call must leave out the ones it has no text for, or send what
+is stored. A language never filled and sent empty is still accepted.
+
+**Upgrading to the version where a published agreement's text is fixed** (no
+migration): `agreements.set_body`
+(`PUT /api/v2/agreement-versions/{versionId}/body`, MCP tool
+`agreements_set_body`) refuses a published version as a failed `precondition` on
+the field `body`, for agents, API clients and the console. Before, it was
+refused only once somebody had accepted the version. Correct one with a new
+version (`agreements.create_version`, with `copyFrom` to begin from its text)
+and publish that; everybody who needs the agreement must accept it again. The
+call now needs the scope `content:write`: `content:publish` alone no longer
+opens it. A request of an agent to change a published text that is still waiting
+at the upgrade fails when it is confirmed, and changes nothing.
+
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
@@ -526,17 +716,21 @@ after its interval if that is shorter, and then on its interval.
 | `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
 | `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
-| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, and agents' expired tokens. |
+| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
-| `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. |
-| `grants:remind` | 6h | Mails a requester once shortly before their access expires; nudges once before an outstanding agreement's deadline; and closes approvals whose deadline has passed. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. Closes requests of erased people that an earlier version left undecided. |
+| `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
 than one replica is safe: a second instance whose tick overlaps skips that round
-rather than doing the work twice. Set `RUN_JOBS=false` if you would rather run a
+rather than doing the work twice. The locks are held on one connection of their
+own for as long as the job runs, so `DATABASE_URL` must reach Postgres directly
+or through a pooler in session mode: a pooler in transaction mode hands the
+lock and its release to different server connections. Each job starts at a
+random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
 
 **Mail is queued, never sent inline.** A request or a staff decision is never
@@ -589,7 +783,8 @@ compliance problem. It follows that if your reverse proxy logs full request
 lines, those logs accumulate working management tokens. Treat them accordingly:
 either do not log query strings for `/*/subscribe/*`, or hold those logs to the
 same retention and access rules as the database. A queued mail, link included,
-stays in `outbound_email` until `MAIL_RETENTION_DAYS` clears it.
+stays in `outbound_email` until it has been sent or has failed and is
+`MAIL_RETENTION_DAYS` old.
 
 ## 7b. Access governance
 
@@ -649,7 +844,7 @@ the value stored at `/admin/settings/access` — change it there and it takes
 effect immediately, including for rule auto-approvals. Staff name a term in
 days on any individual decision, and the expiry is derived from it. `ACCESS_GRANT_REMINDER_DAYS`
 decides how long before expiry the requester is mailed; the reminder is sent
-once per grant. Nothing expires the grant itself: every download path filters
+once per grant, and only while the grant has a document to download. Nothing expires the grant itself: every download path filters
 on the expiry date, so access ends on its own with no job and no window in
 which a lapsed grant still works. Revoking a grant at `/admin/grants` works the
 same way — the next download attempt is a 404, with no restart and no cache to
@@ -695,15 +890,22 @@ locale is blocking.
 
 The **effective version** is the newest published, non-retired one that is
 complete in every enabled locale. That is what a requester is shown and what an
-approver may require. Enabling a new locale can therefore un-publish an
-agreement in practice: the version stays published but stops being effective
-until it has a body in the new language. The agreement page says so.
+approver may require. **Enabling a new locale therefore takes your agreements
+out of force**: a version published without a body in the new language stops
+being effective, and cannot be given one, because a published text is fixed.
+Nobody can accept until you publish a new version, and the documents that need the agreement stay closed
+until then, except to people you waived it for. The agreement page says so, and
+its "New version" starts from the text published last, so only the new language
+is left to write. Everyone who accepted before has to accept the new version, so
+have the translation ready before you add the locale to `LOCALES`.
 
-**A version becomes immutable the moment somebody accepts it.** After that you
-cannot edit its body — you publish a new version instead, and the new version is
-a *new agreement* for the purposes of coverage: someone who accepted version 2
-does not thereby hold version 3. Everyone who needs the new one will be asked to
-accept it. Weigh that before publishing over a wording tweak.
+**A version becomes immutable the moment it is published**, whether or not
+anybody has accepted it. After that nobody can edit its body, in the console,
+through an agent or through the API — you publish a new version instead, and the
+new version is a *new agreement* for the purposes of coverage: someone who
+accepted version 2 does not thereby hold version 3. Everyone who needs the new
+one will be asked to accept it. Weigh that before publishing over a wording
+tweak, and read a draft through before you publish it.
 
 **Versions retire; nothing is deleted.** Retiring a published version, from its
 own page, takes it out of force: the newest published version that is still in
@@ -760,7 +962,7 @@ mailed to `STAFF_NOTIFICATION_EMAIL` if you have set one, and downloadable from
 their access page afterwards.
 
 The hash is what makes it evidence: the record pins the exact bytes that person
-saw, and a version already accepted can no longer be edited, so the two agree
+saw, and a published version can no longer be edited, so the two agree
 permanently.
 
 **An erasure request does not erase the acceptance.** The name, address, company
@@ -878,17 +1080,48 @@ it did. The settings screen shows the same messages as a warning ("This theme
 needs attention") until the colours are corrected; it does not change anything
 on its own.
 
-### Typeface files
+### Typeface
 
-Upload up to five files, one per weight: 300, 400, 500, 600 and 700. Each must be
-a `woff2`, `woff`, `ttf` or `otf` file of at most 1 MB; the type is read from
-the file's own bytes, not its name. **Weight 400 is required** once you upload
-any weight; a weight you leave out is drawn with the nearest one you uploaded.
+Choose a family from **Google Fonts**, or upload the font files yourself.
 
-The files are served from your own deployment (`/api/branding/font/{weight}`),
-cached long under an address that changes with each new upload, so no
-visitor's browser contacts a font service. **You need a licence for web use of every file you upload.** A
-desktop licence usually does not cover serving the file to browsers.
+**Google Fonts.** The picker lists Google's open-source families. When you
+save a choice, this server downloads the family's faces in the weights the
+portal uses (300 to 700 upright, 400 and 700 italic, as far as the family has
+them), checks them as it checks uploads, and stores them like uploaded files; the settings page then shows a sample from those copies. The
+family list is fetched once a day. If this server cannot reach Google, the
+picker offers the fifty most used families from a list bundled with the
+release, and a download that fails says so; upload the files instead. Families
+no web font can carry (Chinese, Japanese and Korean faces, and any whose file
+is several megabytes) are not offered: upload a subset with the scripts you
+need. Every face, downloaded or uploaded, is stored and served as WOFF2. The
+server's requests go to `fonts.google.com`, `fonts.googleapis.com` and
+`fonts.gstatic.com`, and only to addresses it has checked are public. The
+console and the portal themselves never contact Google. Set
+`GOOGLE_FONTS_ENABLED=false` for a server that must not reach out at all: the
+picker then disappears and upload is the only way.
+
+**Upload.** Drop any number of `woff2`, `woff`, `ttf` or `otf` files at once,
+each at most 4 MB as uploaded and 1 MB once re-wrapped as WOFF2 (a TrueType
+file shrinks to about a third), up to twelve per typeface and 30 MB in one
+save; more than that goes in two saves. Each file's weight and style are
+read from the file itself (`OS/2` and, for a variable font, its `wght` axis),
+so a variable font covers its whole weight range and an italic is used for
+italic text. A file whose weight cannot be read, or that covers a weight and
+style another file already covers, is refused with a sentence saying which.
+**One file must cover weight 400, upright**: the portal sets its text in it. A
+weight without a file of its own is drawn with the nearest one there is.
+Uploaded files join those already uploaded; they replace a Google Fonts family.
+
+Each face has its own remove button, and "Use the product's typeface" removes
+them all. The face that covers 400 can only go last.
+
+The files are served from your own deployment (`/api/branding/font/{face}`),
+cached long under an address that changes with each new file, so no visitor's
+browser contacts a font service. **You need a licence for web use of every file
+you upload.** A desktop licence usually does not cover serving the file to
+browsers. Google Fonts families are published under licences that allow it
+(the SIL Open Font License, the Apache License or the Ubuntu Font Licence), and
+the settings page names the one that applies.
 
 ### Security contact and `security.txt`
 
@@ -924,6 +1157,16 @@ drafts and file contents are never searched. Results are capped at 50, and each
 address may search 60 times a minute. The results page is marked `noindex` and
 `robots.txt` disallows it, so search engines do not index it, and it sets no
 cookie.
+
+### Watermarked downloads
+
+A signed-in visitor's single download is read into memory and watermarked for
+them before it is sent. Each container reads and watermarks at most four at a
+time; a fifth request in that moment is answered `503 Service Unavailable` with
+`Retry-After: 10`. A place is freed as soon as the watermarked copy exists, so a
+download that is not read never keeps anyone else waiting. It is cut off after
+the time a 1 Mbit/s line needs for it plus half a minute, as an archive is
+below.
 
 ### "Download all"
 
@@ -1055,7 +1298,9 @@ Postgres is down would restart every replica at once, which cures nothing.
   carry no personal data by design (§11).
 - **No third-party requests from the portal.** No CDN, no web fonts, no
   analytics. A Content-Security-Policy with every source at `'self'` and no
-  `unsafe-inline` makes the browser enforce it.
+  `unsafe-inline` makes the browser enforce it. A typeface chosen from Google
+  Fonts is downloaded by the server once, when it is saved, and served from
+  your deployment like an uploaded one (`GOOGLE_FONTS_ENABLED`).
 - **No cookies for public visitors.** The product sets exactly two session
   cookies, both after someone signs in and neither on a public page: the staff
   session, which the `__Host-` prefix requires be scoped to the whole site, and
@@ -1063,11 +1308,31 @@ Postgres is down would restart every replica at once, which cures nothing.
   progress also holds a few short-lived cookies. A visitor who never signs in
   is never given one.
 
+- **Google Fonts, from the server, unless you turn it off.** When someone opens
+  the branding settings page, this server fetches Google's list of font
+  families from `fonts.google.com/metadata/fonts`, about 3 MB of JSON, at most
+  once a day; while Google cannot be reached it asks again at most every ten
+  minutes, and only when that page is opened. Nothing else in the product asks
+  for it. Saving a family from the picker downloads that family's files from
+  `fonts.googleapis.com` and `fonts.gstatic.com` once. The requests carry
+  nothing about your deployment, your staff or your visitors beyond the server's
+  own address and the family's name. `GOOGLE_FONTS_ENABLED=false` stops all of
+  it: the picker disappears and typefaces are uploaded only.
+- **A vendor's website, from the server, when staff ask for its logo.** On a
+  subprocessor's page in the console, entering the vendor's website domain
+  makes this server look for that site's own icon: its home page, the icons
+  its head declares on the same site, and `/favicon.ico`, over HTTPS and only
+  at public addresses: a few small requests, given up on after eight seconds. It
+  happens only when a person enters a domain or presses the button for it, at
+  most 30 times in ten minutes per person, and never for an agent. The logo is
+  stored when the subprocessor is saved and served from your deployment, so
+  visitors' browsers never contact the vendor. The requests carry nothing about
+  your deployment, your staff or your visitors beyond the server's own address.
 - **No outbound events unless you configure them.** `EVENT_EGRESS_ENABLED` is
   unset by default, and with it unset nothing is delivered to anywhere, no
   matter what endpoints exist in the database. If you turn it on and add an
   endpoint, this deployment POSTs events to **your** URL and nowhere else —
-  never to us (§12). The three bullets above are unchanged by that: egress is
+  never to us (§12). The first three bullets above are unchanged by that: egress is
   server-to-server, so the portal still makes no third-party request from a
   visitor's browser, still loads no foreign origin, and still sets no cookie
   for a public visitor.
@@ -1107,6 +1372,9 @@ nobody can until the retention period expires. See
   still waiting to go out is stopped.
 - Their actor id, IP address, and user agent from every audit event they caused.
 - The purpose they wrote on each of their requests.
+- Their place in the queue: a request nobody has decided is closed. No mail is
+  sent, the log records `access_request.closed`, and the insights count it as
+  neither approved nor denied.
 - Every active session they hold, and every sign-in link not yet used.
 
 **What it deliberately keeps**
@@ -1220,6 +1488,19 @@ are reading when you set them.
 | `EVENT_EGRESS_ENABLED` | `false` | The switch. Off, endpoints can be configured but nothing is delivered. |
 | `EVENT_SIGNING_KEY` | — | Root key, at least 32 characters. Required before a `generic` endpoint can be saved; `teams` endpoints do not need one. |
 | `EVENT_EGRESS_ALLOW` | — | Comma-separated `host:port` entries permitting delivery to private address ranges. Only needed for a receiver inside your own network. |
+
+**Which addresses are refused whatever you list.** Loopback, link-local
+(including the cloud metadata endpoint at `169.254.169.254`), unspecified,
+multicast, broadcast, the reserved, documentation and benchmarking blocks
+(`198.18.0.0/15` among them, so a DNS proxy that answers with fake addresses
+from that range cannot be used), and the IPv6 prefixes that carry an IPv4
+address inside (IPv4-compatible, SIIT's `::ffff:0:0:0/96`, the local-use NAT64
+prefix `64:ff9b:1::/48`, 6to4 and Teredo). An IPv4-mapped address and one on
+the well-known NAT64 prefix `64:ff9b::/96` are judged as the IPv4 address they
+carry, so a host with IPv6 only behind DNS64 reaches IPv4 receivers, and a
+private one among them is admitted exactly as its IPv4 address would be. The
+same list guards the fetch of an agent's client
+metadata document.
 
 Generate a key with `openssl rand -hex 32`. It is never stored: each endpoint's
 secret is derived from it, so a stolen database backup yields every endpoint
@@ -2052,7 +2333,7 @@ Three query parameters, all optional:
   is then rejected with 422 and a message saying so: start again without one,
   and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
-  `access_grant.created` and `access_grant.revoked`.
+  `access_grant.activated` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
   refused.
 
@@ -2119,6 +2400,25 @@ them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
 attempted.
+
+The callback is a URL anyone can call, so `staff.login_failed` is recorded only
+so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
+`state_mismatch`, which includes a callback that carries no sign-in cookie, as
+when they lapsed while the person was at the IdP) is recorded ten times an hour
+per client address (an IPv6 address counts by its `/64`). A failure past the
+sign-in's own check (`code_exchange_failed`, `missing_claims`) has an allowance
+of thirty an hour per address. Each of the two kinds also has an allowance of a
+thousand an hour shared by every address. The first failure past a shared
+allowance in its hour writes one `staff.login_failures_suppressed` event, with
+the kind and the allowance, so the log says when recording stopped; past an
+allowance the callback still answers, and records nothing. The IdP's error and
+description are cut to 64 and 256 characters, and every event keeps at most
+512 characters of the user agent.
+
+One client address may start thirty sign-ins at `/auth/sso/login` in ten
+minutes. Each start sets the cookies a callback needs to reach your identity
+provider's token endpoint; past the limit the person is shown a page asking
+them to try again in a few minutes, and is not sent to the identity provider.
 
 Those belong in your record and not in a third party's automation, so the audit
 row keeps them and the API projection drops them. **An `activity:read` client
@@ -2409,12 +2709,12 @@ lifetime.
 
 A deactivation is `PATCH` or `PUT` with `active: false`, which is what Entra ID
 and Okta send when someone is disabled or unassigned. A SCIM `DELETE` is
-refused. Sent the way IdP clients send it, with no body, it answers `403` and
-*"Cross-site DELETE form submissions are forbidden"*: the framework's
-cross-site request check runs before this endpoint and applies to every route
-at once, so it cannot be relaxed for this one. That is why Entra ID's *Delete* action must be
-unticked. Entra sends it when a user is permanently deleted, which comes after
-the deactivation has already taken effect, so nothing is lost by refusing it.
+refused. IdP clients send it with no body and no `Origin` header, which is also
+what a request forged from another site can look like, so the application's
+cross-site check answers `403` and *"Cross-site DELETE form submissions are
+forbidden"*. That is why Entra ID's *Delete* action must be unticked. Entra
+sends it when a user is permanently deleted, which comes after the deactivation
+has already taken effect, so nothing is lost by refusing it.
 
 ### What the endpoint supports
 
@@ -2522,27 +2822,29 @@ library and report gaps, and no other tool is offered to it.
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
   - uploading or deleting a file of a published document;
-  - changing the position or slug of a published posture statement while more
-    than six are published: the portal shows the first six, so the order
-    decides which;
+  - changing which posture statements the home page shows, or their order
+    there (`posture.reorder`): published means shown, the home page has six
+    places, and publishing a seventh is refused rather than queued;
+  - pinning or unpinning a document on the home page, or changing the order of
+    the pinned ones (`documents.pin`): the home page has five places, every pin
+    takes one whatever the document's status, and a sixth is refused rather
+    than queued. The request fails if a document it would pin, or one it calls
+    not shown, has changed before you confirm it;
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
   - deleting an update that has a publication date, scheduled ones included;
-  - publishing or retiring an agreement version, and changing the text of a
-    published version that nobody has accepted, because requesters sign
-    whatever it says.
+  - publishing or retiring an agreement version, because requesters sign
+    whatever is in force.
 
-  A request to publish or withdraw, to change a document's tier or groups, to
-  move such a posture statement, to date or re-kind an update, or to change a
-  published agreement version's text, must change nothing else, so what the
+  A request to publish or withdraw, to change a document's tier or groups, or
+  to date or re-kind an update, must change nothing else, so what the
   person confirms is exactly what it says. Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
   refused or change nothing (a version already published, already retired, a
-  draft being retired, or one that does not exist) is answered at once. A text
-  call that carries no text runs at once; a text outside the agreement
-  Markdown subset is refused before anything is queued, and a version somebody
-  has accepted cannot change at all. A request is confirmed against the record
+  draft being retired, or one that does not exist) is answered at once. The
+  text of a draft is the agent's to write; a published version's text cannot
+  change at all. A request is confirmed against the record
   as it was when the agent asked: if the record changed since, or a file was
   added to or deleted from the document, confirming it fails and nothing is
   done. One connection may leave 50 requests waiting; a further one
@@ -2565,6 +2867,10 @@ library and report gaps, and no other tool is offered to it.
   holds for a change that waits as well: an agent that sends an out-of-date
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
+- **A translation can be changed, not removed.** A language left out of a call
+  is unchanged. One that has a translation and is sent with its required texts
+  empty is refused (reason `not_removable`), for agents, API clients and the
+  console alike.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
   through MCP, and `API_RATE_LIMIT_PER_MINUTE` through the JSON API; each message of an MCP batch sent in one
   request counts as one.
@@ -2769,6 +3075,19 @@ longer in either group (§4), or because your identity provider's SCIM record
 says they are deactivated (§15), ends their connections too, and counts as
 their last sign-in being too old: Claude cannot connect them automatically
 until they sign in successfully again.
+
+That refusal finds the person by their identity provider's subject. If the
+provider has issued them a new one, no record has it, and the refusal instead
+closes the record an automatic connection would find for the address (see
+"Who it connects" below), on the same terms: only while an issuer is trusted,
+only for an address in `AGENT_EMAIL_DOMAINS` that is plain ASCII and that exactly
+one record has (with two, an automatic connection connects nobody), and never when
+the provider marks the address as anything but verified (`email_verified`
+absent or `true`). Entra ID does not send `email_verified` by default, so there
+the address is taken as the provider gives it, as an automatic connection takes
+it; an identity provider that lets people edit their own address should send
+the claim, or a person with no role who sets a colleague's address can end that
+colleague's sessions and agents.
 
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin

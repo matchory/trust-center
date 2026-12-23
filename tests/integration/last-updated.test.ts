@@ -1,17 +1,21 @@
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
 	certification,
+	certificationTranslation,
 	control,
 	document,
 	documentCategory,
 	documentFile,
 	postureStatement,
+	postureStatementTranslation,
 	subprocessor,
+	subprocessorTranslation,
 	updatePost
 } from '../../src/lib/server/db/schema';
 import { portalLastUpdated } from '../../src/lib/server/content/last-updated';
@@ -34,13 +38,10 @@ afterAll(async () => {
 class Rollback extends Error {}
 
 const DAY = 86_400_000;
+const ENABLED = { locales: ['de', 'en'] };
 const at = (days: number) => new Date(Date.UTC(2026, 0, 1) + days * DAY);
 
-/**
- * The answer is about the whole database, which the integration files share. As
- * in portal-presence.test.ts, each case withdraws every published row inside a
- * transaction it then rolls back, so it sees an empty portal and leaves nothing.
- */
+// The answer spans the shared database, so each case empties the portal in a transaction it rolls back.
 async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 	await db
 		.transaction(async (tx) => {
@@ -59,7 +60,7 @@ async function inEmptyPortal(body: (tx: Db) => Promise<void>): Promise<void> {
 		});
 }
 
-async function insertDocument(tx: Db, status: 'draft' | 'published', updatedAt: Date) {
+async function insertDocument(tx: Db, status: 'draft' | 'published', contentChangedAt: Date) {
 	const [category] = await tx
 		.insert(documentCategory)
 		.values({ slug: `last-updated-${crypto.randomUUID()}` })
@@ -71,7 +72,7 @@ async function insertDocument(tx: Db, status: 'draft' | 'published', updatedAt: 
 			categoryId: category!.id,
 			tier: 'request',
 			status,
-			updatedAt
+			contentChangedAt
 		})
 		.returning({ id: document.id });
 	return row!.id;
@@ -80,7 +81,7 @@ async function insertDocument(tx: Db, status: 'draft' | 'published', updatedAt: 
 describe('portalLastUpdated', () => {
 	it('is null when nothing is published', async () => {
 		await inEmptyPortal(async (tx) => {
-			expect(await portalLastUpdated(tx)).toBeNull();
+			expect(await portalLastUpdated(tx, ENABLED)).toBeNull();
 		});
 	});
 
@@ -94,23 +95,21 @@ describe('portalLastUpdated', () => {
 				updatedAt: at(1)
 			});
 			await insertDocument(tx, 'published', at(3));
-			// Newer than everything published, and not published: must not count.
 			await insertDocument(tx, 'draft', at(30));
 			await tx.insert(updatePost).values({
 				slug: `last-updated-${crypto.randomUUID()}`,
 				kind: 'advisory',
 				publishedAt: new Date(Date.now() + DAY)
 			});
-			expect(await portalLastUpdated(tx)).toEqual(at(3));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(3));
 
-			// An update counts from the day it went out, not from its last edit.
 			await tx.insert(updatePost).values({
 				slug: `last-updated-${crypto.randomUUID()}`,
 				kind: 'advisory',
 				publishedAt: at(5),
 				updatedAt: at(2)
 			});
-			expect(await portalLastUpdated(tx)).toEqual(at(5));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(5));
 		});
 	});
 
@@ -121,7 +120,6 @@ describe('portalLastUpdated', () => {
 		state: { autoSend: boolean; changedSinceReview: boolean };
 	};
 
-	/** The answer operations, run by a person in the console inside `tx`. */
 	async function answerOps(tx: Db) {
 		Object.assign(process.env, {
 			DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -169,14 +167,12 @@ describe('portalLastUpdated', () => {
 				categoryId,
 				published: true,
 				tier: 'public',
-				position: 0,
 				ownerStaffId: null,
 				reviewIntervalDays: null
 			});
-			const published = await portalLastUpdated(tx);
+			const published = await portalLastUpdated(tx, ENABLED);
 			expect(published).not.toBeNull();
 
-			// Neither is something a visitor reads.
 			current = await run('answers.mark_reviewed', {
 				id: current.id,
 				expectedUpdatedAt: current.updatedAt
@@ -187,15 +183,38 @@ describe('portalLastUpdated', () => {
 				references: []
 			});
 			expect(Date.parse(current.updatedAt)).toBeGreaterThan(published!.getTime());
-			expect(await portalLastUpdated(tx)).toEqual(published);
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(published);
 
 			current = await run('answers.set_translations', {
 				id: current.id,
 				expectedUpdatedAt: current.updatedAt,
 				translations: translations('Yes, with AES-256.')
 			});
-			const edited = await portalLastUpdated(tx);
+			const edited = await portalLastUpdated(tx, ENABLED);
 			expect(edited!.getTime()).toBeGreaterThan(published!.getTime());
+		});
+	});
+
+	it('does not take a different line break for an edit', async () => {
+		await inEmptyPortal(async (tx) => {
+			const run = await answerOps(tx);
+			const categoryId = await insertAnswerCategory(tx, 'last-updated-breaks');
+			const question = 'Is data encrypted at rest?';
+			let current = await run('answers.create', {
+				categoryId,
+				tier: 'request',
+				translations: { en: { question, answer: 'Yes.\r\nWith AES-256.' } }
+			});
+			current = await run('answers.mark_reviewed', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt
+			});
+			current = await run('answers.set_translations', {
+				id: current.id,
+				expectedUpdatedAt: current.updatedAt,
+				translations: { en: { question, answer: 'Yes.\nWith AES-256.' } }
+			});
+			expect(current.state).toMatchObject({ changedSinceReview: false });
 		});
 	});
 
@@ -212,12 +231,11 @@ describe('portalLastUpdated', () => {
 				categoryId,
 				published: true,
 				tier: 'public',
-				position: 0,
 				ownerStaffId: null,
 				reviewIntervalDays: null,
 				...overrides
 			});
-			const lastUpdated = async () => (await portalLastUpdated(tx))?.getTime() ?? null;
+			const lastUpdated = async () => (await portalLastUpdated(tx, ENABLED))?.getTime() ?? null;
 			const moved = async (before: number | null) => {
 				const after = await lastUpdated();
 				expect(after).not.toBeNull();
@@ -225,7 +243,6 @@ describe('portalLastUpdated', () => {
 				return after;
 			};
 
-			// Reviewed while a draft, published afterwards: the review read this text.
 			let current = await run('answers.create', {
 				categoryId,
 				tier: 'request',
@@ -244,7 +261,6 @@ describe('portalLastUpdated', () => {
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			expect(await lastUpdated()).toBeNull();
 
-			// Into the public tier: a visitor sees it now, and the text is the reviewed one.
 			current = await run('answers.update', meta(current, {}));
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			let dated = await moved(null);
@@ -253,7 +269,6 @@ describe('portalLastUpdated', () => {
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			dated = await moved(dated);
 
-			// Withdrawn, the approval does not count; republished unchanged, it does again.
 			current = await run(
 				'answers.update',
 				meta(current, { categoryId: otherCategoryId, published: false })
@@ -264,7 +279,6 @@ describe('portalLastUpdated', () => {
 			expect(current.state).toMatchObject({ autoSend: true, changedSinceReview: false });
 			dated = await moved(dated);
 
-			// The same text again, or no locale at all, is no change.
 			for (const translations of [{ en: { question, answer: 'Yes, with AES-256.' } }, {}]) {
 				current = await run('answers.set_translations', {
 					id: current.id,
@@ -275,7 +289,6 @@ describe('portalLastUpdated', () => {
 				expect(await lastUpdated()).toBe(dated);
 			}
 
-			// One character is.
 			current = await run('answers.set_translations', {
 				id: current.id,
 				expectedUpdatedAt: current.updatedAt,
@@ -301,7 +314,114 @@ describe('portalLastUpdated', () => {
 				isCurrent: true,
 				createdAt: at(7)
 			});
-			expect(await portalLastUpdated(tx)).toEqual(at(7));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(7));
+		});
+	});
+	it('counts a published certification only where some enabled locale has its scope', async () => {
+		await inEmptyPortal(async (tx) => {
+			await insertDocument(tx, 'published', at(1));
+			const [row] = await tx
+				.insert(certification)
+				.values({
+					slug: `last-updated-${crypto.randomUUID()}`,
+					framework: 'ISO/IEC 27001:2022',
+					published: true,
+					updatedAt: at(4)
+				})
+				.returning({ id: certification.id });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await tx
+				.insert(certificationTranslation)
+				.values({ certificationId: row!.id, locale: 'fr', scope: 'Exploitation' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await tx
+				.insert(certificationTranslation)
+				.values({ certificationId: row!.id, locale: 'en', scope: 'Operations' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(4));
+		});
+	});
+
+	it('counts a published subprocessor only where some enabled locale lists it', async () => {
+		await inEmptyPortal(async (tx) => {
+			await insertDocument(tx, 'published', at(1));
+			const [row] = await tx
+				.insert(subprocessor)
+				.values({
+					slug: `last-updated-${crypto.randomUUID()}`,
+					name: 'Acme',
+					legalEntity: 'Acme GmbH',
+					country: 'DE',
+					region: 'EU',
+					published: true,
+					updatedAt: at(4)
+				})
+				.returning({ id: subprocessor.id });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await tx
+				.insert(subprocessorTranslation)
+				.values({ subprocessorId: row!.id, locale: 'fr', purpose: 'x', dataCategories: 'y' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await tx
+				.insert(subprocessorTranslation)
+				.values({ subprocessorId: row!.id, locale: 'en', purpose: 'x', dataCategories: 'y' });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(4));
+		});
+	});
+
+	it('counts a posture statement only where it has text, and dates a change of the home page', async () => {
+		await inEmptyPortal(async (tx) => {
+			await insertDocument(tx, 'published', at(1));
+			const statement = async (slug: string, published: boolean, text: boolean) => {
+				const [row] = await tx
+					.insert(postureStatement)
+					.values({ slug: `${slug}-${crypto.randomUUID()}`, published, updatedAt: at(2) })
+					.returning({ id: postureStatement.id });
+				if (text) {
+					await tx
+						.insert(postureStatementTranslation)
+						.values({ statementId: row!.id, locale: 'de', label: slug, statement: slug });
+				}
+				return row!.id;
+			};
+			const silent = await statement('silent', true, false);
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+			await tx
+				.update(postureStatement)
+				.set({ updatedAt: at(3) })
+				.where(eq(postureStatement.id, silent));
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			const a = await statement('a', true, true);
+			const b = await statement('b', true, true);
+			await statement('c', false, true);
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(2));
+
+			// Other files' rows too: a reorder names every statement.
+			const all = await tx
+				.select({ id: postureStatement.id, published: postureStatement.published })
+				.from(postureStatement)
+				.orderBy(postureStatement.position, postureStatement.slug);
+			const shown = all.filter((row) => row.published).map((row) => row.id);
+			const hidden = all.filter((row) => !row.published).map((row) => row.id);
+			const run = await answerOps(tx);
+
+			await run('posture.reorder', { shown, hidden: [...hidden].reverse() });
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(2));
+
+			const before = Date.now();
+			const swapped = shown.map((id) => (id === a ? b : id === b ? a : id));
+			await run('posture.reorder', { shown: swapped, hidden: [...hidden].reverse() });
+			const dated = await portalLastUpdated(tx, ENABLED);
+			expect(dated!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+			const [versionA] = await tx
+				.select({ updatedAt: postureStatement.updatedAt })
+				.from(postureStatement)
+				.where(eq(postureStatement.id, a));
+			expect(versionA!.updatedAt).toEqual(at(2));
 		});
 	});
 });

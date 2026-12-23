@@ -9,12 +9,8 @@ import { z } from 'zod';
 import type { Scope } from '../../src/lib/scopes';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
+import { caught } from '../helpers/ops';
 
-/**
- * A service principal through the runner (S1b): checked by scope, never by
- * role, read fresh on every call, and never left waiting for a person. What
- * would wait for an agent's person needs the strong scope instead.
- */
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -66,9 +62,7 @@ const clients: string[] = [];
 
 afterAll(async () => {
 	const { db, schema } = await modules();
-	// What names a principal goes first: files cascade from their documents,
-	// variants and outcomes from their answers. Principals are never deleted in
-	// use; here they are the file's own.
+	// What names a principal goes first: nothing cascades from it.
 	if (documents.length > 0) {
 		await db.delete(schema.document).where(inArray(schema.document.id, documents));
 	}
@@ -101,7 +95,6 @@ afterAll(async () => {
 
 const ALL: Scope[] = ['content:read', 'content:write', 'content:publish'];
 
-/** A principal holding `scopes`, and an actor whose token carries `tokenScopes`. */
 async function service(scopes: Scope[], tokenScopes: Scope[] = scopes) {
 	const { db, store } = await modules();
 	const { id } = await store.createPrincipal(db, {
@@ -173,16 +166,6 @@ async function run(name: string, actor: Actor, input: unknown) {
 	return runOperation(op, actor, input, { locale: 'en' });
 }
 
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
-}
-
-/** A refusal with no `scope` on it: not a scope the principal could be given. */
 async function refusedOutright(promise: Promise<unknown>) {
 	const error = (await caught(promise)) as { code: string; scope?: string };
 	expect(error.code).toBe('forbidden');
@@ -208,7 +191,6 @@ function updateInput(current: AdminControl, overrides: Record<string, unknown> =
 		slug: current.slug,
 		groupId,
 		status: 'implemented',
-		position: 0,
 		published: current.published,
 		evidence: [],
 		...overrides
@@ -221,7 +203,6 @@ async function controlRow(id: string) {
 	return row!;
 }
 
-/** Pending actions about this row: scoped to it, as other files share the table. */
 async function pendingFor(id: string) {
 	const { db, schema } = await modules();
 	return db
@@ -278,8 +259,7 @@ describe('a service principal in the runner', () => {
 		});
 	});
 
-	// Before `current` runs: it locks the row and answers `not_found`, which
-	// would tell a principal with no write scope which ids exist.
+	// `current` answers `not_found`, which would tell it which ids exist.
 	it('is refused for lacking the scope before anything looks the row up', async () => {
 		const reader = await service(['content:read']);
 		const missing = {
@@ -293,8 +273,6 @@ describe('a service principal in the runner', () => {
 			scope: 'content:write'
 		});
 
-		// The mode reads the row and refuses a publish mixed with other changes
-		// as `invalid`: answered to a reader, that says the id exists.
 		const existing = await newControl(await service(['content:write']));
 		expect(
 			await caught(
@@ -374,7 +352,6 @@ describe('a service principal in the runner', () => {
 	it('is refused a never-mode operation, whatever it holds', async () => {
 		const { runOperation, defineOperation } = await modules();
 		let ran = false;
-		// Passed to the runner directly and never registered.
 		const op = defineOperation({
 			name: 'test_service.never',
 			title: 'Never',
@@ -426,7 +403,6 @@ describe('a service principal in the runner', () => {
 			code: 'forbidden',
 			scope: 'content:write'
 		});
-		// And the token's scope is not one the principal holds either.
 		expect(await caught(run('controls.list', actor, {}))).toMatchObject({
 			code: 'forbidden',
 			scope: 'content:read'
@@ -464,8 +440,6 @@ describe('a service principal in the runner', () => {
 		});
 	});
 
-	// Open question 3: a principal's phrasing is an integration an operator set
-	// up, not an agent's guess, so a rejection does not take it with it.
 	it('a staff rejection keeps a service variant and deletes an agent one', async () => {
 		const created = await newAnswer();
 		await run('answers.add_variant', await service(['content:write']), {

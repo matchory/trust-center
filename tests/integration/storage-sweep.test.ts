@@ -20,10 +20,6 @@ import type { StorageAdapter } from '../../src/lib/server/storage';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import { sweepStorage } from '../../src/lib/server/storage/sweep';
 
-/**
- * The storage sweep (`storage:sweep`): what it deletes is unrecoverable, so
- * every case here is about what it must keep.
- */
 let db: Db;
 let close: () => Promise<void>;
 let root: string;
@@ -49,7 +45,6 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-	// Categories cascade to their documents and those to their files.
 	if (categories.length > 0) {
 		await db.delete(documentCategory).where(inArray(documentCategory.id, categories));
 	}
@@ -58,7 +53,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** Stores an object written `ageMs` ago. */
 async function object(ageMs: number): Promise<string> {
 	const key = newStorageKey();
 	await storage.put(key, new Uint8Array([1]));
@@ -110,8 +104,6 @@ describe('sweepStorage', () => {
 		const byMail = await object(2 * DAY);
 
 		await namedByFile(byFile);
-		// The branding setting's shape, under a key of this file's own: the
-		// sweep reads every setting, whatever it is called.
 		const settingKey = `sweep-test-${randomUUID()}`;
 		settings.push(settingKey);
 		await db.insert(setting).values({
@@ -166,8 +158,6 @@ describe('sweepStorage', () => {
 	});
 
 	it('deletes nothing when the database names none of the old objects', async () => {
-		// A deployment started against an empty or another database: to it,
-		// every file is one no row names.
 		const kept = [await object(2 * DAY), await object(2 * DAY)];
 
 		expect(await sweepStorage(db, storage)).toBe(0);
@@ -180,12 +170,10 @@ describe('sweepStorage', () => {
 		const kept = [await object(2 * DAY), await object(2 * DAY), await object(2 * DAY)];
 		const before = await sweepEvents();
 
-		// A database restored without its files names fewer than the store holds.
 		expect(await sweepStorage(db, storage, { maxUnnamed: 2 })).toBe(0);
 		for (const key of kept) expect(await storage.stat(key)).not.toBeNull();
 		expect(await sweepEvents()).toBe(before);
 
-		// The same store, within the bound, is swept.
 		expect(await sweepStorage(db, storage, { maxUnnamed: 3 })).toBe(3);
 		expect(await storage.stat(byFile)).not.toBeNull();
 	});

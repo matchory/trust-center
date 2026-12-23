@@ -4,34 +4,20 @@ import JSZip from 'jszip';
 import { SaxesParser } from 'saxes';
 import { inflateWithinBounds, ZipRefused, ZipTooLarge } from '../zip-bounds';
 
-/** More non-empty rows than the import takes in one go; the caller says how many it allows. */
 export class SheetTooLarge extends Error {}
 
-/** The file is not a workbook this server will open (not a zip, or one of thousands of parts). */
 export class WorkbookRefused extends Error {}
 
-/**
- * The workbook unpacks to more than `INFLATED_MAX_MB`. Its own class so the
- * page can say so: told the file "could not be read", a person would retry the
- * same file instead of splitting it.
- */
 export class WorkbookTooLarge extends Error {}
 
-/** What one import takes: the operation's bound and the page's, one number. */
 export const IMPORT_ROWS_MAX = 2000;
 
 /**
- * Inflated megabytes a workbook may hold in all. A 5 MB upload can be a zip
- * bomb that inflates about a thousandfold, and exceljs inflates every entry
- * fully into memory before it reads a cell; the single-container server would
- * be killed, not refused. The cap is on the heap exceljs builds, not on the
- * bytes: measured, it holds about thirty times what it inflates (10 MB took
- * about 300 MB of heap, 45 MB took 1.42 GB), so 10 MB is what one import may
- * cost a small container. A real questionnaire is well under it.
+ * A 5 MB upload can be a zip bomb, and exceljs inflates it all into memory, holding about thirty
+ * times what it inflates.
  */
 export const INFLATED_MAX_MB = 10;
 const INFLATED_MAX = INFLATED_MAX_MB * 1024 * 1024;
-/** A workbook has tens of entries (parts, sheets, styles); thousands is not one. */
 const ENTRIES_MAX = 1000;
 
 async function openWithinBounds(bytes: Uint8Array): Promise<JSZip> {
@@ -44,38 +30,24 @@ async function openWithinBounds(bytes: Uint8Array): Promise<JSZip> {
 	}
 }
 
-/** The named sheet is not in the workbook, or a column is not a column letter. */
 export class SheetUnreadable extends Error {}
 
-/**
- * A csv that is not UTF-8: Excel's plain "CSV" is the machine's code page
- * (Windows-1252 in Germany). Refused rather than guessed, since a guess turns
- * every umlaut into another letter in an answer that is then sent out; the page
- * tells the person to save the file as "CSV UTF-8".
- */
 export class CsvNotUtf8 extends Error {}
 
 const DELIMITERS = [',', ';', '\t'] as const;
 
-/** How many non-empty lines `csvDelimiter` reads, and how much text at most. */
 const DELIMITER_LINES = 10;
 const DELIMITER_SCAN = 64 * 1024;
 
 /**
- * The delimiter of a csv, read from its first non-empty lines outside quotes:
- * whichever of comma, semicolon and tab appears the same number of times, and
- * not zero, on the most lines; then the one appearing most often in all; then
- * a comma. Excel writes semicolons where the decimal mark is a comma (German,
- * French), and read with commas a whole German questionnaire is one column.
- * One line is not enough to tell: a German header can hold a comma
- * (`Frage;Antwort (ja, nein)`), and a title row above the header none at all.
+ * Excel writes semicolons where the decimal mark is a comma. Several lines are read because a title
+ * row or a header with a comma in it would mislead one.
  */
 export function csvDelimiter(text: string): (typeof DELIMITERS)[number] {
 	const lines: Record<(typeof DELIMITERS)[number], number>[] = [];
 	let counts = { ',': 0, ';': 0, '\t': 0 };
 	let quoted = false;
 	let content = false;
-	// A csv of one long line (or none) is not walked to its end.
 	for (const char of text.slice(0, DELIMITER_SCAN)) {
 		if (char === '"') {
 			quoted = !quoted;
@@ -105,49 +77,50 @@ export function csvDelimiter(text: string): (typeof DELIMITERS)[number] {
 		}
 		return { lines: Math.max(0, ...agreeing.values()), total };
 	};
-	// A stable sort, and the comma first in `DELIMITERS`, so it wins a tie.
 	return DELIMITERS.map((delimiter) => ({ delimiter, ...score(delimiter) })).sort(
 		(a, b) => b.lines - a.lines || b.total - a.total
 	)[0]!.delimiter;
 }
 
 export interface SheetOptions {
-	/** Sheet name; the first sheet when absent. A csv has only one. */
 	sheet?: string;
-	/** Column letters, as a spreadsheet shows them: `B`, `AA`. */
 	questionColumn: string;
 	answerColumn: string;
-	/** Rows above the first question: the header, usually. */
 	skipRows: number;
 	maxRows: number;
 }
 
 export interface SheetRow {
-	/** The row's number in the sheet, as a person sees it. */
 	row: number;
 	question: string;
 	answer: string;
 }
 
-/**
- * A cell as its reader sees it. `cell.text` is exceljs's displayed text: a
- * formula's cached result, rich text flattened, a number as written. A cell
- * merged into another is empty here, not a repeat of its master: a question
- * spanning two answer rows would otherwise be imported twice and the second
- * pass reported as a duplicate of itself, whereas an empty question is
- * counted as one nobody asked.
- */
+/** A merged cell reads as empty, not as its master: a merged question would be imported twice. */
 function cellText(cell: ExcelJS.Cell): string {
 	if (cell.isMerged && cell.master !== cell) return '';
-	return cell.text.trim();
+	return plainText(cell.value).trim();
 }
 
-/** A column as a spreadsheet names it: one to three letters, either case. */
+/** Not `cell.text`: for a link on a number, a date or nothing, exceljs returns no string there. */
+function plainText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	if (value instanceof Date) {
+		if (Number.isNaN(value.getTime())) return '';
+		return value.toISOString().slice(0, 16).replace('T', ' ').replace(' 00:00', '');
+	}
+	if (typeof value !== 'object') return String(value);
+	if ('richText' in value)
+		return (value.richText as { text: string }[]).map((r) => r.text).join('');
+	if ('hyperlink' in value) return plainText((value as { text?: unknown }).text);
+	if ('error' in value) return String(value.error);
+	return plainText((value as { result?: unknown }).result);
+}
+
 export const isColumn = (letters: string) => /^[A-Za-z]{1,3}$/.test(letters);
 
 export const SKIP_ROWS_MAX = 1000;
 
-/** Rows to skip above the first question, as the form sends them: a whole number. */
 export const isSkipRows = (text: string) => /^\d{1,4}$/.test(text) && Number(text) <= SKIP_ROWS_MAX;
 
 function columnNumber(letters: string): number {
@@ -159,24 +132,16 @@ function columnNumber(letters: string): number {
 	return n;
 }
 
-/**
- * exceljs allocates a cell for every cell a merge covers, so one whole-column merge in a few
- * kilobytes kills the process. Refused rather than stripped: `cellText` reads merges.
- */
+/** exceljs allocates every cell a merge covers, so one whole-column merge can exhaust memory. */
 const MERGED_CELLS_MAX = (SKIP_ROWS_MAX + IMPORT_ROWS_MAX) * 26;
 
-/** The widest a sheet can be (XFD). exceljs builds a column object for every one a `<col>` spans. */
+/** exceljs builds a column object for every column a `<col>` spans. */
 const COLUMNS_MAX = 16_384;
 
-/** Parts exceljs expands cell by cell and the import never reads. */
 const UNREAD = new Set(['dataValidations', 'dataValidation', 'definedNames', 'definedName']);
 const UNREAD_OPEN = /<((?:[\w.-]+:)?)(dataValidations|definedNames)\b/g;
 
-/**
- * The part without the elements exceljs expands and the import never reads. Stripped rather than
- * refused: Excel writes a whole-column validation for an ordinary Yes/No dropdown. One forward
- * pass; what it leaves is checked again by `checkPart`.
- */
+/** Stripped, not refused: Excel writes a whole-column validation for an ordinary Yes/No dropdown. */
 function stripUnread(xml: string): string {
 	let out = '';
 	let kept = 0;
@@ -198,13 +163,9 @@ function stripUnread(xml: string): string {
 	return kept === 0 ? xml : out + xml.slice(kept);
 }
 
-/** A plain cell reference, as Excel writes one; anything else in a `ref` is refused unread. */
 const CELL_RANGE = /^\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?$/i;
 
-/**
- * Checks a part as exceljs will parse it, with the parser exceljs parses it with, so a tag or an
- * attribute cannot read one way here and another way there. Returns the cells its merges cover.
- */
+/** Uses the parser exceljs uses, so a tag cannot read one way here and another way there. */
 function checkPart(xml: string): number {
 	let merged = 0;
 	const parser = new SaxesParser();
@@ -239,10 +200,7 @@ function checkPart(xml: string): number {
 	return merged;
 }
 
-/**
- * The workbook as exceljs may load it. Every XML part is checked, because exceljs matches part
- * names without anchoring them.
- */
+/** Checks every XML part, because exceljs matches part names without anchoring them. */
 async function boundedWorkbook(zip: JSZip): Promise<Uint8Array | null> {
 	let merged = 0;
 	let changed = false;
@@ -260,14 +218,7 @@ async function boundedWorkbook(zip: JSZip): Promise<Uint8Array | null> {
 	return changed ? new Uint8Array(await zip.generateAsync({ type: 'uint8array' })) : null;
 }
 
-/**
- * The question and answer columns of a spreadsheet, row by row, for the
- * import of past questionnaires. A row with neither is dropped; a row with
- * one is kept so the import can say it was incomplete rather than lose it.
- * A csv's cells are kept as written (`map`): exceljs would otherwise turn
- * `007` into 7 and a date into a Date, and the answer a person typed is not
- * ours to reformat.
- */
+/** A csv's cells stay as written (`map`): exceljs would turn `007` into 7 and a date into a Date. */
 export async function readSheetRows(
 	bytes: Uint8Array,
 	kind: 'xlsx' | 'csv',
@@ -275,36 +226,9 @@ export async function readSheetRows(
 ): Promise<SheetRow[]> {
 	const questionColumn = columnNumber(opts.questionColumn);
 	const answerColumn = columnNumber(opts.answerColumn);
-
-	const book = new ExcelJS.Workbook();
-	let sheet: ExcelJS.Worksheet | undefined;
-	if (kind === 'xlsx') {
-		const workbook = (await boundedWorkbook(await openWithinBounds(bytes))) ?? bytes;
-		await book.xlsx.load(workbook as unknown as ExcelJS.Buffer);
-		sheet = opts.sheet ? book.getWorksheet(opts.sheet) : book.worksheets[0];
-	} else {
-		let text: string;
-		try {
-			// Strict, and the BOM Excel's "CSV UTF-8" starts with is dropped (the
-			// decoder's default), so it is not read into the first header cell.
-			text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-		} catch {
-			throw new CsvNotUtf8('this csv is not UTF-8');
-		}
-		// The bytes themselves, which the strict decode has just proved are the
-		// text, rather than the text encoded again.
-		const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
-		const body = Buffer.from(bytes.buffer, bytes.byteOffset + bom, bytes.byteLength - bom);
-		sheet = await book.csv.read(Readable.from(body), {
-			map: (value: unknown) => value,
-			parserOptions: { delimiter: csvDelimiter(text) }
-		});
-	}
-	if (!sheet) throw new SheetUnreadable('there is no such sheet');
+	const { sheet } = await openSheet(bytes, kind, opts.sheet);
 
 	const rows: SheetRow[] = [];
-	// Absolute row numbers: `eachRow` skips rows that hold nothing, which is
-	// what makes a blank line free, and numbers the rest as the sheet does.
 	sheet.eachRow({ includeEmpty: false }, (row, number) => {
 		if (number <= opts.skipRows) return;
 		const question = cellText(row.getCell(questionColumn));
@@ -314,4 +238,118 @@ export async function readSheetRows(
 		rows.push({ row: number, question, answer });
 	});
 	return rows;
+}
+
+/** Below these rows a header must name both columns, or a question starting with the word is one. */
+const LONE_HEADER_ROWS = 10;
+/** The page lists every column in two selects, and a sheet can have thousands. */
+const OUTLINE_COLUMNS_MAX = 500;
+const SAMPLE_LENGTH = 60;
+
+// The word must be whole, or "Questionnaire" and "Fragebogen" would read as headers.
+const QUESTION_HEADER = /^(fragen?|questions?)\b/i;
+/** "Question ID", "Frage-Nr.": it numbers the questions. */
+const NUMBER_HEADER =
+	/^(fragen?|questions?)[\s:/.(_-]*((ids?|identifier|nos?|nr|numbers?|nummern?|ref(erence)?)\b|#)/i;
+const ANSWER_HEADER = /^(antwort(en)?|answers?|responses?|repl(y|ies))\b/i;
+
+export interface SheetOutline {
+	sheets: string[];
+	sheet: string | null;
+	columns: { letter: string; sample: string }[];
+	guess: { questionColumn: string; answerColumn: string; skipRows: number };
+}
+
+interface Header {
+	row: number;
+	question?: number;
+	answer?: number;
+}
+
+const isQuestion = (text: string) => QUESTION_HEADER.test(text) && !NUMBER_HEADER.test(text);
+
+const letterOf = (n: number) => {
+	let letters = '';
+	for (let rest = n; rest > 0; rest = Math.floor((rest - 1) / 26)) {
+		letters = String.fromCharCode(65 + ((rest - 1) % 26)) + letters;
+	}
+	return letters;
+};
+
+export async function readSheetOutline(
+	bytes: Uint8Array,
+	kind: 'xlsx' | 'csv',
+	sheetName?: string
+): Promise<SheetOutline> {
+	const { sheet, sheets } = await openSheet(bytes, kind, sheetName);
+	const texts = new Map<number, string>();
+	let header: Header | undefined;
+	let seen = 0;
+	sheet.eachRow({ includeEmpty: false }, (row, number) => {
+		seen++;
+		const found: Omit<Header, 'row'> = {};
+		let numbers: number | undefined;
+		let beside: number | undefined;
+		row.eachCell({ includeEmpty: false }, (cell, column) => {
+			const wanted = !texts.has(column) && texts.size < OUTLINE_COLUMNS_MAX;
+			if (!wanted && number > SKIP_ROWS_MAX) return;
+			const text = cellText(cell);
+			if (!text) return;
+			if (wanted) texts.set(column, text.slice(0, SAMPLE_LENGTH));
+			if (text.length > 40) return;
+			if (NUMBER_HEADER.test(text)) numbers ??= column;
+			else if (numbers !== undefined && !found.answer && !ANSWER_HEADER.test(text)) beside = column;
+			if (found.question === undefined && isQuestion(text)) found.question = column;
+			else if (found.answer === undefined && ANSWER_HEADER.test(text)) found.answer = column;
+		});
+		// "Question No. | Requirement | Answer": the texts stand right before the answers.
+		if (found.answer !== undefined) found.question ??= beside ?? numbers;
+		if (found.question === undefined || number > SKIP_ROWS_MAX || header?.answer) return;
+		if (found.answer || (!header && seen <= LONE_HEADER_ROWS)) header = { row: number, ...found };
+	});
+	const used = [...texts.keys()].sort((a, b) => a - b);
+	const h = header as Header | undefined;
+	const question = h?.question ?? used[0] ?? 1;
+	const answer = h?.answer ?? used.find((column) => column > question) ?? question + 1;
+	return {
+		sheets,
+		sheet: kind === 'xlsx' ? sheet.name : null,
+		columns: [...new Set([...used, question, answer])]
+			.sort((a, b) => a - b)
+			.map((column) => ({ letter: letterOf(column), sample: texts.get(column) ?? '' })),
+		guess: {
+			questionColumn: letterOf(question),
+			answerColumn: letterOf(answer),
+			skipRows: h?.row ?? 0
+		}
+	};
+}
+
+async function openSheet(
+	bytes: Uint8Array,
+	kind: 'xlsx' | 'csv',
+	sheetName?: string
+): Promise<{ sheet: ExcelJS.Worksheet; sheets: string[] }> {
+	const book = new ExcelJS.Workbook();
+	let sheet: ExcelJS.Worksheet | undefined;
+	if (kind === 'xlsx') {
+		const workbook = (await boundedWorkbook(await openWithinBounds(bytes))) ?? bytes;
+		await book.xlsx.load(workbook as unknown as ExcelJS.Buffer);
+		sheet = sheetName ? book.getWorksheet(sheetName) : book.worksheets[0];
+	} else {
+		let text: string;
+		try {
+			text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+		} catch {
+			throw new CsvNotUtf8('this csv is not UTF-8');
+		}
+		const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+		const body = Buffer.from(bytes.buffer, bytes.byteOffset + bom, bytes.byteLength - bom);
+		sheet = await book.csv.read(Readable.from(body), {
+			map: (value: unknown) => value,
+			parserOptions: { delimiter: csvDelimiter(text) }
+		});
+	}
+	if (!sheet) throw new SheetUnreadable('there is no such sheet');
+	return { sheet, sheets: kind === 'xlsx' ? book.worksheets.map((item) => item.name) : [] };
 }

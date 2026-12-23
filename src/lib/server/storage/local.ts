@@ -15,12 +15,7 @@ const SHARD = /^[0-9a-f]{2}$/;
 const KEY_PATTERN =
 	/^[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/**
- * Opaque and sharded two levels deep, so a directory never accumulates more
- * entries than a filesystem enjoys. Derived from a UUID rather than from the
- * uploaded filename: a key carries no information about its contents, and
- * nothing an operator or a visitor supplies ever reaches a path.
- */
+/** From a UUID, never the uploaded filename, so nothing a user supplies reaches a path. */
 export function newStorageKey(): string {
 	const id = randomUUID();
 	return `${id.slice(0, 2)}/${id.slice(2, 4)}/${id}`;
@@ -77,7 +72,6 @@ export function createLocalStorage(rootDir: string): StorageAdapter {
 			await rm(pathFor(key), { force: true });
 		},
 
-		/** One shard directory at a time, in key order. */
 		async *list(): AsyncIterable<ListedObject> {
 			for (const first of await shards(root)) {
 				for (const second of await shards(join(root, first))) {
@@ -94,7 +88,6 @@ export function createLocalStorage(rootDir: string): StorageAdapter {
 	};
 }
 
-/** The two-hex-digit directories under `dir`, sorted; none when it is missing. */
 async function shards(dir: string): Promise<string[]> {
 	const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
 	return entries

@@ -1,17 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-/**
- * Every limiter that keys on the client address counts an IPv6 client by its
- * /64, as `public-pack:ip` does: a subscriber is handed a /64, so keyed on the
- * exact address one person has 2^64 allowances. An IPv4 address stays its own.
- *
- * What is pinned is the key each route hands the limiter, through the route
- * itself. The limiter refuses every address-keyed key it is handed and
- * answers every other one (an email's) without touching the database, so each
- * route stops at its address limit with nothing written, and the refusal
- * arriving is what shows the case reached the limiter it names.
- */
+// The mocked limiter refuses only address keys, so each route stops there with nothing written
+// and the refusal shows which limiter was reached.
 const seen = vi.hoisted(() => ({ keys: [] as string[], headers: {} as Record<string, string> }));
 
 vi.mock('../../src/lib/server/ratelimit', async (importOriginal) => {
@@ -21,8 +12,7 @@ vi.mock('../../src/lib/server/ratelimit', async (importOriginal) => {
 		consumeRateLimit: async (_db: unknown, input: { key: string }) => {
 			const addressKeyed = /^[a-z-]+:ip:/.test(input.key);
 			if (addressKeyed) seen.keys.push(input.key);
-			// Not the window: a route that hardcodes the window instead of passing
-			// this through is what the Retry-After case below catches.
+			// Not the window, so a route that hardcodes the window fails the Retry-After case.
 			return { allowed: !addressKeyed, retryAfterSeconds: addressKeyed ? 37 : 0 };
 		}
 	};
@@ -49,7 +39,6 @@ interface Call {
 	params?: Record<string, string>;
 }
 
-/** Just what the routes read before their address limit, for one client address. */
 function event({ ip, path = '/de', form, locals = {}, params = {} }: Call) {
 	const url = new URL(path, 'https://trust.example.com');
 	let request = new Request(url);
@@ -74,7 +63,6 @@ function event({ ip, path = '/de', form, locals = {}, params = {} }: Call) {
 
 const holder = { id: randomUUID(), email: 'limit@acme.example', name: 'L', company: 'Acme' };
 
-/** Each limiter family, driven through its route up to the refusal. */
 const FAMILIES: Record<string, (ip: string) => Promise<unknown>> = {
 	'download:ip': async (ip) => {
 		const { GET } = await import('../../src/routes/api/documents/[fileId=uuid]/+server');
@@ -133,7 +121,6 @@ const FAMILIES: Record<string, (ip: string) => Promise<unknown>> = {
 	}
 };
 
-/** The address key a call hands the limiter, once its refusal has arrived. */
 async function keyFor(family: string, ip: string): Promise<string> {
 	const scope = family.split(' ')[0]!;
 	seen.keys.length = 0;
@@ -145,16 +132,11 @@ async function keyFor(family: string, ip: string): Promise<string> {
 	return keys[0]!;
 }
 
-/** A 429 thrown or returned, or the verify page's own `failed` flag. */
 function refused(outcome: unknown): boolean {
 	const shape = outcome as { status?: number; failed?: boolean } | null;
 	return shape?.status === 429 || shape?.failed === true;
 }
 
-/**
- * The endpoints answer a refusal with the wait in `Retry-After`. Not the form
- * actions: their 429 re-renders a form for a person, who reads the page.
- */
 const ENDPOINTS = [
 	'download:ip',
 	'download:ip (acceptance record)',

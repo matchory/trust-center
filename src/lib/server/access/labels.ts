@@ -1,29 +1,55 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc, count, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { domainLabel, label } from '../db/schema';
 import { recordEvent, type StaffAct } from '../audit';
+import { LABEL_DESCRIPTION_MAX } from '../../admin/labels';
+import { accessRule, domainLabel, label } from '../db/schema';
 import { pgErrorCode } from '../db/errors';
+import { toLf } from '../http/read-form';
+import { freeSlug, slugFrom } from '../slug';
 import { candidatePatterns, patternMatches } from './rules';
 import type { Db } from '../db';
 
-/**
- * A key an operator types and a CRM sends. Lowercase, no spaces and no dots: it
- * travels in a JSON body and appears in `meta`, and a key that needs quoting or
- * escaping in either is a key somebody will get wrong once.
- */
 export const LABEL_KEY = /^[a-z0-9][a-z0-9_-]*$/;
 
-/** Thrown when a label a rule depends on is deleted. Mirrors `ScopeGroupInUse`. */
 export class LabelInUse extends Error {}
 
-export const labelSchema = z.object({
-	key: z.string().trim().toLowerCase().max(50).regex(LABEL_KEY),
-	description: z
-		.string()
-		.trim()
-		.max(500)
-		.transform((value) => value || null)
-		.nullable()
+const LABEL_KEY_MAX = 50;
+
+const description = z
+	.string()
+	.trim()
+	.max(LABEL_DESCRIPTION_MAX)
+	.transform((value) => value || null)
+	.nullable();
+
+export const labelSchema = z
+	.object({
+		name: z.string().trim().min(1).max(200),
+		key: z
+			.string()
+			.trim()
+			.toLowerCase()
+			.max(LABEL_KEY_MAX)
+			.transform((value) => value || null)
+			.nullable(),
+		description
+	})
+	.transform((input) => ({
+		...input,
+		key: input.key ?? slugFrom(input.name).slice(0, LABEL_KEY_MAX).replace(/-+$/, '')
+	}))
+	.pipe(
+		z.object({
+			name: z.string(),
+			key: z.string().regex(LABEL_KEY),
+			description: z.string().nullable()
+		})
+	);
+
+/** Without the key: a CRM sends it, so it never changes. */
+export const labelUpdateSchema = z.object({
+	name: z.string().trim().min(1).max(200),
+	description
 });
 
 export type LabelInput = z.output<typeof labelSchema>;
@@ -31,17 +57,26 @@ export type LabelInput = z.output<typeof labelSchema>;
 export interface LabelRow {
 	id: string;
 	key: string;
+	name: string;
 	description: string | null;
 	createdAt: Date;
 }
 
 export async function listLabels(db: Db): Promise<LabelRow[]> {
-	return db.select().from(label).orderBy(asc(label.key));
+	return db.select().from(label).orderBy(asc(label.name), asc(label.key));
 }
 
-export async function createLabel(db: Db, input: LabelInput, by: StaffAct): Promise<string> {
+export async function createLabel(
+	db: Db,
+	input: Omit<LabelInput, 'name'> & { name?: string },
+	by: StaffAct
+): Promise<string> {
+	const name = input.name ?? input.key;
 	return db.transaction(async (tx) => {
-		const [row] = await tx.insert(label).values(input).returning({ id: label.id });
+		const [row] = await tx
+			.insert(label)
+			.values({ ...input, name })
+			.returning({ id: label.id });
 		if (!row) throw new Error('failed to create label');
 
 		await recordEvent(tx, {
@@ -51,30 +86,98 @@ export async function createLabel(db: Db, input: LabelInput, by: StaffAct): Prom
 			subjectId: row.id,
 			ip: by.ip,
 			ua: by.ua,
-			meta: { key: input.key }
+			meta: { key: input.key, name }
 		});
 		return row.id;
 	});
 }
 
+const DERIVED_KEY_ATTEMPTS = 5;
+
 /**
- * The refusal is the database's, not this function's: `access_rule
- * .required_label_id` is `ON DELETE RESTRICT`, so a rule depending on the label
- * makes the DELETE fail. Catching it here rather than counting rules first is
- * what makes the refusal free of a race — spec §9 asks for the same shape
- * `ScopeGroupInUse` already uses.
- *
- * Both 23001 and 23503 are matched, for the reason `deleteGroup` matches both:
- * Postgres reports an explicit ON DELETE RESTRICT as 23001, not 23503 (23503 is
- * what NO ACTION raises), and `required_label_id` declares RESTRICT explicitly.
- *
- * Facts carrying the label cascade and are not a refusal: a fact is state a CRM
- * re-asserts, a rule is policy an operator wrote.
- *
- * Returns false when nothing was deleted, and records nothing then: the log
- * forbids DELETE, so a `label.deleted` event for a stale id or a
- * double-submitted form is permanent noise in a record that cannot be corrected.
+ * Retries when another create takes the key first. Each try's transaction is a savepoint inside
+ * a caller's, so a refused insert leaves the caller's usable.
  */
+export async function createLabelFromName(
+	db: Db,
+	input: LabelInput,
+	by: StaffAct
+): Promise<{ id: string; key: string }> {
+	// Room for a `-N` suffix.
+	const base = input.key.slice(0, LABEL_KEY_MAX - 3).replace(/-+$/, '');
+	for (let attempt = 1; ; attempt++) {
+		const key = await freeSlug(db, label.key, base);
+		try {
+			return { id: await db.transaction((tx) => createLabel(tx, { ...input, key }, by)), key };
+		} catch (cause) {
+			if (pgErrorCode(cause) !== '23505' || attempt === DERIVED_KEY_ATTEMPTS) throw cause;
+		}
+	}
+}
+
+export async function labelUsage(
+	db: Db
+): Promise<{ rules: Map<string, number>; facts: Map<string, number> }> {
+	const [rules, facts] = await Promise.all([
+		db
+			.select({ id: accessRule.requiredLabelId, n: count() })
+			.from(accessRule)
+			.groupBy(accessRule.requiredLabelId),
+		db
+			.select({ id: domainLabel.labelId, n: count() })
+			.from(domainLabel)
+			.groupBy(domainLabel.labelId)
+	]);
+	return {
+		rules: new Map(rules.flatMap((row) => (row.id ? [[row.id, row.n] as const] : []))),
+		facts: new Map(facts.map((row) => [row.id, row.n] as const))
+	};
+}
+
+export async function getLabel(db: Db, id: string): Promise<LabelRow | null> {
+	const [row] = await db.select().from(label).where(eq(label.id, id));
+	return row ?? null;
+}
+
+const asPosted = (value: string | null) => toLf(value ?? '');
+
+/** A label has no version column, so the values its editor loaded are the save's condition. */
+export async function updateLabel(
+	db: Db,
+	id: string,
+	input: z.output<typeof labelUpdateSchema>,
+	loaded: { name: string; description: string | null },
+	by: StaffAct
+): Promise<'saved' | 'missing' | 'stale'> {
+	return db.transaction(async (tx) => {
+		const [row] = await tx.select().from(label).where(eq(label.id, id)).for('update');
+		if (!row) return 'missing';
+		if (
+			asPosted(row.name) !== asPosted(loaded.name) ||
+			asPosted(row.description) !== asPosted(loaded.description)
+		) {
+			return 'stale';
+		}
+		if (
+			asPosted(row.name) === asPosted(input.name) &&
+			asPosted(row.description) === asPosted(input.description)
+		) {
+			return 'saved';
+		}
+		await tx.update(label).set(input).where(eq(label.id, id));
+		await recordEvent(tx, {
+			action: 'label.updated',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'label',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: { key: row.key, name: input.name }
+		});
+		return 'saved';
+	});
+}
+
 export async function deleteLabel(db: Db, id: string, by: StaffAct): Promise<boolean> {
 	try {
 		return await db.transaction(async (tx) => {
@@ -100,12 +203,7 @@ export async function deleteLabel(db: Db, id: string, by: StaffAct): Promise<boo
 	}
 }
 
-/**
- * Key → id, for the keys that exist. A key the map does not carry is one the
- * API must refuse with a 422 rather than create (spec §4): an implicit create
- * would mint a label nobody authorised, and would make token scoping
- * meaningless because every token could reach every label by naming a new one.
- */
+/** Refuse a missing key, never create it: a token could reach any label by naming a new one. */
 export async function labelsByKey(db: Db, keys: readonly string[]): Promise<Map<string, string>> {
 	if (keys.length === 0) return new Map();
 
@@ -117,22 +215,7 @@ export async function labelsByKey(db: Db, keys: readonly string[]): Promise<Map<
 	return new Map(rows.map((row) => [row.key, row.id]));
 }
 
-/**
- * Every label asserted for a domain, read on the verification path.
- *
- * Matching happens in `patternMatches` rather than in SQL, deliberately: the
- * wildcard rule — a leading `*.` matching any non-empty subdomain prefix, with
- * the bare domain not matching its own wildcard — exists once, in `rules.ts`
- * (spec §5.1). A `LIKE` in the query would be a second implementation of it,
- * and the two would drift on exactly the case §12.1 warns about.
- *
- * The query only narrows: it reads the rows whose pattern is one of
- * `candidatePatterns(domain)`, an equality list the
- * `domain_label_pattern_label_unique` index answers, and every row it returns
- * still goes through `patternMatches`. Reading the table whole cost a scan of
- * every fact a CRM had asserted on each verification (backlog
- * `LABELS-FULL-SCAN`).
- */
+/** The query only narrows; `patternMatches` decides, so the wildcard rule exists once. */
 export async function labelIdsForDomain(db: Db, domain: string): Promise<string[]> {
 	const candidates = candidatePatterns(domain);
 	if (candidates.length === 0) return [];

@@ -4,11 +4,6 @@ import { createDb } from '../../src/lib/server/db';
 
 afterEach(() => vi.restoreAllMocks());
 
-/**
- * A NOTICE arrives as one JSON log line, not as postgres-js's default dump of
- * the whole notice object across a dozen lines. The migrator alone raised two
- * on every start of the deployed container.
- */
 it('logs a NOTICE from Postgres as one info line', async () => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');

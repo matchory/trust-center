@@ -1,25 +1,13 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { decodeCursor, readActivity } from '../../src/lib/server/api/activity';
+import { decodeCursor, readActivity } from '../../src/lib/server/rest/activity';
 import { recordEvent } from '../../src/lib/server/audit';
 import { schema, type Db } from '../../src/lib/server/db';
 import { awaitHorizon } from '../helpers/horizon';
 
-/**
- * `ACTIVITY-SCAN`'s guard: an `/api/v1/activity` page walks
- * `audit_event_xid`'s primary key in order and stops at the limit, rather than
- * scanning and sorting the ledger.
- *
- * Built the way `queue-plan.test.ts` is, for its reasons: it EXPLAINs the
- * statement `readActivity` actually emitted, captured through a drizzle
- * logger; sequential and bitmap scans are priced out so a small table answers
- * *can* this plan be produced rather than *will* it be at this size; and
- * sorting is priced out too, which still leaves a `Sort` in the plan when
- * nothing else can deliver the order. The `Sort` assertion is the one that
- * matters: a keyset whose ORDER BY disagrees with the index (a text alias, a
- * different direction) uses the index for its condition and sorts anyway.
- */
+// With scans and sorts priced out, a `Sort` appears only if the index cannot deliver the order.
+// The index's name alone would pass on an index that is used for its condition and sorted anyway.
 let sql: postgres.Sql;
 let db: Db;
 
@@ -37,11 +25,7 @@ afterAll(async () => {
 	await sql.end();
 });
 
-/**
- * The page query `readActivity` emitted. Its checks and its horizon read come
- * first and two of them name the same table, so the page is found by the join
- * only it makes.
- */
+// The statements before the page name the same tables; only the page has the join.
 async function pagePlan(input: Parameters<typeof readActivity>[1]): Promise<string> {
 	logged = [];
 	await readActivity(db, input);
@@ -65,13 +49,12 @@ it('serves the first page from the keyset index, in order, without a sort', asyn
 
 	expect(plan).toContain('audit_event_xid_xid_seq_pk');
 	expect(plan).not.toContain('Sort');
-	// Each event is fetched by `seq`, not the ledger hashed to join a page.
 	expect(plan).toContain('audit_event_seq_unique');
 	expect(plan).not.toContain('Hash Join');
 });
 
 it('serves a page from a cursor and an action filter the same way', async () => {
-	// A cursor the server issued: one naming no event is refused before the page.
+	// Must be a cursor the server issued: one naming no event is refused before the page.
 	await recordEvent(db, { action: 'activity_plan.marker', actor: { type: 'system', id: null } });
 	await awaitHorizon(db);
 	const first = await readActivity(db, { cursor: null, limit: 1 });

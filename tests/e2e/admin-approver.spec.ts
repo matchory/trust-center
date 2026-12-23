@@ -7,14 +7,10 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGroup, requester } from '../../src/lib/server/db/schema';
 import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { signInAsApprover } from '../helpers/admin';
-import { SeededRows, seedAgreement } from '../setup/fixtures';
-
-/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
-const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+import { BY, SeededRows, seedAgreement } from '../setup/fixtures';
 
 /**
- * An `app` spec: it posts only to rows it seeded, and only bodies a shared
- * setting would refuse, so nothing global changes whichever way the guard answers.
+ * Posts only bodies a shared setting would refuse, so nothing global changes if the guard fails.
  */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -39,7 +35,6 @@ test.beforeAll(async () => {
 	});
 	requesterId = person.id;
 	seeded.requesters.push(requesterId);
-	// A pattern no other spec's requester matches.
 	ruleId = await createRule(
 		db,
 		{
@@ -71,7 +66,6 @@ test.afterAll(async () => {
 	}
 });
 
-/** A native form POST from the console's own origin, so only the role can refuse it. */
 async function post(page: Page, path: string, form: Record<string, string>) {
 	return page.request.post(path, {
 		form,
@@ -114,7 +108,11 @@ test('an approver is refused Settings → Branding by route and by action', asyn
 	await expectRefused(
 		page,
 		['/en/admin/settings/branding'],
-		[{ path: '/en/admin/settings/branding', form: { primaryColor: 'not-a-colour' } }]
+		[
+			{ path: '/en/admin/settings/branding?/save', form: { primaryColor: 'not-a-colour' } },
+			{ path: '/en/admin/settings/branding?/removeLogo', form: { variant: 'logo' } },
+			{ path: '/en/admin/settings/branding?/removeFont', form: { face: 'all' } }
+		]
 	);
 });
 
@@ -151,8 +149,9 @@ test('an approver is refused access groups by route and by action', async ({ pag
 		page,
 		['/en/admin/groups', detail],
 		[
-			{ path: '/en/admin/groups?/create', form: { slug: '' } },
-			{ path: `${detail}?/saveMeta`, form: { slug: '' } },
+			{ path: '/en/admin/groups?/create', form: {} },
+			{ path: '/en/admin/groups?/reorder', form: {} },
+			{ path: `${detail}?/save`, form: {} },
 			{ path: `${detail}?/remove`, form: {} }
 		]
 	);
@@ -168,9 +167,9 @@ test('an approver is refused agreements by route and by action', async ({ page }
 		['/en/admin/agreements', '/en/admin/agreements/new', detail, version],
 		[
 			{ path: '/en/admin/agreements/new', form: { name: '' } },
-			{ path: `${detail}?/saveMeta`, form: {} },
+			{ path: `${detail}?/save`, form: {} },
 			{ path: `${detail}?/createVersion`, form: {} },
-			{ path: `${version}?/saveBody`, form: {} },
+			{ path: `${version}?/save`, form: {} },
 			{ path: `${version}?/import`, form: {} },
 			{ path: `${version}?/publish`, form: {} },
 			{ path: `${version}?/retire`, form: {} }

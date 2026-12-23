@@ -1,26 +1,30 @@
-import { redirect } from '@sveltejs/kit';
-import { localizePath } from '#lib/i18n/locale.ts';
 import { listCategories } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { formAction, translationsFromForm } from '#lib/server/ops/adapters/form.ts';
+import {
+	formAction,
+	openCreated,
+	translationFailure,
+	translationsFromForm
+} from '#lib/server/ops/adapters/form.ts';
 import { createDocumentOp } from '#lib/server/ops/content/documents.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async () => ({ categories: await listCategories(getDb()) });
+export const load: PageServerLoad = async () => ({
+	categories: await listCategories(getDb()),
+	breadcrumb: m.admin_new_document_title()
+});
 
 export const actions: Actions = {
 	default: formAction(createDocumentOp, {
 		read: (form) => ({
-			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title']),
+			translations: translationsFromForm(form, [getConfig().defaultLocale], ['title', 'summary']),
 			categoryId: form.get('categoryId'),
 			tier: form.get('tier') ?? 'public'
 		}),
-		onSuccess: (result, event) =>
-			redirect(
-				303,
-				localizePath(`/admin/documents/${(result as { id: string }).id}`, event.locals.locale)
-			),
+		onSuccess: openCreated('/admin/documents'),
+		onFailure: translationFailure,
 		fallbackField: 'title'
 	})
 };

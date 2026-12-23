@@ -1,10 +1,19 @@
-import { slugField } from '../slug';
-import { asc, eq, inArray, sql } from 'drizzle-orm';
-import { z } from 'zod';
-import { groupByKey } from '../collections';
-import { accessGroup, accessGroupTranslation, documentGroup } from '../db/schema';
+import { and, asc, count, eq, gt, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { nameOf } from '../../admin/names';
 import { translationAction } from '../admin/actions';
+import { groupByKey } from '../collections';
+import { getConfig } from '../config';
 import { recordEvent, type StaffAct } from '../audit';
+import { lastPosition, writeOrder } from '../content/positions';
+import {
+	accessGrant,
+	accessGrantGroup,
+	accessGroup,
+	accessGroupTranslation,
+	document,
+	documentGroup
+} from '../db/schema';
+import { auditName } from '../ops/content/shared';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';
@@ -13,35 +22,17 @@ export interface AdminGroupRow {
 	id: string;
 	slug: string;
 	position: number;
-	/** Locale → name. A group with no translation in a locale is shown by slug. */
 	names: Record<string, string>;
 	documentCount: number;
-	/** The agreement this group carries, if any (§4.4 — one of the union's two inputs). */
 	ndaTemplateId: string | null;
 }
 
 export interface AdminGroupDetail extends AdminGroupRow {
 	descriptions: Record<string, string>;
 	documentIds: string[];
+	updatedAt: Date;
 }
 
-/**
- * The same slug shape every other content type uses. Rejected at the form
- * rather than discovered later, for the reason `RULE_PATTERN` is: a slug that
- * cannot be typed into a URL is a defect at entry, not at read time.
- */
-export const groupSchema = z.object({
-	slug: slugField,
-	position: z.coerce.number().int().min(-10_000).max(10_000),
-	// Optional: the create form never sends it, and omitting the key on an
-	// update leaves the column untouched rather than clearing it. Only the
-	// group's own form sends an explicit value, including `null` to clear it.
-	ndaTemplateId: z.string().uuid().nullable().optional()
-});
-
-export type GroupInput = z.output<typeof groupSchema>;
-
-/** Ordered the way the admin list and every picker shows them. */
 export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
 	const rows = await db
 		.select()
@@ -79,14 +70,12 @@ export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
 	}));
 }
 
-/**
- * Group id → the name to show in `locale`, falling back to the slug. Every page
- * that renders a grant's scope needs exactly this, and resolving it in each
- * `load` is how two surfaces come to disagree about what a group is called.
- */
 export async function groupNames(db: Db, locale: string): Promise<Record<string, string>> {
 	const groups = await listGroups(db);
-	return Object.fromEntries(groups.map((group) => [group.id, group.names[locale] ?? group.slug]));
+	const { defaultLocale } = getConfig();
+	return Object.fromEntries(
+		groups.map((group) => [group.id, nameOf(group.names, locale, defaultLocale) ?? group.slug])
+	);
 }
 
 export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | null> {
@@ -104,20 +93,41 @@ export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | n
 		position: row.position,
 		names: Object.fromEntries(translations.map((t) => [t.locale, t.name])),
 		ndaTemplateId: row.ndaTemplateId,
-		// Only locales that actually have one: an empty description is absence,
-		// not an empty string, and the form must not render `""` as content.
 		descriptions: Object.fromEntries(
 			translations.filter((t) => t.description).map((t) => [t.locale, t.description!])
 		),
 		documentIds: members.map((member) => member.documentId),
-		documentCount: members.length
+		documentCount: members.length,
+		updatedAt: row.updatedAt
 	};
 }
 
-export async function createGroup(db: Db, input: GroupInput, by: StaffAct): Promise<string> {
+export interface GroupText {
+	name: string;
+	description: string | null;
+}
+
+export async function createGroup(
+	db: Db,
+	input: {
+		slug: string;
+		position?: number;
+		ndaTemplateId?: string | null;
+		texts?: ReadonlyMap<string, GroupText>;
+	},
+	by: StaffAct
+): Promise<string> {
+	const { texts = new Map<string, GroupText>(), ...values } = input;
 	return db.transaction(async (tx) => {
-		const [row] = await tx.insert(accessGroup).values(input).returning({ id: accessGroup.id });
+		const [row] = await tx
+			.insert(accessGroup)
+			.values({
+				...values,
+				position: values.position ?? lastPosition(accessGroup.position)
+			})
+			.returning({ id: accessGroup.id, position: accessGroup.position });
 		if (!row) throw new Error('failed to create access group');
+		for (const [locale, text] of texts) await setGroupTranslation(tx, row.id, locale, text);
 
 		await recordEvent(tx, {
 			action: 'access_group.created',
@@ -126,67 +136,239 @@ export async function createGroup(db: Db, input: GroupInput, by: StaffAct): Prom
 			subjectId: row.id,
 			ip: by.ip,
 			ua: by.ua,
-			// Operator configuration, not requester data, so the whole thing belongs
-			// in meta — the same reasoning `access_rule.created` records.
-			meta: { ...input }
+			meta: { name: auditName(namesOf(texts)), slug: values.slug, position: row.position }
 		});
 		return row.id;
 	});
 }
 
-/** Answers whether the group exists; a stale form's save records nothing. */
-export async function updateGroup(
+/** `no key update` leaves free the key-share lock a joining document or grant takes on the group. */
+export async function lockGroupVersion(
 	db: Db,
 	id: string,
-	input: GroupInput,
-	by: StaffAct
-): Promise<boolean> {
-	return db.transaction(async (tx) => {
-		const changed = await tx
-			.update(accessGroup)
-			.set(input)
-			.where(eq(accessGroup.id, id))
-			.returning({ id: accessGroup.id });
-		if (changed.length === 0) return false;
+	expected: string
+): Promise<'ok' | 'missing' | 'stale'> {
+	const [row] = await db
+		.select({ updatedAt: accessGroup.updatedAt })
+		.from(accessGroup)
+		.where(eq(accessGroup.id, id))
+		.for('no key update');
+	if (!row) return 'missing';
+	return row.updatedAt.toISOString() === expected ? 'ok' : 'stale';
+}
 
-		await recordEvent(tx, {
-			action: 'access_group.updated',
+export async function touchGroup(db: Db, id: string): Promise<void> {
+	await db.update(accessGroup).set({ updatedAt: new Date() }).where(eq(accessGroup.id, id));
+}
+
+export async function setGroupAgreement(
+	db: Db,
+	id: string,
+	ndaTemplateId: string | null
+): Promise<boolean> {
+	const changed = await db
+		.update(accessGroup)
+		.set({ ndaTemplateId, updatedAt: new Date() })
+		.where(eq(accessGroup.id, id))
+		.returning({ id: accessGroup.id });
+	return changed.length > 0;
+}
+
+const namesOf = (texts: ReadonlyMap<string, GroupText>) =>
+	Object.fromEntries([...texts].map(([locale, text]) => [locale, text.name]));
+
+export async function saveGroup(
+	db: Db,
+	id: string,
+	input: {
+		expectedUpdatedAt: string;
+		/** Left out where the form did not change it. */
+		ndaTemplateId?: string | null;
+		texts: ReadonlyMap<string, GroupText>;
+		members: { add: readonly string[]; remove: readonly string[] };
+	},
+	by: StaffAct
+): Promise<'ok' | 'missing' | 'stale'> {
+	return db.transaction(async (tx) => {
+		const version = await lockGroupVersion(tx, id, input.expectedUpdatedAt);
+		if (version !== 'ok') return version;
+		const group = (await getGroup(tx, id))!;
+		const name = auditName({ ...group.names, ...namesOf(input.texts) });
+		const audited = {
 			actor: { type: 'staff', id: by.staffId },
 			subjectType: 'access_group',
 			subjectId: id,
 			ip: by.ip,
-			ua: by.ua,
-			meta: { ...input }
-		});
-		return true;
+			ua: by.ua
+		} as const;
+
+		if (input.ndaTemplateId !== undefined && input.ndaTemplateId !== group.ndaTemplateId) {
+			await setGroupAgreement(tx, id, input.ndaTemplateId);
+			await recordEvent(tx, {
+				action: 'access_group.updated',
+				...audited,
+				meta: {
+					name,
+					slug: group.slug,
+					position: group.position,
+					ndaTemplateId: input.ndaTemplateId
+				}
+			});
+		}
+
+		if (input.texts.size > 0) {
+			for (const [locale, text] of input.texts) await setGroupTranslation(tx, id, locale, text);
+			await touchGroup(tx, id);
+			await recordEvent(tx, {
+				action: translationAction('access_group'),
+				...audited,
+				meta: { name, locales: [...input.texts.keys()] }
+			});
+		}
+
+		const { added, removed } = await changeGroupMembers(
+			tx,
+			id,
+			input.members.add,
+			input.members.remove
+		);
+		if (added.length + removed.length > 0) {
+			await touchGroup(tx, id);
+			await recordEvent(tx, {
+				action: 'access_group.members.updated',
+				...audited,
+				meta: { name, slug: group.slug, added, removed }
+			});
+		}
+		return 'ok';
 	});
 }
 
 /**
- * `access_grant_group.group_id` is ON DELETE RESTRICT, so a group a live grant
- * names cannot be removed. The Postgres error code is translated here rather
- * than in the route: which constraint fires is a fact about the tables, and a
- * route that has to know `23503` knows something it has no way to verify.
- *
- * Drizzle wraps the driver error, so the code is not where `cause.code` looks
- * for it — hence `pgErrorCode`. And Postgres reports an explicit ON DELETE
- * RESTRICT as 23001, not 23503; 23503 is what NO ACTION raises. Both are the
- * same fact — a row still references this one — so both are matched, and
- * neither reading depends on remembering which clause a future column is
- * declared with.
- *
- * Read before the delete, in its transaction: the audit row is the only place a
- * deleted group survives, and "what was in that group" is asked afterwards.
- * Answers whether the group existed.
+ * Locked in id order, and not `for update`: an access request takes key shares of its documents in
+ * any order. The version moves so that an editor open on a document, which saves all its groups, is stale.
  */
+export async function changeGroupMembers(
+	db: Db,
+	groupId: string,
+	add: readonly string[],
+	remove: readonly string[]
+): Promise<{ added: string[]; removed: string[] }> {
+	const ids = [...new Set([...add, ...remove])];
+	if (ids.length === 0) return { added: [], removed: [] };
+	const locked = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(inArray(document.id, ids))
+		.orderBy(asc(document.id))
+		.for('no key update');
+	const exists = new Set(locked.map((row) => row.id));
+	const joining = add.filter((id) => exists.has(id));
+	const added =
+		joining.length === 0
+			? []
+			: (
+					await db
+						.insert(documentGroup)
+						.values(joining.map((documentId) => ({ documentId, groupId })))
+						.onConflictDoNothing()
+						.returning({ id: documentGroup.documentId })
+				).map((row) => row.id);
+	const removed =
+		remove.length === 0
+			? []
+			: (
+					await db
+						.delete(documentGroup)
+						.where(
+							and(
+								eq(documentGroup.groupId, groupId),
+								inArray(documentGroup.documentId, [...remove])
+							)
+						)
+						.returning({ id: documentGroup.documentId })
+				).map((row) => row.id);
+	const moved = [...added, ...removed];
+	if (moved.length > 0) {
+		await db.update(document).set({ updatedAt: new Date() }).where(inArray(document.id, moved));
+	}
+	return { added, removed };
+}
+
+export async function existingDocumentIds(db: Db, ids: readonly string[]): Promise<string[]> {
+	if (ids.length === 0) return [];
+	const rows = await db
+		.select({ id: document.id })
+		.from(document)
+		.where(inArray(document.id, [...ids]));
+	return rows.map((row) => row.id);
+}
+
+/** Locks every row in id order, so two reorders queue; `no key update` as in `lockGroupVersion`. */
+export async function reorderGroups(
+	db: Db,
+	ids: readonly string[],
+	expected: readonly string[] | undefined,
+	by: StaffAct
+): Promise<'done' | 'unchanged' | 'stale' | 'mismatch'> {
+	return db.transaction(async (tx) => {
+		await tx
+			.select({ id: accessGroup.id })
+			.from(accessGroup)
+			.orderBy(asc(accessGroup.id))
+			.for('no key update');
+		const order = (
+			await tx
+				.select({ id: accessGroup.id })
+				.from(accessGroup)
+				.orderBy(asc(accessGroup.position), asc(accessGroup.slug))
+		).map((row) => row.id);
+		if (
+			expected &&
+			(expected.length !== order.length || expected.some((id, i) => order[i] !== id))
+		) {
+			return 'stale';
+		}
+		const every = new Set(order);
+		if (ids.length !== every.size || new Set(ids).size !== ids.length) return 'mismatch';
+		if (!ids.every((id) => every.has(id))) return 'mismatch';
+		if (ids.every((id, i) => order[i] === id)) return 'unchanged';
+		await writeOrder(tx, accessGroup, ids);
+		await recordEvent(tx, {
+			action: 'access_group.reordered',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_group',
+			ip: by.ip,
+			ua: by.ua,
+			meta: { ids }
+		});
+		return 'done';
+	});
+}
+
+/** `running`: neither ended nor waiting on an acceptance, so its holder reads what the group holds. */
+export async function groupGrantCounts(
+	db: Db,
+	id: string,
+	now = new Date()
+): Promise<{ all: number; running: number }> {
+	const running = and(isNull(accessGrant.revokedAt), gt(accessGrant.expiresAt, now));
+	const [row] = await db
+		.select({ all: count(), running: sql<number>`count(*) FILTER (WHERE ${running})::int` })
+		.from(accessGrantGroup)
+		.innerJoin(accessGrant, eq(accessGrant.id, accessGrantGroup.grantId))
+		.where(eq(accessGrantGroup.groupId, id));
+	return row!;
+}
+
+/** Postgres reports an explicit ON DELETE RESTRICT as 23001 and NO ACTION as 23503. */
 export async function deleteGroup(db: Db, id: string, by: StaffAct): Promise<boolean> {
 	try {
 		return await db.transaction(async (tx) => {
 			const group = await getGroup(tx, id);
 			if (!group) return false;
 
-			// Decided by the delete, not the read: of two concurrent deletes both
-			// read the group, and only the one whose DELETE removed it records.
+			// Decided by the delete: two concurrent ones both read the group.
 			const deleted = await tx
 				.delete(accessGroup)
 				.where(eq(accessGroup.id, id))
@@ -200,7 +382,11 @@ export async function deleteGroup(db: Db, id: string, by: StaffAct): Promise<boo
 				subjectId: id,
 				ip: by.ip,
 				ua: by.ua,
-				meta: { slug: group.slug, documentCount: group.documentCount }
+				meta: {
+					name: auditName(group.names),
+					slug: group.slug,
+					documentCount: group.documentCount
+				}
 			});
 			return true;
 		});
@@ -228,39 +414,6 @@ export async function setGroupTranslation(
 		});
 }
 
-/**
- * Every locale the form filled in, and one event naming them. Answers whether
- * the group exists: a translation references its group, so one for a group
- * that is gone is refused by the foreign key, and nothing is written.
- */
-export async function setGroupTranslations(
-	db: Db,
-	id: string,
-	values: ReadonlyMap<string, { name: string; description: string | null }>,
-	by: StaffAct
-): Promise<boolean> {
-	try {
-		await db.transaction(async (tx) => {
-			for (const [locale, entry] of values) await setGroupTranslation(tx, id, locale, entry);
-
-			await recordEvent(tx, {
-				action: translationAction('access_group'),
-				actor: { type: 'staff', id: by.staffId },
-				subjectType: 'access_group',
-				subjectId: id,
-				ip: by.ip,
-				ua: by.ua,
-				meta: { locales: [...values.keys()] }
-			});
-		});
-		return true;
-	} catch (cause) {
-		if (pgErrorCode(cause) === '23503') return false;
-		throw cause;
-	}
-}
-
-/** The groups a document belongs to, beside the setter that writes them. */
 export async function documentGroupIds(db: Db, documentId: string): Promise<string[]> {
 	const rows = await db
 		.select({ groupId: documentGroup.groupId })
@@ -270,23 +423,24 @@ export async function documentGroupIds(db: Db, documentId: string): Promise<stri
 	return rows.map((row) => row.groupId);
 }
 
-/**
- * Membership is replaced wholesale rather than diffed, so removing a document
- * from a group means posting a shorter list. One transaction, because a
- * half-applied replacement would leave a document in neither the old set nor
- * the new one.
- */
 export async function setDocumentGroups(
 	db: Db,
 	documentId: string,
 	groupIds: readonly string[]
 ): Promise<void> {
+	const unique = [...new Set(groupIds)];
 	await db.transaction(async (tx) => {
-		await tx.delete(documentGroup).where(eq(documentGroup.documentId, documentId));
-
-		const unique = [...new Set(groupIds)];
+		// One that stays is not touched, or a delete of its group at the same time could deadlock.
+		await tx
+			.delete(documentGroup)
+			.where(
+				and(eq(documentGroup.documentId, documentId), notInArray(documentGroup.groupId, unique))
+			);
 		if (unique.length === 0) return;
 
-		await tx.insert(documentGroup).values(unique.map((groupId) => ({ documentId, groupId })));
+		await tx
+			.insert(documentGroup)
+			.values(unique.map((groupId) => ({ documentId, groupId })))
+			.onConflictDoNothing();
 	});
 }

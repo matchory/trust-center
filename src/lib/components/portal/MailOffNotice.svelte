@@ -1,12 +1,6 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
 
-	/**
-	 * Shown wherever the portal would promise a link by email, on a deployment
-	 * with no `SMTP_URL`. Mail is then queued and never sent, so "a link is on
-	 * its way" would be untrue; this says so, and offers the operator's contact
-	 * address when there is one.
-	 */
 	let { contactEmail }: { contactEmail: string | null } = $props();
 
 	const MARK = '\u0001';

@@ -4,18 +4,10 @@ import { requestOrigin } from '#lib/server/http/client-ip.ts';
 import { confirmSubscription } from '#lib/server/subscriptions/index.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * The load deliberately does not look the token up, and above all does not
- * consume it. Corporate mail scanners and link previewers prefetch URLs in
- * inbound mail; a confirming GET would let a scanner forge the exact consent
- * that double opt-in exists to evidence (P4.3). The page renders a button and a
- * human presses it.
- */
+/** No lookup on GET: a mail scanner following the link must not be able to confirm. */
 export const load: PageServerLoad = async ({ setHeaders, url }) => {
-	// Not cacheable, unlike every other portal page: the query string carries a
-	// token, and a shared cache serving this page to the next visitor would hand
-	// it over (spec §10.3). `no-referrer` keeps it out of a Referer header.
-	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+	// The URL holds a token. Not `no-referrer`: a form then posts `Origin: null`, which is refused.
+	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'same-origin' });
 	return { token: url.searchParams.get('token') ?? '' };
 };
 
@@ -25,8 +17,7 @@ export const actions: Actions = {
 		const token = String(form.get('token') ?? '');
 
 		const confirmed = await confirmSubscription(getDb(), token, requestOrigin(event));
-		// Unknown, spent and expired are one outcome on purpose: the page cannot
-		// tell them apart and telling a caller which would be a probing oracle.
+		// Unknown, spent and expired look alike, so the answer cannot be used to probe.
 		if (!confirmed) return fail(410, { expired: true });
 
 		return { confirmed: true };

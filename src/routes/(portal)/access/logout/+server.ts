@@ -9,11 +9,7 @@ import {
 } from '#lib/server/identity/requester.ts';
 import type { RequestHandler } from './$types';
 
-/**
- * An endpoint rather than a form action, mirroring the staff sign-out: the
- * subtree's `+layout.server.ts` guard does not run for endpoints, so signing
- * out still works when the session it is revoking has already expired.
- */
+/** An endpoint, so the layout's guard cannot block signing out of an expired session. */
 export const POST: RequestHandler = async (event) => {
 	const token = event.cookies.get(REQUESTER_SESSION_COOKIE);
 	if (token) {
@@ -24,8 +20,6 @@ export const POST: RequestHandler = async (event) => {
 		});
 	}
 
-	// Every attribute must match how it was set, or the delete silently does
-	// nothing — see requesterCookieOptions.
 	event.cookies.delete(REQUESTER_SESSION_COOKIE, requesterCookieOptions(event.locals.locale));
 
 	redirect(303, localizePath('/', event.locals.locale));

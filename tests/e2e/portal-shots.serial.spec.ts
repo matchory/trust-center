@@ -25,18 +25,6 @@ import {
 import { applyFixtureTheme, resetTheme } from '../helpers/theme';
 import { seedManageToken } from '../helpers/db';
 
-/**
- * Not a test: the portal's capture pass for the screenshot comparison against
- * docs/design/portal/P1–P4 (spec §10), run on demand with SHOTS=1. Every portal
- * page and state, at 1440×900 and 390×844, in both locales, both schemes and
- * both themes, under `screenshots/portal/sweep/` (git-ignored).
- *
- * Serial because it applies the fixture theme, which is global. The capture
- * blocks the earlier portal specs carry stay where they are: each photographs
- * the one surface its task built, and this pass is the whole portal at once.
- */
-test.skip(!process.env.SHOTS, 'a capture harness, not an assertion — set SHOTS=1 to run it');
-
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -60,8 +48,6 @@ let nobody: AccessSeed | undefined;
 
 const RUN = randomUUID().slice(0, 8);
 let issued = 0;
-// Realistic-looking, because the address is printed on the confirmation page
-// and a 60-character fixture address would be compared against P3's.
 const address = (kind: string) => `j.moreau+${RUN}-${kind}-${issued++}@acme.example`;
 
 test.describe.configure({ mode: 'serial' });
@@ -129,10 +115,9 @@ interface Visit {
 	locale: Locale;
 }
 
-/** Each state, reached with selectors that hold in both locales. */
 const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<void>)>][] = [
 	[
-		'home', // P1
+		'home',
 		async ({ page, locale }) => {
 			await page.goto(`/${locale}`);
 			await expect(page.getByTestId('home-updates')).toBeVisible();
@@ -275,7 +260,7 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 		}
 	],
 	[
-		'request', // P2
+		'request',
 		async ({ page, locale }) => {
 			await page.goto(`/${locale}/request?document=${seed!.documents.request.id}`);
 			await expect(page.getByTestId('request-steps')).toBeVisible();
@@ -294,7 +279,7 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 		}
 	],
 	[
-		'request-submitted', // P3
+		'request-submitted',
 		async ({ page, locale }) => {
 			await page.goto(`/${locale}/request?document=${seed!.documents.request.id}`);
 			await page.getByTestId('request-email').fill(address('request'));
@@ -336,7 +321,7 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 		}
 	],
 	[
-		'access', // P4
+		'access',
 		async ({ page, context, locale }) => {
 			await signInAs(db, context, holder!.requesterId, locale);
 			await page.goto(`/${locale}/access`);
@@ -389,7 +374,7 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 ];
 
 for (const theme of THEMES) {
-	test.describe(`${theme} theme`, () => {
+	test.describe(`${theme} theme`, { tag: '@shots' }, () => {
 		if (theme === 'fixture') {
 			test.beforeAll(async () => {
 				await applyFixtureTheme(db);
@@ -408,15 +393,14 @@ for (const theme of THEMES) {
 
 					for (const [name, visit] of STATES) {
 						await context.clearCookies();
-						// Reached once at the wide size and photographed at both, so a state
-						// that needs a submission spends one, not one per width.
+						// Reached once and photographed at both sizes: submissions are rate limited.
 						await page.setViewportSize({ width: WIDTHS[0][0], height: WIDTHS[0][1] });
 						const undo = await visit({ page, context, locale });
 						try {
 							for (const [width, height] of WIDTHS) {
 								await page.setViewportSize({ width, height });
-								// A state reached by a submission can leave the page scrolled, and a
-								// full-page capture after a resize then starts part-way down.
+								// A submission can leave the page scrolled, and a full-page capture then starts
+								// part-way down.
 								await page.evaluate(async () => {
 									window.scrollTo(0, 0);
 									await document.fonts.ready;

@@ -16,13 +16,6 @@ import { seedDocument, seedRequest, seedRequester, seedStaff } from '../setup/fi
 import { useTestConfig } from '../helpers/config';
 import { queuedMailCleanup } from '../helpers/db';
 
-/**
- * An nda-tier document cannot be granted while no default agreement is
- * configured. The approval form proposes the requirements, but the decision
- * is what writes the grant, so the decision has to refuse — not trust that
- * the form carried a requirement.
- */
-
 let db: Db;
 let close: () => Promise<void>;
 let cleanUpMail: () => Promise<void>;
@@ -78,7 +71,6 @@ it('refuses an nda-tier approval while no default agreement is configured, even 
 			groupIds: [],
 			termDays: 30,
 			reason: null,
-			// What a stale form, or one posted without its requirement fields, carries.
 			requirements: []
 		})
 	).rejects.toThrow();

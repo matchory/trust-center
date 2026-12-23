@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { domainCounts, parseInviteAddresses } from '../../src/lib/admin/invite-addresses';
+import { z } from 'zod';
+import {
+	domainCounts,
+	isInviteAddress,
+	parseInviteAddresses,
+	splitInviteEntries
+} from '../../src/lib/admin/invite-addresses';
 
 describe('parseInviteAddresses', () => {
 	it('splits what a mail client or a spreadsheet column pastes', () => {
@@ -39,6 +45,36 @@ describe('domainCounts', () => {
 			{ domain: 'acme.example', count: 2 },
 			{ domain: 'other.example', count: 1 },
 			{ domain: '', count: 1 }
+		]);
+	});
+});
+
+describe('isInviteAddress', () => {
+	// The server's schema: the browser's check must agree with it.
+	const schema = z.string().email().max(254);
+	const long = `someone@${Array.from({ length: 120 }, () => 'a').join('.')}.example`;
+
+	it.each([
+		'jane@acme.example',
+		'jane.doe+trust@sub.acme.example',
+		'not-an-address',
+		'jane@',
+		'@acme.example',
+		'jane@acme',
+		'jane doe@acme.example',
+		long,
+		long.padStart(255, 'x')
+	])('agrees with zod about %s', (address) => {
+		expect(isInviteAddress(address)).toBe(schema.safeParse(address).success);
+	});
+});
+
+describe('splitInviteEntries', () => {
+	it('keeps each entry as it was written, repeats and capitals included', () => {
+		expect(splitInviteEntries('Not-An-Address, a@ACME.example, a@acme.example')).toEqual([
+			'Not-An-Address',
+			'a@ACME.example',
+			'a@acme.example'
 		]);
 	});
 });

@@ -8,24 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@fontsource-variable/atkinson-hyperlegible-next':
-        specifier: ^5.3.0
-        version: 5.3.1
-      '@lucide/svelte':
-        specifier: ^1.42.0
-        version: 1.90.0(svelte@5.60.2(@typescript-eslint/types@8.75.0))
-      '@milkdown/core':
-        specifier: ^7.22.1
-        version: 7.25.0
-      '@milkdown/plugin-listener':
-        specifier: ^7.22.1
-        version: 7.25.0
-      '@milkdown/preset-commonmark':
-        specifier: ^7.22.1
-        version: 7.25.0(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)
-      '@milkdown/theme-nord':
-        specifier: ^7.22.1
-        version: 7.25.0
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -56,9 +38,6 @@ importers:
       '@pdf-lib/fontkit':
         specifier: ^1.1.1
         version: 1.1.1
-      '@tanstack/svelte-table':
-        specifier: ^9.2.4
-        version: 9.3.2(svelte@5.60.2(@typescript-eslint/types@8.75.0))
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20
@@ -68,9 +47,6 @@ importers:
       exceljs:
         specifier: ^4.4.0
         version: 4.4.0
-      fflate:
-        specifier: ^0.8.3
-        version: 0.8.4
       jose:
         specifier: ^6.3.1
         version: 6.3.1
@@ -117,15 +93,33 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@atlaskit/pragmatic-drag-and-drop':
+        specifier: ^4.0.1
+        version: 4.0.1
       '@axe-core/playwright':
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.0)
+      '@fontsource-variable/atkinson-hyperlegible-next':
+        specifier: ^5.3.0
+        version: 5.3.1
       '@inlang/paraglide-js':
         specifier: ^2.24.1
         version: 2.24.1(typescript@6.0.3)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@inlang/plugin-message-format':
         specifier: 4.6.4
         version: 4.6.4
+      '@lucide/svelte':
+        specifier: ^1.42.0
+        version: 1.90.0(svelte@5.60.2(@typescript-eslint/types@8.75.0))
+      '@milkdown/core':
+        specifier: ^7.22.1
+        version: 7.25.0
+      '@milkdown/plugin-listener':
+        specifier: ^7.22.1
+        version: 7.25.0
+      '@milkdown/preset-commonmark':
+        specifier: ^7.22.1
+        version: 7.25.0(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)
       '@modelcontextprotocol/client':
         specifier: 2.5.0
         version: 2.5.0
@@ -144,6 +138,9 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@tanstack/svelte-table':
+        specifier: ^9.2.4
+        version: 9.3.2(svelte@5.60.2(@typescript-eslint/types@8.75.0))
       '@testcontainers/postgresql':
         specifier: ^12.1.0
         version: 12.2.2(bare-buffer@3.7.4)
@@ -198,11 +195,18 @@ importers:
 
 packages:
 
+  '@atlaskit/pragmatic-drag-and-drop@4.0.1':
+    resolution: {integrity: sha512-vDy5GW9XvwE8ponhrGFMgDb1DmsiHlbspmpE9B38uIIrhZ8YKVy6IvwKYgdDNnm8Sh4pMwdTIvBZT0lu0MC3JQ==}
+
   '@axe-core/playwright@4.14.1':
     resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       playwright-core: '>= 1.0.0'
+
+  '@babel/runtime@7.29.20':
+    resolution: {integrity: sha512-Q7uQeXR2XfuvErVZpkPQR71QDIuQ7jNCDgERD8JWLWyREcNj3MGHnt8DMstJPlCnwx5SwNcDsg7ZB/5GqcW+LQ==}
+    engines: {node: '>=6.9.0'}
 
   '@balena/dockerignore@1.0.2':
     resolution: {integrity: sha512-wMue2Sy4GAVTk6Ic4tJVcnfdau+gx2EnG7S+uAEe+TWJFqE4YoWN4/H8MSLj4eYJKxGg26lZwboEniNiNwZQ6Q==}
@@ -930,9 +934,6 @@ packages:
 
   '@milkdown/prose@7.25.0':
     resolution: {integrity: sha512-t/jk0oXoUd1rKJg78Ff4GrsdUIVa5eSqNE1oIcgu+g+K1fRSOFQesZoQdpQqR28rOrVfmtcwp9LRecnfDRl5AQ==}
-
-  '@milkdown/theme-nord@7.25.0':
-    resolution: {integrity: sha512-b6CP3Lz+DXNlbxGbOUUZI0j8k9ShstSZHkUcPzjU1DEYIMC0l1Jh/q6GbqFPMjdKM/Ozg9LSKiG+oZ0eBCkv2Q==}
 
   '@milkdown/transformer@7.25.0':
     resolution: {integrity: sha512-a7E9xbyJxrIgy5cdhhBU70fmGoDgIYkq/Kn7nqoRoISUl0TPOaymDj7DzRgpJgUfQSHaHQDxcTufgPysFBCcYw==}
@@ -1881,6 +1882,9 @@ packages:
   binaryen@130.0.0:
     resolution: {integrity: sha512-XDrb+zql0RbFPKgj7MuH9zOc78R3Fa/P/VSGnnpdwYsvNZPWjcMYMdAkKCOQEL2A7yqgjSMTDRFp6gfSDW+/QQ==}
     hasBin: true
+
+  bind-event-listener@3.0.0:
+    resolution: {integrity: sha512-PJvH288AWQhKs2v9zyfYdPzlPqf5bXbGMmhmUIY9x4dAUGIWgomO771oBQNwJnMQSnUIXhKu6sgzpBRXTlvb8Q==}
 
   bl@4.1.0:
     resolution: {integrity: sha512-1W07cM9gS6DcLperZfFSj+bWLtaPGSOHWhPiGzXmvVJbRLdG82sH/Kn8EtW1VqWVA54AKf2h5k5BbnIbwF3h6w==}
@@ -3422,6 +3426,9 @@ packages:
     resolution: {integrity: sha512-+Owyggi9IxT1ePKGafcI87ubSmxol6smwJ+RAHDQlx9+9cPwFWDiKFFCPuWhr9ignlGpZ9vDQLw67N4dcTVFEA==}
     engines: {node: '>=20'}
 
+  raf-schd@4.0.3:
+    resolution: {integrity: sha512-tQkJl2GRWh83ui2DiPTJz9wEiMN20syf+5oKfB03yYP7ioZcJwsIK8FjrtLwH1m7C7e+Tt2yYBlrOpdT+dyeIQ==}
+
   readable-stream@2.3.8:
     resolution: {integrity: sha512-8p0AUk4XODgIewSi0l8Epjs+EVnWiK7NoDIEGU0HhE7+ZyY8D1IMY7odu5lRrFXGg71L15KG8QrPmum45RTtdA==}
 
@@ -4059,10 +4066,18 @@ packages:
 
 snapshots:
 
+  '@atlaskit/pragmatic-drag-and-drop@4.0.1':
+    dependencies:
+      '@babel/runtime': 7.29.20
+      bind-event-listener: 3.0.0
+      raf-schd: 4.0.3
+
   '@axe-core/playwright@4.14.1(playwright-core@1.66.0)':
     dependencies:
       axe-core: 4.14.1
       playwright-core: 1.66.0
+
+  '@babel/runtime@7.29.20': {}
 
   '@balena/dockerignore@1.0.2': {}
 
@@ -4648,15 +4663,6 @@ snapshots:
       prosemirror-tables: 1.8.5
       prosemirror-transform: 1.12.8
       prosemirror-view: 1.44.3
-
-  '@milkdown/theme-nord@7.25.0':
-    dependencies:
-      '@milkdown/core': 7.25.0
-      '@milkdown/ctx': 7.25.0
-      '@milkdown/prose': 7.25.0
-      clsx: 2.1.1
-    transitivePeerDependencies:
-      - supports-color
 
   '@milkdown/transformer@7.25.0':
     dependencies:
@@ -5495,6 +5501,8 @@ snapshots:
       chainsaw: 0.1.0
 
   binaryen@130.0.0: {}
+
+  bind-event-listener@3.0.0: {}
 
   bl@4.1.0:
     dependencies:
@@ -7334,6 +7342,8 @@ snapshots:
   qified@0.10.1:
     dependencies:
       hookified: 2.2.0
+
+  raf-schd@4.0.3: {}
 
   readable-stream@2.3.8:
     dependencies:

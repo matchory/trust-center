@@ -30,9 +30,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// Requester personal data may reach `audit_event` only in the erasable `ip`, `ua` and
-// `actor_id`; a marker typed into every field is searched for in `meta` and `subject_id`.
-
 const MARK = `qx${randomUUID().replaceAll('-', '').slice(0, 10)}`;
 const DOMAIN = `audit-pd-${randomUUID().slice(0, 8)}.example`;
 const EMAIL = `${MARK}@${DOMAIN}`;
@@ -64,7 +61,6 @@ test.beforeAll(async () => {
 		validUntil: null,
 		uploadedByStaffId: null
 	});
-	// Auto-approved, so verification produces a grant without a person.
 	ruleId = await seedRule(db, { pattern: DOMAIN, priority: 5, tiers: ['request'] });
 });
 
@@ -85,34 +81,28 @@ test("a requester's name, company, address and justification stay out of audit m
 	const [before] = await db.select({ seq: max(auditEvent.seq) }).from(auditEvent);
 	const since = before?.seq ?? 0n;
 
-	// Submit.
 	await page.goto('/en/request');
 	await awaitHydration(page);
 	await page.getByTestId('request-email').fill(EMAIL);
 	await page.fill('input[name="name"]', `Name ${MARK}`);
 	await page.fill('input[name="company"]', `Company ${MARK}`);
 	await page.fill('textarea[name="justification"]', `Reason ${MARK}`);
-	// Its own document, not everything: another spec's agreement-gated document would send a
-	// blanket to review instead of the rule.
+	// Not everything: another spec's agreement-gated document would send a blanket to review.
 	await page.getByTestId(`request-document-${SLUG}`).check();
 	await page.getByTestId('request-submit').click();
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 
-	// Verify, which the rule approves.
 	await page.goto(await lastMailUrl(db, EMAIL, 'verify_request'));
 	await page.getByTestId('verify-confirm').click();
-	await page.waitForURL(/\/en\/access$/);
+	await page.waitForURL(/\/en\/access(\?confirmed=1)?$/);
 
-	// Download what was granted.
 	const href = await page.getByTestId(`access-download-${SLUG}`).getAttribute('href');
 	expect(href).toBeTruthy();
 	expect((await page.request.get(href!)).status()).toBe(200);
 
-	// The rows the journey wrote, and the person they are about.
 	const [person] = await db.select().from(requester).where(eq(requester.email, EMAIL));
 	expect(person?.name).toBe(`Name ${MARK}`);
 	const rows = await db.select().from(auditEvent).where(gt(auditEvent.seq, since));
-	// The submission is the system's (the address is unproven); the rest are the person's.
 	const actions = rows
 		.filter((row) => row.actorId === person!.id || row.action === 'access_request.submitted')
 		.map((row) => row.action);
@@ -120,7 +110,6 @@ test("a requester's name, company, address and justification stay out of audit m
 	expect(actions).toContain('access_request.approved');
 	expect(actions).toContain('document.downloaded');
 
-	// Every row since the journey began, not only the ones attributed to it.
 	const mark = MARK.toLowerCase();
 	for (const row of rows) {
 		const where = `${row.action} #${row.seq}`;

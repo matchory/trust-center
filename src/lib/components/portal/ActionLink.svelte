@@ -11,14 +11,11 @@
 		...rest
 	}: {
 		href: string;
-		/** `action` and `outline` are the shared `Button` itself, so a link styled as
-		 * a button can never drift from the buttons beside it. */
 		variant: 'action' | 'outline' | 'text';
 		children: Snippet;
 		class?: string;
-		// A narrow pass-through rather than every anchor attribute: `Button` types
-		// its rest props for a <button> as well, and the event handler types of
-		// the two elements do not unify.
+		// Not every anchor attribute: `Button` types its handlers for a <button>, and the two do not
+		// unify.
 	} & Pick<HTMLAnchorAttributes, 'aria-label' | 'download' | 'rel' | 'target'> & {
 			[key: `data-${string}`]: string | undefined;
 		} = $props();

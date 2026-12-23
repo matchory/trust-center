@@ -1,69 +1,57 @@
 <script lang="ts">
 	import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '#lib/access-types.ts';
+	import { labelOption } from '#lib/admin/labels.ts';
+	import { RULE_ACTION } from '#lib/admin/words.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { AccessRuleAction, ScopeTier } from '#lib/access-types.ts';
+	import type { PageData } from './[id=uuid]/$types';
 
-	/**
-	 * The fields of the create and the edit form, which post the same names to
-	 * the same parse (`readRuleForm`): a field added to one and not the other is
-	 * a rule one page can write and the other silently resets.
-	 */
+	/** The form around these needs the class `group/rule`, which the tier list is shown by. */
 	let {
-		rule = {
-			pattern: '',
-			action: 'review',
-			tiers: ['request'],
-			priority: 100,
-			requiredLabelId: null,
-			note: null
-		},
-		labels
+		rule,
+		labels,
+		form
 	}: {
-		rule?: {
-			pattern: string;
-			action: AccessRuleAction;
-			tiers: readonly ScopeTier[];
-			priority: number;
-			requiredLabelId: string | null;
-			note: string | null;
-		};
-		labels: readonly { id: string; key: string }[];
+		rule: PageData['rule'] | null;
+		labels: PageData['labels'];
+		form: { field?: string } | null | undefined;
 	} = $props();
-
-	const ACTION_LABEL: Record<string, () => string> = {
-		auto_approve: () => m.admin_rule_action_auto_approve(),
-		review: () => m.admin_rule_action_review(),
-		deny: () => m.admin_rule_action_deny()
-	};
 </script>
 
-<Field label={m.admin_rule_pattern()}>
+<Field
+	label={m.admin_rule_pattern()}
+	hint={m.admin_rule_pattern_hint()}
+	error={form?.field === 'pattern' ? m.admin_error_pattern() : null}
+	errorTestId="error-pattern"
+>
 	<Input
 		data-testid="rule-pattern"
 		name="pattern"
-		required
-		placeholder="acme.example"
-		value={rule.pattern}
+		value={rule?.pattern}
+		required={rule === null}
 		class="font-mono"
 	/>
-	<span class="text-sm text-ink-muted">{m.admin_rule_pattern_hint()}</span>
 </Field>
 
 <Field label={m.admin_rule_action()}>
 	<Select data-testid="rule-action" name="action">
 		{#each ACCESS_RULE_ACTIONS as action (action)}
-			<option value={action} selected={action === rule.action}>
-				{ACTION_LABEL[action]?.() ?? action}
+			<option
+				value={action}
+				selected={action === (rule?.action ?? 'review')}
+				data-reveals={action === 'auto_approve' ? 'tiers' : undefined}
+			>
+				{RULE_ACTION[action]()}
 			</option>
 		{/each}
 	</Select>
 </Field>
 
-<fieldset class="grid gap-1">
+<!-- Shown by CSS, so it follows the select without JavaScript too. -->
+<fieldset class="hidden gap-1 group-has-[[data-reveals=tiers]:checked]/rule:grid">
 	<legend class="text-sm font-medium">{m.admin_rule_tiers()}</legend>
 	{#each SCOPE_TIERS as tier (tier)}
 		<label class="flex items-center gap-2 text-sm">
@@ -72,7 +60,7 @@
 				type="checkbox"
 				name="tiers"
 				value={tier}
-				checked={rule.tiers.includes(tier)}
+				checked={(rule?.tiers ?? ['request']).includes(tier)}
 			/>
 			{tierLabel(tier, 'list')}
 			{#if tier === 'nda'}
@@ -84,20 +72,28 @@
 </fieldset>
 
 <Field label={m.admin_priority()}>
-	<Input type="number" data-testid="rule-priority" name="priority" value={rule.priority} />
+	<Input type="number" data-testid="rule-priority" name="priority" value={rule?.priority ?? 100} />
 	<span class="text-sm text-ink-muted">{m.admin_priority_hint()}</span>
 </Field>
 
 <Field label={m.admin_rule_label()}>
 	<Select data-testid="rule-required-label" name="requiredLabelId">
-		<option value="" selected={rule.requiredLabelId === null}>{m.admin_rule_label_none()}</option>
+		<option value="" selected={!rule?.requiredLabelId}>
+			{m.admin_rule_label_none()}
+		</option>
 		{#each labels as label (label.id)}
-			<option value={label.id} selected={label.id === rule.requiredLabelId}>{label.key}</option>
+			<option value={label.id} selected={label.id === rule?.requiredLabelId}>
+				{labelOption(label, labels)}
+			</option>
 		{/each}
 	</Select>
 	<span class="text-sm text-ink-muted">{m.admin_rule_label_hint()}</span>
 </Field>
 
 <Field label={m.admin_note()}>
-	<Input data-testid="rule-note" name="note" value={rule.note ?? ''} />
+	<Input data-testid="rule-note" name="note" value={rule?.note ?? ''} />
 </Field>
+
+{#if form?.field && form.field !== 'pattern'}
+	<p data-testid="error-rule" class="text-sm text-danger">{m.admin_error_required()}</p>
+{/if}

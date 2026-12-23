@@ -26,10 +26,6 @@ beforeAll(() => {
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
 });
 
-// Templates this file created, so cleanup deletes exactly those rows rather
-// than every template in the suite's shared database. Every case takes a fresh
-// slug (`slug` is UNIQUE), which is what lets the cases share one database
-// without a sweep between them.
 const createdTemplateIds: string[] = [];
 
 async function createTemplate(target: Db, input: { slug: string }): Promise<string> {
@@ -38,12 +34,7 @@ async function createTemplate(target: Db, input: { slug: string }): Promise<stri
 	return id;
 }
 
-// Everything referencing `nda_template`: `nda_template_translation` (CASCADE),
-// `nda_template_version` (RESTRICT), `access_group.nda_template_id` and
-// `access_grant_nda` (both RESTRICT). Referencing `nda_template_version`:
-// `nda_template_body` (CASCADE) and `nda_acceptance` (RESTRICT). This file
-// writes translations, versions and bodies only, so versions go first (taking
-// their bodies with them), then the templates (taking their translations).
+// Versions first: they reference their template under RESTRICT.
 afterAll(async () => {
 	if (createdTemplateIds.length) {
 		await db
@@ -65,9 +56,6 @@ describe('nda templates', () => {
 	});
 
 	it('refuses a second version row with the same (template, number)', async () => {
-		// The row lock in `createVersion` is what actually serializes concurrent
-		// callers; this constraint is the backstop for anything that bypasses it,
-		// and the one thing an integration test can assert without a race.
 		const templateId = await createTemplate(db, { slug: 'mutual' });
 		await createVersion(db, templateId);
 
@@ -106,18 +94,33 @@ describe('nda templates', () => {
 		);
 	});
 
-	it('refuses to edit a body once the version has been accepted', async () => {
+	it('refuses to edit a body once the version is published', async () => {
 		const templateId = await createTemplate(db, { slug: 'mutual' });
 		const { versionId } = await createVersion(db, templateId);
 		await setVersionBody(db, versionId, 'de', '# Vertrag');
-		await db
-			.update(ndaTemplateVersion)
-			.set({ firstAcceptedAt: new Date() })
-			.where(eq(ndaTemplateVersion.id, versionId));
+		await publishVersion(db, versionId, ['de']);
 
-		await expect(setVersionBody(db, versionId, 'de', '# Anders')).rejects.toBeInstanceOf(
-			VersionImmutable
-		);
+		for (const locale of LOCALES) {
+			await expect(setVersionBody(db, versionId, locale, '# Anders')).rejects.toBeInstanceOf(
+				VersionImmutable
+			);
+		}
+	});
+
+	it('refuses a body that waited for the publish to commit', async () => {
+		const templateId = await createTemplate(db, { slug: 'mutual' });
+		const { versionId } = await createVersion(db, templateId);
+		await setVersionBody(db, versionId, 'de', '# Vertrag');
+
+		let late!: Promise<unknown>;
+		await db.transaction(async (tx) => {
+			await publishVersion(tx, versionId, ['de']);
+			late = setVersionBody(db, versionId, 'de', '# Anders').catch((cause: unknown) => cause);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+		});
+
+		expect(await late).toBeInstanceOf(VersionImmutable);
+		expect((await effectiveVersion(db, templateId, ['de']))?.bodies.de?.bodyMd).toBe('# Vertrag');
 	});
 
 	it('records a stable hash of the exact stored bytes', async () => {
@@ -153,7 +156,6 @@ describe('nda templates', () => {
 			.set({ retiredAt: new Date() })
 			.where(eq(ndaTemplateVersion.id, two.versionId));
 
-		// Falls back to the newest still-effective version, not to nothing.
 		expect((await effectiveVersion(db, templateId, LOCALES))?.versionId).toBe(one.versionId);
 	});
 
@@ -166,16 +168,12 @@ describe('nda templates', () => {
 	});
 
 	it('reports which locale blocks an otherwise-published version', async () => {
-		// §5.2's second control. Without this the admin list says "version 1
-		// effective" while the click-through refuses to render it, and the only
-		// place the mismatch surfaces is a requester's dead end.
 		const templateId = await createTemplate(db, { slug: 'mutual' });
 		const { versionId } = await createVersion(db, templateId);
 		await setVersionBody(db, versionId, 'de', '# Vertrag');
 		await setVersionBody(db, versionId, 'en', '# Agreement');
 		await publishVersion(db, versionId, LOCALES);
 
-		// Found by id: another file's templates may share the table.
 		const row = (await listTemplates(db, ['de', 'en', 'fr'])).find(
 			(entry) => entry.id === templateId
 		);
@@ -190,22 +188,10 @@ describe('nda templates', () => {
 		await setVersionBody(db, versionId, 'en', '# Agreement');
 		await publishVersion(db, versionId, LOCALES);
 
-		// A deployment that later enables `fr` has no French body for this
-		// version. §5.2 requires the refusal to be visible rather than leaving a
-		// requester on an "unavailable" page while their deadline ticks down.
 		expect(await effectiveVersion(db, templateId, ['de', 'en', 'fr'])).toBeNull();
 	});
 
 	it('reads the bodies of the version completeness chose, not of the newest candidate', async () => {
-		// `effectiveVersion` asks the completeness question on `(version_id,
-		// locale)` and reads `body_md` afterwards for the winner alone — which is
-		// what keeps a table scan's worth of contract text off the gated download
-		// path. The split is equivalent only while that second read is keyed on
-		// the *winner*: keyed on the newest candidate it returns version 2's text
-		// under version 1's id, and `recordAcceptance` then refuses the exact body
-		// the click-through rendered. Mutating the key proved nothing here caught
-		// that — `nda-delivery.test.ts` reaches it only through
-		// `recordAcceptance`, so the failure arrived as a rejected signature.
 		const withFrench = ['de', 'en', 'fr'];
 		const templateId = await createTemplate(db, { slug: 'mutual' });
 
@@ -215,8 +201,6 @@ describe('nda templates', () => {
 		await setVersionBody(db, one.versionId, 'fr', '# Un');
 		await publishVersion(db, one.versionId, withFrench);
 
-		// Newer, published, and complete in the two base locales — but never
-		// French, so with `fr` enabled version 1 stays in force.
 		const two = await createVersion(db, templateId);
 		await setVersionBody(db, two.versionId, 'de', '# Zwei');
 		await setVersionBody(db, two.versionId, 'en', '# Two');

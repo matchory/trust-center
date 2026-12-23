@@ -22,7 +22,6 @@ let close: () => Promise<void>;
 let staffUserId: string;
 const requesterIds: string[] = [];
 
-/** These cases own no stored objects; the purge needs an adapter regardless. */
 const noStorage = createLocalStorage('./data/storage');
 
 beforeAll(async () => {
@@ -75,7 +74,6 @@ describe('erasing a requester', () => {
 		expect(signedIn).toBeNull();
 	});
 
-	// Issued after the purge, as in a race with it.
 	it('refuses a sign-in link that names an erased person, writing nothing', async () => {
 		const id = await person();
 		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });

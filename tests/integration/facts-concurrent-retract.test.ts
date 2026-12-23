@@ -2,20 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createLabel } from '../../src/lib/server/access/labels';
-import { assertFacts } from '../../src/lib/server/api/facts';
+import { assertFacts } from '../../src/lib/server/rest/facts';
 import { queryEvents } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { domainLabel, label } from '../../src/lib/server/db/schema';
 import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
-import { seedStaff } from '../setup/fixtures';
+import { BY, seedStaff } from '../setup/fixtures';
 
-/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
-const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
-
-/**
- * Two racing retractions of one fact remove one row, so they write one event.
- * A third connection holds the row locked until both retractions wait on it.
- */
+// A third connection holds the row until both retractions wait on it.
 
 let db: Db;
 let close: () => Promise<void>;
@@ -54,7 +48,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** Backends waiting on a lock in any statement on the fact table. */
 async function waitingOnFacts(): Promise<number> {
 	const rows = await db.execute<{ n: string }>(sql`
 		SELECT count(*)::text AS n FROM pg_stat_activity

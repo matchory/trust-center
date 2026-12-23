@@ -5,8 +5,8 @@ import {
 	decodeCursor,
 	readActivity,
 	serializeActivityPage
-} from '#lib/server/api/activity.ts';
-import { recordRead } from '#lib/server/api/reads.ts';
+} from '#lib/server/rest/activity.ts';
+import { recordRead } from '#lib/server/rest/reads.ts';
 import { clientEndpoint } from '#lib/server/rest/client-endpoint.ts';
 import { routeProblem, type ProblemKind } from '#lib/server/rest/problem.ts';
 import { problemResponse, respond } from '#lib/server/rest/respond.ts';
@@ -18,9 +18,8 @@ export const GET: RequestHandler = (event) =>
 	clientEndpoint(event, 'activity:read', async (db, client) => {
 		const raw = event.url.searchParams.get('cursor');
 		const cursor = decodeCursor(raw);
-		// A cursor that was sent but is not ours is refused, never a silent restart
-		// from the beginning: a consumer that quietly re-read the whole log would
-		// look like it was working (spec §7.1.1).
+		// Never a silent restart: the consumer would re-read the whole log and look like it was
+		// working.
 		if (raw && !cursor) return refused('invalid', 'invalid cursor');
 
 		const limitParam = event.url.searchParams.get('limit');
@@ -35,8 +34,6 @@ export const GET: RequestHandler = (event) =>
 				limit
 			});
 		} catch (cause) {
-			// Refused like the malformed cursor above, and for its reason: the consumer
-			// has to be told to start over, because every quiet answer loses events.
 			if (cause instanceof CursorSuperseded) {
 				return refused(
 					'invalid',
@@ -44,8 +41,6 @@ export const GET: RequestHandler = (event) =>
 				);
 			}
 			if (cause instanceof CursorUnknown) return refused('invalid', 'invalid cursor');
-			// Nothing the consumer can do, and not a fault to retry past: the
-			// operator has a command to run (docs/self-hosting.md §6).
 			if (cause instanceof ActivityIdsUnfit) {
 				return refused(
 					'unavailable',
@@ -57,7 +52,6 @@ export const GET: RequestHandler = (event) =>
 
 		await recordRead(db, { principalId: client.principalId, events: page.events });
 
-		// `serializeActivityPage` rather than JSON.stringify: `meta` is raw jsonb
-		// text, which that would publish as a quoted string (spec §4.1).
+		// Not JSON.stringify: `meta` is raw jsonb text, which that would publish as a quoted string.
 		return respond(serializeActivityPage(page), 200, 'application/json');
 	});

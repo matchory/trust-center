@@ -9,10 +9,6 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { subscriptionByManageToken } from '../../src/lib/server/subscriptions';
 
-/**
- * F-21's migration must keep an already-mailed manage link working. Runs in its own database,
- * migrated to the migration before, seeded, then migrated the rest of the way.
- */
 const BEFORE = '0051_service_principals';
 const LEGACY_TOKEN = randomBytes(32).toString('base64url');
 

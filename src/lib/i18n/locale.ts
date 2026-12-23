@@ -57,12 +57,6 @@ export interface PickedTranslation<T> {
 	isFallback: boolean;
 }
 
-/**
- * Resolves the best available translation. Partial translation is the normal
- * steady state, so a fallback to the default locale is expected — but callers
- * must be able to tell, because the portal labels fallback content rather than
- * silently mixing languages.
- */
 export function pickTranslation<T>(
 	translations: readonly { locale: string; value: T }[],
 	requested: string,
@@ -77,39 +71,39 @@ export function pickTranslation<T>(
 	return null;
 }
 
-/** Builds the canonical, always-prefixed URL path for a locale. */
+/** The locales in which `pickTranslation` finds a text. */
+export function readableIn(
+	textLocales: readonly string[],
+	locales: readonly string[],
+	defaultLocale: string
+): string[] {
+	return locales.filter(
+		(locale) => textLocales.includes(locale) || textLocales.includes(defaultLocale)
+	);
+}
+
 export function localizePath(path: string, locale: string): string {
 	return path === '/' ? `/${locale}` : `/${locale}${path}`;
 }
 
-/**
- * Intl.DisplayNames rather than a hand-maintained map: it names any locale the
- * deployment compiles, in that locale's own language, and it is built into the
- * platform — the portal loads nothing third-party.
- */
 export function endonym(locale: string): string {
 	return new Intl.DisplayNames([locale], { type: 'language' }).of(locale) ?? locale;
 }
 
-/** A locale named in the reader's language: "German" to an English reader, "Deutsch" to a German one. */
 export function languageName(locale: string, readerLocale: string): string {
 	return new Intl.DisplayNames([readerLocale], { type: 'language' }).of(locale) ?? locale;
 }
+
+export const languageList = (locales: readonly string[], readerLocale: string): string =>
+	new Intl.ListFormat(readerLocale, { type: 'conjunction' }).format(
+		locales.map((locale) => languageName(locale, readerLocale))
+	);
 
 export type LocaleRoute =
 	| { kind: 'localized'; locale: string; path: string }
 	| { kind: 'unprefixed'; path: string }
 	| { kind: 'unknown-locale'; locale: string };
 
-/**
- * The whole locale routing decision as a pure function, so `hooks.server.ts`
- * stays a switch over three cases and the interesting part is unit-testable.
- *
- * The distinction that matters: a prefix Paraglide compiled a catalog for is
- * *structurally* a locale prefix even when the operator has disabled it, so it
- * must 404 rather than fall through to content lookup — otherwise disabling a
- * locale would turn `/en/avv` into a search for a document slugged "en".
- */
 export function classifyPath(
 	pathname: string,
 	compiled: readonly string[],

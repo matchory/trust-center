@@ -7,7 +7,7 @@ import { layoutAgreement } from '../../src/lib/server/pdf/layout';
 
 const FONT_DIR = './assets/fonts';
 
-/** `PAGE[0] - MARGIN.side * 2` and `BODY.size`, from the engine. */
+/** `PAGE[0] - MARGIN.side * 2` and `BODY.size` of the engine. */
 const COLUMN = 595 - 56 * 2;
 const BODY_SIZE = 10.5;
 
@@ -21,9 +21,7 @@ async function render(markdown: string): Promise<{ bytes: Uint8Array; pages: num
 
 describe('the agreement layout engine', () => {
 	it('draws a name no standard PDF font can encode', async () => {
-		// pdf-lib's standard fonts are WinAnsi-only. `Łukasz` and `Şule` are not
-		// representable, and on an NDA the mangled string would be the typed name
-		// standing in for a signature.
+		// pdf-lib's standard fonts are WinAnsi-only and cannot represent these names.
 		const { bytes } = await render('Signed by Łukasz Şule Čech.');
 		expect(await drawnText(bytes)).toContain('Łukasz');
 	});
@@ -55,8 +53,6 @@ describe('the agreement layout engine', () => {
 	});
 
 	it('carries a nested list across a page boundary without losing an item', async () => {
-		// §16: budget for this one. It is the defect this engine is most likely
-		// to ship with, so it is a test before it is a bug.
 		const items = Array.from({ length: 120 }, (_, index) => `   - item ${index}`);
 		const { bytes, pages } = await render(['1. outer', ...items].join('\n'));
 
@@ -82,15 +78,8 @@ describe('the agreement layout engine', () => {
 });
 
 /**
- * FONT-COVERAGE, the record's half. pdf-lib does not refuse a character the
- * embedded face has no glyph for: it draws `.notdef` and writes U+FFFF into the
- * `ToUnicode` map, so `田中太郎` was laid out as four identical boxes and read
- * back as `￿￿￿￿`. On the record that is worse than on the watermark — the
- * record is the counterparty's copy of a signed agreement, and nobody re-renders
- * it later to notice that it no longer names the signatory (spec §6.4).
- *
- * The absence of U+FFFF is the proof, because it is what the `ToUnicode` map
- * carries for `.notdef` and nothing else in these fixtures produces it.
+ * pdf-lib draws `.notdef` for a missing glyph and writes U+FFFF into the `ToUnicode` map, so the
+ * absence of U+FFFF is the proof.
  */
 describe('the layout engine outside the face coverage', () => {
 	let regular: PDFFont;
@@ -122,9 +111,7 @@ describe('the layout engine outside the face coverage', () => {
 	});
 
 	it('draws no unrepresented character anywhere, in any of the four faces', async () => {
-		// Bold and italic are separate embedded subsets with their own coverage,
-		// so a degradation applied against the regular face alone would leave the
-		// emphasised words boxed.
+		// Bold and italic are separate embedded subsets, each with its own coverage.
 		const { bytes } = await render(
 			[
 				'# สมชาย',
@@ -140,9 +127,7 @@ describe('the layout engine outside the face coverage', () => {
 	});
 
 	it('keeps a soft break a break rather than naming U+000A', async () => {
-		// U+000A is outside the bundled face's coverage, so a degradation applied
-		// to a whole line rather than to its words would draw `[U+000A]` in the
-		// body of every agreement written with a soft wrap in it.
+		// U+000A is outside the face's coverage, so degrading a whole line would draw `[U+000A]`.
 		const { bytes } = await render('first line\nsecond line');
 		const drawn = await drawnText(bytes);
 
@@ -152,9 +137,6 @@ describe('the layout engine outside the face coverage', () => {
 	});
 
 	it('never breaks a bracketed escape across two lines', async () => {
-		// Half an escape at the foot of a page and half at the head of the next
-		// reads as neither, and the escape is the whole mechanism by which the
-		// loss is legible. It wraps as a word.
 		const { bytes } = await render(`本契約は締結する。${'田中太郎 '.repeat(60)}`);
 		const drawn = await drawnText(bytes);
 
@@ -165,13 +147,8 @@ describe('the layout engine outside the face coverage', () => {
 	});
 
 	it('keeps every degraded line inside the measured column', async () => {
-		// Degrading lengthens by about seven characters per character, so a width
-		// measured before it would wrap lines that no longer fit. The record
-		// engine wraps rather than drawing fixed lines, which is why it needs no
-		// `fitSize`: a lengthened string becomes more lines, not a wider one.
-		// Space-separated words on purpose: one escape per line would fit however
-		// the width was measured, and it is a line built out of several that
-		// catches a measurement taken before the degradation.
+		// Degrading lengthens a word, so a width measured before it is wrong. Short words on purpose:
+		// only a line built of several escapes shows it.
 		const { bytes } = await render(
 			[`${'田中 '.repeat(80)}`, '', `- ${'สมชาย '.repeat(40)}`].join('\n')
 		);
@@ -184,10 +161,8 @@ describe('the layout engine outside the face coverage', () => {
 	});
 
 	it('breaks an escape wider than the column rather than running into the margin', async () => {
-		// One escape measures 231pt, so a list nested twenty deep leaves a column
-		// narrower than a single one of them — the one case a word cannot wrap
-		// whole. It breaks at its code-point boundaries: the bracket pair is lost
-		// and every code point survives, inside the page rather than off it.
+		// One escape measures 231pt, wider than the column twenty levels deep, so it breaks at code
+		// points.
 		const levels = 20;
 		const { bytes } = await render(
 			Array.from({ length: levels }, (_, index) =>
@@ -198,8 +173,6 @@ describe('the layout engine outside the face coverage', () => {
 		);
 
 		const drawn = await drawnText(bytes);
-		// `INDENT` per level, and the innermost item's content sits one level in
-		// from the list that holds it.
 		const available = COLUMN - levels * 18;
 
 		expect(drawn).toContain('[U+7530 U+4E2D U+592A ');

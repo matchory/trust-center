@@ -4,16 +4,8 @@ import { vi } from 'vitest';
 type Event = Parameters<Handle>[0]['event'];
 
 /**
- * `getConfig()` memoises on first call and parses straight out of
- * `process.env`, so the environment has to be set before anything calls
- * `handle()` for the first time. The files using this deliberately own
- * `process.env` for their own duration — every other unit test file calls
- * `parseConfig(env, compiled)` directly with its own object and never touches
- * `process.env`, so this has no effect on them.
- *
- * `LOCALES=de` is a strict subset of the `de,en` compiled here (see
- * project.inlang/settings.json), which is what makes the "compiled but not
- * enabled" 404 reachable at all.
+ * `getConfig()` memoises, so this must run before the first `handle()`. `LOCALES` is a strict
+ * subset of the compiled locales, which makes the "compiled but not enabled" 404 reachable.
  */
 export function applyHandleEnv(): void {
 	Object.assign(process.env, {
@@ -28,13 +20,6 @@ export function applyHandleEnv(): void {
 	});
 }
 
-/**
- * A minimal stand-in for SvelteKit's `RequestEvent`, covering only what
- * `handle` actually reads: `url`, `request`, `route.id`, `cookies.get`, and
- * `locals` (which `handle` writes into). `cookies.get` always returns
- * `undefined`, so the session branch is skipped and `getDb()` is never reached
- * — no database is needed.
- */
 export function fakeEvent(pathname: string, search = '', routeId: string | null = null): Event {
 	return {
 		url: new URL(`https://trust.example.com${pathname}${search}`),

@@ -11,7 +11,7 @@ import {
 	oauthToken,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { lowerRole } from '../../src/lib/server/ops/run';
+import { lowerRole } from '../../src/lib/server/auth/roles';
 import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH } from '../../src/lib/server/oauth/assertion';
 import type { DocumentResponse } from '../../src/lib/server/oauth/clients';
 import { exchangeAssertion, REVOKED_DESCRIPTION } from '../../src/lib/server/oauth/enterprise';
@@ -29,12 +29,6 @@ import {
 	verifyAccessToken as verifyAnyAccessToken
 } from '../../src/lib/server/oauth/tokens';
 
-/**
- * A Claude-issued assertion exchanged for an access token acting as a staff
- * member (enterprise-managed auth spec §The grant, §Replay): finding the
- * person, the sign-in window, revocation that sticks, and one grant and one
- * spent `jti` however many exchanges race.
- */
 let db: Db;
 let close: () => Promise<void>;
 const staff: string[] = [];
@@ -43,15 +37,12 @@ const issuers: string[] = [];
 const BASE = 'https://trust.example.com';
 const MCP = `${BASE}/mcp`;
 const API = `${BASE}/api/v2`;
-// One issuer per run: the jti table and the grant index are keyed on it, so
-// another run's leftovers can never read as this one's.
+// One issuer per run: the jti table and the grant index are keyed on it.
 const ISS = `https://identity.anthropic.com/issuers/test-${randomUUID()}`;
 const OTHER_ISS = `https://identity.anthropic.com/issuers/other-${randomUUID()}`;
-// The sweep's rows only, so no exchange's spent id is counted among them.
 const SWEEP_ISS = `https://identity.anthropic.com/issuers/sweep-${randomUUID()}`;
 issuers.push(ISS, OTHER_ISS, SWEEP_ISS);
 
-/** Every token here is a grant's: narrowed, so a case reads `grantId` without a guard. */
 async function verifyAccessToken(...args: Parameters<typeof verifyAnyAccessToken>) {
 	const verified = await verifyAnyAccessToken(...args);
 	if (verified.kind !== 'grant') throw new Error('a service principal token');
@@ -96,8 +87,7 @@ afterAll(async () => {
 		await db.delete(oauthToken).where(inArray(oauthToken.grantId, grants));
 		await db.delete(oauthGrant).where(inArray(oauthGrant.staffUserId, staff));
 	}
-	// Claude's client row is shared by every exchange on this database; it goes
-	// only when no grant names it any more.
+	// Every exchange shares Claude's client row, so it goes only when unreferenced.
 	await db
 		.delete(oauthClient)
 		.where(
@@ -116,7 +106,6 @@ afterAll(async () => {
 	await close();
 });
 
-/** Claude's metadata document, counting its fetches. */
 function claudeDocument() {
 	const calls: string[] = [];
 	const fetchDocument = async (url: URL): Promise<DocumentResponse> => {
@@ -188,11 +177,6 @@ function exchange(
 	});
 }
 
-/**
- * `db` with its `transaction` replaced by `around`, every other member passed
- * through: how a test puts something just before, or inside, the exchange's
- * transaction.
- */
 function aroundTransaction(
 	target: Db,
 	around: (inner: Db, run: (tx: Db) => Promise<unknown>) => Promise<unknown>
@@ -208,11 +192,7 @@ function aroundTransaction(
 	});
 }
 
-/**
- * `db` whose exchange transaction runs `before` (with the pool, outside the
- * transaction) after the person's lock and the jti insert, just before the
- * grants are read.
- */
+/** Runs `before` between the jti insert and the read of the grants. */
 function afterJtiInsert(target: Db, before: (inner: Db) => Promise<void>): Db {
 	const deferred = <T extends object>(builder: T, run: () => Promise<void>): T =>
 		new Proxy(builder, {
@@ -323,7 +303,6 @@ describe('exchangeAssertion', () => {
 		expect(created).toHaveLength(1);
 		expect(created[0]!.actorType).toBe('staff');
 		expect(created[0]!.actorId).toBe(id);
-		// Through Claude, so the log says the grant came from it and not from a console click.
 		expect(created[0]!.actorGrantId).toBe(grant.id);
 		expect(created[0]!.actorClientHost).toBe('claude.ai');
 		expect(created[0]!.meta).toEqual({ clientHost: 'claude.ai', resource: MCP, issuer: ISS });
@@ -498,8 +477,7 @@ describe('exchangeAssertion', () => {
 		});
 
 		it('folds case by ASCII only, so a Kelvin sign is not a k', async () => {
-			// U+212A lowercases to `k` in most collations, so the old comparison
-			// let an assertion for `k…` find this row.
+			// U+212A lowercases to `k` in most collations.
 			const suffix = randomUUID();
 			await person({ email: `\u212A-${suffix}@example.com` });
 			expect(await refusal(exchange(await assertion(`k-${suffix}@example.com`)))).toMatchObject({
@@ -532,7 +510,6 @@ describe('exchangeAssertion', () => {
 			await exchange(await assertion(email, { sub }));
 			await onlyGrant(id);
 
-			// Never in the log or the audit trail.
 			expect(JSON.stringify(warn.mock.calls)).not.toContain(sub);
 			const naming = await db
 				.select({ id: auditEvent.id })
@@ -551,7 +528,6 @@ describe('exchangeAssertion', () => {
 				description: 'assertion subject differs from the connected one'
 			});
 			await onlyGrant(id);
-			// The same subject is welcome on the other resource.
 			await exchange(await assertion(email, { sub: 'subject-one', resource: API }));
 			expect(await grantsOf(id)).toHaveLength(2);
 		});
@@ -624,7 +600,6 @@ describe('exchangeAssertion', () => {
 			expect(
 				await refusal(exchange(await assertion(email), { emailDomains: ['matchory.example'] }))
 			).toMatchObject({ code: 'access_denied' });
-			// The list is lowercased by config; the address need not be.
 			await exchange(await assertion(email.toUpperCase()), { emailDomains: ['example.com'] });
 			await onlyGrant(id);
 		});
@@ -704,7 +679,6 @@ describe('exchangeAssertion', () => {
 				code: 'invalid_grant',
 				description: 'assertion signature or claims are not valid'
 			});
-			// The log keeps the real reason.
 			expect(JSON.parse(warn.mock.calls[0]![0] as string)).toMatchObject({
 				issuer: ISS,
 				message: 'issuer keys could not be fetched'
@@ -736,7 +710,6 @@ describe('exchangeAssertion', () => {
 				code: 'access_denied',
 				description: REVOKED_DESCRIPTION
 			});
-			// Nothing was spent or created by the refusal.
 			await onlyGrant(id);
 
 			await db
@@ -756,8 +729,6 @@ describe('exchangeAssertion', () => {
 			const { id, email } = await person();
 			await exchange(await assertion(email));
 			const grant = await onlyGrant(id);
-			// Revoked after every check outside the transaction has passed, just
-			// before the transaction starts.
 			const revokingFirst = aroundTransaction(db, async (inner, run) => {
 				await revokeGrant(inner, { grantId: grant.id, byStaffId: id });
 				return inner.transaction((tx) => run(tx as unknown as Db));
@@ -772,8 +743,6 @@ describe('exchangeAssertion', () => {
 
 		it('when a SCIM deactivation lands while the exchange is under way', async () => {
 			const { id, email } = await person();
-			// No grant yet, so the deactivation has nothing to revoke: only the
-			// exchange's own check can stop the grant it is about to create.
 			const deactivatingFirst = aroundTransaction(db, async (inner, run) => {
 				await inner.update(staffUser).set({ disabledAt: new Date() }).where(eq(staffUser.id, id));
 				await revokeStaffGrants(inner, { staffId: id, reason: 'scim_deactivated' });
@@ -805,7 +774,6 @@ describe('exchangeAssertion', () => {
 
 		describe('per issuer, checked across issuers', () => {
 			const both = { trustedIssuers: [ISS, OTHER_ISS] };
-			/** A person with a live grant from ISS, then a newer one from OTHER_ISS. */
 			async function connectedTwice() {
 				const who = await person();
 				await exchange(await assertion(who.email), both);
@@ -847,8 +815,6 @@ describe('exchangeAssertion', () => {
 				await revokeGrant(db, { grantId: a.id, byStaffId: id });
 				await db.update(oauthGrant).set({ reallowedAt: new Date() }).where(eq(oauthGrant.id, a.id));
 				await exchange(await assertion(email), both);
-				// Cleared again only to show that the newer live grant of its issuer is
-				// what clears the older revocation, not the mark on it.
 				await db.update(oauthGrant).set({ reallowedAt: null }).where(eq(oauthGrant.id, a.id));
 
 				const tokens = await exchange(await assertion(email, { iss: OTHER_ISS }), both);
@@ -857,8 +823,6 @@ describe('exchangeAssertion', () => {
 			});
 
 			it('the grant listed as blocking is the one whose re-allowing lets an exchange through', async () => {
-				// The older ISS grant is the one revoked, with a newer OTHER_ISS grant
-				// live: the revocation blocks every issuer all the same.
 				const { id, email, a, b } = await connectedTwice();
 				await revokeGrant(db, { grantId: a.id, byStaffId: id });
 
@@ -866,7 +830,6 @@ describe('exchangeAssertion', () => {
 				expect(blocked).toEqual([a.id]);
 				await refusal(exchange(await assertion(email, { iss: OTHER_ISS }), both));
 
-				// Re-allowing a grant that is not listed changes nothing.
 				expect(await reallowGrant(db, { grantId: b.id, byStaffId: id, role: 'approver' })).toBe(
 					false
 				);
@@ -892,8 +855,7 @@ describe('exchangeAssertion', () => {
 				expect((await listBlockedGrants(db, { staffId: id })).map((row) => row.id)).toEqual([a.id]);
 			});
 
-			// By an admin: a revocation by the person themselves locks their row
-			// first (`revokeGrant`), so it waits for the exchange to commit instead.
+			// By an admin: a person's own revocation would wait for the exchange instead.
 			it('a revocation landing after the person is locked is seen', async () => {
 				const { id, email, a } = await connectedTwice();
 				const admin = await person({ role: 'admin' });
@@ -912,9 +874,7 @@ describe('exchangeAssertion', () => {
 				expect(await grantsOf(id)).toHaveLength(2);
 			});
 
-			// The foreign key on who revoked it locks the person's row; taken after
-			// the grant's, it would close a cycle with the exchange, which holds the
-			// person and then reads the grant.
+			// `revoked_by_staff_id` locks the person; after the grant's lock, that is a deadlock.
 			it('the person revoking their own grant mid-exchange waits, and does not deadlock', async () => {
 				const { id, email, a } = await connectedTwice();
 				let revoking: Promise<void> | undefined;
@@ -929,7 +889,6 @@ describe('exchangeAssertion', () => {
 				const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, a.id));
 				expect(row).toMatchObject({ revokedByStaffId: id });
 				expect(row!.revokedAt).not.toBeNull();
-				// Revoked after the exchange committed, which reused it: its token goes with it.
 				expect(await refusal(verifyAccessToken(db, tokens.access_token, MCP))).toMatchObject({
 					code: 'invalid_token',
 					description: 'grant revoked'
@@ -939,8 +898,6 @@ describe('exchangeAssertion', () => {
 
 		it('when a refused sign-in commits between the exchange’s read and its lock', async () => {
 			const { id, email } = await person();
-			// No grant yet, so the refusal has nothing to revoke: only the exchange's
-			// own check under the lock can stop the grant it is about to create.
 			const refusingFirst = aroundTransaction(db, async (inner, run) => {
 				await inner.transaction(async (tx) => {
 					await tx
@@ -978,7 +935,6 @@ describe('exchangeAssertion', () => {
 					code: 'access_denied',
 					description: REVOKED_DESCRIPTION
 				});
-				// The admin's act changed who may lift it, so the log has it too.
 				const revoked = await revokedEvents(grant.id);
 				expect(revoked).toHaveLength(2);
 				expect(revoked[1]).toMatchObject({
@@ -1029,7 +985,6 @@ describe('exchangeAssertion', () => {
 				expect(await revokedEvents(grant.id)).toHaveLength(2);
 			});
 
-			// Already admin-only: a later admin does not take over SCIM's record.
 			it('an admin revoking after SCIM leaves the SCIM revocation as it was', async () => {
 				const { id, email } = await person();
 				const admin = await person({ role: 'admin' });
@@ -1045,10 +1000,6 @@ describe('exchangeAssertion', () => {
 				expect(await revokedEvents(grant.id)).toHaveLength(1);
 			});
 
-			// The agent ended G1, Claude came back as another subject with G2, and
-			// a stale tab then revoked G1 as an admin. G1 is not the newest grant,
-			// so it blocks nothing and is not listed; it must not pin either, or
-			// nothing on the page could lift the refusal.
 			it('a stale admin revocation of an agent-ended grant does not lock the person out', async () => {
 				const { id, email } = await person();
 				const admin = await person({ role: 'admin' });
@@ -1091,7 +1042,6 @@ describe('exchangeAssertion', () => {
 		});
 
 		describe('per (issuer, resource), checked across both', () => {
-			/** A person with a live /mcp grant and a newer live /api/v2 grant, one issuer. */
 			async function bothResources() {
 				const who = await person();
 				await exchange(await assertion(who.email));
@@ -1154,7 +1104,6 @@ describe('exchangeAssertion', () => {
 
 	it('consent grant is independent', async () => {
 		const { id, email } = await person();
-		// Claude's client row, as the first exchange stores it.
 		await exchange(await assertion(email, { resource: API }));
 		const [client] = await db
 			.select()
@@ -1174,12 +1123,10 @@ describe('exchangeAssertion', () => {
 		const issuerGrant = (await verifyAccessToken(db, tokens.access_token, MCP)).grantId;
 		expect(issuerGrant).not.toBe(revokedConsent);
 
-		// A revoked consent grant does not block the exchange ...
 		await revokeGrant(db, { grantId: revokedConsent, byStaffId: id });
 		const again = await exchange(await assertion(email));
 		expect((await verifyAccessToken(db, again.access_token, MCP)).grantId).toBe(issuerGrant);
 
-		// ... and revoking the issuer grant leaves a consent grant alone.
 		const liveConsent = await consent();
 		await revokeGrant(db, { grantId: issuerGrant, byStaffId: id });
 		const [row] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, liveConsent));
@@ -1199,7 +1146,6 @@ describe('exchangeAssertion', () => {
 	it('sweep deletes only jtis expired more than five minutes ago', async () => {
 		const now = new Date();
 		const expired = `expired-${randomUUID()}`;
-		// Expired by this replica's clock, but another's may run behind: kept.
 		const recent = `recent-${randomUUID()}`;
 		const live = `live-${randomUUID()}`;
 		await db.insert(oauthAssertionJti).values([

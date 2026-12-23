@@ -15,11 +15,6 @@ describe('the requirement proposal', () => {
 	});
 
 	it('takes the union across several groups', () => {
-		// Customer A and Customer B each sign their own agreement and both need
-		// the security pack, so the pack sits in both groups. The union is what
-		// the *scope* requires, and the approver then narrows it — resolving from
-		// the document graph alone is what would force one document copy per
-		// customer.
 		expect(
 			proposeFrom(
 				[
@@ -32,9 +27,8 @@ describe('the requirement proposal', () => {
 	});
 
 	it('adds the default template for an nda-tier document rather than replacing the group one', () => {
-		// An `else` chain here would let filing an nda-tier document into any
-		// NDA-carrying group silently remove the general agreement from it — a
-		// gate weakening produced by a filing action.
+		// With an `else` chain, filing a document into a group would silently drop the general
+		// agreement.
 		expect(
 			proposeFrom([{ id: 'd1', tier: 'nda', groupTemplateIds: [ACME] }], {
 				defaultTemplateId: DEFAULT
@@ -55,7 +49,6 @@ describe('the requirement proposal', () => {
 	});
 
 	it('fails closed for an nda-tier document with no default template configured', () => {
-		// Resolution fails rather than silently granting an ungated document.
 		expect(() =>
 			proposeFrom([{ id: 'd1', tier: 'nda', groupTemplateIds: [] }], { defaultTemplateId: null })
 		).toThrow(DefaultTemplateMissing);

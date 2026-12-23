@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { requestRowAction } from '../../src/lib/admin/request-row';
 
-// Labels in the base locale: unit tests run outside any request, so the
-// ambient locale is the base one.
 const row = (status: 'pending' | 'info_requested' | 'approved' | 'denied') => ({
 	id: '00000000-0000-4000-8000-000000000001',
 	email: 'j.moreau@acme.example',

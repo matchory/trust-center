@@ -1,88 +1,101 @@
 <script lang="ts">
-	import SlugField from '#lib/components/admin/SlugField.svelte';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { enhance } from '$app/forms';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import CategoryEditor from '#lib/components/admin/CategoryEditor.svelte';
+	import DocumentPicker from '#lib/components/admin/editor/DocumentPicker.svelte';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import Field from '#lib/components/ui/Field.svelte';
-	import Input from '#lib/components/ui/Input.svelte';
-	import Select from '#lib/components/ui/Select.svelte';
-	import Textarea from '#lib/components/ui/Textarea.svelte';
-	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
-	import PageHeader from '#lib/components/ui/PageHeader.svelte';
+	import Select from '#lib/components/ui/Select.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	let goneDocuments = $derived(form && 'gone' in form ? (form.gone ?? []) : []);
+	let documents = $derived(data.group.documentCount);
+	let options = $derived(
+		data.documents.map((doc) => ({
+			id: doc.id,
+			title: nameOf(doc.titles, data.locale, data.defaultLocale) ?? doc.slug,
+			tier: tierLabel(doc.tier, 'list')
+		}))
+	);
 </script>
 
-<PageHeader title={nameOf(data.group.names, data.locale, data.defaultLocale) ?? data.group.slug} />
-
-<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid gap-3">
+{#snippet extra()}
 	<Panel>
-		<div class="grid gap-3">
-			<SlugField value={data.group.slug} {form} required />
-			<Field label={m.admin_position()}>
-				<Input name="position" type="number" value={data.group.position} />
-			</Field>
-			<Field label={m.admin_group_agreement()}>
-				<Select name="ndaTemplateId" data-testid="group-agreement">
-					<option value="" selected={data.group.ndaTemplateId === null}>
-						{m.admin_agreement_default_template_none()}
+		<Field
+			label={m.admin_group_agreement()}
+			error={form?.field === 'ndaTemplateId' ? m.admin_group_agreement_gone() : null}
+		>
+			<Select name="ndaTemplateId" data-testid="group-agreement">
+				<option value="" selected={data.group.ndaTemplateId === null}>
+					{m.admin_agreement_default_template_none()}
+				</option>
+				{#each data.templates as template (template.id)}
+					<option value={template.id} selected={template.id === data.group.ndaTemplateId}>
+						{nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
 					</option>
-					{#each data.templates as template (template.id)}
-						<option value={template.id} selected={template.id === data.group.ndaTemplateId}>
-							{nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
-						</option>
+				{/each}
+			</Select>
+		</Field>
+	</Panel>
+
+	<Panel title={m.admin_group_members()} count={documents}>
+		<div class="grid gap-3 text-sm">
+			<!-- `_`-prefixed, so the save bar never counts them. -->
+			<DocumentPicker
+				name="members"
+				baseName="_membersLoaded"
+				{options}
+				selected={data.group.documentIds}
+				label={m.admin_group_members()}
+				none={m.admin_group_members_none()}
+				add={m.admin_group_members_add()}
+				href={(id) => localizePath(`/admin/documents/${id}`, data.locale)}
+			/>
+			{#if goneDocuments.length > 0}
+				<div role="alert" class="grid gap-1 text-warn" data-testid="members-gone">
+					{#each goneDocuments as name, index (index)}
+						<p>
+							{name === null
+								? m.admin_group_member_gone_unnamed()
+								: m.admin_group_member_gone({ name })}
+						</p>
 					{/each}
-				</Select>
-			</Field>
-			<Button data-testid="group-save-meta" class="justify-self-start">{m.admin_save()}</Button>
+				</div>
+			{/if}
+			{#if form?.field === 'members'}
+				<p class="text-danger">{m.admin_error_missing_document()}</p>
+			{/if}
+			<p class="text-ink-muted" data-testid="group-running-grants">
+				{data.grants.running === 0
+					? m.admin_group_running_grants_none()
+					: m.admin_group_running_grants({ count: data.grants.running })}
+			</p>
+			<p class="text-ink-muted">{m.admin_group_members_hint()}</p>
 		</div>
 	</Panel>
-</form>
+{/snippet}
 
-<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8 grid gap-3">
-	<Panel>
-		<div class="grid gap-3">
-			{#each data.locales as locale (locale)}
-				<Field label={`${m.admin_name()} (${locale})`}>
-					<Input
-						data-testid="group-name-{locale}"
-						name="name.{locale}"
-						value={data.group.names[locale] ?? ''}
-						placeholder={m.admin_not_translated()}
-					/>
-				</Field>
-				<Field label={`${m.admin_group_description()} (${locale})`}>
-					<Textarea
-						data-testid="group-description-{locale}"
-						name="description.{locale}"
-						rows={2}
-						value={data.group.descriptions[locale] ?? ''}
-					/>
-				</Field>
-			{/each}
-			<Button data-testid="group-save" class="justify-self-start">{m.admin_save()}</Button>
-		</div>
-	</Panel>
-</form>
-
-<section class="mb-8">
-	<Panel>
-		<h2 class="mb-2 font-medium">{m.admin_group_members()}</h2>
-		<p class="text-sm text-ink-muted">
-			{m.admin_group_members_count({ count: data.group.documentCount })} ·
-			{m.admin_group_members_hint()}
-		</p>
-	</Panel>
-</section>
-
-<form method="POST" action="?/remove" use:enhance={guardSubmit}>
-	{#if form?.message === 'in_use'}
-		<p data-testid="group-in-use" class="mb-2 text-sm text-danger">{m.admin_group_in_use()}</p>
-	{/if}
-	<Button variant="danger" data-testid="group-delete">
-		{m.admin_delete()}
-	</Button>
-</form>
+<CategoryEditor
+	title={data.name}
+	item={data.group}
+	locale={data.locale}
+	locales={data.locales}
+	defaultLocale={data.defaultLocale}
+	{form}
+	testId="group"
+	description
+	meta={m.admin_group_members_count({ count: documents })}
+	history={data.history}
+	subjectType="access_group"
+	deletable={data.grants.all === 0}
+	deleteSentence={m.admin_group_delete_sentence({ count: documents })}
+	deleteConfirm={m.admin_group_delete_confirm({ name: data.name })}
+	blockedSentence={m.admin_group_delete_blocked({ count: data.grants.all })}
+	refusedSentence={m.admin_group_in_use()}
+	{extra}
+	fieldLabels={{ ndaTemplateId: m.admin_group_agreement(), members: m.admin_group_members() }}
+/>

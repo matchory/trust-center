@@ -15,43 +15,33 @@ import {
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ setHeaders, url }) => {
-	// The manage token never expires, so a cached copy of this page is a
-	// permanent credential sitting in a shared cache (spec §10.3, P4.21).
-	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+	// Not `no-referrer`: a form then posts `Origin: null`, which is refused.
+	setHeaders({ 'cache-control': 'no-store', 'referrer-policy': 'same-origin' });
 
-	// Reached only via the `unsubscribe` action's redirect below, never by a
-	// link anyone holds: the row is already gone by the time this runs, so it
-	// has to be checked before any token lookup — otherwise every visit here
-	// would re-run a lookup against a token that no longer resolves and 404
-	// instead of confirming.
+	// Before the token lookup: after `unsubscribe` redirects here the row is gone.
 	if (url.searchParams.get('gone') === '1' && !url.searchParams.has('token')) {
 		return { gone: true as const };
 	}
 
 	const token = url.searchParams.get('token') ?? '';
 	const found = await subscriptionByManageToken(getDb(), token);
-	// 404 rather than a message: an unknown token is indistinguishable from a
-	// path that does not exist, and should look like one.
-	if (!found) error(404, 'Not found');
+	// The same answer for an unknown token and a removed subscription, so a token says
+	// nothing about an address.
+	if (!found) error(404, { message: 'Not found', code: 'subscription-link' });
 
-	// Clamped here rather than in the template: the stored locale may name one
-	// the operator has since disabled, and the select must preselect something
-	// it actually offers.
 	const config = getConfig();
 	return {
 		gone: false as const,
 		token,
-		topics: found.topics,
+		// Not `topics`: that key is the layout's.
+		chosen: found.topics,
+		saved: url.searchParams.get('saved') === '1',
 		selectedLocale: subscriptionLocale(found.locale, config.locales, config.defaultLocale),
 		availableLocales: [...config.locales]
 	};
 };
 
 const saveSchema = z.object({
-	// Same rule as the subscribe form (spec §5). Saving zero topics is NOT
-	// quietly an unsubscribe: that button is right there, and a save that
-	// silently deleted the record being edited would be a destructive action
-	// behind a non-destructive control.
 	topics: z.array(z.enum(UPDATE_KINDS)).min(1),
 	locale: z.string()
 });
@@ -60,7 +50,7 @@ export const actions: Actions = {
 	save: async (event) => {
 		const form = await event.request.formData();
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
-		if (!found) error(404, 'Not found');
+		if (!found) error(404, { message: 'Not found', code: 'subscription-link' });
 
 		const parsed = saveSchema.safeParse({
 			topics: form.getAll('topics').map(String),
@@ -68,8 +58,6 @@ export const actions: Actions = {
 		});
 		if (!parsed.success) return fail(400, { field: 'topics' });
 
-		// A locale the operator has since disabled must not be storable, or the
-		// notice job would have to fall back on every send (spec §6.4).
 		const config = getConfig();
 		const locale = subscriptionLocale(parsed.data.locale, config.locales, config.defaultLocale);
 
@@ -80,27 +68,17 @@ export const actions: Actions = {
 			requestOrigin(event)
 		);
 
-		// The path prefix names the locale being left, so a locale change has to
-		// land on the new one — otherwise the page redraws in the old language
-		// and reads as a save that did not take.
-		redirect(303, managePath(found.manageToken, locale));
+		redirect(303, `${managePath(found.manageToken, locale)}&saved=1`);
 	},
 
 	unsubscribe: async (event) => {
 		const form = await event.request.formData();
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
-		if (!found) error(404, 'Not found');
+		if (!found) redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));
 
 		await unsubscribe(getDb(), found.id, requestOrigin(event));
 
-		// The row `load` would look up by token is now gone, so returning here
-		// and letting SvelteKit re-run `load` (which it always does after an
-		// action, with or without JS) would 404 a deletion that succeeded — the
-		// confirmation and the load's "unknown token" 404 would be
-		// indistinguishable to whoever just clicked the button. Redirect to a
-		// tokenless confirmation instead: the same delete-then-redirect pattern
-		// `admin/faq`'s `remove` action uses when a page's load depends on the
-		// row an action just deleted.
+		// A redirect: the `load` that runs after an action would 404 on the deleted row.
 		redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));
 	}
 };

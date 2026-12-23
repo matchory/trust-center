@@ -1,61 +1,78 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import {
 	createLabel,
+	createLabelFromName,
 	deleteLabel,
 	labelSchema,
 	LabelInUse,
+	labelUsage,
 	listLabels
 } from '#lib/server/access/labels.ts';
-import { duplicateFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { duplicateFail, typedValues, type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-// Admin only, not approver: a label is what an access rule keys on, so creating
-// one edits the shape of the policy rather than working a queue.
 const MESSAGE = 'Labels are restricted to administrators.';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	requireAdminRole(locals, MESSAGE);
 
-	return { labels: await listLabels(getDb()) };
+	const db = getDb();
+	const [labels, usage] = await Promise.all([listLabels(db), labelUsage(db)]);
+	return {
+		labels: labels.map((label) => ({
+			...label,
+			rules: usage.rules.get(label.id) ?? 0,
+			facts: usage.facts.get(label.id) ?? 0
+		})),
+		creating: url.searchParams.has('new')
+	};
 };
 
 export const actions: Actions = {
 	create: async (event) => {
 		requireAdminRole(event.locals, MESSAGE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = labelSchema.safeParse({
-			key: form.get('key'),
+			name: form.get('name') ?? '',
+			key: form.get('key') ?? '',
 			description: form.get('description') ?? ''
 		});
 
 		if (!parsed.success) {
-			// Typed against the shared failure shape: the `delete` action below
-			// also returns a `message`, and svelte-kit's `form` is a union across
-			// every action in the file, so an untyped literal here would drop the
-			// property from that union rather than leaving it optional.
 			return fail<AdminActionFailure>(400, {
-				field: String(parsed.error.issues[0]?.path[0] ?? 'key')
+				field: String(parsed.error.issues[0]?.path[0] ?? 'key'),
+				values: typedValues(form)
 			});
 		}
 
+		// A typed key is the operator's contract with a CRM: refused when taken, never changed.
+		const typed = String(form.get('key') ?? '').trim() !== '';
+
+		let created: string;
 		try {
-			await createLabel(getDb(), parsed.data, staffAct(event));
+			created = typed
+				? await createLabel(getDb(), parsed.data, staffAct(event))
+				: (await createLabelFromName(getDb(), parsed.data, staffAct(event))).id;
 		} catch (cause) {
-			return duplicateFail(cause, 'key');
+			const failure = duplicateFail(cause, 'key');
+			failure.data.values = typedValues(form);
+			return failure;
 		}
 
-		return { created: true };
+		redirect(303, localizePath(`/admin/labels/${created}`, event.locals.locale));
 	},
 
 	delete: async (event) => {
 		requireAdminRole(event.locals, MESSAGE);
 
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = z.string().uuid().safeParse(form.get('id'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'id' });
 
@@ -63,7 +80,6 @@ export const actions: Actions = {
 		try {
 			deleted = await deleteLabel(getDb(), parsed.data, staffAct(event));
 		} catch (cause) {
-			// The same shape a group in use uses: 409, and the form says why.
 			if (cause instanceof LabelInUse)
 				return fail<AdminActionFailure>(409, { field: 'label', message: 'in_use' });
 			throw cause;

@@ -24,7 +24,6 @@ export interface AccessSettings {
 	refusesPersonalEmail: boolean;
 }
 
-/** What the access settings page shows, in one round trip. */
 export async function getAccessSettings(db: Db): Promise<AccessSettings> {
 	const [
 		grantDefaultDays,
@@ -52,19 +51,13 @@ export async function getAccessSettings(db: Db): Promise<AccessSettings> {
 	};
 }
 
-/**
- * The access settings page's save: every setting and its events, in one
- * transaction, so the log cannot say a value was set that a failed save left
- * unwritten.
- */
 export async function saveAccessSettings(
 	db: Db,
 	input: AccessSettings,
 	by: StaffAct
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		// Whether a setting moved decides whether it is recorded, so two saves
-		// must not both read the old value: the second waits for the first.
+		// Two saves must not both read the old value and record the same move twice.
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('settings.access'))`);
 		const [previousResponseTime, previousPersonalEmail] = await readSettings(tx, [
 			responseTimeSetting,
@@ -84,9 +77,6 @@ export async function saveAccessSettings(
 			ua: by.ua
 		} as const;
 
-		// The values themselves, unlike branding's field-names-only rule: this is
-		// operator configuration, and "what did this deployment require, and for
-		// how long" is a question the log should be able to answer.
 		await recordEvent(tx, {
 			...event,
 			action: 'settings.access.updated',
@@ -98,8 +88,6 @@ export async function saveAccessSettings(
 			}
 		});
 
-		// One event per setting and only when it moved, so the log answers "when
-		// did the stated response time change" without a row per unrelated save.
 		if (input.responseTimeDays !== previousResponseTime) {
 			await responseTimeSetting.set(tx, input.responseTimeDays);
 			await recordEvent(tx, {

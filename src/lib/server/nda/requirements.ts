@@ -4,27 +4,15 @@ import { effectiveVersion } from './templates';
 import type { NdaDisposition } from '../../nda-types';
 import type { Db } from '../db';
 
-/**
- * An `nda`-tier document with no default template configured cannot be
- * proposed or granted: resolution fails closed rather than silently granting an
- * ungated document (§4.4).
- */
 export class DefaultTemplateMissing extends Error {}
 
 export interface ScopedDocument {
 	id: string;
 	tier: string;
-	/** Every group this document belongs to, by the agreement that group carries. */
 	groupTemplateIds: readonly (string | null)[];
 }
 
-/**
- * The union of the groups' agreements **plus** the default where the document
- * sits at the `nda` tier. Union, not an `else` chain — see the tests.
- *
- * Pure, and separate from the query that feeds it, because this is the rule the
- * design argued hardest about and it deserves to be readable without a database.
- */
+/** A union, not an `else`: an `nda`-tier document needs the default beside its groups' agreements. */
 export function proposeFrom(
 	documents: readonly ScopedDocument[],
 	options: { defaultTemplateId: string | null }
@@ -49,26 +37,7 @@ export function proposeFrom(
 	return [...proposed];
 }
 
-/**
- * The documents a *proposed* scope currently covers, and the agreements they
- * require. The same three sources `grantCoversDocument` unions — explicit
- * documents, whole tiers, whole groups — but asked of a scope the approver is
- * about to confirm rather than of a stored grant.
- *
- * One query, not one per document: the left join to `document_group` returns a
- * row per (document, group) pair and the rows are folded back into one
- * `ScopedDocument` each.
- *
- * The group predicate is a subquery rather than a condition on the joined row.
- * Filtering the join would keep only the pairs naming a granted group and drop
- * the document's *other* groups, losing exactly the agreements the union
- * exists to collect.
- *
- * Tiers and groups are future-inclusive, so this answers what the scope
- * requires *now* and cannot be the whole story — a document that joins a
- * granted group tomorrow is not here. That is why §7.3 re-checks live at
- * delivery.
- */
+/** The group filter is a subquery: on the join it would drop a document's other groups' agreements. */
 export async function proposeRequirements(
 	db: Db,
 	scope: {
@@ -92,27 +61,12 @@ export async function proposeRequirements(
 			: undefined
 	].filter((clause) => clause !== undefined);
 
-	// An empty scope covers nothing. Without this guard `or()` collapses to
-	// `undefined`, the WHERE clause disappears, and the proposal is taken from
-	// the whole catalogue.
+	// `or()` of nothing is `undefined`, which would select the whole catalogue.
 	if (inScope.length === 0) return [];
 
 	return proposeFrom(await scopedDocuments(db, or(...inScope)!), options);
 }
 
-/**
- * The documents a predicate selects, each folded together with the agreements
- * its groups carry — the shape `proposeFrom` reads.
- *
- * §7.3's delivery re-check asks the same question of a grant's documents, but
- * answers it from the join `conferredSelect` already runs rather than from
- * here — it has the rows in hand and a second read would be the round trip
- * that check exists to avoid. The *rule* is still named once, in `proposeFrom`,
- * which both paths call.
- *
- * The left joins return a row per (document, group) pair, and the rows fold
- * back into one `ScopedDocument` each.
- */
 async function scopedDocuments(db: Db, where: SQL): Promise<ScopedDocument[]> {
 	const rows = await db
 		.select({ id: document.id, tier: document.tier, templateId: accessGroup.ndaTemplateId })
@@ -134,13 +88,8 @@ async function scopedDocuments(db: Db, where: SQL): Promise<ScopedDocument[]> {
 	return [...documents.values()];
 }
 
-/**
- * Raised when an approver requires an agreement nobody could be shown: the
- * template has no currently-effective, locale-complete version (§5.2).
- */
 export class RequirementNotRenderable extends Error {}
 
-/** One line of the approver's confirmed set. */
 export interface RequirementChoice {
 	templateId: string;
 	disposition: NdaDisposition;
@@ -153,17 +102,7 @@ export interface RequirementRow extends RequirementChoice {
 	decidedByStaffId: string | null;
 }
 
-/**
- * Freeze the approver's confirmed set onto the grant (P3.9). What is stored is
- * what they confirmed — waivers included, as rows — because §7.3 re-derives
- * what a document requires at delivery, and a requirement omitted here would be
- * silently re-imposed there.
- *
- * A `required` entry whose template has no renderable version is refused, so
- * the failure lands at the decision, where a person is present, rather than at
- * the click-through, where one is not and the requester's deadline is already
- * running. A `waived` entry is not checked: nobody will be shown it.
- */
+/** Waivers are stored too: delivery re-derives the requirements and would re-impose an omitted one. */
 export async function recordRequirements(
 	db: Db,
 	grantId: string,
@@ -171,9 +110,6 @@ export async function recordRequirements(
 	staffUserId: string,
 	options: { locales: readonly string[] }
 ): Promise<void> {
-	// Checked before the transaction opens rather than inside it: the check is a
-	// read per template and refusing early keeps a doomed decision from holding
-	// write locks on the grant.
 	for (const choice of choices) {
 		if (choice.disposition !== 'required') continue;
 		if (await effectiveVersion(db, choice.templateId, options.locales)) continue;
@@ -183,9 +119,6 @@ export async function recordRequirements(
 		);
 	}
 
-	// Replaced wholesale rather than diffed, in one transaction, for the reason
-	// the scope setters are: a half-applied set is neither what it was nor what
-	// the approver confirmed.
 	await db.transaction(async (tx) => {
 		await tx.delete(accessGrantNda).where(eq(accessGrantNda.grantId, grantId));
 		if (choices.length === 0) return;
@@ -203,7 +136,6 @@ export async function recordRequirements(
 	});
 }
 
-/** The frozen set, as the approver left it. */
 export async function grantRequirements(db: Db, grantId: string): Promise<RequirementRow[]> {
 	const rows = await db
 		.select()

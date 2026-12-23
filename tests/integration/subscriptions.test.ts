@@ -14,13 +14,6 @@ import {
 	sweepUnconfirmedSubscriptions,
 	unsubscribe
 } from '../../src/lib/server/subscriptions';
-// Imported directly rather than driven over HTTP: this suite runs plain
-// Vitest against a Testcontainers Postgres with no SvelteKit server (see
-// vitest.integration.config.ts), so there is no dev/preview server for these
-// form actions to run behind. Calling the actions themselves — rather than
-// the `subscribe`/`confirmSubscription`/etc. library functions above — still
-// pins what the routes actually do: form parsing, rate limiting, and the
-// audit call, in the order the route makes them.
 import { actions as subscribeActions } from '../../src/routes/(portal)/subscribe/+page.server';
 import { actions as confirmActions } from '../../src/routes/(portal)/subscribe/confirm/+page.server';
 import { actions as manageActions } from '../../src/routes/(portal)/subscribe/manage/+page.server';
@@ -31,12 +24,7 @@ let db: Db;
 let close: () => Promise<void>;
 let cleanUpMail: () => Promise<void>;
 
-// The four route actions call `getDb()` internally, which is a lazy,
-// module-level singleton (spec: "lazy singletons") — left unmocked it would
-// open a second, never-closed connection pool for the life of this process.
-// Routing it to the same `db` this file already owns and closes in
-// `afterAll` avoids that leak; the closure reads the outer `db` at call time,
-// by which point `beforeAll` has assigned it.
+// Unmocked, the actions' `getDb()` would open a second pool that nothing closes.
 vi.mock('#lib/server/db/instance.ts', () => ({ getDb: () => db }));
 
 beforeAll(async () => {
@@ -45,13 +33,7 @@ beforeAll(async () => {
 	({ db, close } = createDb(url));
 	cleanUpMail = await queuedMailCleanup(db);
 
-	// getConfig() (`#lib/server/config/index.ts`) is also a lazy, process-wide
-	// singleton, parsed from `process.env` on first call. The subscribe and
-	// manage-save actions read it (baseUrl, locales, defaultLocale,
-	// magicLinkTtlMinutes), so it has to be configured before either runs.
-	// Vitest gives each integration test file its own module graph, so this
-	// has no effect on any other file, and no other integration test calls
-	// getConfig() today.
+	// `getConfig()` memoises, so this must be set before any action runs.
 	Object.assign(process.env, {
 		DATABASE_URL: url,
 		BASE_URL: 'https://trust.example.test',
@@ -113,9 +95,6 @@ describe('subscription check constraints', () => {
 		expect(cause).toContain('subscription_confirm_token_check');
 	});
 
-	// The constraint an earlier draft of the spec omitted (§8, §15 #7). Its
-	// absence is invisible at runtime: the sweep filters `confirmed_at IS NULL`
-	// first, so a confirmed row keeping a stale expiry is read by nothing.
 	it('rejects a confirmed row that kept its confirmation expiry', async () => {
 		const cause = await rejectionCause(
 			db.insert(subscription).values({
@@ -205,9 +184,6 @@ describe('subscribe', () => {
 		}
 		expect(second.kind).toBe('resent');
 		expect(second.subscriptionId).toBe(first.subscriptionId);
-		// The regenerated token kills the link the first mail carried. That is
-		// the accepted trade of §4.3 — nobody has proven control of the mailbox,
-		// so the row is indistinguishable from one created fresh.
 		expect(second.confirmToken).not.toBe(first.confirmToken);
 		expect(await topicsOf(first.subscriptionId)).toEqual(['certification', 'document']);
 
@@ -220,8 +196,6 @@ describe('subscribe', () => {
 		await db.delete(subscription).where(eq(subscription.id, first.subscriptionId));
 	});
 
-	// P4.4: an unauthenticated endpoint must not let a stranger edit — or
-	// detect — someone else's subscription. This is the case that matters.
 	it('changes nothing when the address is already confirmed', async () => {
 		const email = `already-${Date.now()}@example.test`;
 		const created = await subscribe(db, {
@@ -287,12 +261,8 @@ describe('confirmSubscription', () => {
 		expect(row?.confirmedAt).toBeTruthy();
 		expect(row?.confirmTokenHash).toBeNull();
 		expect(row?.confirmExpiresAt).toBeNull();
-		// P4.6: not null. A null cursor would hand a new subscriber the entire
-		// back catalogue in their first mail.
 		expect(row!.lastNotifiedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
 
-		// Single-use by construction: the conditional update matches nothing the
-		// second time, so a double-clicked button cannot confirm twice.
 		expect(await confirmSubscription(db, token, {})).toBeNull();
 
 		await db.delete(subscription).where(eq(subscription.id, created.subscriptionId));
@@ -344,9 +314,6 @@ describe('managing a subscription', () => {
 		await db.delete(subscription).where(eq(subscription.id, it.subscriptionId));
 	});
 
-	// P4.18. Without this, a subscriber who adds a topic receives every post of
-	// that kind published since they confirmed — P4.6's back catalogue, by a
-	// second door. Unconditional on save, so narrow-then-widen cannot beat it.
 	it('advances the cursor on every save', async () => {
 		const it = await confirmed();
 		await db
@@ -424,25 +391,14 @@ describe('sweepUnconfirmedSubscriptions', () => {
 	});
 });
 
-// Spec §14 asks for this suite by name; it did not exist before this fix.
-// `audit_event` is append-only with no delete path (drizzle/0003, 0004), so an
-// address written into `meta` here is unerasable — these tests exist to catch
-// that regression, not merely to exercise the four writes.
 describe('the audit trail the routes write (spec §10.1, §10.2, §14)', () => {
-	// A minimal stand-in for SvelteKit's `RequestEvent`, covering only what the
-	// four actions under test actually read: `request` (form body, headers),
-	// `locals.locale`, and `getClientAddress`. Untyped on purpose — matching
-	// the exact generic `RequestEvent<RouteParams, RouteId>` each action
-	// expects would fight SvelteKit's generated types for no test value.
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
 	function fakeEvent(fields: Record<string, string | string[]>, locale = 'de'): any {
 		const body = new URLSearchParams();
 		for (const [key, value] of Object.entries(fields)) {
 			for (const v of Array.isArray(value) ? value : [value]) body.append(key, v);
 		}
-		// A fresh, random IP per call: consumeRateLimit ties its 5/hour window to
-		// this, and these tests call the subscribe action several times in one
-		// file — a shared IP would trip the limiter meant for one real client.
+		// A fresh IP per call: a shared one would trip the subscribe limit.
 		const ip = `10.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`;
 		return {
 			request: new Request('https://trust.example.test/', {
@@ -461,9 +417,7 @@ describe('the audit trail the routes write (spec §10.1, §10.2, §14)', () => {
 		};
 	}
 
-	// A redirect is the routes' success shape for `manage`'s two POST actions
-	// (spec §9 step 7): `throw redirect(303, …)` after the audit write. Calling
-	// the action directly means catching it ourselves.
+	// The actions answer success by throwing a redirect.
 	async function expectRedirect(run: () => unknown): Promise<void> {
 		try {
 			await run();
@@ -486,10 +440,7 @@ describe('the audit trail the routes write (spec §10.1, §10.2, §14)', () => {
 		return row.id;
 	}
 
-	/** §10.2: the address lives in the row, never in `meta`. Checked as a
-	 * string search rather than just asserting the expected shape, so a future
-	 * field added to `meta` that happens to also match the expected keys does
-	 * not slip an address past a narrower check. */
+	/** A string search, so an address in a `meta` field added later is caught too. */
 	function assertNoAddress(meta: unknown, email: string): void {
 		expect(JSON.stringify(meta ?? null).toLowerCase()).not.toContain(email.toLowerCase());
 	}
@@ -598,20 +549,14 @@ describe('the audit trail the routes write (spec §10.1, §10.2, §14)', () => {
 		expect(event!.subjectId).toBe(id);
 		expect(event!.meta).toBeNull();
 		assertNoAddress(event!.meta, email);
-		// The row is already gone (unsubscribe deletes it) — nothing left to clean up.
 	});
 
-	// P4.4, P4.17, and the negative §14 names explicitly: an unauthenticated
-	// caller must not be able to append rows against a stranger's subscription
-	// into a log with no delete path. Asserting the row count is unchanged is
-	// the point — a later "fix" that adds a write here would pass every other
-	// assertion in this file and only be caught by this one.
 	it('writes no audit event when re-subscribing an already-confirmed address', async () => {
 		const email = `audit-already-${Date.now()}@example.test`;
 		const { id } = await confirmedSubscriber(email);
 
 		const before = await queryEvents(db, { subjectType: 'subscription', subjectId: id });
-		expect(before).toHaveLength(2); // requested, confirmed
+		expect(before).toHaveLength(2);
 
 		const result = await subscribeActions.default!(fakeEvent({ email, topics: ['document'] }));
 		expect(result).toEqual({ submitted: true });
@@ -619,8 +564,6 @@ describe('the audit trail the routes write (spec §10.1, §10.2, §14)', () => {
 		const after = await queryEvents(db, { subjectType: 'subscription', subjectId: id });
 		expect(after).toHaveLength(before.length);
 
-		// The topics did not move either — the same invariant from the other
-		// side, confirming the "already" branch was actually taken.
 		const topics = await db
 			.select({ topic: subscriptionTopic.topic })
 			.from(subscriptionTopic)

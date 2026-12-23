@@ -1,29 +1,17 @@
 import { z } from 'zod';
 
-/*
- * The SCIM 2.0 wire format (RFC 7643, RFC 7644), for the one resource this
- * application serves: `User`, reduced to the four attributes it keeps.
- *
- * Deliberately lenient on input. IdP SCIM clients differ in what they send —
- * Entra ID sends PATCH values as the strings "True" and "False", omits `path`
- * on some operations, and sends `emails`, `name` and enterprise-extension
- * attributes nobody here stores — and a client that receives a 400 for an
- * attribute it was configured to map stops provisioning altogether. So an
- * attribute this application does not keep is accepted and ignored, and only
- * a value it does keep, in a shape it cannot read, is refused.
- */
+// Attributes not kept are ignored: an IdP client that gets a 400 for one stops provisioning
+// altogether.
 
 export const SCIM_CONTENT_TYPE = 'application/scim+json';
 export const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User';
 export const LIST_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:ListResponse';
 const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 
-/** The page size ceiling, and the default when a client names none. */
 export const MAX_PAGE_SIZE = 100;
 
 const MAX_START_INDEX = 2 ** 31;
 
-/** RFC 7644 §3.12's error, with its `scimType` where the RFC defines one. */
 export class ScimError extends Error {
 	constructor(
 		readonly status: number,
@@ -34,9 +22,6 @@ export class ScimError extends Error {
 	}
 }
 
-/**
- * `no-store`: a SCIM resource names a staff member.
- */
 export function scimResponse(body: unknown, status = 200, headers: HeadersInit = {}): Response {
 	return new Response(body === null ? null : JSON.stringify(body), {
 		status,
@@ -56,7 +41,6 @@ export function scimErrorResponse(error: ScimError): Response {
 	);
 }
 
-/** What this application keeps of a SCIM `User`. */
 export interface UserFields {
 	userName: string;
 	externalId: string | null;
@@ -73,8 +57,6 @@ function readBoolean(value: unknown): boolean {
 	throw new ScimError(400, 'invalidValue', 'active must be a boolean');
 }
 
-// 256 bounds what a client can write into a column read on every login; a
-// sign-in name or a directory id is far shorter.
 const userName = z.string().trim().min(1).max(256);
 const optionalText = z.string().trim().max(256).nullish();
 
@@ -85,12 +67,9 @@ const userBody = z.object({
 	active: z.unknown().optional()
 });
 
-/** A POST or PUT body. `active` defaults to true, as RFC 7643 §4.1.1 leaves it. */
 export function parseUserBody(body: unknown): UserFields {
 	const parsed = userBody.safeParse(body);
 	if (!parsed.success) {
-		// Named after the attribute that failed: an operator reading the IdP's
-		// provisioning log otherwise chases a userName that was there all along.
 		const attribute = parsed.error.issues[0]?.path[0];
 		throw new ScimError(
 			400,
@@ -111,10 +90,7 @@ export function parseUserBody(body: unknown): UserFields {
 
 type Kept = keyof UserFields;
 
-/**
- * The attribute a PATCH path names, if it is one this application keeps. A
- * path may carry the core schema's URN as a prefix (RFC 7644 §3.10).
- */
+/** A path may carry the core schema's URN as a prefix (RFC 7644 §3.10). */
 function keptAttribute(path: string): Kept | null {
 	const bare = path.startsWith(`${USER_SCHEMA}:`) ? path.slice(USER_SCHEMA.length + 1) : path;
 
@@ -164,7 +140,6 @@ const patchBody = z.object({
 		.min(1)
 });
 
-/** RFC 7644 §3.5.2, over the attributes this application keeps. */
 export function applyPatch(current: UserFields, body: unknown): UserFields {
 	const parsed = patchBody.safeParse(body);
 	if (!parsed.success) throw new ScimError(400, 'invalidSyntax', 'Operations is required');
@@ -213,11 +188,6 @@ export interface UserFilter {
 
 const FILTER = /^\s*(userName|externalId)\s+eq\s+"((?:[^"\\]|\\.)*)"\s*$/i;
 
-/**
- * The one filter shape IdP clients send before creating a user — `userName eq
- * "…"`, or `externalId eq "…"` — and nothing else. A general filter grammar
- * would be a large parser for no client that needs it.
- */
 export function parseFilter(filter: string | null): UserFilter | null {
 	if (filter === null || filter.trim() === '') return null;
 
@@ -230,13 +200,11 @@ export function parseFilter(filter: string | null): UserFilter | null {
 	};
 }
 
-/** RFC 7644 §3.4.2.4: 1-based, and a count past the ceiling is clamped, not refused. */
 export function parsePaging(params: URLSearchParams): { startIndex: number; count: number } {
 	const startIndex = Number.parseInt(params.get('startIndex') ?? '1', 10);
 	const count = Number.parseInt(params.get('count') ?? String(MAX_PAGE_SIZE), 10);
 
-	// Capped because it becomes an OFFSET: past Postgres's bigint range the query
-	// fails and the client gets a 500 for what is only a page beyond the end.
+	// Capped because it becomes an OFFSET, which fails past Postgres's bigint range.
 	return {
 		startIndex:
 			Number.isFinite(startIndex) && startIndex >= 1 ? Math.min(startIndex, MAX_START_INDEX) : 1,

@@ -1,12 +1,58 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
+import { submitRequest } from '../../src/lib/server/access/submit';
+import { verifyRequest } from '../../src/lib/server/access/verify';
+import { eq } from 'drizzle-orm';
+import { createDb } from '../../src/lib/server/db';
+import { accessRequest, outboundEmail, requester } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+
+/** A request of its own: with none at all, the table gives way to the empty state. */
+async function seedRequest(): Promise<() => Promise<void>> {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const email = `overview-${randomUUID()}@nomatch-${Date.now()}.example`;
+	// By address: a seeding that throws half-way has no id to give.
+	const cleanup = async () => {
+		try {
+			await db.delete(requester).where(eq(requester.email, email));
+			// An unverified request does not go with the requester.
+			await db.delete(accessRequest).where(eq(accessRequest.submittedEmail, email));
+			await db.delete(outboundEmail).where(eq(outboundEmail.to, email));
+		} finally {
+			await close();
+		}
+	};
+	try {
+		const { magicLinkToken } = await submitRequest(db, {
+			origin: {},
+			email,
+			name: 'E2E Person',
+			company: 'Acme',
+			justification: null,
+			documentIds: [],
+			tiers: ['request'],
+			locale: 'de'
+		});
+		const outcome = await verifyRequest(db, {
+			token: magicLinkToken,
+			ip: null,
+			ua: null,
+			locale: 'de'
+		});
+		if (!outcome.ok) throw new Error(`fixture request not verified: ${JSON.stringify(outcome)}`);
+	} catch (cause) {
+		await cleanup();
+		throw cause;
+	}
+	return cleanup;
+}
 
 test('the console opens on the Overview, with its four tiles', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin');
 
-	// No longer a redirect: phase 2 parked /admin at Insights and said this
-	// phase takes it back (spec §9.8).
 	await expect(page).toHaveURL(/\/en\/admin$/);
 
 	await expect(page.getByTestId('overview-tile-waiting')).toBeVisible();
@@ -23,17 +69,14 @@ test('the Overview is a nav entry, and it is current only on itself', async ({ p
 	await expect(entry).toBeVisible();
 	await expect(entry).toHaveAttribute('aria-current', 'page');
 
-	// Every admin path starts with /admin, so this is the one entry a prefix
-	// match gets wrong — in the nav and in the breadcrumb alike.
+	// Every admin path starts with /admin, so a prefix match would mark this entry too.
 	await gotoAdmin(page, '/en/admin/grants');
 	await expect(entry).not.toHaveAttribute('aria-current', 'page');
 	await expect(page.getByTestId('admin-breadcrumb')).toContainText('Grants');
 });
 
 test('the Overview carries its attention and portal panels', async ({ page }) => {
-	// Asserted as the panels *arriving*. The e2e database gains rows as other
-	// specs run, so "nothing is wrong" is not a state this suite can guarantee
-	// — the empty branch is covered by the integration case instead.
+	// Other specs add rows, so an all-clear overview cannot be asserted here.
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin');
 
@@ -44,9 +87,6 @@ test('the Overview carries its attention and portal panels', async ({ page }) =>
 test('the Overview says the archive is off, not up to date, on the default deployment', async ({
 	page
 }) => {
-	// The e2e deployment sets no AUDIT_SINK_* variables. "Nothing is behind"
-	// was once the sentence here too, which is not true of an archive that is
-	// not archiving.
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin');
 
@@ -54,28 +94,34 @@ test('the Overview says the archive is off, not up to date, on the default deplo
 });
 
 test('the embedded table keeps its segment across a reload', async ({ page }) => {
-	// §11: segment state lives in the query string, which is the point of
-	// putting it there — the view is shareable and survives a reload.
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/en/admin');
+	const cleanup = await seedRequest();
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/en/admin');
 
-	await page.getByTestId('overview-requests-segment-decided').click();
-	await expect(page).toHaveURL(/\?requests=decided$/);
+		await page.getByTestId('overview-requests-segment-decided').click();
+		await expect(page).toHaveURL(/\?requests=decided$/);
 
-	await page.reload();
-	// `true`, not `page`: `SegmentedFilter` marks its selected pill
-	// `aria-current="true"`, and the assertion follows the component rather
-	// than what the call site intended.
-	await expect(page.getByTestId('overview-requests-segment-decided')).toHaveAttribute(
-		'aria-current',
-		'true'
-	);
+		await page.reload();
+		// `true`, not `page`: that is what `SegmentedFilter` sets.
+		await expect(page.getByTestId('overview-requests-segment-decided')).toHaveAttribute(
+			'aria-current',
+			'true'
+		);
+	} finally {
+		await cleanup();
+	}
 });
 
 test('the embedded table links out to the full queue', async ({ page }) => {
-	await signInAsAdmin(page);
-	await gotoAdmin(page, '/en/admin');
+	const cleanup = await seedRequest();
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/en/admin');
 
-	await page.getByTestId('overview-requests-all').click();
-	await expect(page).toHaveURL(/\/en\/admin\/requests$/);
+		await page.getByTestId('overview-requests-all').click();
+		await expect(page).toHaveURL(/\/en\/admin\/requests$/);
+	} finally {
+		await cleanup();
+	}
 });

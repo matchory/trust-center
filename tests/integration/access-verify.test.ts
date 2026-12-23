@@ -5,7 +5,7 @@ import { grantedDocuments } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { grantTiers } from '../../src/lib/server/access/scope';
-import { seedAgreement, seedRule } from '../setup/fixtures';
+import { BY, seedAgreement, seedRule } from '../setup/fixtures';
 import { issueMagicLink } from '../../src/lib/server/identity/magic-link';
 import { consumeSignInLink, verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -24,9 +24,6 @@ import {
 	setting
 } from '../../src/lib/server/db/schema';
 import { useTestConfig } from '../helpers/config';
-
-/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
-const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
 
 let db: Db;
 let close: () => Promise<void>;
@@ -63,11 +60,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	// The last case leaves a group pointing at a template; `access_group
-	// .nda_template_id` is ON DELETE RESTRICT, so another file's cleanup would
-	// fail on it. Children before parents, as everywhere else. A surviving
-	// grant is a child of the group too (`access_grant_group.group_id`, also
-	// RESTRICT), so it must go first — see nda-delivery.test.ts's `reset`.
+	// RESTRICT on `access_group.nda_template_id` and `access_grant_group.group_id` fixes this order.
 	await db.delete(accessGrant);
 	await db.delete(accessGroup);
 	await db.delete(ndaTemplateVersion);
@@ -77,15 +70,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	// Rules are the only shared state a case here mutates; the outbox is asserted
-	// on per case, so it starts empty too.
 	await db.delete(accessRule);
 	await db.delete(outboundEmail);
-	// Children before parents: `access_group.nda_template_id` is ON DELETE
-	// RESTRICT, and a group left behind would gate `docId` for the next case.
-	// A grant referencing the group (`access_grant_group.group_id`, also
-	// RESTRICT) must go first, or the group delete throws 23001 intermittently
-	// depending on whether a prior case in this file minted a grant.
 	await db.delete(accessGrant);
 	await db.delete(ndaAcceptance);
 	await db.delete(accessGroup);
@@ -151,9 +137,6 @@ describe('verifyRequest', () => {
 		expect(grants).toHaveLength(1);
 		expect(grants[0]!.expiresAt!.getTime()).toBeGreaterThan(Date.now());
 
-		// Which rule decided is the question asked afterwards, and the audit log
-		// is the only place it can be answered — the rule itself can be edited or
-		// deleted, and `access_rule.deleted` is elsewhere in the same table.
 		const [event] = await db
 			.select({ meta: auditEvent.meta })
 			.from(auditEvent)
@@ -209,8 +192,6 @@ describe('verifyRequest', () => {
 
 describe('consumeSignInLink', () => {
 	it('mints an identity for a known requester and refuses a replay', async () => {
-		// Issued when staff decide a request: the requester's original session is
-		// long gone by then.
 		const { requestId, magicLinkToken } = await submitFrom(`signin${Date.now()}.example`);
 		const verified = await verify(magicLinkToken);
 		if (!verified.ok) throw new Error('fixture request did not verify');
@@ -229,8 +210,7 @@ describe('consumeSignInLink', () => {
 	});
 
 	it('does not consume a verification link presented as a sign-in link', async () => {
-		// Purpose is part of the consuming UPDATE's predicate, so the wrong-purpose
-		// attempt must leave the token usable.
+		// The purpose is in the consuming UPDATE's predicate, so the wrong one must not spend the token.
 		const { magicLinkToken } = await submitFrom(`purpose${Date.now()}.example`);
 
 		expect(await consumeSignInLink(db, { token: magicLinkToken, ip: null, ua: null })).toBeNull();
@@ -240,8 +220,6 @@ describe('consumeSignInLink', () => {
 
 describe('what an auto-approval may hand out', () => {
 	it('grants only the tiers the rule permits and the request asked for', async () => {
-		// decision.tiers was computed and never read: the grant took the request's
-		// set alone, so a rule permitting nothing still handed out a blanket.
 		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: [] });
 		const { magicLinkToken } = await submitFrom('acme.example', {
 			tiers: ['request'],
@@ -267,9 +245,6 @@ describe('what an auto-approval may hand out', () => {
 	});
 
 	it('grants named documents at the rule tiers without a blanket', async () => {
-		// "Auto-approve this domain's requests for request-tier documents": the
-		// rule's tiers bound the documents a request names, and a request that
-		// asks for no blanket is handed none.
 		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: ['request'] });
 		const { magicLinkToken } = await submitFrom('acme.example', {
 			tiers: [],
@@ -288,10 +263,6 @@ describe('what an auto-approval may hand out', () => {
 	});
 
 	it('sends a request naming a document above the rule tiers to a person', async () => {
-		// The person naming the document is the unvetted requester, not staff, so
-		// a rule permitting no tier hands out no document either (red-team F-02).
-		// Not dropped from the grant: that would approve something other than
-		// what was asked, and nobody would see why.
 		await seedRule(db, { pattern: 'acme.example', action: 'auto_approve', tiers: [] });
 		const { requestId, magicLinkToken } = await submitFrom('acme.example', {
 			tiers: [],
@@ -312,11 +283,6 @@ describe('what an auto-approval may hand out', () => {
 	});
 
 	it('refuses to auto-approve a blanket whose proposal carries an agreement', async () => {
-		// §10.1: a stranger from an allow-listed domain would otherwise verify by
-		// magic link, be auto-approved with no human involved, click through, and
-		// hold every NDA-tier document — including ones published next month — for
-		// the full term. Every step is something an operator configured, and nobody
-		// looked.
 		const group = await createGroup(
 			db,
 			{
@@ -343,9 +309,6 @@ describe('what an auto-approval may hand out', () => {
 	});
 
 	it('refuses to auto-approve a named document whose group carries an agreement', async () => {
-		// The same rule asked of what the request names: the requester, not staff,
-		// chose those documents, so a pattern match may not hand out one an
-		// agreement gates either (red-team F-02).
 		const group = await createGroup(
 			db,
 			{

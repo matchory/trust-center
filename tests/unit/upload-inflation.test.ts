@@ -21,9 +21,7 @@ vi.mock('mammoth', () => ({
 	}
 }));
 
-/** So an unbounded parse ends as a failed test, not a hung one. */
 const CHILD_TIMEOUT_MS = 20_000;
-/** What a refusal may cost, child start-up included. */
 const REFUSAL_MS = 5_000;
 
 function described(run: BoundedRun): string {
@@ -49,8 +47,6 @@ describe('an upload that inflates far beyond its size is refused before it is pa
 		expect(run.ms).toBeLessThan(REFUSAL_MS);
 	}, 60_000);
 
-	// Elements exceljs also expands cell by cell, which the import does not
-	// read: removed before loading, so the questionnaire still imports.
 	it.each([
 		[
 			'data validation',

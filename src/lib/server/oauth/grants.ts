@@ -18,12 +18,8 @@ import type { Db } from '../db';
 import { oauthGrant, staffUser } from '../db/schema';
 import type { Role } from '../ops/define';
 import { rejectGrantPendingActions } from '../ops/pending';
-import { lowerRole } from '../ops/run';
+import { lowerRole } from '../auth/roles';
 
-/**
- * A person's consent for one client to act as them against one resource
- * (operations spec §Identity and OAuth), audited as the person's own act.
- */
 export async function createGrant(
 	db: Db,
 	input: {
@@ -31,7 +27,6 @@ export async function createGrant(
 		clientId: string;
 		clientHost: string;
 		resource: string;
-		/** The role the consent page showed, which is the most the agent acts with. */
 		consentedRole: Role;
 		ip?: string;
 	}
@@ -57,45 +52,24 @@ export async function createGrant(
 	return row!.id;
 }
 
-/**
- * Ends a grant: its tokens stop verifying (they are checked against the
- * grant), and its undecided pending actions are rejected, so nothing it asked
- * for can still run. `byStaffId` null means the server ended it (a replayed
- * refresh token).
- *
- * A second revocation changes nothing and records nothing, unless the first
- * was the person's own or the agent's and the second is stronger (an admin,
- * SCIM, a refused sign-in): then it takes the row over, so the person can no
- * longer allow again what it meant to stop, and records `oauth_grant.revoked`
- * as its own act. A double submit records nothing.
- *
- * The row keeps who ended it, for who may allow it again: the staff member
- * only for a revocation on the console, never for the agent's own (RFC 7009),
- * which is recorded as the reason `agent` and blocks nothing.
- */
+// Only a stronger revocation takes the row over, so the person cannot allow again what an admin,
+// SCIM or a refused sign-in stopped.
 export async function revokeGrant(
 	db: Db,
 	input: {
 		grantId: string;
 		byStaffId: string | null;
-		/** The SCIM secret whose caller ended it, when no person did. */
 		byScimSecretId?: string;
 		reason?: string;
-		/** Set when the grant's own client asked (RFC 7009), with where it asked from. */
 		throughAgent?: { ip?: string; ua?: string };
 		now?: Date;
 	}
 ): Promise<void> {
 	const now = input.now ?? new Date();
-	// One transaction: the log is the record of who ended a connection, so a
-	// grant must not end without its event, nor keep an action it left waiting.
 	const revokedByStaffId = input.throughAgent ? null : input.byStaffId;
 	await db.transaction(async (tx) => {
-		// The foreign key on `revoked_by_staff_id` takes this same lock once the
-		// row below is updated, which is the wrong order: an exchange, SCIM and a
-		// refused sign-in lock the person first and the grant second, and a
-		// person revoking their own grant meanwhile would deadlock with them.
-		// Taken first, it waits for them instead.
+		// The foreign key would take this lock after the grant's, and deadlock with an exchange, SCIM
+		// or a refused sign-in, which lock the person first.
 		if (revokedByStaffId) {
 			await tx
 				.select({ id: staffUser.id })
@@ -112,11 +86,6 @@ export async function revokeGrant(
 			.returning(ended);
 		if (row) await rejectGrantPendingActions(tx, { grantId: input.grantId, now });
 
-		// Already ended, by the person or by the agent: a stronger revoker takes
-		// it over, or the person could allow again what an admin, SCIM or a
-		// refused sign-in meant to stop. A revocation that is already admin-only
-		// is left as it was, so its record (SCIM's reason) stands. Its pending
-		// actions were rejected when it first ended.
 		const [restamped] = row
 			? []
 			: await tx
@@ -137,8 +106,6 @@ export async function revokeGrant(
 
 		await recordEvent(tx, {
 			action: 'oauth_grant.revoked',
-			// A client that revokes holds one of the grant's tokens and nothing
-			// else, so the person is the actor through that agent, not in person.
 			actor: input.byStaffId
 				? {
 						type: 'staff',
@@ -163,13 +130,6 @@ export async function revokeGrant(
 	});
 }
 
-/**
- * How strongly a revocation says the person should not be connected, for
- * which revoker a later revocation of the same grant takes over from: an
- * admin (somebody other than the grant's person), SCIM, a refused sign-in or
- * the server, the person themselves, the agent itself. Only an admin may
- * revoke another person's grant, so "somebody else" is an admin.
- */
 function revocationStrength(
 	by: SQL | typeof oauthGrant.revokedByStaffId,
 	reason: SQL | typeof oauthGrant.revokedReason
@@ -183,16 +143,8 @@ function revocationStrength(
 	END)`;
 }
 
-/**
- * Ends every live grant of a person the server has just refused to sign in as
- * gone, each as `revokeGrant` ends one: pending actions rejected, one event.
- *
- * The person's row is locked before the live grants are read, as every path
- * that creates a grant locks it first: a grant committed concurrently is then
- * either seen here or created after, by a path that finds the refusal. Pass
- * the caller's transaction to keep the lock, and the revocations, with
- * whatever else it decided; called with the pool it is its own transaction.
- */
+// The person first, as every path that creates a grant locks: a concurrent grant is seen here or
+// comes after the refusal.
 export async function revokeStaffGrants(
 	db: Db,
 	input: { staffId: string; reason: string; byScimSecretId?: string }
@@ -224,15 +176,12 @@ export interface GrantRow {
 	staffName: string;
 	clientHost: string;
 	resource: string;
-	/** The trusted issuer that connected it automatically; null for a grant the person consented to. */
 	issuer: string | null;
-	/** What the agent acts with now: the lower of the consented role and the person's. */
 	role: Role;
 	createdAt: Date;
 	lastUsedAt: Date | null;
 }
 
-/** Live grants, a person's own or (no `staffId`) everyone's, newest first. */
 export async function listGrants(db: Db, input: { staffId?: string } = {}): Promise<GrantRow[]> {
 	const rows = await db
 		.select({
@@ -262,7 +211,6 @@ export async function listGrants(db: Db, input: { staffId?: string } = {}): Prom
 	}));
 }
 
-/** The grant's person and who revoked it, for a revocation's or a re-allowing's authorisation. */
 export async function grantOwner(
 	db: Db,
 	grantId: string
@@ -283,42 +231,16 @@ export interface BlockedGrantRow {
 	staffName: string;
 	clientHost: string;
 	resource: string;
-	/** Null for a grant the person consented to. */
 	issuer: string | null;
 	revokedAt: Date;
-	/** Who revoked it on the console; null for SCIM, a refused sign-in or the server. */
 	revokedByStaffId: string | null;
 }
 
-/**
- * Revocations the server makes on finding a grant's code or refresh token
- * presented twice. They end a connection whose tokens somebody else may hold,
- * and say nothing about whether the person should be connected.
- */
+/** These say somebody else may hold the tokens, not that the person should be disconnected. */
 const REPLAY_REASONS = ['code_reused', 'refresh_reused'];
 
-/**
- * Whether an `oauth_grant` row blocks its client from connecting its person
- * (spec §Revocation sticks): the one rule the exchange, the consent page and
- * the Agents page read, so what is listed as blocking is exactly what "Allow
- * again" has to clear.
- *
- * A row blocks when it is revoked, not allowed again, not ended by the agent
- * itself, and the newest (`created_at`, then `id`) of its own issuer and
- * resource among the person's grants for the client. Newest per issuer and
- * resource, so a newer grant of another issuer or the other resource cannot
- * hide an older revocation; and any blocking row refuses the person and
- * client whatever the resource and issuer asked for, so revoking Claude's
- * `/mcp` connection does not leave it `/api/v2`, or a second trusted Claude
- * organisation.
- *
- * A consent grant (null issuer) blocks only when somebody other than the
- * person ended it: an admin, SCIM or a refused sign-in, which `mayReallow`
- * already keeps the person from overruling, and which consent would otherwise
- * overrule. The person's own revocation leaves consent theirs to give again,
- * as does the server's on a replayed token. The exceptions are named rather
- * than the reasons that block, so a reason added later blocks by default.
- */
+// Any blocking grant refuses the client for every resource and issuer. Exceptions are named, so a
+// new revocation reason blocks by default.
 export function blocksConnection(db: Db): SQL {
 	const newer = alias(oauthGrant, 'newer');
 	return and(
@@ -355,7 +277,6 @@ export function blocksConnection(db: Db): SQL {
 	)!;
 }
 
-/** Whether any revoked grant blocks `clientId` from connecting `staffId` (`blocksConnection`). */
 export async function connectionBlocked(
 	db: Db,
 	input: { staffId: string; clientId: string }
@@ -374,7 +295,6 @@ export async function connectionBlocked(
 	return row !== undefined;
 }
 
-/** Revoked grants still blocking their person and client (`blocksConnection`). */
 export async function listBlockedGrants(
 	db: Db,
 	input: { staffId?: string } = {}
@@ -394,8 +314,6 @@ export async function listBlockedGrants(
 		.innerJoin(staffUser, eq(staffUser.id, oauthGrant.staffUserId))
 		.where(
 			and(
-				// A disabled person is refused for being disabled whatever the block says;
-				// theirs is listed again once they are re-enabled.
 				isNull(staffUser.disabledAt),
 				input.staffId ? eq(oauthGrant.staffUserId, input.staffId) : undefined,
 				blocksConnection(db)
@@ -405,12 +323,6 @@ export async function listBlockedGrants(
 	return rows.map((row) => ({ ...row, revokedAt: row.revokedAt! }));
 }
 
-/**
- * Who may allow a revoked issuer grant again: an admin any, anyone else only
- * a revocation they made themselves on the console. One made by an admin, by
- * SCIM or by a refused sign-in says the person should not be connected, and
- * the person is not the one to overrule it.
- */
 export function mayReallow(
 	grant: { revokedByStaffId: string | null },
 	caller: { id: string; role: Role }
@@ -418,12 +330,7 @@ export function mayReallow(
 	return caller.role === 'admin' || grant.revokedByStaffId === caller.id;
 }
 
-/**
- * Lets a client reconnect its person after a revocation. Conditional, so the event is
- * recorded only when the row changed: a double submit or a stale tab records
- * nothing (the log is append-only). The `mayReallow` rule is part of the
- * condition, so it holds here and not only in the route that calls this.
- */
+/** Conditional, so a double submit writes no event to the append-only log. */
 export async function reallowGrant(
 	db: Db,
 	input: { grantId: string; byStaffId: string; role: Role }
@@ -435,8 +342,6 @@ export async function reallowGrant(
 			.where(
 				and(
 					eq(oauthGrant.id, input.grantId),
-					// Only a row that blocks: one that does not has nothing to lift, and
-					// an event for it would record a decision that changed nothing.
 					blocksConnection(tx as unknown as Db),
 					input.role === 'admin' ? undefined : eq(oauthGrant.revokedByStaffId, input.byStaffId)
 				)

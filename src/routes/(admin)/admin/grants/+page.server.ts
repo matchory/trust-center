@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { matchesGrantSegment, parseGrantSegment } from '#lib/admin-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
+import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { listGrantsForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, url }) => {
@@ -15,36 +17,22 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const config = getConfig();
 	const segment = parseGrantSegment(url.searchParams.get('segment'));
 
-	// Independent reads, so they go together: the group names are for the scope
-	// summary and have nothing to say about which grants exist.
 	const [grants, names, blocked] = await Promise.all([
 		listGrantsForAdmin(db),
 		groupNames(db, locals.locale),
-		// §5.2's second control, and the same reading A1's Overview tile shows
-		// (spec §4): approval already refuses to *create* a requirement nobody
-		// could be shown, but a version can stop being renderable afterwards — a
-		// locale added to LOCALES, a version retired — and then nothing else in
-		// the system would say so: the requester sits on an unavailable page
-		// while `acceptance_due_at` ticks down.
 		blockedGrants(db, config.locales)
 	]);
 
+	const states = await grantDisplayStates(db, grants, config.locales, blocked);
+
 	const rows = grants.map((grant) => {
-		const problems = blocked.get(grant.id) ?? [];
 		return {
 			...grant,
-			blocked: problems,
-			// The badge's state, not the column's. `blockedGrants` reports live
-			// grants only (spec §4), so a revoked or lapsed grant keeps its own
-			// state — "Blocked" over a revocation date would be a screen arguing
-			// with itself.
-			displayState: problems.length > 0 ? ('blocked' as const) : grant.state
+			blocked: blocked.get(grant.id) ?? [],
+			displayState: states.get(grant.id)!
 		};
 	});
 
-	// Counted from the unfiltered list, so a pill cannot disagree with the rows
-	// it filters to, and server-side because §5.1 requires it: TanStack's
-	// faceted counts exist only once JS has run.
 	return {
 		grants: rows.filter((row) => matchesGrantSegment(row, segment)),
 		counts: {
@@ -62,14 +50,10 @@ const grantId = z.string().uuid();
 
 export const actions: Actions = {
 	revoke: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const parsed = grantId.safeParse(form.get('grantId'));
-		// Validated rather than passed through: an id that is not a uuid reaches
-		// Postgres as a cast error and 500s a page that should have said no.
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'grantId' });
 
-		// A double submit, or a form from a stale tab, revokes nothing and records
-		// nothing, and the page answers the same: the grant is revoked either way.
 		await revokeGrant(getDb(), parsed.data, staffAct(event));
 		return { revoked: true };
 	}

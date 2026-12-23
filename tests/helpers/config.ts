@@ -1,15 +1,7 @@
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/**
- * The environment `getConfig()` parses, for a file whose code under test reads
- * configuration itself — the decision, the invitation, verification, activation.
- * Call it before the first such call: the parse is memoised per process, and each
- * integration file runs in a fork of its own, so what one file sets here reaches
- * no other.
- *
- * `LOCALES` is the `['de', 'en']` the suites seed agreements in.
- */
+/** Call before the first `getConfig()`: the parse is memoised, and each integration file is a process. */
 export function useTestConfig(overrides: Record<string, string> = {}): void {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,

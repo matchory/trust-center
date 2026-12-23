@@ -81,17 +81,6 @@ beforeEach(async () => {
 	await db.update(documentTable).set({ tier: 'request', status: 'published' });
 });
 
-/**
- * The authorization matrix, asserted at the module boundary rather than through
- * the route: `mayDownload` is the decision the endpoint makes, and every row of
- * the matrix is a decision rather than a response. The route's own behaviour —
- * 404 for a gated file with no session, watermarking, the audit event — is
- * covered in tests/e2e/security.spec.ts and access-portal.spec.ts.
- *
- * The endpoint itself is reachable from an integration test since
- * tests/helpers/request-event.ts existed; tests/integration/delivery-serve.test.ts
- * drives it. Kept at this boundary anyway: a decision table reads better as one.
- */
 describe('mayDownload', () => {
 	it('admits a requester with a live grant naming the document', async () => {
 		await createGrant(db, {
@@ -109,7 +98,6 @@ describe('mayDownload', () => {
 	});
 
 	it('admits a requester holding a whole-tier grant that names no document', async () => {
-		// Including documents published after the grant was made.
 		await createGrant(db, {
 			requesterId,
 			requestId: null,
@@ -174,9 +162,6 @@ describe('mayDownload', () => {
 	});
 
 	it('refuses once the document is moved to the NDA tier', async () => {
-		// The tier is filtered at read time, not at grant time, so a document
-		// promoted to `nda` stops being downloadable immediately — without
-		// anyone remembering to revisit the grants that already exist.
 		await createGrant(db, {
 			requesterId,
 			requestId: null,

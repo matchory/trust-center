@@ -2,17 +2,20 @@
 	import { enhance } from '$app/forms';
 	import { guarded, guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import ApiClientScopes from '#lib/components/admin/ApiClientScopes.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
+	import CopyButton from '#lib/components/admin/CopyButton.svelte';
+	import SecretReveal from '#lib/components/admin/SecretReveal.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
-	import Notice from '#lib/components/ui/Notice.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import ApiOffNotice from '../ApiOffNotice.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -21,8 +24,6 @@
 
 	const day = (value: Date | null) => (value ? formatDay(value, data.locale) : null);
 
-	// Kept across a save: the default reset on success would put the checkboxes
-	// back to what the page was first rendered with.
 	const keepValues = guarded(
 		() =>
 			async ({ update }) =>
@@ -36,8 +37,6 @@
 	};
 
 	function stateOf(credential: { revokedAt: Date | null; expiresAt: Date | null }) {
-		// Revoked outranks expired, as on the token list: a revoked credential
-		// stays revoked once its expiry passes.
 		if (credential.revokedAt)
 			return { tone: 'danger' as const, label: m.admin_grant_state_revoked() };
 		if (credential.expiresAt && credential.expiresAt.getTime() <= Date.now()) {
@@ -46,93 +45,29 @@
 		return { tone: 'ok' as const, label: m.admin_token_state_active() };
 	}
 
-	// The form's refusal for a field, in words. `message` carries the reason
-	// where one field has more than one.
 	const failed = (field: string) => (form?.field === field ? form : null);
-
-	// Two flags, because the client id and the secret each have a Copy button.
-	let copied = $state<'id' | 'secret' | null>(null);
-
-	async function copy(text: string, what: 'id' | 'secret') {
-		await navigator.clipboard.writeText(text);
-		copied = what;
-	}
 </script>
 
-<PageHeader title={principal.name} description={principal.description || null}>
-	{#snippet actions()}
-		<Button href={localizePath('/admin/api-clients', data.locale)} variant="secondary">
-			{m.nav_api_clients()}
-		</Button>
-	{/snippet}
-</PageHeader>
+<PageHeader title={principal.name} description={principal.description || null} />
 
-{#if !data.apiEnabled}
-	<div class="mb-6 max-w-prose">
-		<Notice
-			tone="warn"
-			title={m.admin_api_clients_api_off_title()}
-			data-testid="api-clients-api-off"
-		>
-			{m.admin_api_clients_api_off()}
-		</Notice>
-	</div>
-{/if}
+<ApiOffNotice enabled={data.apiEnabled} />
 
 {#if form?.secret}
-	<!-- A block, not a modal, for the reason the token reveal is one. It renders
-	     only on the `?/addSecret` POST's own response: see the action. -->
-	<div class="mb-6 max-w-prose">
-		<Notice
-			tone="warn"
-			title={form.kind === 'bearer'
-				? m.admin_api_client_kind_bearer()
-				: m.admin_api_client_secret_title()}
-			data-testid="credential-secret"
-		>
-			<div class="grid gap-2">
-				<p>{m.admin_api_client_secret_shown_once()}</p>
-				<code
-					data-testid="credential-secret-value"
-					class="block rounded bg-panel-muted p-2 font-mono break-all"
-				>
-					{form.secret}
-				</code>
-				<div class="flex items-center gap-3">
-					<Button
-						size="sm"
-						variant="secondary"
-						data-testid="credential-secret-copy"
-						onclick={() => copy(form!.secret!, 'secret')}
-					>
-						{copied === 'secret' ? m.admin_token_copied() : m.admin_token_copy()}
-					</Button>
-					<a
-						href={localizePath(`/admin/api-clients/${principal.id}`, data.locale)}
-						data-testid="credential-secret-done"
-						class="underline underline-offset-4"
-					>
-						{m.admin_token_done()}
-					</a>
-				</div>
-			</div>
-		</Notice>
-	</div>
+	<SecretReveal
+		title={form.kind === 'bearer'
+			? m.admin_api_client_kind_bearer()
+			: m.admin_api_client_secret_title()}
+		secret={form.secret}
+		doneHref={localizePath(`/admin/api-clients/${principal.id}`, data.locale)}
+		testId="credential-secret"
+	/>
 {/if}
 
 <div class="grid max-w-2xl gap-6">
 	<Panel title={m.admin_api_client_client_id()}>
 		<div class="flex flex-wrap items-center gap-3">
-			<code data-testid="api-client-id" class="font-mono break-all">{principal.clientId}</code>
-			<Button
-				size="sm"
-				variant="secondary"
-				type="button"
-				data-testid="api-client-id-copy"
-				onclick={() => copy(principal.clientId, 'id')}
-			>
-				{copied === 'id' ? m.admin_token_copied() : m.admin_token_copy()}
-			</Button>
+			<code data-testid="api-client-id" class="font-mono wrap-anywhere">{principal.clientId}</code>
+			<CopyButton text={principal.clientId} data-testid="api-client-id-copy" />
 		</div>
 	</Panel>
 
@@ -186,6 +121,7 @@
 					selected={principal.scopes}
 					labels={data.labels}
 					selectedLabels={principal.labelIds}
+					labelsHref={localizePath('/admin/labels', data.locale)}
 					error={failed('scopes') ? m.admin_api_client_strong_unconfirmed() : null}
 				/>
 
@@ -231,12 +167,19 @@
 								m.admin_api_client_no_sign_in()}
 						</span>
 						{#if !credential.revokedAt}
-							<form method="POST" action="?/revoke" use:enhance={guardSubmit} class="ml-auto">
-								<input type="hidden" name="credentialId" value={credential.id} />
-								<Button size="sm" data-testid="credential-revoke-{credential.id}">
-									{m.admin_revoke()}
-								</Button>
-							</form>
+							<div class="ml-auto">
+								<ConfirmAction
+									action="?/revoke"
+									size="sm"
+									testId="credential-revoke-{credential.id}"
+									label={m.admin_revoke()}
+									sentence={m.admin_api_client_revoke_confirm()}
+								>
+									{#snippet fields()}
+										<input type="hidden" name="credentialId" value={credential.id} />
+									{/snippet}
+								</ConfirmAction>
+							</div>
 						{/if}
 					</li>
 				{/each}
@@ -245,11 +188,9 @@
 		<p class="mt-3 text-sm text-ink-muted">{m.admin_api_client_credentials_hint()}</p>
 	</Panel>
 
-	<!-- Not offered while disabled: the store refuses a disabled client a credential. -->
 	{#if !principal.disabled}
-		<!-- A plain native POST, never `use:enhance`: the secret is returned on this
-	     response and the reveal above is dismissed by navigating to the clean
-	     address. `addSecret` in `+page.server.ts` says why that is load-bearing. -->
+		<!-- Never `use:enhance`: the secret exists only in this response, and a real navigation to the clean
+		     address is what dismisses it. -->
 		<form method="POST" action="?/addSecret" class="grid gap-4">
 			<Panel title={m.admin_api_client_add_secret()}>
 				<div class="grid gap-4">

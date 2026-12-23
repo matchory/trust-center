@@ -13,35 +13,32 @@ import {
 	createGroup,
 	deleteGroup,
 	getGroup,
+	groupGrantCounts,
 	listGroups,
 	setDocumentGroups,
-	setGroupTranslation,
-	updateGroup
+	changeGroupMembers,
+	lockGroupVersion,
+	setGroupAgreement,
+	setGroupTranslation
 } from '../../src/lib/server/access/groups';
 import { ScopeGroupInUse, setGrantGroups } from '../../src/lib/server/access/scope';
 import { createTemplate } from '../../src/lib/server/nda/templates';
-import { seedDocument, seedGrant } from '../setup/fixtures';
-
-/** Who the configuration this file writes is recorded against: a staff id the log only stores. */
-const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+import { BY, seedDocument, seedGrant } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 let db: Db;
 let close: () => Promise<void>;
 
 beforeAll(() => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
 });
 
-// Groups before templates: access_group.nda_template_id is ON DELETE RESTRICT,
-// so a group naming a template holds it against deletion the same way a grant
-// holds a group. A file that leaves a group naming a template breaks whichever
-// file next tries to clear templates — nda-templates.test.ts runs right after
-// this one alphabetically and does exactly that in its own beforeEach.
+// RESTRICT on `access_group.nda_template_id`: a group left here fails another file's cleanup.
 afterAll(async () => {
-	// Grants first: `access_grant_group.group_id` is ON DELETE RESTRICT, which is
-	// the very thing the last case in this file proves.
+	// Grants first: `access_grant_group.group_id` is RESTRICT.
 	await db.delete(accessGrant);
 	await db.delete(accessGroup);
 	await db.delete(ndaTemplateVersion);
@@ -53,8 +50,6 @@ describe('access groups', () => {
 	beforeEach(async () => {
 		await db.delete(document);
 		await db.delete(documentCategory);
-		// Before the groups: a grant naming one holds it against deletion, and
-		// this file's whole premise is that no group exists when a case starts.
 		await db.delete(accessGrant);
 		await db.delete(accessGroup);
 		await db.delete(ndaTemplateVersion);
@@ -136,11 +131,32 @@ describe('access groups', () => {
 
 		await deleteGroup(db, id, BY);
 
-		// The cascade runs from the group to the membership row, never onward
-		// to the document. A group is an organisational convenience; deleting
-		// one must not delete published content.
 		const rows = await db.query.document.findMany();
 		expect(rows.map((row) => row.id)).toContain(documentId);
+	});
+
+	it('counts every grant for the delete, and the running ones apart', async () => {
+		const id = await createGroup(db, { slug: 'granted' }, BY);
+		const past = new Date(Date.now() - 60_000);
+		const running = await seedGrant(db);
+		const revoked = await seedGrant(db);
+		const ended = await seedGrant(db, { expiresAt: past });
+		const waiting = await seedGrant(db, {
+			expiresAt: null,
+			acceptanceDueAt: new Date(Date.now() + 86_400_000)
+		});
+		await db.update(accessGrant).set({ revokedAt: past }).where(eq(accessGrant.id, revoked));
+		for (const grant of [running, revoked, ended, waiting]) await setGrantGroups(db, grant, [id]);
+		expect(await groupGrantCounts(db, id)).toEqual({ all: 4, running: 1 });
+
+		const none = await createGroup(db, { slug: 'not-granted' }, BY);
+		expect(await groupGrantCounts(db, none)).toEqual({ all: 0, running: 0 });
+	});
+
+	it('a group at the largest position does not stop a new one', async () => {
+		await createGroup(db, { slug: 'last', position: 2_147_483_647 }, BY);
+		await createGroup(db, { slug: 'new' }, BY);
+		expect((await listGroups(db)).map((row) => row.slug)).toEqual(['last', 'new']);
 	});
 
 	it('orders by position, then slug', async () => {
@@ -152,35 +168,46 @@ describe('access groups', () => {
 		expect(rows.map((row) => row.slug)).toEqual(['first', 'alpha', 'zulu']);
 	});
 
-	it('renames a group without disturbing its membership', async () => {
-		const id = await createGroup(db, { slug: 'old', position: 0 }, BY);
-		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
-		await setDocumentGroups(db, documentId, [id]);
+	it('adds and removes members from the group, moving only those, and their version, but not the date visitors see', async () => {
+		const id = await createGroup(db, { slug: 'members', position: 0 }, BY);
+		const kept = await seedDocument(db, { slug: 'kept', tier: 'request' });
+		const gone = await seedDocument(db, { slug: 'gone', tier: 'request' });
+		const joins = await seedDocument(db, { slug: 'joins', tier: 'request' });
+		await setDocumentGroups(db, kept, [id]);
+		await setDocumentGroups(db, gone, [id]);
+		const past = new Date('2026-01-01T00:00:00Z');
+		await db
+			.update(document)
+			.set({ updatedAt: past, contentChangedAt: past })
+			.where(eq(document.id, joins));
 
-		await updateGroup(db, id, { slug: 'new', position: 5 }, BY);
+		expect(await changeGroupMembers(db, id, [joins, kept], [gone])).toEqual({
+			added: [joins],
+			removed: [gone]
+		});
+		expect((await getGroup(db, id))?.documentIds.sort()).toEqual([kept, joins].sort());
+		const [after] = await db
+			.select({ updatedAt: document.updatedAt, contentChangedAt: document.contentChangedAt })
+			.from(document)
+			.where(eq(document.id, joins));
+		expect(after!.updatedAt.getTime()).toBeGreaterThan(past.getTime());
+		expect(after!.contentChangedAt).toEqual(past);
+	});
 
-		const detail = await getGroup(db, id);
-		expect(detail?.slug).toBe('new');
-		expect(detail?.position).toBe(5);
-		expect(detail?.documentIds).toEqual([documentId]);
+	it('checks the version its editor loaded', async () => {
+		const id = await createGroup(db, { slug: 'versioned', position: 0 }, BY);
+		const loaded = (await getGroup(db, id))!.updatedAt.toISOString();
+		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('ok');
+		await setGroupAgreement(db, id, null);
+		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('stale');
 	});
 
 	it('refuses to delete a template a group still names', async () => {
 		const templateId = await createTemplate(db, { slug: 'partner' });
 		const groupId = await createGroup(db, { slug: 'partners', position: 0 }, BY);
-		await updateGroup(
-			db,
-			groupId,
-			{ slug: 'partners', position: 0, ndaTemplateId: templateId },
-			BY
-		);
+		await setGroupAgreement(db, groupId, templateId);
 
-		// The same shape as ScopeGroupInUse: the database refuses, and the operator
-		// retires rather than deletes. drizzle wraps the driver error under
-		// `.cause` here (`error.message` itself is just "Failed query: ..."), and
-		// Postgres's own wording for a RESTRICT-blocked delete is "violates
-		// RESTRICT setting of foreign key constraint" rather than the plainer
-		// "violates foreign key constraint" an INSERT-side violation produces.
+		// Drizzle wraps the driver error in `cause`.
 		await expect(
 			db.delete(ndaTemplate).where(eq(ndaTemplate.id, templateId))
 		).rejects.toMatchObject({
@@ -191,12 +218,7 @@ describe('access groups', () => {
 	it('carries the chosen agreement back out of the group', async () => {
 		const templateId = await createTemplate(db, { slug: 'reseller' });
 		const groupId = await createGroup(db, { slug: 'resellers', position: 0 }, BY);
-		await updateGroup(
-			db,
-			groupId,
-			{ slug: 'resellers', position: 0, ndaTemplateId: templateId },
-			BY
-		);
+		await setGroupAgreement(db, groupId, templateId);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBe(templateId);
 	});
@@ -204,16 +226,13 @@ describe('access groups', () => {
 	it('lets an operator clear the agreement again', async () => {
 		const templateId = await createTemplate(db, { slug: 'temporary' });
 		const groupId = await createGroup(db, { slug: 'temp', position: 0 }, BY);
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: templateId }, BY);
-		await updateGroup(db, groupId, { slug: 'temp', position: 0, ndaTemplateId: null }, BY);
+		await setGroupAgreement(db, groupId, templateId);
+		await setGroupAgreement(db, groupId, null);
 
 		expect((await getGroup(db, groupId))?.ndaTemplateId).toBeNull();
 	});
 
 	it('refuses to delete a group a live grant still names', async () => {
-		// The route has rendered an "in use" message for this since 3a, but the
-		// code it matched on was never reachable — Drizzle wraps the driver error —
-		// so an operator got a 500 instead. Nothing tested it until now.
 		const groupId = await createGroup(db, { slug: 'in-use-pack', position: 0 }, BY);
 		const grantId = await seedGrant(db);
 		await setGrantGroups(db, grantId, [groupId]);

@@ -11,13 +11,6 @@ import {
 import { recordAcceptance, validAcceptance } from '../../src/lib/server/nda/acceptance';
 import { seedAgreement, seedRequester } from '../setup/fixtures';
 
-/**
- * Per-company acceptance widens coverage to colleagues only at a domain an
- * unconditional rule matches. Everywhere else each person must accept — and a
- * person who did accept is covered by their own signature, whichever scope the
- * operator chose.
- */
-
 const LOCALES = ['de', 'en'];
 
 let db: Db;
@@ -47,7 +40,6 @@ afterAll(async () => {
 });
 
 it('under domain scope, a person at a domain no rule matches is covered by their own acceptance', async () => {
-	// No access rule names this domain: a staff-approved requester's company.
 	const domain = `unruled-${randomUUID().slice(0, 8)}.example`;
 	requesterId = await seedRequester(db, { email: `signatory@${domain}` });
 
@@ -61,7 +53,6 @@ it('under domain scope, a person at a domain no rule matches is covered by their
 		locales: LOCALES
 	});
 
-	// The control: under person scope the acceptance covers them.
 	expect(
 		await validAcceptance(db, {
 			requesterId,
@@ -72,7 +63,6 @@ it('under domain scope, a person at a domain no rule matches is covered by their
 		})
 	).not.toBeNull();
 
-	// Switching to per-company acceptance must not take that away.
 	expect(
 		await validAcceptance(db, {
 			requesterId,

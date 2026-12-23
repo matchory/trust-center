@@ -12,10 +12,7 @@ import { queuedMailCleanup } from '../helpers/db';
 let db: Db;
 let close: () => Promise<void>;
 
-// Only the requesters this file mints. `magic_link.requester_id` references
-// them, so links go first; audit rows cannot be deleted at all (the append-only
-// triggers, drizzle/0003-0004), which is why nothing here asserts on a global
-// event count.
+// Links first: `magic_link.requester_id` references the requesters.
 const createdRequesterIds: string[] = [];
 let cleanUpMail: () => Promise<void>;
 
@@ -58,8 +55,6 @@ describe('requestSignInLink', () => {
 		expect(issued).not.toBeNull();
 		expect(issued?.requesterId).toBe(person.id);
 
-		// The point of the whole item: the token has to be one the existing
-		// consuming path accepts, not merely a row in a table.
 		const consumed = await consumeSignInLink(db, {
 			token: issued!.token,
 			ip: null,
@@ -68,8 +63,6 @@ describe('requestSignInLink', () => {
 		expect(consumed?.requesterId).toBe(person.id);
 	});
 
-	// Enumeration resistance lives in the route's response, but it rests on this:
-	// an unknown address must leave no trace to time or to observe.
 	it('returns nothing for an address it does not know, and writes no link', async () => {
 		const before = await db.select({ id: magicLink.id }).from(magicLink);
 
@@ -126,13 +119,8 @@ describe('requestSignInLink', () => {
 
 		expect(events).toHaveLength(1);
 		const event = events[0];
-		// `system`, not `requester`: nobody has proven control of that mailbox yet.
-		// The same reasoning `access_request.submitted` uses.
 		expect(event?.actorType).toBe('system');
 		expect(event?.ip).toBe('198.51.100.7');
-		// Spec §10 confines requester personal data to ip, ua and actor_id — the
-		// three columns erasure can clear. An address in `meta` would be published
-		// to every activity:read consumer and unreachable by the erasure path.
 		expect(JSON.stringify(event?.meta ?? {})).not.toContain(person.email);
 	});
 

@@ -10,10 +10,7 @@ function logged(spy: ReturnType<typeof vi.spyOn>): Record<string, unknown> {
 }
 
 describe('handleError', () => {
-	// `error(...)` calls reach this hook as well. Those are answers the app
-	// chose, not faults: returning a body would replace the one the call
-	// site wrote, `code: 'search-throttled'` included, and logging them would put
-	// every throttled search in the error log.
+	// A chosen answer, not a fault: returning a body here would replace the one the call site wrote.
 	it('leaves an app error alone: no log line, no replacement body', async () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -60,8 +57,7 @@ describe('handleError', () => {
 			event: fakeEvent('/de/nowhere')
 		});
 
-		// The route id is null for an unmatched path, so the path is what names
-		// the request in the log.
+		// The route id is null for an unmatched path, so the path has to name the request.
 		expect(errors).not.toHaveBeenCalled();
 		expect(logged(spy)).toMatchObject({
 			level: 'info',
@@ -73,7 +69,6 @@ describe('handleError', () => {
 		expect(result).toHaveProperty('id');
 	});
 
-	// A framework error at 500 or above is the server's fault and stays an error.
 	it('keeps a framework 5xx in the error log', async () => {
 		const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 

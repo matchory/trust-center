@@ -2,16 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-/**
- * A route that writes and then records the write runs two statements, and the
- * second can fail after the first committed: a change stands with nothing in the
- * append-only log to say who made it, or an event describes a change that never
- * happened. So the console and portal routes record no event of their own; the
- * library function that writes records it in the same transaction, and the
- * route only parses and maps errors.
- *
- * Each exception below names why it is one.
- */
+/** The library function that writes records its event, in the same transaction. */
 const ROOTS = ['src/routes/(admin)', 'src/routes/(portal)'];
 
 const EXCEPTIONS: Record<string, string> = {

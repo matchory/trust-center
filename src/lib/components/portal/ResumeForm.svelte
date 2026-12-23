@@ -8,31 +8,38 @@
 
 	let {
 		refusedField,
+		introduced = false,
 		class: className = ''
 	}: {
-		/** The `resumeField` of a refused submission: `email` or `throttled`. */
 		refusedField: string | null;
+		introduced?: boolean;
 		class?: string;
 	} = $props();
 
 	const id = $props.id();
 </script>
 
-<!-- `id="resume"` is what "Email me a new link" points at, so the form is
-     reached by an in-page anchor and needs no script to open. The action
-     carries the same fragment: without script the response lands back on the
-     form, where a refusal is shown. -->
 <section
 	id="resume"
 	aria-labelledby="{id}-title"
 	class="grid scroll-mt-8 gap-4{className ? ` ${className}` : ''}"
 >
-	<div>
-		<h2 id="{id}-title" class="p-group">{m.portal_request_resume_title()}</h2>
-		<p class="mt-1 max-w-[62ch] p-small text-ink-muted">{m.portal_request_resume_intro()}</p>
-	</div>
+	{#if introduced}
+		<h2 id="{id}-title" class="sr-only">{m.portal_request_resume_title()}</h2>
+	{:else}
+		<div>
+			<h2 id="{id}-title" class="p-group">{m.portal_request_resume_title()}</h2>
+			<p class="mt-1 max-w-[62ch] p-small text-ink-muted">{m.portal_request_resume_intro()}</p>
+		</div>
+	{/if}
 
-	<form method="POST" action="?/resume#resume" use:enhance class="grid max-w-[420px] gap-4">
+	<!-- With `resume`: a refusal would otherwise redraw the page with the request form on top. -->
+	<form
+		method="POST"
+		action="?/resume{introduced ? '&resume=1' : ''}#resume"
+		use:enhance
+		class="grid max-w-[420px] gap-4"
+	>
 		<PortalField
 			label={m.resume_email()}
 			error={refusedField === 'email' ? m.resume_error_email() : null}

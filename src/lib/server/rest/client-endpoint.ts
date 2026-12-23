@@ -3,25 +3,19 @@ import type { Scope } from '../../scopes';
 import { recordEvent } from '../audit/index';
 import type { Db } from '../db';
 import { getDb } from '../db/instance';
-import type { ServiceCaller } from '../oauth/tokens';
-import { authenticateApi } from './authenticate';
+import { authenticateAgent } from '../http/agent-auth';
+import type { ServiceCaller } from '../service-principals/tokens';
 import { routeProblem, scopeProblem } from './problem';
-import { insufficientScope, problemResponse } from './respond';
+import { agentRefused, insufficientScope, problemResponse } from './respond';
 
-/**
- * An endpoint for API clients alone: the activity feed and facts. Not
- * operations, because those have nothing to do with access and facts feed
- * access rules. A person's agent is refused: these scopes are granted to a
- * client, and no person's role stands for them.
- */
 export async function clientEndpoint(
 	event: RequestEvent,
 	scope: Scope,
 	handle: (db: Db, client: ServiceCaller) => Promise<Response>
 ): Promise<Response> {
 	const db = getDb();
-	const authenticated = await authenticateApi(db, event);
-	if (authenticated instanceof Response) return authenticated;
+	const authenticated = await authenticateAgent(event, 'api');
+	if ('refused' in authenticated) return agentRefused(authenticated);
 
 	const { who, caller } = authenticated;
 	if (who.kind !== 'service') {

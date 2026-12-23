@@ -1,134 +1,204 @@
 <script lang="ts">
-	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
-	import SlugField from '#lib/components/admin/SlugField.svelte';
+	import {
+		agreementState,
+		nextVersionNumber,
+		versionStanding,
+		versionToCopy
+	} from '#lib/admin/agreements.ts';
+	import { slugError, textError, translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { enhance } from '$app/forms';
-	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
-	import Badge from '#lib/components/ui/Badge.svelte';
+	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { TRANSLATION_MAX } from '#lib/bounds.ts';
+	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
+	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
+	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
+	import AgreementVersionBadge from '#lib/components/admin/AgreementVersionBadge.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
-	import Textarea from '#lib/components/ui/Textarea.svelte';
-	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
-	import PageHeader from '#lib/components/ui/PageHeader.svelte';
-	import { localizePath } from '#lib/i18n/locale.ts';
+	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import { languageList, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	const formId = 'agreement-form';
+	let dirty = $state(false);
+	const hintId = $props.id();
+
+	const template = $derived(data.template);
+	const everPublished = $derived(template.versions.some((version) => version.effectiveFrom));
+	const contentState = $derived(agreementState(template.effectiveVersionNumber, everPublished));
+	const source = $derived(versionToCopy(template.versions, template.effectiveVersionNumber));
+	const nextVersion = $derived(nextVersionNumber(template.versions));
+
+	const sentence = $derived.by(() => {
+		if (template.effectiveVersionNumber !== null) {
+			return m.admin_agreement_rail_in_force({ version: template.effectiveVersionNumber });
+		}
+		if (template.blockedLocales.length > 0) {
+			return m.admin_agreement_rail_blocked({
+				languages: languageList(template.blockedLocales, data.locale)
+			});
+		}
+		return m.admin_agreement_no_effective_version();
+	});
+
+	const fieldLabels = $derived({
+		slug: m.admin_agreement_identifier(),
+		...translatedLabels(data.locales, {
+			name: m.admin_agreement_name(),
+			description: m.admin_agreement_description()
+		})
+	});
+
+	const slugRefused = $derived(slugError(form, m.admin_error_slug()));
 </script>
 
-<PageHeader
-	title={nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug}
-	back={{ href: localizePath('/admin/agreements', data.locale), label: m.nav_agreements() }}
-/>
-
-<!-- Any of the page's forms refused because the agreement changed since this
-     page loaded: a person's edit, or their agent's, landed first. -->
 <StaleNotice {form} />
 
-<section class="mb-8">
-	<Panel>
-		<div class="text-sm">
-			{#if data.template.effectiveVersionNumber !== null}
-				<Badge tone="ok" data-testid="agreement-effective-version">
-					{m.admin_agreement_effective({ version: data.template.effectiveVersionNumber })}
-				</Badge>
-			{:else}
-				<Badge tone="warn" data-testid="agreement-no-effective-version">
-					{m.admin_agreement_no_effective_version()}
-				</Badge>
-				{#if data.template.blockedLocales.length > 0}
-					<p class="mt-1 text-ink-muted">
-						{m.admin_agreement_blocked_locales({
-							locales: data.template.blockedLocales.join(', ')
-						})}
+<EditorShell
+	title={nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
+	state={contentState}
+	stateLabel={contentState === 'hidden' ? m.admin_agreement_state_not_in_force() : null}
+	meta={null}
+	portalHref={null}
+	{formId}
+	action="?/save"
+	version={template.updatedAt}
+	{fieldLabels}
+	saveLabel={m.admin_save()}
+	bind:dirty
+>
+	{#snippet main()}
+		<LocaleTabs
+			locales={data.locales}
+			initial={data.locale}
+			refused={form}
+			completeness={(locale) => completeness({ name: template.names[locale] }, ['name'])}
+		>
+			{#snippet children(locale)}
+				<div class="grid gap-3">
+					<Field
+						label={m.admin_agreement_name()}
+						error={translationError(form, 'name', locale)}
+						errorTestId="agreement-name-error-{locale}"
+					>
+						<Input
+							data-testid="agreement-name-{locale}"
+							name="name.{locale}"
+							maxlength={TRANSLATION_MAX}
+							value={template.names[locale] ?? ''}
+							placeholder={m.admin_placeholder_agreement_name()}
+						/>
+					</Field>
+					<Field
+						label={m.admin_agreement_description()}
+						hint={m.admin_agreement_description_hint()}
+						error={form?.locale === locale
+							? textError(form, 'description', { max: TRANSLATION_MAX, required: false })
+							: null}
+					>
+						<Textarea
+							data-testid="agreement-description-{locale}"
+							name="description.{locale}"
+							rows={3}
+							maxlength={TRANSLATION_MAX}
+							value={template.descriptions[locale] ?? ''}
+						/>
+					</Field>
+				</div>
+			{/snippet}
+		</LocaleTabs>
+	{/snippet}
+
+	{#snippet rail()}
+		<Panel title={m.admin_agreement_versions()}>
+			<div class="grid gap-3 text-sm">
+				<p data-testid="agreement-state-sentence">{sentence}</p>
+
+				{#if template.versions.length > 0}
+					<ul class="grid gap-2" data-testid="agreement-versions">
+						{#each template.versions as version (version.id)}
+							<li class="flex flex-wrap items-center gap-2">
+								<a
+									href={localizePath(
+										`/admin/agreements/${template.id}/versions/${version.id}`,
+										data.locale
+									)}
+									data-testid="version-{version.version}"
+									class="font-medium underline underline-offset-4"
+								>
+									{m.admin_agreement_version_heading({ version: version.version })}
+								</a>
+								<AgreementVersionBadge
+									standing={versionStanding(version, template.effectiveVersionNumber)}
+								/>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<p data-testid="agreement-versions-empty" class="text-ink-muted">
+						{m.admin_agreement_versions_empty()}
 					</p>
 				{/if}
-			{/if}
-		</div>
-	</Panel>
-</section>
 
-<form method="POST" action="?/saveMeta" use:enhance={guardSubmit} class="mb-8 grid gap-3">
-	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
-	<Panel>
-		<div class="grid gap-3">
-			<SlugField value={data.template.slug} {form} required />
-			<Button class="justify-self-start">{m.admin_save()}</Button>
-		</div>
-	</Panel>
-</form>
-
-<form method="POST" action="?/saveTranslations" use:enhance={guardSubmit} class="mb-8 grid gap-3">
-	<input type="hidden" name="expectedUpdatedAt" value={data.template.updatedAt.toISOString()} />
-	<Panel>
-		<div class="grid gap-3">
-			{#each data.locales as locale (locale)}
-				<Field label={`${m.admin_agreement_name()} (${locale})`}>
-					<Input
-						data-testid="agreement-name-{locale}"
-						name="name.{locale}"
-						value={data.template.names[locale] ?? ''}
-						placeholder={m.admin_not_translated()}
-					/>
-				</Field>
-				<!-- Under the name: a description needs one, so its locale is refused, not dropped. -->
-				{#if form?.field === 'name' && form?.locale === locale}
-					<p data-testid="agreement-name-required-{locale}" class="text-sm text-danger">
-						{m.admin_error_required()}
-					</p>
-				{/if}
-				<Field label={`${m.admin_agreement_description()} (${locale})`}>
-					<Textarea
-						data-testid="agreement-description-{locale}"
-						name="description.{locale}"
-						rows={2}
-						value={data.template.descriptions[locale] ?? ''}
-					/>
-				</Field>
-			{/each}
-			<Button data-testid="agreement-save-translations" class="justify-self-start">
-				{m.admin_save()}
-			</Button>
-		</div>
-	</Panel>
-</form>
-
-<section class="mb-8">
-	<Panel title={m.admin_agreement_versions()}>
-		{#snippet actions()}
-			<form method="POST" action="?/createVersion" use:enhance={guardSubmit}>
-				<Button data-testid="agreement-new-version">
-					{m.admin_agreement_new_version()}
-				</Button>
-			</form>
-		{/snippet}
-		{#if data.template.versions.length > 0}
-			<ul class="divide-y text-sm">
-				{#each data.template.versions as version (version.id)}
-					<li class="flex flex-wrap items-center gap-3 py-2">
-						<a
-							href={localizePath(
-								`/admin/agreements/${data.template.id}/versions/${version.id}`,
-								data.locale
-							)}
-							data-testid="version-{version.version}"
-							class="font-mono underline underline-offset-4"
-						>
-							v{version.version}
-						</a>
-						<span class="text-ink-muted">{version.locales.join(', ') || '—'}</span>
-						{#if version.retiredAt}
-							<Badge tone="neutral">{m.admin_agreement_retired()}</Badge>
-						{:else if version.effectiveFrom}
-							<Badge tone="ok">{m.admin_agreement_effective({ version: version.version })}</Badge>
-						{:else}
-							<Badge tone="warn">{m.admin_agreement_draft()}</Badge>
+				<ConfirmAction
+					action="?/createVersion"
+					testId="agreement-new-version"
+					tone="neutral"
+					label={m.admin_agreement_new_version()}
+					sentence={source
+						? m.admin_agreement_new_version_copy_confirm({
+								version: nextVersion,
+								from: source.version
+							})
+						: m.admin_agreement_new_version_confirm({ version: nextVersion })}
+					disabled={dirty}
+					describedBy={dirty ? hintId : undefined}
+				>
+					{#snippet fields()}
+						{#if source}
+							<input type="hidden" name="copyFrom" value={source.id} />
 						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</Panel>
-</section>
+					{/snippet}
+				</ConfirmAction>
+				{#if dirty}
+					<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
+				{/if}
+			</div>
+		</Panel>
+
+		<Panel title={m.admin_agreement_identifier()}>
+			<div class="grid gap-3 text-sm">
+				<p class="font-mono wrap-anywhere text-ink" data-testid="agreement-identifier">
+					{template.slug}
+				</p>
+				<details open={slugRefused !== null}>
+					<summary data-testid="identifier-edit" class="cursor-pointer text-accent">
+						{m.admin_agreement_identifier_change()}
+					</summary>
+					<div class="mt-3">
+						<Field
+							label={m.admin_agreement_identifier()}
+							hint={m.admin_agreement_identifier_hint()}
+							error={slugRefused}
+							errorTestId="error-slug"
+						>
+							<Input name="slug" form={formId} value={template.slug} required class="font-mono" />
+						</Field>
+					</div>
+				</details>
+			</div>
+		</Panel>
+
+		<HistoryPanel entries={data.history} subject={{ type: 'nda_template', id: template.id }} />
+
+		<p class="text-sm text-ink-muted" data-testid="agreement-not-deleted">
+			{m.admin_agreement_not_deleted()}
+		</p>
+	{/snippet}
+</EditorShell>

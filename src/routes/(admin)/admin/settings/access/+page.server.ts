@@ -6,6 +6,7 @@ import { getAccessSettings, saveAccessSettings } from '#lib/server/access/settin
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { ACCEPTANCE_SCOPES } from '#lib/server/nda/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -34,7 +35,6 @@ const templateIdField = z.preprocess(
 	z.string().uuid().nullable()
 );
 const scopeField = z.enum(ACCEPTANCE_SCOPES);
-// An empty choice is "no stated time", which is a value and not a missing field.
 const responseTimeField = z.preprocess(
 	(value) => (value === '' ? null : value),
 	z.coerce.number().pipe(responseTimeSchema).nullable()
@@ -42,7 +42,7 @@ const responseTimeField = z.preprocess(
 
 export const actions: Actions = {
 	default: async (event) => {
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 
 		const grantDefaultDays = days.safeParse(form.get('grantDefaultDays'));
 		if (!grantDefaultDays.success)
@@ -71,7 +71,6 @@ export const actions: Actions = {
 				acceptanceScope: parsedScope.data,
 				acceptanceDueDays: parsedDueDays.data,
 				responseTimeDays: parsedResponseTime.data,
-				// A checkbox posts nothing when it is clear, so absence is the value.
 				refusesPersonalEmail: form.has('refusesPersonalEmail')
 			},
 			staffAct(event)

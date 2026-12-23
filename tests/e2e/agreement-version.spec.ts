@@ -16,10 +16,6 @@ if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 }
 
-// The page checks that the requester owes the agreement in its URL; the version
-// arrives in the form. A version of another agreement must not be signed on the
-// strength of that check.
-
 let db: Db;
 let closeDb: () => Promise<void>;
 const templateIds: string[] = [];
@@ -30,8 +26,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-	// Requesters first: their grants and acceptances cascade, and a version is
-	// RESTRICT while either still points at its template.
+	// Requesters first: a template still required or accepted is RESTRICT.
 	if (requesterIds.length > 0)
 		await db.delete(requester).where(inArray(requester.id, requesterIds));
 	if (templateIds.length > 0) {

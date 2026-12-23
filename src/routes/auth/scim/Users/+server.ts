@@ -11,10 +11,6 @@ import { readJson, scim } from '#lib/server/scim/route.ts';
 import { createScimUser, listScimUsers, toResource } from '#lib/server/scim/users.ts';
 import type { RequestHandler } from './$types';
 
-/**
- * Before creating a user, IdP clients ask whether one exists with
- * `filter=userName eq "…"` (Entra ID) or page through the whole list (Okta).
- */
 export const GET: RequestHandler = (event) =>
 	scim(event, async () => {
 		const filter = parseFilter(event.url.searchParams.get('filter'));

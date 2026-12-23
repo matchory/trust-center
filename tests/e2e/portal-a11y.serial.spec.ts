@@ -44,32 +44,22 @@ let postureIds: string[] = [];
 let holder: AccessSeed | undefined;
 let nobody: AccessSeed | undefined;
 
-// Every address a case types or seeds carries this, so afterAll removes exactly
-// this file's requests, subscriptions and mail. One address per case, because
-// the request and subscribe limiters count per address as well as per client.
+// On every address used here, so `afterAll` removes only this file's rows. One per case: the
+// limiters count per address too.
 const RUN = randomUUID().slice(0, 8);
 let issued = 0;
 const address = (kind: string) => `a11y-${RUN}-${kind}-${issued++}@acme.example`;
 
-// The branding setting is global, so the whole file runs in one worker, in
-// order: the default-theme cases first, then the fixture theme, which is reset
-// whether or not they pass.
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
-	// Pages with something on them: an empty one passes axe trivially.
 	seed = await seedPortal(db);
-	// Every kind of row the home page's panel can draw, so axe judges all of them.
 	postureIds = (await seedPostureStatements(db, seed)).ids;
-	// A control that cites a document, so the Evidence column and its links exist
-	// for axe to judge; the group's second control cites nothing.
 	await db.insert(controlEvidence).values({
 		controlId: seed.controlGroups[0]!.controls[0]!.id,
 		documentId: seed.documents.public.id
 	});
-	// Both registers and the external link: one subprocessor has ended, one
-	// carries an agreement. The rows go with the seed.
 	await db
 		.update(subprocessor)
 		.set({ endedAt: new Date(Date.now() - 10 * 86_400_000) })
@@ -78,17 +68,13 @@ test.beforeAll(async () => {
 		.update(subprocessor)
 		.set({ dpaUrl: 'https://nordhost.example/dpa' })
 		.where(eq(subprocessor.id, seed.subprocessors[0]!.id));
-	// Ready and waiting rows, the notice, "Download all"; and a requester with nothing.
 	holder = await seedAccess(db, { ready: 2, waiting: 1 });
 	nobody = await seedAccess(db, { ready: 0, waiting: 0 });
 });
 
-// Each step runs whatever the one before it did: a reset that throws must not
-// leave the seed behind, nor the connection open.
 test.afterAll(async () => {
 	try {
-		// Topics go with a subscription (cascade). Requests before the seed: a
-		// request's scope names a seeded document.
+		// Requests before the seed: a request's scope names a seeded document.
 		await db.delete(subscription).where(like(subscription.email, `a11y-${RUN}-%`));
 		await db.delete(accessRequest).where(like(accessRequest.submittedEmail, `a11y-${RUN}-%`));
 		await db.delete(outboundEmail).where(like(outboundEmail.to, `a11y-${RUN}-%`));
@@ -108,11 +94,6 @@ test.afterAll(async () => {
 	}
 });
 
-/**
- * Proves the emulated scheme reached the page before axe judges it: the shell's
- * ground must be that scheme's canvas token. Without this a dark case that
- * silently rendered light would pass as a dark result.
- */
 async function expectScheme(page: Page, scheme: Scheme) {
 	expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(
 		scheme === 'dark'
@@ -129,12 +110,6 @@ async function expectScheme(page: Page, scheme: Scheme) {
 	expect(actual).toBe(expected);
 }
 
-/**
- * Proves the theme axe is about to judge is the one the case names: the
- * fixture's logo and uploaded face, or the product's name in text and its own
- * typeface. A fixture case that rendered the default would otherwise pass as a
- * fixture result.
- */
 async function expectTheme(page: Page, theme: Theme) {
 	const family = await page
 		.locator('.portal-shell')
@@ -156,13 +131,6 @@ interface Visit {
 	locale: Locale;
 }
 
-/**
- * The matrix, one row per route and state. `visit` brings the page into the
- * state and asserts something that only that state shows; the loop below adds
- * the theme, the scheme and axe. `locales` defaults to English; German is
- * judged for the two pages a German visitor lands on and fills in.
- */
-/** What a case changed and must put back, run whether or not axe passed. */
 type Undo = () => Promise<void>;
 
 const CASES: {
@@ -173,7 +141,6 @@ const CASES: {
 	{
 		name: 'home',
 		locales: ['en', 'de'],
-		// The last block on the page, so everything above it has rendered too.
 		visit: async ({ page, locale }) => {
 			await page.goto(`/${locale}`);
 			await expect(page.getByTestId('home-updates')).toBeVisible();
@@ -188,7 +155,6 @@ const CASES: {
 		}
 	},
 	{
-		// The filter row is part of what axe judges here: a current link and two quiet ones.
 		name: 'documents with a filter',
 		visit: async ({ page }) => {
 			await page.goto('/en/documents?access=request&access=nda');
@@ -213,7 +179,6 @@ const CASES: {
 		}
 	},
 	{
-		// The fragment opens the second answer, so axe judges an open disclosure too.
 		name: 'questions, one open',
 		visit: async ({ page }) => {
 			await page.goto(`/en/faq#question-${seed!.answers.publicSlugs[1]}`);
@@ -241,7 +206,6 @@ const CASES: {
 			await page.locator('form').evaluate((form) => ((form as HTMLFormElement).noValidate = true));
 			await page.getByTestId('subscribe-email').fill('not-an-email');
 			await page.getByTestId('subscribe-submit').click();
-			// The refusal has arrived before axe judges the page that shows it.
 			await expect(page.getByTestId('subscribe-email')).toHaveAccessibleDescription(
 				/valid email address/
 			);
@@ -325,7 +289,6 @@ const CASES: {
 		}
 	},
 	{
-		// Arrives with a document chosen, so the selected card is judged too.
 		name: 'request',
 		locales: ['en', 'de'],
 		visit: async ({ page, locale }) => {
@@ -338,7 +301,6 @@ const CASES: {
 		name: 'request, refused',
 		visit: async ({ page }) => {
 			await page.goto('/en/request');
-			// An address the server refuses, past the browser's own check.
 			await page.locator('form[action="?/request"]').evaluate((form) => {
 				(form as HTMLFormElement).noValidate = true;
 			});
@@ -425,7 +387,6 @@ const CASES: {
 		}
 	},
 	{
-		// The root error page: an address no route matches, outside the portal layout.
 		name: 'an address that matches nothing',
 		visit: async ({ page }) => {
 			const response = await page.goto('/en/this-page-does-not-exist');
@@ -434,10 +395,7 @@ const CASES: {
 		}
 	},
 	{
-		// The portal's own error page answers for a section with nothing published
-		// (spec §6.1), so the seeded answers are hidden for the length of the case.
-		// A URL no route matches is not this page: SvelteKit's bare default answers
-		// it, which the findings document files.
+		// The answers are hidden, since only an empty section shows the portal's own error page.
 		name: 'not found',
 		visit: async ({ page }) => {
 			const ids = seed!.answers.publicIds;
@@ -458,7 +416,6 @@ const CASES: {
 	}
 ];
 
-/** A confirmed subscription of its own, so unsubscribing in one case spends nothing another needs. */
 async function confirmedSubscription(): Promise<string> {
 	const token = `a11y-manage-${randomUUID()}`;
 	const [row] = await db
@@ -533,14 +490,17 @@ test.describe('the fixture theme itself', () => {
 
 	test('resetTheme takes the typeface away again', async ({ request }) => {
 		await resetTheme(db);
-		const css = await (await request.get('/branding.css')).text();
+		const response = await request.get('/branding.css');
+		expect(response.status()).toBe(200);
+		const css = await response.text();
+		// The ramp is emitted for every theme, so this tells a served stylesheet
+		// from an empty or error body that would also lack the typeface.
+		expect(css).toContain(':root:root');
 		expect(css).not.toContain('@font-face');
 	});
 });
 
 test('cleanupPortal removes every row seedPortal wrote', async () => {
-	// A seed of its own, so the shared one stays available to the cases above
-	// regardless of how Playwright orders a retry.
 	const own = await seedPortal(db, { documents: 2 });
 	expect(own.extraDocuments).toHaveLength(2);
 	const ids = own.certifications.map((item) => item.id);
@@ -556,7 +516,6 @@ test('cleanupPortal removes every row seedPortal wrote', async () => {
 
 	await cleanupPortal(db, own);
 	expect(await count()).toBe(0);
-	// Not unused: proves the other seed's rows survived a neighbouring cleanup.
 	expect(
 		await db
 			.select({ id: certification.id })

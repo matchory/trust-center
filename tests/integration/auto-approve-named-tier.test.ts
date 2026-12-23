@@ -23,12 +23,6 @@ import { seedAgreement, seedDocument, seedRule } from '../setup/fixtures';
 import { useTestConfig } from '../helpers/config';
 import { queuedMailCleanup } from '../helpers/db';
 
-/**
- * An auto-approve rule names the tiers a pattern match may hand out. A request
- * that *names* a document above those tiers must not come away holding it:
- * the person naming it is the unvetted requester, not staff.
- */
-
 const LOCALES = ['de', 'en'];
 const suffix = randomUUID().slice(0, 8);
 const DOMAIN = `named-${suffix}.example`;
@@ -103,9 +97,6 @@ it('a request-tier auto-approval does not hand out an nda-tier document the requ
 	if (!outcome.ok) throw new Error('verification failed');
 	requesterIds.push(outcome.requesterId);
 
-	// Either fix is acceptable: the named document is left out of the grant, or
-	// the request goes to a person. What must not exist is a rule-minted grant
-	// that covers it.
 	const covering = await db
 		.select({ grantId: accessGrantDocument.grantId })
 		.from(accessGrantDocument)
@@ -118,8 +109,6 @@ it('a request-tier auto-approval does not hand out an nda-tier document the requ
 		);
 	expect.soft(covering).toEqual([]);
 
-	// And the agreement step cannot finish the job: whatever the acceptance
-	// route allows, accepting the default agreement must not open the document.
 	try {
 		await recordAcceptance(db, {
 			requesterId: outcome.requesterId,

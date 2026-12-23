@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
-/** Stored as names, so they are permanent once written. */
+/** Stored as names, so permanent. */
 export const REVIEW_TYPES = [
 	'answers',
 	'controls',
@@ -20,10 +20,7 @@ export const REVIEW_SETTING_KEY = 'agents.review';
 
 const stored = z.array(z.enum(REVIEW_TYPES));
 
-/**
- * Read per call, never cached, so every replica acts on a change at once. A
- * malformed row reads as none rather than failing every agent call.
- */
+/** Never cached, so every replica acts on a change at once. */
 export async function reviewedTypes(db: Db): Promise<ReviewType[]> {
 	const [row] = await db
 		.select({ value: setting.value })

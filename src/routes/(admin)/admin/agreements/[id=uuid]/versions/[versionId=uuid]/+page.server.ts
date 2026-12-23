@@ -1,7 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { parseAgreementBody } from '#lib/markdown/subset.ts';
+import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplateBody, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
@@ -22,93 +22,99 @@ import {
 	readUpload,
 	UploadRejected
 } from '#lib/server/upload.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
+import { nameOf } from '#lib/admin/names.ts';
+import { m } from '#lib/paraglide/messages.js';
 
-export const load: PageServerLoad = async ({ params }) => {
+export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
-	const template = await getTemplate(db, params.id, getConfig().locales);
+	const [template, rows, history] = await Promise.all([
+		getTemplate(db, params.id, getConfig().locales),
+		db.select().from(ndaTemplateBody).where(eq(ndaTemplateBody.versionId, params.versionId)),
+		subjectHistory(db, 'nda_template_version', params.versionId)
+	]);
 	if (!template) error(404, 'Agreement not found');
 
 	const version = template.versions.find((entry) => entry.id === params.versionId);
 	if (!version) error(404, 'Version not found');
 
-	const rows = await db
-		.select()
-		.from(ndaTemplateBody)
-		.where(eq(ndaTemplateBody.versionId, params.versionId));
+	const bodies = Object.fromEntries(rows.map((row) => [row.locale, row.bodyMd]));
 
-	// Parsed on the server and shipped as an AST, so the preview and the
-	// click-through are the same tree and not two parsers that agree today.
-	const bodies = Object.fromEntries(
-		rows.map((row) => [row.locale, { bodyMd: row.bodyMd, root: parseAgreementBody(row.bodyMd) }])
-	);
+	const breadcrumb = [
+		{
+			label: nameOf(template.names, locals.locale, getConfig().defaultLocale) ?? template.slug,
+			path: `/admin/agreements/${template.id}`
+		},
+		{ label: m.admin_agreement_version_heading({ version: version.version }) }
+	];
 
-	return { template, version, bodies, locales: getConfig().locales };
+	return {
+		template,
+		version,
+		bodies,
+		locales: getConfig().locales,
+		breadcrumb,
+		maxUploadMb: Math.floor(getConfig().maxUploadBytes / (1024 * 1024)),
+		maxPdfPages: getConfig().maxPdfPages,
+		history
+	};
 };
 
-/**
- * The version page's refusals as it has always read them: the reason in
- * `message` (`immutable`, `incomplete`, a node type), where the default
- * mapping says only `precondition`. The node type is the one `invalid` the
- * page names, with a text past `AGREEMENT_BODY_MAX`, which the input's schema
- * refuses on `bodies.<locale>` and the page shows under the body as
- * `too-long`; any other is the default mapping's.
- */
 function asTheVersionPageReadsIt(cause: OpError) {
 	if (!cause.field) return;
 	const [field, locale] = cause.field.split('.');
 	if (cause.code === 'invalid' && cause.reason === 'too_long' && field === 'bodies' && locale) {
 		return fail<AdminActionFailure>(400, { field: 'body', locale, message: 'too-long' });
 	}
+	if (cause.reason === 'not_removable') return;
 	if (cause.code === 'precondition' || (cause.code === 'invalid' && cause.field === 'body')) {
 		return fail<AdminActionFailure>(cause.code === 'invalid' ? 400 : 409, {
 			field: cause.field,
+			...(cause.locale !== undefined && { locale: cause.locale }),
 			message: cause.detail
 		});
 	}
 }
 
-// Every write is an operation (operations spec §Transports): the checks,
-// transaction and audit event are the ones an agent's MCP call runs. `import`
-// writes nothing, so it stays the route's own.
 export const actions: Actions = {
-	saveBody: formAction(setAgreementBody, {
-		read: (form, event) => ({
-			versionId: event.params.versionId,
-			expectedUpdatedAt: form.get('expectedUpdatedAt'),
-			bodies: Object.fromEntries(
-				getConfig().locales.map((locale) => [locale, String(form.get(`body.${locale}`) ?? '')])
-			)
-		}),
+	save: formAction(setAgreementBody, {
+		read: (form, event) => {
+			const { locales } = getConfig();
+			if (!locales.some((locale) => form.has(`body.${locale}`))) error(400, 'No text submitted');
+			return {
+				versionId: event.params.versionId,
+				expectedUpdatedAt: form.get('expectedUpdatedAt'),
+				bodies: Object.fromEntries(
+					// One not posted is left out: sent empty, it would be refused as a cleared text.
+					locales
+						.filter((locale) => form.has(`body.${locale}`))
+						.map((locale) => [locale, String(form.get(`body.${locale}`))])
+				)
+			};
+		},
 		onFailure: asTheVersionPageReadsIt,
 		fallbackField: 'body'
 	}),
 
-	/**
-	 * §5.5: extract and hand back, never write. `?/saveBody` stays the only
-	 * writer, which is what keeps this phase from minting an audit action name
-	 * for a step whose whole purpose is to be reviewed before it counts (P3.22)
-	 * — and names are permanent once written.
-	 */
+	/** Returns the text for review and writes nothing: `save` is the only writer. */
 	import: async (event) => {
 		const db = getDb();
-		const form = await event.request.formData();
+		const form = await readForm(event.request);
 		const locale = String(form.get('locale') ?? '');
 
 		if (!getConfig().locales.includes(locale)) {
 			return fail<AdminActionFailure>(400, { field: 'import', message: 'locale' });
 		}
 
-		// A version somebody has accepted is immutable, so offering to replace
-		// its body would be offering something the save would then refuse.
 		const [version] = await db
-			.select({ firstAcceptedAt: ndaTemplateVersion.firstAcceptedAt })
+			.select({ effectiveFrom: ndaTemplateVersion.effectiveFrom })
 			.from(ndaTemplateVersion)
 			.where(eq(ndaTemplateVersion.id, event.params.versionId))
 			.limit(1);
 
-		if (version?.firstAcceptedAt) {
-			return fail<AdminActionFailure>(409, { field: 'import', message: 'immutable' });
+		if (version?.effectiveFrom) {
+			return fail<AdminActionFailure>(409, { field: 'import', locale, message: 'published' });
 		}
 
 		try {
@@ -117,15 +123,9 @@ export const actions: Actions = {
 				allowedTypes: IMPORT_TYPES
 			});
 
-			// The same bound the documents route applies, for the same reason:
-			// parsing a thousand-page PDF is what the page cap limits, and this
-			// is the second route that reads one.
 			if (upload.contentType === 'application/pdf') {
-				// The count itself is discarded: a template version has no column for
-				// it, and this route wants only the cap.
 				const bound = pdfInflatedMax(getConfig().maxUploadBytes);
 				await readPdfPageCount(upload.bytes, getConfig().maxPdfPages, bound);
-				// pdfjs reads it next, for the text.
 				await assertPdfjsWithinBounds(upload.bytes, bound);
 			}
 
@@ -133,18 +133,15 @@ export const actions: Actions = {
 			return { imported: { locale, ...imported } };
 		} catch (cause) {
 			if (cause instanceof PdfHasNoText) {
-				return fail<AdminActionFailure>(400, { field: 'import', message: 'no-text' });
+				return fail<AdminActionFailure>(400, { field: 'import', locale, message: 'no-text' });
 			}
 			if (cause instanceof UploadRejected) {
-				return fail<AdminActionFailure>(400, { field: 'import', message: cause.message });
+				return fail<AdminActionFailure>(400, { field: 'import', locale, message: cause.reason });
 			}
 			throw cause;
 		}
 	},
 
-	// The version the page loaded, as the body's save sends it: publishing or
-	// retiring a version somebody changed since is refused as stale. A form
-	// without the field (an older tab) runs unchecked, as it always has.
 	publish: formAction(publishAgreementVersion, {
 		read: (form, event) => ({
 			versionId: event.params.versionId,
@@ -154,15 +151,7 @@ export const actions: Actions = {
 		fallbackField: 'publish'
 	}),
 
-	/**
-	 * Sets `nda_template_version.retired_at`, the column `effectiveVersion` and
-	 * the blocked-grant reading filter on. It is the only retirement there is:
-	 * the agreement-level one set a column neither consulted, so it changed
-	 * nothing about who was asked to accept the agreement, and it was removed.
-	 */
 	retire: formAction(retireAgreementVersion, {
-		// The operation finds the agreement from the version; the route also
-		// names one, and a version of another agreement is not on this page.
 		read: async (form, event) => {
 			const [version] = await getDb()
 				.select({ id: ndaTemplateVersion.id })

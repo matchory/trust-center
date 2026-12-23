@@ -16,17 +16,9 @@ const CONNECTION_CODES = new Set([
 const TIMEOUT_CODES = new Set(['ETIMEDOUT', 'ETIMEOUT']);
 const RECIPIENT_REPLIES = new Set([550, 551, 553]);
 
-/**
- * Only the leading enhanced status of a reply, and only its digits: the rest
- * of the line is the server's own words, which is where the address is.
- */
+/** Digits only: the rest of the line is the server's words, which can name the recipient. */
 const ENHANCED_STATUS = /^\d{3}[ -]([245]\.\d{1,3}\.\d{1,3})(?=\s|$)/;
 
-/**
- * The `last_error` value for a failed send, from `MAIL_ERROR_REASONS`. Reads
- * nodemailer's `code`, `responseCode` and the enhanced status at the head of
- * `response`, and nothing else of what the server said.
- */
 export function mailErrorReason(cause: unknown): string {
 	if (cause instanceof StorageObjectNotFound) return 'attachment_missing';
 	if (typeof cause !== 'object' || cause === null) return 'other';
