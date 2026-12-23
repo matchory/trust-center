@@ -14,7 +14,12 @@ function slotAccount(role: 'admin' | 'approver' | 'contributor'): string {
 	return `${role}${test.info().parallelIndex}`;
 }
 
+// A sign-in is three navigations and a token exchange before the case begins.
+const SIGNED_IN_TIMEOUT = 60_000;
+
 export async function signInAs(page: Page, account: string, landing: RegExp = /\/admin$/) {
+	const info = test.info();
+	info.setTimeout(Math.max(info.timeout, SIGNED_IN_TIMEOUT));
 	await page.goto('/auth/sso/login');
 	await page.getByPlaceholder('Enter any login').fill(account);
 	await page.getByPlaceholder('and password').fill('any-password');
@@ -23,7 +28,6 @@ export async function signInAs(page: Page, account: string, landing: RegExp = /\
 	const consent = page.getByRole('button', { name: /continue|authorize|allow/i });
 	if (await consent.isVisible().catch(() => false)) await consent.click();
 
-	// Three cross-origin navigations and a token exchange, possibly on a cold server.
 	await expect(page).toHaveURL(landing, { timeout: 20_000 });
 }
 

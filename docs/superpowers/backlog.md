@@ -50,19 +50,6 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
-- **`E2E-LOAD-TIMEOUTS` — a full local e2e run times out while another worktree runs one.** On
-  2026-12-23 a full `pnpm test:e2e` on `main` ended 910 passed, 9 failed, 8 not run, every failure a
-  30-second test timeout, while a second worktree ran its own suite on the same machine and dev
-  Postgres (load average 13 on 12 cores). Eight of the nine files passed when rerun together;
-  `admin-subprocessors.spec.ts:81` ("one save writes the details, the location and both
-  languages") timed out again in that rerun and passed three times alone, in 7 to 11 seconds. It is
-  the slowest of them: a sign-in, two page loads and eleven fills. Not shown to fail on a quiet
-  machine. What to decide: a longer timeout for the long editor cases, or fewer workers when the
-  machine is shared.
-  The same day, with the load average near 56, one run never got its first server: Playwright gave
-  up after the 300 seconds `webServer.timeout` allows, with the build's output printed and no
-  `Listening` line. Seen once; the three full runs after it passed.
-
 - **`UNIT-LOAD-TIMEOUTS` — a full `pnpm test:unit` times out under the same load.** On 2026-12-23,
   with the load average between 12 and 18, three full runs each ended with 4 to 9 failures, all
   timeouts: the 5-second default in `hooks-cors`, `hooks-form-limit`, `hooks-staff` and `sitemap`,
@@ -258,6 +245,13 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-23
+
+- **`E2E-LOAD-TIMEOUTS` — a full local e2e run timed out while another worktree ran one.** Every
+  failure was a 30-second timeout in a console case, on a machine at a load average of 13 and more,
+  and each passed alone in 7 to 11 seconds. Decided by the owner: a longer timeout for those cases,
+  not fewer workers, since a run cannot tell that another worktree is busy. A case or hook that
+  signs in (`signInAs`) now has 60 seconds; the portal's cases keep 30. Not covered: the one run
+  whose server never started within `webServer.timeout`, seen once at a load average near 56.
 
 - **`TRANSLATION-REMOVE` — no surface removed a translation on purpose.** Emptying one is still
   refused; removing one is now a call of its own. Each of the eleven content types has
