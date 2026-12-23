@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { X } from '@lucide/svelte';
+	import X from '@lucide/svelte/icons/x';
 	import { tick } from 'svelte';
 	import { kept } from '#lib/admin/kept.svelte.ts';
 	import { ANNOUNCED_CHANGES, type AnnouncedChange } from '#lib/content-types.ts';

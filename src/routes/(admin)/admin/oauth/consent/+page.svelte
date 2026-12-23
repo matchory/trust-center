@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ArrowLeftRight, ShieldCheck } from '@lucide/svelte';
+	import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';

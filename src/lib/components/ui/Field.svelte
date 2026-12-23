@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleAlert } from '@lucide/svelte';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { setFieldDescription } from './field-context';
 
 	let {

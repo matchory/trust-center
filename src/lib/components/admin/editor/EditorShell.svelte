@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import { ExternalLink } from '@lucide/svelte';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import type { Snippet } from 'svelte';
 	import { confirmed } from '#lib/admin/confirm.ts';
 	import { removeFormId } from '#lib/admin/translated.ts';

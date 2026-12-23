@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PAGE_HEADER, PAGE_LEAD } from '#lib/components/portal/styles.ts';
-	import { ChevronDown } from '@lucide/svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import { onMount } from 'svelte';
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import SearchField from '#lib/components/portal/SearchField.svelte';

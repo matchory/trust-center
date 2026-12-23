@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { CircleAlert, CircleCheck } from '@lucide/svelte';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
 	import type { TranslationRemoval } from '#lib/admin/translated.ts';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
