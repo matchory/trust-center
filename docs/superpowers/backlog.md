@@ -50,6 +50,16 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`E2E-LOAD-TIMEOUTS` — a full local e2e run times out while another worktree runs one.** On
+  2026-12-23 a full `pnpm test:e2e` on `main` ended 910 passed, 9 failed, 8 not run, every failure a
+  30-second test timeout, while a second worktree ran its own suite on the same machine and dev
+  Postgres (load average 13 on 12 cores). Eight of the nine files passed when rerun together;
+  `admin-subprocessors.spec.ts:81` ("one save writes the details, the location and both
+  languages") timed out again in that rerun and passed three times alone, in 7 to 11 seconds. It is
+  the slowest of them: a sign-in, two page loads and eleven fills. Not shown to fail on a quiet
+  machine. What to decide: a longer timeout for the long editor cases, or fewer workers when the
+  machine is shared.
+
 - **`AGENT-CLIENT-SECRET` — Gemini and Microsoft Copilot cannot connect.** The authorization server
   knows an agent only by its Client ID Metadata Document, as a public client. Gemini Enterprise's
   custom MCP connector takes a client ID and a client secret an administrator pastes in, and says
