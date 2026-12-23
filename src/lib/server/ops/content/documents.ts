@@ -620,7 +620,10 @@ export const uploadDocumentFile = defineOperation({
 		const stored = await storage.put(newStorageKey(), file.bytes);
 		let thumbnailKey: string | null = null;
 		try {
-			const thumbnail = await renderPdfThumbnail(file.bytes);
+			const thumbnail = await renderPdfThumbnail(
+				file.bytes,
+				pdfInflatedMax(getConfig().maxUploadBytes)
+			);
 			if (thumbnail) thumbnailKey = (await storage.put(newStorageKey(), thumbnail)).key;
 
 			// Locked only now, so a slow storage write never holds the row.

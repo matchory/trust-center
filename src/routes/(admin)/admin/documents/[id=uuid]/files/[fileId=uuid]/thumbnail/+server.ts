@@ -27,7 +27,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
 	return new Response(body, {
 		headers: {
 			'content-type': THUMBNAIL_TYPE,
-			'cache-control': 'private, max-age=3600',
+			'cache-control': 'no-store',
 			'x-content-type-options': 'nosniff',
 			'content-security-policy': STORED_BYTES_CSP
 		}

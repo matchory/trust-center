@@ -360,7 +360,7 @@ test.describe('document editor on the shell', () => {
 			const path = (await link.getAttribute('href'))!;
 			const signedIn = await page.request.get(path);
 			expect(signedIn.headers()['content-type']).toBe('image/webp');
-			expect(signedIn.headers()['cache-control']).toBe('private, max-age=3600');
+			expect(signedIn.headers()['cache-control']).toBe('no-store');
 			expect((await request.get(path)).status()).toBe(404);
 		} finally {
 			await fx.close();

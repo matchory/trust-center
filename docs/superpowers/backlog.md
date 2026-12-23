@@ -98,6 +98,12 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
   request.
 
+- **`THUMBNAIL-ONE-STEP` — one image or one long stream holds the server while a thumbnail is drawn.**
+  Found reviewing #216 on 2026-12-23. `renderPdfThumbnail` (`src/lib/server/content/thumbnail.ts`)
+  gives up after five seconds, but only between pdfjs's messages and drawing slices: decoding one
+  image is a single step (at the 40 megapixels `maxImageSize` allows, over a second of event
+  loop). What would end it: drawing in a worker thread that can be terminated.
+
 - **`HINTS-TRIM` — the muted hints beside inputs and controls sprawl.** Reported by the owner on
   2026-12-23, across the console. A copy pass in both catalogs: one short sentence per hint, and
   none where the label already says it. `CONSOLE-GUIDED-FLOWS` under *Deferred by design* names
