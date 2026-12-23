@@ -16,7 +16,7 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: () => Promise<void>;
-let waiting: { id: string; email: string };
+let waiting: { id: string };
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -46,7 +46,7 @@ test.beforeAll(async () => {
 		throw new Error(`fixture request is not pending — got ${JSON.stringify(outcome)}`);
 	}
 
-	waiting = { id: requestId, email };
+	waiting = { id: requestId };
 });
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -114,7 +114,7 @@ test('a detail route names its record in the breadcrumb', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/en/admin/requests/${waiting.id}`);
 
-	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText(waiting.email);
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('E2E Person');
 	await expect(page.getByTestId('admin-breadcrumb')).toContainText('Requests');
 });
 

@@ -10,10 +10,10 @@ import {
 } from '#lib/server/access/decide.ts';
 import { getRequestForAdmin } from '#lib/server/access/queue.ts';
 import { requestableDocuments } from '#lib/server/access/submit.ts';
-import { requestArrival } from '#lib/server/access/attribution.ts';
 import { grantDefaultDaysSetting } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { requestTimeline } from '#lib/server/access/timeline.ts';
 import { queryEvents } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -46,9 +46,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	if (!request) error(404, 'Not found');
 
-	const [historyRows, arrival] = await Promise.all([
+	const [historyRows, timeline] = await Promise.all([
 		queryEvents(db, { actorId: request.requesterId, limit: 5 }),
-		requestArrival(db, request.id)
+		requestTimeline(db, request.id)
 	]);
 
 	const history = await auditHistory(db, historyRows);
@@ -69,9 +69,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	return {
 		request,
-		breadcrumb: request.email,
+		breadcrumb: request.name || request.email,
 		history,
-		arrival,
+		timeline,
 		documents,
 		groups,
 		tiers: [...PHASE_TIERS],

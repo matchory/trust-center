@@ -196,7 +196,7 @@ test('a denial records a reason, mints no grant, and mails the requester', async
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 
-	await page.fill('textarea[name="reason"]', 'Kein laufender Beschaffungsvorgang.');
+	await page.getByTestId('decision-reason').fill('Kein laufender Beschaffungsvorgang.');
 	await page.getByTestId('decision-deny').click();
 
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Abgelehnt');
@@ -208,6 +208,31 @@ test('a denial records a reason, mints no grant, and mails the requester', async
 		(row) => row.template === 'request_denied'
 	);
 	expect(mail).toHaveLength(1);
+});
+
+test('the page is headed by the person, and its timeline runs from arrival to the decision', async ({
+	page
+}) => {
+	const { requestId, email } = await pendingRequest();
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('E2E Person');
+	await expect(page.getByTestId('request-detail-identity')).toContainText('Acme');
+	await expect(page.getByTestId('request-detail-identity')).toContainText(email);
+	await expect(page.getByTestId('request-detail-asked')).toContainText('triage-fixture-a');
+
+	const steps = page.getByTestId('request-timeline').locator('li');
+	const names = () => steps.evaluateAll((items) => items.map((item) => item.dataset.step));
+	expect(await names()).toEqual(['submitted', 'verified', 'held', 'waiting']);
+	await expect(steps.nth(2)).toContainText('Keine Zugangsregel passte.');
+
+	await page.getByTestId('decision-reason').fill('Kein laufender Beschaffungsvorgang.');
+	await page.getByTestId('decision-deny').click();
+
+	await expect(steps.last()).toContainText('Abgelehnt von');
+	await expect(steps.last()).toContainText('Kein laufender Beschaffungsvorgang.');
+	expect(await names()).toEqual(['submitted', 'verified', 'held', 'denied']);
 });
 
 test('a question is mailed to the requester and the request stays open', async ({ page }) => {

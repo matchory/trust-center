@@ -86,13 +86,11 @@ test('a search typed before a list has hydrated filters it', async ({ page }) =>
 	await expect(page.getByTestId(`rule-${ruleId}`)).toBeVisible();
 });
 
-test('a term typed before the decision page has hydrated is the one its end date shows', async ({
+test('a term typed and a document unticked before the decision page has hydrated both stay', async ({
 	page
 }) => {
-	const documentId = await seedDocument(db, {
-		slug: `early-${randomUUID().slice(0, 8)}`,
-		tier: 'request'
-	});
+	const slug = `early-${randomUUID().slice(0, 8)}`;
+	const documentId = await seedDocument(db, { slug, tier: 'request' });
 	const requesterId = await seedRequester(db);
 	const requestId = await seedRequest(db, { requesterId });
 	await db.insert(accessRequestDocument).values({ requestId, documentId });
@@ -101,7 +99,12 @@ test('a term typed before the decision page has hydrated is the one its end date
 		await signInAsAdmin(page);
 		const hydrate = await gotoBeforeScripts(page, `/en/admin/requests/${requestId}`);
 		await page.getByTestId('decision-term-days').fill('3650');
+		await page.getByTestId(`decision-document-${slug}`).uncheck();
+		await page.getByTestId('decision-tier-request').check();
 		await hydrate();
+
+		await expect(page.getByTestId('decision-tier-request')).toBeChecked();
+		await expect(page.getByTestId(`decision-document-${slug}`)).not.toBeChecked();
 
 		await expect(page.getByTestId('decision-term-days')).toHaveValue('3650');
 		const end = new Date(Date.now() + 3650 * 86_400_000);
