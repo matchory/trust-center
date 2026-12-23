@@ -92,7 +92,7 @@ test('an outstanding agreement is waived on the grant once confirmed, and the gr
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Waiting for agreement');
 
 	expect(await openConfirm(page, `grant-waive-${slug}`)).toBe(
-		`Waive “${slug}” for ${email}? The documents that ask for it then open under this grant without it. If the grant waits for nothing else, its term starts now. The waiver stays for as long as the grant does.`
+		`Waive “${slug}” for ${email}? This cannot be taken back.`
 	);
 	const [before] = await db
 		.select()

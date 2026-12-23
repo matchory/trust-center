@@ -131,15 +131,14 @@
 										>
 											{#snippet fields()}
 												<input type="hidden" name="templateId" value={agreement.templateId} />
-												<label class="block">
-													<span class="mb-1 block text-sm">{m.admin_requirement_reason()}</span>
-													<Input
-														name="reason"
-														maxlength={500}
-														class="w-full"
-														data-testid="grant-waive-{agreement.slug}-reason"
-													/>
-												</label>
+												<Input
+													name="reason"
+													maxlength={500}
+													class="w-full"
+													aria-label={m.admin_grant_waive_reason()}
+													placeholder={m.admin_grant_waive_reason()}
+													data-testid="grant-waive-{agreement.slug}-reason"
+												/>
 											{/snippet}
 										</ConfirmAction>
 									</div>

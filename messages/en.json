@@ -258,7 +258,8 @@
 	"admin_grant_current_title": "Agreements needed now",
 	"admin_grant_waive": "Waive",
 	"admin_grant_waive_label": "Waive {name}",
-	"admin_grant_waive_confirm": "Waive “{name}” for {email}? The documents that ask for it then open under this grant without it. If the grant waits for nothing else, its term starts now. The waiver stays for as long as the grant does.",
+	"admin_grant_waive_confirm": "Waive “{name}” for {email}? This cannot be taken back.",
+	"admin_grant_waive_reason": "Reason (optional)",
 	"admin_grant_waive_refused": "This agreement is no longer outstanding for this grant, or the grant has ended.",
 	"admin_grant_waive_refused_title": "Nothing was waived",
 	"admin_grant_current_unresolvable": [

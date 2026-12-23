@@ -258,7 +258,8 @@
 	"admin_grant_current_title": "Derzeit nötige Vereinbarungen",
 	"admin_grant_waive": "Darauf verzichten",
 	"admin_grant_waive_label": "Auf {name} verzichten",
-	"admin_grant_waive_confirm": "Für {email} auf „{name}“ verzichten? Die Dokumente, die diese Vereinbarung verlangen, öffnen sich mit dieser Freigabe dann ohne sie. Wartet die Freigabe auf nichts anderes, beginnt ihre Laufzeit jetzt. Der Verzicht gilt, solange die Freigabe besteht.",
+	"admin_grant_waive_confirm": "Für {email} auf „{name}“ verzichten? Das lässt sich nicht zurücknehmen.",
+	"admin_grant_waive_reason": "Grund (optional)",
 	"admin_grant_waive_refused": "Diese Vereinbarung steht für diese Freigabe nicht mehr aus, oder die Freigabe ist beendet.",
 	"admin_grant_waive_refused_title": "Es wurde auf nichts verzichtet",
 	"admin_grant_current_unresolvable": [
