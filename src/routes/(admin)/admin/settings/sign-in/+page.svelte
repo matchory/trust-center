@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
-	import CopyButton from '#lib/components/admin/CopyButton.svelte';
+	import CopyValue from '#lib/components/admin/CopyValue.svelte';
 	import SecretReveal from '#lib/components/admin/SecretReveal.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
@@ -74,10 +74,7 @@
 	<Panel title={m.admin_idp_title()} description={m.admin_idp_hint()}>
 		<DescriptionList>
 			<dt>{m.admin_idp_issuer()}</dt>
-			<dd class="flex flex-wrap items-center gap-3">
-				<code data-testid="idp-issuer" class="font-mono wrap-anywhere">{data.idp.issuer}</code>
-				<CopyButton text={data.idp.issuer} />
-			</dd>
+			<dd><CopyValue value={data.idp.issuer} data-testid="idp-issuer" /></dd>
 			<dt>{m.admin_idp_client_id()}</dt>
 			<dd>
 				<code data-testid="idp-client-id" class="font-mono wrap-anywhere">{data.idp.clientId}</code>
@@ -86,12 +83,7 @@
 			<dd data-testid="idp-client-secret">{m.admin_idp_client_secret_set()}</dd>
 			<dt>{m.admin_idp_redirect_uri()}</dt>
 			<dd class="grid gap-1">
-				<span class="flex flex-wrap items-center gap-3">
-					<code data-testid="idp-redirect-uri" class="font-mono wrap-anywhere">
-						{data.idp.redirectUri}
-					</code>
-					<CopyButton text={data.idp.redirectUri} />
-				</span>
+				<CopyValue value={data.idp.redirectUri} data-testid="idp-redirect-uri" />
 				<span class="text-sm text-ink-muted">{m.admin_idp_redirect_uri_hint()}</span>
 			</dd>
 			<dt>{m.admin_idp_scopes()}</dt>
@@ -132,10 +124,7 @@
 		</Panel>
 	{:else}
 		<Panel title={m.admin_scim_endpoint()}>
-			<div class="flex flex-wrap items-center gap-3">
-				<code data-testid="scim-url" class="font-mono wrap-anywhere">{data.scimUrl}</code>
-				<CopyButton text={data.scimUrl!} />
-			</div>
+			<CopyValue value={data.scimUrl!} data-testid="scim-url" />
 			<p class="mt-2 text-sm text-ink-muted">{m.admin_scim_endpoint_hint()}</p>
 		</Panel>
 

@@ -3,7 +3,7 @@
 	import { guarded, guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import ApiClientScopes from '#lib/components/admin/ApiClientScopes.svelte';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
-	import CopyButton from '#lib/components/admin/CopyButton.svelte';
+	import CopyValue from '#lib/components/admin/CopyValue.svelte';
 	import SecretReveal from '#lib/components/admin/SecretReveal.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -65,10 +65,7 @@
 
 <div class="grid max-w-2xl gap-6">
 	<Panel title={m.admin_api_client_client_id()}>
-		<div class="flex flex-wrap items-center gap-3">
-			<code data-testid="api-client-id" class="font-mono wrap-anywhere">{principal.clientId}</code>
-			<CopyButton text={principal.clientId} data-testid="api-client-id-copy" />
-		</div>
+		<CopyValue value={principal.clientId} data-testid="api-client-id" />
 	</Panel>
 
 	<Panel title={m.admin_status()}>

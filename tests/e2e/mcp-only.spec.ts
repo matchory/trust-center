@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 /**
  * The router decodes a percent-escape before it matches, so the gate has to refuse `/api/%762` too.
@@ -28,4 +29,11 @@ test('with only MCP on, /mcp and the authorization server answer', async ({ requ
 
 	const metadata = await request.get('/.well-known/oauth-authorization-server');
 	expect(metadata.status()).toBe(200);
+});
+
+test('with only MCP on, the Agents page offers the setup steps', async ({ page, baseURL }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/agents');
+	await page.getByTestId('agents-setup-other').click();
+	await expect(page.getByTestId('agents-setup-url')).toHaveText(`${baseURL}/mcp`);
 });

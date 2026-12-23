@@ -156,6 +156,42 @@ test.describe('controls list', () => {
 		}
 	});
 
+	test.describe('with a finger', () => {
+		test.use({ hasTouch: true });
+
+		test('a control is reordered by dragging its handle, with no hold first', async ({ page }) => {
+			const fx = openDb();
+			try {
+				const { groupId, ids } = await seedGroup(fx);
+				await signInAsAdmin(page);
+				await gotoAdmin(page, '/de/admin/controls');
+
+				const handle = page.getByTestId(`control-handle-${ids[0]}`);
+				await handle.scrollIntoViewIfNeeded();
+				const from = (await handle.boundingBox())!;
+				const to = (await page.getByTestId(`control-${ids[2]}`).boundingBox())!;
+				const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+				const end = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+
+				const cdp = await page.context().newCDPSession(page);
+				const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: object[]) =>
+					cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points as never });
+				await touch('touchStart', [start]);
+				for (let step = 1; step <= 5; step++) {
+					await touch('touchMove', [{ x: start.x, y: start.y + ((end.y - start.y) * step) / 5 }]);
+				}
+				await expect(page.getByTestId(`control-${ids[0]}`)).toHaveClass(/opacity-50/);
+				await moved(page, () => touch('touchEnd', []));
+				expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
+
+				await gotoAdmin(page, '/de/admin/controls');
+				expect(await orderIn(page, groupId)).toEqual([ids[1], ids[2], ids[0]]);
+			} finally {
+				await fx.close();
+			}
+		});
+	});
+
 	// Both moves in one task, so the second finds the page's one submit taken.
 	test('a move that loses its turn to another is taken back', async ({ page }) => {
 		const fx = openDb();

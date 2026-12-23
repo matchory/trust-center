@@ -10,6 +10,7 @@
 	import { formatDateTime } from '#lib/format.ts';
 	import { languageName } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import AgentSetup from './AgentSetup.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -59,6 +60,8 @@
 		<span data-testid="agents-intro-confirm">{m.admin_agents_intro_confirm()}</span>
 	{/if}
 </p>
+
+{#if data.mcpUrl}<AgentSetup mcpUrl={data.mcpUrl} />{/if}
 
 <section class="mb-8">
 	<Panel title={m.admin_agents_pending()}>

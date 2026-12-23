@@ -167,6 +167,8 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	expect(location).toBe(`/api/v2/pending-actions/${pendingActionId}`);
 
 	await gotoAdmin(page, '/en/admin/agents');
+	await expect(page.getByTestId('agents-intro')).toBeVisible();
+	await expect(page.getByTestId('agents-setup')).toHaveCount(0);
 	await page.getByTestId(`pending-confirm-${pendingActionId}`).click();
 	await expect(page.getByTestId(`pending-${pendingActionId}`)).toHaveCount(0);
 

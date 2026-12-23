@@ -3,6 +3,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { ASSERTION_GRANT, MAX_ASSERTION_LENGTH } from '#lib/server/oauth/assertion.ts';
 import { assertionGrantOffered, exchangeAssertion } from '#lib/server/oauth/enterprise.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
+import { agentResourceUrl } from '#lib/server/http/agent-auth.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
@@ -137,8 +138,8 @@ export const POST: RequestHandler = async (event) => {
 			}
 			case CLIENT_CREDENTIALS: {
 				if (!api.enabled) break;
-				if (resource !== `${baseUrl}/api/v2`) {
-					return oauthError('invalid_target', `resource must be ${baseUrl}/api/v2`);
+				if (resource !== agentResourceUrl('api')) {
+					return oauthError('invalid_target', `resource must be ${agentResourceUrl('api')}`);
 				}
 				const db = getDb();
 				const client = await authenticateClient(
