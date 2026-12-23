@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { accessRule, auditEvent, staffUser } from '../db/schema';
 import type { Db } from '../db';
+import { metaText as text } from './attribution';
 
 export type TimelineStep =
 	'submitted' | 'verified' | 'held' | 'approved' | 'denied' | 'asked' | 'closed';
@@ -17,11 +18,6 @@ export interface TimelineEntry {
 	grantId: string | null;
 }
 
-type MetaKey = 'ruleId' | 'blockedBy' | 'termDays' | 'grantId';
-
-// The key is inlined: as a parameter its type is unknown, and `->>` also takes an integer.
-const text = (key: MetaKey) => sql<string | null>`${auditEvent.meta} ->> ${sql.raw(`'${key}'`)}`;
-
 const STAFF_STEP: Record<string, TimelineStep> = {
 	'access_request.approved': 'approved',
 	'access_request.denied': 'denied',
@@ -29,7 +25,13 @@ const STAFF_STEP: Record<string, TimelineStep> = {
 	'access_request.closed': 'closed'
 };
 
-/** Read from the audit log: verification writes its event as the requester, a decision as staff. */
+const RULE_STEP: Record<string, TimelineStep> = {
+	'access_request.pending': 'held',
+	'access_request.approved': 'approved',
+	'access_request.denied': 'denied'
+};
+
+// Verification writes its event as the requester, a decision as staff.
 export async function requestTimeline(db: Db, requestId: string): Promise<TimelineEntry[]> {
 	const rows = await db
 		.select({
@@ -81,14 +83,7 @@ export async function requestTimeline(db: Db, requestId: string): Promise<Timeli
 			];
 		}
 
-		const outcome =
-			row.action === 'access_request.pending'
-				? 'held'
-				: row.action === 'access_request.approved'
-					? 'approved'
-					: row.action === 'access_request.denied'
-						? 'denied'
-						: null;
+		const outcome = RULE_STEP[row.action];
 		if (!outcome) return [];
 
 		return [

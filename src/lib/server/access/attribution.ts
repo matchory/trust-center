@@ -2,7 +2,11 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { accessRule, auditEvent } from '../db/schema';
 import type { Db } from '../db';
 
-const RULE_ID_FROM_META = sql<string | null>`${auditEvent.meta} ->> 'ruleId'`;
+// The key is inlined: as a parameter its type is unknown, and `->>` also takes an integer.
+export const metaText = (key: 'ruleId' | 'blockedBy' | 'termDays' | 'grantId') =>
+	sql<string | null>`${auditEvent.meta} ->> ${sql.raw(`'${key}'`)}`;
+
+const RULE_ID_FROM_META = metaText('ruleId');
 
 export interface DecidingRule {
 	ruleId: string;

@@ -27,13 +27,9 @@
 		>
 			{title}
 		</h1>
-		{#if subtitle}
+		{#if subtitle || description}
 			<p class="max-w-prose text-base font-light wrap-anywhere text-ink-muted">
-				{@render subtitle()}
-			</p>
-		{:else if description}
-			<p class="max-w-prose text-base font-light wrap-anywhere text-ink-muted">
-				{description}
+				{#if subtitle}{@render subtitle()}{:else}{description}{/if}
 			</p>
 		{/if}
 	</div>

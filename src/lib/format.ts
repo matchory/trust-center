@@ -61,6 +61,22 @@ export const formatMinute = (date: Date, locale: string) =>
 export const formatDateTime = (date: Date, locale: string) =>
 	new Intl.DateTimeFormat(locale, { ...TO_THE_MINUTE, second: '2-digit' }).format(date);
 
+/** One sentence per magnitude, so each catalog words its own. */
+export function elapsedSentence(
+	since: Date,
+	say: {
+		days: (parts: { days: number; hours: number }) => string;
+		hours: (parts: { hours: number }) => string;
+		minutes: (parts: { minutes: number }) => string;
+		moment: () => string;
+	}
+): string {
+	const { days, hours, minutes } = elapsedParts(since);
+	if (days > 0) return say.days({ days, hours });
+	if (hours > 0) return say.hours({ hours });
+	return minutes > 0 ? say.minutes({ minutes }) : say.moment();
+}
+
 export function elapsedParts(
 	since: Date,
 	now = new Date()

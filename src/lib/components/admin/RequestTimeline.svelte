@@ -6,7 +6,7 @@
 	import MessageCircleQuestion from '@lucide/svelte/icons/message-circle-question';
 	import UserSearch from '@lucide/svelte/icons/user-search';
 	import X from '@lucide/svelte/icons/x';
-	import { elapsedParts, formatMinute } from '#lib/format.ts';
+	import { elapsedSentence, formatMinute } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { TimelineEntry, TimelineStep } from '#lib/server/access/timeline.ts';
@@ -21,7 +21,6 @@
 	}: {
 		entries: readonly TimelineEntry[];
 		locale: string;
-		/** Still to be decided: the line ends in a step that has not happened. */
 		open: boolean;
 		since: Date;
 		reason?: string | null;
@@ -37,18 +36,17 @@
 		closed: X
 	};
 
-	const TONE: Record<TimelineStep, string> = {
-		submitted: 'bg-panel-muted text-ink-muted',
-		verified: 'bg-panel-muted text-ink-muted',
-		held: 'bg-panel-muted text-ink-muted',
+	const MUTED = 'bg-panel-muted text-ink-muted';
+	const TONE: Partial<Record<TimelineStep, string>> = {
 		approved: 'bg-ok-surface text-ok',
 		denied: 'bg-danger-surface text-danger',
-		asked: 'bg-warn-surface text-warn',
-		closed: 'bg-panel-muted text-ink-muted'
+		asked: 'bg-warn-surface text-warn'
 	};
 
+	const ROW = 'grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3';
+
 	function title(entry: TimelineEntry): string {
-		const name = entry.staff ?? m.admin_timeline_someone();
+		const name = entry.staff ?? m.audit_actor_staff();
 		switch (entry.step) {
 			case 'submitted':
 				return m.admin_timeline_submitted();
@@ -85,16 +83,14 @@
 		return null;
 	}
 
-	let waiting = $derived.by(() => {
-		const { days, hours, minutes } = elapsedParts(since);
-		return days > 0
-			? m.admin_request_waiting_for({ days, hours })
-			: hours > 0
-				? m.admin_request_waiting_for_hours({ hours })
-				: minutes > 0
-					? m.admin_request_waiting_for_minutes({ minutes })
-					: m.admin_request_waiting_for_moment();
-	});
+	let waiting = $derived(
+		elapsedSentence(since, {
+			days: m.admin_request_waiting_for,
+			hours: m.admin_request_waiting_for_hours,
+			minutes: m.admin_request_waiting_for_minutes,
+			moment: m.admin_request_waiting_for_moment
+		})
+	);
 
 	let lastAsked = $derived(entries.findLast((entry) => entry.step === 'asked')?.key);
 </script>
@@ -106,10 +102,10 @@
 		<li
 			data-testid={entry.key === lastAsked ? 'request-detail-question-asked' : undefined}
 			data-step={entry.step}
-			class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3"
+			class={ROW}
 		>
 			<span class="grid grid-rows-[auto_1fr] justify-items-center" aria-hidden="true">
-				<span class="grid size-7 place-items-center rounded-full {TONE[entry.step]}">
+				<span class="grid size-7 place-items-center rounded-full {TONE[entry.step] ?? MUTED}">
 					<Glyph size={14} />
 				</span>
 				{#if open || index < entries.length - 1}
@@ -138,7 +134,7 @@
 	{/each}
 
 	{#if open}
-		<li data-step="waiting" class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3">
+		<li data-step="waiting" class={ROW}>
 			<span
 				class="grid size-7 place-items-center rounded-full border border-dashed border-line-strong text-ink-muted"
 				aria-hidden="true"

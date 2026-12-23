@@ -9,6 +9,7 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
+	import Switch from '#lib/components/ui/Switch.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
@@ -22,6 +23,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { ScopeTier } from '#lib/access-types.ts';
+	import type { RequestableDocument } from '#lib/server/access/submit.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -38,11 +40,6 @@
 
 	const waived = new SvelteSet<string>();
 
-	// Not `bind:group`: hydration would clear a switch set before it, so the set is read from the box.
-	const waiver = (id: string) => (box: HTMLInputElement) => {
-		if (box.checked) waived.add(id);
-	};
-
 	let termOverride: number | null = $state(null);
 	let termDays = $derived(termOverride ?? data.defaultTermDays);
 
@@ -53,16 +50,13 @@
 			: null
 	);
 
-	const tierOf = (doc: { requiresAgreement: boolean }): ScopeTier =>
-		doc.requiresAgreement ? 'nda' : 'request';
+	let open = $derived(!decided && !data.request.closedByErasure);
 
-	let askedDocuments = $derived(
-		data.documents.filter((doc) => data.request.requestedDocumentIds.includes(doc.id))
-	);
-	let askedGone = $derived(data.request.requestedDocumentIds.length - askedDocuments.length);
+	let asked = $derived(new Set(data.request.requestedDocumentIds));
+	let askedDocuments = $derived(data.documents.filter((doc) => asked.has(doc.id)));
+	let askedGone = $derived(asked.size - askedDocuments.length);
 
-	const OPTION =
-		'flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:bg-panel-muted has-checked:border-accent has-checked:ring-1 has-checked:ring-accent';
+	const LEGEND = 'mb-2 text-sm font-medium text-ink-muted';
 
 	// Whole strings: Tailwind reads class names from the source and cannot assemble one.
 	const COVERED: Record<ScopeTier, string> = {
@@ -76,24 +70,22 @@
 {/snippet}
 
 {#snippet subtitle()}
-	{#if !purged}
-		<span data-testid="request-detail-identity" class="flex flex-wrap gap-x-4 gap-y-1">
-			<a
-				href={localizePath(`/admin/companies/${data.request.companyDomain}`, data.locale)}
-				class="inline-flex items-center gap-1.5 text-ink underline-offset-4 hover:underline"
-			>
-				<Building2 size={15} class="shrink-0 text-ink-muted" aria-hidden="true" />
-				{data.request.company}
-			</a>
-			<a
-				href="mailto:{data.request.email}"
-				class="inline-flex items-center gap-1.5 underline-offset-4 hover:underline"
-			>
-				<Mail size={15} class="shrink-0" aria-hidden="true" />
-				{data.request.email}
-			</a>
-		</span>
-	{/if}
+	<span data-testid="request-detail-identity" class="flex flex-wrap gap-x-4 gap-y-1">
+		<a
+			href={localizePath(`/admin/companies/${data.request.companyDomain}`, data.locale)}
+			class="inline-flex items-center gap-1.5 text-ink underline-offset-4 hover:underline"
+		>
+			<Building2 size={15} class="shrink-0 text-ink-muted" aria-hidden="true" />
+			{data.request.company}
+		</a>
+		<a
+			href="mailto:{data.request.email}"
+			class="inline-flex items-center gap-1.5 underline-offset-4 hover:underline"
+		>
+			<Mail size={15} class="shrink-0" aria-hidden="true" />
+			{data.request.email}
+		</a>
+	</span>
 {/snippet}
 
 {#snippet status()}
@@ -107,10 +99,45 @@
 	</span>
 {/snippet}
 
+{#snippet option(
+	box: { name: string; value: string; testId: string; checked?: boolean },
+	title: string,
+	hint: string | null,
+	doc: RequestableDocument | null = null
+)}
+	<label
+		class="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:bg-panel-muted has-checked:border-accent has-checked:ring-1 has-checked:ring-accent"
+	>
+		<input
+			type="checkbox"
+			name={box.name}
+			value={box.value}
+			data-testid={box.testId}
+			defaultChecked={box.checked ?? false}
+			class="mt-1 shrink-0"
+		/>
+		<span class="grid min-w-0 gap-1">
+			<span class="font-medium wrap-anywhere">{title}</span>
+			{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
+			{#if doc}
+				<span class="flex flex-wrap gap-1.5">
+					<Badge>{tierLabel(doc.tier, 'list')}</Badge>
+					{#if asked.has(doc.id)}
+						<Badge tone="info">{m.admin_request_asked_for()}</Badge>
+					{/if}
+					<span class="hidden {COVERED[doc.tier]}">
+						<Badge tone="ok">{m.admin_decision_covered()}</Badge>
+					</span>
+				</span>
+			{/if}
+		</span>
+	</label>
+{/snippet}
+
 <PageHeader
 	title={purged ? m.admin_request_erased_title() : data.request.name}
 	{lead}
-	{subtitle}
+	subtitle={purged ? null : subtitle}
 	actions={status}
 />
 
@@ -177,100 +204,70 @@
 				<Panel title={m.admin_decision_grant()} description={m.admin_decision_grant_hint()}>
 					<div class="group/scope grid gap-6">
 						<fieldset class="grid gap-2">
-							<legend class="mb-2 text-sm font-medium text-ink-muted">
+							<legend class={LEGEND}>
 								{m.admin_decision_documents()}
 							</legend>
 
 							{#each data.documents as doc (doc.id)}
-								{@const tier = tierOf(doc)}
-								<label class={OPTION}>
-									<input
-										type="checkbox"
-										name="documentIds"
-										value={doc.id}
-										data-testid="decision-document-{doc.slug}"
-										defaultChecked={data.request.requestedDocumentIds.includes(doc.id)}
-										class="mt-1 shrink-0"
-									/>
-									<span class="grid min-w-0 gap-1">
-										<span class="font-medium wrap-anywhere">{doc.title}</span>
-										<span class="flex flex-wrap gap-1.5">
-											<Badge>{tierLabel(tier, 'list')}</Badge>
-											{#if data.request.requestedDocumentIds.includes(doc.id)}
-												<Badge tone="info">{m.admin_decision_asked()}</Badge>
-											{/if}
-											<span class="hidden {COVERED[tier]}">
-												<Badge tone="ok">{m.admin_decision_covered()}</Badge>
-											</span>
-										</span>
-									</span>
-								</label>
+								{@render option(
+									{
+										name: 'documentIds',
+										value: doc.id,
+										testId: `decision-document-${doc.slug}`,
+										checked: asked.has(doc.id)
+									},
+									doc.title,
+									null,
+									doc
+								)}
 							{:else}
 								<p class="text-sm text-ink-muted">{m.admin_decision_no_documents()}</p>
 							{/each}
 						</fieldset>
 
 						<fieldset>
-							<legend class="mb-2 text-sm font-medium text-ink-muted">
+							<legend class={LEGEND}>
 								{m.admin_decision_tiers()}
 							</legend>
 
 							<div class="grid gap-2 sm:grid-cols-2">
 								{#each data.tiers as tier (tier)}
-									<label class={OPTION}>
-										<input
-											type="checkbox"
-											name="tiers"
-											value={tier}
-											data-testid="decision-tier-{tier}"
-											defaultChecked={data.request.tiers.includes(tier)}
-											class="mt-1 shrink-0"
-										/>
-										<span class="grid min-w-0 gap-0.5">
-											<span class="font-medium">{scopeTierLabel(tier)}</span>
-											<span class="text-sm text-ink-muted">
-												{m.admin_decision_tier_hint({
-													count: data.documents.filter((doc) => tierOf(doc) === tier).length
-												})}
-											</span>
-										</span>
-									</label>
+									{@render option(
+										{
+											name: 'tiers',
+											value: tier,
+											testId: `decision-tier-${tier}`,
+											checked: data.request.tiers.includes(tier)
+										},
+										scopeTierLabel(tier),
+										m.admin_decision_tier_hint({
+											count: data.documents.filter((doc) => doc.tier === tier).length
+										})
+									)}
 								{/each}
 							</div>
 						</fieldset>
 
 						{#if data.groups.length > 0}
 							<fieldset>
-								<legend class="mb-2 text-sm font-medium text-ink-muted">
+								<legend class={LEGEND}>
 									{m.admin_decision_groups()}
 								</legend>
 
 								<div class="grid gap-2 sm:grid-cols-2">
 									{#each data.groups as group (group.id)}
-										<label class={OPTION}>
-											<input
-												type="checkbox"
-												name="groupIds"
-												value={group.id}
-												data-testid="decision-group-{group.slug}"
-												class="mt-1 shrink-0"
-											/>
-											<span class="grid min-w-0 gap-0.5">
-												<span class="font-medium wrap-anywhere">
-													{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
-												</span>
-												<span class="text-sm text-ink-muted">
-													{m.admin_scope_document_count({ count: group.documentCount })}
-												</span>
-											</span>
-										</label>
+										{@render option(
+											{ name: 'groupIds', value: group.id, testId: `decision-group-${group.slug}` },
+											nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug,
+											m.admin_scope_document_count({ count: group.documentCount })
+										)}
 									{/each}
 								</div>
 							</fieldset>
 						{/if}
 
 						<fieldset class="grid gap-2">
-							<legend class="mb-2 text-sm font-medium text-ink-muted">
+							<legend class={LEGEND}>
 								{m.admin_requirements()}
 							</legend>
 
@@ -309,16 +306,11 @@
 										</div>
 
 										<label class="flex cursor-pointer items-center gap-2 text-sm font-medium">
-											<input
-												type="checkbox"
-												role="switch"
+											<Switch
 												name="waived"
 												value={row.id}
-												onchange={(event) =>
-													event.currentTarget.checked ? waived.add(row.id) : waived.delete(row.id)}
-												{@attach waiver(row.id)}
+												onchange={(on) => (on ? waived.add(row.id) : waived.delete(row.id))}
 												data-testid="requirement-waive"
-												class="relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-ink-muted transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-panel before:transition-transform checked:bg-accent checked:before:translate-x-4"
 											/>
 											{m.admin_requirement_waive()}
 										</label>
@@ -344,7 +336,7 @@
 	</div>
 
 	<div class="grid min-w-0 gap-6">
-		{#if !decided && !data.request.closedByErasure}
+		{#if open}
 			<!-- Approve must stay the first submit button of the form in DOM order: that is the one Enter presses. -->
 			<div data-testid="decision-approve-block">
 				<Panel title={m.admin_decision_approve()}>
@@ -452,7 +444,7 @@
 			<RequestTimeline
 				entries={data.timeline}
 				locale={data.locale}
-				open={!decided && !data.request.closedByErasure}
+				{open}
 				since={data.request.createdAt}
 				reason={data.request.decidedByStaffId && !data.request.closedByErasure
 					? data.request.reason
