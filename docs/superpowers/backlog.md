@@ -98,13 +98,6 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
   request.
 
-- **`DOCUMENT-THUMBNAIL` — an uploaded file is shown by its original name only.** Reported by the
-  owner on 2026-12-23, trying the document editor on a phone. Nothing renders a PDF page today.
-  What to do: render the first page when a file is uploaded, store the image beside the file
-  under a generated key, and serve it through a mediated route on the file's own terms; a file
-  that cannot be rendered keeps the name. Decide first whether a gated file's thumbnail is shown
-  to staff only.
-
 - **`HINTS-TRIM` — the muted hints beside inputs and controls sprawl.** Reported by the owner on
   2026-12-23, across the console. A copy pass in both catalogs: one short sentence per hint, and
   none where the label already says it. `CONSOLE-GUIDED-FLOWS` under *Deferred by design* names
@@ -258,6 +251,14 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-23
+
+- **`DOCUMENT-THUMBNAIL` — an uploaded file was shown by its original name only.** Reported by
+  the owner from a phone. `documents.upload_file` now draws the PDF's first page
+  (`content/thumbnail.ts`, pdfjs on `@napi-rs/canvas`, 480 pixels wide, five seconds at most),
+  stores it under a key of its own (`document_file.thumbnail_key`, named to the storage sweep) and
+  the document editor shows it beside the file name. Decided by the owner: staff only, for every
+  tier. It is served from a console route that checks the staff session, and the portal has no
+  path to it. A file that cannot be drawn keeps its name alone, as does one uploaded before this.
 
 - **`TRANSLATION-REMOVE` — no surface removed a translation on purpose.** Emptying one is still
   refused; removing one is now a call of its own. Each of the eleven content types has

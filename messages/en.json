@@ -687,6 +687,7 @@
 	"admin_document_upload_note": "Uploading stores the file at once, not with “Save”.",
 	"admin_document_upload_note_live": "Uploading stores the file at once, not with “Save”, and from then on visitors download this file.",
 	"admin_document_file_title": "File in {language}",
+	"admin_document_file_preview": "Preview of {name}",
 	"admin_document_no_file": "No file in {language} yet.",
 	"admin_document_file_version": "Version {version}",
 	"admin_document_file_delete_confirm": "Delete the file “{name}” (version {version})? This cannot be undone.",

@@ -35,6 +35,7 @@ import {
 	documentTranslation
 } from '../../db/schema';
 import { slugField } from '../../slug';
+import { renderPdfThumbnail } from '../../content/thumbnail';
 import { getStorage, newStorageKey } from '../../storage';
 import { pdfInflatedMax } from '../../pdf/inflation';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
@@ -617,7 +618,11 @@ export const uploadDocumentFile = defineOperation({
 
 		const storage = getStorage();
 		const stored = await storage.put(newStorageKey(), file.bytes);
+		let thumbnailKey: string | null = null;
 		try {
+			const thumbnail = await renderPdfThumbnail(file.bytes);
+			if (thumbnail) thumbnailKey = (await storage.put(newStorageKey(), thumbnail)).key;
+
 			// Locked only now, so a slow storage write never holds the row.
 			if (input.expectedUpdatedAt) {
 				await lockCurrent(ctx.db, document, input.documentId, input.expectedUpdatedAt);
@@ -634,6 +639,7 @@ export const uploadDocumentFile = defineOperation({
 				documentId: input.documentId,
 				locale: input.locale,
 				storageKey: stored.key,
+				thumbnailKey,
 				sha256: stored.sha256,
 				sizeBytes: stored.size,
 				filename: file.filename,
@@ -665,8 +671,9 @@ export const uploadDocumentFile = defineOperation({
 				.where(eq(documentFile.id, fileId));
 			return { fileId, version: row!.version, sizeBytes: stored.size, pageCount };
 		} catch (cause) {
-			// The object is outside the transaction and would not roll back.
+			// The objects are outside the transaction and would not roll back.
 			await storage.delete(stored.key).catch(() => {});
+			if (thumbnailKey) await storage.delete(thumbnailKey).catch(() => {});
 			throw cause;
 		}
 	}
@@ -727,7 +734,7 @@ export const deleteDocumentFileOp = defineOperation({
 		if (input.expectedUpdatedAt) {
 			await lockCurrent(ctx.db, document, input.documentId, input.expectedUpdatedAt);
 		}
-		const key = await deleteDocumentFile(ctx.db, {
+		const keys = await deleteDocumentFile(ctx.db, {
 			fileId: input.fileId,
 			documentId: input.documentId,
 			actor: actorToAudit(ctx.actor),
@@ -735,8 +742,8 @@ export const deleteDocumentFileOp = defineOperation({
 			ua: ctx.ua,
 			confirmation: ctx.confirmation
 		});
-		if (key === null) throw new OpError('not_found');
-		ctx.discard([key]);
+		if (keys === null) throw new OpError('not_found');
+		ctx.discard(keys);
 		return { deleted: true as const };
 	}
 });

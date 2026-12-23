@@ -7,6 +7,7 @@ import type { StorageAdapter } from './index';
 /** The sweep deletes the objects of any key column missing here. */
 export const STORAGE_KEY_COLUMNS = [
 	documentFile.storageKey,
+	documentFile.thumbnailKey,
 	ndaAcceptance.recordPdfKey,
 	subprocessor.logoStorageKey
 ] as const;
