@@ -23,6 +23,7 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import {
+	activity,
 	downloads,
 	funnel,
 	demand,
@@ -30,6 +31,7 @@ import {
 	companies,
 	companyDetail
 } from '../../src/lib/server/analytics';
+import { recordEvent } from '../../src/lib/server/audit';
 import { seedStaff } from '../setup/fixtures';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { purgeRequester } from '../../src/lib/server/purge';
@@ -247,6 +249,29 @@ describe('downloads', () => {
 		const after = await downloads(db, 7);
 
 		expect(after.publicCount).toBe(before.publicCount);
+	});
+});
+
+describe('activity', () => {
+	it('counts a download in the bucket of today, with a bucket for every day of the window', async () => {
+		const now = new Date();
+		const before = await activity(db, 7, now);
+		await recordEvent(db, {
+			action: 'document.downloaded',
+			actor: { type: 'system', id: null },
+			subjectType: 'document',
+			subjectId: randomUUID(),
+			meta: { tier: 'public' }
+		});
+		const after = await activity(db, 7, new Date());
+
+		const today = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+		expect(after.downloads).toHaveLength(8);
+		expect(after.requests.map((bucket) => bucket.start)).toEqual(
+			after.downloads.map((bucket) => bucket.start)
+		);
+		expect(after.downloads.at(-1)!.start).toBe(today);
+		expect(after.downloads.at(-1)!.count).toBeGreaterThan(before.downloads.at(-1)!.count);
 	});
 });
 

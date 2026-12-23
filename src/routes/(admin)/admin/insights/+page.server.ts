@@ -1,5 +1,5 @@
 import { parseWindow } from '#lib/analytics-types.ts';
-import { companies, demand, downloads, funnel } from '#lib/server/analytics/index.ts';
+import { activity, companies, demand, downloads, funnel } from '#lib/server/analytics/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -9,12 +9,13 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const db = getDb();
 	const window = parseWindow(url.searchParams.get('window'));
 
-	const [downloadTotals, funnelTotals, demanded, active, documents] = await Promise.all([
+	const [downloadTotals, funnelTotals, demanded, active, documents, daily] = await Promise.all([
 		downloads(db, window),
 		funnel(db, window),
 		demand(db, window),
 		companies(db, window),
-		listDocumentsForAdmin(db)
+		listDocumentsForAdmin(db),
+		activity(db, window)
 	]);
 
 	const { defaultLocale } = getConfig();
@@ -29,6 +30,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 
 	return {
 		window,
+		activity: daily,
 		downloads: { ...downloadTotals, top: named(downloadTotals.top) },
 		funnel: funnelTotals,
 		demand: named(demanded),

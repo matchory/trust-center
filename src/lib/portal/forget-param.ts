@@ -7,7 +7,6 @@ export function forgetParam(name: string): void {
 		if (!page.url.searchParams.has(name)) return;
 		const url = new URL(page.url.href);
 		url.searchParams.delete(name);
-		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		replaceState(url, page.state);
 	});
 }

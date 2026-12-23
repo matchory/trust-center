@@ -193,6 +193,16 @@
 	}
 }
 
+/* LayerChart reads these names; a portaled tooltip sits outside the chart's own container. */
+.lc-root-container,
+.lc-tooltip-root {
+	--color-primary: var(--ui-accent);
+	--color-surface-100: var(--ui-panel);
+	--color-surface-200: var(--ui-panel-muted);
+	--color-surface-300: var(--ui-line);
+	--color-surface-content: var(--ui-ink);
+}
+
 @layer base {
 	body {
 		background-color: var(--ui-canvas);

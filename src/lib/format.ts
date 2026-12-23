@@ -15,6 +15,8 @@ export function fileValidity(
 	return 'current';
 }
 
+export function utcDay(date: Date): string;
+export function utcDay(date: Date | null): string | null;
 export function utcDay(date: Date | null): string | null {
 	return date ? date.toISOString().slice(0, 10) : null;
 }
@@ -29,6 +31,10 @@ export function formatBytes(bytes: number, locale: string): string {
 	}
 
 	return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
+}
+
+export function formatCount(value: number, locale: string): string {
+	return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
 }
 
 export function formatDate(date: Date, locale: string): string {

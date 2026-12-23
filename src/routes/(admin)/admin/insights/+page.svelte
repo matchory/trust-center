@@ -1,7 +1,8 @@
 <script lang="ts">
+	import ActivityCharts from '#lib/components/charts/ActivityCharts.svelte';
+	import CategoryBars from '#lib/components/charts/CategoryBars.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
-	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -33,6 +34,12 @@
 	{/snippet}
 </PageHeader>
 
+<div class="mb-4">
+	<Panel title={m.admin_activity_title()} description={m.admin_activity_hint()}>
+		<ActivityCharts activity={data.activity} locale={data.locale} />
+	</Panel>
+</div>
+
 <div class="grid gap-4 md:grid-cols-2 [&>*]:min-w-0">
 	<Panel title={m.admin_dashboard_downloads()}>
 		<div class="mb-4 flex gap-2">
@@ -60,18 +67,19 @@
 	</Panel>
 
 	<Panel title={m.admin_dashboard_funnel()}>
-		<DescriptionList>
-			<dt>{m.admin_dashboard_funnel_submitted()}</dt>
-			<dd>{data.funnel.submitted}</dd>
-			<dt>{m.admin_dashboard_funnel_verified()}</dt>
-			<dd>{data.funnel.verified}</dd>
-			<dt>{m.admin_dashboard_funnel_approved()}</dt>
-			<dd>{data.funnel.approved}</dd>
-			<dt>{m.admin_dashboard_funnel_denied()}</dt>
-			<dd>{data.funnel.denied}</dd>
-			<dt>{m.admin_dashboard_funnel_granted()}</dt>
-			<dd>{data.funnel.granted}</dd>
-		</DescriptionList>
+		<CategoryBars
+			rows={[
+				{ label: m.admin_dashboard_funnel_submitted(), value: data.funnel.submitted },
+				{ label: m.admin_dashboard_funnel_verified(), value: data.funnel.verified },
+				{ label: m.admin_dashboard_funnel_approved(), value: data.funnel.approved },
+				{ label: m.admin_dashboard_funnel_denied(), value: data.funnel.denied },
+				{ label: m.admin_dashboard_funnel_granted(), value: data.funnel.granted }
+			]}
+			locale={data.locale}
+			label={m.admin_dashboard_funnel()}
+			valueLabel={m.admin_dashboard_companies_requests()}
+			data-testid="dashboard-funnel"
+		/>
 	</Panel>
 
 	<Panel title={m.admin_dashboard_demand()}>

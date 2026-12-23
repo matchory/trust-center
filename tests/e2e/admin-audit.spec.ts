@@ -39,6 +39,23 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	await expect(page.locator('table')).toHaveCount(0);
 });
 
+test('the chart counts the events over time, and a bar narrows the log to its day', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/audit');
+
+	const chart = page.getByTestId('audit-frequency');
+	await expect(chart.locator('.lc-bar')).toHaveCount(30);
+
+	await chart.locator('.lc-tooltip-rect').last().click();
+
+	const today = new Date().toISOString().slice(0, 10);
+	await expect(page).toHaveURL(new RegExp(`[?&]from=${today}&to=${today}`));
+	await expect(chart.locator('.lc-bar')).toHaveCount(24);
+	await expect(page.getByTestId('audit-filter-from')).toHaveValue(today);
+});
+
 test('the log pages forward again, and the newest page offers no Newer', async ({ page }) => {
 	// Under a filter of its own: an event takes its `seq` at insert but shows at commit, so another
 	// worker's could land between two cursors.

@@ -70,10 +70,7 @@
 		hydrated = true;
 		// Left by the pre-hydration menu link; a reload would unfold the links again.
 		if (page.url.hash === '#portal-menu') {
-			void tick().then(() =>
-				// eslint-disable-next-line svelte/no-navigation-without-resolve
-				replaceState(`${page.url.pathname}${page.url.search}`, page.state)
-			);
+			void tick().then(() => replaceState(`${page.url.pathname}${page.url.search}`, page.state));
 		}
 	});
 </script>

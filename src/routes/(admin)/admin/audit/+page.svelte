@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -7,6 +8,9 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import TimeColumns from '#lib/components/charts/TimeColumns.svelte';
+	import { bucketDays, bucketLabel } from '#lib/components/charts/time.ts';
+	import type { BucketUnit } from '#lib/time-buckets.ts';
 	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
 	import { auditSubjectSentence } from '#lib/admin/audit-subject.ts';
 	import { formatDateTime } from '#lib/format.ts';
@@ -23,6 +27,16 @@
 
 	let filtered = $derived(Object.values(data.filter).some(Boolean));
 	let paged = $derived(page.url.searchParams.has('before') || page.url.searchParams.has('after'));
+
+	function showBucket(bucket: { start: string }, unit: BucketUnit) {
+		const params = new URLSearchParams(page.url.search);
+		const days = bucketDays(bucket.start, unit);
+		params.set('from', days.from);
+		params.set('to', days.to);
+		params.delete('before');
+		params.delete('after');
+		return goto(`?${params}`, { reset: false });
+	}
 
 	async function copy(row: Row) {
 		await navigator.clipboard.writeText(JSON.stringify(row, null, 2));
@@ -96,6 +110,32 @@
 		</div>
 	</Panel>
 </form>
+
+{#await data.frequency then frequency}
+	{@const total = frequency?.buckets.reduce((sum, bucket) => sum + bucket.count, 0) ?? 0}
+	{#if frequency && total > 0}
+		<div class="mb-4">
+			<Panel
+				title={m.admin_audit_frequency_title()}
+				count={total}
+				description={m.admin_audit_frequency_range({
+					from: bucketLabel(frequency.buckets[0]!.start, frequency.unit, data.locale, 'full'),
+					to: bucketLabel(frequency.buckets.at(-1)!.start, frequency.unit, data.locale, 'full')
+				})}
+			>
+				<TimeColumns
+					buckets={frequency.buckets}
+					unit={frequency.unit}
+					locale={data.locale}
+					label={m.admin_audit_frequency_title()}
+					valueLabel={m.admin_audit_frequency_events()}
+					onpick={(bucket) => showBucket(bucket, frequency.unit)}
+					data-testid="audit-frequency"
+				/>
+			</Panel>
+		</div>
+	{/if}
+{/await}
 
 {#snippet atCell(row: Row)}
 	<span class="whitespace-nowrap">{formatDateTime(row.at, data.locale)}</span>

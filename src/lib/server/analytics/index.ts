@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import type { PgTable } from 'drizzle-orm/pg-core';
 import {
 	accessGrant,
 	accessGrantDocument,
@@ -21,6 +22,8 @@ import { closedByErasure } from '../access/erasure';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { bucketOf, fillBuckets } from '../db/buckets';
+import { bucketStarts } from '../../time-buckets';
 import type { AnalyticsWindow } from '../../analytics-types';
 import type { ScopeTier } from '../../access-types';
 
@@ -85,6 +88,29 @@ export async function downloads(
 		publicCount: totals?.publicCount ?? 0,
 		gatedCount: totals?.gatedCount ?? 0,
 		top
+	};
+}
+
+/** Requests and downloads per UTC day of the window; the first day holds only what the window does. */
+export async function activity(db: Db, days: AnalyticsWindow, now = new Date()) {
+	const since = windowStart(days, now);
+	const perDay = (table: PgTable, at: AnyColumn, where?: SQL) =>
+		db
+			.select({ bucket: bucketOf(at, 'day'), count: sql<number>`count(*)::int` })
+			.from(table)
+			.where(and(gte(at, since), where))
+			.groupBy(sql`1`);
+
+	const [requests, downloaded] = await Promise.all([
+		perDay(accessRequest, accessRequest.createdAt),
+		perDay(auditEvent, auditEvent.at, eq(auditEvent.action, 'document.downloaded'))
+	]);
+
+	const starts = bucketStarts(since, now, 'day')!;
+	return {
+		unit: 'day' as const,
+		requests: fillBuckets(starts, requests),
+		downloads: fillBuckets(starts, downloaded)
 	};
 }
 

@@ -119,12 +119,24 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   none where the label already says it. `CONSOLE-GUIDED-FLOWS` under *Deferred by design* names
   the settings hints as part of what the console redesign left.
 
-- **`CHARTS` — the overview, insights and the audit log show figures and no charts.** Asked for by
-  the owner on 2026-12-23: a charting library for insights and the overview, event frequency over
-  time above the audit log (as a log viewer draws it), and sparklines where a list shows a count.
-  What to settle first: a library that renders on the server and loads nothing from a third-party
-  origin (the CSP has none), and the audit log's histogram as an aggregate query of its own, since
-  the log is read by keyset pages.
+- **`CHARTS-SPARKLINES` — lists that show a count show no trend.** The rest of what the owner asked
+  for on 2026-12-23, after the charts on the overview, insights and the audit log: a sparkline
+  beside a count in a list (downloads per document, requests per company). It needs a series per
+  row, which no list query has; `activity()` in `src/lib/server/analytics/index.ts` is the shape.
+- **`AUDIT-ACTION-TIME-INDEX` — no index serves an audit query by action and time.** `audit_event`
+  has `(at)` and `(action, seq)`. The daily download counts (`activity()`, on every load of the
+  overview), both queries of `downloads()` and the audit chart under an action filter read every
+  event of the window and test the action row by row. An `(action, at)` index makes them range
+  scans. Insights also counts the window's downloads three times (`downloads()` twice,
+  `activity()` once); the daily series could carry the public and gated totals.
+- **`CHART-KEYBOARD` — a chart's bars cannot be reached from the keyboard.** The audit log's
+  histogram narrows the log when a bar is selected, by pointer only; the From and To fields beside
+  it do the same from the keyboard. LayerChart's hover layer takes no focus
+  (`src/lib/components/charts/TimeColumns.svelte`).
+- **`HOOK-TESTS-LOAD` — six hook unit tests failed once in a full run and passed alone and in the
+  next full run.** Seen 2026-12-23 on a machine at load 13 with a build running beside the suite:
+  `hooks-cors` (both preflights), `hooks-form-limit` (both 413 cases), `hooks-staff` (the approver
+  on `/de/admin/requesters`, GET and POST). The failure text was not captured.
 
 ---
 
@@ -274,6 +286,9 @@ next reader does not re-verify what has been verified.
   or pen drag from the handle at once, through pointer events, onto the same drop targets as the
   mouse, the other table of a `dragGroup` included; the handle takes no selection and no scroll.
   `admin-controls.spec.ts` drives it with real touch input. Not yet tried on a device.
+- **`CHARTS`**: the overview and insights draw requests and downloads per day, insights draws the
+  request funnel as bars, and the audit log draws what its filter matches over time, where a bar
+  narrows the log to its bucket. LayerChart, under the unchanged CSP.
 
 ### Closed 2026-12-22
 
