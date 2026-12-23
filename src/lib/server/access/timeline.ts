@@ -1,5 +1,6 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
-import { accessRule, auditEvent, staffUser } from '../db/schema';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { staffNames } from '../audit/subject-names';
+import { accessRule, auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { metaText as text } from './attribution';
 
@@ -33,28 +34,44 @@ const RULE_STEP: Record<string, TimelineStep> = {
 
 // Verification writes its event as the requester, a decision as staff.
 export async function requestTimeline(db: Db, requestId: string): Promise<TimelineEntry[]> {
-	const rows = await db
+	const events = await db
 		.select({
 			id: auditEvent.id,
 			at: auditEvent.at,
 			action: auditEvent.action,
 			actorType: auditEvent.actorType,
-			staff: staffUser.name,
+			actorId: auditEvent.actorId,
 			ruleId: text('ruleId'),
-			pattern: accessRule.pattern,
 			blockedBy: text('blockedBy'),
 			termDays: text('termDays'),
 			grantId: text('grantId')
 		})
 		.from(auditEvent)
-		.leftJoin(
-			staffUser,
-			and(eq(auditEvent.actorType, 'staff'), sql`${staffUser.id}::text = ${auditEvent.actorId}`)
-		)
-		.leftJoin(accessRule, sql`${accessRule.id}::text = ${text('ruleId')}`)
 		.where(and(eq(auditEvent.subjectType, 'access_request'), eq(auditEvent.subjectId, requestId)))
 		.orderBy(asc(auditEvent.seq))
 		.limit(200);
+
+	const staffIds = events.flatMap((row) =>
+		row.actorType === 'staff' && row.actorId ? [row.actorId] : []
+	);
+	const ruleIds = [...new Set(events.flatMap((row) => (row.ruleId ? [row.ruleId] : [])))];
+
+	const [staff, rules] = await Promise.all([
+		staffNames(db, staffIds),
+		ruleIds.length === 0
+			? []
+			: db
+					.select({ id: accessRule.id, pattern: accessRule.pattern })
+					.from(accessRule)
+					.where(inArray(accessRule.id, ruleIds))
+	]);
+	const patterns = new Map(rules.map((rule) => [rule.id, rule.pattern]));
+
+	const rows = events.map((row) => ({
+		...row,
+		staff: row.actorId ? (staff.get(row.actorId) ?? null) : null,
+		pattern: row.ruleId ? (patterns.get(row.ruleId) ?? null) : null
+	}));
 
 	return rows.flatMap((row): TimelineEntry[] => {
 		const entry = {

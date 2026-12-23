@@ -50,16 +50,6 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
-- **`CHECKBOX-EARLY-CLICK` — a console checkbox set before the page hydrates is reset.** Seen on
-  2026-12-23 on the request review page: a box written `checked={…}` goes back to its rendered
-  state when Svelte hydrates, so a click on a slow connection is lost without a word. That page's
-  boxes now use `defaultChecked`, as `Input` does for text, and `ui/Switch.svelte` reads the box
-  on mount; `admin-early-typing.spec.ts` holds both. The same binding is still in other console
-  forms (`agents/+page.svelte`, `rules/RuleFields.svelte`, the scope picker of `grants/new`, a
-  handful more: `grep -rn 'checked={' src --include=*.svelte`). Not run there, so not shown to
-  fail; the mechanism is the same. `grants/new` also still draws its scope as the bare checkbox
-  list the review page had, and could share that page's option card.
-
 - **`E2E-LOAD-TIMEOUTS` — a full local e2e run times out while another worktree runs one.** On
   2026-12-23 a full `pnpm test:e2e` on `main` ended 910 passed, 9 failed, 8 not run, every failure a
   30-second test timeout, while a second worktree ran its own suite on the same machine and dev

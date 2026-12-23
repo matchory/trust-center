@@ -2,6 +2,7 @@
 	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -9,6 +10,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import AddressChips from '#lib/components/admin/AddressChips.svelte';
+	import OptionCard from '#lib/components/admin/OptionCard.svelte';
 	import {
 		domainCounts,
 		MAX_BULK_INVITES,
@@ -16,6 +18,7 @@
 	} from '#lib/admin/invite-addresses.ts';
 	import { endonym, localizePath } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
+	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -223,13 +226,23 @@
 				</Select>
 			</Field>
 
-			<fieldset class="grid gap-1">
+			<fieldset class="grid gap-2">
 				<legend class="mb-1 text-sm font-medium">{m.admin_scope()}</legend>
 
-				{#each data.tiers as tier (tier)}
-					<label class="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
+				{#each data.documents as doc (doc.id)}
+					<OptionCard
+						name="documentIds"
+						value={doc.id}
+						data-testid="invite-document-{doc.slug}"
+						title={doc.title}
+					>
+						<Badge>{tierLabel(doc.tier, 'list')}</Badge>
+					</OptionCard>
+				{/each}
+
+				<div class="grid gap-2 sm:grid-cols-2">
+					{#each data.tiers as tier (tier)}
+						<OptionCard
 							name="tiers"
 							value={tier}
 							data-testid="invite-tier-{tier}"
@@ -237,22 +250,10 @@
 							aria-describedby={tier === 'nda' && data.noDefaultAgreement
 								? 'invite-no-default'
 								: undefined}
+							title={scopeTierLabel(tier)}
 						/>
-						<span>{scopeTierLabel(tier)}</span>
-					</label>
-				{/each}
-
-				{#each data.documents as doc (doc.id)}
-					<label class="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							name="documentIds"
-							value={doc.id}
-							data-testid="invite-document-{doc.slug}"
-						/>
-						<span>{doc.title}</span>
-					</label>
-				{/each}
+					{/each}
+				</div>
 
 				<span class="mt-1 text-sm text-ink-muted">{m.admin_invite_agreement_hint()}</span>
 
@@ -271,24 +272,24 @@
 				{/if}
 			</fieldset>
 
-			<fieldset class="grid gap-1">
+			<fieldset class="grid gap-2">
 				<legend class="mb-1 text-sm font-medium">{m.admin_decision_groups()}</legend>
 
 				{#if data.groups.length === 0}
 					<p class="text-sm text-ink-muted">{m.admin_no_entries()}</p>
 				{/if}
 
-				{#each data.groups as group (group.id)}
-					<label class="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
+				<div class="grid gap-2 sm:grid-cols-2">
+					{#each data.groups as group (group.id)}
+						<OptionCard
 							name="groupIds"
 							value={group.id}
 							data-testid="invite-group-{group.slug}"
+							title={nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
+							hint={m.admin_scope_document_count({ count: group.documentCount })}
 						/>
-						<span>{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}</span>
-					</label>
-				{/each}
+					{/each}
+				</div>
 			</fieldset>
 
 			<Field label={m.admin_decision_term_days()}>

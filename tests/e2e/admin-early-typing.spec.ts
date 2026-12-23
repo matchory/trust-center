@@ -120,6 +120,29 @@ test('a term typed and a document unticked before the decision page has hydrated
 	}
 });
 
+test('a tier ticked and one unticked before a rule’s page has hydrated both stay', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	const hydrate = await gotoBeforeScripts(page, `/en/admin/rules/${ruleId}`);
+	await page.getByTestId('rule-action').selectOption('auto_approve');
+	await page.getByTestId('rule-tier-request').uncheck();
+	await page.getByTestId('rule-tier-nda').check();
+	await hydrate();
+
+	await expect(page.getByTestId('rule-tier-nda')).toBeChecked();
+	await expect(page.getByTestId('rule-tier-request')).not.toBeChecked();
+});
+
+test('a scope ticked before the new grant page has hydrated stays', async ({ page }) => {
+	await signInAsAdmin(page);
+	const hydrate = await gotoBeforeScripts(page, '/en/admin/grants/new');
+	await page.getByTestId('invite-tier-request').check();
+	await hydrate();
+
+	await expect(page.getByTestId('invite-tier-request')).toBeChecked();
+});
+
 test('a file chosen before the page has hydrated is named', async ({ page }) => {
 	await signInAsAdmin(page);
 	const hydrate = await gotoBeforeScripts(page, '/en/admin/settings/branding');

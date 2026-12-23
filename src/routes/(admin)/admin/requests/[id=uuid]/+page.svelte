@@ -13,6 +13,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
+	import OptionCard from '#lib/components/admin/OptionCard.svelte';
 	import AuditEventList from '#lib/components/admin/AuditEventList.svelte';
 	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
 	import RequestTimeline from '#lib/components/admin/RequestTimeline.svelte';
@@ -23,7 +24,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import type { ScopeTier } from '#lib/access-types.ts';
-	import type { RequestableDocument } from '#lib/server/access/submit.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -97,41 +97,6 @@
 			waitingSince={data.request.createdAt}
 		/>
 	</span>
-{/snippet}
-
-{#snippet option(
-	box: { name: string; value: string; testId: string; checked?: boolean },
-	title: string,
-	hint: string | null,
-	doc: RequestableDocument | null = null
-)}
-	<label
-		class="flex cursor-pointer items-start gap-3 rounded-lg border border-line bg-panel px-3 py-2.5 hover:bg-panel-muted has-checked:border-accent has-checked:ring-1 has-checked:ring-accent"
-	>
-		<input
-			type="checkbox"
-			name={box.name}
-			value={box.value}
-			data-testid={box.testId}
-			defaultChecked={box.checked ?? false}
-			class="mt-1 shrink-0"
-		/>
-		<span class="grid min-w-0 gap-1">
-			<span class="font-medium wrap-anywhere">{title}</span>
-			{#if hint}<span class="text-sm text-ink-muted">{hint}</span>{/if}
-			{#if doc}
-				<span class="flex flex-wrap gap-1.5">
-					<Badge>{tierLabel(doc.tier, 'list')}</Badge>
-					{#if asked.has(doc.id)}
-						<Badge tone="info">{m.admin_request_asked_for()}</Badge>
-					{/if}
-					<span class="hidden {COVERED[doc.tier]}">
-						<Badge tone="ok">{m.admin_decision_covered()}</Badge>
-					</span>
-				</span>
-			{/if}
-		</span>
-	</label>
 {/snippet}
 
 <PageHeader
@@ -209,17 +174,21 @@
 							</legend>
 
 							{#each data.documents as doc (doc.id)}
-								{@render option(
-									{
-										name: 'documentIds',
-										value: doc.id,
-										testId: `decision-document-${doc.slug}`,
-										checked: asked.has(doc.id)
-									},
-									doc.title,
-									null,
-									doc
-								)}
+								<OptionCard
+									name="documentIds"
+									value={doc.id}
+									data-testid="decision-document-{doc.slug}"
+									checked={asked.has(doc.id)}
+									title={doc.title}
+								>
+									<Badge>{tierLabel(doc.tier, 'list')}</Badge>
+									{#if asked.has(doc.id)}
+										<Badge tone="info">{m.admin_request_asked_for()}</Badge>
+									{/if}
+									<span class="hidden {COVERED[doc.tier]}">
+										<Badge tone="ok">{m.admin_decision_covered()}</Badge>
+									</span>
+								</OptionCard>
 							{:else}
 								<p class="text-sm text-ink-muted">{m.admin_decision_no_documents()}</p>
 							{/each}
@@ -232,18 +201,16 @@
 
 							<div class="grid gap-2 sm:grid-cols-2">
 								{#each data.tiers as tier (tier)}
-									{@render option(
-										{
-											name: 'tiers',
-											value: tier,
-											testId: `decision-tier-${tier}`,
-											checked: data.request.tiers.includes(tier)
-										},
-										scopeTierLabel(tier),
-										m.admin_decision_tier_hint({
+									<OptionCard
+										name="tiers"
+										value={tier}
+										data-testid="decision-tier-{tier}"
+										checked={data.request.tiers.includes(tier)}
+										title={scopeTierLabel(tier)}
+										hint={m.admin_decision_tier_hint({
 											count: data.documents.filter((doc) => doc.tier === tier).length
-										})
-									)}
+										})}
+									/>
 								{/each}
 							</div>
 						</fieldset>
@@ -256,11 +223,13 @@
 
 								<div class="grid gap-2 sm:grid-cols-2">
 									{#each data.groups as group (group.id)}
-										{@render option(
-											{ name: 'groupIds', value: group.id, testId: `decision-group-${group.slug}` },
-											nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug,
-											m.admin_scope_document_count({ count: group.documentCount })
-										)}
+										<OptionCard
+											name="groupIds"
+											value={group.id}
+											data-testid="decision-group-{group.slug}"
+											title={nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
+											hint={m.admin_scope_document_count({ count: group.documentCount })}
+										/>
 									{/each}
 								</div>
 							</fieldset>
