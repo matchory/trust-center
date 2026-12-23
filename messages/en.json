@@ -2631,5 +2631,10 @@
 		}
 	],
 	"admin_requirement_required_hint": "Access starts once the requester has agreed to it.",
-	"admin_requirement_waived_hint": "Waived: access does not wait for it."
+	"admin_requirement_waived_hint": "Waived: access does not wait for it.",
+	"admin_decision_title": "Your decision",
+	"admin_decision_title_hint": "Choose one, then fill in what it needs.",
+	"admin_decision_approve_hint": "Grants the access chosen above",
+	"admin_decision_deny_card_hint": "Closes the request without access",
+	"admin_decision_verdict_required": "Choose a decision first."
 }

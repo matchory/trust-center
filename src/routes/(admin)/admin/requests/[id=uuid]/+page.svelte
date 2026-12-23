@@ -58,6 +58,12 @@
 
 	const LEGEND = 'mb-2 text-sm font-medium text-ink-muted';
 
+	const SHOWN = {
+		approve: 'group-has-[[data-reveals=approve]:checked]/decision:grid',
+		request_info: 'group-has-[[data-reveals=request-info]:checked]/decision:grid',
+		deny: 'group-has-[[data-reveals=deny]:checked]/decision:grid'
+	};
+
 	// Whole strings: Tailwind reads class names from the source and cannot assemble one.
 	const COVERED: Record<ScopeTier, string> = {
 		request: 'group-has-[input[name=tiers][value=request]:checked]/scope:inline-flex',
@@ -112,11 +118,13 @@
 			? m.admin_decision_question_too_long()
 			: form.field === 'question'
 				? m.admin_decision_question_required()
-				: form.message === 'unrenderable'
-					? m.admin_requirement_unrenderable()
-					: form.message === 'question-not-current'
-						? m.admin_decision_question_not_current()
-						: m.admin_decision_error()}
+				: form.message === 'verdict-required'
+					? m.admin_decision_verdict_required()
+					: form.message === 'unrenderable'
+						? m.admin_requirement_unrenderable()
+						: form.message === 'question-not-current'
+							? m.admin_decision_question_not_current()
+							: m.admin_decision_error()}
 	</p>
 {/if}
 
@@ -165,7 +173,7 @@
 				{m.admin_decision_erased()}
 			</p>
 		{:else if !decided}
-			<form method="POST" id="decision">
+			<form method="POST" action="?/decide">
 				<Panel title={m.admin_decision_grant()} description={m.admin_decision_grant_hint()}>
 					<div class="group/scope grid gap-6">
 						<fieldset class="grid gap-2">
@@ -300,115 +308,132 @@
 						</fieldset>
 					</div>
 				</Panel>
+
+				<div class="group/decision mt-6">
+					<Panel title={m.admin_decision_title()} description={m.admin_decision_title_hint()}>
+						<div class="grid gap-5">
+							<input
+								type="hidden"
+								name="questionAskedAt"
+								value={data.request.questionAskedAt?.toISOString() ?? ''}
+							/>
+
+							<fieldset>
+								<legend class="sr-only">{m.admin_decision_title()}</legend>
+								<div class="grid gap-2 sm:grid-cols-3">
+									<OptionCard
+										type="radio"
+										name="decision"
+										value="approve"
+										data-reveals="approve"
+										required
+										checked={form?.decision === 'approve'}
+										data-testid="decision-verdict-approve"
+										title={m.admin_decision_approve()}
+										hint={m.admin_decision_approve_hint()}
+									/>
+									<OptionCard
+										type="radio"
+										name="decision"
+										value="request_info"
+										data-reveals="request-info"
+										checked={form?.decision === 'request_info'}
+										data-testid="decision-verdict-request-info"
+										title={m.admin_decision_request_info()}
+										hint={m.admin_decision_request_info_hint()}
+									/>
+									<OptionCard
+										type="radio"
+										name="decision"
+										value="deny"
+										data-reveals="deny"
+										checked={form?.decision === 'deny'}
+										data-testid="decision-verdict-deny"
+										title={m.admin_decision_deny()}
+										hint={m.admin_decision_deny_card_hint()}
+									/>
+								</div>
+							</fieldset>
+
+							<div class="hidden gap-3 {SHOWN.approve}">
+								<label class="block max-w-xs">
+									<span class="mb-1 block text-sm font-medium">{m.admin_decision_term_days()}</span>
+									<Input
+										type="number"
+										min="1"
+										max="3650"
+										name="termDays"
+										value={termDays}
+										oninput={(event) => (termOverride = event.currentTarget.valueAsNumber)}
+										data-testid="decision-term-days"
+										class="w-full"
+									/>
+								</label>
+								<p data-testid="decision-term-hint" class="text-sm text-ink-muted">
+									{#if outstanding > 0}
+										{m.admin_term_from_acceptance()}
+									{:else if resolvedExpiry}
+										{m.admin_term_until({ date: formatDate(resolvedExpiry, data.locale) })}
+									{/if}
+								</p>
+								<Button variant="primary" data-testid="decision-approve" class="justify-self-start">
+									{m.admin_decision_approve()}
+								</Button>
+							</div>
+
+							<!-- Not `required`: one form serves all three decisions, so that would block the others. -->
+							<div class="hidden gap-3 {SHOWN.request_info}">
+								<label class="block">
+									<span class="mb-1 block text-sm font-medium">{m.admin_decision_question()}</span>
+									<Textarea
+										name="question"
+										rows={3}
+										maxlength={2000}
+										value={form?.question ?? ''}
+										class="w-full"
+										data-testid="decision-question"
+									/>
+								</label>
+								<p data-testid="decision-question-hint" class="text-sm text-ink-muted">
+									{#if data.mailOff}
+										{m.admin_decision_request_info_mail_off()}
+									{:else if data.questionReplyTo}
+										{m.admin_decision_request_info_sends({ address: data.questionReplyTo })}
+									{:else}
+										{m.admin_decision_request_info_sends_no_reply()}
+									{/if}
+								</p>
+								<Button
+									variant="secondary"
+									data-testid="decision-request-info"
+									class="justify-self-start"
+								>
+									{m.admin_decision_send_question()}
+								</Button>
+							</div>
+
+							<div class="hidden gap-3 {SHOWN.deny}">
+								<label class="block">
+									<span class="mb-1 block text-sm font-medium">{m.admin_decision_reason()}</span>
+									<Textarea name="reason" rows={3} class="w-full" data-testid="decision-reason" />
+								</label>
+								<p data-testid="decision-deny-hint" class="text-sm text-ink-muted">
+									{data.mailOff
+										? m.admin_decision_deny_hint_mail_off()
+										: m.admin_decision_deny_hint()}
+								</p>
+								<Button variant="danger" data-testid="decision-deny" class="justify-self-start">
+									{m.admin_decision_deny()}
+								</Button>
+							</div>
+						</div>
+					</Panel>
+				</div>
 			</form>
 		{/if}
 	</div>
 
 	<div class="grid min-w-0 gap-6">
-		{#if open}
-			<!-- Approve must stay the first submit button of the form in DOM order: that is the one Enter presses. -->
-			<div data-testid="decision-approve-block">
-				<Panel title={m.admin_decision_approve()}>
-					<div class="grid gap-3">
-						<label class="block">
-							<span class="mb-1 block text-sm font-medium">{m.admin_decision_term_days()}</span>
-							<Input
-								form="decision"
-								type="number"
-								min="1"
-								max="3650"
-								name="termDays"
-								value={termDays}
-								oninput={(event) => (termOverride = event.currentTarget.valueAsNumber)}
-								data-testid="decision-term-days"
-								class="w-full"
-							/>
-							<span data-testid="decision-term-hint" class="mt-1 block text-sm text-ink-muted">
-								{#if outstanding > 0}
-									{m.admin_term_from_acceptance()}
-								{:else if resolvedExpiry}
-									{m.admin_term_until({ date: formatDate(resolvedExpiry, data.locale) })}
-								{/if}
-							</span>
-						</label>
-						<Button
-							form="decision"
-							variant="primary"
-							formaction="?/approve"
-							data-testid="decision-approve"
-						>
-							{m.admin_decision_approve()}
-						</Button>
-					</div>
-				</Panel>
-			</div>
-
-			<Panel
-				title={m.admin_decision_request_info()}
-				description={m.admin_decision_request_info_hint()}
-			>
-				<div class="grid gap-3">
-					<!-- The box below is not `required`: one form serves all three submits, so that would block Approve. -->
-					<input
-						form="decision"
-						type="hidden"
-						name="questionAskedAt"
-						value={data.request.questionAskedAt?.toISOString() ?? ''}
-					/>
-					<label class="block">
-						<span class="mb-1 block text-sm font-medium">{m.admin_decision_question()}</span>
-						<Textarea
-							form="decision"
-							name="question"
-							rows={3}
-							maxlength={2000}
-							value={form?.question ?? ''}
-							class="w-full"
-							data-testid="decision-question"
-						/>
-					</label>
-					<p data-testid="decision-question-hint" class="text-sm text-ink-muted">
-						{#if data.mailOff}
-							{m.admin_decision_request_info_mail_off()}
-						{:else if data.questionReplyTo}
-							{m.admin_decision_request_info_sends({ address: data.questionReplyTo })}
-						{:else}
-							{m.admin_decision_request_info_sends_no_reply()}
-						{/if}
-					</p>
-					<Button
-						form="decision"
-						variant="secondary"
-						formaction="?/requestInfo"
-						data-testid="decision-request-info"
-					>
-						{m.admin_decision_send_question()}
-					</Button>
-				</div>
-			</Panel>
-
-			<Panel title={m.admin_decision_deny()}>
-				<div class="grid gap-3">
-					<label class="block">
-						<span class="mb-1 block text-sm font-medium">{m.admin_decision_reason()}</span>
-						<Textarea
-							form="decision"
-							name="reason"
-							rows={3}
-							class="w-full"
-							data-testid="decision-reason"
-						/>
-					</label>
-					<p data-testid="decision-deny-hint" class="text-sm text-ink-muted">
-						{data.mailOff ? m.admin_decision_deny_hint_mail_off() : m.admin_decision_deny_hint()}
-					</p>
-					<Button form="decision" variant="danger" formaction="?/deny" data-testid="decision-deny">
-						{m.admin_decision_deny()}
-					</Button>
-				</div>
-			</Panel>
-		{/if}
-
 		<Panel title={m.admin_request_timeline()}>
 			<RequestTimeline
 				entries={data.timeline}

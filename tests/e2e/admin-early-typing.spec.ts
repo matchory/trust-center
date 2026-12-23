@@ -98,11 +98,13 @@ test('a term typed and a document unticked before the decision page has hydrated
 	try {
 		await signInAsAdmin(page);
 		const hydrate = await gotoBeforeScripts(page, `/en/admin/requests/${requestId}`);
+		await page.getByTestId('decision-verdict-approve').check();
 		await page.getByTestId('decision-term-days').fill('3650');
 		await page.getByTestId(`decision-document-${slug}`).uncheck();
 		await page.getByTestId('decision-tier-request').check();
 		await hydrate();
 
+		await expect(page.getByTestId('decision-verdict-approve')).toBeChecked();
 		await expect(page.getByTestId('decision-tier-request')).toBeChecked();
 		await expect(page.getByTestId(`decision-document-${slug}`)).not.toBeChecked();
 

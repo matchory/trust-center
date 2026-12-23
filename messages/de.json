@@ -2631,5 +2631,10 @@
 		}
 	],
 	"admin_requirement_required_hint": "Der Zugang beginnt, sobald die anfragende Person zugestimmt hat.",
-	"admin_requirement_waived_hint": "Verzichtet: Der Zugang wartet nicht darauf."
+	"admin_requirement_waived_hint": "Verzichtet: Der Zugang wartet nicht darauf.",
+	"admin_decision_title": "Ihre Entscheidung",
+	"admin_decision_title_hint": "Wählen Sie eine aus und ergänzen Sie dann, was sie braucht.",
+	"admin_decision_approve_hint": "Gewährt den oben gewählten Zugang",
+	"admin_decision_deny_card_hint": "Schließt die Anfrage ohne Zugang",
+	"admin_decision_verdict_required": "Wählen Sie zuerst eine Entscheidung."
 }

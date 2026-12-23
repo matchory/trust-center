@@ -111,6 +111,7 @@ test('an approver narrows a pending request and the requester is told', async ({
 
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 	await page.getByTestId('decision-document-triage-fixture-b').uncheck();
+	await page.getByTestId('decision-verdict-approve').check();
 	await page.getByTestId('decision-approve').click();
 
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
@@ -176,6 +177,7 @@ test('an approver grants a group and a term in days', async ({ page }) => {
 	await page.getByTestId('decision-document-triage-fixture-a').uncheck();
 	await page.getByTestId('decision-document-triage-fixture-b').uncheck();
 	await page.getByTestId(`decision-group-${slug}`).check();
+	await page.getByTestId('decision-verdict-approve').check();
 	await page.getByTestId('decision-term-days').fill('14');
 	await page.getByTestId('decision-approve').click();
 
@@ -196,6 +198,7 @@ test('a denial records a reason, mints no grant, and mails the requester', async
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 
+	await page.getByTestId('decision-verdict-deny').check();
 	await page.getByTestId('decision-reason').fill('Kein laufender Beschaffungsvorgang.');
 	await page.getByTestId('decision-deny').click();
 
@@ -227,6 +230,7 @@ test('the page is headed by the person, and its timeline runs from arrival to th
 	expect(await names()).toEqual(['submitted', 'verified', 'held', 'waiting']);
 	await expect(steps.nth(2)).toContainText('Keine Zugangsregel passte.');
 
+	await page.getByTestId('decision-verdict-deny').check();
 	await page.getByTestId('decision-reason').fill('Kein laufender Beschaffungsvorgang.');
 	await page.getByTestId('decision-deny').click();
 
@@ -242,6 +246,7 @@ test('a question is mailed to the requester and the request stays open', async (
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 
+	await page.getByTestId('decision-verdict-request-info').check();
 	await page.getByTestId('decision-request-info').click();
 	await expect(page.getByTestId('decision-error')).toHaveText('Geben Sie eine Frage ein.');
 	await expect(page.getByTestId('request-detail-status')).not.toHaveText('Rückfrage gestellt');
@@ -251,12 +256,13 @@ test('a question is mailed to the requester and the request stays open', async (
 		/^(Die anfragende Person erhält Ihre Frage per E-Mail\. Antworten gehen an \S+, nicht in die Konsole\.|Es ist kein Mailserver eingerichtet \(SMTP_URL\)\. Die Frage wird verschickt, wenn innerhalb von sieben Tagen einer eingerichtet wird, danach verworfen\. Um die anfragende Person früher zu erreichen, wenden Sie sich direkt an sie\.)$/
 	);
 
+	await page.getByTestId('decision-verdict-request-info').check();
 	await page.getByTestId('decision-question').fill(question);
 	await page.getByTestId('decision-request-info').click();
 
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
 	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
-	await expect(page.getByTestId('decision-approve')).toBeVisible();
+	await expect(page.getByTestId('decision-verdict-approve')).toBeVisible();
 
 	await page.reload();
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
@@ -305,8 +311,8 @@ test('two submits of one question form send it once, and a later question is sti
 	// `accept` as a browser sends it: for `*/*` SvelteKit answers the redirect as JSON with a 200.
 	const seen = await page.locator('input[name="questionAskedAt"]').inputValue();
 	const submit = () =>
-		page.request.post(`/de/admin/requests/${requestId}?/requestInfo`, {
-			form: { question: 'Erste Frage?', questionAskedAt: seen },
+		page.request.post(`/de/admin/requests/${requestId}?/decide`, {
+			form: { decision: 'request_info', question: 'Erste Frage?', questionAskedAt: seen },
 			headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
 			maxRedirects: 0
 		});
@@ -314,6 +320,7 @@ test('two submits of one question form send it once, and a later question is sti
 	expect(statuses.sort()).toEqual([303, 409]);
 	expect(await counts()).toEqual({ mails: 1, events: 1 });
 
+	await page.getByTestId('decision-verdict-request-info').check();
 	await page.getByTestId('decision-question').fill('Zweite Frage?');
 	await page.getByTestId('decision-request-info').click();
 	await expect(page.getByTestId('decision-error')).toHaveText(/^Nicht gesendet:/);
@@ -321,6 +328,7 @@ test('two submits of one question form send it once, and a later question is sti
 	expect(await counts()).toEqual({ mails: 1, events: 1 });
 
 	await expect(page.getByTestId('decision-question')).toHaveValue('Zweite Frage?');
+	await page.getByTestId('decision-verdict-request-info').check();
 	await page.getByTestId('decision-request-info').click();
 	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
 	expect(await counts()).toEqual({ mails: 2, events: 2 });
@@ -342,6 +350,7 @@ test('a queue row says whether there is work behind it, and leads there', async 
 	await review.click();
 	await expect(page).toHaveURL(new RegExp(`/de/admin/requests/${requestId}$`));
 
+	await page.getByTestId('decision-verdict-approve').check();
 	await page.getByTestId('decision-approve').click();
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
 
@@ -354,6 +363,7 @@ test('a decided request offers no second decision', async ({ page }) => {
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+	await page.getByTestId('decision-verdict-approve').check();
 	await page.getByTestId('decision-approve').click();
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
 
@@ -369,7 +379,8 @@ test('an approver waives an agreement and the grant starts immediately', async (
 
 	await page.getByTestId('requirement-waive').check();
 	await page.getByTestId('requirement-reason').fill('Auf Papier unterschrieben');
-	await submitAndWait(page, 'decision-approve', '?/approve');
+	await page.getByTestId('decision-verdict-approve').check();
+	await submitAndWait(page, 'decision-approve', '?/decide');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId));
 	expect(grant?.expiresAt).not.toBeNull();
@@ -395,7 +406,8 @@ test('an approval with an outstanding agreement waits on acceptance', async ({ p
 	await expect(page.getByTestId('decision-term-hint')).toHaveText(
 		'Die Laufzeit beginnt am Tag der Zustimmung, nicht heute.'
 	);
-	await submitAndWait(page, 'decision-approve', '?/approve');
+	await page.getByTestId('decision-verdict-approve').check();
+	await submitAndWait(page, 'decision-approve', '?/decide');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId));
 	expect(grant?.expiresAt).toBeNull();
@@ -557,17 +569,24 @@ test('the export refuses a caller with no staff session', async ({ page }) => {
 	expect(response.status()).toBe(403);
 });
 
-test('the decision rail keeps Approve as the page’s only filled button', async ({ page }) => {
+test('a decision is chosen first, and only then asks for what it needs', async ({ page }) => {
 	const { requestId } = await pendingRequest();
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 
-	await expect(page.locator('[data-variant="primary"]')).toHaveCount(1);
-	await expect(page.getByTestId('decision-approve')).toHaveAttribute('data-variant', 'primary');
+	for (const hidden of ['decision-approve', 'decision-question', 'decision-reason']) {
+		await expect(page.getByTestId(hidden)).toBeHidden();
+	}
+
+	await page.getByTestId('decision-verdict-deny').check();
+	await expect(page.getByTestId('decision-reason')).toBeVisible();
 	await expect(page.getByTestId('decision-deny')).toHaveAttribute('data-variant', 'danger');
-	await expect(
-		page.getByTestId('decision-approve-block').getByTestId('decision-term-days')
-	).toBeVisible();
+	await expect(page.getByTestId('decision-term-days')).toBeHidden();
+
+	await page.getByTestId('decision-verdict-approve').check();
+	await expect(page.getByTestId('decision-term-days')).toBeVisible();
+	await expect(page.getByTestId('decision-approve')).toHaveAttribute('data-variant', 'primary');
+	await expect(page.getByTestId('decision-reason')).toBeHidden();
 });
 
 test('the request detail shows what this requester did before', async ({ page }) => {
@@ -585,6 +604,7 @@ test('a decided request still shows its status and its history', async ({ page }
 	const { requestId } = await pendingRequest();
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+	await page.getByTestId('decision-verdict-approve').check();
 	await page.getByTestId('decision-approve').click();
 
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Angenommen');
