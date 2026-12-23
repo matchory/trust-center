@@ -16,11 +16,6 @@ describe('activity cursor', () => {
 		expect(decodeCursor(encodeCursor(position))).toEqual(position);
 	});
 
-	// Consumers still hold cursors from before generations existed.
-	it('reads a cursor without a generation as generation zero', () => {
-		expect(decodeCursor('MTQ3Mjo4MjEz')).toEqual({ generation: 0n, xid: 1472n, seq: 8213n });
-	});
-
 	it('reads the documented example', () => {
 		expect(decodeCursor('MDoxNDcyOjgyMTM')).toEqual({ generation: 0n, xid: 1472n, seq: 8213n });
 	});
@@ -35,15 +30,16 @@ describe('activity cursor', () => {
 			'42',
 			'not-base64',
 			Buffer.from('42').toString('base64url'),
-			Buffer.from('a:b').toString('base64url'),
-			Buffer.from('-1:5').toString('base64url'),
+			Buffer.from('a:b:c').toString('base64url'),
+			Buffer.from('-1:5:1').toString('base64url'),
+			Buffer.from('1472:8213').toString('base64url'),
 			Buffer.from('1:2:3:4').toString('base64url'),
 			Buffer.from(':2:3').toString('base64url'),
-			Buffer.from('1.5:2').toString('base64url'),
+			Buffer.from('1.5:2:3').toString('base64url'),
 			Buffer.from(':').toString('base64url'),
 			// Past what a `bigint` holds: Postgres would raise a range error, a 500 instead of a 400.
-			Buffer.from('1:99999999999999999999').toString('base64url'),
-			Buffer.from('9223372036854775808:1').toString('base64url'),
+			Buffer.from('1:1:99999999999999999999').toString('base64url'),
+			Buffer.from('1:9223372036854775808:1').toString('base64url'),
 			Buffer.from('9223372036854775808:1:1').toString('base64url')
 		]) {
 			expect(decodeCursor(bad), bad).toBeNull();

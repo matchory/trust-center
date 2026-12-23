@@ -35,11 +35,9 @@
 	"admin_agents_last_used": "zuletzt genutzt am {date}",
 	"admin_agents_never_used": "noch nie genutzt",
 	"admin_agents_pending": "Zur Bestätigung",
-	"admin_agents_pending_body": "Vorgeschlagener Text ({locale})",
 	"admin_agents_pending_empty_message": "Änderungen, die ein Agent nicht allein vornehmen darf, warten hier auf Sie.",
 	"admin_agents_pending_field": "Vorgeschlagen: {field} ({locale})",
 	"admin_agents_pending_failed": "Die Änderung ließ sich nicht durchführen ({reason}). Bitten Sie den Agenten, es erneut zu versuchen.",
-	"admin_agents_pending_outdated": "Diese Anfrage stammt aus der Zeit vor einer Aktualisierung des Trust Centers und lässt sich nicht mehr so ausführen, wie sie gestellt wurde. Es wurde nichts geändert. Bitten Sie den Agenten, sie neu zu stellen.",
 	"admin_agents_pending_from": "Angefragt von {host} am {date}",
 	"admin_agents_pending_none": "Nichts zu bestätigen",
 	"admin_agents_reallow": "Wieder erlauben",
@@ -265,7 +263,6 @@
 	"admin_audit_action": "Ereignis",
 	"admin_audit_actor": "Ausgelöst von",
 	"admin_audit_actor_any": "Alle",
-	"admin_audit_actor_type_api_token": "API-Token",
 	"admin_audit_actor_type_requester": "Anfragende",
 	"admin_audit_actor_type_scim": "Identitätsanbieter (SCIM)",
 	"admin_audit_actor_type_service": "API-Client",
@@ -309,29 +306,6 @@
 		}
 	],
 	"admin_auditsink_coverage_unshipped_unknown": "Es wurde noch kein Ereignis zur Archivierung erfasst.",
-	"admin_auditsink_gaps_check": "Im Archiv fehlende Ereignisse suchen",
-	"admin_auditsink_gaps_found": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} Ereignis wurde nie archiviert. Es steht weiterhin im Audit-Log:",
-				"countPlural=other": "{count} Ereignisse wurden nie archiviert. Sie stehen weiterhin im Audit-Log:"
-			}
-		}
-	],
-	"admin_auditsink_gaps_hint": "Ältere Versionen des Trust Centers konnten einzelne Ereignisse beim Archivieren auslassen. Diese Prüfung findet sie. Wurden seitdem Daten einer Person gelöscht, kann ihr ein ausgelassenes Ereignis neben deren Einträgen entgehen.",
-	"admin_auditsink_gaps_more": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "und {count} weiteres",
-				"countPlural=other": "und {count} weitere"
-			}
-		}
-	],
-	"admin_auditsink_gaps_none": "Die Prüfung hat keine fehlenden Ereignisse gefunden.",
 	"admin_auditsink_intro": "Eine Kopie des Audit-Logs in einem Speicher, den Sie selbst verwalten. Eingerichtet wird sie in der Serverkonfiguration.",
 	"admin_auditsink_last_attested": "Letzter Betriebsnachweis am {at}",
 	"admin_auditsink_last_batch": "Zuletzt erfasst am {at}",
@@ -1557,7 +1531,6 @@
 	"agreement_typed_name_required": "Bitte geben Sie Ihren vollständigen Namen ein, um zuzustimmen.",
 	"agreement_unavailable": "Diese Vereinbarung kann derzeit nicht angezeigt werden. Bitte wenden Sie sich an uns. Bis dahin ist von Ihrer Seite nichts zu tun.",
 	"audit_actor_agent_of": "der Agent von {person} ({host})",
-	"audit_actor_api_token": "ein API-Token",
 	"audit_actor_requester": "jemand",
 	"audit_actor_scim": "der Identitätsanbieter",
 	"audit_actor_service": "Ein API-Client",
@@ -1650,7 +1623,6 @@
 	"audit_reason_code_reused": "der Code war bereits verwendet worden",
 	"audit_reason_disabled": "das Konto ist deaktiviert",
 	"audit_reason_grant_revoked": "die Verbindung war beendet worden",
-	"audit_reason_home_page_limit": "zurückgezogen, weil die Startseite nur sechs Aussagen zeigt und diese dahinter stand",
 	"audit_reason_idp_error": "der Identitätsanbieter hat einen Fehler gemeldet",
 	"audit_reason_missing_claims": "der Identitätsanbieter hat nicht übermittelt, wer sich anmelden wollte",
 	"audit_reason_missing_username": "der Identitätsanbieter hat keinen Anmeldenamen übermittelt",
@@ -1773,8 +1745,6 @@
 	"audit_subject_answer_named": "die FAQ-Antwort {name}",
 	"audit_subject_answer_category": "eine FAQ-Kategorie",
 	"audit_subject_answer_category_named": "die FAQ-Kategorie {name}",
-	"audit_subject_api_token": "ein API-Token",
-	"audit_subject_api_token_named": "das API-Token „{name}“",
 	"audit_subject_audit_export": "einen Audit-Log-Export",
 	"audit_subject_audit_export_named": "einen Audit-Log-Export",
 	"audit_subject_certification": "eine Zertifizierung",
@@ -2579,7 +2549,6 @@
 	"admin_agents_revoke_confirm_own": "{host} verliert diese Verbindung sofort. Sie können ihn danach jederzeit neu verbinden; er fragt dann wieder um Ihre Zustimmung.",
 	"admin_grant_revoke_confirm": "{email} kann ab sofort keine Dokumente dieser Freigabe mehr herunterladen. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
 	"admin_grant_revoke_waiting_confirm": "Der für {email} genehmigte Zugang beginnt nicht. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
-	"admin_auditsink_gaps_off": "Die Archivierung ist ausgeschaltet; die Prüfung betrifft nur, was früher archiviert wurde.",
 	"admin_integrations_signature_panel": "Signatur",
 	"admin_integrations_test_panel": "Testereignis"
 }

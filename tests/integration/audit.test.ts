@@ -264,7 +264,6 @@ describe('audit log', () => {
 			requester: { type: 'requester', id: 'req-actor-1' },
 			subscriber: { type: 'subscriber', id: 'sub-actor-1' },
 			system: { type: 'system', id: null },
-			'api-token': { type: 'api-token', id: '7c2c4f4e-0000-4000-8000-000000000002' },
 			service: { type: 'service', id: '7c2c4f4e-0000-4000-8000-000000000003' },
 			scim: { type: 'scim', id: '7c2c4f4e-0000-4000-8000-000000000004' }
 		};

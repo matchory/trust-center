@@ -1,9 +1,9 @@
 import { expect, test } from './fixtures';
+import { e2eOrigins } from '../setup/e2e-ports';
 
-/**
- * The server listens on http://localhost:4174, so a value taken from the request host fails here.
- */
+// Not the address the server listens on, so a value taken from the request host fails here.
 const CONFIGURED = 'https://trust.example.test';
+const LISTENING = e2eOrigins().origin;
 
 test('canonical URL comes from BASE_URL, not the request host', async ({ page }) => {
 	await page.goto('/de');
@@ -34,7 +34,7 @@ test('the sitemap lists BASE_URL origins and never the listen address', async ({
 	const body = await (await request.get('/sitemap.xml')).text();
 
 	expect(body).toContain(`${CONFIGURED}/`);
-	expect(body).not.toContain('localhost:4174');
+	expect(body).not.toContain(new URL(LISTENING).host);
 });
 
 test('robots.txt names the sitemap at BASE_URL', async ({ request }) => {
@@ -65,7 +65,7 @@ test('with agents and SCIM off, no spelling of their paths reaches its route', a
 	] as const) {
 		const response = await request.fetch(path, {
 			method,
-			headers: { origin: 'http://localhost:4174' },
+			headers: { origin: LISTENING },
 			maxRedirects: 0
 		});
 		expect(response.status(), `${method} ${path}`).toBe(404);
@@ -143,7 +143,7 @@ test('with agents off, the Agents page is the console 404 for a person and bare 
 		expect(html).toContain('data-testid="admin-error-back"');
 
 		const write = await request.post('/de/admin/agents?/revoke', {
-			headers: { cookie, origin: 'http://localhost:4174' },
+			headers: { cookie, origin: LISTENING },
 			form: { grantId: randomUUID() },
 			maxRedirects: 0
 		});

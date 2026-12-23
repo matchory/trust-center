@@ -10,7 +10,6 @@ import {
 	sendAcceptanceReminders,
 	sendExpiryReminders
 } from '../access/expiry';
-import { closeErasedRequests } from '../access/erasure';
 import { runAuditSinkBatch, runAuditSinkShip } from '../auditsink';
 import {
 	accessRequest,
@@ -181,7 +180,6 @@ export const JOBS: readonly Job[] = [
 		everyMs: 15 * 60 * 1000,
 		run: async (db) => {
 			await sweepUnverifiedRequests(db, getConfig().magicLinkTtlMinutes);
-			await closeErasedRequests(db);
 		}
 	},
 	{

@@ -24,9 +24,6 @@ export interface WatermarkRecipient {
 	notice: string;
 }
 
-/** A row stored before the form had this bound is clipped. */
-export const STAMP_FIELD_MAX = 200;
-
 export async function stampPdf(
 	source: Uint8Array | PDFDocument,
 	fontDir: string,
@@ -58,8 +55,7 @@ async function stamp(
 
 	const timestamp = `${recipient.at.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 	const identity = attribution(recipient, coverage);
-	const company = recipient.company.slice(0, STAMP_FIELD_MAX);
-	const line = `${identity} · ${company} · ${recipient.email} · ${timestamp}`;
+	const line = `${identity} · ${recipient.company} · ${recipient.email} · ${timestamp}`;
 
 	const footer = degradeToCoverage(line, coverage);
 	// The verified address: name and company are whatever the requester typed.
@@ -146,7 +142,7 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
 }
 
 function attribution(recipient: WatermarkRecipient, coverage: ReadonlySet<number>): string {
-	const name = degradeToCoverage(recipient.name.slice(0, STAMP_FIELD_MAX), coverage).trim();
+	const name = degradeToCoverage(recipient.name, coverage).trim();
 	if (name.length > 0) return name;
 
 	return recipient.email.split('@')[0]!;

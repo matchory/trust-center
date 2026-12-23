@@ -92,10 +92,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'api.fact.retracted': ['pattern', 'label'],
 	'api.fact.deleted': ['pattern'],
 
-	// No longer written, but old events carry them.
-	'api_token.created': ['name', 'capabilities', 'labelIds'],
-	'api_token.revoked': [],
-
 	// Never a secret or key, nor the value a refused caller presented.
 	'service_principal.created': ['name', 'scopes', 'labelIds'],
 	'service_principal.updated': ['name', 'scopes', 'previousScopes', 'labelIds'],
@@ -253,7 +249,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'certification.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'posture.created': ['name', 'slug'],
-	// `reason` is written only by the migration drizzle/0056.
 	'posture.updated': [
 		'name',
 		'slug',
@@ -263,7 +258,6 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkSection',
 		'linkUrl',
 		'published',
-		'reason',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'

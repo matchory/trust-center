@@ -104,15 +104,11 @@ describe('MCP_TOOLS', () => {
 		expect(mcpTools(listOperations())).toHaveLength(Object.keys(MCP_TOOLS).length);
 	});
 
-	it('no published input schema names a replaced field or uses `not`', () => {
+	it('no published input schema uses `not`', () => {
 		for (const { op } of mcpTools(listOperations())) {
 			const schema = JSON.stringify(z.toJSONSchema(op.input, { io: 'input' }));
 			expect(schema, op.name).not.toContain('"not"');
 		}
-		const update = listOperations().find((op) => op.name === 'updates.update')!;
-		expect(JSON.stringify(z.toJSONSchema(update.input, { io: 'input' }))).not.toContain(
-			'subprocessorIds'
-		);
 	});
 
 	it('pending_actions.get is not a tool', () => {

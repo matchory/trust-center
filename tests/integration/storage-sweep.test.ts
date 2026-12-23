@@ -110,7 +110,7 @@ describe('sweepStorage', () => {
 			key: settingKey,
 			value: {
 				logoStorageKey: byBranding,
-				fonts: { '400': { storageKey: byFont, contentType: 'font/woff2', sha256: 'x' } }
+				fontFaces: [{ storageKey: byFont, contentType: 'font/woff2', sha256: 'x' }]
 			}
 		});
 		// Sent, so no other file's drain claims it.

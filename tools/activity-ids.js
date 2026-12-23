@@ -2,8 +2,7 @@
 import { randomBytes } from 'node:crypto';
 
 /**
- * @typedef {{ status: 'absent' }
- *   | { status: 'current'; events: number }
+ * @typedef {{ status: 'current'; events: number }
  *   | { status: 'rebuilt'; events: number; generation: string }} RebuildResult
  */
 
@@ -36,9 +35,6 @@ export const REBUILT_ACTION = 'activity_ids.rebuilt';
 export async function rebuildActivityIds(sql, { force = false } = {}) {
 	return /** @type {Promise<RebuildResult>} */ (
 		sql.begin(async (tx) => {
-			const [table] = await tx`SELECT to_regclass('audit_event_xid') IS NOT NULL AS present`;
-			if (!table?.present) return { status: 'absent' };
-
 			await tx.unsafe(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT_SECONDS}s'`);
 			await tx`LOCK TABLE audit_event IN SHARE ROW EXCLUSIVE MODE`;
 			await tx`LOCK TABLE audit_event_xid IN ACCESS EXCLUSIVE MODE`;

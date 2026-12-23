@@ -17,7 +17,6 @@ export const load: PageServerLoad = async ({ url }) => {
 	// `no-store` comes from the layout: setting a header twice throws.
 	return {
 		token: url.searchParams.get('token') ?? '',
-		// Links mailed by earlier versions carry no purpose.
 		confirming: url.searchParams.get('purpose') !== 'sign_in'
 	};
 };

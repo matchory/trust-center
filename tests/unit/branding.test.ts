@@ -12,37 +12,6 @@ describe('parseBranding', () => {
 		expect(branding.logoStorageKey).toBeNull();
 	});
 
-	it('parses a value stored before the theme fields existed', () => {
-		const branding = parseBranding({
-			organizationName: 'Matchory',
-			primaryColor: '#0F62FE',
-			surfaceColor: '#FAFAFA',
-			inkColor: '#171717',
-			logoStorageKey: null,
-			logoContentType: null,
-			imprintUrl: null,
-			privacyUrl: null,
-			contactEmail: null
-		});
-
-		expect(branding).toMatchObject({
-			primaryColor: '#0F62FE',
-			actionColor: null,
-			cornerStyle: 'soft',
-			bodyWeight: 'regular',
-			fontFaces: [],
-			googleFont: null,
-			darkLogoStorageKey: null,
-			darkLogoContentType: null,
-			securityContactEmail: null,
-			vulnerabilityPolicyUrl: null,
-			statusPageUrl: null,
-			homeTitle: {},
-			homeLead: {},
-			savedAt: null
-		});
-	});
-
 	it('keeps the home title and lead per locale, within their limits', () => {
 		const branding = parseBranding({
 			homeTitle: { de: 'Sicherheit bei Nordwind' },

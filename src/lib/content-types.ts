@@ -38,7 +38,6 @@ export const POSTURE_STATUSES = ['none', 'current', 'on_request'] as const;
 export type PostureStatus = (typeof POSTURE_STATUSES)[number];
 export const POSTURE_LINK_KINDS = ['none', 'document', 'section', 'url'] as const;
 export type PostureLinkKind = (typeof POSTURE_LINK_KINDS)[number];
-export const FONT_WEIGHTS = ['300', '400', '500', '600', '700'] as const;
 export const LOGO_CONTENT_TYPES = ['image/png', 'image/svg+xml', 'image/webp'] as const;
 /** No SVG: these files come from third parties' sites. */
 export const VENDOR_LOGO_CONTENT_TYPES = [

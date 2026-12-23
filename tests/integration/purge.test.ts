@@ -26,7 +26,6 @@ import { drainOutbox, enqueueEmail } from '../../src/lib/server/mail/queue';
 import { createSmtpMailer } from '../../src/lib/server/mail/smtp';
 import { recordAcceptance, validAcceptance } from '../../src/lib/server/nda/acceptance';
 import { storeRecord } from '../../src/lib/server/nda/record';
-import { closeErasedRequests } from '../../src/lib/server/access/erasure';
 import { getRequestForAdmin, listRequestsForAdmin } from '../../src/lib/server/access/queue';
 import { purgeRequester } from '../../src/lib/server/purge';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
@@ -245,57 +244,6 @@ describe('purgeRequester', () => {
 		});
 		expect(await db.$count(auditEvent, eq(auditEvent.subjectId, approved!.id))).toBe(0);
 		expect(await db.$count(outboundEmail)).toBe(mails);
-	});
-
-	it('a request an earlier version let staff decide after the erasure keeps its decision', async () => {
-		const { id } = await person();
-		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
-		const late = await db
-			.insert(accessRequest)
-			.values(
-				(['approved', 'denied'] as const).map((status) => ({
-					requesterId: id,
-					status,
-					decidedAt: new Date(Date.now() + 1000),
-					decidedByStaffId: staffUserId
-				}))
-			)
-			.returning({ id: accessRequest.id });
-
-		for (const { id: requestId } of late) {
-			expect((await getRequestForAdmin(db, requestId))!.closedByErasure).toBe(false);
-		}
-	});
-
-	it('the sweep closes a request an earlier version left open, once, and no living person’s', async () => {
-		const erased = await person();
-		const living = await person();
-		await purgeRequester(db, {
-			requesterId: erased.id,
-			staffUserId,
-			ip: null,
-			storage: noStorage
-		});
-		const [stuck, waiting] = await db
-			.insert(accessRequest)
-			.values([
-				{ requesterId: erased.id, status: 'pending' },
-				{ requesterId: living.id, status: 'pending' }
-			])
-			.returning({ id: accessRequest.id });
-
-		await closeErasedRequests(db);
-		await closeErasedRequests(db);
-
-		expect(await getRequestForAdmin(db, stuck!.id)).toMatchObject({
-			status: 'denied',
-			decidedByStaffId: staffUserId,
-			closedByErasure: true
-		});
-		const events = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, stuck!.id));
-		expect(events).toHaveLength(1);
-		expect(events[0]).toMatchObject({ action: 'access_request.closed', actorType: 'system' });
-		expect((await getRequestForAdmin(db, waiting!.id))!.status).toBe('pending');
 	});
 
 	it('writes its own audit event, as spec §10 requires', async () => {

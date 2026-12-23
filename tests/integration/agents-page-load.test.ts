@@ -68,7 +68,10 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, [staffId]));
 });
 
-type Pending = { id: string; bodies: { locale: string; body: string }[] | null };
+type Pending = {
+	id: string;
+	translations: { locale: string; field: string; text: string }[] | null;
+};
 
 async function load(): Promise<{ pending: Pending[] }> {
 	const { load } = await import('../../src/routes/(admin)/admin/agents/+page.server');
@@ -77,18 +80,18 @@ async function load(): Promise<{ pending: Pending[] }> {
 	})) as { pending: Pending[] };
 }
 
-it('returns the proposed text per locale for a pending set_body, and for nothing else', async () => {
+it('returns the proposed text per locale for a pending set_translations, and for nothing else', async () => {
 	const { db, createPendingAction } = await modules();
-	const markup = '# NDA\n\n<script>alert(1)</script>';
-	const setBody = await createPendingAction(db, {
+	const markup = '# MFA\n\n<script>alert(1)</script>';
+	const setTranslations = await createPendingAction(db, {
 		grantId,
-		operation: 'agreements.set_body',
+		operation: 'controls.set_translations',
 		input: {
-			versionId: randomUUID(),
+			id: randomUUID(),
 			expectedUpdatedAt: new Date().toISOString(),
-			bodies: { en: markup, de: '  ' }
+			translations: { en: { title: markup, description: '  ' } }
 		},
-		description: 'Change the text of version 1 of the agreement nda'
+		description: 'Change the texts of the control mfa'
 	});
 	const publish = await createPendingAction(db, {
 		grantId,
@@ -99,8 +102,8 @@ it('returns the proposed text per locale for a pending set_body, and for nothing
 
 	const { pending } = await load();
 
-	expect(pending.find((action) => action.id === setBody)?.bodies).toEqual([
-		{ locale: 'en', body: markup }
+	expect(pending.find((action) => action.id === setTranslations)?.translations).toEqual([
+		{ locale: 'en', field: 'title', text: markup }
 	]);
-	expect(pending.find((action) => action.id === publish)?.bodies).toBeNull();
+	expect(pending.find((action) => action.id === publish)?.translations).toBeNull();
 });

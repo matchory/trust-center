@@ -129,13 +129,6 @@ describe('GET /api/branding/font/{face}', () => {
 		}
 	});
 
-	it('serves a record stored one file per weight at the address its stylesheet named', async () => {
-		const { storageKey, sha256 } = await storedFace(SERIF_400, [400, 400]);
-		await setBrandingTo({ fonts: { '400': { storageKey, contentType: 'font/woff2', sha256 } } });
-
-		expect(((await callFont('400')) as Response).status).toBe(200);
-	});
-
 	it('answers 404 for a face nobody stored, and for a key that names none', async () => {
 		await setBrandingTo({ fontFaces: [await storedFace(SERIF_400, [400, 400])] });
 		expect(await callFont('700')).toMatchObject({ status: 404 });
@@ -242,20 +235,9 @@ describe('branding settings load', () => {
 	async function load() {
 		const { load } = await import('../../src/routes/(admin)/admin/settings/branding/+page.server');
 		return (await (load as () => Promise<unknown>)()) as {
-			issues: { field: string; message: string }[];
 			securityExpires: Date | null;
 		};
 	}
-
-	it('warns about a stored theme that breaks a rule written after it was saved', async () => {
-		// `setBranding` skips the theme rules, as a row saved by an older version would.
-		await setBrandingTo({ inkColor: '#707070' });
-
-		const data = await load();
-
-		expect(data.issues.map((issue) => issue.field)).toEqual(['inkColor']);
-		expect(data.issues[0]!.message).toBeTruthy();
-	});
 
 	it('gives the security.txt expiry as a year after the last save', async () => {
 		await setBrandingTo({});

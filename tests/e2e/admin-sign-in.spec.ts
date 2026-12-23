@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { e2eOrigins } from '../setup/e2e-ports';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 test('the sign-in page shows the identity provider and never its client secret', async ({
@@ -9,7 +10,7 @@ test('the sign-in page shows the identity provider and never its client secret',
 
 	await expect(page.getByTestId('idp-issuer')).toHaveText(process.env.OIDC_ISSUER!);
 	await expect(page.getByTestId('idp-redirect-uri')).toHaveText(
-		'http://localhost:4173/auth/sso/callback'
+		`${e2eOrigins().preview}/auth/sso/callback`
 	);
 	await expect(page.getByTestId('idp-client-id')).toHaveText(process.env.OIDC_CLIENT_ID!);
 	await expect(page.getByTestId('idp-role-admin')).toContainText(process.env.OIDC_ADMIN_GROUP!);

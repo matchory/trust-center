@@ -40,16 +40,6 @@ describe('brandingCss theme output', () => {
 		}
 	});
 
-	it('reads a record stored one file per weight as upright static faces', () => {
-		const file = { storageKey: 'k', contentType: 'font/woff2', sha256: 'abcdef0123456789' };
-		const branding = parseBranding({ fonts: { '400': file, '700': file, '450': file } });
-		expect(branding.fontFaces).toEqual([
-			{ ...file, weight: { min: 400, max: 400 }, style: 'normal', fileName: null },
-			{ ...file, weight: { min: 700, max: 700 }, style: 'normal', fileName: null }
-		]);
-		expect(brandingCss(branding)).toContain('url(/api/branding/font/400?v=abcdef012345)');
-	});
-
 	it('refuses a stored face whose weight or style is not one CSS can name', () => {
 		expect(() => parseBranding({ fontFaces: [face([400, 1200])] })).toThrow();
 		expect(() => parseBranding({ fontFaces: [face([700, 400])] })).toThrow();

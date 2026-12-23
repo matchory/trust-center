@@ -48,7 +48,7 @@ export const auditEvent = pgTable(
 		// Kept in sync by hand with the migrations' ALTERs and the `AuditActor` union.
 		check(
 			'audit_event_actor_type_check',
-			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'api-token', 'service', 'scim')`
+			sql`${table.actorType} IN ('staff', 'staff-unresolved', 'requester', 'subscriber', 'system', 'service', 'scim')`
 		)
 	]
 );

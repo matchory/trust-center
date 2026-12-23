@@ -11,7 +11,6 @@ export const SUBJECT_KINDS = [
 	'access_rule',
 	'answer',
 	'answer_category',
-	'api_token',
 	'audit_export',
 	'certification',
 	'company',
@@ -137,7 +136,6 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 		named: m.audit_subject_answer_category_named,
 		bare: m.audit_subject_answer_category
 	},
-	api_token: { named: m.audit_subject_api_token_named, bare: m.audit_subject_api_token },
 	oauth_grant: {
 		named: m.audit_subject_oauth_grant_named,
 		bare: m.audit_subject_oauth_grant
@@ -341,8 +339,7 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	wrong_resource: m.audit_reason_wrong_resource,
 	wrong_verifier: m.audit_reason_wrong_verifier,
 	person_disabled: m.audit_reason_person_disabled,
-	sign_in_lapsed: m.audit_reason_sign_in_lapsed,
-	home_page_limit: m.audit_reason_home_page_limit
+	sign_in_lapsed: m.audit_reason_sign_in_lapsed
 };
 
 function reasonClause(reason: string, options?: MessageLocale): string {
@@ -367,7 +364,6 @@ function listOf(value: unknown): string {
 }
 
 export type NameSource =
-	/** `fallback` names events from before the content types recorded a `name`. */
 	| { readonly from: 'meta'; readonly key: string; readonly fallback?: string }
 	| { readonly from: 'id' }
 	/** Resolved server-side: requester personal data may not be in the event's `meta`. */
@@ -384,7 +380,6 @@ export interface SubjectSpec {
 export const LOOKUP_KINDS: ReadonlySet<SubjectKind> = new Set([
 	'access_grant',
 	'access_request',
-	'api_token',
 	'document',
 	'document_file',
 	'service_principal'
@@ -426,8 +421,6 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// `subject_id` is the label's, but the action deletes facts, not the label.
 	'api.fact.deleted': { kind: 'fact', name: meta('pattern') },
 
-	'api_token.created': { kind: 'api_token', name: meta('name') },
-	'api_token.revoked': { kind: 'api_token', name: lookup },
 	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost'), detail: 'reason' },
 	'oauth_grant.reallowed': { kind: 'oauth_grant', name: meta('clientHost') },
@@ -536,7 +529,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control_group.reordered': { kind: 'control_group', name: none },
 
 	'posture.created': { kind: 'posture_statement', name: named },
-	'posture.updated': { kind: 'posture_statement', name: named, detail: 'reason' },
+	'posture.updated': { kind: 'posture_statement', name: named },
 	'posture.published': { kind: 'posture_statement', name: named },
 	'posture.translation.updated': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.deleted': { kind: 'posture_statement', name: nameOnly },
@@ -678,19 +671,14 @@ const ACTOR_NOUN: Record<string, (inputs?: Record<string, never>, o?: MessageLoc
 	requester: m.audit_actor_requester,
 	subscriber: m.audit_actor_subscriber,
 	system: m.audit_actor_system,
-	'api-token': m.audit_actor_api_token,
 	service: m.audit_actor_service,
 	scim: m.audit_actor_scim
 };
 
 /** No `subscriber`: that address is personal data `purgeRequester` does not reach. */
-export const ACTOR_LOOKUP: Record<
-	string,
-	'staff' | 'requester' | 'api_token' | 'service_principal'
-> = {
+export const ACTOR_LOOKUP: Record<string, 'staff' | 'requester' | 'service_principal'> = {
 	staff: 'staff',
 	requester: 'requester',
-	'api-token': 'api_token',
 	service: 'service_principal'
 };
 

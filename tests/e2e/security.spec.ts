@@ -199,7 +199,7 @@ test('exposes no route that serves a storage key directly', async ({ request }) 
 
 test('the public portal loads no third-party resources', async ({ page, baseURL }) => {
 	const foreign: string[] = [];
-	const origin = new URL(baseURL ?? 'http://localhost:4173').origin;
+	const origin = new URL(baseURL!).origin;
 
 	page.on('request', (request) => {
 		const url = new URL(request.url());

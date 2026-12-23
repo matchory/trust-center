@@ -56,7 +56,7 @@
 	let refusedIssues = $derived(
 		(form as { issues?: { field: string; message: string }[] } | null)?.issues
 	);
-	let issues = $derived(refusedIssues ?? data.issues);
+	let issues = $derived(refusedIssues ?? []);
 
 	let readout = $derived(contrastReadout(primary, surface));
 	let surfaceTooDark = $derived(

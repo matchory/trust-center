@@ -157,21 +157,6 @@ describe('stampPdf', () => {
 		expect(drawn).toContain('a.person · Acme GmbH · a.person@acme.example');
 	});
 
-	it('draws no more of a typed name than the bound, whatever is stored', async () => {
-		const drawn = await drawnText(
-			await stampPdf(
-				await blankPdf(),
-				FONT_DIR,
-				{ ...recipient, name: 'N'.repeat(5000) },
-				DELIVERY_ID,
-				BOUND
-			)
-		);
-
-		expect(drawn).toContain('N'.repeat(200));
-		expect(drawn).not.toContain('N'.repeat(201));
-	});
-
 	it('stamps every page, not only the first', async () => {
 		const drawn = await drawnText(
 			await stampPdf(await blankPdf(3), FONT_DIR, recipient, DELIVERY_ID, BOUND)

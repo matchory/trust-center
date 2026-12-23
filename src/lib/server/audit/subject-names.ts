@@ -56,7 +56,6 @@ export async function resolveAuditNames(
 	const resolved = await Promise.all([
 		probeStaff(db, ids.staff),
 		probeRequesters(db, ids.requester),
-		probeTokens(db, ids.api_token),
 		probePrincipals(db, ids.service_principal),
 		probeDocumentsAndFiles(db, ids.document, ids.document_file),
 		probeThroughRequester(db, 'access_request', ids.access_request),
@@ -69,7 +68,6 @@ export async function resolveAuditNames(
 type IdSets = Record<
 	| 'staff'
 	| 'requester'
-	| 'api_token'
 	| 'service_principal'
 	| 'document'
 	| 'document_file'
@@ -82,7 +80,6 @@ function collectIds(rows: readonly AuditEventRow[]): IdSets {
 	const ids: IdSets = {
 		staff: new Set(),
 		requester: new Set(),
-		api_token: new Set(),
 		service_principal: new Set(),
 		document: new Set(),
 		document_file: new Set(),
@@ -125,18 +122,6 @@ async function probeStaff(db: Db, ids: Set<string>): Promise<AuditNames> {
 		.where(inArray(staffUser.id, [...ids]));
 
 	return Object.fromEntries(rows.map((row) => [`staff:${row.id}`, named(row.email)]));
-}
-
-/** Tokens became API clients that kept their id, so old events still resolve. */
-async function probeTokens(db: Db, ids: Set<string>): Promise<AuditNames> {
-	if (empty(ids)) return {};
-
-	const rows = await db
-		.select({ id: servicePrincipal.id, name: servicePrincipal.name })
-		.from(servicePrincipal)
-		.where(inArray(servicePrincipal.id, [...ids]));
-
-	return Object.fromEntries(rows.map((row) => [`api_token:${row.id}`, named(row.name)]));
 }
 
 async function probePrincipals(db: Db, ids: Set<string>): Promise<AuditNames> {

@@ -14,8 +14,6 @@ export type AuditActor =
 	// The id is a `subscription.id`; the address never enters the log.
 	| { type: 'subscriber'; id: string }
 	| { type: 'system'; id: null }
-	// No longer written, but old events carry it. The id is a `service_principal.id`.
-	| { type: 'api-token'; id: string }
 	// `credentialId` is absent only on events that no token caused.
 	| { type: 'service'; id: string; credentialId?: string }
 	// The id is a `scim_secret.id`.
@@ -28,7 +26,6 @@ const ACTOR_TYPE_KEYS: Record<AuditActor['type'], null> = {
 	requester: null,
 	subscriber: null,
 	system: null,
-	'api-token': null,
 	service: null,
 	scim: null
 };

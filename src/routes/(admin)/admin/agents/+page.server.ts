@@ -50,7 +50,6 @@ export const load: PageServerLoad = async ({ locals }) => {
 		})),
 		pending: pending.map((action) => ({
 			...action,
-			bodies: proposed.get(action.id)?.bodies ?? null,
 			translations: proposed.get(action.id)?.translations ?? null
 		})),
 		isAdmin,
@@ -58,37 +57,26 @@ export const load: PageServerLoad = async ({ locals }) => {
 	};
 };
 
-const storedBodies = z.record(z.string(), z.string());
 const storedTranslations = z.record(z.string(), z.record(z.string(), z.string()));
 
 async function proposedText(db: Db, ids: string[]) {
 	const result = new Map<
 		string,
-		{
-			bodies?: { locale: string; body: string }[];
-			translations?: { locale: string; field: string; text: string }[];
-		}
+		{ translations?: { locale: string; field: string; text: string }[] }
 	>();
 	if (ids.length === 0) return result;
-	// The two keys alone: an upload's input holds its whole file.
+	// The key alone: an upload's input holds its whole file.
 	const rows = await db
 		.select({
 			id: pendingAction.id,
-			bodies: sql<unknown>`${pendingAction.input}->'bodies'`,
 			translations: sql<unknown>`${pendingAction.input}->'translations'`
 		})
 		.from(pendingAction)
 		.where(inArray(pendingAction.id, ids));
 	const { locales } = getConfig();
 	for (const row of rows) {
-		const bodies = storedBodies.safeParse(row.bodies);
 		const translations = storedTranslations.safeParse(row.translations);
 		result.set(row.id, {
-			...(bodies.success && {
-				bodies: locales
-					.map((locale) => ({ locale, body: (bodies.data[locale] ?? '').trim() }))
-					.filter((entry) => entry.body.length > 0)
-			}),
 			...(translations.success && {
 				translations: locales.flatMap((locale) =>
 					Object.entries(translations.data[locale] ?? {})
@@ -152,7 +140,7 @@ export const actions: Actions = {
 			if (result.outcome === 'failed') {
 				const { error: cause } = result;
 				return fail(409, {
-					message: cause?.reason === 'outdated' ? cause.reason : (cause?.code ?? 'failed'),
+					message: cause?.code ?? 'failed',
 					pendingId: pendingId.data
 				});
 			}

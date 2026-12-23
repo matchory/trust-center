@@ -167,4 +167,4 @@
 	{/each}
 </ul>
 
-<AuditSinkPanel status={data.auditSink} locale={data.locale} gapCheck={form?.gapCheck ?? null} />
+<AuditSinkPanel status={data.auditSink} locale={data.locale} />

@@ -1,1 +1,0 @@
-ALTER TABLE "document_file" ADD COLUMN "page_count" integer;

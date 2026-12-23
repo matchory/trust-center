@@ -2,12 +2,17 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { CLIENT_ADDRESS_HEADER } from './tests/e2e/fixtures';
 import { provisionE2eDatabase } from './tests/setup/e2e-db';
+import { provisionE2ePorts } from './tests/setup/e2e-ports';
 
-const PREVIEW = 'http://localhost:4173';
-const ORIGIN_PREVIEW = 'http://localhost:4174';
+// Free ports, new for each run: two worktrees can run at once, and no run meets a stale server.
 // One server per agent switch: a gate reading the wrong switch shows only where the two disagree.
-const API_ONLY = 'http://localhost:4175';
-const MCP_ONLY = 'http://localhost:4176';
+const {
+	preview: PREVIEW,
+	origin: ORIGIN_PREVIEW,
+	apiOnly: API_ONLY,
+	mcpOnly: MCP_ONLY
+} = await provisionE2ePorts();
+const port = (origin: string) => new URL(origin).port;
 
 // Not the address it listens on, so a canonical URL built from the request host fails a test.
 const CONFIGURED_ORIGIN = 'https://trust.example.test';
@@ -87,8 +92,9 @@ export default defineConfig({
 		{
 			command: process.env.CI ? 'node build/index.js' : 'pnpm build && node build/index.js',
 			url: PREVIEW,
-			reuseExistingServer: !process.env.CI,
-			timeout: 60_000,
+			reuseExistingServer: false,
+			// Covers the build, which takes over a minute while another worktree runs its suite.
+			timeout: 300_000,
 			// Without ORIGIN adapter-node assumes https and refuses every form POST; without
 			// BODY_SIZE_LIMIT its 512K default preempts the upload route's refusal.
 			env: {
@@ -100,7 +106,7 @@ export default defineConfig({
 				),
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: PREVIEW,
-				PORT: '4173',
+				PORT: port(PREVIEW),
 				BODY_SIZE_LIMIT: '40M',
 				BASE_URL: PREVIEW,
 				DATABASE_URL: databaseUrl,
@@ -121,14 +127,14 @@ export default defineConfig({
 		{
 			command: 'node build/index.js',
 			url: ORIGIN_PREVIEW,
-			reuseExistingServer: !process.env.CI,
+			reuseExistingServer: false,
 			timeout: 60_000,
 			// RUN_JOBS off: a second runner would drain mail and sweep rows under the other specs.
 			env: {
 				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: ORIGIN_PREVIEW,
-				PORT: '4174',
+				PORT: port(ORIGIN_PREVIEW),
 				BASE_URL: CONFIGURED_ORIGIN,
 				DATABASE_URL: databaseUrl,
 				RUN_MIGRATIONS: 'false',
@@ -139,13 +145,13 @@ export default defineConfig({
 		{
 			command: 'node build/index.js',
 			url: API_ONLY,
-			reuseExistingServer: !process.env.CI,
+			reuseExistingServer: false,
 			timeout: 60_000,
 			env: {
 				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: API_ONLY,
-				PORT: '4175',
+				PORT: port(API_ONLY),
 				BASE_URL: API_ONLY,
 				DATABASE_URL: databaseUrl,
 				RUN_MIGRATIONS: 'false',
@@ -156,13 +162,13 @@ export default defineConfig({
 		{
 			command: 'node build/index.js',
 			url: MCP_ONLY,
-			reuseExistingServer: !process.env.CI,
+			reuseExistingServer: false,
 			timeout: 60_000,
 			env: {
 				GOOGLE_FONTS_ENABLED: 'false',
 				ADDRESS_HEADER: CLIENT_ADDRESS_HEADER,
 				ORIGIN: MCP_ONLY,
-				PORT: '4176',
+				PORT: port(MCP_ONLY),
 				BASE_URL: MCP_ONLY,
 				DATABASE_URL: databaseUrl,
 				RUN_MIGRATIONS: 'false',

@@ -2,8 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
-import { readFile } from 'node:fs/promises';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
@@ -118,9 +117,7 @@ describe('posture statement operations', () => {
 			updateInput(created, {
 				status: 'on_request',
 				linkKind: 'url',
-				linkUrl: 'https://example.com/pentest',
-				// From an older client: ignored.
-				position: 99
+				linkUrl: 'https://example.com/pentest'
 			})
 		)) as AdminPosture;
 
@@ -875,22 +872,6 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 			expect(await publishedNow(draft.id)).toBe(true);
 		});
 
-		it('one stored without versions, by an earlier build, fails and publishes nothing', async () => {
-			const { db, schema } = await opsModules();
-			const draft = await newStatement(inConsole(await people.person()));
-			const { refusal, confirm } = await waitingFor(draft);
-			await db
-				.update(schema.pendingAction)
-				.set({ input: sql`${schema.pendingAction.input} - 'expectedVersions'` })
-				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-
-			expect(await confirm()).toMatchObject({
-				outcome: 'failed',
-				error: { code: 'precondition', reason: 'outdated' }
-			});
-			expect(await publishedNow(draft.id)).toBe(false);
-		});
-
 		it('a version the caller sends is checked at once, for an agent and in the console', async () => {
 			const { db, schema } = await opsModules();
 			const draft = await newStatement(inConsole(await people.person()));
@@ -939,89 +920,5 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 			expectedOrder: { shown, hidden }
 		});
 		expect((await arrangement(actor)).shown).toEqual(shown.slice(0, 6));
-	});
-});
-
-// Rolled back, on temporary copies: a temporary table comes first on the search path.
-describe('the migration that made published mean shown', () => {
-	it('withdraws those past the sixth by position with an event each, and gives distinct positions', async () => {
-		const { db, schema } = await opsModules();
-		const migration = await readFile('drizzle/0056_posture_published_means_shown.sql', 'utf8');
-		const rollback = new Error('rollback');
-		const seen: { rows: unknown[]; events: unknown[] } = { rows: [], events: [] };
-
-		await expect(
-			db.transaction(async (tx) => {
-				for (const table of ['posture_statement', 'audit_event']) {
-					await tx.execute(
-						sql.raw(
-							`CREATE TEMPORARY TABLE "${table}" (LIKE "public"."${table}" INCLUDING ALL) ON COMMIT DROP`
-						)
-					);
-				}
-				const slugs = ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'];
-				// Positions tied in pairs, so the slug breaks ties.
-				for (const [index, slug] of slugs.entries()) {
-					await tx.insert(schema.postureStatement).values({
-						slug: `m-${slug}`,
-						published: true,
-						position: Math.floor((7 - index) / 2)
-					});
-				}
-				await tx.insert(schema.postureStatement).values({ slug: 'm-z', position: 0 });
-				const { auditEvent } = schema;
-				const [{ seq: before } = { seq: 0n }] = await tx
-					.select({ seq: auditEvent.seq })
-					.from(auditEvent)
-					.orderBy(desc(auditEvent.seq))
-					.limit(1);
-
-				for (const statement of migration.split('--> statement-breakpoint')) {
-					await tx.execute(sql.raw(statement));
-				}
-
-				seen.rows = await tx
-					.select({
-						slug: schema.postureStatement.slug,
-						published: schema.postureStatement.published,
-						position: schema.postureStatement.position
-					})
-					.from(schema.postureStatement)
-					.orderBy(schema.postureStatement.position);
-				seen.events = await tx
-					.select({
-						action: auditEvent.action,
-						actorType: auditEvent.actorType,
-						subjectType: auditEvent.subjectType,
-						meta: auditEvent.meta
-					})
-					.from(auditEvent)
-					.where(gt(auditEvent.seq, before))
-					.orderBy(auditEvent.seq);
-				throw rollback;
-			})
-		).rejects.toBe(rollback);
-
-		expect(seen.rows).toEqual([
-			...['a', 'b', 'c', 'd', 'e', 'f'].map((slug, position) => ({
-				slug: `m-${slug}`,
-				published: true,
-				position
-			})),
-			{ slug: 'm-z', published: false, position: 6 },
-			{ slug: 'm-g', published: false, position: 7 },
-			{ slug: 'm-h', published: false, position: 8 }
-		]);
-		expect(seen.events).toHaveLength(2);
-		expect(seen.events).toEqual(
-			expect.arrayContaining(
-				['g', 'h'].map((slug) => ({
-					action: 'posture.updated',
-					actorType: 'system',
-					subjectType: 'posture_statement',
-					meta: { slug: `m-${slug}`, published: false, reason: 'home_page_limit' }
-				}))
-			)
-		);
 	});
 });
