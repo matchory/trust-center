@@ -17,3 +17,10 @@ export function refusedForControl(error: z.ZodError): boolean {
 	const issue = error.issues[0];
 	return issue?.code === 'custom' && issue.params?.reason === 'control';
 }
+
+/** Postgres refuses a `jsonb` that holds half a surrogate pair or a NUL. */
+export function clipText(value: string, max: number): string {
+	return Array.from(value.replace(/\u0000/g, ''))
+		.slice(0, max)
+		.join('');
+}

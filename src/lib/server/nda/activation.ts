@@ -4,7 +4,7 @@ import { grantIsWaiting } from '../access/grants';
 import { recordEvent } from '../audit';
 import { unlessPurged } from '../identity/requester';
 import { grantAgreements } from './acceptance';
-import { acceptanceScope } from './settings';
+import { acceptanceScopeSetting } from './settings';
 import { waitingVerdict } from './waiting';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
@@ -131,7 +131,7 @@ export async function activateWaitingGrants(
 		.orderBy(asc(accessGrant.requesterId));
 	if (waiting.length === 0) return { activated: [] };
 
-	const scope = await acceptanceScope(db);
+	const scope = await acceptanceScopeSetting.get(db);
 	const activated: string[] = [];
 	for (const { requesterId } of waiting) {
 		try {

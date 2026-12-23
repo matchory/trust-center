@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { outboundEmail, subscriptionManageToken } from '../../src/lib/server/db/schema';
 import type { Db } from '../../src/lib/server/db';
 
@@ -33,4 +33,15 @@ export async function seedManageToken(
 ): Promise<void> {
 	const tokenHash = createHash('sha256').update(token).digest('hex');
 	await db.insert(subscriptionManageToken).values({ subscriptionId, tokenHash });
+}
+
+/** Deletes the mail queued since: a `pending` row left behind is claimed by the next file's `drainOutbox`. */
+export async function queuedMailCleanup(db: Db): Promise<() => Promise<void>> {
+	const rows = (await db.execute(sql`SELECT now()::text AS since`)) as unknown as {
+		since: string;
+	}[];
+	const since = new Date(rows[0]!.since);
+	return async () => {
+		await db.delete(outboundEmail).where(gte(outboundEmail.createdAt, since));
+	};
 }

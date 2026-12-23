@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { insertAnswerCategory } from '../helpers/answers';
-import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -19,22 +20,10 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-answer-library-'))
 	});
-	const { db } = await modules();
+	const { db } = await opsModules();
 	categoryId = await insertAnswerCategory(db, 'ops-answer-library');
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	return { db: getDb(), schema, getOperation, runOperation };
-}
-
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
 const answers: string[] = [];
 const groups: string[] = [];
 const docCategories: string[] = [];
@@ -42,7 +31,7 @@ const certifications: string[] = [];
 let categoryId: string;
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	if (answers.length > 0) await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
 	if (categoryId) {
 		await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, categoryId));
@@ -58,75 +47,14 @@ afterAll(async () => {
 	if (certifications.length > 0) {
 		await db.delete(schema.certification).where(inArray(schema.certification.id, certifications));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown, locale = 'en') {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type Shape = {
@@ -149,7 +77,7 @@ async function newAnswer(actor: Actor): Promise<Shape> {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -157,7 +85,7 @@ async function events(action: string, subjectId: string) {
 }
 
 async function targets() {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const tag = randomUUID().slice(0, 8);
 	const [group] = await db
 		.insert(schema.controlGroup)
@@ -193,7 +121,7 @@ async function targets() {
 
 describe('answer variants', () => {
 	it('add stores the normalised question and the source by who asked', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		await run('answers.add_variant', inConsole(id), {
@@ -201,13 +129,13 @@ describe('answer variants', () => {
 			locale: 'en',
 			question: '  Is data ENCRYPTED at rest? '
 		});
-		await run('answers.add_variant', await agentOf(id), {
+		await run('answers.add_variant', await people.agentOf(id), {
 			id: created.id,
 			locale: 'en',
 			question: 'How do you protect stored data?'
 		});
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const rows = await db
 			.select()
 			.from(schema.answerVariant)
@@ -225,7 +153,7 @@ describe('answer variants', () => {
 	});
 
 	it('a question that normalises to an existing one is invalid on question', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		const input = { id: created.id, locale: 'en', question: 'Do you encrypt data?' };
 		await run('answers.add_variant', inConsole(id), input);
@@ -239,7 +167,7 @@ describe('answer variants', () => {
 	});
 
 	it('a locale this deployment does not enable is invalid on locale', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		expect(
 			await caught(
@@ -253,7 +181,7 @@ describe('answer variants', () => {
 	});
 
 	it("delete removes one variant and says so, and not another answer's", async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		const other = await newAnswer(inConsole(id));
 		const added = (await run('answers.add_variant', inConsole(id), {
@@ -277,11 +205,11 @@ describe('answer variants', () => {
 
 describe('answer references', () => {
 	it('set replaces the set, names each target, and state counts the real control', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		const t = await targets();
 
-		const first = (await run('answers.set_references', await agentOf(id), {
+		const first = (await run('answers.set_references', await people.agentOf(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
 			references: [
@@ -314,7 +242,7 @@ describe('answer references', () => {
 	});
 
 	it('a target that does not exist is invalid on references', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		expect(
 			await caught(
@@ -328,7 +256,7 @@ describe('answer references', () => {
 	});
 
 	it('refuses a stale version and more than twenty references', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		await run('answers.set_references', inConsole(id), {
 			id: created.id,
@@ -359,8 +287,8 @@ describe('answer references', () => {
 	});
 
 	it('a reference to a control deleted afterwards disappears from the admin shape', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
+		const { db, schema } = await opsModules();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		const t = await targets();
 		await run('answers.set_references', inConsole(id), {
@@ -379,8 +307,8 @@ describe('answer references', () => {
 	});
 
 	it("names a target in the reader's locale, else the default locale's", async () => {
-		const { db, schema } = await modules();
-		const id = await person();
+		const { db, schema } = await opsModules();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		const t = await targets();
 		await db
@@ -400,9 +328,9 @@ describe('answer references', () => {
 
 describe('answer framework mappings', () => {
 	it('set replaces the set', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
-		const first = (await run('answers.set_framework_refs', await agentOf(id), {
+		const first = (await run('answers.set_framework_refs', await people.agentOf(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
 			refs: [
@@ -427,7 +355,7 @@ describe('answer framework mappings', () => {
 	});
 
 	it('a ref already mapped to another answer is invalid on refs', async () => {
-		const id = await person();
+		const id = await people.person();
 		const one = await newAnswer(inConsole(id));
 		const two = await newAnswer(inConsole(id));
 		await run('answers.set_framework_refs', inConsole(id), {
@@ -457,7 +385,7 @@ describe('answer framework mappings', () => {
 	});
 
 	it('refuses a ref that is not a framework question number, and an unknown framework', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		for (const refs of [
 			[{ framework: 'caiq-v4', ref: 'not a ref' }],

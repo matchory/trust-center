@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { SeededRows, seedStaff } from '../setup/fixtures';
+import { BY, SeededRows, seedStaff } from '../setup/fixtures';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -51,7 +51,7 @@ afterAll(async () => {
 
 async function loadedPage() {
 	const { db, groups, documents } = await modules();
-	const groupId = await groups.createGroup(db, { slug: `save-${randomUUID()}` });
+	const groupId = await groups.createGroup(db, { slug: `save-${randomUUID()}` }, BY);
 	groupIds.push(groupId);
 	const kept = await documents.createDocument(db, { slug: `kept-${randomUUID()}`, categoryId });
 	const gone = await documents.createDocument(db, { slug: `gone-${randomUUID()}`, categoryId });
@@ -229,7 +229,7 @@ it('the log names a group as it is called after each change', async () => {
 
 it('a group without a name in the reader’s language is listed by another one', async () => {
 	const { db, groups } = await modules();
-	const groupId = await groups.createGroup(db, { slug: `only-${randomUUID()}` });
+	const groupId = await groups.createGroup(db, { slug: `only-${randomUUID()}` }, BY);
 	groupIds.push(groupId);
 	await groups.setGroupTranslation(db, groupId, 'de', { name: 'Nur deutsch', description: null });
 	expect((await groups.groupNames(db, 'en'))[groupId]).toBe('Nur deutsch');

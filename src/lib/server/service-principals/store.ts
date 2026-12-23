@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { and, desc, eq, inArray, isNull, or, gt, sql, type SQL } from 'drizzle-orm';
 import type { JWK } from 'jose';
 import type { Scope } from '../../scopes';
-import { tokenDigest } from '../api/token-format';
+import { newSecret, tokenDigest } from '../crypto/token';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import {
@@ -232,8 +232,7 @@ export async function addSecretCredential(
 	}
 ): Promise<{ credentialId: string; secret: string } | 'limit' | null> {
 	const kind = input.kind ?? 'secret';
-	const secret =
-		(kind === 'bearer' ? BEARER_SECRET_PREFIX : 'tcs_') + randomBytes(32).toString('base64url');
+	const secret = newSecret(kind === 'bearer' ? BEARER_SECRET_PREFIX : 'tcs_');
 	const added = await addCredential(db, {
 		...input,
 		kind,

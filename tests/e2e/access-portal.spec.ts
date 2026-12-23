@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
-import { unzipSync } from 'fflate';
 import { expect, test, type Page } from './fixtures';
 import { eq, inArray } from 'drizzle-orm';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
-import { seedAgreement, seedRule } from '../setup/fixtures';
+import { BY, seedAgreement, seedRule } from '../setup/fixtures';
 import {
 	addDocumentFile,
 	createCategory,
@@ -38,6 +37,7 @@ import {
 	type AccessSeed
 } from '../helpers/access';
 import { blankPdf, drawnText } from '../helpers/pdf';
+import { unzip } from '../helpers/zip';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -125,7 +125,7 @@ async function signIn(
 		documentIds: [documentId],
 		tiers: [],
 		locale,
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	await page.goto(`/${locale}/access/verify?token=${encodeURIComponent(magicLinkToken)}`);
@@ -227,7 +227,7 @@ test('a spent verification link cannot be replayed', async ({ page }) => {
 		documentIds: [documentId],
 		tiers: [],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	const url = `/de/access/verify?token=${encodeURIComponent(magicLinkToken)}`;
@@ -379,7 +379,7 @@ test.describe('your documents (P4)', () => {
 		seeds.push(seed);
 		const slug = `access-retired-${randomUUID().slice(0, 8)}`;
 		const { templateId } = await seedAgreement(db, { slug, locales: ['de', 'en'] });
-		const groupId = await createGroup(db, { slug, position: 98, ndaTemplateId: templateId });
+		const groupId = await createGroup(db, { slug, position: 98, ndaTemplateId: templateId }, BY);
 		try {
 			await setDocumentGroups(db, seed.waiting[1]!.id, [groupId]);
 			await db
@@ -510,7 +510,7 @@ test.describe('your documents (P4)', () => {
 		expect(response.headers()['cache-control']).toBe('no-store');
 		expect(response.headers()['content-disposition']).toMatch(/^attachment; filename\*=UTF-8''/);
 
-		const entries = unzipSync(new Uint8Array(await response.body()));
+		const entries = await unzip(new Uint8Array(await response.body()));
 		expect(Object.keys(entries).sort()).toEqual([`${first!.slug}.pdf`, `${second!.slug}.pdf`]);
 		for (const bytes of Object.values(entries)) {
 			expect(await drawnText(bytes)).toContain(seed.email);
@@ -627,7 +627,7 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 		documentIds: [documentId],
 		tiers: [],
 		locale: 'en',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 	const url = `/en/access/verify?token=${encodeURIComponent(magicLinkToken)}&purpose=verify_request`;
 
@@ -649,9 +649,7 @@ test('a used link shows the one failure page, with the ways on', async ({ page }
 	await expect(page.getByTestId('verify-failed-new')).toHaveAttribute('href', '/en/request');
 });
 
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	const WIDTHS = [
 		{ width: 1440, height: 900 },
 		{ width: 390, height: 844 }
@@ -675,7 +673,7 @@ test.describe('screenshots', () => {
 			documentIds: [documentId],
 			tiers: [],
 			locale: 'en',
-			linkTtlMinutes: 60
+			origin: {}
 		});
 		for (const size of WIDTHS) {
 			await page.setViewportSize(size);

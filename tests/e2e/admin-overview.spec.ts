@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { eq } from 'drizzle-orm';
 import { createDb } from '../../src/lib/server/db';
@@ -26,21 +26,20 @@ async function seedRequest(): Promise<() => Promise<void>> {
 	};
 	try {
 		const { magicLinkToken } = await submitRequest(db, {
+			origin: {},
 			email,
 			name: 'E2E Person',
 			company: 'Acme',
 			justification: null,
 			documentIds: [],
 			tiers: ['request'],
-			locale: 'de',
-			linkTtlMinutes: 60
+			locale: 'de'
 		});
 		const outcome = await verifyRequest(db, {
 			token: magicLinkToken,
 			ip: null,
 			ua: null,
-			locale: 'de',
-			grantTtlDays: 30
+			locale: 'de'
 		});
 		if (!outcome.ok) throw new Error(`fixture request not verified: ${JSON.stringify(outcome)}`);
 	} catch (cause) {

@@ -25,19 +25,17 @@ import {
 } from '../../src/lib/server/db/schema';
 import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { recordRequirements } from '../../src/lib/server/nda/requirements';
-import {
-	ACCEPTANCE_SCOPE_SETTING_KEY,
-	DEFAULT_TEMPLATE_SETTING_KEY,
-	setDefaultTemplateId
-} from '../../src/lib/server/nda/settings';
+import { acceptanceScopeSetting, defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import { createVersion, publishVersion, setVersionBody } from '../../src/lib/server/nda/templates';
 import {
+	BY,
 	seedAgreement,
 	seedDocument,
 	seedGrant,
 	seedRequester,
 	seedStaff
 } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 const LOCALES = ['de', 'en'];
 const options = { locales: LOCALES };
@@ -55,6 +53,7 @@ let acmeVersionId: string;
 let acmeSha: string;
 
 beforeAll(() => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -84,7 +83,7 @@ async function newDocument(slug: string, tier: 'request' | 'nda'): Promise<strin
 }
 
 async function newGroup(slug: string, position: number, ndaTemplateId?: string): Promise<string> {
-	const id = await createGroup(db, { slug, position, ndaTemplateId: ndaTemplateId ?? null });
+	const id = await createGroup(db, { slug, position, ndaTemplateId: ndaTemplateId ?? null }, BY);
 	created.groups.push(id);
 	return id;
 }
@@ -93,7 +92,7 @@ async function newGroup(slug: string, position: number, ndaTemplateId?: string):
 async function clearNdaSettings(): Promise<void> {
 	await db
 		.delete(setting)
-		.where(inArray(setting.key, [DEFAULT_TEMPLATE_SETTING_KEY, ACCEPTANCE_SCOPE_SETTING_KEY]));
+		.where(inArray(setting.key, [defaultTemplateSetting.key, acceptanceScopeSetting.key]));
 }
 
 /** RESTRICT: acceptances, versions, then templates; grants, groups, then templates. */
@@ -268,7 +267,7 @@ describe('live delivery', () => {
 	});
 
 	it('stops delivering a document moved to the nda tier', async () => {
-		await setDefaultTemplateId(db, acme);
+		await defaultTemplateSetting.set(db, acme);
 		await setGrantTiers(db, grantId, ['request', 'nda']);
 		await db.update(document).set({ tier: 'nda' }).where(eq(document.id, documentId));
 

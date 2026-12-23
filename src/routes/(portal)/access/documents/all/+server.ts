@@ -1,15 +1,15 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-documents.ts';
-import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { archiveBody, bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
+import { bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
 import {
 	fileResponse,
 	GATED_TIERS,
 	headRefused,
 	refuseForeignNavigation
 } from '#lib/server/delivery/serve.ts';
+import { heldBody } from '#lib/server/delivery/slots.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
@@ -46,15 +46,12 @@ export const GET: RequestHandler = async (event) => {
 		error(429, 'Too many requests');
 	}
 
-	const { documents } = await grantedDocumentList(db, requester.id, {
-		locale: locals.locale,
-		locales: getConfig().locales
-	});
+	const { documents } = await grantedDocumentList(db, requester.id, { locale: locals.locale });
 	const fileIds = readyFileIds(documents);
 
 	if (fileIds.length < 2) error(404, 'Not found');
 
-	// Claimed last, so nothing that answers 404 holds a slot; `archiveBody` releases it once the
+	// Claimed last, so nothing that answers 404 holds a slot; `heldBody` releases it once the
 	// response has been read or dropped.
 	const release = claimBundleSlot();
 	if (!release) redirect(303, `${localizePath('/access', locals.locale)}?bundle=busy`);
@@ -76,7 +73,7 @@ export const GET: RequestHandler = async (event) => {
 
 	return fileResponse(
 		{ contentType: 'application/zip', filename: bundle.filename },
-		{ body: archiveBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
+		{ body: heldBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
 	);
 };
 

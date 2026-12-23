@@ -70,7 +70,7 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   covers.
 
 - **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
-  waiver is a choice on the decision (`src/lib/server/access/requests.ts`); a live grant that owes
+  waiver is a choice on the decision (`src/lib/server/access/decide.ts`); a live grant that owes
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
   request.
 
@@ -169,10 +169,6 @@ The specs they cite are not in the repository; the entry is the record.
     credentials this project does not have. Both premises hold against MinIO and are what the S3
     documentation specifies; the recipe is minutes once credentials exist (PUT, PUT the same key
     again and expect a second version, then a governance delete without and with the bypass right).
-  - **`NO-ROLE-NEW-SUBJECT` — a refused sign-in under a new IdP subject finds no row.** When the
-    IdP issues a new `sub` for the same address, the `no_role` refusal looks the row up by subject,
-    finds nothing, and leaves `last_login_at` set: Claude can auto-connect the old row until the
-    sign-in window lapses.
   - **`AGENT-DCR` — clients that need dynamic client registration.** Ruled out by the operations
     spec: only Client ID Metadata Documents identify a client. Revisit if a client the owner wants
     needs RFC 7591.
@@ -276,6 +272,14 @@ derivation.
 - A passed deadline is judged by when each agreement was accepted (`waitingVerdict` in
   `nda/waiting.ts`): accepted in time, the grant starts whenever that is noticed; an agreement that
   could be accepted and was not, in time, closes it; otherwise the deadline moves on.
+
+### Closed 2026-12-21
+
+**`NO-ROLE-NEW-SUBJECT` — a refusal under a new IdP subject closes the address's row.** When no row
+has the subject, the `no_role` refusal ends the sessions and agents of the one row an assertion
+exchange would find for the address, on the exchange's terms (`exchangeAddress`, exactly one row,
+the grant offered), and never for an address the IdP marks as unverified. Test:
+`auth-callback-agents.test.ts` (under a new subject, and the cases that close nothing).
 
 ### Closed 2026-12-20
 

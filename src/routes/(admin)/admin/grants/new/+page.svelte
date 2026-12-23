@@ -113,15 +113,9 @@
 					{#each form.invited as row (row.email)}
 						<li data-testid="invite-result" data-status={row.status} class="grid gap-0.5">
 							<span class="font-medium">{row.email}</span>
-							<span
-								class={(row.status === 'invited' && row.mailQueued) || row.status === 'skipped'
-									? 'text-ink-muted'
-									: 'text-danger'}
-							>
+							<span class={row.status === 'refused' ? 'text-danger' : 'text-ink-muted'}>
 								{#if row.status === 'invited'}
-									{row.mailQueued
-										? m.admin_invite_result_invited()
-										: m.admin_invite_result_invited_no_mail()}
+									{m.admin_invite_result_invited()}
 								{:else if row.status === 'skipped'}
 									<span data-testid="invite-skipped-{row.reason}">
 										{row.reason === 'holds_grant'

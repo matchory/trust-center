@@ -32,6 +32,7 @@ export const AUDIT_VERB_TONE = {
 	disabled: 'danger',
 	failed: 'danger',
 	login_failed: 'danger',
+	login_failures_suppressed: 'danger',
 	purged: 'danger',
 	rejected: 'danger',
 	retired: 'danger',

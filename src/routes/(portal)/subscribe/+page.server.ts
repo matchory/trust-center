@@ -1,19 +1,10 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { UPDATE_KINDS, type UpdateKind } from '#lib/content-types.ts';
-import { localizePath } from '#lib/i18n/locale.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
-import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
-import { enqueueEmail } from '#lib/server/mail/queue.ts';
+import { clientIp, limiterAddress, requestOrigin } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
-import {
-	issueManageToken,
-	managePath,
-	subscribe,
-	subscriptionLocale
-} from '#lib/server/subscriptions/index.ts';
+import { subscribe } from '#lib/server/subscriptions/index.ts';
 import { PORTAL_CACHE_CONTROL } from '#lib/portal/cache.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -48,7 +39,6 @@ export const actions: Actions = {
 		}
 
 		const db = getDb();
-		const config = getConfig();
 		const ip = clientIp(event);
 
 		for (const key of [
@@ -59,51 +49,11 @@ export const actions: Actions = {
 			if (!limited.allowed) return fail<SubscribeFailure>(429, { field: 'throttled', ...echo });
 		}
 
-		const result = await subscribe(db, {
+		await subscribe(db, {
 			email: parsed.data.email,
 			locale: event.locals.locale,
 			topics: parsed.data.topics,
-			ttlMinutes: config.magicLinkTtlMinutes
-		});
-
-		if (result.kind === 'already') {
-			// Changes and records nothing: the caller has not proven the address is theirs. The manage
-			// link goes to its mailbox only, never into the response.
-			const found = await issueManageToken(db, result.subscriptionId);
-			if (found) {
-				// Clamped: a link in a locale disabled since would 404.
-				const locale = subscriptionLocale(found.locale, config.locales, config.defaultLocale);
-				await enqueueEmail(db, {
-					to: parsed.data.email,
-					template: 'subscription_already',
-					locale,
-					payload: { url: `${config.baseUrl}${managePath(found.token, locale)}` }
-				});
-			}
-			return { submitted: true };
-		}
-
-		await enqueueEmail(db, {
-			to: parsed.data.email,
-			template: 'subscription_confirm',
-			locale: event.locals.locale,
-			payload: {
-				url: `${config.baseUrl}${localizePath(
-					`/subscribe/confirm?token=${encodeURIComponent(result.confirmToken)}`,
-					event.locals.locale
-				)}`,
-				linkTtlMinutes: config.magicLinkTtlMinutes
-			}
-		});
-
-		await recordEvent(db, {
-			actor: { type: 'system', id: null },
-			action: 'subscription.requested',
-			subjectType: 'subscription',
-			subjectId: result.subscriptionId,
-			ip: ip ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined,
-			meta: { topicCount: parsed.data.topics.length }
+			origin: requestOrigin(event)
 		});
 
 		// The same answer in every case, so addresses cannot be enumerated.

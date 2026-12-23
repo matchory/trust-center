@@ -1,20 +1,15 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm';
+import { newSecret, tokenDigest } from '../crypto/token';
 import type { UpdateKind } from '../../content-types';
 import { localizePath } from '../../i18n/locale';
+import { recordEvent, type Origin } from '../audit';
+import { getConfig } from '../config';
 import { subscription, subscriptionManageToken, subscriptionTopic } from '../db/schema';
+import { enqueueEmail } from '../mail/queue';
 import type { Db } from '../db';
 
 /** Drizzle does not export its transaction type, and `Db` is not assignable to it. */
 type DbTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
-
-export function hashToken(token: string): string {
-	return createHash('sha256').update(token).digest('hex');
-}
-
-export function newToken(): string {
-	return randomBytes(32).toString('base64url');
-}
 
 /** A mail in a locale since removed would still render, but its unsubscribe link would 404. */
 export function subscriptionLocale(
@@ -54,21 +49,49 @@ export async function subscribe(
 		email: string;
 		locale: string;
 		topics: readonly UpdateKind[];
-		ttlMinutes: number;
+		origin: Origin;
 	}
 ): Promise<SubscribeResult> {
 	const email = input.email.trim().toLowerCase();
-	const token = newToken();
-	const expiresAt = new Date(Date.now() + input.ttlMinutes * 60_000);
+	const token = newSecret();
+	const config = getConfig();
+	const expiresAt = new Date(Date.now() + config.magicLinkTtlMinutes * 60_000);
 
 	return db.transaction(async (tx) => {
+		const requested = async (
+			kind: 'created' | 'resent',
+			subscriptionId: string
+		): Promise<SubscribeResult> => {
+			await enqueueEmail(tx, {
+				to: email,
+				template: 'subscription_confirm',
+				locale: input.locale,
+				payload: {
+					url: `${config.baseUrl}${localizePath(
+						`/subscribe/confirm?token=${encodeURIComponent(token)}`,
+						input.locale
+					)}`,
+					linkTtlMinutes: config.magicLinkTtlMinutes
+				}
+			});
+			await recordEvent(tx, {
+				actor: { type: 'system', id: null },
+				action: 'subscription.requested',
+				subjectType: 'subscription',
+				subjectId: subscriptionId,
+				...input.origin,
+				meta: { topicCount: input.topics.length }
+			});
+			return { kind, subscriptionId, confirmToken: token };
+		};
+
 		// Not select-then-insert: concurrent submissions would race into a 500.
 		const [inserted] = await tx
 			.insert(subscription)
 			.values({
 				email,
 				locale: input.locale,
-				confirmTokenHash: hashToken(token),
+				confirmTokenHash: tokenDigest(token),
 				confirmExpiresAt: expiresAt
 			})
 			.onConflictDoNothing({ target: subscription.email })
@@ -76,7 +99,7 @@ export async function subscribe(
 
 		if (inserted) {
 			await replaceTopics(tx, inserted.id, input.topics);
-			return { kind: 'created', subscriptionId: inserted.id, confirmToken: token };
+			return requested('created', inserted.id);
 		}
 
 		const [existing] = await tx
@@ -87,19 +110,34 @@ export async function subscribe(
 
 		if (!existing) throw new Error('subscription disappeared between insert and select');
 
-		if (existing.confirmedAt) return { kind: 'already', subscriptionId: existing.id };
+		if (existing.confirmedAt) {
+			// Changes and records nothing: the caller has not proven the address is theirs. The manage
+			// link goes to its mailbox only, never into the response.
+			const found = await issueManageToken(tx, existing.id);
+			if (found) {
+				// Clamped: a link in a locale disabled since would 404.
+				const locale = subscriptionLocale(found.locale, config.locales, config.defaultLocale);
+				await enqueueEmail(tx, {
+					to: email,
+					template: 'subscription_already',
+					locale,
+					payload: { url: `${config.baseUrl}${managePath(found.token, locale)}` }
+				});
+			}
+			return { kind: 'already', subscriptionId: existing.id };
+		}
 
 		await tx
 			.update(subscription)
 			.set({
 				locale: input.locale,
-				confirmTokenHash: hashToken(token),
+				confirmTokenHash: tokenDigest(token),
 				confirmExpiresAt: expiresAt
 			})
 			.where(eq(subscription.id, existing.id));
 		await replaceTopics(tx, existing.id, input.topics);
 
-		return { kind: 'resent', subscriptionId: existing.id, confirmToken: token };
+		return requested('resent', existing.id);
 	});
 }
 
@@ -117,10 +155,10 @@ export async function issueManageToken(
 			.for('update');
 		if (!row) return null;
 
-		const token = newToken();
+		const token = newSecret();
 		await tx
 			.insert(subscriptionManageToken)
-			.values({ tokenHash: hashToken(token), subscriptionId: id });
+			.values({ tokenHash: tokenDigest(token), subscriptionId: id });
 		return { token, locale: row.locale };
 	});
 }
@@ -133,34 +171,46 @@ export interface ConfirmedSubscription {
 
 export async function confirmSubscription(
 	db: Db,
-	token: string
+	token: string,
+	origin: Origin
 ): Promise<ConfirmedSubscription | null> {
 	const now = new Date();
 
-	const [row] = await db
-		.update(subscription)
-		.set({
-			confirmedAt: now,
-			confirmTokenHash: null,
-			confirmExpiresAt: null,
-			// Never null, or the first mail would carry the entire back catalogue.
-			lastNotifiedAt: now
-		})
-		.where(
-			and(
-				eq(subscription.confirmTokenHash, hashToken(token)),
-				isNull(subscription.confirmedAt),
-				gt(subscription.confirmExpiresAt, now)
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(subscription)
+			.set({
+				confirmedAt: now,
+				confirmTokenHash: null,
+				confirmExpiresAt: null,
+				// Never null, or the first mail would carry the entire back catalogue.
+				lastNotifiedAt: now
+			})
+			.where(
+				and(
+					eq(subscription.confirmTokenHash, tokenDigest(token)),
+					isNull(subscription.confirmedAt),
+					gt(subscription.confirmExpiresAt, now)
+				)
 			)
-		)
-		.returning({
-			id: subscription.id,
-			email: subscription.email,
-			locale: subscription.locale
+			.returning({
+				id: subscription.id,
+				email: subscription.email,
+				locale: subscription.locale
+			});
+
+		if (!row) return null;
+
+		await recordEvent(tx, {
+			actor: { type: 'subscriber', id: row.id },
+			action: 'subscription.confirmed',
+			subjectType: 'subscription',
+			subjectId: row.id,
+			...origin
 		});
 
-	if (!row) return null;
-	return { subscriptionId: row.id, email: row.email, locale: row.locale };
+		return { subscriptionId: row.id, email: row.email, locale: row.locale };
+	});
 }
 
 export interface ManagedSubscription {
@@ -184,7 +234,7 @@ export async function subscriptionByManageToken(
 		})
 		.from(subscriptionManageToken)
 		.innerJoin(subscription, eq(subscription.id, subscriptionManageToken.subscriptionId))
-		.where(eq(subscriptionManageToken.tokenHash, hashToken(token)));
+		.where(eq(subscriptionManageToken.tokenHash, tokenDigest(token)));
 
 	if (!row) return null;
 
@@ -206,19 +256,45 @@ export async function subscriptionByManageToken(
 export async function saveSubscription(
 	db: Db,
 	id: string,
-	input: { locale: string; topics: readonly UpdateKind[] }
+	input: { locale: string; topics: readonly UpdateKind[] },
+	origin: Origin
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		await tx
+		const saved = await tx
 			.update(subscription)
 			.set({ locale: input.locale, lastNotifiedAt: new Date() })
-			.where(eq(subscription.id, id));
+			.where(eq(subscription.id, id))
+			.returning({ id: subscription.id });
+		if (saved.length === 0) return;
 		await replaceTopics(tx, id, input.topics);
+
+		await recordEvent(tx, {
+			actor: { type: 'subscriber', id },
+			action: 'subscription.topics_changed',
+			subjectType: 'subscription',
+			subjectId: id,
+			...origin,
+			meta: { topicCount: input.topics.length, locale: input.locale }
+		});
 	});
 }
 
-export async function unsubscribe(db: Db, id: string): Promise<void> {
-	await db.delete(subscription).where(eq(subscription.id, id));
+export async function unsubscribe(db: Db, id: string, origin: Origin): Promise<void> {
+	await db.transaction(async (tx) => {
+		const deleted = await tx
+			.delete(subscription)
+			.where(eq(subscription.id, id))
+			.returning({ id: subscription.id });
+		if (deleted.length === 0) return;
+		await recordEvent(tx, {
+			// `actor_id` naming a row that is gone is intended.
+			actor: { type: 'subscriber', id },
+			action: 'subscription.unsubscribed',
+			subjectType: 'subscription',
+			subjectId: id,
+			...origin
+		});
+	});
 }
 
 export async function sweepUnconfirmedSubscriptions(db: Db): Promise<{ deleted: number }> {

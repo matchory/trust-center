@@ -12,51 +12,75 @@ const MCP_ONLY = 'http://localhost:4176';
 // Not the address it listens on, so a canonical URL built from the request host fails a test.
 const CONFIGURED_ORIGIN = 'https://trust.example.test';
 
+// Screenshot captures and the states sheet run alone, never beside `serial`: a capture applies the
+// fixture theme or needs an empty portal. `SHOTS=1 pnpm test:e2e`.
+const ON_DEMAND = /@shots|@states/;
+const onDemand = process.env.SHOTS || process.env.STATES_URL;
+
 // Awaited here: Playwright reads `webServer.env` before `globalSetup` runs.
 const databaseUrl = await provisionE2eDatabase();
 
 export default defineConfig({
 	testDir: 'tests/e2e',
 	timeout: 30_000,
+	forbidOnly: !!process.env.CI,
 	globalTeardown: './tests/setup/e2e-db-teardown.ts',
 	use: { baseURL: PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' },
 
-	projects: [
-		// These specs change or need global state (branding, an empty portal), so they run alone,
-		// before `app`.
-		{
-			name: 'serial',
-			testMatch: /\.serial\.spec\.ts$/,
-			workers: 1,
-			fullyParallel: false
-		},
-		{
-			name: 'app',
-			testIgnore: [
-				/origin\.spec\.ts$/,
-				/\.serial\.spec\.ts$/,
-				/api-only\.spec\.ts$/,
-				/mcp-only\.spec\.ts$/
+	projects: onDemand
+		? [
+				{
+					name: 'shots-serial',
+					testMatch: /\.serial\.spec\.ts$/,
+					grep: ON_DEMAND,
+					workers: 1,
+					fullyParallel: false
+				},
+				{
+					name: 'shots',
+					testIgnore: [/\.serial\.spec\.ts$/],
+					grep: ON_DEMAND,
+					dependencies: ['shots-serial']
+				}
+			]
+		: [
+				// These specs change or need global state (branding, an empty portal), so they run alone,
+				// before `app`.
+				{
+					name: 'serial',
+					testMatch: /\.serial\.spec\.ts$/,
+					grepInvert: ON_DEMAND,
+					workers: 1,
+					fullyParallel: false
+				},
+				{
+					name: 'app',
+					testIgnore: [
+						/origin\.spec\.ts$/,
+						/\.serial\.spec\.ts$/,
+						/api-only\.spec\.ts$/,
+						/mcp-only\.spec\.ts$/
+					],
+					grepInvert: ON_DEMAND,
+					dependencies: ['serial']
+				},
+				{
+					name: 'origin',
+					testMatch: /origin\.spec\.ts$/,
+					use: { baseURL: ORIGIN_PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' }
+				},
+				{
+					name: 'api-only',
+					testMatch: /api-only\.spec\.ts$/,
+					use: { baseURL: API_ONLY, locale: 'de-DE', trace: 'retain-on-failure' },
+					dependencies: ['serial']
+				},
+				{
+					name: 'mcp-only',
+					testMatch: /mcp-only\.spec\.ts$/,
+					use: { baseURL: MCP_ONLY, locale: 'de-DE', trace: 'retain-on-failure' }
+				}
 			],
-			dependencies: ['serial']
-		},
-		{
-			name: 'origin',
-			testMatch: /origin\.spec\.ts$/,
-			use: { baseURL: ORIGIN_PREVIEW, locale: 'de-DE', trace: 'retain-on-failure' }
-		},
-		{
-			name: 'api-only',
-			testMatch: /api-only\.spec\.ts$/,
-			use: { baseURL: API_ONLY, locale: 'de-DE', trace: 'retain-on-failure' },
-			dependencies: ['serial']
-		},
-		{
-			name: 'mcp-only',
-			testMatch: /mcp-only\.spec\.ts$/,
-			use: { baseURL: MCP_ONLY, locale: 'de-DE', trace: 'retain-on-failure' }
-		}
-	],
 
 	// Not `vite preview`, which ignores ADDRESS_HEADER.
 	webServer: [

@@ -3,29 +3,24 @@ import { z } from 'zod';
 import { nameOf } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import {
-	changeGroupMembers,
 	deleteGroup,
 	existingDocumentIds,
 	getGroup,
 	groupGrantCounts,
-	lockGroupVersion,
-	setGroupAgreement,
-	setGroupTranslation,
-	touchGroup
+	saveGroup
 } from '#lib/server/access/groups.ts';
 import { ScopeGroupInUse } from '#lib/server/access/scope.ts';
 import { type AdminActionFailure, readTranslations } from '#lib/server/admin/actions.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { deletedDocumentNames, subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { pgErrorCode } from '#lib/server/db/errors.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { staffAct } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { changedIn } from '#lib/server/ops/adapters/form.ts';
-import { auditName, orderListField } from '#lib/server/ops/content/shared.ts';
+import { orderListField } from '#lib/server/ops/content/shared.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -80,93 +75,59 @@ export const actions: Actions = {
 		if (!members.success || !loaded.success) {
 			return fail<AdminActionFailure>(400, { field: 'members' });
 		}
-		const expected = String(form.get('expectedUpdatedAt') ?? '');
 
 		const db = getDb();
-		const actor = { type: 'staff' as const, id: event.locals.staff!.id };
-		const ip = clientIp(event) ?? undefined;
-		const audited = { actor, subjectType: 'access_group', subjectId: event.params.id, ip };
+		const stale = () =>
+			fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });
+		const expected = String(form.get('expectedUpdatedAt') ?? '');
+		// `saveGroup` checks the version again under its lock; at that version these names still hold.
+		const group = await getGroup(db, event.params.id);
+		if (!group) error(404, 'Group not found');
+		if (group.updatedAt.toISOString() !== expected) return stale();
+
+		const read = readTranslations(
+			form,
+			getConfig().locales,
+			{ required: ['name'], optional: ['description'] },
+			Object.keys(group.names)
+		);
+		if (namesChanged && 'missing' in read) return fail<AdminActionFailure>(400, read.missing);
+		const renamed = namesChanged && 'values' in read ? [...read.values] : [];
+		const now = new Set(members.data);
+		const before = new Set(loaded.data);
+
+		let outcome: Awaited<ReturnType<typeof saveGroup>>;
 		try {
-			const outcome = await db.transaction(async (tx) => {
-				const version = await lockGroupVersion(tx, event.params.id, expected);
-				if (version !== 'ok') return version;
-				const group = (await getGroup(tx, event.params.id))!;
-				// Before anything is written: a refusal returns, which does not roll the transaction back.
-				const read = readTranslations(
-					form,
-					getConfig().locales,
-					{ required: ['name'], optional: ['description'] },
-					Object.keys(group.names)
-				);
-				if (namesChanged && 'missing' in read) return read;
-				const renamed: Map<string, Record<string, string | null>> = namesChanged && 'values' in read
-					? read.values
-					: new Map();
-				const name = auditName({
-					...group.names,
-					...Object.fromEntries([...renamed].map(([locale, values]) => [locale, values.name!]))
-				});
-
-				if (agreementChanged && agreement.data !== group.ndaTemplateId) {
-					await setGroupAgreement(tx, event.params.id, agreement.data);
-					await recordEvent(tx, {
-						action: 'access_group.updated',
-						...audited,
-						meta: {
-							name,
-							slug: group.slug,
-							position: group.position,
-							ndaTemplateId: agreement.data
-						}
-					});
-				}
-
-				if (renamed.size > 0) {
-					for (const [locale, values] of renamed) {
-						await setGroupTranslation(tx, event.params.id, locale, {
-							name: values.name!,
-							description: values.description ?? null
-						});
-					}
-					await touchGroup(tx, event.params.id);
-					await recordEvent(tx, {
-						action: 'access_group.translation.updated',
-						...audited,
-						meta: { name, locales: [...renamed.keys()] }
-					});
-				}
-
-				if (membersChanged) {
-					const now = new Set(members.data);
-					const before = new Set(loaded.data);
-					const { added, removed } = await changeGroupMembers(
-						tx,
-						event.params.id,
-						members.data.filter((id) => !before.has(id)),
-						loaded.data.filter((id) => !now.has(id))
-					);
-					if (added.length + removed.length > 0) {
-						await touchGroup(tx, event.params.id);
-						await recordEvent(tx, {
-							action: 'access_group.members.updated',
-							...audited,
-							meta: { name, slug: group.slug, added, removed }
-						});
-					}
-				}
-				return 'ok';
-			});
-			if (typeof outcome === 'object') return fail<AdminActionFailure>(400, outcome.missing);
-			if (outcome === 'missing') error(404, 'Group not found');
-			if (outcome === 'stale') {
-				return fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });
-			}
+			outcome = await saveGroup(
+				db,
+				event.params.id,
+				{
+					expectedUpdatedAt: expected,
+					ndaTemplateId: agreementChanged ? agreement.data : undefined,
+					texts: new Map(
+						renamed.map(([locale, values]) => [
+							locale,
+							{ name: values.name!, description: values.description ?? null }
+						])
+					),
+					members: membersChanged
+						? {
+								add: members.data.filter((id) => !before.has(id)),
+								remove: loaded.data.filter((id) => !now.has(id))
+							}
+						: { add: [], remove: [] }
+				},
+				staffAct(event)
+			);
 		} catch (cause) {
 			if (pgErrorCode(cause) === '23503') {
 				return fail<AdminActionFailure>(400, { field: 'ndaTemplateId' });
 			}
 			throw cause;
 		}
+		if (outcome === 'missing') error(404, 'Group not found');
+		if (outcome === 'stale') return stale();
+
 		const sent = [...new Set(members.data)];
 		const existing = new Set(await existingDocumentIds(db, sent));
 		const gone = await deletedDocumentNames(
@@ -177,24 +138,8 @@ export const actions: Actions = {
 	},
 
 	remove: async (event) => {
-		const db = getDb();
 		try {
-			await db.transaction(async (tx) => {
-				const group = await getGroup(tx, event.params.id);
-				if (!group || !(await deleteGroup(tx, event.params.id))) return;
-				await recordEvent(tx, {
-					action: 'access_group.deleted',
-					actor: { type: 'staff', id: event.locals.staff!.id },
-					subjectType: 'access_group',
-					subjectId: event.params.id,
-					ip: clientIp(event) ?? undefined,
-					meta: {
-						name: auditName(group.names),
-						slug: group.slug,
-						documentCount: group.documentCount
-					}
-				});
-			});
+			await deleteGroup(getDb(), event.params.id, staffAct(event));
 		} catch (cause) {
 			if (cause instanceof ScopeGroupInUse)
 				return fail<AdminActionFailure>(409, { field: 'id', message: 'precondition' });

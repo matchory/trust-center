@@ -10,11 +10,12 @@ import {
 	sendAcceptanceReminders,
 	sendExpiryReminders
 } from '../access/expiry';
-import { closeErasedRequests } from '../access/requests';
+import { closeErasedRequests } from '../access/erasure';
 import { runAuditSinkBatch, runAuditSinkShip } from '../auditsink';
 import {
 	accessRequest,
 	auditEvent,
+	magicLink,
 	outboundEmail,
 	requesterSession,
 	staffSession
@@ -23,18 +24,18 @@ import { runEgressClaim, runEgressDeliveries } from '../egress';
 import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
 import { activateWaitingGrants } from '../nda/activation';
-import { acceptanceDueDays } from '../nda/settings';
+import { acceptanceDueDaysSetting } from '../nda/settings';
 import {
 	expireUnsentQuestions,
-	redactDeliveredMail,
 	sweepEventDeliveries,
-	sweepRateLimits
+	sweepRateLimits,
+	sweepSettledMail
 } from '../retention';
 import { getStorage } from '../storage';
 import { sweepStorage } from '../storage/sweep';
 import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
-import { runJob } from './runner';
+import { getJobLocks, runJob } from './runner';
 import type { Db } from '../db';
 import { expirePendingActions } from '../ops/pending';
 import { sweepOAuthTokens } from '../oauth/tokens';
@@ -46,6 +47,7 @@ export async function cleanupExpiredSessions(db: Db): Promise<void> {
 	const now = new Date();
 	await db.delete(staffSession).where(lt(staffSession.expiresAt, now));
 	await db.delete(requesterSession).where(lt(requesterSession.expiresAt, now));
+	await db.delete(magicLink).where(lt(magicLink.expiresAt, now));
 }
 
 /** The purge never reaches somebody unconfirmed, so their personal data is cleared here. */
@@ -141,8 +143,7 @@ interface Job {
 	name: string;
 	everyMs: number;
 	run: (db: Db) => Promise<void>;
-	// For network work: `run` holds a transaction, which would pin the xmin horizon and a pool
-	// connection while a remote host answers.
+	// For network work, outside the lock and on a pooled connection: a remote host may take minutes.
 	afterLock?: (db: Db) => Promise<void>;
 }
 
@@ -194,7 +195,7 @@ export const JOBS: readonly Job[] = [
 			});
 			await settleWaitingGrants(db, {
 				reminderDays: config.accessGrantReminderDays,
-				dueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
+				dueDays: await acceptanceDueDaysSetting.get(db),
 				locales: config.locales,
 				baseUrl: config.baseUrl,
 				linkTtlMinutes: config.magicLinkTtlMinutes
@@ -206,7 +207,7 @@ export const JOBS: readonly Job[] = [
 		everyMs: 6 * 60 * 60 * 1000,
 		run: async (db) => {
 			await sweepRateLimits(db, { olderThanHours: 24 });
-			await redactDeliveredMail(db, { retentionDays: getConfig().mailRetentionDays });
+			await sweepSettledMail(db, { retentionDays: getConfig().mailRetentionDays });
 			await expireUnsentQuestions(db);
 			await sweepUnconfirmedSubscriptions(db);
 			await sweepEventDeliveries(db, { retentionDays: 30 });
@@ -239,6 +240,22 @@ const TIMERS = Symbol.for('trust-center.jobs.timers');
 const holder = globalThis as typeof globalThis & { [TIMERS]?: NodeJS.Timeout[] };
 const timers = (holder[TIMERS] ??= []);
 
+/** One tick. Never rejects: a failure is logged, and the next tick tries again. */
+export async function tickJob(job: Job): Promise<void> {
+	try {
+		const result = await runJob(getJobLocks(), job.name, () => job.run(getDb()));
+		if (result.ran && job.afterLock) await job.afterLock(getDb());
+	} catch (cause) {
+		console.error(
+			JSON.stringify({
+				level: 'error',
+				job: job.name,
+				message: cause instanceof Error ? cause.message : String(cause)
+			})
+		);
+	}
+}
+
 /** Without this, a deployment restarted daily would never run `storage:sweep`. */
 const FIRST_TICK_MAX_MS = 60_000;
 
@@ -246,19 +263,7 @@ export function startJobRunner(): void {
 	stopJobRunner();
 
 	for (const job of JOBS) {
-		const tick = () => {
-			void runJob(getDb(), job.name, () => job.run(getDb()))
-				.then((result) => (result.ran && job.afterLock ? job.afterLock(getDb()) : undefined))
-				.catch((cause) => {
-					console.error(
-						JSON.stringify({
-							level: 'error',
-							job: job.name,
-							message: cause instanceof Error ? cause.message : String(cause)
-						})
-					);
-				});
-		};
+		const tick = () => void tickJob(job);
 
 		const first = setTimeout(
 			() => {
@@ -267,7 +272,7 @@ export function startJobRunner(): void {
 				timer.unref();
 				timers.push(timer);
 			},
-			Math.min(job.everyMs, FIRST_TICK_MAX_MS)
+			Math.random() * Math.min(job.everyMs, FIRST_TICK_MAX_MS)
 		);
 
 		first.unref();

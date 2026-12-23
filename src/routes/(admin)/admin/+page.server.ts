@@ -1,5 +1,5 @@
 import { parseRequestSegment } from '#lib/admin-types.ts';
-import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/requests.ts';
+import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/queue.ts';
 import { overviewSnapshot } from '#lib/server/admin/overview.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';

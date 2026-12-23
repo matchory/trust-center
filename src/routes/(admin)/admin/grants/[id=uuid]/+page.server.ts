@@ -1,13 +1,13 @@
 import { error } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { grantHasEnded } from '#lib/nda-types.ts';
-import { revokeGrantAction } from '#lib/server/admin/revoke-grant.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
-import { getGrantForAdmin } from '#lib/server/access/grants.ts';
+import { getGrantForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { staffAct } from '#lib/server/http/client-ip.ts';
 import { accessGrant } from '#lib/server/db/schema/index.ts';
 import { grantAgreements } from '#lib/server/nda/acceptance.ts';
 import { grantRequirements } from '#lib/server/nda/requirements.ts';
@@ -70,5 +70,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 export const actions: Actions = {
-	revoke: (event) => revokeGrantAction(event, event.params.id)
+	revoke: async (event) => {
+		await revokeGrant(getDb(), event.params.id, staffAct(event));
+		return { revoked: true };
+	}
 };

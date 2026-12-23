@@ -6,12 +6,12 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
 	decideRequest,
-	getRequestForAdmin,
 	QuestionNotCurrent,
 	queueQuestion,
-	questionReplyTo,
-	submitRequest
-} from '../../src/lib/server/access/requests';
+	questionReplyTo
+} from '../../src/lib/server/access/decide';
+import { getRequestForAdmin } from '../../src/lib/server/access/queue';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { purgeRequester } from '../../src/lib/server/purge';
 import { seedStaff } from '../setup/fixtures';
@@ -21,6 +21,8 @@ import { drainOutbox } from '../../src/lib/server/mail/queue';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import type { MailAdapter, OutgoingMail } from '../../src/lib/server/mail';
 import type { StorageAdapter } from '../../src/lib/server/storage';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 import { MAIL_CONTEXT } from '../helpers/mail-context';
 
 const FROM = 'trust-center@test.invalid';
@@ -28,15 +30,19 @@ const QUESTION = 'Which legal entity will sign the contract?';
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 let storage: StorageAdapter;
 const recipients: string[] = [];
 
 beforeAll(async () => {
+	useTestConfig();
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
+	cleanUpMail = await queuedMailCleanup(db);
 	storage = createLocalStorage(await mkdtemp(join(tmpdir(), 'question-')));
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	if (recipients.length > 0) {
 		await db.delete(outboundEmail).where(inArray(outboundEmail.to, recipients));
 	}
@@ -153,14 +159,13 @@ describe('a requester purge', () => {
 			documentIds: [],
 			tiers: ['request'],
 			locale: 'en',
-			linkTtlMinutes: 60
+			origin: {}
 		});
 		const verified = await verifyRequest(db, {
 			token: magicLinkToken,
 			ip: null,
 			ua: null,
-			locale: 'en',
-			grantTtlDays: 30
+			locale: 'en'
 		});
 		if (!verified.ok || verified.status !== 'pending') {
 			throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
@@ -168,19 +173,17 @@ describe('a requester purge', () => {
 
 		await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'request_info',
 			documentIds: [],
 			tiers: [],
 			groupIds: [],
 			termDays: 30,
 			reason: null,
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: ['de', 'en'],
-			acceptanceScope: 'person'
+			question,
+			requirements: []
 		});
-		await queueQuestion(db, { requestId, to: email, locale: 'en', question, replyTo: null });
 
 		const copies = async () => {
 			const pattern = `%${question}%`;
@@ -228,20 +231,19 @@ describe('a requester purge', () => {
 });
 
 describe('asking a question twice', () => {
-	const ask = (requestId: string, staffUserId: string, questionAskedAt: Date | null) =>
+	const ask = (requestId: string, staffId: string, questionAskedAt: Date | null) =>
 		decideRequest(db, {
 			requestId,
-			staffUserId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'request_info',
+			question: QUESTION,
 			documentIds: [],
 			tiers: [],
 			groupIds: [],
 			termDays: 30,
 			reason: null,
 			requirements: [],
-			acceptanceDueDays: 14,
-			locales: ['de', 'en'],
-			acceptanceScope: 'person',
 			questionAskedAt
 		});
 
@@ -256,14 +258,13 @@ describe('asking a question twice', () => {
 			documentIds: [],
 			tiers: ['request'],
 			locale: 'en',
-			linkTtlMinutes: 60
+			origin: {}
 		});
 		const verified = await verifyRequest(db, {
 			token: magicLinkToken,
 			ip: null,
 			ua: null,
-			locale: 'en',
-			grantTtlDays: 30
+			locale: 'en'
 		});
 		if (!verified.ok || verified.status !== 'pending') {
 			throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);

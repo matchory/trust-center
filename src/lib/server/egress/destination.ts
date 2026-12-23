@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP, isIPv4 } from 'node:net';
+import { classifyAddress, embeddedIPv4 } from '../http/addresses';
 
 export type AllowEntry =
 	{ kind: 'host'; host: string; port: number | undefined } | { kind: 'cidr'; cidr: string };
@@ -73,44 +74,6 @@ function ipv6ToInt(address: string): bigint {
 		(accumulator, group) => (accumulator << 16n) + BigInt(parseInt(group || '0', 16)),
 		0n
 	);
-}
-
-/** `::ffff:169.254.169.254` is the metadata endpoint too, so compare the IPv4 form. */
-function unmap(address: string): string {
-	const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
-	return mapped ? mapped[1]! : address;
-}
-
-const DENIED_RANGES = [
-	'127.0.0.0/8',
-	// Holds the cloud metadata endpoint, 169.254.169.254.
-	'169.254.0.0/16',
-	'0.0.0.0/8',
-	'224.0.0.0/4',
-	'255.255.255.255/32',
-	'::/128',
-	'::1/128',
-	'fe80::/10',
-	'ff00::/8'
-];
-
-const PRIVATE_RANGES = [
-	'10.0.0.0/8',
-	'172.16.0.0/12',
-	'192.168.0.0/16',
-	// CGNAT holds Alibaba Cloud's metadata service, 100.100.100.200.
-	'100.64.0.0/10',
-	'fc00::/7'
-];
-
-/** `denied` cannot be allowlisted; `private` needs an allowlist entry. */
-export function classifyAddress(address: string): 'denied' | 'private' | 'public' {
-	const normalised = unmap(address).toLowerCase();
-
-	if (DENIED_RANGES.some((cidr) => inCidr(normalised, cidr))) return 'denied';
-	if (PRIVATE_RANGES.some((cidr) => inCidr(normalised, cidr))) return 'private';
-
-	return 'public';
 }
 
 function portOf(url: URL): number {
@@ -231,7 +194,7 @@ function inCidr(address: string, cidr: string): boolean {
 	const [base, bitsRaw] = cidr.split('/');
 	if (!base || !bitsRaw || !/^\d+$/.test(bitsRaw)) return false;
 
-	const normalised = unmap(address);
+	const normalised = embeddedIPv4(address) ?? address;
 	const bits = Number(bitsRaw);
 
 	if (isIPv4(normalised) && isIPv4(base)) {

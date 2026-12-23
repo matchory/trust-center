@@ -1,14 +1,14 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { revokeGrantAction } from '#lib/server/admin/revoke-grant.ts';
 import { matchesGrantSegment, parseGrantSegment } from '#lib/admin-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
-import { listGrantsForAdmin } from '#lib/server/access/grants.ts';
+import { listGrantsForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { staffAct } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -54,6 +54,7 @@ export const actions: Actions = {
 		const parsed = grantId.safeParse(form.get('grantId'));
 		if (!parsed.success) return fail<AdminActionFailure>(400, { field: 'grantId' });
 
-		return revokeGrantAction(event, parsed.data);
+		await revokeGrant(getDb(), parsed.data, staffAct(event));
+		return { revoked: true };
 	}
 };

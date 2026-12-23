@@ -1,8 +1,9 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import { error, redirect } from '@sveltejs/kit';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { safeEqual } from '#lib/server/crypto/token.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
@@ -30,9 +31,7 @@ function tokenMatches(
 	presented: string
 ): boolean {
 	if (!session) return false;
-	const expected = Buffer.from(consentToken(session, request, role));
-	const given = Buffer.from(presented);
-	return expected.length === given.length && timingSafeEqual(expected, given);
+	return safeEqual(consentToken(session, request, role), presented);
 }
 
 async function validated(

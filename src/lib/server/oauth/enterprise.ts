@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
 import { decodeJwt } from 'jose';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
@@ -83,6 +83,27 @@ const PLAIN_ADDRESS = /^[\x21-\x7e]+$/;
 /** Lowercases A-Z alone, as Postgres's `lower()` does under the C collation. */
 const asciiLower = (value: string) => value.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
+/**
+ * Unicode folding maps some letters onto ASCII (U+212A lowers to `k`), so another address could
+ * match a colleague's row or pass the domain list.
+ */
+export function exchangeAddress(
+	email: string,
+	emailDomains: readonly string[] = getConfig().mcp.emailDomains
+): { email: string } | { refused: 'email is not a plain address' | 'email domain is not allowed' } {
+	if (!PLAIN_ADDRESS.test(email)) return { refused: 'email is not a plain address' };
+	const folded = asciiLower(email);
+	const at = folded.lastIndexOf('@');
+	const domain = at > 0 ? folded.slice(at + 1) : '';
+	if (!emailDomains.includes(domain)) return { refused: 'email domain is not allowed' };
+	return { email: folded };
+}
+
+/** May match several rows: email is not unique on `staff_user`. */
+export function staffWithAddress(email: string): SQL {
+	return sql`lower(${staffUser.email} COLLATE "C") = ${asciiLower(email)}`;
+}
+
 function refuseSignIn(refusal: SignInRefusal): void {
 	if (refusal === 'disabled') throw new OAuthError('access_denied', 'person disabled');
 	if (refusal === 'signin') {
@@ -111,19 +132,9 @@ async function exchange(
 		keys: input.keys
 	});
 
-	// Unicode folding maps some letters onto ASCII (U+212A lowers to `k`), so another address could
-	// match a colleague's row.
-	if (!PLAIN_ADDRESS.test(verified.email)) {
-		throw new OAuthError('access_denied', 'email is not a plain address');
-	}
-	const email = asciiLower(verified.email);
-
-	const emailDomains = input.emailDomains ?? mcp.emailDomains;
-	const at = email.lastIndexOf('@');
-	const domain = at > 0 ? email.slice(at + 1) : '';
-	if (!emailDomains.includes(domain)) {
-		throw new OAuthError('access_denied', 'email domain is not allowed');
-	}
+	const address = exchangeAddress(verified.email, input.emailDomains ?? mcp.emailDomains);
+	if ('refused' in address) throw new OAuthError('access_denied', address.refused);
+	const { email } = address;
 
 	// Email is not unique on `staff_user`; a guess could act as the wrong person.
 	const people = await db
@@ -133,7 +144,7 @@ async function exchange(
 			lastLoginAt: staffUser.lastLoginAt
 		})
 		.from(staffUser)
-		.where(sql`lower(${staffUser.email} COLLATE "C") = ${email}`)
+		.where(staffWithAddress(email))
 		.limit(2);
 	if (people.length !== 1) throw new OAuthError('access_denied', 'no single person has this email');
 	const person = people[0]!;

@@ -1,12 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import {
-	decideRequest,
-	DecisionRejected,
-	queueQuestion,
-	type DecideRequestInput
-} from '../../src/lib/server/access/requests';
+import { decideRequest, DecisionRejected, queueQuestion } from '../../src/lib/server/access/decide';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -14,12 +9,13 @@ import {
 	auditEvent,
 	document,
 	documentCategory,
-	outboundEmail,
 	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { purgeRequester } from '../../src/lib/server/purge';
 import type { StorageAdapter } from '../../src/lib/server/storage';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 import { seedDocument, seedRequest, seedRequester, seedStaff } from '../setup/fixtures';
 
 let db: Db;
@@ -27,10 +23,13 @@ let close: () => Promise<void>;
 let staffUserId: string;
 let documentId: string;
 let categoryId: string;
+let cleanUpMail: () => Promise<void>;
 const people: string[] = [];
 
 beforeAll(async () => {
+	useTestConfig();
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
+	cleanUpMail = await queuedMailCleanup(db);
 	staffUserId = await seedStaff(db);
 	documentId = await seedDocument(db, { slug: `locks-${randomUUID()}`, tier: 'request' });
 	const [row] = await db
@@ -41,11 +40,6 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-	const mails = db
-		.select({ id: sql<string>`${accessRequest.id}::text` })
-		.from(accessRequest)
-		.where(inArray(accessRequest.requesterId, people));
-	await db.delete(outboundEmail).where(inArray(sql`${outboundEmail.payload}->>'requestId'`, mails));
 	await db.delete(accessGrant).where(inArray(accessGrant.requesterId, people));
 	await db.delete(accessRequest).where(inArray(accessRequest.requesterId, people));
 	await db.delete(requester).where(inArray(requester.id, people));
@@ -53,6 +47,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	await db.delete(document).where(eq(document.id, documentId));
 	await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
 	await db.delete(staffUser).where(eq(staffUser.id, staffUserId));
@@ -74,25 +69,27 @@ async function pending(): Promise<{ requesterId: string; requestId: string }> {
 	return { requesterId, requestId };
 }
 
+/** `beforeCommit` runs with the decision written and its locks held. */
 const decide = (
 	requestId: string,
 	decision: 'approve' | 'deny',
-	record?: DecideRequestInput['record']
+	beforeCommit?: () => Promise<void>
 ) =>
-	decideRequest(db, {
-		requestId,
-		staffUserId,
-		decision,
-		documentIds: decision === 'approve' ? [documentId] : [],
-		tiers: [],
-		groupIds: [],
-		termDays: 30,
-		reason: null,
-		requirements: [],
-		acceptanceDueDays: 14,
-		locales: ['de', 'en'],
-		acceptanceScope: 'person',
-		record
+	db.transaction(async (tx) => {
+		const decided = await decideRequest(tx, {
+			requestId,
+			staff: { id: staffUserId },
+			decision,
+			documentIds: decision === 'approve' ? [documentId] : [],
+			tiers: [],
+			groupIds: [],
+			termDays: 30,
+			reason: null,
+			requirements: [],
+			origin: {}
+		});
+		await beforeCommit?.();
+		return decided;
 	});
 
 const erase = (requesterId: string) =>

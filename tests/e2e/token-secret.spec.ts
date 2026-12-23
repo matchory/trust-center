@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
-import { tokenDigest } from '../../src/lib/server/api/token-format';
+import { tokenDigest } from '../../src/lib/server/crypto/token';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	auditEvent,

@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -21,96 +22,21 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
-}
-
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
 const certifications: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	if (certifications.length > 0) {
 		await db.delete(schema.certification).where(inArray(schema.certification.id, certifications));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminCertification = {
@@ -133,7 +59,7 @@ async function newCertification(actor: Actor): Promise<AdminCertification> {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -157,7 +83,7 @@ function updateInput(current: AdminCertification, overrides: Record<string, unkn
 
 describe('certification operations', () => {
 	it('create without an issuer stores null', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = (await run('certifications.create', inConsole(id), {
 			slug: `ops-cert-${randomUUID().slice(0, 8)}`,
 			framework: 'SOC 2',
@@ -174,7 +100,7 @@ describe('certification operations', () => {
 	});
 
 	it('update writes certification.updated with the console meta', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCertification(inConsole(id));
 
 		const updated = (await run(
@@ -201,7 +127,7 @@ describe('certification operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCertification(inConsole(id));
 		await run('certifications.update', inConsole(id), updateInput(created, { issuer: 'DEKRA' }));
 
@@ -218,7 +144,7 @@ describe('certification operations', () => {
 	});
 
 	it('a certificate document that does not exist is invalid on certificateDocumentId', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCertification(inConsole(id));
 
 		expect(
@@ -233,7 +159,7 @@ describe('certification operations', () => {
 	});
 
 	it('taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newCertification(inConsole(id));
 		const second = await newCertification(inConsole(id));
 
@@ -245,9 +171,9 @@ describe('certification operations', () => {
 	});
 
 	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newCertification(agent);
 		expect(
 			await caught(
@@ -269,9 +195,9 @@ describe('certification operations', () => {
 	});
 
 	it('publishing through an agent needs confirmation; with other changes it is invalid on published', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newCertification(agent);
 
 		expect(
@@ -299,7 +225,7 @@ describe('certification operations', () => {
 	});
 
 	it('set_translations skips an empty locale and refuses one that is not enabled', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCertification(inConsole(id));
 
 		const result = (await run('certifications.set_translations', inConsole(id), {
@@ -327,9 +253,9 @@ describe('certification operations', () => {
 
 	// Read without the row lock, the certification being published would still look like a draft.
 	it('a delete racing a publish waits for it and asks for confirmation', async () => {
-		const { db } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newCertification(inConsole(id));
 
 		const other = postgres(process.env.TEST_DATABASE_URL!, { max: 1, onnotice: () => {} });
@@ -367,8 +293,8 @@ describe('certification operations', () => {
 	});
 
 	it('deleting a published certification through an agent needs confirmation', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newCertification(inConsole(id));
 		await run('certifications.update', inConsole(id), updateInput(created, { published: true }));
 
@@ -380,7 +306,7 @@ describe('certification operations', () => {
 		expect(await run('certifications.get', agent, { id: created.id })).toMatchObject({
 			published: true
 		});
-		const { confirmPendingAction, db } = await modules();
+		const { confirmPendingAction, db } = await opsModules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
 			staffId: id,
@@ -396,9 +322,9 @@ describe('certification operations', () => {
 	});
 
 	it('a pending delete fails as stale once the certification changed, and deletes nothing', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newCertification(inConsole(id));
 		const published = (await run(
 			'certifications.update',
@@ -457,7 +383,7 @@ describe('certification operations', () => {
 	});
 
 	it('a framework and an issuer beyond their bounds, and a NUL, are invalid', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCertification(inConsole(id));
 		const refused = async (overrides: Record<string, unknown>) =>
 			caught(run('certifications.update', inConsole(id), updateInput(created, overrides)));
@@ -501,7 +427,7 @@ describe('a certification is named by its framework', () => {
 	const framework = () => `ISO/IEC 27001:2022 ${randomUUID().slice(0, 8)}`;
 
 	it('a create with no slug makes the slug from the framework, and takes its scope', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = framework();
 		const created = (await run('certifications.create', inConsole(id), {
 			framework: name,
@@ -517,7 +443,7 @@ describe('a certification is named by its framework', () => {
 	});
 
 	it('a second certification with the same framework gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = framework();
 		const first = (await run('certifications.create', inConsole(id), {
 			framework: name,
@@ -533,8 +459,8 @@ describe('a certification is named by its framework', () => {
 	});
 
 	it('the sentence a person confirms quotes the framework, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = framework();
 		const created = (await run('certifications.create', agent, {
 			framework: name,
@@ -545,7 +471,7 @@ describe('a certification is named by its framework', () => {
 		const refusal = (await caught(
 			run('certifications.update', agent, updateInput(created, { published: true }))
 		)) as { pendingActionId: string };
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [pending] = await db
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
@@ -554,7 +480,7 @@ describe('a certification is named by its framework', () => {
 	});
 
 	it('the delete event names the certification as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = framework();
 		const created = (await run('certifications.create', inConsole(id), {
 			framework: name,
@@ -595,7 +521,7 @@ describe('certifications.reorder', () => {
 	];
 
 	async function reorderEvents(ids: string[]) {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const rows = await db
 			.select()
 			.from(schema.auditEvent)
@@ -611,7 +537,7 @@ describe('certifications.reorder', () => {
 	}
 
 	it('update ignores a position it is sent', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newCertification(inConsole(id));
 		const updated = (await run(
 			'certifications.update',
@@ -622,7 +548,7 @@ describe('certifications.reorder', () => {
 	});
 
 	it('a new certification goes after every other', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = (await newCertification(inConsole(id))) as unknown as Row;
 		const second = (await newCertification(inConsole(id))) as unknown as Row;
 		expect(second.position).toBe(first.position + 1);
@@ -631,7 +557,7 @@ describe('certifications.reorder', () => {
 	});
 
 	it('reorder writes the order and leaves every version alone', async () => {
-		const id = await person();
+		const id = await people.person();
 		const { rows, all } = await three(inConsole(id));
 		const [a, b, c] = rows;
 		const before = (await run('certifications.list', inConsole(id), {})) as Row[];
@@ -654,7 +580,7 @@ describe('certifications.reorder', () => {
 	});
 
 	it('reorder refuses a list that is not exactly every certification', async () => {
-		const id = await person();
+		const id = await people.person();
 		const { rows, all } = await three(inConsole(id));
 		const [a, b] = rows.map((row) => row.id);
 		const before = await order(inConsole(id));
@@ -670,10 +596,10 @@ describe('certifications.reorder', () => {
 	});
 
 	it('an agent reorder is allowed, and waits when certifications are under review and a published one moves', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const { rows, all } = await three(inConsole(id));
 		const [a, b, c] = rows;
 
@@ -704,7 +630,7 @@ describe('certifications.reorder', () => {
 	});
 
 	async function reviewed(id: string) {
-		const { db } = await modules();
+		const { db } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
 		const { rows } = await three(inConsole(id));
 		await publish(inConsole(id), rows[0]!);
@@ -716,10 +642,10 @@ describe('certifications.reorder', () => {
 	}
 
 	it("under review, an agent's list that is not every certification is refused at once, and nothing waits", async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { all, a, b, c } = await reviewed(id);
 			const moved = withTail(all, [c, b, a]);
@@ -745,10 +671,10 @@ describe('certifications.reorder', () => {
 	});
 
 	it('under review, a reorder that moves only unpublished certifications runs at once', async () => {
-		const { db } = await modules();
+		const { db } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { all, a, b, c } = await reviewed(id);
 			const ids = withTail(all, [a, c, b]);
@@ -760,10 +686,10 @@ describe('certifications.reorder', () => {
 	});
 
 	it('a confirmed pending reorder applies, and its event carries the confirmation', async () => {
-		const { db, confirmPendingAction } = await modules();
+		const { db, confirmPendingAction } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { all, a, b, c } = await reviewed(id);
 			const ids = withTail(all, [c, b, a]);
@@ -788,10 +714,10 @@ describe('certifications.reorder', () => {
 	});
 
 	it('a pending reorder confirmed after a person reordered the list fails as a conflict', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
+		const { db, schema, confirmPendingAction } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { all, a, b, c } = await reviewed(id);
 			const ids = withTail(all, [c, b, a]);

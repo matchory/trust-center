@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { closeErasedRequests } from '../../src/lib/server/access/requests';
+import { closeErasedRequests } from '../../src/lib/server/access/erasure';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,

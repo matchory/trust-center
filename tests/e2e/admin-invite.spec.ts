@@ -6,6 +6,7 @@ import { accessGrant, accessRule, requester } from '../../src/lib/server/db/sche
 import { gotoAdmin, signInAsAdmin, signInAsApprover, signInAsContributor } from '../helpers/admin';
 import { createRule } from '../../src/lib/server/access/rules';
 import type { Page } from '@playwright/test';
+import { BY } from '../setup/fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -335,14 +336,18 @@ test('a known person is found by name and picked by keyboard, and a ruled domain
 			locale: 'en'
 		}
 	]);
-	const ruleId = await createRule(db, {
-		pattern: domain,
-		action: 'auto_approve',
-		tiers: [],
-		priority: 10,
-		requiredLabelId: null,
-		note: null
-	});
+	const ruleId = await createRule(
+		db,
+		{
+			pattern: domain,
+			action: 'auto_approve',
+			tiers: [],
+			priority: 10,
+			requiredLabelId: null,
+			note: null
+		},
+		BY
+	);
 
 	try {
 		await signInAsAdmin(page);
@@ -492,14 +497,18 @@ test('Enter that ends an input-method composition commits nothing', async ({ pag
 
 test('the confirmation of a deny rule is asked of one address, not of a list', async ({ page }) => {
 	const domain = `denied-${randomUUID().slice(0, 8)}.example`;
-	const ruleId = await createRule(db, {
-		pattern: domain,
-		action: 'deny',
-		tiers: [],
-		priority: 1,
-		requiredLabelId: null,
-		note: null
-	});
+	const ruleId = await createRule(
+		db,
+		{
+			pattern: domain,
+			action: 'deny',
+			tiers: [],
+			priority: 1,
+			requiredLabelId: null,
+			note: null
+		},
+		BY
+	);
 	try {
 		await signInAsAdmin(page);
 		await gotoAdmin(page, '/en/admin/grants/new');

@@ -1,4 +1,4 @@
-import { requireAdminRole } from '#lib/server/admin/guard.ts';
+import { redirectForeignNavigation, requireAdminRole } from '#lib/server/admin/guard.ts';
 import {
 	MAX_LIMIT,
 	queryEventsForExport,
@@ -25,7 +25,9 @@ const COLUMNS: Record<keyof AuditExportRow, string> = {
 
 const FIELDS = Object.keys(COLUMNS) as (keyof AuditExportRow)[];
 
-export const GET: RequestHandler = async ({ locals, url }) => {
+export const GET: RequestHandler = async (event) => {
+	const { locals, url } = event;
+	redirectForeignNavigation(event, '/admin/audit');
 	// A `+server.ts` runs without the admin layout's load, so this is the only gate on the URL.
 	const staff = requireAdminRole(locals, 'The audit log is restricted to administrators.');
 

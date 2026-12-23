@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { and, eq, gte } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent, staffUser } from '../../src/lib/server/db/schema';
 import { signInAs } from '../helpers/admin';
@@ -66,8 +66,9 @@ test('signing in again revokes the session held elsewhere', async ({ browser }) 
 	}
 });
 
-test('a callback with no state cookie is refused and recorded', async ({ page }) => {
-	const from = new Date(Date.now() - 5_000);
+test('a callback with no flow cookie is refused and recorded', async ({ page }) => {
+	const ua = `no-flow-${crypto.randomUUID()}`;
+	await page.setExtraHTTPHeaders({ 'user-agent': ua });
 
 	const response = await page.goto('/auth/sso/callback?code=forged&state=forged');
 	expect(response?.status()).toBe(400);
@@ -77,11 +78,46 @@ test('a callback with no state cookie is refused and recorded', async ({ page })
 	const failures = await db
 		.select({ meta: auditEvent.meta })
 		.from(auditEvent)
-		.where(and(gte(auditEvent.at, from), eq(auditEvent.action, 'staff.login_failed')));
-
-	expect(failures.map((row) => (row.meta as { reason?: string } | null)?.reason)).toContain(
+		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
+	expect(failures.map((row) => (row.meta as { reason?: string } | null)?.reason)).toEqual([
 		'state_mismatch'
-	);
+	]);
+});
+
+test('starting thirty-one sign-ins from one address refuses the last', async ({ request }) => {
+	for (let i = 0; i < 30; i++) {
+		const started = await request.get('/auth/sso/login', { maxRedirects: 0 });
+		expect(started.status()).toBe(303);
+		expect(started.headers()['location']).not.toMatch(/\/auth\/sso\/failed/);
+	}
+	const refused = await request.get('/auth/sso/login', { maxRedirects: 0 });
+	expect(refused.status()).toBe(303);
+	expect(refused.headers()['location']).toMatch(/\/auth\/sso\/failed\?reason=throttled$/);
+	const page = await request.get(refused.headers()['location']!);
+	expect(page.status()).toBe(429);
+});
+
+test('a flood of IdP errors from one address is answered, and recorded only so often', async ({
+	request
+}) => {
+	const ua = `idp-flood-${crypto.randomUUID()}`;
+	for (let i = 0; i < 12; i++) {
+		const response = await request.get(
+			`/auth/sso/callback?error=access_denied&error_description=${'x'.repeat(2000)}`,
+			{ headers: { 'user-agent': ua }, maxRedirects: 0 }
+		);
+		expect(response.status()).toBe(303);
+		expect(response.headers()['location']).toMatch(/\/auth\/sso\/failed\?reason=idp$/);
+	}
+
+	const failures = await db
+		.select({ meta: auditEvent.meta })
+		.from(auditEvent)
+		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
+	expect(failures).toHaveLength(10);
+	for (const { meta } of failures) {
+		expect((meta as { errorDescription: string }).errorDescription).toHaveLength(256);
+	}
 });
 
 test('a callback whose state does not match the cookie is refused as expired', async ({
@@ -157,6 +193,8 @@ test('a callback carrying only flow cookies another host could plant is refused 
 		.select({ meta: auditEvent.meta })
 		.from(auditEvent)
 		.where(and(eq(auditEvent.ua, ua), eq(auditEvent.action, 'staff.login_failed')));
+	// The server reads only its `__Host-` names, so the planted state is never
+	// compared, let alone exchanged.
 	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
 	expect(reasons).toEqual(['state_mismatch']);
 	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);

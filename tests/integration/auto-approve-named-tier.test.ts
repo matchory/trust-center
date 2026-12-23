@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { mayDownload } from '../../src/lib/server/access/grants';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -18,8 +18,10 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
-import { defaultTemplateId, setDefaultTemplateId } from '../../src/lib/server/nda/settings';
+import { defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import { seedAgreement, seedDocument, seedRule } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 
 const LOCALES = ['de', 'en'];
 const suffix = randomUUID().slice(0, 8);
@@ -27,6 +29,7 @@ const DOMAIN = `named-${suffix}.example`;
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 let previousDefault: string | null;
 let ruleId: string;
 let ndaDocumentId: string;
@@ -36,29 +39,32 @@ let sha256: string;
 const requesterIds: string[] = [];
 
 beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
-	previousDefault = await defaultTemplateId(db);
+	previousDefault = await defaultTemplateSetting.get(db);
 	({ templateId, versionId, sha256 } = await seedAgreement(db, {
 		slug: `named-nda-${suffix}`,
 		locales: LOCALES
 	}));
-	await setDefaultTemplateId(db, templateId);
+	await defaultTemplateSetting.set(db, templateId);
 
 	ndaDocumentId = await seedDocument(db, { slug: `named-nda-doc-${suffix}`, tier: 'nda' });
 	ruleId = await seedRule(db, { pattern: DOMAIN, priority: 5, tiers: ['request'] });
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	if (requesterIds.length > 0) {
 		await db.delete(accessGrant).where(inArray(accessGrant.requesterId, requesterIds));
 		await db.delete(accessRequest).where(inArray(accessRequest.requesterId, requesterIds));
 		await db.delete(requester).where(inArray(requester.id, requesterIds));
 	}
 	await db.delete(accessRule).where(eq(accessRule.id, ruleId));
-	await setDefaultTemplateId(db, previousDefault);
+	await defaultTemplateSetting.set(db, previousDefault);
 	await db.delete(ndaAcceptance).where(eq(ndaAcceptance.versionId, versionId));
 	await db.delete(ndaTemplateVersion).where(eq(ndaTemplateVersion.templateId, templateId));
 	await db.delete(ndaTemplate).where(eq(ndaTemplate.id, templateId));
@@ -79,16 +85,14 @@ it('a request-tier auto-approval does not hand out an nda-tier document the requ
 		documentIds: [ndaDocumentId],
 		tiers: [],
 		locale: 'en',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	const outcome = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'en',
-		grantTtlDays: 30,
-		staffNotification: null
+		locale: 'en'
 	});
 	if (!outcome.ok) throw new Error('verification failed');
 	requesterIds.push(outcome.requesterId);

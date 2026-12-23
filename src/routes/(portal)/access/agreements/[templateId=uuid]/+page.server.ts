@@ -2,22 +2,16 @@ import { fail, redirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { parseAgreementBody } from '#lib/markdown/subset.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { agreementOwed } from '#lib/server/access/grants.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplate } from '#lib/server/db/schema/index.ts';
-import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
-import { enqueueEmail } from '#lib/server/mail/queue.ts';
-import { recordAcceptance, VersionMoved } from '#lib/server/nda/acceptance.ts';
-import { activateGrants } from '#lib/server/nda/activation.ts';
-import { agreementTitles, recordFilename } from '#lib/server/nda/names.ts';
-import { acceptanceScope } from '#lib/server/nda/settings.ts';
-import { renderRecord, storeRecord } from '#lib/server/nda/record.ts';
+import { clientIp, limiterAddress, requestOrigin } from '#lib/server/http/client-ip.ts';
+import { acceptAgreement, VersionNotOfAgreement } from '#lib/server/nda/accept.ts';
+import { VersionMoved } from '#lib/server/nda/acceptance.ts';
+import { agreementTitles } from '#lib/server/nda/names.ts';
 import { effectiveVersion } from '#lib/server/nda/templates.ts';
-import type { EffectiveVersion } from '#lib/server/nda/templates.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
-import { getStorage } from '#lib/server/storage/index.ts';
 import { singleLineText } from '#lib/server/text-input.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -68,7 +62,6 @@ export const actions: Actions = {
 		if (!requester) redirect(303, localizePath('/request', event.locals.locale));
 
 		const db = getDb();
-		const config = getConfig();
 		const ip = clientIp(event);
 
 		const limited = await consumeRateLimit(db, {
@@ -78,7 +71,7 @@ export const actions: Actions = {
 		});
 		if (!limited.allowed) return fail<AcceptFailure>(429, { failed: true });
 
-		if (!(await agreementOwed(db, requester.id, event.params.templateId, config))) {
+		if (!(await agreementOwed(db, requester.id, event.params.templateId, getConfig()))) {
 			return fail<AcceptFailure>(403, { failed: true });
 		}
 
@@ -92,97 +85,23 @@ export const actions: Actions = {
 			return fail<AcceptFailure>(400, { failed: true, nameControl: true });
 		}
 
-		let acceptanceId: string;
-		let created: boolean;
-		let effective: EffectiveVersion;
 		try {
-			({ acceptanceId, created, effective } = await recordAcceptance(db, {
+			await acceptAgreement(db, {
 				requesterId: requester.id,
+				templateId: event.params.templateId,
 				versionId,
 				typedName,
 				sha256,
-				ip,
-				ua: event.request.headers.get('user-agent'),
-				locales: config.locales
-			}));
+				locale: event.locals.locale,
+				origin: requestOrigin(event)
+			});
 		} catch (cause) {
 			if (cause instanceof VersionMoved) {
 				return fail<AcceptFailure>(409, { failed: true, moved: true });
 			}
+			if (cause instanceof VersionNotOfAgreement) return fail<AcceptFailure>(403, { failed: true });
 			throw cause;
 		}
-
-		// Not in a job, which would leave an acceptance without its record for a while. Only when
-		// created: a second render would orphan the first object and restamp its date.
-		if (created) {
-			// The version `recordAcceptance` resolved in its transaction; a second lookup could differ.
-			const body = effective.bodies[event.locals.locale];
-
-			if (body) {
-				const agreement = (
-					await agreementTitles(db, [event.params.templateId], event.locals.locale)
-				).get(event.params.templateId)!;
-				const storageKey = await storeRecord(
-					db,
-					getStorage(),
-					acceptanceId,
-					await renderRecord({
-						fontDir: config.ndaFontDir,
-						title: agreement,
-						version: effective.version,
-						bodyMd: body.bodyMd,
-						typedName,
-						email: requester.email,
-						company: requester.company,
-						acceptedAt: new Date(),
-						ip,
-						sha256: body.sha256,
-						locale: event.locals.locale
-					})
-				);
-
-				const attachments = [
-					{
-						filename: recordFilename(agreement, effective.version, event.locals.locale),
-						contentType: 'application/pdf',
-						storageKey
-					}
-				];
-
-				const copies = [{ to: requester.email, locale: event.locals.locale }];
-				if (config.mail.staffNotificationEmail) {
-					copies.push({
-						to: config.mail.staffNotificationEmail,
-						locale: config.defaultLocale
-					});
-				}
-
-				for (const copy of copies) {
-					await enqueueEmail(db, {
-						...copy,
-						template: 'nda_record',
-						payload: { agreement, attachments }
-					});
-				}
-			}
-		}
-
-		// Before the activation it causes, so the log reads in that order. The typed name and address
-		// are personal data and stay out of `meta`.
-		await recordEvent(db, {
-			action: 'nda_acceptance.recorded',
-			actor: { type: 'requester', id: requester.id },
-			subjectType: 'nda_acceptance',
-			subjectId: acceptanceId,
-			ip: ip ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined,
-			meta: { templateId: event.params.templateId, versionId }
-		});
-
-		await activateGrants(db, requester.id, {
-			scope: await acceptanceScope(db),
-			locales: config.locales
-		});
 
 		redirect(303, localizePath('/access/agreements', event.locals.locale));
 	}

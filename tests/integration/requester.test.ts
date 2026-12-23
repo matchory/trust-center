@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { queryEvents } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
 import { accessRequest } from '../../src/lib/server/db/schema';
 import { consumeMagicLink, issueMagicLink } from '../../src/lib/server/identity/magic-link';
 import {
 	createRequesterSession,
 	revokeAllRequesterSessions,
-	revokeRequesterSession,
+	signOutRequester,
 	signInRequester,
 	upsertRequester,
 	validateRequesterSession
@@ -153,8 +154,11 @@ describe('requester sessions', () => {
 
 		expect((await validateRequesterSession(db, token))?.requester.id).toBe(row.id);
 
-		await revokeRequesterSession(db, token);
+		await signOutRequester(db, { token, requesterId: row.id, origin: {} });
 		expect(await validateRequesterSession(db, token)).toBeNull();
+		expect(await queryEvents(db, { action: 'requester.signed_out', actorId: row.id })).toHaveLength(
+			1
+		);
 	});
 
 	it('refuses an expired session', async () => {

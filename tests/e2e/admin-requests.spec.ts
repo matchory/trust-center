@@ -3,7 +3,8 @@ import { expect, test } from './fixtures';
 import { and, eq } from 'drizzle-orm';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { createRule, deleteRule } from '../../src/lib/server/access/rules';
-import { closeErasedRequests, submitRequest } from '../../src/lib/server/access/requests';
+import { closeErasedRequests } from '../../src/lib/server/access/erasure';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { grantGroups } from '../../src/lib/server/access/scope';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -25,7 +26,7 @@ import {
 	signInAsApprover,
 	submitAndWait
 } from '../helpers/admin';
-import { seedDocumentFile } from '../setup/fixtures';
+import { BY, seedDocumentFile } from '../setup/fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -80,15 +81,14 @@ async function verifiedRequest(
 		documentIds: [docA, docB],
 		tiers: [],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	const outcome = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'de',
-		grantTtlDays: 30
+		locale: 'de'
 	});
 
 	const expected = options.expect ?? 'pending';
@@ -163,7 +163,7 @@ test('the request of somebody erased offers no decision, and says why', async ({
 test('an approver grants a group and a term in days', async ({ page }) => {
 	const { requestId } = await pendingRequest();
 	const slug = `e2e-pack-${randomUUID().slice(0, 8)}`;
-	const groupId = await createGroup(db, { slug, position: 0 });
+	const groupId = await createGroup(db, { slug, position: 0 }, BY);
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
@@ -392,12 +392,18 @@ test('the queue never lists an unverified request', async ({ page }) => {
 		documentIds: [docA],
 		tiers: [],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
+
+	// Seeded in the same test so the absence below is measured against a queue
+	// that has loaded: a verified request next to it must be listed first.
+	const { requestId: listedId, email: listedEmail } = await pendingRequest();
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/requests');
 
+	await expect(page.getByTestId(`request-status-${listedId}`)).toHaveText('Offen');
+	expect(await page.content()).toContain(listedEmail);
 	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveCount(0);
 	expect(await page.content()).not.toContain(email);
 });
@@ -453,14 +459,18 @@ test('the queue sorts by a column an operator clicks', async ({ page }) => {
 
 test('an auto-approved row names the rule that decided it', async ({ page }) => {
 	const domain = `auto-${randomUUID().slice(0, 8)}.example`;
-	const ruleId = await createRule(db, {
-		pattern: domain,
-		action: 'auto_approve',
-		tiers: ['request'],
-		priority: 10,
-		requiredLabelId: null,
-		note: null
-	});
+	const ruleId = await createRule(
+		db,
+		{
+			pattern: domain,
+			action: 'auto_approve',
+			tiers: ['request'],
+			priority: 10,
+			requiredLabelId: null,
+			note: null
+		},
+		BY
+	);
 
 	const { requestId } = await verifiedRequest({ domain, expect: 'approved' });
 
@@ -482,7 +492,7 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 	await expect(page.getByTestId('requester-requests')).toContainText('Automatisch angenommen');
 
 	// A leftover auto-approve rule would decide another spec's request.
-	await deleteRule(db, ruleId);
+	await deleteRule(db, ruleId, BY);
 });
 
 test('the queue exports the segment on screen as CSV', async ({ page }) => {

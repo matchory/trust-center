@@ -1,16 +1,14 @@
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { invalidFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	getBranding,
 	getVersionedBranding,
 	pageBranding,
 	pageTypeface,
 	parseBranding,
-	setBranding,
-	type Branding,
-	type BrandingWrite
+	saveBranding,
+	type Branding
 } from '#lib/server/content/branding.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { securityTxtExpiry } from '#lib/server/content/security-txt.ts';
@@ -23,10 +21,10 @@ import {
 	type FontRefusal
 } from '#lib/server/content/theme-assets.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
-import { readForm, toLf } from '#lib/server/http/read-form.ts';
+import { staffAct } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { themeIssueMessage } from '#lib/theme-issue-message.ts';
-import type { Actions, PageServerLoad, RequestEvent } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 const issueView = (issue: ThemeIssue) => ({
 	field: issue.field,
@@ -71,16 +69,6 @@ function readPerLocale(
 	return result;
 }
 
-// A text stored as CRLF comes back from the form as LF.
-const comparable = (value: unknown) =>
-	JSON.stringify(value, (_key, inner) => (typeof inner === 'string' ? toLf(inner) : inner));
-
-/** Names only: `contactEmail` is personal data. A cleared field is missing from `after`. */
-const changedFields = (after: Branding, before: Branding) =>
-	([...new Set([...Object.keys(after), ...Object.keys(before)])] as (keyof Branding)[]).filter(
-		(key) => key !== 'savedAt' && comparable(after[key]) !== comparable(before[key])
-	);
-
 /** Null is "no row yet"; undefined, for a missing or malformed field, is read as stale. */
 function expectedVersion(form: FormData): Date | null | undefined {
 	const value = form.get('version');
@@ -91,29 +79,6 @@ function expectedVersion(form: FormData): Date | null | undefined {
 }
 
 const stale = () => fail<AdminActionFailure>(409, { field: 'version', message: 'stale' });
-
-/** Null when stale. A save that changes nothing still renews security.txt, but is no event. */
-const recordedChange = (
-	event: Pick<RequestEvent, 'locals' | 'getClientAddress'>,
-	branding: Branding,
-	current: Branding,
-	{ logoReplaced, ...version }: BrandingWrite & { logoReplaced?: boolean }
-) =>
-	getDb().transaction(async (tx) => {
-		const updatedAt = await setBranding(tx, branding, version);
-		const changed = changedFields(branding, current);
-		if (updatedAt && (changed.length > 0 || logoReplaced)) {
-			await recordEvent(tx, {
-				action: 'settings.branding.updated',
-				actor: { type: 'staff', id: event.locals.staff!.id },
-				subjectType: 'setting',
-				subjectId: 'branding',
-				ip: clientIp(event) ?? undefined,
-				meta: { changed, logoReplaced }
-			});
-		}
-		return updatedAt;
-	});
 
 const LOGO_SLOTS = {
 	logo: { key: 'logoStorageKey', type: 'logoContentType' },
@@ -177,10 +142,13 @@ export const actions: Actions = {
 
 		let updatedAt: Date | null;
 		try {
-			updatedAt = await recordedChange(event, branding, current, {
-				expectedUpdatedAt: expected,
-				logoReplaced
-			});
+			updatedAt = await saveBranding(
+				getDb(),
+				branding,
+				current,
+				{ expectedUpdatedAt: expected, logoReplaced },
+				staffAct(event)
+			);
 		} catch (cause) {
 			await discard(written);
 			throw cause;
@@ -211,11 +179,13 @@ export const actions: Actions = {
 		if (storageKey === null) return { removed: slot.data };
 
 		const branding: Branding = { ...current, [fields.key]: null, [fields.type]: null };
-		const updatedAt = await recordedChange(event, branding, current, {
-			expectedUpdatedAt: expected,
-			renew: false,
-			logoReplaced: slot.data === 'logo'
-		});
+		const updatedAt = await saveBranding(
+			db,
+			branding,
+			current,
+			{ expectedUpdatedAt: expected, renew: false, logoReplaced: slot.data === 'logo' },
+			staffAct(event)
+		);
 		if (updatedAt === null) return stale();
 		await discard([storageKey]);
 
@@ -242,10 +212,13 @@ export const actions: Actions = {
 			fontFaces: outcome.fontFaces,
 			googleFont: outcome.googleFont
 		};
-		const updatedAt = await recordedChange(event, branding, current, {
-			expectedUpdatedAt: expected,
-			renew: false
-		});
+		const updatedAt = await saveBranding(
+			db,
+			branding,
+			current,
+			{ expectedUpdatedAt: expected, renew: false },
+			staffAct(event)
+		);
 		if (updatedAt === null) return stale();
 		await discard(outcome.removed.map((face) => face.storageKey));
 

@@ -212,11 +212,11 @@ describe('the endpoints API clients alone may call', () => {
 
 it('a static secret opens no other resource', async () => {
 	const { getDb } = await import('../../src/lib/server/db/instance');
-	const { verifyAccessToken } = await import('../../src/lib/server/oauth/tokens');
+	const { verifyAgentToken } = await import('../../src/lib/server/http/agent-auth');
 	const client = await seedClient(['content:read']);
 
 	await expect(
-		verifyAccessToken(getDb(), client.secret, 'https://trust.example.com/mcp')
+		verifyAgentToken(getDb(), client.secret, 'https://trust.example.com/mcp')
 	).rejects.toMatchObject({ description: 'resource differs from the token' });
 });
 

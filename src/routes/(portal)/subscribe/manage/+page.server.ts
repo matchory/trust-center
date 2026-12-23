@@ -2,10 +2,9 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
 import { UPDATE_KINDS } from '#lib/content-types.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
-import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { requestOrigin } from '#lib/server/http/client-ip.ts';
 import {
 	managePath,
 	saveSubscription,
@@ -62,17 +61,12 @@ export const actions: Actions = {
 		const config = getConfig();
 		const locale = subscriptionLocale(parsed.data.locale, config.locales, config.defaultLocale);
 
-		await saveSubscription(getDb(), found.id, { locale, topics: parsed.data.topics });
-
-		await recordEvent(getDb(), {
-			actor: { type: 'subscriber', id: found.id },
-			action: 'subscription.topics_changed',
-			subjectType: 'subscription',
-			subjectId: found.id,
-			ip: clientIp(event) ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined,
-			meta: { topicCount: parsed.data.topics.length, locale }
-		});
+		await saveSubscription(
+			getDb(),
+			found.id,
+			{ locale, topics: parsed.data.topics },
+			requestOrigin(event)
+		);
 
 		redirect(303, `${managePath(found.manageToken, locale)}&saved=1`);
 	},
@@ -82,17 +76,7 @@ export const actions: Actions = {
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
 		if (!found) redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));
 
-		await unsubscribe(getDb(), found.id);
-
-		await recordEvent(getDb(), {
-			// Recorded after the delete: `actor_id` naming a row that is gone is intended.
-			actor: { type: 'subscriber', id: found.id },
-			action: 'subscription.unsubscribed',
-			subjectType: 'subscription',
-			subjectId: found.id,
-			ip: clientIp(event) ?? undefined,
-			ua: event.request.headers.get('user-agent') ?? undefined
-		});
+		await unsubscribe(getDb(), found.id, requestOrigin(event));
 
 		// A redirect: the `load` that runs after an action would 404 on the deleted row.
 		redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));

@@ -26,11 +26,8 @@ import { drainOutbox, enqueueEmail } from '../../src/lib/server/mail/queue';
 import { createSmtpMailer } from '../../src/lib/server/mail/smtp';
 import { recordAcceptance, validAcceptance } from '../../src/lib/server/nda/acceptance';
 import { storeRecord } from '../../src/lib/server/nda/record';
-import {
-	closeErasedRequests,
-	getRequestForAdmin,
-	listRequestsForAdmin
-} from '../../src/lib/server/access/requests';
+import { closeErasedRequests } from '../../src/lib/server/access/erasure';
+import { getRequestForAdmin, listRequestsForAdmin } from '../../src/lib/server/access/queue';
 import { purgeRequester } from '../../src/lib/server/purge';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import { seedAgreement, seedRule } from '../setup/fixtures';

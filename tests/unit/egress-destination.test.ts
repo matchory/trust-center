@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-	classifyAddress,
 	EgressDestinationRejected,
 	parseAllowList,
 	resolveDestination,
 	validateEndpointUrl,
 	type AllowEntry
 } from '../../src/lib/server/egress/destination';
+import { classifyAddress } from '../../src/lib/server/http/addresses';
 
 function resolver(...addresses: string[]) {
 	return async () =>

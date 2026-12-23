@@ -22,8 +22,6 @@ import {
 import { blankPdf } from '../helpers/pdf';
 import { awaitHydration } from '../helpers/hydration';
 
-test.skip(!process.env.SHOTS, 'a capture harness, not an assertion — set SHOTS=1 to run it');
-
 const PASSES = [
 	{ label: '1440x900-en', width: 1440, height: 900, locale: 'en' },
 	{ label: '1440x900-de', width: 1440, height: 900, locale: 'de' },
@@ -232,7 +230,7 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 	}
 }
 
-test('photograph the console', async ({ page }) => {
+test('photograph the console', { tag: '@shots' }, async ({ page }) => {
 	test.setTimeout(15 * 60 * 1000);
 
 	// Playwright's per-action default is the test timeout, so one bad selector would spend all of it.

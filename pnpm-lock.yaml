@@ -8,24 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@atlaskit/pragmatic-drag-and-drop':
-        specifier: ^4.0.2
-        version: 4.0.2
-      '@fontsource-variable/atkinson-hyperlegible-next':
-        specifier: ^5.3.0
-        version: 5.3.1
-      '@lucide/svelte':
-        specifier: ^1.42.0
-        version: 1.90.0(svelte@5.60.2(@typescript-eslint/types@8.75.0))
-      '@milkdown/core':
-        specifier: ^7.22.1
-        version: 7.25.0
-      '@milkdown/plugin-listener':
-        specifier: ^7.22.1
-        version: 7.25.0
-      '@milkdown/preset-commonmark':
-        specifier: ^7.22.1
-        version: 7.25.0(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)
       '@modelcontextprotocol/server':
         specifier: 2.5.0
         version: 2.5.0
@@ -56,21 +38,15 @@ importers:
       '@pdf-lib/fontkit':
         specifier: ^1.1.1
         version: 1.1.1
-      '@tanstack/svelte-table':
-        specifier: ^9.2.4
-        version: 9.3.2(svelte@5.60.2(@typescript-eslint/types@8.75.0))
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20
       drizzle-orm:
         specifier: ^0.45.2
-        version: 0.45.4(@opentelemetry/api@1.10.0)(kysely@0.28.21)(postgres@4.3.0)
+        version: 0.45.4(@opentelemetry/api@1.10.0)(kysely@0.28.20)(postgres@4.3.0)
       exceljs:
         specifier: ^4.4.0
         version: 4.4.0
-      fflate:
-        specifier: ^0.8.3
-        version: 0.8.4
       jose:
         specifier: ^6.3.1
         version: 6.3.1
@@ -117,15 +93,33 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@atlaskit/pragmatic-drag-and-drop':
+        specifier: ^4.0.1
+        version: 4.0.1
       '@axe-core/playwright':
         specifier: ^4.14.1
         version: 4.14.1(playwright-core@1.66.0)
+      '@fontsource-variable/atkinson-hyperlegible-next':
+        specifier: ^5.3.0
+        version: 5.3.1
       '@inlang/paraglide-js':
         specifier: ^3.5.1
         version: 3.5.1(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
       '@inlang/plugin-message-format':
         specifier: 4.6.4
         version: 4.6.4
+      '@lucide/svelte':
+        specifier: ^1.42.0
+        version: 1.90.0(svelte@5.60.2(@typescript-eslint/types@8.75.0))
+      '@milkdown/core':
+        specifier: ^7.22.1
+        version: 7.25.0
+      '@milkdown/plugin-listener':
+        specifier: ^7.22.1
+        version: 7.25.0
+      '@milkdown/preset-commonmark':
+        specifier: ^7.22.1
+        version: 7.25.0(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.3)
       '@modelcontextprotocol/client':
         specifier: 2.5.0
         version: 2.5.0
@@ -144,6 +138,9 @@ importers:
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@tanstack/svelte-table':
+        specifier: ^9.2.4
+        version: 9.3.2(svelte@5.60.2(@typescript-eslint/types@8.75.0))
       '@testcontainers/postgresql':
         specifier: ^12.1.0
         version: 12.2.2(bare-buffer@3.7.4)
@@ -198,8 +195,8 @@ importers:
 
 packages:
 
-  '@atlaskit/pragmatic-drag-and-drop@4.0.2':
-    resolution: {integrity: sha512-ssmWpA0s+75v2VeWj0AYrybI+imf6SG0TJYjnV/t852/svtUobUqY+EF7pkTQmbqdnyMqeOvJI/HDDtK2RIOTQ==}
+  '@atlaskit/pragmatic-drag-and-drop@4.0.1':
+    resolution: {integrity: sha512-vDy5GW9XvwE8ponhrGFMgDb1DmsiHlbspmpE9B38uIIrhZ8YKVy6IvwKYgdDNnm8Sh4pMwdTIvBZT0lu0MC3JQ==}
 
   '@axe-core/playwright@4.14.1':
     resolution: {integrity: sha512-cSN1ijrWLnlOof22sPN4RtWGSoPpt7GzOVyOKomyhnPsy1fPNoRdBiJAUziuCRs8KoK50kKufiMUFt7itAuwOg==}
@@ -840,8 +837,8 @@ packages:
   '@inlang/plugin-message-format@4.6.4':
     resolution: {integrity: sha512-A/F719Epcf0FUqt8t5TNP7ohsAgJbadNvgrP+C47gz22mmREHDogt0dzJYlCn3OgwaHteyvXrVGQFWpiEWvm6A==}
 
-  '@inlang/recommend-sherlock@0.2.2':
-    resolution: {integrity: sha512-HKhzE++z+G9ZhiQGChxIB7XJMdVhS93iyNSHWQeMdKrKxqfkLXXQXIV15xB11IvH7qeB00Cca+wtPmFIRwlsrA==}
+  '@inlang/recommend-sherlock@0.2.1':
+    resolution: {integrity: sha512-ckv8HvHy/iTqaVAEKrr+gnl+p3XFNwe5D2+6w6wJk2ORV2XkcRkKOJ/XsTUJbPSiyi4PI+p+T3bqbmNx/rDUlg==}
 
   '@inlang/sdk@4.3.2':
     resolution: {integrity: sha512-ejqbb5u6ELbkVeWvPZVgpsfNfr+O+zfCGAUE2HRKNg/k7Hmc0FV1KCLWYQliyYoRZ63eafmQvOPqw6Z2izdr8g==}
@@ -1682,11 +1679,6 @@ packages:
 
   acorn@8.19.0:
     resolution: {integrity: sha512-oJlA3XiRm7Cyk6qFD2Jn8ak9B7jSy0qy00ADO3+8dpT0LSjFihQYv4C02LFCSYJV3Q37xYwwRy5m+IpIiUzqWw==}
-    engines: {node: '>=0.4.0'}
-    hasBin: true
-
-  acorn@8.19.2:
-    resolution: {integrity: sha512-UlXz1bm+5jr58+6wbIbp2doUeFW8j+aQzLQjdP5o3jymYJ4GzQcYgqEKrMXG+4GSaQ3UB6pF6TmtxQwLmLq6gA==}
     engines: {node: '>=0.4.0'}
     hasBin: true
 
@@ -2779,8 +2771,8 @@ packages:
   known-css-properties@0.37.0:
     resolution: {integrity: sha512-JCDrsP4Z1Sb9JwG0aJ8Eo2r7k4Ou5MwmThS/6lcIe1ICyb7UBJKGRIUUdqc2ASdE/42lgz6zFUnzAIhtXnBVrQ==}
 
-  kysely@0.28.21:
-    resolution: {integrity: sha512-W24mElsohe6sKcJrTXGynjRx/mMtRLTGS7FiIYJOue1ODSUmu/Wj8HaQmEo994VXRK+S7kaRBVKs7nfAtGBiXQ==}
+  kysely@0.28.20:
+    resolution: {integrity: sha512-D7rXCs0Psxq2hqjg15PGzk/k2bsWY1ohT9o/Xzl8SzgWExT6GiHCz4Z0NP1z5uOE3WBG7gJ46kYdgLYCOlaLoA==}
     engines: {node: '>=20.0.0'}
 
   lazystream@1.0.1:
@@ -2948,9 +2940,6 @@ packages:
 
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
-
-  magic-string@1.5.1:
-    resolution: {integrity: sha512-moag5MKy0yEu7j9XCuhob2sKCCnflNEAS3hIDi1Pra8zmU+V+A2rLXYzIvibdYWyAXW6ZPhYBMcgGsweR+uEWA==}
 
   mammoth@1.13.1:
     resolution: {integrity: sha512-DfEUYgI3VP4nJtY8zcW+0+u1yHC2lthlfLYVPDQHQhISwGIqHZiBqIvdMBNOslADb0PHipJG7IvhFe6snZlAuw==}
@@ -4040,7 +4029,7 @@ packages:
 
 snapshots:
 
-  '@atlaskit/pragmatic-drag-and-drop@4.0.2':
+  '@atlaskit/pragmatic-drag-and-drop@4.0.1':
     dependencies:
       '@babel/runtime': 7.29.20
       bind-event-listener: 3.0.0
@@ -4460,7 +4449,7 @@ snapshots:
 
   '@inlang/paraglide-js@3.5.1(eslint@10.16.0(jiti@2.7.0))(typescript@6.0.3)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
-      '@inlang/recommend-sherlock': 0.2.2
+      '@inlang/recommend-sherlock': 0.2.1
       '@inlang/sdk': 4.3.2
       commander: 11.1.0
       consola: 3.4.0
@@ -4483,7 +4472,7 @@ snapshots:
       '@inlang/sdk': 4.3.2
       '@sinclair/typebox': 0.31.30
 
-  '@inlang/recommend-sherlock@0.2.2':
+  '@inlang/recommend-sherlock@0.2.1':
     dependencies:
       comment-json: 4.6.2
 
@@ -4491,7 +4480,7 @@ snapshots:
     dependencies:
       '@lix-js/sdk': 0.20.1
       '@sinclair/typebox': 0.31.30
-      kysely: 0.28.21
+      kysely: 0.28.20
       uuid: 14.0.3
 
   '@isaacs/cliui@8.0.2':
@@ -4996,7 +4985,7 @@ snapshots:
       enhanced-resolve: 5.27.2
       jiti: 2.7.0
       lightningcss: 1.33.0
-      magic-string: 1.5.1
+      magic-string: 1.4.5
       source-map-js: 1.3.0
       tailwindcss: 4.3.5
 
@@ -5255,7 +5244,7 @@ snapshots:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
-      magic-string: 1.5.1
+      magic-string: 1.4.5
     optionalDependencies:
       vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
@@ -5272,8 +5261,6 @@ snapshots:
       acorn: 8.19.0
 
   acorn@8.19.0: {}
-
-  acorn@8.19.2: {}
 
   ajv@6.15.0:
     dependencies:
@@ -5706,10 +5693,10 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(kysely@0.28.21)(postgres@4.3.0):
+  drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(kysely@0.28.20)(postgres@4.3.0):
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
-      kysely: 0.28.21
+      kysely: 0.28.20
       postgres: 4.3.0
 
   duck@0.1.12:
@@ -6518,7 +6505,7 @@ snapshots:
 
   known-css-properties@0.37.0: {}
 
-  kysely@0.28.21: {}
+  kysely@0.28.20: {}
 
   lazystream@1.0.1:
     dependencies:
@@ -6641,10 +6628,6 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   magic-string@1.4.5:
-    dependencies:
-      '@jridgewell/sourcemap-codec': 1.6.0
-
-  magic-string@1.5.1:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
@@ -7913,7 +7896,7 @@ snapshots:
   unplugin@2.3.11:
     dependencies:
       '@jridgewell/remapping': 2.3.5
-      acorn: 8.19.2
+      acorn: 8.19.0
       picomatch: 4.0.7
       webpack-virtual-modules: 0.6.2
 

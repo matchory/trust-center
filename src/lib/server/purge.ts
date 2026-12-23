@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, sql } from 'drizzle-orm';
-import { closeErasedRequests } from './access/requests';
+import { closeErasedRequests } from './access/erasure';
 import { recordEvent } from './audit';
 import { accessRequest, magicLink, ndaAcceptance, outboundEmail, requester } from './db/schema';
 import { revokeAllRequesterSessions } from './identity/requester';

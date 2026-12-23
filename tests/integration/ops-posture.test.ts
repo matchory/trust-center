@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { and, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { readFile } from 'node:fs/promises';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -21,40 +22,19 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
-}
-
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
 const statements: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	if (statements.length > 0) {
 		await db.delete(schema.postureStatement).where(inArray(schema.postureStatement.id, statements));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
 
 // The home page's six places are table-wide: a statement left published takes one from later tests.
 afterEach(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	if (statements.length > 0) {
 		await db
 			.update(schema.postureStatement)
@@ -63,65 +43,11 @@ afterEach(async () => {
 	}
 });
 
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
-
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminPosture = {
@@ -146,7 +72,7 @@ async function newStatement(actor: Actor): Promise<AdminPosture> {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -170,7 +96,7 @@ function updateInput(current: AdminPosture, overrides: Record<string, unknown> =
 
 describe('posture statement operations', () => {
 	it('create writes posture.created with the console meta', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 
 		expect(created).toMatchObject({ published: false, linkKind: 'none' });
@@ -183,7 +109,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('update writes posture.updated with the console meta', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 
 		const updated = (await run(
@@ -222,7 +148,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('a link section is stored when the kind names it', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 		expect(
 			await run(
@@ -234,7 +160,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('linkKind url with http:// is invalid on linkUrl', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 		expect(
 			await caught(
@@ -248,7 +174,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('linkKind document with linkUrl set is invalid', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 		expect(
 			await caught(
@@ -267,7 +193,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('a kind without its target is invalid on the target', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 		expect(
 			await caught(
@@ -282,7 +208,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict and writes nothing', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 		await run('posture.update', inConsole(id), updateInput(created, { status: 'current' }));
 
@@ -297,7 +223,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('a link document that does not exist is invalid on linkDocumentId', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 
 		expect(
@@ -312,7 +238,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newStatement(inConsole(id));
 		const second = await newStatement(inConsole(id));
 
@@ -322,9 +248,9 @@ describe('posture statement operations', () => {
 	});
 
 	it('a stale publish through an agent is a conflict, and nothing waits', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newStatement(agent);
 		expect(
 			await caught(
@@ -346,9 +272,9 @@ describe('posture statement operations', () => {
 	});
 
 	it('publishing through an agent needs confirmation; with other changes it is invalid on published', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newStatement(agent);
 
 		expect(
@@ -370,7 +296,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('set_translations refuses a half-filled locale and one that is not enabled', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 
 		expect(
@@ -412,8 +338,8 @@ describe('posture statement operations', () => {
 	});
 
 	it('delete writes posture.deleted; a published one needs an agent to confirm', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const published = await newStatement(inConsole(id));
 		await run('posture.update', inConsole(id), updateInput(published, { published: true }));
 
@@ -425,7 +351,7 @@ describe('posture statement operations', () => {
 		expect(await run('posture.get', agent, { id: published.id })).toMatchObject({
 			published: true
 		});
-		const { confirmPendingAction, db } = await modules();
+		const { confirmPendingAction, db } = await opsModules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
 			staffId: id,
@@ -449,9 +375,9 @@ describe('posture statement operations', () => {
 	});
 
 	it('a pending delete fails as stale once the statement changed, and deletes nothing', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newStatement(inConsole(id));
 		const published = (await run(
 			'posture.update',
@@ -510,7 +436,7 @@ describe('posture statement operations', () => {
 	});
 
 	it('a link address beyond its bound is invalid', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 		const refused = async (overrides: Record<string, unknown>) =>
 			caught(run('posture.update', inConsole(id), updateInput(created, overrides)));
@@ -525,7 +451,7 @@ describe('a posture statement is named by its label', () => {
 	const label = () => `Data stays in the EU ${randomUUID().slice(0, 8)}`;
 
 	it('a create with a label and no slug makes the slug from the default-locale label', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = label();
 		const created = (await run('posture.create', inConsole(id), {
 			translations: {
@@ -547,7 +473,7 @@ describe('a posture statement is named by its label', () => {
 	});
 
 	it('a second statement with the same label gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = label();
 		const input = { translations: { de: { label: name, statement: 'Immer.' } } };
 		const first = (await run('posture.create', inConsole(id), input)) as AdminPosture;
@@ -558,7 +484,7 @@ describe('a posture statement is named by its label', () => {
 	});
 
 	it('a create with neither a slug nor a label is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await caught(run('posture.create', inConsole(id), {}))).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -566,8 +492,8 @@ describe('a posture statement is named by its label', () => {
 	});
 
 	it('the sentence a person confirms quotes the label, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = label();
 		const created = (await run('posture.create', agent, {
 			translations: {
@@ -580,7 +506,7 @@ describe('a posture statement is named by its label', () => {
 		const refusal = (await caught(
 			run('posture.update', agent, updateInput(created, { published: true }))
 		)) as { pendingActionId: string };
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [pending] = await db
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
@@ -591,7 +517,7 @@ describe('a posture statement is named by its label', () => {
 	});
 
 	it('the delete event names the statement as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = label();
 		const created = (await run('posture.create', inConsole(id), {
 			translations: { de: { label: name, statement: 'Immer.' } }
@@ -630,7 +556,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	}
 
 	it('a publish joins the home page last, and a seventh is refused with nothing written', async () => {
-		const id = await person();
+		const id = await people.person();
 		const before = await arrangement(inConsole(id));
 		const room = 6 - before.shown.length;
 		const six = await published(inConsole(id), room);
@@ -648,8 +574,8 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		});
 		expect(await events('posture.published', seventh.id)).toHaveLength(0);
 
-		const agent = await agentOf(id);
-		const { db, schema } = await modules();
+		const agent = await people.agentOf(id);
+		const { db, schema } = await opsModules();
 		expect(
 			await caught(run('posture.update', agent, updateInput(seventh, { published: true })))
 		).toMatchObject({ code: 'precondition', field: 'published' });
@@ -669,7 +595,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 
 	it('a reorder publishes, withdraws and orders in one call; only flipped rows get a new version', async () => {
-		const id = await person();
+		const id = await people.person();
 		const [a, b] = await published(inConsole(id), 2);
 		const c = await newStatement(inConsole(id));
 		const now = await arrangement(inConsole(id));
@@ -696,7 +622,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		const withdrawn = await events('posture.updated', a!.id);
 		expect(withdrawn.at(-1)?.meta).toMatchObject({ slug: a!.slug, published: false });
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [listEvent] = await db
 			.select()
 			.from(schema.auditEvent)
@@ -712,8 +638,8 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 
 	it('a withdrawal and the delete of a shown statement date the home page, not its versions', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
+		const { db, schema } = await opsModules();
+		const id = await people.person();
 		const [stays, withdrawn, deleted] = await published(inConsole(id), 3);
 		const homeOf = async () => {
 			const [row] = await db
@@ -745,7 +671,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 
 	it('refuses a list that is not every statement once, and more than six shown', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newStatement(inConsole(id));
 		const now = await arrangement(inConsole(id));
 		const refused = (input: unknown) => caught(run('posture.reorder', inConsole(id), input));
@@ -770,9 +696,9 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 
 	it("an agent's arrangement that is not every statement once is refused at once, and nothing waits", async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const x = await newStatement(inConsole(id));
 		const y = await newStatement(inConsole(id));
 		const now = await arrangement(inConsole(id));
@@ -797,9 +723,9 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 
 	it('an agent orders what is not shown alone; a change to the home page waits, said whole', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const [shownOne] = await published(inConsole(id), 1);
 		const x = await newStatement(inConsole(id));
 		const y = await newStatement(inConsole(id));
@@ -852,9 +778,9 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 
 	it('a pending reorder confirmed after a person rearranged fails as stale; a stale expectedOrder is refused at once', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const x = await newStatement(inConsole(id));
 		const now = await arrangement(inConsole(id));
 
@@ -893,8 +819,8 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		const text = (label: string) => ({ de: { label, statement: `${label}.` } });
 
 		async function waitingFor(statement: AdminPosture, extra: Record<string, unknown> = {}) {
-			const staffId = await person();
-			const agent = await agentOf(staffId);
+			const staffId = await people.person();
+			const agent = await people.agentOf(staffId);
 			const now = await arrangement(agent);
 			const refusal = (await caught(
 				run('posture.reorder', agent, {
@@ -903,7 +829,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 					...extra
 				})
 			)) as { code: string; pendingActionId: string };
-			const { db, confirmPendingAction } = await modules();
+			const { db, confirmPendingAction } = await opsModules();
 			return {
 				agent,
 				refusal,
@@ -922,11 +848,12 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		}
 
 		const publishedNow = async (id: string) =>
-			((await run('posture.get', inConsole(await person()), { id })) as AdminPosture).published;
+			((await run('posture.get', inConsole(await people.person()), { id })) as AdminPosture)
+				.published;
 
 		it('a draft rewritten while it waits fails as stale and stays unpublished', async () => {
-			const draft = await newStatement(inConsole(await person()));
-			await rewrite(inConsole(await person()), draft.id, 'In Frankfurt');
+			const draft = await newStatement(inConsole(await people.person()));
+			await rewrite(inConsole(await people.person()), draft.id, 'In Frankfurt');
 			const { agent, refusal, confirm } = await waitingFor(draft);
 			expect(refusal.code).toBe('confirmation_required');
 
@@ -939,18 +866,18 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		});
 
 		it('an edit of a statement already shown does not make it stale', async () => {
-			const [shown] = await published(inConsole(await person()), 1);
-			const draft = await newStatement(inConsole(await person()));
+			const [shown] = await published(inConsole(await people.person()), 1);
+			const draft = await newStatement(inConsole(await people.person()));
 			const { confirm } = await waitingFor(draft);
 
-			await rewrite(inConsole(await person()), shown!.id, 'Reworded');
+			await rewrite(inConsole(await people.person()), shown!.id, 'Reworded');
 			expect(await confirm()).toMatchObject({ outcome: 'confirmed' });
 			expect(await publishedNow(draft.id)).toBe(true);
 		});
 
 		it('one stored without versions, by an earlier build, fails and publishes nothing', async () => {
-			const { db, schema } = await modules();
-			const draft = await newStatement(inConsole(await person()));
+			const { db, schema } = await opsModules();
+			const draft = await newStatement(inConsole(await people.person()));
 			const { refusal, confirm } = await waitingFor(draft);
 			await db
 				.update(schema.pendingAction)
@@ -965,8 +892,8 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		});
 
 		it('a version the caller sends is checked at once, for an agent and in the console', async () => {
-			const { db, schema } = await modules();
-			const draft = await newStatement(inConsole(await person()));
+			const { db, schema } = await opsModules();
+			const draft = await newStatement(inConsole(await people.person()));
 			const stale = { expectedVersions: [{ id: draft.id, updatedAt: '2999-01-01T00:00:00.000Z' }] };
 			const { agent, refusal } = await waitingFor(draft, stale);
 			const expected = { code: 'conflict', field: 'expectedVersions', reason: 'stale' };
@@ -980,7 +907,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 				shown: [...now.shown, draft.id],
 				hidden: now.hidden.filter((id) => id !== draft.id)
 			};
-			const console = inConsole(await person());
+			const console = inConsole(await people.person());
 			expect(await caught(run('posture.reorder', console, { ...input, ...stale }))).toMatchObject(
 				expected
 			);
@@ -993,8 +920,8 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 	});
 
 	it('with seven published, one can still be taken out', async () => {
-		const { db, schema } = await modules();
-		const actor = inConsole(await person());
+		const { db, schema } = await opsModules();
+		const actor = inConsole(await people.person());
 		const before = await arrangement(actor);
 		for (let n = before.shown.length; n < 7; n += 1) {
 			const { id } = await newStatement(actor);
@@ -1018,7 +945,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 // Rolled back, on temporary copies: a temporary table comes first on the search path.
 describe('the migration that made published mean shown', () => {
 	it('withdraws those past the sixth by position with an event each, and gives distinct positions', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const migration = await readFile('drizzle/0056_posture_published_means_shown.sql', 'utf8');
 		const rollback = new Error('rollback');
 		const seen: { rows: unknown[]; events: unknown[] } = { rows: [], events: [] };

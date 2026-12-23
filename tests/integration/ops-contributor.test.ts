@@ -7,8 +7,9 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
-import { seedStaff } from '../setup/fixtures';
+import { trackPeople } from '../helpers/ops';
 
+const people = trackPeople();
 const BASE = 'https://trust.example.com';
 const REDIRECT = 'http://127.0.0.1:1/callback';
 const clientIdUrl = `https://contrib-${randomUUID().slice(0, 8)}.example/client.json`;
@@ -54,7 +55,6 @@ async function modules() {
 
 type Role = 'admin' | 'approver' | 'contributor';
 
-const staff: string[] = [];
 const grants: string[] = [];
 const questions: string[] = [];
 const categories: string[] = [];
@@ -88,18 +88,8 @@ afterAll(async () => {
 		await db.delete(schema.answerGap).where(inArray(schema.answerGap.question, questions));
 	}
 	await deleteAnswerCategories(db, categories);
-	if (staff.length > 0) {
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
-	}
+	await people.release();
 });
-
-async function person(role: Role): Promise<string> {
-	const { db, schema } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	await db.update(schema.staffUser).set({ role }).where(eq(schema.staffUser.id, id));
-	return id;
-}
 
 async function asConsole(staffId: string, name: string, input: unknown) {
 	const { db, runOperation, getOperation } = await modules();
@@ -178,7 +168,7 @@ describe('contributor operations', () => {
 			answer: 'Yes.'
 		});
 
-		const id = await person('contributor');
+		const id = await people.person('contributor');
 		const found = (await asConsole(id, 'answers.search', {
 			question: `Do you hold a ${phrase}?`,
 			locale: 'en'
@@ -188,7 +178,7 @@ describe('contributor operations', () => {
 
 	it('a contributor can report a gap', async () => {
 		const { db, schema } = await modules();
-		const id = await person('contributor');
+		const id = await people.person('contributor');
 		const question = `Do you hold a unicorn licence ${randomUUID()}?`;
 		questions.push(question);
 
@@ -203,14 +193,14 @@ describe('contributor operations', () => {
 	});
 
 	it('a contributor cannot change an answer', async () => {
-		const id = await person('contributor');
+		const id = await people.person('contributor');
 		await expect(asConsole(id, 'answers.update', UPDATE)).rejects.toMatchObject({
 			code: 'forbidden'
 		});
 	});
 
 	it("a contributor's agent sees only contributor tools", async () => {
-		const sdk = await agentFor(await person('contributor'), 'contributor');
+		const sdk = await agentFor(await people.person('contributor'), 'contributor');
 		const { tools } = await sdk.listTools();
 		const names = tools.map((tool) => tool.name).sort();
 
@@ -227,7 +217,7 @@ describe('contributor operations', () => {
 
 	it('an approver demoted to contributor drops their agent with them', async () => {
 		const { db, schema } = await modules();
-		const id = await person('approver');
+		const id = await people.person('approver');
 		const sdk = await agentFor(id, 'approver');
 		await db
 			.update(schema.staffUser)
@@ -242,7 +232,7 @@ describe('contributor operations', () => {
 	});
 
 	it('an enterprise grant held by a contributor acts as a contributor', async () => {
-		const sdk = await agentFor(await person('contributor'), 'admin');
+		const sdk = await agentFor(await people.person('contributor'), 'admin');
 
 		const refused = await sdk.callTool({ name: 'answers_update', arguments: UPDATE });
 		expect(parsed(refused)).toMatchObject({ code: 'forbidden' });

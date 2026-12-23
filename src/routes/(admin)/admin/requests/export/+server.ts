@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { parseRequestSegment } from '#lib/admin-types.ts';
-import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/requests.ts';
+import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/queue.ts';
+import { redirectForeignNavigation } from '#lib/server/admin/guard.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { csvRow } from '#lib/server/csv.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -38,6 +39,7 @@ const COLUMNS: Record<keyof RequestExportRow, string> = {
 const FIELDS = Object.keys(COLUMNS) as (keyof RequestExportRow)[];
 
 export const GET: RequestHandler = async (event) => {
+	redirectForeignNavigation(event, '/admin/requests');
 	const staff = event.locals.staff;
 	if (!staff) error(403, 'The request export is restricted to staff.');
 

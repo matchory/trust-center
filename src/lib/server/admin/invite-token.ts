@@ -1,4 +1,5 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
+import { safeEqual } from '../crypto/token';
 import type { Db } from '../db';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 
@@ -30,9 +31,7 @@ export function inviteTokenValid(
 	if (!Number.isSafeInteger(issuedAt)) return false;
 	if (issuedAt > now || now - issuedAt > INVITE_TOKEN_SECONDS * 1000) return false;
 
-	const expected = Buffer.from(mac(session, staffId, nonce, issuedAt));
-	const given = Buffer.from(presented);
-	return expected.length === given.length && timingSafeEqual(expected, given);
+	return safeEqual(mac(session, staffId, nonce, issuedAt), presented);
 }
 
 /** The window starts at the first spend, after minting, so it outlasts the token itself. */

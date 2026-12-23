@@ -5,6 +5,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 /** `setting` is one global table, so it is put back exactly as found. */
 beforeAll(async () => {
@@ -21,17 +22,11 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 let staffId: string;
 let saved: { key: string; value: unknown }[] = [];
 
 beforeAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	saved = await db
 		.select({ key: schema.setting.key, value: schema.setting.value })
 		.from(schema.setting);
@@ -39,7 +34,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	await db.delete(schema.setting);
 	if (saved.length > 0) await db.insert(schema.setting).values(saved);
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
@@ -66,7 +61,7 @@ const SET_ACTIONS = [
 ] as const;
 
 async function setEvents() {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	return db
 		.select({ action: schema.auditEvent.action, meta: schema.auditEvent.meta })
 		.from(schema.auditEvent)
@@ -81,7 +76,7 @@ async function setEvents() {
 
 describe('access settings action', () => {
 	it('records each per-setting event when its setting moves, and neither when nothing does', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		await db
 			.delete(schema.setting)
 			.where(

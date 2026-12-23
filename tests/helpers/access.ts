@@ -26,7 +26,7 @@ import {
 	REQUESTER_SESSION_COOKIE
 } from '../../src/lib/server/identity/requester';
 import { newStorageKey } from '../../src/lib/server/storage/local';
-import { inDays, seedAgreement, seedInertGrant } from '../setup/fixtures';
+import { BY, inDays, seedAgreement, seedInertGrant } from '../setup/fixtures';
 import { blankPdf } from './pdf';
 import { storage } from './theme';
 import type { Db } from '../../src/lib/server/db';
@@ -145,11 +145,15 @@ export async function seedAccess(
 
 		const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
 		// Request tier, so the default agreement, which other specs set, decides nothing.
-		const groupId = await createGroup(db, {
-			slug: `access-gate-${suffix}`,
-			position: 97,
-			ndaTemplateId: templateId
-		});
+		const groupId = await createGroup(
+			db,
+			{
+				slug: `access-gate-${suffix}`,
+				position: 97,
+				ndaTemplateId: templateId
+			},
+			BY
+		);
 		for (let index = 0; index < opts.waiting; index++) {
 			const doc = await seedDocument(opts.ready + index, 'request');
 			await setDocumentGroups(db, doc.id, [groupId]);
@@ -190,11 +194,15 @@ export async function gateReadyDocument(
 			description: null
 		}
 	]);
-	const groupId = await createGroup(db, {
-		slug: `gate-${seed.agreementSlug}`,
-		position: 97,
-		ndaTemplateId: templateId
-	});
+	const groupId = await createGroup(
+		db,
+		{
+			slug: `gate-${seed.agreementSlug}`,
+			position: 97,
+			ndaTemplateId: templateId
+		},
+		BY
+	);
 	await setDocumentGroups(db, documentId, [groupId]);
 	seed.templateId = templateId;
 }

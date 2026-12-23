@@ -16,7 +16,8 @@ import {
 } from '../../src/lib/server/db/schema';
 
 const LOCALES = ['de', 'en'];
-import { seedDocument, seedRequester } from '../setup/fixtures';
+import { BY, seedDocument, seedRequester } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -24,6 +25,7 @@ let close: () => Promise<void>;
 const inNinetyDays = () => new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
 
 beforeAll(() => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -82,7 +84,7 @@ describe('grant resolution over sets', () => {
 
 	it('covers a whole group, including a document added to it later', async () => {
 		const requesterId = await seedRequester(db);
-		const groupId = await createGroup(db, { slug: 'customer', position: 0 });
+		const groupId = await createGroup(db, { slug: 'customer', position: 0 }, BY);
 
 		await createGrant(db, {
 			requesterId,
@@ -158,7 +160,7 @@ describe('grant resolution over sets', () => {
 
 	it('deduplicates a document covered by two sources', async () => {
 		const requesterId = await seedRequester(db);
-		const groupId = await createGroup(db, { slug: 'customer', position: 0 });
+		const groupId = await createGroup(db, { slug: 'customer', position: 0 }, BY);
 		const documentId = await seedDocument(db, { slug: 'soc2', tier: 'request' });
 		await setDocumentGroups(db, documentId, [groupId]);
 

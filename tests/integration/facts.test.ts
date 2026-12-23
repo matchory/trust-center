@@ -11,10 +11,10 @@ import {
 	LabelNotPermitted,
 	readFacts,
 	UnknownLabel
-} from '../../src/lib/server/api/facts';
+} from '../../src/lib/server/rest/facts';
 import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
 import { rejectionCause } from '../helpers/db';
-import { seedStaff } from '../setup/fixtures';
+import { BY, seedStaff } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -42,7 +42,7 @@ async function scopedClient(keys: string[]): Promise<{ caller: Caller; keys: str
 	const suffix = randomUUID().slice(0, 8);
 	const scoped = keys.map((key) => `${key}-${suffix}`);
 	const labelIds = [];
-	for (const key of scoped) labelIds.push(await createLabel(db, { key, description: null }));
+	for (const key of scoped) labelIds.push(await createLabel(db, { key, description: null }, BY));
 	createdLabelIds.push(...labelIds);
 
 	const { principalId, credentialId } = await createApiClient(db, {

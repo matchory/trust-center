@@ -21,7 +21,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 import { editDuringSave, saveKeepingForm } from '../helpers/editor';
-import { seedGrant, seedRequester } from '../setup/fixtures';
+import { BY, seedGrant, seedRequester } from '../setup/fixtures';
 
 // Serial: a row another worker creates mid-test makes every move here stale.
 
@@ -67,7 +67,7 @@ const KINDS: Kind[] = [
 		path: '/de/admin/groups',
 		testId: 'group',
 		table: accessGroup,
-		create: (db, slug, position) => createGroup(db, { slug, position }),
+		create: (db, slug, position) => createGroup(db, { slug, position }, BY),
 		rename: (db, id, name) => setGroupTranslation(db, id, 'de', { name, description: null })
 	}
 ];
@@ -420,7 +420,7 @@ test.describe('the small editors', () => {
 		const fx = openDb();
 		try {
 			const suffix = randomUUID().slice(0, 8);
-			const groupId = await createGroup(fx.db, { slug: `granted-${suffix}` });
+			const groupId = await createGroup(fx.db, { slug: `granted-${suffix}` }, BY);
 			await setGroupTranslation(fx.db, groupId, 'de', {
 				name: `Vergeben ${suffix}`,
 				description: null

@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { servicePrincipalRead, staffUser } from '../../src/lib/server/db/schema';
-import { recordRead } from '../../src/lib/server/api/reads';
+import { recordRead } from '../../src/lib/server/rest/reads';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { seedStaff } from '../setup/fixtures';
 

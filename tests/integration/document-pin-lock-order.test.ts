@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { seedStaff } from '../setup/fixtures';
+import { BY, seedStaff } from '../setup/fixtures';
+import { queuedMailCleanup } from '../helpers/db';
 
 /**
  * A third connection holds one document's row, so the first write stops at it and the second starts
@@ -20,6 +21,7 @@ let closeHolder: () => Promise<void>;
 let three: Db;
 let closeThree: () => Promise<void>;
 let staffId: string;
+let cleanUpMail: () => Promise<void>;
 const APPLICATION = `pin-lock-${crypto.randomUUID().slice(0, 8)}`;
 const categories: string[] = [];
 const statements: string[] = [];
@@ -45,9 +47,11 @@ beforeAll(async () => {
 	({ db: three, close: closeThree } = createDb(url.href));
 	({ db: holder, close: closeHolder } = createDb(url.href));
 	staffId = await seedStaff(one);
+	cleanUpMail = await queuedMailCleanup(one);
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	const { accessRequest, document, documentCategory, postureStatement, staffUser } =
 		await import('../../src/lib/server/db/schema');
 	if (requests.length > 0) {
@@ -240,7 +244,7 @@ it('a document moved into a category, a reorder of it and a pin at once never de
 it('a reorder and an access request naming two of its documents at once never deadlock', async () => {
 	const run = await ops();
 	const { updateDocument } = await import('../../src/lib/server/content/documents');
-	const { submitRequest } = await import('../../src/lib/server/access/requests');
+	const { submitRequest } = await import('../../src/lib/server/access/submit');
 	const { categoryId, ids } = await threeDocuments();
 	for (const id of ids) await updateDocument(one, id, { status: 'published', tier: 'request' });
 	const [low, held, high] = [...ids].sort() as [string, string, string];
@@ -249,14 +253,14 @@ it('a reorder and an access request naming two of its documents at once never de
 		() => run(one, 'documents.reorder', { categoryId, ids: [...ids].reverse() }),
 		async () => {
 			const { requestId } = await submitRequest(two, {
+				origin: {},
 				email: 'lock@acme.example',
 				name: 'Lock',
 				company: 'Acme',
 				justification: null,
 				locale: 'en',
 				tiers: [],
-				documentIds: [high, low],
-				linkTtlMinutes: 60
+				documentIds: [high, low]
 			});
 			requests.push(requestId);
 		}
@@ -269,9 +273,9 @@ it('saving a group and an access request naming two of its documents at once nev
 	const { changeGroupMembers, createGroup, deleteGroup } =
 		await import('../../src/lib/server/access/groups');
 	const { updateDocument } = await import('../../src/lib/server/content/documents');
-	const { submitRequest } = await import('../../src/lib/server/access/requests');
+	const { submitRequest } = await import('../../src/lib/server/access/submit');
 	const { ids } = await threeDocuments();
-	const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 });
+	const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 }, BY);
 	for (const id of ids) await updateDocument(one, id, { status: 'published', tier: 'request' });
 	const [low, held, high] = [...ids].sort() as [string, string, string];
 	const results = await interleaved(
@@ -279,19 +283,19 @@ it('saving a group and an access request naming two of its documents at once nev
 		() => one.transaction((tx) => changeGroupMembers(tx, groupId, ids, [])),
 		async () => {
 			const { requestId } = await submitRequest(two, {
+				origin: {},
 				email: 'lock-group@acme.example',
 				name: 'Lock',
 				company: 'Acme',
 				justification: null,
 				locale: 'en',
 				tiers: [],
-				documentIds: [high, low],
-				linkTtlMinutes: 60
+				documentIds: [high, low]
 			});
 			requests.push(requestId);
 		}
 	);
-	await deleteGroup(one, groupId);
+	await deleteGroup(one, groupId, BY);
 	expectNoDeadlock(results);
 	expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
 });
@@ -301,7 +305,7 @@ it('a document saved with the groups it has does not hold up the delete of one',
 		await import('../../src/lib/server/access/groups');
 	const { ids } = await threeDocuments();
 	const groups = await Promise.all(
-		[0, 1].map(() => createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 }))
+		[0, 1].map(() => createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 }, BY))
 	);
 	await setDocumentGroups(one, ids[0]!, groups);
 
@@ -318,11 +322,11 @@ it('a document saved with the groups it has does not hold up the delete of one',
 	try {
 		await two.transaction(async (tx) => {
 			await tx.execute(sql`SET LOCAL lock_timeout = '1s'`);
-			expect(await deleteGroup(tx, groups[0]!)).toBe(true);
+			expect(await deleteGroup(tx, groups[0]!, BY)).toBe(true);
 		});
 	} finally {
 		release();
 		await saving;
 	}
-	await deleteGroup(one, groups[1]!);
+	await deleteGroup(one, groups[1]!, BY);
 });

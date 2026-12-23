@@ -1,8 +1,6 @@
 import {
-	refusesPersonalEmail,
-	responseTimeDays,
-	setRefusesPersonalEmail,
-	setResponseTimeDays
+	refusesPersonalEmailSetting,
+	responseTimeSetting
 } from '../../src/lib/server/access/portal-settings';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
@@ -15,18 +13,18 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: () => Promise<void>;
-let savedResponseDays: Awaited<ReturnType<typeof responseTimeDays>>;
+let savedResponseDays: Awaited<ReturnType<typeof responseTimeSetting.get>>;
 let savedRefuses: boolean;
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
-	savedResponseDays = await responseTimeDays(db);
-	savedRefuses = await refusesPersonalEmail(db);
+	savedResponseDays = await responseTimeSetting.get(db);
+	savedRefuses = await refusesPersonalEmailSetting.get(db);
 });
 
 test.afterAll(async () => {
-	await setResponseTimeDays(db, savedResponseDays);
-	await setRefusesPersonalEmail(db, savedRefuses);
+	await responseTimeSetting.set(db, savedResponseDays);
+	await refusesPersonalEmailSetting.set(db, savedRefuses);
 	await closeDb();
 });
 

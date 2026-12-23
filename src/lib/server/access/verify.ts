@@ -12,12 +12,13 @@ import {
 import { consumeMagicLink } from '../identity/magic-link';
 import { domainOf, upsertRequester } from '../identity/requester';
 import { enqueueEmail } from '../mail/queue';
-import { createGrant } from './grants';
+import { getConfig } from '../config';
+import { createGrant, grantDefaultDaysSetting } from './grants';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules } from './rules';
 import { honouredTiers, requestTiers } from './scope';
 import { DefaultTemplateMissing, proposeRequirements } from '../nda/requirements';
-import { defaultTemplateId } from '../nda/settings';
+import { defaultTemplateSetting } from '../nda/settings';
 import type { AccessRequestStatus, AccessRuleAction, ScopeTier } from '../../access-types';
 import type { Db } from '../db';
 
@@ -36,15 +37,15 @@ export interface VerifyRequestInput {
 	ip: string | null;
 	ua: string | null;
 	locale: string;
-	grantTtlDays: number;
-	staffNotification?: { to: string; locale: string; baseUrl: string } | null;
 }
 
 export async function verifyRequest(
 	db: Db,
 	input: VerifyRequestInput
 ): Promise<VerificationOutcome> {
-	const outcome = await db.transaction(async (tx): Promise<VerificationOutcome> => {
+	const config = getConfig();
+
+	return db.transaction(async (tx): Promise<VerificationOutcome> => {
 		const link = await consumeMagicLink(tx, input.token, 'verify_request');
 		if (!link?.requestId) return { ok: false };
 
@@ -149,15 +150,16 @@ export async function verifyRequest(
 		let grantId: string | null = null;
 
 		if (status === 'approved') {
+			const termDays = await grantDefaultDaysSetting.get(tx);
 			({ grantId } = await createGrant(tx, {
 				requesterId: requester.id,
 				requestId: request.id,
 				documentIds: named.map((doc) => doc.id),
 				tiers,
 				groupIds: [],
-				expiresAt: new Date(Date.now() + input.grantTtlDays * 24 * 60 * 60 * 1000),
+				expiresAt: new Date(Date.now() + termDays * 86_400_000),
 				acceptanceDueAt: null,
-				termDays: input.grantTtlDays
+				termDays
 			}));
 		}
 
@@ -177,19 +179,18 @@ export async function verifyRequest(
 			}
 		});
 
+		const staffAddress = config.mail.staffNotificationEmail;
+		if (status === 'pending' && staffAddress) {
+			await enqueueEmail(tx, {
+				to: staffAddress,
+				template: 'staff_new_request',
+				locale: config.defaultLocale,
+				payload: { url: `${config.baseUrl}/admin/requests/${request.id}` }
+			});
+		}
+
 		return { ok: true, requesterId: requester.id, requestId: request.id, status, grantId };
 	});
-
-	if (outcome.ok && outcome.status === 'pending' && input.staffNotification) {
-		await enqueueEmail(db, {
-			to: input.staffNotification.to,
-			template: 'staff_new_request',
-			locale: input.staffNotification.locale,
-			payload: { url: `${input.staffNotification.baseUrl}/admin/requests/${outcome.requestId}` }
-		});
-	}
-
-	return outcome;
 }
 
 export async function consumeSignInLink(
@@ -233,7 +234,7 @@ async function scopeNeedsAHuman(
 		const proposal = await proposeRequirements(
 			db,
 			{ documentIds, tiers, groupIds: [] },
-			{ defaultTemplateId: await defaultTemplateId(db) }
+			{ defaultTemplateId: await defaultTemplateSetting.get(db) }
 		);
 		return proposal.length > 0;
 	} catch (cause) {

@@ -32,6 +32,7 @@ services:
       # here. Not env_file: .env.example is also the development file, and its
       # STORAGE_DIR would move uploads off the volume. STORAGE_DIR and PORT are
       # fixed by the image, the volume and the port below.
+      DATABASE_POOL_MAX:
       # Setting STORAGE_S3_BUCKET and its companions moves uploads to a bucket
       # (docs/self-hosting.md §6); the storage volume then holds nothing.
       STORAGE_S3_BUCKET:
@@ -110,7 +111,7 @@ services:
         condition: service_healthy
 
   postgres:
-    image: postgres:19-alpine
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     restart: unless-stopped
     environment:
       POSTGRES_USER: trustcenter

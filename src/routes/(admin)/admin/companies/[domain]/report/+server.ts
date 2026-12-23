@@ -3,20 +3,22 @@ import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
 import { renderReport } from '#lib/server/analytics/report.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { grantState } from '#lib/server/access/grants.ts';
-import { requireAdminRole } from '#lib/server/admin/guard.ts';
+import { redirectForeignNavigation, requireAdminRole } from '#lib/server/admin/guard.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getBranding } from '#lib/server/content/branding.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ params, locals }) => {
+export const GET: RequestHandler = async (event) => {
+	const { params, locals } = event;
 	const staff = requireAdminRole(
 		locals,
 		'Generating an access report is restricted to administrators.'
 	);
 	// An erased requester's `company_domain` is empty, so an unvalidated segment could report on exactly them.
 	if (!COMPANY_DOMAIN.test(params.domain)) error(404, 'Not found');
+	redirectForeignNavigation(event, `/admin/companies/${params.domain}`);
 
 	const db = getDb();
 	const config = getConfig();

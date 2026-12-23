@@ -688,9 +688,7 @@ test.describe('updates page', () => {
 	});
 });
 
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	async function shoot(page: Page, name: string, width: number, height: number, path: string) {
 		await page.setViewportSize({ width, height });
 		await page.goto(path);

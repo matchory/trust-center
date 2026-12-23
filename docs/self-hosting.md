@@ -59,6 +59,7 @@ refusal is recorded in the audit log.
 | Variable | Required | Default | What it does |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | — | Postgres connection string. At start the app waits up to a minute for it to become reachable, logging `database not reachable yet (…)` meanwhile, so a network or a Postgres that comes up second does not fail the boot. A wrong password or database name fails at once. |
+| `DATABASE_POOL_MAX` | no | `10` | Connections each instance opens for requests and background jobs. The job runner holds one more of its own for its locks (§7a), so an instance uses up to this plus one. Keep the sum over all instances below Postgres's `max_connections`. |
 | `BASE_URL` | yes | — | The public origin this deployment is reached at. Used for the OIDC redirect URI, canonical URLs, and the sitemap. Must match what visitors type, including the scheme. A trailing slash is ignored. |
 | `LOCALES` | no | `de,en` | Locales this deployment serves. Must be a subset of the locales compiled into the image — the app refuses to start otherwise. See §5. |
 | `DEFAULT_LOCALE` | no | `de` | The locale an unprefixed request negotiates to, and the fallback shown when content is untranslated. Must be one of `LOCALES`. |
@@ -85,7 +86,7 @@ refusal is recorded in the audit log.
 | `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. |
 | `SMTP_URL` | for mail | — | e.g. `smtp://user:pass@host:587`. Unset means queued mail is never sent. |
 | `MAIL_FROM` | for mail | `trust-center@localhost` | Envelope sender for every message. |
-| `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is stripped of its address and payload. The row stays. |
+| `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is deleted, with its address and payload. |
 | `STAFF_NOTIFICATION_EMAIL` | no | — | Where "a new request is waiting for triage" notices go. Unset means none are sent. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | — | Your OTLP/HTTP collector, e.g. `https://otel.internal:4318`. Unset means no telemetry is exported and no OpenTelemetry SDK is loaded. See §11. |
 | `OTEL_SERVICE_NAME` | no | `trust-center` | The `service.name` attached to exported traces and metrics. |
@@ -715,17 +716,21 @@ after its interval if that is shorter, and then on its interval.
 | `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
 | `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
-| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, and agents' expired tokens. |
+| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. Closes requests of erased people that an earlier version left undecided. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
 than one replica is safe: a second instance whose tick overlaps skips that round
-rather than doing the work twice. Set `RUN_JOBS=false` if you would rather run a
+rather than doing the work twice. The locks are held on one connection of their
+own for as long as the job runs, so `DATABASE_URL` must reach Postgres directly
+or through a pooler in session mode: a pooler in transaction mode hands the
+lock and its release to different server connections. Each job starts at a
+random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
 
 **Mail is queued, never sent inline.** A request or a staff decision is never
@@ -778,7 +783,8 @@ compliance problem. It follows that if your reverse proxy logs full request
 lines, those logs accumulate working management tokens. Treat them accordingly:
 either do not log query strings for `/*/subscribe/*`, or hold those logs to the
 same retention and access rules as the database. A queued mail, link included,
-stays in `outbound_email` until `MAIL_RETENTION_DAYS` clears it.
+stays in `outbound_email` until it has been sent or has failed and is
+`MAIL_RETENTION_DAYS` old.
 
 ## 7b. Access governance
 
@@ -1152,6 +1158,16 @@ address may search 60 times a minute. The results page is marked `noindex` and
 `robots.txt` disallows it, so search engines do not index it, and it sets no
 cookie.
 
+### Watermarked downloads
+
+A signed-in visitor's single download is read into memory and watermarked for
+them before it is sent. Each container reads and watermarks at most four at a
+time; a fifth request in that moment is answered `503 Service Unavailable` with
+`Retry-After: 10`. A place is freed as soon as the watermarked copy exists, so a
+download that is not read never keeps anyone else waiting. It is cut off after
+the time a 1 Mbit/s line needs for it plus half a minute, as an archive is
+below.
+
 ### "Download all"
 
 A signed-in visitor with two or more ready documents can download them as one
@@ -1472,6 +1488,19 @@ are reading when you set them.
 | `EVENT_EGRESS_ENABLED` | `false` | The switch. Off, endpoints can be configured but nothing is delivered. |
 | `EVENT_SIGNING_KEY` | — | Root key, at least 32 characters. Required before a `generic` endpoint can be saved; `teams` endpoints do not need one. |
 | `EVENT_EGRESS_ALLOW` | — | Comma-separated `host:port` entries permitting delivery to private address ranges. Only needed for a receiver inside your own network. |
+
+**Which addresses are refused whatever you list.** Loopback, link-local
+(including the cloud metadata endpoint at `169.254.169.254`), unspecified,
+multicast, broadcast, the reserved, documentation and benchmarking blocks
+(`198.18.0.0/15` among them, so a DNS proxy that answers with fake addresses
+from that range cannot be used), and the IPv6 prefixes that carry an IPv4
+address inside (IPv4-compatible, SIIT's `::ffff:0:0:0/96`, the local-use NAT64
+prefix `64:ff9b:1::/48`, 6to4 and Teredo). An IPv4-mapped address and one on
+the well-known NAT64 prefix `64:ff9b::/96` are judged as the IPv4 address they
+carry, so a host with IPv6 only behind DNS64 reaches IPv4 receivers, and a
+private one among them is admitted exactly as its IPv4 address would be. The
+same list guards the fetch of an agent's client
+metadata document.
 
 Generate a key with `openssl rand -hex 32`. It is never stored: each endpoint's
 secret is derived from it, so a stolen database backup yields every endpoint
@@ -2372,6 +2401,25 @@ them" is exactly the question an access review asks long after there is any
 error description, which some directories fill with the account that was
 attempted.
 
+The callback is a URL anyone can call, so `staff.login_failed` is recorded only
+so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
+`state_mismatch`, which includes a callback that carries no sign-in cookie, as
+when they lapsed while the person was at the IdP) is recorded ten times an hour
+per client address (an IPv6 address counts by its `/64`). A failure past the
+sign-in's own check (`code_exchange_failed`, `missing_claims`) has an allowance
+of thirty an hour per address. Each of the two kinds also has an allowance of a
+thousand an hour shared by every address. The first failure past a shared
+allowance in its hour writes one `staff.login_failures_suppressed` event, with
+the kind and the allowance, so the log says when recording stopped; past an
+allowance the callback still answers, and records nothing. The IdP's error and
+description are cut to 64 and 256 characters, and every event keeps at most
+512 characters of the user agent.
+
+One client address may start thirty sign-ins at `/auth/sso/login` in ten
+minutes. Each start sets the cookies a callback needs to reach your identity
+provider's token endpoint; past the limit the person is shown a page asking
+them to try again in a few minutes, and is not sent to the identity provider.
+
 Those belong in your record and not in a third party's automation, so the audit
 row keeps them and the API projection drops them. **An `activity:read` client
 therefore cannot enumerate your staff.** It still sees that a login was refused
@@ -3027,6 +3075,19 @@ longer in either group (§4), or because your identity provider's SCIM record
 says they are deactivated (§15), ends their connections too, and counts as
 their last sign-in being too old: Claude cannot connect them automatically
 until they sign in successfully again.
+
+That refusal finds the person by their identity provider's subject. If the
+provider has issued them a new one, no record has it, and the refusal instead
+closes the record an automatic connection would find for the address (see
+"Who it connects" below), on the same terms: only while an issuer is trusted,
+only for an address in `AGENT_EMAIL_DOMAINS` that is plain ASCII and that exactly
+one record has (with two, an automatic connection connects nobody), and never when
+the provider marks the address as anything but verified (`email_verified`
+absent or `true`). Entra ID does not send `email_verified` by default, so there
+the address is taken as the provider gives it, as an automatic connection takes
+it; an identity provider that lets people edit their own address should send
+the claim, or a person with no role who sets a colleague's address can end that
+colleague's sessions and agents.
 
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin

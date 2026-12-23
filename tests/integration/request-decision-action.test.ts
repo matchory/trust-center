@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import {
@@ -12,6 +12,7 @@ import {
 	seedStaff,
 	SeededRows
 } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -27,24 +28,18 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 const STAFF_EMAIL = 'asker@matchory.example';
 let staffId: string;
 const emails: string[] = [];
 const seeded = new SeededRows();
 
 beforeAll(async () => {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	staffId = await seedStaff(db);
 });
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	if (emails.length > 0) {
 		await db.delete(schema.outboundEmail).where(inArray(schema.outboundEmail.to, emails));
 		await db.delete(schema.requester).where(inArray(schema.requester.email, emails));
@@ -54,8 +49,8 @@ afterAll(async () => {
 });
 
 async function pendingRequest(): Promise<{ requestId: string; email: string }> {
-	const { db } = await modules();
-	const { submitRequest } = await import('../../src/lib/server/access/requests');
+	const { db } = await dbModules();
+	const { submitRequest } = await import('../../src/lib/server/access/submit');
 	const { verifyRequest } = await import('../../src/lib/server/access/verify');
 
 	const email = `decided-${randomUUID()}@decided-${randomUUID().slice(0, 8)}.example`;
@@ -69,14 +64,13 @@ async function pendingRequest(): Promise<{ requestId: string; email: string }> {
 		documentIds: [],
 		tiers: ['request'],
 		locale: 'en',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 	const verified = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'en',
-		grantTtlDays: 30
+		locale: 'en'
 	});
 	if (!verified.ok || verified.status !== 'pending') {
 		throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
@@ -123,7 +117,7 @@ async function submit(
 }
 
 async function requestRow(requestId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const [row] = await db
 		.select()
 		.from(schema.accessRequest)
@@ -132,7 +126,7 @@ async function requestRow(requestId: string) {
 }
 
 async function questionEvents(requestId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	return db
 		.select({ id: schema.auditEvent.id })
 		.from(schema.auditEvent)
@@ -145,7 +139,7 @@ async function questionEvents(requestId: string) {
 }
 
 async function questionMails(email: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	return db
 		.select()
 		.from(schema.outboundEmail)
@@ -156,7 +150,7 @@ async function questionMails(email: string) {
 
 describe('send a question', () => {
 	it('asks, records and queues together, or does none of the three', async () => {
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { requestId, email } = await pendingRequest();
 
 		const name = `refuse_question_${randomUUID().replaceAll('-', '')}`;
@@ -196,7 +190,7 @@ describe('send a question', () => {
 	});
 
 	it('leaves the reason for the requester alone', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { requestId } = await pendingRequest();
 		await db
 			.update(schema.accessRequest)
@@ -296,7 +290,7 @@ describe('deciding a request', () => {
 
 describe('deciding the request of somebody erased', () => {
 	it.each(['approve', 'deny'] as const)('refuses to %s, and writes no mail', async (action) => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { purgeRequester } = await import('../../src/lib/server/purge');
 		const { requestId } = await pendingRequest();
 		const { requesterId } = await requestRow(requestId);
@@ -321,7 +315,7 @@ describe('deciding the request of somebody erased', () => {
 
 describe('a decision and its mail', () => {
 	it('are written together, or neither is', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { requestId, email } = await pendingRequest();
 		const name = `refuse_mail_${randomUUID().replaceAll('-', '')}`;
 		await db.execute(
@@ -346,7 +340,7 @@ describe('a decision and its mail', () => {
 	});
 
 	it('also announce an earlier approval that this one’s decision started', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { requestId, email } = await pendingRequest();
 		const { requesterId } = await requestRow(requestId);
 		const suffix = randomUUID().slice(0, 8);
@@ -364,7 +358,9 @@ describe('a decision and its mail', () => {
 		const mails = await db
 			.select({ template: schema.outboundEmail.template, payload: schema.outboundEmail.payload })
 			.from(schema.outboundEmail)
-			.where(eq(schema.outboundEmail.to, email));
+			.where(
+				and(eq(schema.outboundEmail.to, email), ne(schema.outboundEmail.template, 'verify_request'))
+			);
 		expect(mails.map((mail) => mail.template).sort()).toEqual([
 			'access_started',
 			'request_approved'
@@ -377,7 +373,7 @@ describe('a decision and its mail', () => {
 
 describe('approving somebody who already accepted the agreement', () => {
 	it('records the approval before the term it starts', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { recordAcceptance } = await import('../../src/lib/server/nda/acceptance');
 		const suffix = randomUUID().slice(0, 8);
 		const agreement = await seedAgreement(db, {
@@ -432,7 +428,7 @@ describe('approving somebody who already accepted the agreement', () => {
 
 describe('what the approval mail tells the requester to do', () => {
 	async function gated(published: boolean) {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const suffix = randomUUID().slice(0, 8);
 		const { templateId } = await seedAgreement(db, {
 			slug: `mail-${suffix}`,
@@ -457,7 +453,7 @@ describe('what the approval mail tells the requester to do', () => {
 	}
 
 	async function approvalMail(groupIds: string[], fields: Record<string, string> = {}) {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const { actions } =
 			await import('../../src/routes/(admin)/admin/requests/[id=uuid]/+page.server');
 		const { requestId, email } = await pendingRequest();

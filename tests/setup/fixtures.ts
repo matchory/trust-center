@@ -26,6 +26,9 @@ import {
 } from '../../src/lib/server/nda/templates';
 import type { Db } from '../../src/lib/server/db';
 
+/** For writes that record a staff event: the log stores the id and references nothing. */
+export const BY = { staffId: '00000000-0000-4000-8000-00000000b0b0' };
+
 export async function seedDocument(
 	db: Db,
 	input: {

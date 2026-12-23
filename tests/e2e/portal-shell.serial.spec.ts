@@ -819,9 +819,7 @@ test.describe('security.txt', () => {
 	});
 });
 
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	for (const theme of ['default', 'fixture'] as const) {
 		test(`the shell under the ${theme} theme`, async ({ page }) => {
 			if (theme === 'fixture') await applyFixtureTheme(db);

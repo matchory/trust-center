@@ -7,7 +7,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { deleteApiClients } from '../helpers/api-client';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedStaff } from '../setup/fixtures';
+import { BY, seedStaff } from '../setup/fixtures';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -393,7 +393,7 @@ it("the control editor's save names the field, its language and the reason", asy
 it("a document group's save, which is no operation, refuses it the same way", async () => {
 	const { db, schema, groups } = await modules();
 	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
-	const id = await groups.createGroup(db, { slug: `emptied-${randomUUID()}` });
+	const id = await groups.createGroup(db, { slug: `emptied-${randomUUID()}` }, BY);
 	created.push({ table: schema.accessGroup, id });
 	await groups.setGroupTranslation(db, id, 'de', { name: 'Kunden', description: null });
 	await groups.setGroupTranslation(db, id, 'en', { name: 'Customers', description: null });

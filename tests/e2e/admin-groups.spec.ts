@@ -27,7 +27,7 @@ import { createTemplate } from '../../src/lib/server/nda/templates';
 import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 import { editDuringSave, saveKeepingForm } from '../helpers/editor';
 import { awaitHydration } from '../helpers/hydration';
-import { seedGrant, seedRequester } from '../setup/fixtures';
+import { BY, seedGrant, seedRequester } from '../setup/fixtures';
 
 test.describe('admin document groups', () => {
 	test('a group is created by its name behind "New", renamed, and deleted', async ({ page }) => {
@@ -96,7 +96,7 @@ test.describe('admin document groups', () => {
 	test('the editor says how many running grants its changes reach', async ({ page }) => {
 		const { db, close } = createDb(process.env.DATABASE_URL!);
 		const suffix = randomUUID().slice(0, 8);
-		const groupId = await createGroup(db, { slug: `laufend-${suffix}` });
+		const groupId = await createGroup(db, { slug: `laufend-${suffix}` }, BY);
 		const requesterId = await seedRequester(db);
 		try {
 			const live = await seedGrant(db, { requesterId });
@@ -119,14 +119,14 @@ test.describe('admin document groups', () => {
 		} finally {
 			await db.delete(accessGrant).where(eq(accessGrant.requesterId, requesterId));
 			await db.delete(requester).where(eq(requester.id, requesterId));
-			await deleteGroup(db, groupId);
+			await deleteGroup(db, groupId, BY);
 			await close();
 		}
 	});
 
 	async function openFull(page: Page, db: Db) {
 		const suffix = randomUUID().slice(0, 8);
-		const groupId = await createGroup(db, { slug: `voll-${suffix}` });
+		const groupId = await createGroup(db, { slug: `voll-${suffix}` }, BY);
 		for (const locale of ['de', 'en']) {
 			await setGroupTranslation(db, groupId, locale, {
 				name: `N ${locale} ${suffix}`,
@@ -151,7 +151,7 @@ test.describe('admin document groups', () => {
 			first,
 			second,
 			async cleanUp() {
-				await deleteGroup(db, groupId);
+				await deleteGroup(db, groupId, BY);
 				await db.delete(ndaTemplate).where(eq(ndaTemplate.id, agreementId));
 				await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
 				await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
@@ -333,7 +333,7 @@ test.describe('admin document groups', () => {
 	}) => {
 		const { db, close } = createDb(process.env.DATABASE_URL!);
 		const suffix = randomUUID().slice(0, 8);
-		const groupId = await createGroup(db, { slug: `gone-${suffix}` });
+		const groupId = await createGroup(db, { slug: `gone-${suffix}` }, BY);
 		const categoryId = await createCategory(db, { slug: `gone-${suffix}` });
 		try {
 			const [kept, gone] = [
@@ -361,7 +361,7 @@ test.describe('admin document groups', () => {
 			await expect(page.getByTestId(`members-chip-${kept}`)).toBeVisible();
 			await expect(page.getByTestId('save-bar')).toHaveCount(0);
 		} finally {
-			await deleteGroup(db, groupId);
+			await deleteGroup(db, groupId, BY);
 			await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
 			await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
 			await close();
@@ -373,7 +373,7 @@ test.describe('admin document groups', () => {
 	}) => {
 		const { db, close } = createDb(process.env.DATABASE_URL!);
 		const suffix = randomUUID().slice(0, 8);
-		const groupId = await createGroup(db, { slug: `mit-${suffix}` });
+		const groupId = await createGroup(db, { slug: `mit-${suffix}` }, BY);
 		const categoryId = await createCategory(db, { slug: `mit-${suffix}` });
 		try {
 			const [first, elsewhere, picked] = [
@@ -399,7 +399,7 @@ test.describe('admin document groups', () => {
 				[first, elsewhere, picked].sort()
 			);
 		} finally {
-			await deleteGroup(db, groupId);
+			await deleteGroup(db, groupId, BY);
 			await db.delete(documentTable).where(eq(documentTable.categoryId, categoryId));
 			await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
 			await close();
