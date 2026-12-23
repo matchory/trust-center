@@ -3,18 +3,8 @@ import type { Scope } from '../../scopes';
 export type OpErrorCode =
 	'not_found' | 'forbidden' | 'invalid' | 'conflict' | 'confirmation_required' | 'precondition';
 
-/**
- * `not_removable`: a stored translation sent empty. `outdated`: a waiting request whose input an
- * upgrade changed. `stale`: a version that is no longer the row's.
- */
-export const OP_ERROR_REASONS = [
-	'too_long',
-	'too_many',
-	'nul',
-	'not_removable',
-	'outdated',
-	'stale'
-] as const;
+/** `not_removable`: a stored translation sent empty. `stale`: a version that is no longer the row's. */
+export const OP_ERROR_REASONS = ['too_long', 'too_many', 'nul', 'not_removable', 'stale'] as const;
 export type OpErrorReason = (typeof OP_ERROR_REASONS)[number];
 
 export interface OpErrorDetail {

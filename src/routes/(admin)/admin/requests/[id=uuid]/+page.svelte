@@ -152,7 +152,7 @@
 	</p>
 {/if}
 
-{#if data.request.closedByErasure || (!decided && data.request.requesterPurged)}
+{#if data.request.closedByErasure}
 	<p data-testid="decision-erased" class="max-w-prose text-sm text-ink-muted">
 		{m.admin_decision_erased()}
 	</p>

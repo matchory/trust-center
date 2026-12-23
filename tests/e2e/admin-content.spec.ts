@@ -1,5 +1,6 @@
 import { eq, like } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { e2eOrigins } from '../setup/e2e-ports';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	auditEvent,
@@ -50,7 +51,7 @@ test('an id that is not an id is a page that does not exist, for every editor', 
 test('a form for a record that is gone changes nothing and records nothing', async ({ page }) => {
 	await signInAsAdmin(page);
 	const gone = '00000000-0000-4000-8000-000000000001';
-	const headers = { origin: 'http://localhost:4173' };
+	const headers = { origin: e2eOrigins().preview };
 
 	const removed = await page.request.post(`/en/admin/faq/${gone}?/remove`, {
 		// Without this an action answers with its JSON envelope and a 200.

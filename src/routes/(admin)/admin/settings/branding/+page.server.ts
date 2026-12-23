@@ -39,7 +39,6 @@ export const load: PageServerLoad = async () => {
 		locales: getConfig().locales,
 		updatedAt,
 		securityExpires: securityTxtExpiry(branding.savedAt),
-		issues: themeIssues(branding).map(issueView),
 		maxUploadBytes: getConfig().maxUploadBytes,
 		// Not awaited: a cold list is a slow fetch from Google.
 		googleFontsEnabled: getConfig().googleFonts.enabled,

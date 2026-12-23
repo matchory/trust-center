@@ -265,9 +265,7 @@ Decided by the owner. `agreements.set_body` refuses a published version for the 
 API clients alike (`precondition`, `body`, `published`), so nothing about a text waits for a person
 any more, and `setVersionBody` refuses it under the version's row lock. A correction is a new
 version, which everybody accepts again; the publish question and the agent's request say so. This
-replaces what "Operations phase 2" below says about the text of a published, unaccepted version. The
-Agents page still shows the proposed text of a request stored before the upgrade; that display can
-go one release later.
+replaces what "Operations phase 2" below says about the text of a published, unaccepted version.
 
 **`DESIGN-PASS-LEFTOVERS` — the six things the visual pass left to decide.** Decided with the owner:
 - **Sign-in page.** The steps of an access request stand beside the request form, below the sign-in.
@@ -550,8 +548,6 @@ implemented them, each with a test seen failing first unless noted.
   old; a schema test fails on a storage-key column the sweep does not read.
 - **`OPS-PUBLISHED-EDITS`**: an agent's change to a published subprocessor's end date waits for its
   person and must be the only change.
-- **`OPS-INPUT-BOUNDS`**: the bounds stay; `tools/check-bounds.js` lists rows over them before an
-  upgrade, and a test fails when an operation's bound and the script's disagree.
 - **`CONSOLE-SUBMIT-GUARD`**: every enhanced console form holds a second submit; the other buttons are
   `aria-disabled` without the muted look, the pressed one `aria-busy`.
 - **`INVITE-REPEATS`**: a single-use token per rendering of the invite form; an address with a live
@@ -630,7 +626,7 @@ outside the project, closed with its evidence.
   That was the product's defect, not the test's: the eight versioned editors now hold every other
   submit until a save's reload has ended (`guardSubmit`), and `submitAndWait` waits for the same
   mark. The audit paging case pages its own events under an action filter, out of reach of
-  `SEQ-ORDER-GAPS`' late commits; its cause is the probable one, the trace having been lost.
+  late commits; its cause is the probable one, the trace having been lost.
 - **`OPS-1A-MINORS`.** A confirmation claims, runs and records in one transaction with the operation
   as a savepoint, so a crash leaves it undecided, and a failure is audited as `pending_action.failed`;
   a rejection, a grant's rejections and the expiry sweep are each one transaction too. The hourly
@@ -723,8 +719,7 @@ taken by the owner that day are named where they settled an entry.
 output column, so rows sorted as text while the keyset compared the bigint. One transaction crossing
 a power of ten, cut by a page or batch boundary, lost the rows below the cut for good. The column is
 qualified; regression tests in `api-activity.test.ts` and `auditsink-reader.test.ts` write one
-transaction across a digit boundary and fail on the old ordering. What it may already have cost a
-deployment is `SEQ-ORDER-GAPS`.
+transaction across a digit boundary and fail on the old ordering.
 
 **The copy rewrite's visuals list (#86).** The invite form names languages; waiting times below an
 hour read in minutes; Insights names documents by title and lists rankings without the label
@@ -777,17 +772,6 @@ git treat it as binary, is written as an escape since this change.
 
 **`ACTIVITY-COST` (#89).** `tests/bench/activity.bench.ts` measures the admitted request; the numbers
 and what they mean are `ACTIVITY-SCAN`. The bench is also what found `SEQ-TEXT-ORDER`.
-
-**`SEQ-ORDER-GAPS` (#92).** The archive panel's "Check for left-out events" lists the events
-#85's bug kept out of the archive. A row was lost exactly when it shares its batch's last row's
-transaction (`xmin`), lies below that row's `seq` and sorts after it as text; a batch counts only if
-its recorded `row_count` matches a text-order cut, which keeps batches the fixed reader cut out of
-it (that test failed before the row-count step). **An erasure can hide a gap, never invent one:** a
-purge lowers both counts, so after one an empty answer is strong evidence rather than proof, and the
-panel says so. `self-hosting.md` §13 tells operators to run it after upgrading. What it cannot see
-is an `/api/v1/activity` consumer that paged past a gap before #85: the server does not know what
-a client read, so that consumer has to re-read from a cursor before its first page after the
-upgrade.
 
 **`AGREEMENT-RETIRE-MEANING` (#93), decided as a removal.** Version retirement (#88) is the one
 mechanism. The agreement-level `?/retire`, its button and confirmation, the list badge, the

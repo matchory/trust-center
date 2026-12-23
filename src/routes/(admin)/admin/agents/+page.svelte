@@ -67,9 +67,7 @@
 	<Panel title={m.admin_agents_pending()}>
 		{#if form?.message}
 			<p role="alert" class="mb-3 text-sm text-danger" data-testid="pending-failed">
-				{form.message === 'outdated'
-					? m.admin_agents_pending_outdated()
-					: m.admin_agents_pending_failed({ reason: form.message })}
+				{m.admin_agents_pending_failed({ reason: form.message })}
 			</p>
 		{/if}
 		{#if data.pending.length === 0}
@@ -107,16 +105,6 @@
 							</Button>
 						</form>
 						<!-- Written by the agent: print it as text, never render it as Markdown or HTML. -->
-						{#each action.bodies ?? [] as entry (entry.locale)}
-							<div class="basis-full">
-								<span class="block text-xs font-medium text-ink-muted">
-									{m.admin_agents_pending_body({ locale: language(entry.locale) })}
-								</span>
-								<pre
-									data-testid="pending-body-{action.id}-{entry.locale}"
-									class="mt-1 max-h-64 overflow-auto rounded bg-panel-muted p-2 text-xs whitespace-pre-wrap">{entry.body}</pre>
-							</div>
-						{/each}
 						{#each action.translations ?? [] as entry (`${entry.locale}-${entry.field}`)}
 							<div class="basis-full">
 								<span class="block text-xs font-medium text-ink-muted">

@@ -16,11 +16,7 @@ const client = postgres(url, { max: 1, onnotice: () => {} });
 
 try {
 	const result = await rebuildActivityIds(client, { force });
-	if (result.status === 'absent') {
-		console.log(
-			'nothing to rebuild: this database predates the activity ids, and migration 0043 derives them from the restored events'
-		);
-	} else if (result.status === 'current') {
+	if (result.status === 'current') {
 		console.log(
 			`nothing to rebuild: the ids of all ${result.events} events fit this server (--force rebuilds them anyway)`
 		);

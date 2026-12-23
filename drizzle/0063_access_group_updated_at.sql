@@ -1,1 +1,0 @@
-ALTER TABLE "access_group" ADD COLUMN "updated_at" timestamp with time zone DEFAULT now() NOT NULL;

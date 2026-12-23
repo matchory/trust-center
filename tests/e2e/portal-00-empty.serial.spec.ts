@@ -100,13 +100,6 @@ test('with nothing gated published, nothing offers a request that could ask for 
 	await expect(notice).not.toContainText('below');
 });
 
-test('a verification link from before the purpose was marked reads as a confirmation', async ({
-	page
-}) => {
-	await page.goto('/en/access/verify?token=none');
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Confirm your email address');
-});
-
 test('with nothing to announce, the subscribe page offers no topic and nothing links it', async ({
 	page
 }) => {

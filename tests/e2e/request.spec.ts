@@ -11,6 +11,7 @@ import {
 import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import { expect, test, type Page } from './fixtures';
+import { e2eOrigins } from '../setup/e2e-ports';
 import { awaitHydration } from '../helpers/hydration';
 import { publishRequestableDocument } from '../helpers/access';
 
@@ -117,7 +118,7 @@ test('a document value that is not an id is a refused choice, not a server error
 }) => {
 	const email = `e2e-notid-${Date.now()}@acme.example`;
 	const response = await request.post('/en/request?/request', {
-		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		headers: { origin: e2eOrigins().preview, accept: 'text/html' },
 		form: { documents: 'not-a-uuid', email, name: 'E2E Person', company: 'Acme' }
 	});
 
@@ -139,7 +140,7 @@ test('a purpose that is too long is refused with a reason, and the text is kept'
 }) => {
 	const email = `e2e-long-${Date.now()}@acme.example`;
 	const response = await request.post('/en/request?/request', {
-		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		headers: { origin: e2eOrigins().preview, accept: 'text/html' },
 		form: {
 			everything: 'on',
 			email,
@@ -161,7 +162,7 @@ test('a purpose that is too long is refused with a reason, and the text is kept'
 test('a name past the bound is refused with its length named', async ({ request }) => {
 	const email = `e2e-long-name-${Date.now()}@acme.example`;
 	const response = await request.post('/en/request?/request', {
-		headers: { origin: 'http://localhost:4173', accept: 'text/html' },
+		headers: { origin: e2eOrigins().preview, accept: 'text/html' },
 		form: { everything: 'on', email, name: 'n'.repeat(201), company: 'Acme' }
 	});
 
@@ -178,7 +179,7 @@ test('the form is cacheable; every answer to a submission is private', async ({ 
 
 	const email = `e2e-private-${Date.now()}@acme.example`;
 	const form = { everything: 'on', email, name: 'E2E Person', company: 'Acme' };
-	const origin = 'http://localhost:4173';
+	const origin = e2eOrigins().preview;
 	try {
 		const native = await request.post('/en/request?/request', {
 			headers: { origin, accept: 'text/html' },

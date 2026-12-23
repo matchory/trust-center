@@ -1,1 +1,0 @@
-ALTER TABLE "pending_action" ADD COLUMN "descriptions" jsonb DEFAULT '{}'::jsonb NOT NULL;

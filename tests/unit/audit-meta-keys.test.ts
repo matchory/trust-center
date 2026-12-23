@@ -24,18 +24,6 @@ interface DynamicActionSite {
 	note: string;
 }
 
-/** Nothing writes these any more, but the log is append-only and the feed still serves them. */
-const HISTORIC = new Set(['api_token.created', 'api_token.revoked']);
-
-/** Written in a migration's SQL, where no call site can be walked: its file is read instead. */
-const MIGRATION_KEYS = [
-	{
-		file: 'drizzle/0056_posture_published_means_shown.sql',
-		action: 'posture.updated',
-		key: 'reason'
-	}
-] as const;
-
 const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
 		file: 'src/lib/server/ops/content/categories.ts',
@@ -650,12 +638,7 @@ describe('audit meta keys are frozen per action name', () => {
 			}
 		}
 
-		for (const { file, action, key } of MIGRATION_KEYS) {
-			const sql = readFileSync(file, 'utf8');
-			if (sql.includes(`'${action}'`) && sql.includes(`'${key}'`)) note(action, key);
-		}
-
-		const current = Object.entries(META_KEYS).filter(([action]) => !HISTORIC.has(action));
+		const current = Object.entries(META_KEYS);
 		const deadActions = current.map(([action]) => action).filter((action) => !emitted.has(action));
 		const deadKeys = current.flatMap(([action, keys]) =>
 			keys

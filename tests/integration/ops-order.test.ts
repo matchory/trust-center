@@ -20,7 +20,7 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
-		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-compat-'))
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-order-'))
 	});
 });
 
@@ -35,7 +35,7 @@ async function modules() {
 	return { db: getDb(), schema, getOperation, runOperation, pending, groups };
 }
 
-const mark = `compat-${randomUUID().slice(0, 8)}`;
+const mark = `order-${randomUUID().slice(0, 8)}`;
 const slug = () => `${mark}-${randomUUID().slice(0, 6)}`;
 let staffId: string;
 let grantId: string;
@@ -118,12 +118,6 @@ async function run<T = Row>(name: string, input: unknown, actor: Actor = inConso
 	return (await runOperation(getOperation(name)!, actor, input, { locale: 'en' })) as T;
 }
 
-const caught = (promise: Promise<unknown>) =>
-	promise.then(
-		() => expect.unreachable('expected a refusal'),
-		(error: unknown) => error as { code: string; pendingActionId?: string }
-	);
-
 const eventCount = async (action: string, subjectId?: string) => {
 	const { db, schema } = await modules();
 	return db.$count(
@@ -173,168 +167,6 @@ it('a control moved to another group goes last there, and one that stays keeps i
 	expect(await orderIn(to.id)).toEqual([...there.map((row) => row.id), moved.id]);
 	await update(there[0]!, to.id, 'in_progress');
 	expect(await orderIn(to.id)).toEqual([...there.map((row) => row.id), moved.id]);
-});
-
-describe('a field this version added, left out by an older client', () => {
-	const old = (row: Row) => ({
-		id: row.id,
-		expectedUpdatedAt: row.updatedAt,
-		slug: row.slug,
-		name: 'Hoster AG',
-		legalEntity: 'Hoster AG',
-		country: 'DE',
-		region: 'EU',
-		published: false,
-		hostingProvider: null,
-		dpaUrl: null,
-		startedAt: null,
-		endedAt: null,
-		// From an older client: ignored.
-		position: 3
-	});
-
-	it('subprocessors.update keeps the domain, clears it on null, and logs what stands', async () => {
-		const { db, schema } = await modules();
-		const row = await newSubprocessor();
-		const kept = await run('subprocessors.update', old(row));
-		expect(kept).toMatchObject({ name: 'Hoster AG', domain: 'hoster.example' });
-		const [event] = await db
-			.select({ meta: schema.auditEvent.meta })
-			.from(schema.auditEvent)
-			.where(
-				and(
-					eq(schema.auditEvent.subjectId, row.id),
-					eq(schema.auditEvent.action, 'subprocessor.updated')
-				)
-			);
-		expect(event!.meta).toMatchObject({ domain: 'hoster.example' });
-
-		expect(await run('subprocessors.update', { ...old(kept), domain: null })).toMatchObject({
-			domain: null
-		});
-	});
-
-	it('subprocessors.update: leaving it out is no other change beside a publish', async () => {
-		const row = await newSubprocessor();
-		const input = { ...old(row), name: 'Hoster', legalEntity: 'Hoster GmbH', published: true };
-		expect(await caught(run('subprocessors.update', input, agent()))).toMatchObject({
-			code: 'confirmation_required'
-		});
-	});
-
-	it('updates.update keeps the announced subprocessors, and refuses the field it replaced', async () => {
-		const sub = await newSubprocessor();
-		const post = await run('updates.create', { slug: slug(), kind: 'advisory' });
-		const base = (row: Row) => ({
-			id: row.id,
-			expectedUpdatedAt: row.updatedAt,
-			slug: row.slug,
-			kind: 'advisory',
-			publishedAt: null
-		});
-		const links = [{ id: sub.id, direction: 'removed' }];
-		const linked = await run('updates.update', { ...base(post), subprocessors: links });
-		const kept = await run('updates.update', base(linked));
-		expect(kept.subprocessors).toEqual(links);
-
-		expect(
-			await caught(run('updates.update', { ...base(kept), subprocessorIds: [sub.id] }))
-		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
-		expect(
-			await caught(run('updates.update', { ...base(kept), subprocessorIds: [sub.id] }, agent()))
-		).toMatchObject({ code: 'invalid', field: 'subprocessorIds' });
-
-		const dated = { ...base(kept), publishedAt: '2030-01-01T00:00:00Z' };
-		expect(await caught(run('updates.update', dated, agent()))).toMatchObject({
-			code: 'confirmation_required'
-		});
-	});
-});
-
-describe('a request an agent left waiting before the upgrade', () => {
-	async function waiting(change: Record<string, unknown>) {
-		const { db, schema } = await modules();
-		const control = await newControl((await newGroup()).id);
-		const input = {
-			id: control.id,
-			expectedUpdatedAt: control.updatedAt,
-			slug: control.slug,
-			groupId: control.groupId,
-			status: 'planned',
-			published: true,
-			evidence: []
-		};
-		const { pendingActionId } = await caught(run('controls.update', input, agent()));
-		await db
-			.update(schema.pendingAction)
-			.set({ input: { ...input, ...change } })
-			.where(eq(schema.pendingAction.id, pendingActionId!));
-		return { control, id: pendingActionId! };
-	}
-	const confirm = async (id: string) => {
-		const { db, pending } = await modules();
-		return pending.confirmPendingAction(db, { id, staffId, via: 'console' });
-	};
-
-	it.each([
-		['carries a field that is gone', { position: 4 }],
-		['no longer parses', { status: 'retired_status' }]
-	])('is refused as outdated when it %s, and records no confirmation', async (_what, change) => {
-		const { control, id } = await waiting(change);
-		expect(await confirm(id)).toMatchObject({
-			outcome: 'failed',
-			error: { code: 'precondition', reason: 'outdated' }
-		});
-		expect(await run('controls.get', { id: control.id })).toMatchObject({ published: false });
-		expect(await eventCount('pending_action.confirmed', id)).toBe(0);
-		expect(await eventCount('control.published', control.id)).toBe(0);
-	});
-
-	it('is refused as outdated when it carries the replaced subprocessorIds', async () => {
-		const { db, schema } = await modules();
-		const post = await run('updates.create', { slug: slug(), kind: 'advisory' });
-		const input = {
-			id: post.id,
-			expectedUpdatedAt: post.updatedAt,
-			slug: post.slug,
-			kind: 'advisory',
-			publishedAt: '2030-01-01T00:00:00Z'
-		};
-		const { pendingActionId } = await caught(run('updates.update', input, agent()));
-		await db
-			.update(schema.pendingAction)
-			.set({ input: { ...input, subprocessorIds: [randomUUID()] } })
-			.where(eq(schema.pendingAction.id, pendingActionId!));
-		const { pending } = await modules();
-		expect(
-			await pending.confirmPendingAction(db, { id: pendingActionId!, staffId, via: 'console' })
-		).toMatchObject({ outcome: 'failed', error: { code: 'precondition', reason: 'outdated' } });
-		expect(await eventCount('pending_action.confirmed', pendingActionId!)).toBe(0);
-	});
-
-	it('goes through when nothing in it changed', async () => {
-		const { control, id } = await waiting({});
-		expect(await confirm(id)).toMatchObject({ outcome: 'confirmed' });
-		expect(await run('controls.get', { id: control.id })).toMatchObject({ published: true });
-	});
-
-	it('is worded for the person on the Agents page', async () => {
-		const { id } = await waiting({ position: 4 });
-		const { actions } = await import('../../src/routes/(admin)/admin/agents/+page.server');
-		const form = new FormData();
-		form.set('pendingId', id);
-		const event = {
-			...fakeRequestEvent({
-				params: {},
-				locals: { staff: { id: staffId, role: 'admin' }, locale: 'en' } as never
-			}),
-			request: new Request('https://trust.example.com/', { method: 'POST', body: form })
-		};
-		expect(await (actions.confirm as (event: unknown) => Promise<unknown>)(event)).toMatchObject({
-			status: 409,
-			data: { message: 'outdated' }
-		});
-	});
 });
 
 it('only the console may say a logo was fetched from the vendor', async () => {

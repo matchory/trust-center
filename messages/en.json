@@ -35,11 +35,9 @@
 	"admin_agents_last_used": "last used {date}",
 	"admin_agents_never_used": "never used",
 	"admin_agents_pending": "Awaiting confirmation",
-	"admin_agents_pending_body": "Proposed text ({locale})",
 	"admin_agents_pending_empty_message": "Changes an agent may not make on its own wait here for you.",
 	"admin_agents_pending_field": "Proposed {field} ({locale})",
 	"admin_agents_pending_failed": "This change could not be made ({reason}). Ask the agent to try again.",
-	"admin_agents_pending_outdated": "This request was made before the Trust Center was updated and can no longer be carried out as it was asked. Nothing was changed. Ask the agent to make it again.",
 	"admin_agents_pending_from": "Asked by {host} on {date}",
 	"admin_agents_pending_none": "Nothing to confirm",
 	"admin_agents_reallow": "Allow again",
@@ -286,7 +284,6 @@
 	"admin_audit_action": "Event",
 	"admin_audit_actor": "By",
 	"admin_audit_actor_any": "Anyone",
-	"admin_audit_actor_type_api_token": "API token",
 	"admin_audit_actor_type_requester": "Requester",
 	"admin_audit_actor_type_scim": "Identity provider (SCIM)",
 	"admin_audit_actor_type_service": "API client",
@@ -330,29 +327,6 @@
 		}
 	],
 	"admin_auditsink_coverage_unshipped_unknown": "No event has been picked up for archiving yet.",
-	"admin_auditsink_gaps_check": "Find events missing from the archive",
-	"admin_auditsink_gaps_found": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "{count} event was never archived. It is still in the audit log:",
-				"countPlural=other": "{count} events were never archived. They are still in the audit log:"
-			}
-		}
-	],
-	"admin_auditsink_gaps_hint": "Older versions of the Trust Center could leave events out of the archive. This check finds them. If a person’s data was erased since, an event left out next to theirs may be missed.",
-	"admin_auditsink_gaps_more": [
-		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
-			"match": {
-				"countPlural=one": "and {count} more",
-				"countPlural=other": "and {count} more"
-			}
-		}
-	],
-	"admin_auditsink_gaps_none": "The check found no missing events.",
 	"admin_auditsink_intro": "A copy of the audit log in storage you control. It is set up in the server configuration.",
 	"admin_auditsink_last_attested": "Last proof of operation {at}",
 	"admin_auditsink_last_batch": "Last picked up {at}",
@@ -1578,7 +1552,6 @@
 	"agreement_typed_name_required": "Please type your full name to accept.",
 	"agreement_unavailable": "This agreement cannot be displayed right now. Please contact us. Until then, nothing is required of you.",
 	"audit_actor_agent_of": "the agent of {person} ({host})",
-	"audit_actor_api_token": "an API token",
 	"audit_actor_requester": "someone",
 	"audit_actor_scim": "the identity provider",
 	"audit_actor_service": "An API client",
@@ -1671,7 +1644,6 @@
 	"audit_reason_code_reused": "the code had already been used",
 	"audit_reason_disabled": "the account is disabled",
 	"audit_reason_grant_revoked": "the connection had been ended",
-	"audit_reason_home_page_limit": "withdrawn because the home page shows six statements and this one came after them",
 	"audit_reason_idp_error": "the identity provider reported an error",
 	"audit_reason_missing_claims": "the identity provider did not say who was signing in",
 	"audit_reason_missing_username": "the identity provider sent no sign-in name",
@@ -1794,8 +1766,6 @@
 	"audit_subject_answer_named": "FAQ answer {name}",
 	"audit_subject_answer_category": "an FAQ category",
 	"audit_subject_answer_category_named": "FAQ category {name}",
-	"audit_subject_api_token": "an API token",
-	"audit_subject_api_token_named": "API token “{name}”",
 	"audit_subject_audit_export": "an audit log export",
 	"audit_subject_audit_export_named": "an audit log export",
 	"audit_subject_certification": "a certification",
@@ -2600,7 +2570,6 @@
 	"admin_agents_revoke_confirm_own": "{host} loses this connection at once. You can connect it again whenever you like; it then asks for your consent again.",
 	"admin_grant_revoke_confirm": "{email} can no longer download any document of this grant from now on. This cannot be undone; new access needs a new grant.",
 	"admin_grant_revoke_waiting_confirm": "The access approved for {email} will not begin. This cannot be undone; new access needs a new grant.",
-	"admin_auditsink_gaps_off": "Archiving is off; the check covers only what was archived before.",
 	"admin_integrations_signature_panel": "Signature",
 	"admin_integrations_test_panel": "Test event"
 }

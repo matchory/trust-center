@@ -73,19 +73,15 @@ export function encodeCursor(position: ActivityCursor): string {
 	);
 }
 
-/**
- * `xid` is the `xmin` for rows older than `audit_event_xid`, and a two-part cursor is generation
- * zero, so cursors issued before either change still resume.
- */
 export function decodeCursor(raw: string | null): ActivityCursor | null {
 	if (!raw) return null;
 
 	const decoded = Buffer.from(raw, 'base64url').toString('utf8');
-	const match = /^(?:(\d+):)?(\d+):(\d+)$/.exec(decoded);
+	const match = /^(\d+):(\d+):(\d+)$/.exec(decoded);
 	if (!match) return null;
 
 	const position = {
-		generation: BigInt(match[1] ?? 0),
+		generation: BigInt(match[1]!),
 		xid: BigInt(match[2]!),
 		seq: BigInt(match[3]!)
 	};

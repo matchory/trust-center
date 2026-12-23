@@ -17,7 +17,8 @@ import {
 	documentCategory,
 	document,
 	outboundEmail,
-	requester
+	requester,
+	staffUser
 } from '../../src/lib/server/db/schema';
 import {
 	gotoAdmin,
@@ -133,7 +134,7 @@ test('an approver narrows a pending request and the requester is told', async ({
 	expect(mail[0]?.locale).toBe('de');
 });
 
-test('the request of somebody erased offers no decision, and says why', async ({ page }) => {
+test('the request an erasure closed offers no decision, and says why', async ({ page }) => {
 	const { requestId } = await pendingRequest();
 	const [row] = await db
 		.select({ requesterId: accessRequest.requesterId })
@@ -145,12 +146,16 @@ test('the request of somebody erased offers no decision, and says why', async ({
 		.where(eq(requester.id, row!.requesterId!));
 
 	await signInAsAdmin(page);
+	const [staff] = await db.select({ id: staffUser.id }).from(staffUser).limit(1);
+	await closeErasedRequests(db, {
+		requesterId: row!.requesterId!,
+		staffUserId: staff!.id,
+		ip: null
+	});
+
 	await gotoAdmin(page, `/en/admin/requests/${requestId}`);
 	await expect(page.getByTestId('decision-erased')).toContainText('has been erased');
 	await expect(page.getByTestId('decision-approve')).toHaveCount(0);
-
-	await closeErasedRequests(db);
-	await page.reload();
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Closed, data erased');
 	await gotoAdmin(page, '/en/admin/requests?segment=decided');
 	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveText('Closed, data erased');

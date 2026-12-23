@@ -638,7 +638,7 @@ export async function writeAnswerTranslations(
 		.from(answerTranslation)
 		.where(eq(answerTranslation.answerId, answerId));
 	const before = new Map(stored.map((row) => [row.locale, row]));
-	// Texts stored before forms normalised line breaks may hold CRLF, which is no edit.
+	// A text written through the API may hold CRLF, which a form posts back as LF: no edit.
 	const same = (was: string | undefined, now: string) =>
 		was !== undefined && toLf(was) === toLf(now);
 	const changed = [...values].filter(([locale, entry]) => {

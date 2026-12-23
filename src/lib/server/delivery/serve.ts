@@ -244,7 +244,6 @@ export async function deliverGatedFile(
 			async (): Promise<Uint8Array> => {
 				const stream = await getStorage().stream(row.storageKey);
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
-				// Checked again for files stored before uploads were bounded.
 				try {
 					const document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
 					return await stampPdf(

@@ -38,9 +38,8 @@ describe('the OpenAPI document', () => {
 		expect(description).not.toContain('contentBase64');
 	});
 
-	it('publishes neither a replaced field nor `not` in any schema', () => {
+	it('publishes no `not` in any schema', () => {
 		const text = JSON.stringify(document.paths);
-		expect(text).not.toContain('subprocessorIds');
 		expect(text).not.toContain('"not"');
 	});
 

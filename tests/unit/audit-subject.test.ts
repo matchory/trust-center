@@ -32,10 +32,10 @@ describe('the audit sentence vocabulary', () => {
 	// The locale is pinned throughout: outside the hook's AsyncLocalStorage the environment would
 	// decide.
 	it('renders a representative sentence in English', () => {
-		const subject = SUBJECT_NOUN.api_token.named({ name: 'SIEM export' }, EN);
+		const subject = SUBJECT_NOUN.service_principal.named({ name: 'SIEM export' }, EN);
 
 		expect(AUDIT_VERB_SENTENCE.created({ actor: 'l.reiter', subject }, EN)).toBe(
-			'l.reiter created API token “SIEM export”'
+			'l.reiter created API client “SIEM export”'
 		);
 	});
 

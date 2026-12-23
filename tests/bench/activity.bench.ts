@@ -131,7 +131,7 @@ async function growTo(target: number): Promise<void> {
 			INSERT INTO audit_event (actor_type, actor_id, action, subject_type, subject_id, ip, ua, request_id, meta)
 			SELECT 'system', NULL,
 			       (ARRAY['access_request.submitted','access_request.verified','access_grant.created',
-			              'document.downloaded','api_token.read','document.published'])[1 + n % 6],
+			              'document.downloaded','document.updated','document.published'])[1 + n % 6],
 			       'access_request', gen_random_uuid()::text,
 			       '203.0.113.' || (n % 250), 'Mozilla/5.0 (bench)', gen_random_uuid()::text,
 			       jsonb_build_object('documentId', gen_random_uuid(), 'locale', 'de', 'n', n)

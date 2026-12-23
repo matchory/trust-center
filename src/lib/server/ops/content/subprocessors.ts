@@ -242,16 +242,11 @@ const REVIEWED = {
 	endedAt: m.pending_field_end_date
 } as const;
 
-const completed = <I extends { domain?: string | null }>(
-	input: I,
-	current: { domain: string | null }
-) => ({ ...input, domain: input.domain === undefined ? current.domain : input.domain });
-
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	title: 'Update subprocessor',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example, null for none; left out, it is unchanged), hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
+		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example, null for none), hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -264,8 +259,7 @@ export const updateSubprocessorOp = defineOperation({
 		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
 		country,
 		region: textField(SHORT_TEXT_MAX).trim().min(1),
-		// Optional: older clients do not send it, and their whole-record update must not clear it.
-		domain: domainField.optional(),
+		domain: domainField,
 		published: z.boolean(),
 		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
@@ -307,8 +301,7 @@ export const updateSubprocessorOp = defineOperation({
 		const ending = current.published && input.endedAt !== current.endedAt;
 		if (!publishing && !ending) return 'allowed';
 		const others = UPDATE_COMPARED.filter((key) => publishing || key !== 'endedAt');
-		const next = completed(input, current);
-		if (others.some((key) => next[key] !== current[key])) {
+		if (others.some((key) => input[key] !== current[key])) {
 			throw new OpError('invalid', {
 				field: publishing ? 'published' : 'endedAt',
 				detail: publishing
@@ -320,8 +313,7 @@ export const updateSubprocessorOp = defineOperation({
 	},
 	review: {
 		type: 'subprocessors',
-		when: (input, current) =>
-			!!current?.published && changesOf(completed(input, current), current, REVIEWED).length > 0
+		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
@@ -333,11 +325,7 @@ export const updateSubprocessorOp = defineOperation({
 		}
 		const item = m.pending_item_subprocessor_published({ label }, { locale });
 		if (input.endedAt === current.endedAt) {
-			return reviewedChange(
-				item,
-				changesOf(completed(input, current), current, REVIEWED, [], locale),
-				locale
-			);
+			return reviewedChange(item, changesOf(input, current, REVIEWED, [], locale), locale);
 		}
 		return input.endedAt
 			? m.pending_subprocessor_end({ item, date: input.endedAt }, { locale })
@@ -345,14 +333,14 @@ export const updateSubprocessorOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		const meta = {
 			slug: input.slug,
 			name: input.name,
 			legalEntity: input.legalEntity,
 			country: input.country,
 			region: input.region,
-			domain: completed(input, row).domain,
+			domain: input.domain,
 			published: input.published,
 			hostingProvider: input.hostingProvider,
 			dpaUrl: input.dpaUrl,

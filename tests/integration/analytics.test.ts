@@ -272,7 +272,11 @@ describe('funnel', () => {
 		const before = await funnel(db, 30);
 
 		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, person));
-		await closeErasedRequests(db);
+		await closeErasedRequests(db, {
+			requesterId: person,
+			staffUserId: await seedStaff(db),
+			ip: null
+		});
 
 		expect(await funnel(db, 30)).toEqual(before);
 	});

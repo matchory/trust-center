@@ -993,12 +993,6 @@ export const pinDocumentsOp = defineOperation({
 		if (sameOrder(input.pinned, pinned)) {
 			return (await listDocumentsForAdmin(ctx.db)).map(withIsoUpdatedAt);
 		}
-		if (ctx.confirmation && !input.expectedVersions) {
-			throw new OpError('precondition', {
-				reason: 'outdated',
-				detail: 'asked for without the versions of the documents it pins; ask again'
-			});
-		}
 		await setDocumentPins(ctx.db, pinned, input.pinned);
 
 		const before = new Set(pinned);

@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 
@@ -513,22 +513,6 @@ describe('documents.pin', () => {
 			expect(await pinsNow()).toEqual([draft, shown]);
 		});
 
-		it('one stored without versions fails and pins nothing', async () => {
-			const { db, schema } = await modules();
-			const { rows } = await categoryOf(inConsole(await person()), ['A']);
-			const { refusal, confirm } = await waitingFor([rows[0]!.id]);
-			await db
-				.update(schema.pendingAction)
-				.set({ input: sql`${schema.pendingAction.input} - 'expectedVersions'` })
-				.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-
-			expect(await confirm()).toMatchObject({
-				outcome: 'failed',
-				error: { code: 'precondition', reason: 'outdated' }
-			});
-			expect(await pinsNow()).toEqual([]);
-		});
-
 		it('a version the caller sends is checked at once, for an agent and in the console', async () => {
 			const { db, schema } = await modules();
 			const actor = inConsole(await person());
@@ -684,95 +668,5 @@ describe('the home page', () => {
 		const opts = { locale: 'en', defaultLocale: 'de' };
 		const home = await homeDocuments(db, await listPortalDocuments(db, opts));
 		expect(home.map((doc) => doc.id)).toEqual([d!.id, a!.id]);
-	});
-});
-
-// Rolled back, on temporary copies: a temporary table comes first on the search path.
-describe('the migration that pinned the home page', () => {
-	it('pins the first five listed documents in the documents page order', async () => {
-		const { db, schema } = await modules();
-		const migration = await readFile('drizzle/0060_document_pin.sql', 'utf8');
-		const pinStep = migration.split('--> statement-breakpoint').at(-1)!;
-		const rollback = new Error('rollback');
-		let seen: { slug: string; pin: number | null }[] = [];
-
-		await expect(
-			db.transaction(async (tx) => {
-				for (const table of [
-					'document',
-					'document_category',
-					'document_translation',
-					'document_category_translation'
-				]) {
-					await tx.execute(
-						sql.raw(
-							`CREATE TEMPORARY TABLE "${table}" (LIKE "public"."${table}" INCLUDING ALL) ON COMMIT DROP`
-						)
-					);
-				}
-				const category = async (slug: string, position: number, named = true) => {
-					const [row] = await tx
-						.insert(schema.documentCategory)
-						.values({ slug, position })
-						.returning({ id: schema.documentCategory.id });
-					if (named) {
-						await tx
-							.insert(schema.documentCategoryTranslation)
-							.values({ categoryId: row!.id, locale: 'en', name: slug });
-					}
-					return row!.id;
-				};
-				const first = await category('first', 0);
-				const second = await category('second', 1);
-				const unnamed = await category('unnamed', -1, false);
-				const doc = async (
-					slug: string,
-					categoryId: string,
-					position: number,
-					status = 'published',
-					titled = true,
-					tier = 'public'
-				) => {
-					const [row] = await tx
-						.insert(schema.document)
-						.values({ slug, categoryId, position, status, tier })
-						.returning({ id: schema.document.id });
-					if (titled) {
-						await tx
-							.insert(schema.documentTranslation)
-							.values({ documentId: row!.id, locale: 'fr', title: slug });
-					}
-				};
-				await doc('s1', second, 0);
-				await doc('f2', first, 1);
-				await doc('f1b', first, 0);
-				await doc('f1a', first, 0);
-				await doc('draft', first, 0, 'draft');
-				await doc('untitled', first, 0, 'published', false);
-				await doc('in-unnamed', unnamed, 0);
-				await doc('s2', second, 1);
-				await doc('s3', second, 2);
-
-				await tx.execute(sql.raw(pinStep));
-				seen = (
-					await tx
-						.select({ slug: schema.document.slug, pin: schema.document.pinPosition })
-						.from(schema.document)
-				).sort((x, y) => x.slug.localeCompare(y.slug));
-				throw rollback;
-			})
-		).rejects.toBe(rollback);
-
-		const pins = seen
-			.filter((row) => row.pin !== null)
-			.sort((x, y) => x.pin! - y.pin!)
-			.map((row) => row.slug);
-		expect(pins).toEqual(['f1a', 'f1b', 'f2', 's1', 's2']);
-		expect(seen.filter((row) => row.pin === null).map((row) => row.slug)).toEqual([
-			'draft',
-			'in-unnamed',
-			's3',
-			'untitled'
-		]);
 	});
 });

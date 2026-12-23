@@ -45,10 +45,6 @@ export async function runOperation(
 		actor.kind === 'service'
 			? await servicePrincipalOf(db, actor, op)
 			: await personOf(db, actor, op);
-	if (op.replaced && typeof rawInput === 'object' && rawInput !== null) {
-		const named = Object.keys(op.replaced).find((key) => key in rawInput);
-		if (named) throw new OpError('invalid', { field: named, detail: op.replaced[named] });
-	}
 	const parsed = op.input.safeParse(rawInput);
 	if (!parsed.success) {
 		const issue = parsed.error.issues[0];

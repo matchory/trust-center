@@ -168,7 +168,6 @@ function fromRow(
 	row: { host: string; metadata: unknown }
 ): ResolvedClient {
 	const doc = row.metadata as ClientDocument;
-	// A cached row may predate the cleaning on the way in.
 	return {
 		id,
 		clientIdUrl,

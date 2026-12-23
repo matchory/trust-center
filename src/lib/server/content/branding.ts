@@ -3,7 +3,6 @@ import { and, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	DEFAULT_ORGANIZATION_NAME,
-	FONT_WEIGHTS,
 	HOME_LEAD_MAX,
 	HOME_TITLE_MAX,
 	LOGO_CONTENT_TYPES
@@ -109,23 +108,8 @@ export function pageTypeface({ fontFaces, googleFont }: Branding) {
 	};
 }
 
-/** Records stored before `fontFaces` kept one upright file per weight, under `fonts`. */
-function fromWeightRecord(value: unknown): unknown {
-	if (typeof value !== 'object' || value === null || !('fonts' in value)) return value;
-	const { fonts, ...rest } = value as { fonts: unknown } & Record<string, unknown>;
-	if ('fontFaces' in rest || typeof fonts !== 'object' || fonts === null) return rest;
-	return {
-		...rest,
-		fontFaces: FONT_WEIGHTS.flatMap((weight) => {
-			const file = (fonts as Record<string, object | undefined>)[weight];
-			const at = Number(weight);
-			return file ? [{ ...file, weight: { min: at, max: at }, style: 'normal' }] : [];
-		})
-	};
-}
-
 export function parseBranding(value: unknown): Branding {
-	return schema.parse(fromWeightRecord(value ?? {}));
+	return schema.parse(value ?? {});
 }
 
 export async function getBranding(db: Db): Promise<Branding> {

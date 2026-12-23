@@ -106,14 +106,6 @@ test('the audit sink panel reports a deployment with no sink honestly', async ({
 
 	await expect(page.getByTestId('admin-nav-auditsink-backlog')).toHaveCount(0);
 
-	// The one form is the left-out-events check, which changes nothing.
-	await expect(panel.locator('form')).toHaveCount(1);
-	await expect(panel.locator('form')).toHaveAttribute('action', '?/checkGaps');
-	await expect(panel.locator('button')).toHaveCount(1);
-	await expect(panel.getByTestId('auditsink-gaps-off')).toBeVisible();
-
-	await panel.getByTestId('auditsink-gaps-check').click();
-	await expect(panel.getByTestId('auditsink-gaps-none')).toHaveText(
-		'Die Prüfung hat keine fehlenden Ereignisse gefunden.'
-	);
+	await expect(panel.locator('form')).toHaveCount(0);
+	await expect(panel.locator('button')).toHaveCount(0);
 });

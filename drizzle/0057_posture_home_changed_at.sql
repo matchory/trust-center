@@ -1,1 +1,0 @@
-ALTER TABLE "posture_statement" ADD COLUMN "home_changed_at" timestamp with time zone;

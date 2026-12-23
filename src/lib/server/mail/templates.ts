@@ -34,7 +34,6 @@ export interface MailNoticeItem {
 	title: string;
 	url: string;
 	isFallback: boolean;
-	/** Optional: rows queued before it existed must still render. */
 	fallbackLocale?: string;
 }
 

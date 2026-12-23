@@ -445,243 +445,6 @@ docker compose up -d
 A deployment that builds its own image (see adding a language, above) runs
 `git pull` and `docker compose build app` in place of the pull.
 
-**Before upgrading to any version that adds a bound on the length of what the console and agents save,**
-run `docker compose run --rm app tools/check-bounds.js` between the pull and
-`up -d`; 0.5.0 adds bounds on update and agreement texts and on agreement
-slugs. It only reads: it lists every stored value longer than the operations
-now accept (table, row id, column, length and the bound, never the value) and
-exits 1 if there is one. Such a record still shows, but an edit from the
-console or an agent that sends the value back is refused until it is
-shortened.
-
-**Before any upgrade, decide what agents left waiting.** A request under
-**Waiting for you** on the Agents page is stored as the version that took it
-understood it. If the new version no longer takes one of its fields, confirming
-it is refused as outdated, nothing changes, and the agent has to ask again.
-Undecided requests lapse after 24 hours in any case.
-
-**Before upgrading to the version that adds the answer library** (migration
-`0049_answer_library`), check that the database is UTF8 (§1). The bundled
-Postgres is; for your own server, run `SHOW server_encoding;` against the
-trust center's database. The migration calls `normalize()`, which Postgres
-refuses in any other encoding, so on a database created as `SQL_ASCII` or
-`LATIN1` the migration fails at start and the server exits instead of serving.
-A database's encoding cannot be changed in place: dump it, create a UTF8
-database, restore into that and follow §6's steps for a restored database,
-then upgrade.
-
-**Before upgrading to the version that moves sign-in under `/auth/sso`,** add
-`${BASE_URL}/auth/sso/callback` to the redirect URIs your identity provider
-accepts for the trust center. Without it nobody can sign in to the console
-after the upgrade. Remove the old `${BASE_URL}/auth/callback` once the upgrade
-has gone through. The authorization server moved in the same version, from
-`/oauth/…` to `/auth/oauth/…`: clients that read
-`/.well-known/oauth-authorization-server` find the new addresses there, and an
-API client configured with the token endpoint's address needs
-`${BASE_URL}/auth/oauth/token` instead. An agent that kept the old address may
-have to be connected again. The old paths answer 404.
-
-**Before upgrading to the version that gives SCIM its own secret,** if you use
-SCIM (§15): set `SCIM_ENABLED=true`. After the upgrade, create a secret under
-**Sign-in** in the console, and give your identity provider that secret and the
-new address, `${BASE_URL}/auth/scim`. Until you have done both, deactivations
-do not arrive, so do it straight after the upgrade. An API token with the old
-`scim:write` permission no longer opens anything by it. If you consume the activity feed or the audit sink, expect the new
-actor type `scim` where these events used to say `api-token`.
-
-**Before upgrading to the version that replaces API tokens with API clients**
-(migrations `0054` and `0055`): every API token stops working, and so does
-`/api/v1`. The migration turns each token into an API client with the same name,
-permissions, labels and history, and **without a secret**. After the upgrade, add
-a static secret to each client under **API clients**, and give the integration
-that secret and the new address: `/api/v2/activity` instead of
-`/api/v1/activity`, `/api/v2/facts` instead of `/api/v1/facts`. A token that was
-revoked, expired, or held only `scim:write` becomes a disabled client. Cursors
-stay valid. Rejections changed shape: they are problem documents, with the reason
-in `detail` rather than `message`, and an unusable cursor, limit or pattern is
-`422` rather than `400`. `API_RATE_LIMIT_PER_MINUTE` now covers all of `/api/v2`,
-agents included, and `MCP_RATE_LIMIT_PER_MINUTE` only `/mcp`.
-
-**Upgrading to the version where a grant follows its documents' current
-agreements:** which agreement a grant asks for is now read from its documents
-each time, in the requester's list, at activation and in the console, as
-downloads already did. What was required at the decision stays on the grant's
-page as a record; a waiver still applies. An approval that waits on an agreement
-its documents no longer ask for starts by itself once a document can be
-downloaded, at the latest with the next `grants:remind` run; a published
-document without a file does not count. Each start is recorded as
-`access_grant.activated`, by the system, with `termDays`, `reason`
-(`agreements_accepted` or `no_agreement_needed`) and `templateIds`. If you
-consume the activity feed or the audit sink, or an event endpoint filters on
-`access_grant.*`, expect it; an endpoint also gets the person and the company, as
-for a revocation. A request of somebody whose data was erased can no longer be
-decided: erasing a person closes their open requests, and the next
-`requests:sweep` closes those an earlier version left open. Each is recorded as
-`access_request.closed`, in the activity feed and the audit sink; event
-endpoints do not get it. If you mirror the queue, take it as the end of the
-request. The request export says `closed` in `status` for such a request.
-
-**Before upgrading to the version that adds the Google Fonts picker:** the
-server now contacts Google when someone opens the branding page or saves a
-family (§9). If yours must not, set `GOOGLE_FONTS_ENABLED=false` before the
-upgrade. An uploaded typeface is kept. While the previous version still runs
-beside the new one, or after going back to it, do not save the branding page
-there: it does not know the new typeface record, shows the product's typeface
-instead, and a save would drop yours.
-
-**Upgrading to the version where a published posture statement is a shown one**
-(migration `0056`): the home page shows six statements, and from this version
-a seventh cannot be published. If more than six are published, the migration
-unpublishes those after the sixth in the console's order. In every language
-where the first six all have text, the home page does not change. In a language
-where one of them has none, the portal skipped it and a statement after the
-sixth filled its place there; that statement is no longer shown. The audit log
-names each one the migration unpublished, by the system, with the reason
-(`home_page_limit`). `posture.update` no longer takes `position`: the order,
-and publishing or withdrawing several statements at once, is `posture.reorder`
-(`PUT /api/v2/posture/order`, MCP tool `posture_reorder`).
-
-**Upgrading to the version where lists are ordered by dragging, and a
-subprocessor has a website and a logo** (migration `0058`): `controls.update`,
-`answers.update`, `certifications.update` and `subprocessors.update` no longer
-take `position`. **A `position` an older client still sends is ignored, not
-refused**, so a client that sorted rows that way stops doing so without an
-error. The order is now set for a whole list at once, with every id in the new
-order:
-
-| Operation | JSON API | MCP tool |
-|---|---|---|
-| `controls.reorder` | `PUT /api/v2/control-groups/{groupId}/controls/order` | `controls_reorder` |
-| `answers.reorder` | `PUT /api/v2/answer-categories/{categoryId}/answers/order` | `answers_reorder` |
-| `certifications.reorder` | `PUT /api/v2/certifications/order` | `certifications_reorder` |
-| `subprocessors.reorder` | `PUT /api/v2/subprocessors/order` | `subprocessors_reorder` |
-
-A control or an answer moved to another group or category goes last there.
-`posture.update`, `documents.update` and the category and group updates lost
-`position` in the same way; they have notes of their own. `subprocessors.update` takes
-a new field, `domain`, the vendor's website as a hostname: left out, it is
-unchanged, and `null` clears it, so a client written before it goes on working.
-`subprocessors.set_logo` is new. A logo set by an agent or an API client is
-recorded as `uploaded`, whatever `source` the call names.
-
-Stored logos are files the previous version does not know: its `storage:sweep`
-job deletes them once they are a day old. Run the jobs from the same version as
-the server, and before going back to an earlier version set `RUN_JOBS=false`
-there. That stops every other job too, mail included, so go forward again soon.
-
-**Upgrading to the version where an update records what it announces**
-(migration `0059`): each link between an update and a subprocessor now says
-whether the update announces the subprocessor's addition or its removal, and
-the subprocessor list's notice warnings read exactly that, with no date
-windows. The migration gives every existing link a direction from dates: a link
-whose post is dated on or after the subprocessor's end is the removal, every
-other link the addition; a post with no date is dated by when it was written.
-Check the links in each update's editor afterwards. Because a post dated before
-a subprocessor's start now counts as announcing its addition, an "addition not
-announced" warning that stood only because the announcement came ahead of the
-start clears when you deploy. `updates.update` takes `subprocessors`, a list of
-`{ id, direction }` with `direction` `added` or `removed`, in place of
-`subprocessorIds`. Left out, the links stay as they are; a call that still sends
-`subprocessorIds` is refused as invalid, so it cannot pass for done.
-`updates.get`, `updates.list` and every other `updates.*` answer
-return `subprocessors` in the same shape. The audit events keep
-`subprocessorIds` (every subprocessor named) and add `removedSubprocessorIds`.
-
-Stop every server of the previous version before you migrate: once `0059` has
-run, such a server can no longer save an update that names a subprocessor, and
-answers with an error. The save is rolled back, so nothing is lost.
-
-**Upgrading to the version where the home page shows pinned documents**
-(migration `0060`): until now the home page showed the first five documents of
-the documents page, and from this version it shows the pinned documents that
-are published, in pin order, five at most. The migration pins the first five
-documents that are published in a listed tier, taken in the documents page's
-order (category order, then the order within the category), counting a
-document only if it has a title in some language and its category a name in
-some language. In every language where each of those five has a title, in that
-language or the default one, and its category a name, the home page does not
-change. In a language where one of them has none, the portal skipped it and a
-document after the fifth filled its place there; that document is no longer on
-the home page, and is still on the documents page. Pin documents and order them
-under **Documents**, in the "On the home page" section. Every pin takes one of
-the five places, whatever the document's status, and only a published one is
-shown; with no document pinned, the home page shows no documents.
-`documents.update` no longer takes `position`: the order within a
-category is `documents.reorder`
-(`PUT /api/v2/document-categories/{categoryId}/documents/order`, MCP tool
-`documents_reorder`), and the home page's documents are `documents.pin`
-(`PUT /api/v2/documents/pins`, MCP tool `documents_pin`). A document moved to
-another category goes last there. The migration writes no audit events: what
-it records is what the home page already showed. Pinning, unpinning and
-reordering the pins date the portal's "last updated" (migration `0061`).
-
-**Upgrading to the version where categories and groups are ordered by
-dragging** (no migration): `control_groups.update`,
-`document_categories.update` and `answer_categories.update` no longer take
-`position`, and their `create` no longer takes one either: a new one goes
-last. A `position` an older client sends is ignored. The order is
-`control_groups.reorder`, `document_categories.reorder` and
-`answer_categories.reorder` (`PUT /api/v2/control-groups/order`,
-`/api/v2/document-categories/order`, `/api/v2/answer-categories/order`; MCP
-tools `control_groups_reorder`, `document_categories_reorder`,
-`answer_categories_reorder`), each taking every id once, in the new order.
-
-**Upgrading to the version where labels have names** (migration `0062`): each
-label gets a display name, which every list and picker in the console shows;
-the key stays what an API client sends and what the audit log records, and it
-cannot be changed. The migration names every existing label by its key, so
-nothing reads differently until you rename them under **Labels**. A new
-label's key is made from its name unless you type one. While servers of the
-previous version still run, or after going back to one, creating a label fails
-there: that version does not write the name the table now requires.
-
-**Upgrading to the version where document groups have an editor of their own**
-(migration `0063`): a document group's editor saves its names, agreement and
-documents in one save against the group's version, and adds or removes
-documents from the group's side. For consumers of the activity feed or the
-audit sink: `access_group.created` no longer carries `ndaTemplateId` (a group
-is created from its names; the agreement is set in its editor, which records
-`access_group.updated` as before), and three events are new:
-`access_group.reordered` (`ids`), `access_group.members.updated` (`name`,
-`slug`, `added`, `removed`, document ids) and `label.updated` (`key`, `name`).
-Every `access_group.*` event about one group now carries its `name`, since the
-console no longer shows the `slug`: that is made from the first name and stays
-when the group is renamed.
-
-**Upgrading to the version where a document has a date of its own for visitors**
-(migration `0065`): the portal dates a document by its texts, files, category,
-address, tier and status, and no longer by the document groups it is put into or
-taken out of. Existing documents keep the date they show today. While servers of
-the previous version still run, or after going back to one, a text, category,
-address, tier or status changed there does not move that date; uploads do.
-
-**Upgrading to the version where a translation cannot be emptied** (no
-migration): the console, MCP and the JSON API used to accept two things and
-store nothing. A language that has a translation, sent with its required texts
-empty, is now refused as `invalid` with the reason `not_removable`, on the
-first required field and that language: no translation can be removed yet. A
-language sent with only an optional text (a control's description without its
-title) is refused as `invalid` on the missing field. This holds for every
-`*.set_translations`, for `control_groups.update`,
-`document_categories.update` and `answer_categories.update`, and, for the
-optional text alone, for each type's `create`. `agreements.set_body` refuses a
-draft's stored text sent empty in the same way, on the field `body`; it used
-to leave the text as it was. A client that sends every
-language on each call must leave out the ones it has no text for, or send what
-is stored. A language never filled and sent empty is still accepted.
-
-**Upgrading to the version where a published agreement's text is fixed** (no
-migration): `agreements.set_body`
-(`PUT /api/v2/agreement-versions/{versionId}/body`, MCP tool
-`agreements_set_body`) refuses a published version as a failed `precondition` on
-the field `body`, for agents, API clients and the console. Before, it was
-refused only once somebody had accepted the version. Correct one with a new
-version (`agreements.create_version`, with `copyFrom` to begin from its text)
-and publish that; everybody who needs the agreement must accept it again. The
-call now needs the scope `content:write`: `content:publish` alone no longer
-opens it. A request of an agent to change a published text that is still waiting
-at the upgrade fails when it is confirmed, and changes nothing.
-
 Migrations run at start, so this is the whole procedure for the
 single-container deployment.
 
@@ -718,7 +481,7 @@ after its interval if that is shorter, and then on its interval.
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
-| `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. Closes requests of erased people that an earlier version left undecided. |
+| `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
@@ -1074,11 +837,6 @@ says which field and why:
   breaks the light scheme.
 - **The text colour** must reach 7:1 against both your background and white,
   because the same colour is the footer's ground.
-
-A theme saved before these checks existed keeps working and keeps rendering as
-it did. The settings screen shows the same messages as a warning ("This theme
-needs attention") until the colours are corrected; it does not change anything
-on its own.
 
 ### Typeface
 
@@ -1923,16 +1681,7 @@ count and the digest of the bytes actually written, so a batch rebuilt after an
 erasure describes itself honestly rather than claiming the contents it would
 have had.
 
-The manifest's `version` is the format of the lines. **Version 2** adds two keys
-to every line, `actor_grant_id` and `actor_client_host`, which name the agent a
-person acted through (§16) and are `null` otherwise. Batches written before the
-upgrade keep version 1 and their digests; batches written after it, and before
-service principals, are version 2.
-
-**Version 3** adds one more key to every line, `actor_credential_id`, the
-credential of a service principal an event came in on (`null` for every other
-actor). Batches written before it keep version 2 and their digests; from then
-on, every batch is version 3.
+The manifest's `version` is the format of the lines.
 
 ### The attestation, and why coverage is a comparison
 
@@ -2207,22 +1956,6 @@ With telemetry configured (§11) there are four instruments:
 instruments rather than one carrying a `sink` attribute, and both report even
 while their sink is switched off, so batches left pending stay visible.
 
-### Events an earlier version left out
-
-Before the fix for the archive's ordering error, a batch could leave out events:
-when one change wrote several events whose sequence numbers crossed a power of
-ten (999 to 1000, say) and a batch ended among them, the events just below that
-boundary were never archived. Nothing reported it. They are still in the audit
-log; only the archive lacks them.
-
-After upgrading, run **Check for left-out events** on *Settings → Integrations*,
-under the audit-log archive. It reads the whole log once and lists every event a
-batch left out this way, by time and action name, so you can export them from
-the audit log and file them beside the archive. A batch cut by the fixed version
-never matches. If a person's data was erased since, an event left out beside
-theirs can escape the check, so an empty answer on such a deployment is strong
-evidence rather than proof.
-
 ## 14. Activity and facts
 
 Two endpoints of the API, `/api/v2/activity` and `/api/v2/facts`, serve
@@ -2378,9 +2111,8 @@ somebody notices. `actorType` tells you a staff member approved a request; no
 column tells you which one.
 
 `actorType` is one of `staff`, `staff-unresolved`, `requester`, `subscriber`,
-`system`, `api-token`, `service` and `scim`. A `scim` event was caused by your
-identity provider's SCIM client (§15). `api-token` is on older events only: API
-tokens became API clients, which report as `service`. A `service` event was caused by a service
+`system`, `service` and `scim`. A `scim` event was caused by your
+identity provider's SCIM client (§15). A `service` event was caused by a service
 principal, an integration registered in the console and calling `/api/v2`. The
 actor's id is not served, as no actor's is; in the ledger it is that principal's
 `service_principal.id`, and the credential it signed in with is kept beside it.
@@ -2437,8 +2169,7 @@ every row that lost a field. Two tests enforce it: one resolves every write site
 in the application — the nine content editors included, by reading their
 validation schemas — and fails if a declaration and a call site disagree in
 either direction; the other fails if a withheld key is not also a declared one.
-Adding a field to a content editor's form no longer publishes it silently, which
-until recently it did.
+Adding a field to a content editor's form does not publish it silently.
 
 Requesters were never nameable through the API and still are not: requester
 personal data appears in the audit log only in the three columns above, which are
@@ -2643,11 +2374,6 @@ sign-in carried that name and who is not linked to another SCIM user. The
 second half is what reaches someone who signed in before SCIM was set up and
 has not signed in since.
 
-The name is only stored by sign-ins on a version that has SCIM support. A
-session from before you upgraded carries no name, so no deactivation can reach
-it; it runs out after `SESSION_TTL_HOURS`, and the next sign-in is checked as
-usual. To close that window at once, have staff sign in again after upgrading.
-
 One sequence leaves someone locked out until the IdP's next update: a person
 reached only through their sign-in name is deactivated, the IdP then renames
 them, and later reactivates them. The reactivation looks for the new name and
@@ -2735,9 +2461,7 @@ audit log names both. If the
 person's role changes later, the agent acts with the lower of the two: a
 demotion reaches it when the person's role here is next read from the identity
 provider, at their next sign-in, and a promotion only once the person connects
-it again. The Agents page shows the role each connection acts with. A connection
-made before the consented role was recorded is counted as an approver's: an
-admin whose agent needs more connects it again.
+it again. The Agents page shows the role each connection acts with.
 
 ### Turning it on
 
@@ -3064,7 +2788,7 @@ needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/auth/oauth/revoke` 
 
 **In the audit log.** An event made by a client names it ("API client" in the
 **By** filter, and its name beside the event). The archive carries the
-credential a token was issued from with every event as format version 3 (§13).
+credential a token was issued from with every event (§13).
 
 ### How long a connection lasts, and ending one
 
@@ -3211,8 +2935,7 @@ An event made through an agent names the person followed by "through agent"
 and the client's host, and its sentence is the agent's: "the agent of
 l.reiter (claude.ai) renewed its tokens", "the agent of l.reiter (claude.ai)
 updated control mfa". Its IP address and browser are those of the agent's
-connection, not of the person. The archive carries both as format version 2
-and later (§13).
+connection, not of the person. The archive carries both (§13).
 
 A credential this server issued that is turned away is recorded too, with the
 system as the actor, the reason, and the address it came from: a refused

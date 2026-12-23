@@ -78,7 +78,6 @@ export type ThemeIssue = {
 	reason: 'action-contrast' | 'surface-too-dark' | 'ink-contrast';
 };
 
-/** Not called from `parseBranding`: a value saved before these rules must still parse. */
 export function themeIssues(branding: Branding): ThemeIssue[] {
 	const issues: ThemeIssue[] = [];
 

@@ -133,18 +133,17 @@ async function record(action: string): Promise<void> {
 // In file order: the first case needs a database no rebuild has touched.
 describe('activity ids', { shuffle: false }, () => {
 	describe('rebuildActivityIds', () => {
-		it('lets a cursor without a generation resume until the first rebuild, and never after', async () => {
-			const marker = `legacy-${crypto.randomUUID()}`;
+		it('refuses a cursor from before a rebuild', async () => {
+			const marker = `superseded-${crypto.randomUUID()}`;
 			await record(`${marker}.first`);
 			await record(`${marker}.second`);
 			await awaitHorizon(db);
 
 			expect(await storedGeneration()).toBeNull();
 			const first = await readActivity(db, { cursor: null, action: marker, limit: 1 });
-			const position = decodeCursor(first.cursor)!;
-			const legacy = Buffer.from(`${position.xid}:${position.seq}`).toString('base64url');
+			const cursor = decodeCursor(first.cursor);
 
-			const resumed = await readActivity(db, { cursor: decodeCursor(legacy), action: marker });
+			const resumed = await readActivity(db, { cursor, action: marker });
 			expect(resumed.events.map((event) => event.action)).toEqual([`${marker}.second`]);
 
 			expect(await rebuildActivityIds(client, { force: true })).toMatchObject({
@@ -152,9 +151,7 @@ describe('activity ids', { shuffle: false }, () => {
 			});
 			await awaitHorizon(db);
 
-			await expect(readActivity(db, { cursor: decodeCursor(legacy) })).rejects.toThrow(
-				CursorSuperseded
-			);
+			await expect(readActivity(db, { cursor })).rejects.toThrow(CursorSuperseded);
 		});
 
 		it('refuses to serve a ledger restored from a server further on, until it is rebuilt', async () => {

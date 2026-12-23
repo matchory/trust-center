@@ -18,8 +18,8 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 		'Team'
 	);
 	await expect(
-		page.getByTestId('audit-filter-actor').locator('option[value="api-token"]')
-	).toHaveText('API-Token');
+		page.getByTestId('audit-filter-actor').locator('option[value="service"]')
+	).toHaveText('API-Client');
 
 	await page.getByTestId('audit-filter-action').fill('staff.login.succeeded');
 	await page.getByTestId('audit-filter-apply').click();

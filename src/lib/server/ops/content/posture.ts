@@ -575,13 +575,6 @@ export const reorderPostureOp = defineOperation({
 		const read = requireArrangement(input, rows);
 		if (!sameSections(input, read)) {
 			const { published, withdrawn } = flips(input, read.shown);
-			const pinned = new Set(input.expectedVersions?.map((row) => row.id));
-			if (ctx.confirmation && !published.every((id) => pinned.has(id))) {
-				throw new OpError('precondition', {
-					reason: 'outdated',
-					detail: 'asked for without the versions of the statements it publishes; ask again'
-				});
-			}
 			await reorderPosture(ctx.db, [...input.shown, ...input.hidden], { published, withdrawn });
 			if (!sameOrder(input.shown, read.shown)) await stampHome(ctx.db);
 
