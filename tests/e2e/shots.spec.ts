@@ -137,8 +137,9 @@ async function approveFromQueue(page: Page, email: string, termDays?: string): P
 	await gotoAdmin(page, '/de/admin/requests');
 	await page.getByRole('link', { name: email, exact: true }).click();
 	await awaitHydration(page);
+	await page.getByTestId('decision-verdict-approve').check();
 	if (termDays) await page.getByTestId('decision-term-days').fill(termDays);
-	await submitAndWait(page, 'decision-approve', '?/approve');
+	await submitAndWait(page, 'decision-approve', '?/decide');
 }
 
 async function seedConsole(page: Page): Promise<[slug: string, path: string][]> {
@@ -159,7 +160,8 @@ async function seedConsole(page: Page): Promise<[slug: string, path: string][]> 
 		);
 
 		await gotoAdmin(page, `/de/admin/requests/${seeded.requestId}`);
-		await submitAndWait(page, 'decision-approve', '?/approve');
+		await page.getByTestId('decision-verdict-approve').check();
+		await submitAndWait(page, 'decision-approve', '?/decide');
 
 		await gotoAdmin(page, `/de/admin/documents/${seeded.documentId}`);
 		await uploadFile(page, 'de', {

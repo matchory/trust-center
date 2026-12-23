@@ -10,10 +10,10 @@ import {
 } from '#lib/server/access/decide.ts';
 import { getRequestForAdmin } from '#lib/server/access/queue.ts';
 import { requestableDocuments } from '#lib/server/access/submit.ts';
-import { requestArrival } from '#lib/server/access/attribution.ts';
 import { grantDefaultDaysSetting } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
 import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { requestTimeline } from '#lib/server/access/timeline.ts';
 import { queryEvents } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -46,9 +46,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	if (!request) error(404, 'Not found');
 
-	const [historyRows, arrival] = await Promise.all([
+	const [historyRows, timeline] = await Promise.all([
 		queryEvents(db, { actorId: request.requesterId, limit: 5 }),
-		requestArrival(db, request.id)
+		requestTimeline(db, request.id)
 	]);
 
 	const history = await auditHistory(db, historyRows);
@@ -69,9 +69,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	return {
 		request,
-		breadcrumb: request.email,
+		breadcrumb: request.name || request.email,
 		history,
-		arrival,
+		timeline,
 		documents,
 		groups,
 		tiers: [...PHASE_TIERS],
@@ -83,84 +83,85 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-type DecisionFailure = AdminActionFailure & { question: string };
+const DECISIONS: readonly Decision[] = ['approve', 'request_info', 'deny'];
 
-async function decide(event: Parameters<Actions[string]>[0], decision: Decision) {
-	const staff = event.locals.staff;
-	if (!staff) error(403, 'Forbidden');
-
-	const form = await readForm(event.request);
-	const reason = String(form.get('reason') ?? '').trim() || null;
-	const question = String(form.get('question') ?? '').trim();
-	const refuse = (status: number, failure: AdminActionFailure) =>
-		fail<DecisionFailure>(status, { ...failure, question });
-
-	if (decision === 'request_info' && !question) {
-		return refuse(400, { field: 'question' });
-	}
-
-	if (question.length > 2000) {
-		return refuse(400, { field: 'question', message: 'too-long' });
-	}
-
-	const askedRaw = String(form.get('questionAskedAt') ?? '');
-	const questionAskedAt = askedRaw ? new Date(askedRaw) : null;
-	if (questionAskedAt && Number.isNaN(questionAskedAt.getTime())) {
-		return refuse(400, { field: 'decision' });
-	}
-
-	const termRaw = String(form.get('termDays') ?? '').trim();
-	const termDays = termRaw ? Number(termRaw) : null;
-	if (termDays !== null && (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650)) {
-		return refuse(400, { field: 'termDays' });
-	}
-
-	// `decideRequest` recomputes what the scope requires, so a stale form cannot leave an agreement out.
-	const waived = new Set(form.getAll('waived').map(String));
-	const requirements: RequirementChoice[] = [
-		...new Set(form.getAll('requirements').map(String).filter(Boolean))
-	].map((templateId) => ({
-		templateId,
-		disposition: waived.has(templateId) ? 'waived' : 'required',
-		reason: String(form.get(`reason.${templateId}`) ?? '').trim() || null
-	}));
-
-	let outcome;
-	try {
-		outcome = await decideRequest(getDb(), {
-			requestId: event.params.id,
-			staff,
-			decision,
-			documentIds: form.getAll('documentIds').map(String).filter(Boolean),
-			tiers: form.getAll('tiers').map(String).filter(Boolean),
-			groupIds: form.getAll('groupIds').map(String).filter(Boolean),
-			termDays,
-			reason,
-			question,
-			requirements,
-			questionAskedAt,
-			origin: requestOrigin(event)
-		});
-	} catch (cause) {
-		if (cause instanceof QuestionNotCurrent) {
-			return refuse(409, { field: 'decision', message: 'question-not-current' });
-		}
-		if (cause instanceof DecisionRejected) return refuse(409, { field: 'decision' });
-		if (cause instanceof RequirementNotRenderable) {
-			return refuse(409, { field: 'decision', message: 'unrenderable' });
-		}
-		throw cause;
-	}
-
-	if (!outcome) error(404, 'Not found');
-
-	if (outcome.status === 'info_requested') {
-		redirect(303, localizePath(`/admin/requests/${event.params.id}`, event.locals.locale));
-	}
-}
+type DecisionFailure = AdminActionFailure & { question: string; decision: Decision | null };
 
 export const actions: Actions = {
-	approve: (event) => decide(event, 'approve'),
-	deny: (event) => decide(event, 'deny'),
-	requestInfo: (event) => decide(event, 'request_info')
+	decide: async (event) => {
+		const staff = event.locals.staff;
+		if (!staff) error(403, 'Forbidden');
+
+		const form = await readForm(event.request);
+		const decision = DECISIONS.find((option) => option === form.get('decision')) ?? null;
+		const reason = String(form.get('reason') ?? '').trim() || null;
+		const question = String(form.get('question') ?? '').trim();
+		const refuse = (status: number, failure: AdminActionFailure) =>
+			fail<DecisionFailure>(status, { ...failure, question, decision });
+
+		if (!decision) return refuse(400, { field: 'decision', message: 'verdict-required' });
+
+		if (decision === 'request_info' && !question) {
+			return refuse(400, { field: 'question' });
+		}
+
+		if (question.length > 2000) {
+			return refuse(400, { field: 'question', message: 'too-long' });
+		}
+
+		const askedRaw = String(form.get('questionAskedAt') ?? '');
+		const questionAskedAt = askedRaw ? new Date(askedRaw) : null;
+		if (questionAskedAt && Number.isNaN(questionAskedAt.getTime())) {
+			return refuse(400, { field: 'decision' });
+		}
+
+		const termRaw = String(form.get('termDays') ?? '').trim();
+		const termDays = termRaw ? Number(termRaw) : null;
+		if (termDays !== null && (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650)) {
+			return refuse(400, { field: 'termDays' });
+		}
+
+		// `decideRequest` recomputes what the scope requires, so a stale form cannot leave an agreement out.
+		const waived = new Set(form.getAll('waived').map(String));
+		const requirements: RequirementChoice[] = [
+			...new Set(form.getAll('requirements').map(String).filter(Boolean))
+		].map((templateId) => ({
+			templateId,
+			disposition: waived.has(templateId) ? 'waived' : 'required',
+			reason: String(form.get(`reason.${templateId}`) ?? '').trim() || null
+		}));
+
+		let outcome;
+		try {
+			outcome = await decideRequest(getDb(), {
+				requestId: event.params.id,
+				staff,
+				decision,
+				documentIds: form.getAll('documentIds').map(String).filter(Boolean),
+				tiers: form.getAll('tiers').map(String).filter(Boolean),
+				groupIds: form.getAll('groupIds').map(String).filter(Boolean),
+				termDays,
+				reason,
+				question,
+				requirements,
+				questionAskedAt,
+				origin: requestOrigin(event)
+			});
+		} catch (cause) {
+			if (cause instanceof QuestionNotCurrent) {
+				return refuse(409, { field: 'decision', message: 'question-not-current' });
+			}
+			if (cause instanceof DecisionRejected) return refuse(409, { field: 'decision' });
+			if (cause instanceof RequirementNotRenderable) {
+				return refuse(409, { field: 'decision', message: 'unrenderable' });
+			}
+			throw cause;
+		}
+
+		if (!outcome) error(404, 'Not found');
+
+		if (outcome.status === 'info_requested') {
+			redirect(303, localizePath(`/admin/requests/${event.params.id}`, event.locals.locale));
+		}
+	}
 };

@@ -85,13 +85,14 @@ type Outcome =
 	| { kind: 'done' };
 
 async function submit(
-	action: 'approve' | 'deny' | 'requestInfo',
+	decision: 'approve' | 'deny' | 'request_info',
 	requestId: string,
 	fields: Record<string, string>
 ): Promise<Outcome> {
 	const { actions } =
 		await import('../../src/routes/(admin)/admin/requests/[id=uuid]/+page.server');
 	const form = new FormData();
+	form.set('decision', decision);
 	for (const [name, value] of Object.entries(fields)) form.set(name, value);
 
 	const event = fakeRequestEvent({
@@ -101,7 +102,7 @@ async function submit(
 	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
 
 	try {
-		const result = (await (actions[action] as (event: unknown) => Promise<unknown>)({
+		const result = (await (actions.decide as (event: unknown) => Promise<unknown>)({
 			...event,
 			request
 		})) as { status: number; data: Record<string, unknown> } | undefined;
@@ -165,7 +166,7 @@ describe('send a question', () => {
 
 		try {
 			await expect(
-				submit('requestInfo', requestId, { question: 'Which entity signs?', questionAskedAt: '' })
+				submit('request_info', requestId, { question: 'Which entity signs?', questionAskedAt: '' })
 			).rejects.toThrow(/queue unavailable|Failed query/);
 		} finally {
 			await db.execute(sql.raw(`DROP TRIGGER ${name} ON outbound_email; DROP FUNCTION ${name}()`));
@@ -176,7 +177,7 @@ describe('send a question', () => {
 		expect(untouched.questionAskedAt).toBeNull();
 		expect(await questionEvents(requestId)).toHaveLength(0);
 
-		const retried = await submit('requestInfo', requestId, {
+		const retried = await submit('request_info', requestId, {
 			question: 'Which entity signs?',
 			questionAskedAt: ''
 		});
@@ -197,7 +198,7 @@ describe('send a question', () => {
 			.set({ reason: 'stored before' })
 			.where(eq(schema.accessRequest.id, requestId));
 
-		const asked = await submit('requestInfo', requestId, {
+		const asked = await submit('request_info', requestId, {
 			question: 'Which entity signs?',
 			questionAskedAt: '',
 			reason: 'a denial somebody was drafting'
@@ -212,7 +213,7 @@ describe('send a question', () => {
 	it('refuses a question longer than a mail body should carry', async () => {
 		const { requestId, email } = await pendingRequest();
 
-		const refused = await submit('requestInfo', requestId, {
+		const refused = await submit('request_info', requestId, {
 			question: 'x'.repeat(2001),
 			questionAskedAt: ''
 		});
@@ -224,7 +225,7 @@ describe('send a question', () => {
 		expect((await requestRow(requestId)).status).toBe('pending');
 
 		// A browser counts a line break as one character against `maxlength` and submits it as two.
-		const full = await submit('requestInfo', requestId, {
+		const full = await submit('request_info', requestId, {
 			question: `${'x'.repeat(1990)}${'\r\n'.repeat(9)}x`,
 			questionAskedAt: ''
 		});
@@ -237,18 +238,23 @@ describe('send a question', () => {
 		const typed = 'Which entity signs,\nand who countersigns?';
 
 		expect(
-			await submit('requestInfo', requestId, { question: 'First.', questionAskedAt: '' })
+			await submit('request_info', requestId, { question: 'First.', questionAskedAt: '' })
 		).toMatchObject({ kind: 'redirect' });
 
-		const stale = await submit('requestInfo', requestId, { question: typed, questionAskedAt: '' });
+		const stale = await submit('request_info', requestId, { question: typed, questionAskedAt: '' });
 		expect(stale).toEqual({
 			kind: 'failure',
 			status: 409,
-			data: { field: 'decision', message: 'question-not-current', question: typed }
+			data: {
+				field: 'decision',
+				message: 'question-not-current',
+				question: typed,
+				decision: 'request_info'
+			}
 		});
 		expect(await questionMails(email)).toHaveLength(1);
 
-		const tooLong = await submit('requestInfo', requestId, {
+		const tooLong = await submit('request_info', requestId, {
 			question: 'x'.repeat(2001),
 			questionAskedAt: ''
 		});
@@ -269,7 +275,7 @@ describe('deciding a request', () => {
 		const other = await pendingRequest();
 		for (const { requestId } of [decided, other]) {
 			expect(
-				await submit('requestInfo', requestId, { question: 'Which entity?', questionAskedAt: '' })
+				await submit('request_info', requestId, { question: 'Which entity?', questionAskedAt: '' })
 			).toMatchObject({ kind: 'redirect' });
 		}
 		expect((await questionMails(decided.email)).map((row) => row.status)).toEqual(['pending']);
@@ -458,6 +464,7 @@ describe('what the approval mail tells the requester to do', () => {
 			await import('../../src/routes/(admin)/admin/requests/[id=uuid]/+page.server');
 		const { requestId, email } = await pendingRequest();
 		const form = new FormData();
+		form.set('decision', 'approve');
 		form.set('termDays', '30');
 		for (const id of groupIds) form.append('groupIds', id);
 		for (const [name, value] of Object.entries(fields)) form.append(name, value);
@@ -466,7 +473,7 @@ describe('what the approval mail tells the requester to do', () => {
 			locals: { locale: 'en', staff: { id: staffId, email: STAFF_EMAIL } } as never
 		});
 		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
-		await (actions.approve as (event: unknown) => Promise<unknown>)({ ...event, request });
+		await (actions.decide as (event: unknown) => Promise<unknown>)({ ...event, request });
 
 		const [grant] = await db
 			.select()

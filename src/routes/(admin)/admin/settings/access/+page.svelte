@@ -79,7 +79,7 @@
 								type="radio"
 								name="acceptanceScope"
 								value={option}
-								checked={option === data.acceptanceScope}
+								defaultChecked={option === data.acceptanceScope}
 							/>
 							{option === 'domain'
 								? m.admin_acceptance_scope_domain()
@@ -147,7 +147,7 @@
 						type="checkbox"
 						name="refusesPersonalEmail"
 						data-testid="access-refuses-personal-email"
-						checked={data.refusesPersonalEmail}
+						defaultChecked={data.refusesPersonalEmail}
 					/>
 					{m.admin_access_refuses_personal_email()}
 				</label>

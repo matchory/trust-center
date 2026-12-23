@@ -67,7 +67,7 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 				slug: doc.slug,
 				title: doc.title,
 				summary: null,
-				tier: doc.requiresAgreement ? ('nda' as const) : ('request' as const)
+				tier: doc.tier
 			}))
 		});
 	}
