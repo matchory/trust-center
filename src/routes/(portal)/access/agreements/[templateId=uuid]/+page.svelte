@@ -1,7 +1,7 @@
 <script lang="ts">
 	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
-	import { ArrowLeft } from '@lucide/svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
 	import PortalField from '#lib/components/portal/PortalField.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';

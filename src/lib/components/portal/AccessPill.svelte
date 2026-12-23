@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Lock } from '@lucide/svelte';
+	import Lock from '@lucide/svelte/icons/lock';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import type { DocumentTier } from '#lib/content-types.ts';
 	import { tierLabel } from '#lib/portal/words.ts';

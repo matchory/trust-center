@@ -1,5 +1,10 @@
 <script lang="ts">
-	import { Archive, CalendarClock, CircleCheck, EyeOff, Globe, Lock } from '@lucide/svelte';
+	import Archive from '@lucide/svelte/icons/archive';
+	import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+	import CircleCheck from '@lucide/svelte/icons/circle-check';
+	import EyeOff from '@lucide/svelte/icons/eye-off';
+	import Globe from '@lucide/svelte/icons/globe';
+	import Lock from '@lucide/svelte/icons/lock';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Component } from 'svelte';

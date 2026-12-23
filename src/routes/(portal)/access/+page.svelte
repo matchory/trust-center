@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PAGE_HEADER, PAGE_LEAD, REGISTER_WIDE } from '#lib/components/portal/styles.ts';
-	import { Download } from '@lucide/svelte';
+	import Download from '@lucide/svelte/icons/download';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import ContactSentence from '#lib/components/portal/ContactSentence.svelte';
 	import Register from '#lib/components/portal/Register.svelte';

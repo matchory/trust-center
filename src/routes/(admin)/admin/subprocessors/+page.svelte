@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Megaphone } from '@lucide/svelte';
+	import Megaphone from '@lucide/svelte/icons/megaphone';
 	import { subprocessorState } from '#lib/admin/subprocessors.ts';
 	import { CONTENT_SEGMENT_LABEL, matchesContentSegment, segmentLinks } from '#lib/admin-types.ts';
 	import VendorLogo from '#lib/components/VendorLogo.svelte';

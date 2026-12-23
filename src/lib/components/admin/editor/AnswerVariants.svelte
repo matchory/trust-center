@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Plus, Undo2, X } from '@lucide/svelte';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Undo2 from '@lucide/svelte/icons/undo-2';
+	import X from '@lucide/svelte/icons/x';
 	import { onMount, tick } from 'svelte';
 	import { variantKey } from '#lib/admin/answers.ts';
 	import { kept } from '#lib/admin/kept.svelte.ts';

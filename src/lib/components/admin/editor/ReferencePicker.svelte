@@ -1,5 +1,8 @@
 <script lang="ts">
-	import { Award, FileText, ShieldCheck, X } from '@lucide/svelte';
+	import Award from '@lucide/svelte/icons/award';
+	import FileText from '@lucide/svelte/icons/file-text';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import X from '@lucide/svelte/icons/x';
 	import { tick, type Component } from 'svelte';
 	import { kept } from '#lib/admin/kept.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
