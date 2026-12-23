@@ -7,7 +7,7 @@ import { queryEvents } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { domainLabel, label } from '../../src/lib/server/db/schema';
 import { createApiClient, deleteApiClients, type TestClient } from '../helpers/api-client';
-import { seedStaff } from '../setup/fixtures';
+import { BY, seedStaff } from '../setup/fixtures';
 
 // A third connection holds the row until both retractions wait on it.
 
@@ -25,10 +25,14 @@ beforeAll(async () => {
 	({ db, close } = createDb(url));
 	({ db: holder, close: closeHolder } = createDb(url));
 
-	labelId = await createLabel(db, {
-		key: `vetted-${randomUUID().slice(0, 8)}`,
-		description: null
-	});
+	labelId = await createLabel(
+		db,
+		{
+			key: `vetted-${randomUUID().slice(0, 8)}`,
+			description: null
+		},
+		BY
+	);
 	client = await createApiClient(db, {
 		scopes: ['facts:write'],
 		staffId: await seedStaff(db),

@@ -7,7 +7,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGroup, requester } from '../../src/lib/server/db/schema';
 import { upsertRequester } from '../../src/lib/server/identity/requester';
 import { signInAsApprover } from '../helpers/admin';
-import { SeededRows, seedAgreement } from '../setup/fixtures';
+import { BY, SeededRows, seedAgreement } from '../setup/fixtures';
 
 /**
  * Posts only bodies a shared setting would refuse, so nothing global changes if the guard fails.
@@ -35,15 +35,19 @@ test.beforeAll(async () => {
 	});
 	requesterId = person.id;
 	seeded.requesters.push(requesterId);
-	ruleId = await createRule(db, {
-		pattern: `*.approver-boundary-${suffix}.example`,
-		action: 'auto_approve',
-		priority: 1,
-		requiredLabelId: null,
-		note: null,
-		tiers: ['request']
-	});
-	groupId = await createGroup(db, { slug: `approver-boundary-${suffix}`, position: 99 });
+	ruleId = await createRule(
+		db,
+		{
+			pattern: `*.approver-boundary-${suffix}.example`,
+			action: 'auto_approve',
+			priority: 1,
+			requiredLabelId: null,
+			note: null,
+			tiers: ['request']
+		},
+		BY
+	);
+	groupId = await createGroup(db, { slug: `approver-boundary-${suffix}`, position: 99 }, BY);
 	({ templateId, versionId } = await seedAgreement(db, {
 		slug: `approver-boundary-${suffix}`,
 		locales: ['de', 'en']
@@ -53,7 +57,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
 	try {
-		await deleteRule(db, ruleId);
+		await deleteRule(db, ruleId, BY);
 		await db.delete(accessGroup).where(eq(accessGroup.id, groupId));
 		await seeded.cleanUp(db);
 		await db.delete(requester).where(eq(requester.id, requesterId));

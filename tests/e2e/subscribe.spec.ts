@@ -216,10 +216,10 @@ test.describe('without JavaScript', () => {
 		page
 	}) => {
 		const created = await subscribe(db, {
+			origin: {},
 			email: `e2e-nojs-${Date.now()}@example.test`,
 			locale: 'en',
-			topics: ['advisory'],
-			ttlMinutes: 60
+			topics: ['advisory']
 		});
 		if (created.kind === 'already') throw new Error('expected a new subscription');
 		try {

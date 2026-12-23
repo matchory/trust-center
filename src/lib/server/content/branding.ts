@@ -9,6 +9,8 @@ import {
 	LOGO_CONTENT_TYPES
 } from '../../content-types';
 import { fontFaceKey, MAX_FONT_FACES } from '../../font-faces';
+import { recordEvent, type StaffAct } from '../audit';
+import { toLf } from '../http/read-form';
 import type { Db } from '../db';
 import { setting } from '../db/schema';
 
@@ -201,6 +203,42 @@ export async function setBranding(
 		)
 		.returning({ key: setting.key });
 	return updated.length > 0 ? updatedAt : null;
+}
+
+// A text stored as CRLF comes back from the form as LF.
+const comparable = (value: unknown) =>
+	JSON.stringify(value, (_key, inner) => (typeof inner === 'string' ? toLf(inner) : inner));
+
+/** Names only: `contactEmail` is personal data. A cleared field is missing from `after`. */
+const changedFields = (after: Branding, before: Branding) =>
+	([...new Set([...Object.keys(after), ...Object.keys(before)])] as (keyof Branding)[]).filter(
+		(key) => key !== 'savedAt' && comparable(after[key]) !== comparable(before[key])
+	);
+
+/** Null when stale. A save that changes nothing still renews security.txt, but is no event. */
+export async function saveBranding(
+	db: Db,
+	branding: Branding,
+	previous: Branding,
+	{ logoReplaced, ...version }: BrandingWrite & { logoReplaced?: boolean },
+	by: StaffAct
+): Promise<Date | null> {
+	return db.transaction(async (tx) => {
+		const updatedAt = await setBranding(tx, branding, version);
+		const changed = changedFields(branding, previous);
+		if (updatedAt && (changed.length > 0 || logoReplaced)) {
+			await recordEvent(tx, {
+				action: 'settings.branding.updated',
+				actor: { type: 'staff', id: by.staffId },
+				subjectType: 'setting',
+				subjectId: 'branding',
+				ip: by.ip,
+				ua: by.ua,
+				meta: { changed, logoReplaced }
+			});
+		}
+		return updatedAt;
+	});
 }
 
 type Linear = [number, number, number];

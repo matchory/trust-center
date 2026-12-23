@@ -4,18 +4,19 @@ import { createLabel, deleteLabel, getLabel } from '../../src/lib/server/access/
 import { createDb } from '../../src/lib/server/db';
 import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 import { editDuringSave, saveKeepingForm } from '../helpers/editor';
+import { BY } from '../setup/fixtures';
 
 const { db, close } = createDb(process.env.DATABASE_URL!);
 const made: string[] = [];
 
 test.afterAll(async () => {
-	for (const id of made) await deleteLabel(db, id);
+	for (const id of made) await deleteLabel(db, id, BY);
 	await close();
 });
 
 async function label(name: string) {
 	const key = name.toLowerCase().replaceAll(' ', '-');
-	const id = await createLabel(db, { key, name, description: 'Aus dem CRM' });
+	const id = await createLabel(db, { key, name, description: 'Aus dem CRM' }, BY);
 	made.push(id);
 	return { id, key };
 }

@@ -1,7 +1,6 @@
 import { error, redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-documents.ts';
-import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
 import {
@@ -47,10 +46,7 @@ export const GET: RequestHandler = async (event) => {
 		error(429, 'Too many requests');
 	}
 
-	const { documents } = await grantedDocumentList(db, requester.id, {
-		locale: locals.locale,
-		locales: getConfig().locales
-	});
+	const { documents } = await grantedDocumentList(db, requester.id, { locale: locals.locale });
 	const fileIds = readyFileIds(documents);
 
 	if (fileIds.length < 2) error(404, 'Not found');

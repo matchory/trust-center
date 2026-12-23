@@ -75,7 +75,7 @@ async function revoke(grantId: string): Promise<void> {
 	const handle = await db();
 	const staffId = await seedStaff(handle);
 	staff.push(staffId);
-	await revokeGrant(handle, grantId, staffId);
+	await revokeGrant(handle, grantId, { staffId });
 }
 
 async function db(): Promise<Db> {
@@ -316,10 +316,7 @@ describe('bundleReadyDocuments', () => {
 		await grant(holder, [first.documentId]);
 		const lapsing = await grant(holder, [second.documentId]);
 
-		const { documents } = await grantedDocumentList(handle, holder.id, {
-			locale: 'de',
-			locales: ['de', 'en']
-		});
+		const { documents } = await grantedDocumentList(handle, holder.id, { locale: 'de' });
 		const ready = readyFileIds(documents);
 		expect(ready).toEqual([first.fileId, second.fileId]);
 
@@ -635,16 +632,12 @@ describe('the ready set', () => {
 			.insert(documentGroup)
 			.values({ documentId: waiting.documentId, groupId: group!.id });
 
-		const granted = await grantedDocumentList(handle, holder.id, {
-			locale: 'de',
-			locales: ['de', 'en']
-		});
+		const granted = await grantedDocumentList(handle, holder.id, { locale: 'de' });
 		expect(readyFileIds(granted.documents)).toEqual([ready.fileId]);
 		expect(
 			(
 				await heldBackDocumentList(handle, holder.id, {
 					locale: 'de',
-					locales: ['de', 'en'],
 					granted: granted.documents
 				})
 			).waiting.map((row) => row.documentId)
@@ -656,7 +649,7 @@ describe('the end date the page states', () => {
 	it('ends together only when every document ends on the same day', async () => {
 		const { grantedDocumentList } = await import('../../src/lib/server/access/your-documents');
 		const handle = await db();
-		const options = { locale: 'de', locales: ['de', 'en'] };
+		const options = { locale: 'de' };
 
 		const together = await seedHolder();
 		const a = await seedFile();

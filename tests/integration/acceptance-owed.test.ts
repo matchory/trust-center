@@ -18,6 +18,7 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import {
+	BY,
 	seedAgreement,
 	seedDocument,
 	seedGrant,
@@ -25,6 +26,7 @@ import {
 	seedRequest,
 	seedRequester
 } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 const LOCALES = ['de', 'en'];
 const suffix = randomUUID().slice(0, 8);
@@ -43,6 +45,7 @@ async function person(): Promise<string> {
 }
 
 beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -50,11 +53,15 @@ beforeAll(async () => {
 	({ templateId } = await seedAgreement(db, { slug: `owed-${suffix}`, locales: LOCALES }));
 	// A group's own agreement: the deployment's default one is changed by other files.
 	documentId = await seedDocument(db, { slug: `owed-doc-${suffix}`, tier: 'request' });
-	groupId = await createGroup(db, {
-		slug: `owed-${suffix}`,
-		position: 0,
-		ndaTemplateId: templateId
-	});
+	groupId = await createGroup(
+		db,
+		{
+			slug: `owed-${suffix}`,
+			position: 0,
+			ndaTemplateId: templateId
+		},
+		BY
+	);
 	await setDocumentGroups(db, documentId, [groupId]);
 });
 

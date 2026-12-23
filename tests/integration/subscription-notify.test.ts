@@ -16,9 +16,12 @@ import {
 } from '../../src/lib/server/subscriptions';
 import { notifySubscribers } from '../../src/lib/server/subscriptions/notify';
 import type { UpdateKind } from '../../src/lib/content-types';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 
 const OPTIONS = {
 	baseUrl: 'https://trust.example',
@@ -26,13 +29,16 @@ const OPTIONS = {
 	defaultLocale: 'de'
 };
 
-beforeAll(() => {
+beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	await close();
 });
 
@@ -60,10 +66,11 @@ async function makePost(
 
 async function makeSubscriber(topics: UpdateKind[], cursor: Date): Promise<string> {
 	const email = `notify-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
-	const created = await subscribe(db, { email, locale: 'de', topics, ttlMinutes: 60 });
+	const created = await subscribe(db, { email, locale: 'de', topics, origin: {} });
 	const confirmed = await confirmSubscription(
 		db,
-		created.kind === 'already' ? '' : created.confirmToken
+		created.kind === 'already' ? '' : created.confirmToken,
+		{}
 	);
 	await db
 		.update(subscription)
@@ -212,7 +219,7 @@ describe('notifySubscribers', () => {
 			(await mailsFor(id)).filter((mail) => mail.template === 'subscription_notice')
 		).toHaveLength(0);
 
-		await saveSubscription(db, id, { locale: 'de', topics: ['advisory', 'document'] });
+		await saveSubscription(db, id, { locale: 'de', topics: ['advisory', 'document'] }, {});
 		await notifySubscribers(db, OPTIONS);
 
 		expect(
@@ -239,7 +246,7 @@ describe('notifySubscribers', () => {
 				return async (fn: Parameters<Db['transaction']>[0]) => {
 					if (!saved) {
 						saved = true;
-						await saveSubscription(db, id, { locale: 'de', topics: ['advisory', 'document'] });
+						await saveSubscription(db, id, { locale: 'de', topics: ['advisory', 'document'] }, {});
 					}
 					return target.transaction(fn);
 				};

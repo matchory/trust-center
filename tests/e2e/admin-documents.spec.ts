@@ -23,6 +23,7 @@ import {
 import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm, uploadFile } from '../helpers/admin';
 import { editDuringSave, saveKeepingForm } from '../helpers/editor';
 import { blankPdf } from '../helpers/pdf';
+import { BY } from '../setup/fixtures';
 
 const suffix = Date.now().toString(36);
 
@@ -354,7 +355,7 @@ test.describe('document editor on the shell', () => {
 		await setDocumentTranslation(fx.db, fx.id, 'en', { title: 'One', summary: 'Short.' });
 		const groups: string[] = [];
 		for (const n of [1, 2]) {
-			groups.push(await createGroup(fx.db, { slug: `shell-${fx.tag}-${n}`, position: 0 }));
+			groups.push(await createGroup(fx.db, { slug: `shell-${fx.tag}-${n}`, position: 0 }, BY));
 		}
 		await fx.db.insert(documentGroup).values({ documentId: fx.id, groupId: groups[0]! });
 		await signInAsAdmin(page);

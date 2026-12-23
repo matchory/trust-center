@@ -126,7 +126,7 @@ describe('mayDownload', () => {
 
 		expect(await mayDownload(db, requesterId, documentId, { locales: LOCALES })).toBe(true);
 
-		await revokeGrant(db, grantId, staffId);
+		await revokeGrant(db, grantId, { staffId });
 
 		expect(await mayDownload(db, requesterId, documentId, { locales: LOCALES })).toBe(false);
 	});

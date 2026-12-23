@@ -7,7 +7,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
 import { activateGrants } from '#lib/server/nda/activation.ts';
 import { agreementTitles } from '#lib/server/nda/names.ts';
-import { acceptanceScope } from '#lib/server/nda/settings.ts';
+import { acceptanceScopeSetting } from '#lib/server/nda/settings.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
 import type { PageServerLoad } from './$types';
@@ -18,23 +18,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!requester) redirect(303, localizePath('/request', locals.locale));
 
 	const db = getDb();
-	const config = getConfig();
-	const scope = await acceptanceScope(db);
-
 	// A grant whose documents no longer need the agreement it waited on starts here,
 	// instead of waiting out its deadline.
-	await activateGrants(db, requester.id, { scope, locales: config.locales });
+	await activateGrants(db, requester.id, {
+		scope: await acceptanceScopeSetting.get(db),
+		locales: getConfig().locales
+	});
 
 	const [granted, outstanding, records] = await Promise.all([
-		grantedDocumentList(db, requester.id, {
-			locale: locals.locale,
-			locales: config.locales
-		}),
-		outstandingAgreements(db, requester.id, {
-			locales: config.locales,
-			locale: locals.locale,
-			scope
-		}),
+		grantedDocumentList(db, requester.id, { locale: locals.locale }),
+		outstandingAgreements(db, requester.id, { locale: locals.locale }),
 		db
 			.select({
 				acceptanceId: ndaAcceptance.id,
@@ -64,7 +57,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const { waiting, unavailable } = await heldBackDocumentList(db, requester.id, {
 		locale: locals.locale,
-		locales: config.locales,
 		granted: granted.documents
 	});
 

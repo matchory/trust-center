@@ -242,7 +242,7 @@ const CASES: {
 				email: address('confirm'),
 				locale: 'en',
 				topics: ['document'],
-				ttlMinutes: 60
+				origin: {}
 			});
 			if (pending.kind !== 'created') throw new Error('expected a new subscription');
 			await page.goto(`/en/subscribe/confirm?token=${pending.confirmToken}`);

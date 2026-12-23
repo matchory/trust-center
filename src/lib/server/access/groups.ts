@@ -1,7 +1,9 @@
 import { and, asc, count, eq, gt, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { nameOf } from '../../admin/names';
+import { translationAction } from '../admin/actions';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
+import { recordEvent, type StaffAct } from '../audit';
 import { lastPosition, writeOrder } from '../content/positions';
 import {
 	accessGrant,
@@ -11,6 +13,7 @@ import {
 	document,
 	documentGroup
 } from '../db/schema';
+import { auditName } from '../ops/content/shared';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';
@@ -99,19 +102,44 @@ export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | n
 	};
 }
 
+export interface GroupText {
+	name: string;
+	description: string | null;
+}
+
 export async function createGroup(
 	db: Db,
-	input: { slug: string; position?: number; ndaTemplateId?: string | null }
+	input: {
+		slug: string;
+		position?: number;
+		ndaTemplateId?: string | null;
+		texts?: ReadonlyMap<string, GroupText>;
+	},
+	by: StaffAct
 ): Promise<string> {
-	const [row] = await db
-		.insert(accessGroup)
-		.values({
-			...input,
-			position: input.position ?? lastPosition(accessGroup.position)
-		})
-		.returning({ id: accessGroup.id });
-	if (!row) throw new Error('failed to create access group');
-	return row.id;
+	const { texts = new Map<string, GroupText>(), ...values } = input;
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.insert(accessGroup)
+			.values({
+				...values,
+				position: values.position ?? lastPosition(accessGroup.position)
+			})
+			.returning({ id: accessGroup.id, position: accessGroup.position });
+		if (!row) throw new Error('failed to create access group');
+		for (const [locale, text] of texts) await setGroupTranslation(tx, row.id, locale, text);
+
+		await recordEvent(tx, {
+			action: 'access_group.created',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_group',
+			subjectId: row.id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: { name: auditName(namesOf(texts)), slug: values.slug, position: row.position }
+		});
+		return row.id;
+	});
 }
 
 /** `no key update` leaves free the key-share lock a joining document or grant takes on the group. */
@@ -144,6 +172,76 @@ export async function setGroupAgreement(
 		.where(eq(accessGroup.id, id))
 		.returning({ id: accessGroup.id });
 	return changed.length > 0;
+}
+
+const namesOf = (texts: ReadonlyMap<string, GroupText>) =>
+	Object.fromEntries([...texts].map(([locale, text]) => [locale, text.name]));
+
+export async function saveGroup(
+	db: Db,
+	id: string,
+	input: {
+		expectedUpdatedAt: string;
+		/** Left out where the form did not change it. */
+		ndaTemplateId?: string | null;
+		texts: ReadonlyMap<string, GroupText>;
+		members: { add: readonly string[]; remove: readonly string[] };
+	},
+	by: StaffAct
+): Promise<'ok' | 'missing' | 'stale'> {
+	return db.transaction(async (tx) => {
+		const version = await lockGroupVersion(tx, id, input.expectedUpdatedAt);
+		if (version !== 'ok') return version;
+		const group = (await getGroup(tx, id))!;
+		const name = auditName({ ...group.names, ...namesOf(input.texts) });
+		const audited = {
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_group',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua
+		} as const;
+
+		if (input.ndaTemplateId !== undefined && input.ndaTemplateId !== group.ndaTemplateId) {
+			await setGroupAgreement(tx, id, input.ndaTemplateId);
+			await recordEvent(tx, {
+				action: 'access_group.updated',
+				...audited,
+				meta: {
+					name,
+					slug: group.slug,
+					position: group.position,
+					ndaTemplateId: input.ndaTemplateId
+				}
+			});
+		}
+
+		if (input.texts.size > 0) {
+			for (const [locale, text] of input.texts) await setGroupTranslation(tx, id, locale, text);
+			await touchGroup(tx, id);
+			await recordEvent(tx, {
+				action: translationAction('access_group'),
+				...audited,
+				meta: { name, locales: [...input.texts.keys()] }
+			});
+		}
+
+		const { added, removed } = await changeGroupMembers(
+			tx,
+			id,
+			input.members.add,
+			input.members.remove
+		);
+		if (added.length + removed.length > 0) {
+			await touchGroup(tx, id);
+			await recordEvent(tx, {
+				action: 'access_group.members.updated',
+				...audited,
+				meta: { name, slug: group.slug, added, removed }
+			});
+		}
+		return 'ok';
+	});
 }
 
 /**
@@ -210,28 +308,42 @@ export async function existingDocumentIds(db: Db, ids: readonly string[]): Promi
 export async function reorderGroups(
 	db: Db,
 	ids: readonly string[],
-	expected?: readonly string[]
+	expected: readonly string[] | undefined,
+	by: StaffAct
 ): Promise<'done' | 'unchanged' | 'stale' | 'mismatch'> {
-	await db
-		.select({ id: accessGroup.id })
-		.from(accessGroup)
-		.orderBy(asc(accessGroup.id))
-		.for('no key update');
-	const order = (
-		await db
+	return db.transaction(async (tx) => {
+		await tx
 			.select({ id: accessGroup.id })
 			.from(accessGroup)
-			.orderBy(asc(accessGroup.position), asc(accessGroup.slug))
-	).map((row) => row.id);
-	if (expected && (expected.length !== order.length || expected.some((id, i) => order[i] !== id))) {
-		return 'stale';
-	}
-	const every = new Set(order);
-	if (ids.length !== every.size || new Set(ids).size !== ids.length) return 'mismatch';
-	if (!ids.every((id) => every.has(id))) return 'mismatch';
-	if (ids.every((id, i) => order[i] === id)) return 'unchanged';
-	await writeOrder(db, accessGroup, ids);
-	return 'done';
+			.orderBy(asc(accessGroup.id))
+			.for('no key update');
+		const order = (
+			await tx
+				.select({ id: accessGroup.id })
+				.from(accessGroup)
+				.orderBy(asc(accessGroup.position), asc(accessGroup.slug))
+		).map((row) => row.id);
+		if (
+			expected &&
+			(expected.length !== order.length || expected.some((id, i) => order[i] !== id))
+		) {
+			return 'stale';
+		}
+		const every = new Set(order);
+		if (ids.length !== every.size || new Set(ids).size !== ids.length) return 'mismatch';
+		if (!ids.every((id) => every.has(id))) return 'mismatch';
+		if (ids.every((id, i) => order[i] === id)) return 'unchanged';
+		await writeOrder(tx, accessGroup, ids);
+		await recordEvent(tx, {
+			action: 'access_group.reordered',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_group',
+			ip: by.ip,
+			ua: by.ua,
+			meta: { ids }
+		});
+		return 'done';
+	});
 }
 
 /** `running`: neither ended nor waiting on an acceptance, so its holder reads what the group holds. */
@@ -250,13 +362,34 @@ export async function groupGrantCounts(
 }
 
 /** Postgres reports an explicit ON DELETE RESTRICT as 23001 and NO ACTION as 23503. */
-export async function deleteGroup(db: Db, id: string): Promise<boolean> {
+export async function deleteGroup(db: Db, id: string, by: StaffAct): Promise<boolean> {
 	try {
-		const deleted = await db
-			.delete(accessGroup)
-			.where(eq(accessGroup.id, id))
-			.returning({ id: accessGroup.id });
-		return deleted.length > 0;
+		return await db.transaction(async (tx) => {
+			const group = await getGroup(tx, id);
+			if (!group) return false;
+
+			// Decided by the delete: two concurrent ones both read the group.
+			const deleted = await tx
+				.delete(accessGroup)
+				.where(eq(accessGroup.id, id))
+				.returning({ id: accessGroup.id });
+			if (deleted.length === 0) return false;
+
+			await recordEvent(tx, {
+				action: 'access_group.deleted',
+				actor: { type: 'staff', id: by.staffId },
+				subjectType: 'access_group',
+				subjectId: id,
+				ip: by.ip,
+				ua: by.ua,
+				meta: {
+					name: auditName(group.names),
+					slug: group.slug,
+					documentCount: group.documentCount
+				}
+			});
+			return true;
+		});
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {

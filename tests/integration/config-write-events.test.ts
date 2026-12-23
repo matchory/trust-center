@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { PNG_1PX } from '../helpers/images';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { SeededRows, seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
+import { BY, SeededRows, seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
 
 const audit = vi.hoisted(() => ({ fails: false }));
 vi.mock('../../src/lib/server/audit/index', async (importOriginal) => {
@@ -112,11 +112,11 @@ async function post(actions: unknown, name: string, fields: Fields = {}, id?: st
 const newLabel = async () => {
 	const { db, labels } = await modules();
 	const key = `l-${mark}-${randomUUID().slice(0, 6)}`;
-	return { key, id: await labels.createLabel(db, { key, name: key, description: null }) };
+	return { key, id: await labels.createLabel(db, { key, name: key, description: null }, BY) };
 };
 const newGroup = async () => {
 	const { db, groups } = await modules();
-	return groups.createGroup(db, { slug: `g-${mark}-${randomUUID().slice(0, 6)}` });
+	return groups.createGroup(db, { slug: `g-${mark}-${randomUUID().slice(0, 6)}` }, BY);
 };
 const ruleFields = (pattern: string) => ({
 	pattern,
@@ -127,7 +127,7 @@ const ruleFields = (pattern: string) => ({
 });
 const newRule = async () => {
 	const { db, rules } = await modules();
-	return rules.createRule(db, rules.ruleSchema.parse({ ...ruleFields(domain()), tiers: [] }));
+	return rules.createRule(db, rules.ruleSchema.parse({ ...ruleFields(domain()), tiers: [] }), BY);
 };
 const domain = () => `${randomUUID().slice(0, 6)}-${mark}.example`;
 
@@ -184,6 +184,32 @@ const WRITES: Write[] = [
 			const { actions } = await import('../../src/routes/(admin)/admin/labels/+page.server');
 			const { id } = await newLabel();
 			return { act: () => post(actions, 'delete', { id }), state: () => row('label', id) };
+		}
+	},
+	{
+		name: 'creating a document group',
+		make: async () => {
+			const { db, schema } = await modules();
+			const { actions } = await import('../../src/routes/(admin)/admin/groups/+page.server');
+			const name = `g-${mark}-neu`;
+			return {
+				act: () => post(actions, 'create', { 'name.de': name }),
+				state: () => db.select().from(schema.accessGroup).where(eq(schema.accessGroup.slug, name))
+			};
+		}
+	},
+	{
+		name: 'saving a document group',
+		make: async () => {
+			const { db, groups } = await modules();
+			const { actions } =
+				await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
+			const id = await newGroup();
+			const expectedUpdatedAt = (await groups.getGroup(db, id))!.updatedAt.toISOString();
+			return {
+				act: () => post(actions, 'save', { expectedUpdatedAt, 'name.de': 'Neu' }, id),
+				state: () => groups.getGroup(db, id)
+			};
 		}
 	},
 	{

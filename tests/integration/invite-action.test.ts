@@ -319,13 +319,12 @@ describe('the invitation form', () => {
 
 	it('names a missing standard agreement, not an empty scope, for one address too', async () => {
 		const { db } = await dbModules();
-		const { defaultTemplateId, setDefaultTemplateId } =
-			await import('../../src/lib/server/nda/settings');
-		const before = await defaultTemplateId(db);
+		const { defaultTemplateSetting } = await import('../../src/lib/server/nda/settings');
+		const before = await defaultTemplateSetting.get(db);
 		const documentId = await nameableDocument('nda');
 		const staffId = await staffMember();
 		try {
-			await setDefaultTemplateId(db, null);
+			await defaultTemplateSetting.set(db, null);
 			const refused = await post(staffId, undefined, (form) => {
 				form.set('addresses', addresses(1));
 				form.set('documentIds', documentId);
@@ -335,34 +334,30 @@ describe('the invitation form', () => {
 				data: { field: 'scope', message: 'no_default' }
 			});
 		} finally {
-			await setDefaultTemplateId(db, before);
+			await defaultTemplateSetting.set(db, before);
 		}
 	});
 
-	it('reports one invitation whose mail was not queued, and keeps its cost', async () => {
+	it('invites nobody when the mail cannot be queued, and gives back its cost', async () => {
 		const queue = await import('../../src/lib/server/mail/queue');
 		const failing = vi.spyOn(queue, 'enqueueEmail').mockRejectedValue(new Error('queue down'));
-		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 		const { db, schema } = await dbModules();
 		const documentId = await nameableDocument('request');
 		const staffId = await staffMember();
 		const email = addresses(1);
 		try {
-			const answer = await post(staffId, undefined, (form) => {
-				form.set('addresses', email);
-				form.set('documentIds', documentId);
-			});
-			expect(answer).toEqual({ invited: [{ email, status: 'invited', mailQueued: false }] });
-			expect(await counted(staffId)).toBe(1);
-			const [person] = await db
-				.select({ id: schema.requester.id })
-				.from(schema.requester)
-				.where(eq(schema.requester.email, email));
-			requesterIds.push(person!.id);
-			expect(logged).toHaveBeenCalled();
+			await expect(
+				post(staffId, undefined, (form) => {
+					form.set('addresses', email);
+					form.set('documentIds', documentId);
+				})
+			).rejects.toThrow('queue down');
+			expect(await counted(staffId)).toBe(0);
+			expect(
+				await db.select().from(schema.requester).where(eq(schema.requester.email, email))
+			).toEqual([]);
 		} finally {
 			failing.mockRestore();
-			logged.mockRestore();
 		}
 	});
 });

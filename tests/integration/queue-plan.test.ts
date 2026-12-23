@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { listRequestsForAdmin, statusesForSegment } from '../../src/lib/server/access/requests';
+import { listRequestsForAdmin, statusesForSegment } from '../../src/lib/server/access/queue';
 import { schema, type Db } from '../../src/lib/server/db';
 
 /** The emitted SQL, not a copy: a partial index whose predicate drifts is silently unused. */

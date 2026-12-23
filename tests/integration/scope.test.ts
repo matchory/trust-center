@@ -20,12 +20,14 @@ import {
 	accessRule,
 	requester
 } from '../../src/lib/server/db/schema';
-import { seedGrant, seedRequest, seedRequester, seedRule } from '../setup/fixtures';
+import { BY, seedGrant, seedRequest, seedRequester, seedRule } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 let db: Db;
 let close: () => Promise<void>;
 
 beforeAll(() => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -71,7 +73,7 @@ describe('scope sets', () => {
 
 	it('round-trips a grant group set', async () => {
 		const grantId = await seedGrant(db);
-		const groupId = await createGroup(db, { slug: 'customer', position: 0 });
+		const groupId = await createGroup(db, { slug: 'customer', position: 0 }, BY);
 		await setGrantGroups(db, grantId, [groupId]);
 		expect(await grantGroups(db, grantId)).toEqual([groupId]);
 	});

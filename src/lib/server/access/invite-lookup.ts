@@ -3,7 +3,7 @@ import { requester } from '../db/schema';
 import { domainOf } from '../identity/requester';
 import { ruleMatchedDomains } from '../nda/acceptance';
 import type { Db } from '../db';
-import type { Invitee } from './requests';
+import type { Invitee } from './invite';
 
 export const INVITEE_SEARCH_MIN = 2;
 const INVITEE_SEARCH_LIMIT = 8;

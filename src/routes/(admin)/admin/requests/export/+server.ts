@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { parseRequestSegment } from '#lib/admin-types.ts';
-import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/requests.ts';
+import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/queue.ts';
 import { redirectForeignNavigation } from '#lib/server/admin/guard.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { csvRow } from '#lib/server/csv.ts';

@@ -70,7 +70,7 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   covers.
 
 - **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
-  waiver is a choice on the decision (`src/lib/server/access/requests.ts`); a live grant that owes
+  waiver is a choice on the decision (`src/lib/server/access/decide.ts`); a live grant that owes
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
   request.
 

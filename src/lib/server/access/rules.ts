@@ -1,6 +1,7 @@
 import { asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '../../access-types';
+import { recordEvent, type StaffAct } from '../audit';
 import { groupByKey } from '../collections';
 import { accessRule, accessRuleTier } from '../db/schema';
 import { honouredTiers, ruleTiers, setRuleTiers } from './scope';
@@ -227,7 +228,20 @@ function toAdminRow(row: typeof accessRule.$inferSelect, tiers: ScopeTier[]): Ad
 	};
 }
 
-export async function createRule(db: Db, input: RuleInput): Promise<string> {
+// Named fields, and the note only by its length: `meta` is published verbatim and can never be
+// redacted, and the note is free text.
+function ruleAuditMeta(rule: RuleInput): Record<string, unknown> {
+	return {
+		pattern: rule.pattern,
+		action: rule.action,
+		tiers: rule.tiers,
+		priority: rule.priority,
+		requiredLabelId: rule.requiredLabelId,
+		noteLength: rule.note?.length ?? 0
+	};
+}
+
+export async function createRule(db: Db, input: RuleInput, by: StaffAct): Promise<string> {
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.insert(accessRule)
@@ -243,11 +257,25 @@ export async function createRule(db: Db, input: RuleInput): Promise<string> {
 		if (!row) throw new Error('failed to create rule');
 
 		await setRuleTiers(tx, row.id, input.tiers);
+		await recordEvent(tx, {
+			action: 'access_rule.created',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_rule',
+			subjectId: row.id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: ruleAuditMeta(input)
+		});
 		return row.id;
 	});
 }
 
-export async function updateRule(db: Db, id: string, input: RuleInput): Promise<boolean> {
+export async function updateRule(
+	db: Db,
+	id: string,
+	input: RuleInput,
+	by: StaffAct
+): Promise<boolean> {
 	return db.transaction(async (tx) => {
 		const changed = await tx
 			.update(accessRule)
@@ -263,14 +291,40 @@ export async function updateRule(db: Db, id: string, input: RuleInput): Promise<
 		if (changed.length === 0) return false;
 
 		await setRuleTiers(tx, id, input.tiers);
+		await recordEvent(tx, {
+			action: 'access_rule.updated',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_rule',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: ruleAuditMeta(input)
+		});
 		return true;
 	});
 }
 
-export async function deleteRule(db: Db, id: string): Promise<boolean> {
-	const deleted = await db
-		.delete(accessRule)
-		.where(eq(accessRule.id, id))
-		.returning({ id: accessRule.id });
-	return deleted.length > 0;
+export async function deleteRule(db: Db, id: string, by: StaffAct): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const rule = await getRule(tx, id);
+		if (!rule) return false;
+
+		// Decided by the delete: two concurrent ones both read the rule.
+		const deleted = await tx
+			.delete(accessRule)
+			.where(eq(accessRule.id, id))
+			.returning({ id: accessRule.id });
+		if (deleted.length === 0) return false;
+
+		await recordEvent(tx, {
+			action: 'access_rule.deleted',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_rule',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: ruleAuditMeta(rule)
+		});
+		return true;
+	});
 }

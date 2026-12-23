@@ -1,5 +1,6 @@
 import { asc, count, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
+import { recordEvent, type StaffAct } from '../audit';
 import { LABEL_DESCRIPTION_MAX } from '../../admin/labels';
 import { accessRule, domainLabel, label } from '../db/schema';
 import { pgErrorCode } from '../db/errors';
@@ -67,15 +68,28 @@ export async function listLabels(db: Db): Promise<LabelRow[]> {
 
 export async function createLabel(
 	db: Db,
-	input: Omit<LabelInput, 'name'> & { name?: string }
+	input: Omit<LabelInput, 'name'> & { name?: string },
+	by: StaffAct
 ): Promise<string> {
-	const [row] = await db
-		.insert(label)
-		.values({ ...input, name: input.name ?? input.key })
-		.returning({ id: label.id });
-	if (!row) throw new Error('failed to create label');
+	const name = input.name ?? input.key;
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.insert(label)
+			.values({ ...input, name })
+			.returning({ id: label.id });
+		if (!row) throw new Error('failed to create label');
 
-	return row.id;
+		await recordEvent(tx, {
+			action: 'label.created',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'label',
+			subjectId: row.id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: { key: input.key, name }
+		});
+		return row.id;
+	});
 }
 
 const DERIVED_KEY_ATTEMPTS = 5;
@@ -86,14 +100,15 @@ const DERIVED_KEY_ATTEMPTS = 5;
  */
 export async function createLabelFromName(
 	db: Db,
-	input: LabelInput
+	input: LabelInput,
+	by: StaffAct
 ): Promise<{ id: string; key: string }> {
 	// Room for a `-N` suffix.
 	const base = input.key.slice(0, LABEL_KEY_MAX - 3).replace(/-+$/, '');
 	for (let attempt = 1; ; attempt++) {
 		const key = await freeSlug(db, label.key, base);
 		try {
-			return { id: await db.transaction((tx) => createLabel(tx, { ...input, key })), key };
+			return { id: await db.transaction((tx) => createLabel(tx, { ...input, key }, by)), key };
 		} catch (cause) {
 			if (pgErrorCode(cause) !== '23505' || attempt === DERIVED_KEY_ATTEMPTS) throw cause;
 		}
@@ -131,30 +146,54 @@ export async function updateLabel(
 	db: Db,
 	id: string,
 	input: z.output<typeof labelUpdateSchema>,
-	loaded: { name: string; description: string | null }
-): Promise<LabelRow | 'missing' | 'stale' | 'unchanged'> {
-	const [row] = await db.select().from(label).where(eq(label.id, id)).for('update');
-	if (!row) return 'missing';
-	if (
-		asPosted(row.name) !== asPosted(loaded.name) ||
-		asPosted(row.description) !== asPosted(loaded.description)
-	) {
-		return 'stale';
-	}
-	if (
-		asPosted(row.name) === asPosted(input.name) &&
-		asPosted(row.description) === asPosted(input.description)
-	) {
-		return 'unchanged';
-	}
-	await db.update(label).set(input).where(eq(label.id, id));
-	return { ...row, ...input };
+	loaded: { name: string; description: string | null },
+	by: StaffAct
+): Promise<'saved' | 'missing' | 'stale'> {
+	return db.transaction(async (tx) => {
+		const [row] = await tx.select().from(label).where(eq(label.id, id)).for('update');
+		if (!row) return 'missing';
+		if (
+			asPosted(row.name) !== asPosted(loaded.name) ||
+			asPosted(row.description) !== asPosted(loaded.description)
+		) {
+			return 'stale';
+		}
+		if (
+			asPosted(row.name) === asPosted(input.name) &&
+			asPosted(row.description) === asPosted(input.description)
+		) {
+			return 'saved';
+		}
+		await tx.update(label).set(input).where(eq(label.id, id));
+		await recordEvent(tx, {
+			action: 'label.updated',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'label',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: { key: row.key, name: input.name }
+		});
+		return 'saved';
+	});
 }
 
-export async function deleteLabel(db: Db, id: string): Promise<boolean> {
+export async function deleteLabel(db: Db, id: string, by: StaffAct): Promise<boolean> {
 	try {
-		const deleted = await db.delete(label).where(eq(label.id, id)).returning({ id: label.id });
-		return deleted.length > 0;
+		return await db.transaction(async (tx) => {
+			const deleted = await tx.delete(label).where(eq(label.id, id)).returning({ id: label.id });
+			if (deleted.length === 0) return false;
+
+			await recordEvent(tx, {
+				action: 'label.deleted',
+				actor: { type: 'staff', id: by.staffId },
+				subjectType: 'label',
+				subjectId: id,
+				ip: by.ip,
+				ua: by.ua
+			});
+			return true;
+		});
 	} catch (cause) {
 		const code = pgErrorCode(cause);
 		if (code === '23001' || code === '23503') {

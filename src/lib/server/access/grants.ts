@@ -12,14 +12,16 @@ import {
 	document,
 	documentFile,
 	documentGroup,
-	requester,
-	setting
+	requester
 } from '../db/schema';
+import { recordEvent, type StaffAct } from '../audit';
 import { groupByKey } from '../collections';
 import { validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom, proposeRequirements } from '../nda/requirements';
-import { acceptanceScope, defaultTemplateId } from '../nda/settings';
+import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings';
 import { signableAgreements } from '../nda/templates';
+import { getConfig } from '../config';
+import { defineSetting } from '../settings';
 import {
 	grantGroups,
 	grantTiers,
@@ -217,7 +219,7 @@ async function currentRequirements(
 	rows: readonly ConferredRow[]
 ): Promise<{ required: Map<string, string[]>; unresolvable: Set<string>; waived: Set<string> }> {
 	const [defaultTemplate, waivers] = await Promise.all([
-		defaultTemplateId(db),
+		defaultTemplateSetting.get(db),
 		db
 			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
 			.from(accessGrantNda)
@@ -342,7 +344,7 @@ async function applyGate(
 
 	const [{ required, unresolvable, waived }, scope, people] = await Promise.all([
 		currentRequirements(db, rows),
-		acceptanceScope(db),
+		acceptanceScopeSetting.get(db),
 		db
 			.select({ id: requester.id, companyDomain: requester.companyDomain })
 			.from(requester)
@@ -527,7 +529,7 @@ export async function agreementOwed(
 	);
 	if ([...owed.values()].some((grant) => grant.owed.includes(templateId))) return true;
 
-	const defaultTemplate = await defaultTemplateId(db);
+	const defaultTemplate = await defaultTemplateSetting.get(db);
 	const open = await db
 		.select({ id: accessRequest.id })
 		.from(accessRequest)
@@ -571,23 +573,35 @@ export async function mayDownload(
 	return (await grantedDocuments(db, requesterId, { ...options, documentId })).length > 0;
 }
 
-/** Whether this call revoked it, so a second submit records no event. */
-export async function revokeGrant(db: Db, grantId: string, staffUserId: string): Promise<boolean> {
-	// The predicates keep a second submit or a stale form from rewriting how a grant ended.
-	const revoked = await db
-		.update(accessGrant)
-		.set({ revokedAt: new Date(), revokedByStaffId: staffUserId })
-		.where(
-			and(
-				eq(accessGrant.id, grantId),
-				isNull(accessGrant.revokedAt),
-				isNull(accessGrant.closedAt),
-				or(isNull(accessGrant.expiresAt), gt(accessGrant.expiresAt, sql`now()`))
+/** Whether this call revoked it; a second submit records no event. */
+export async function revokeGrant(db: Db, grantId: string, by: StaffAct): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		// The predicates keep a second submit or a stale form from rewriting how a grant ended.
+		const revoked = await tx
+			.update(accessGrant)
+			.set({ revokedAt: new Date(), revokedByStaffId: by.staffId })
+			.where(
+				and(
+					eq(accessGrant.id, grantId),
+					isNull(accessGrant.revokedAt),
+					isNull(accessGrant.closedAt),
+					or(isNull(accessGrant.expiresAt), gt(accessGrant.expiresAt, sql`now()`))
+				)
 			)
-		)
-		.returning({ id: accessGrant.id });
+			.returning({ id: accessGrant.id });
+		if (revoked.length === 0) return false;
 
-	return revoked.length > 0;
+		// No requester personal data in meta: erasure cannot reach it.
+		await recordEvent(tx, {
+			action: 'access_grant.revoked',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_grant',
+			subjectId: grantId,
+			ip: by.ip,
+			ua: by.ua
+		});
+		return true;
+	});
 }
 
 export interface AdminGrantRow {
@@ -639,23 +653,24 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 
 	if (rows.length === 0) return [];
 
-	const ids = rows.map((row) => row.id);
+	// One array parameter: Postgres refuses more than 65,535.
+	const ids = sql`ANY(${sql.param(rows.map((row) => row.id))}::uuid[])`;
 
 	const [counts, tierRows, groupRows] = await Promise.all([
 		db
 			.select({ grantId: accessGrantDocument.grantId, count: sql<number>`count(*)::int` })
 			.from(accessGrantDocument)
-			.where(inArray(accessGrantDocument.grantId, ids))
+			.where(sql`${accessGrantDocument.grantId} = ${ids}`)
 			.groupBy(accessGrantDocument.grantId),
 		db
 			.select({ grantId: accessGrantTier.grantId, tier: accessGrantTier.tier })
 			.from(accessGrantTier)
-			.where(inArray(accessGrantTier.grantId, ids))
+			.where(sql`${accessGrantTier.grantId} = ${ids}`)
 			.orderBy(asc(accessGrantTier.tier)),
 		db
 			.select({ grantId: accessGrantGroup.grantId, groupId: accessGrantGroup.groupId })
 			.from(accessGrantGroup)
-			.where(inArray(accessGrantGroup.grantId, ids))
+			.where(sql`${accessGrantGroup.grantId} = ${ids}`)
 	]);
 
 	const countByGrant = new Map(counts.map((row) => [row.grantId, row.count]));
@@ -722,27 +737,8 @@ export async function getGrantForAdmin(
 	};
 }
 
-export const GRANT_DEFAULT_DAYS_SETTING_KEY = 'access.grant_default_days';
-
-const grantDays = z.number().int().positive().max(3650);
-
-export async function defaultGrantDays(db: Db, fallback: number): Promise<number> {
-	const [row] = await db
-		.select()
-		.from(setting)
-		.where(eq(setting.key, GRANT_DEFAULT_DAYS_SETTING_KEY))
-		.limit(1);
-
-	const parsed = grantDays.safeParse(row?.value);
-	return parsed.success ? parsed.data : fallback;
-}
-
-export async function setDefaultGrantDays(db: Db, days: number): Promise<void> {
-	await db
-		.insert(setting)
-		.values({ key: GRANT_DEFAULT_DAYS_SETTING_KEY, value: grantDays.parse(days) })
-		.onConflictDoUpdate({
-			target: setting.key,
-			set: { value: grantDays.parse(days), updatedAt: new Date() }
-		});
-}
+export const grantDefaultDaysSetting = defineSetting<number>(
+	'access.grant_default_days',
+	z.number().int().positive().max(3650),
+	() => getConfig().accessGrantDefaultDays
+);

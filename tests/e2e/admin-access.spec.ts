@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { eq, like } from 'drizzle-orm';
-import { createGrant, GRANT_DEFAULT_DAYS_SETTING_KEY } from '../../src/lib/server/access/grants';
+import { createGrant, grantDefaultDaysSetting } from '../../src/lib/server/access/grants';
 import { createRule } from '../../src/lib/server/access/rules';
 import { ruleTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, accessRule, requester, setting } from '../../src/lib/server/db/schema';
 import AxeBuilder from '@axe-core/playwright';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
-import { seedDocument } from '../setup/fixtures';
+import { BY, seedDocument } from '../setup/fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -25,7 +25,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
 	await db.delete(accessRule).where(like(accessRule.pattern, '%.e2e-rule.example'));
 	// A global setting: every other spec shares it.
-	await db.delete(setting).where(eq(setting.key, GRANT_DEFAULT_DAYS_SETTING_KEY));
+	await db.delete(setting).where(eq(setting.key, grantDefaultDaysSetting.key));
 	await closeDb();
 });
 
@@ -83,14 +83,18 @@ test('a new rule appears in the list and is stored as written', async ({ page })
 
 test('deleting a rule says which requests it stops deciding, then deletes it', async ({ page }) => {
 	const pattern = `${randomUUID().slice(0, 8)}.e2e-rule.example`;
-	const id = await createRule(db, {
-		pattern,
-		action: 'review',
-		tiers: [],
-		priority: 100,
-		requiredLabelId: null,
-		note: null
-	});
+	const id = await createRule(
+		db,
+		{
+			pattern,
+			action: 'review',
+			tiers: [],
+			priority: 100,
+			requiredLabelId: null,
+			note: null
+		},
+		BY
+	);
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/de/admin/rules/${id}`);

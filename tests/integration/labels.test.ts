@@ -6,7 +6,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { patternMatches } from '../../src/lib/server/access/rules';
 import { rejectionCause } from '../helpers/db';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
-import { seedStaff } from '../setup/fixtures';
+import { BY, seedStaff } from '../setup/fixtures';
 import {
 	createLabel,
 	createLabelFromName,
@@ -48,7 +48,7 @@ async function seedLabel(key = `k-${randomUUID().slice(0, 8)}`): Promise<string>
 }
 
 async function newLabel(input: { key: string; description: string | null }): Promise<string> {
-	const id = await createLabel(db, input);
+	const id = await createLabel(db, input, BY);
 	createdLabelIds.push(id);
 	return id;
 }
@@ -84,13 +84,13 @@ it('takes the next free key when another create wins the one made from the name'
 	let inserted!: () => void;
 	const isInserted = new Promise<void>((resolve) => (inserted = resolve));
 	const other = db.transaction(async (tx) => {
-		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }));
+		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }, BY));
 		inserted();
 		await released;
 	});
 	await isInserted;
 
-	const mine = createLabelFromName(db, { key, name: 'Mine', description: null });
+	const mine = createLabelFromName(db, { key, name: 'Mine', description: null }, BY);
 	try {
 		await expect
 			.poll(async () => {
@@ -117,7 +117,7 @@ it('retries inside a caller’s transaction, which stays usable and commits', as
 	let inserted!: () => void;
 	const isInserted = new Promise<void>((resolve) => (inserted = resolve));
 	const other = db.transaction(async (tx) => {
-		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }));
+		createdLabelIds.push(await createLabel(tx, { key, name: 'Theirs', description: null }, BY));
 		inserted();
 		await released;
 	});
@@ -125,10 +125,12 @@ it('retries inside a caller’s transaction, which stays usable and commits', as
 
 	const alsoKey = `also-${randomUUID().slice(0, 8)}`;
 	const outer = db.transaction(async (tx) => {
-		const created = await createLabelFromName(tx, { key, name: 'Mine', description: null });
+		const created = await createLabelFromName(tx, { key, name: 'Mine', description: null }, BY);
 		createdLabelIds.push(created.id);
 		// Fails as "current transaction is aborted" if the refused insert outgrew its savepoint.
-		createdLabelIds.push(await createLabel(tx, { key: alsoKey, name: 'Also', description: null }));
+		createdLabelIds.push(
+			await createLabel(tx, { key: alsoKey, name: 'Also', description: null }, BY)
+		);
 		return created;
 	});
 	try {
@@ -223,7 +225,7 @@ describe('label store', () => {
 		});
 		await seedRule(id);
 
-		await expect(deleteLabel(db, id)).rejects.toBeInstanceOf(LabelInUse);
+		await expect(deleteLabel(db, id, BY)).rejects.toBeInstanceOf(LabelInUse);
 	});
 
 	it('deletes a label nothing references', async () => {
@@ -232,13 +234,13 @@ describe('label store', () => {
 			description: null
 		});
 
-		expect(await deleteLabel(db, id)).toBe(true);
+		expect(await deleteLabel(db, id, BY)).toBe(true);
 
 		expect(await db.select().from(label).where(eq(label.id, id))).toHaveLength(0);
 	});
 
 	it('reports that nothing was deleted for an id that is already gone', async () => {
-		expect(await deleteLabel(db, randomUUID())).toBe(false);
+		expect(await deleteLabel(db, randomUUID(), BY)).toBe(false);
 	});
 });
 

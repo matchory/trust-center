@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-	decideRequest,
-	DecisionRejected,
-	submitRequest
-} from '../../src/lib/server/access/requests';
+import { decideRequest, DecisionRejected } from '../../src/lib/server/access/decide';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { grantGroups, grantTiers } from '../../src/lib/server/access/scope';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { grantRequirements } from '../../src/lib/server/nda/requirements';
-import { defaultTemplateId, setDefaultTemplateId } from '../../src/lib/server/nda/settings';
+import { defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -24,10 +21,13 @@ import {
 	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { seedAgreement } from '../setup/fixtures';
+import { BY, seedAgreement } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 let docA: string;
 let docB: string;
 let ndaDoc: string;
@@ -41,9 +41,11 @@ const DEFAULT_TTL_DAYS = 30;
 const LOCALES = ['de', 'en'];
 
 beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	const [category] = await db
 		.insert(documentCategory)
@@ -82,6 +84,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	// Grants first: `access_grant_nda` is RESTRICT, so one left fails a later file's cleanup.
 	const people = await db
 		.select({ id: accessRequest.requesterId })
@@ -109,7 +112,7 @@ async function pendingRequest(): Promise<string> {
 		documentIds: [docA, docB],
 		tiers: [],
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 
 	requestIds.push(requestId);
@@ -118,8 +121,7 @@ async function pendingRequest(): Promise<string> {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'de',
-		grantTtlDays: DEFAULT_TTL_DAYS
+		locale: 'de'
 	});
 
 	if (!outcome.ok || outcome.status !== 'pending') {
@@ -137,20 +139,18 @@ describe('decideRequest', () => {
 	it('approves with the staff-chosen scope, not the requested one', async () => {
 		const requestId = await pendingRequest();
 
-		const { status, grantId } = await decideRequest(db, {
+		const { status, grantId } = (await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'approve',
 			documentIds: [docA],
 			tiers: [],
 			groupIds: [],
 			termDays: DEFAULT_TTL_DAYS,
 			reason: null,
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
-		});
+			requirements: []
+		}))!;
 
 		expect(status).toBe('approved');
 
@@ -175,17 +175,15 @@ describe('decideRequest', () => {
 
 		await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'approve',
 			documentIds: [docA],
 			tiers: [],
 			groupIds: [],
 			termDays: DEFAULT_TTL_DAYS,
 			reason: null,
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
+			requirements: []
 		});
 
 		const [grant] = await grantsFor(requestId);
@@ -200,17 +198,15 @@ describe('decideRequest', () => {
 
 		await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'approve',
 			documentIds: [],
 			tiers: ['request'],
 			groupIds: [],
 			termDays: 7,
 			reason: null,
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
+			requirements: []
 		});
 
 		const [grant] = await grantsFor(requestId);
@@ -225,20 +221,18 @@ describe('decideRequest', () => {
 	it('denies with a reason and creates no grant', async () => {
 		const requestId = await pendingRequest();
 
-		const { status } = await decideRequest(db, {
+		const { status } = (await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'deny',
 			documentIds: [],
 			tiers: [],
 			groupIds: [],
 			termDays: DEFAULT_TTL_DAYS,
 			reason: 'Not a customer',
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
-		});
+			requirements: []
+		}))!;
 
 		expect(status).toBe('denied');
 
@@ -251,20 +245,18 @@ describe('decideRequest', () => {
 	it('leaves an info request undecided and creates no grant', async () => {
 		const requestId = await pendingRequest();
 
-		const { status } = await decideRequest(db, {
+		const { status } = (await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'request_info',
 			documentIds: [],
 			tiers: [],
 			groupIds: [],
 			termDays: DEFAULT_TTL_DAYS,
 			reason: 'Which entity are you contracting through?',
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
-		});
+			requirements: []
+		}))!;
 
 		expect(status).toBe('info_requested');
 
@@ -279,17 +271,15 @@ describe('decideRequest', () => {
 		const approve = () =>
 			decideRequest(db, {
 				requestId,
-				staffUserId: staffId,
+				staff: { id: staffId },
+				origin: {},
 				decision: 'approve',
 				documentIds: [docA],
 				tiers: [],
 				groupIds: [],
 				termDays: DEFAULT_TTL_DAYS,
 				reason: null,
-				requirements: [],
-				acceptanceDueDays: 14,
-				locales: LOCALES,
-				acceptanceScope: 'person'
+				requirements: []
 			});
 
 		await approve();
@@ -299,31 +289,29 @@ describe('decideRequest', () => {
 	});
 
 	it('approves a decision naming an NDA-tier document, waiting on the default agreement', async () => {
-		const previous = await defaultTemplateId(db);
+		const previous = await defaultTemplateSetting.get(db);
 		const { templateId } = await seedAgreement(db, {
 			slug: `dec-nda-${randomUUID().slice(0, 8)}`,
 			locales: LOCALES
 		});
 		templateIds.push(templateId);
-		await setDefaultTemplateId(db, templateId);
+		await defaultTemplateSetting.set(db, templateId);
 
 		try {
 			const requestId = await pendingRequest();
 
-			const { grantId } = await decideRequest(db, {
+			const { grantId } = (await decideRequest(db, {
 				requestId,
-				staffUserId: staffId,
+				staff: { id: staffId },
+				origin: {},
 				decision: 'approve',
 				documentIds: [docA, ndaDoc],
 				tiers: [],
 				groupIds: [],
 				termDays: DEFAULT_TTL_DAYS,
 				reason: null,
-				requirements: [],
-				acceptanceDueDays: 14,
-				locales: LOCALES,
-				acceptanceScope: 'person'
-			});
+				requirements: []
+			}))!;
 
 			const [grant] = await grantsFor(requestId);
 			expect(grant?.expiresAt).toBeNull();
@@ -332,29 +320,27 @@ describe('decideRequest', () => {
 				{ templateId, disposition: 'required' }
 			]);
 		} finally {
-			await setDefaultTemplateId(db, previous);
+			await defaultTemplateSetting.set(db, previous);
 		}
 	});
 
 	it('grants the staff-chosen scope, not the requested one', async () => {
 		const requestId = await pendingRequest();
-		const groupId = await createGroup(db, { slug: `customer-${randomUUID()}`, position: 0 });
+		const groupId = await createGroup(db, { slug: `customer-${randomUUID()}`, position: 0 }, BY);
 		groupIds.push(groupId);
 
-		const { grantId } = await decideRequest(db, {
+		const { grantId } = (await decideRequest(db, {
 			requestId,
-			staffUserId: staffId,
+			staff: { id: staffId },
+			origin: {},
 			decision: 'approve',
 			documentIds: [],
 			tiers: [],
 			groupIds: [groupId],
 			termDays: 30,
 			reason: null,
-			requirements: [],
-			acceptanceDueDays: 14,
-			locales: LOCALES,
-			acceptanceScope: 'person'
-		});
+			requirements: []
+		}))!;
 
 		expect(await grantTiers(db, grantId!)).toEqual([]);
 		expect(await grantGroups(db, grantId!)).toEqual([groupId]);
@@ -366,17 +352,15 @@ describe('decideRequest', () => {
 		await expect(
 			decideRequest(db, {
 				requestId,
-				staffUserId: staffId,
+				staff: { id: staffId },
+				origin: {},
 				decision: 'approve',
 				documentIds: [],
 				tiers: [],
 				groupIds: [],
 				termDays: DEFAULT_TTL_DAYS,
 				reason: null,
-				requirements: [],
-				acceptanceDueDays: 14,
-				locales: LOCALES,
-				acceptanceScope: 'person'
+				requirements: []
 			})
 		).rejects.toBeInstanceOf(DecisionRejected);
 	});

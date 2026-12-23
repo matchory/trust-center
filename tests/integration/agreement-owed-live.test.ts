@@ -39,12 +39,7 @@ import {
 	sendAcceptanceReminders,
 	sendExpiryReminders
 } from '../../src/lib/server/access/expiry';
-import {
-	acceptanceScope,
-	defaultTemplateId,
-	setAcceptanceScope,
-	setDefaultTemplateId
-} from '../../src/lib/server/nda/settings';
+import { acceptanceScopeSetting, defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import {
 	createVersion,
 	publishVersion,
@@ -52,6 +47,7 @@ import {
 	setVersionBody
 } from '../../src/lib/server/nda/templates';
 import {
+	BY,
 	seedAgreement,
 	seedDocument,
 	seedDocumentFile,
@@ -62,6 +58,7 @@ import {
 	seedRule,
 	seedStaff
 } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 const LOCALES = ['de', 'en'];
 const options = { locales: LOCALES };
@@ -80,6 +77,7 @@ const created = {
 };
 
 beforeAll(() => {
+	useTestConfig();
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
 });
 
@@ -141,11 +139,15 @@ async function world(
 	created.requesters.push(requesterId);
 	const documentId = await seedDocument(db, { slug: `live-doc-${short()}`, tier: 'request' });
 	created.documents.push(documentId);
-	const groupId = await createGroup(db, {
-		slug: `live-${short()}`,
-		position: 0,
-		ndaTemplateId: templateId
-	});
+	const groupId = await createGroup(
+		db,
+		{
+			slug: `live-${short()}`,
+			position: 0,
+			ndaTemplateId: templateId
+		},
+		BY
+	);
 	created.groups.push(groupId);
 	await setDocumentGroups(db, documentId, [groupId]);
 
@@ -259,7 +261,11 @@ describe('the badge of a running grant one of whose agreements cannot be shown',
 	async function alsoCovers(grantId: string, templateId: string | null) {
 		const documentId = await seedDocument(db, { slug: `more-${short()}`, tier: 'request' });
 		created.documents.push(documentId);
-		const groupId = await createGroup(db, { slug: `more-${short()}`, ndaTemplateId: templateId });
+		const groupId = await createGroup(
+			db,
+			{ slug: `more-${short()}`, ndaTemplateId: templateId },
+			BY
+		);
 		created.groups.push(groupId);
 		await setDocumentGroups(db, documentId, [groupId]);
 		await db.insert(accessGrantDocument).values({ grantId, documentId });
@@ -365,12 +371,12 @@ const events = (grantId: string) =>
 
 /** One global setting, so whatever stood is put back. */
 async function withDefaultAgreement(templateId: string | null, body: () => Promise<void>) {
-	const previous = await defaultTemplateId(db);
-	await setDefaultTemplateId(db, templateId);
+	const previous = await defaultTemplateSetting.get(db);
+	await defaultTemplateSetting.set(db, templateId);
 	try {
 		await body();
 	} finally {
-		await setDefaultTemplateId(db, previous);
+		await defaultTemplateSetting.set(db, previous);
 	}
 }
 
@@ -849,13 +855,13 @@ describe('the job, around the acceptance deadline', () => {
 	}
 
 	async function withDomainScope(body: () => Promise<void>) {
-		const previous = await acceptanceScope(db);
+		const previous = await acceptanceScopeSetting.get(db);
 		const ruleId = await seedRule(db, { pattern: 'fixture.example', priority: 1, tiers: [] });
-		await setAcceptanceScope(db, 'domain');
+		await acceptanceScopeSetting.set(db, 'domain');
 		try {
 			await body();
 		} finally {
-			await setAcceptanceScope(db, previous);
+			await acceptanceScopeSetting.set(db, previous);
 			await db.delete(accessRule).where(eq(accessRule.id, ruleId));
 		}
 	}
@@ -892,11 +898,15 @@ describe('the job, around the acceptance deadline', () => {
 		const { requesterId, documentId, groupId, grantId } = await world(first.templateId, {
 			inert: true
 		});
-		const second = await createGroup(db, {
-			slug: `live-${short()}`,
-			position: 0,
-			ndaTemplateId: broken.templateId
-		});
+		const second = await createGroup(
+			db,
+			{
+				slug: `live-${short()}`,
+				position: 0,
+				ndaTemplateId: broken.templateId
+			},
+			BY
+		);
 		created.groups.push(second);
 		await setDocumentGroups(db, documentId, [groupId, second]);
 		await retireVersion(db, broken.templateId, broken.versionId);
@@ -915,11 +925,15 @@ describe('the job, around the acceptance deadline', () => {
 		const { requesterId, documentId, groupId, grantId } = await world(first.templateId, {
 			inert: true
 		});
-		const second = await createGroup(db, {
-			slug: `live-${short()}`,
-			position: 0,
-			ndaTemplateId: broken.templateId
-		});
+		const second = await createGroup(
+			db,
+			{
+				slug: `live-${short()}`,
+				position: 0,
+				ndaTemplateId: broken.templateId
+			},
+			BY
+		);
 		created.groups.push(second);
 		await setDocumentGroups(db, documentId, [groupId, second]);
 		await retireVersion(db, broken.templateId, broken.versionId);
@@ -1019,11 +1033,15 @@ describe('an agreement with no version in force', () => {
 		const good = await agreement();
 		const broken = await agreement();
 		const { requesterId, documentId, groupId } = await world(good.templateId);
-		const second = await createGroup(db, {
-			slug: `live-${short()}`,
-			position: 0,
-			ndaTemplateId: broken.templateId
-		});
+		const second = await createGroup(
+			db,
+			{
+				slug: `live-${short()}`,
+				position: 0,
+				ndaTemplateId: broken.templateId
+			},
+			BY
+		);
 		created.groups.push(second);
 		await setDocumentGroups(db, documentId, [groupId, second]);
 		await retireVersion(db, broken.templateId, broken.versionId);

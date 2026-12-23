@@ -18,17 +18,20 @@ import { actions as subscribeActions } from '../../src/routes/(portal)/subscribe
 import { actions as confirmActions } from '../../src/routes/(portal)/subscribe/confirm/+page.server';
 import { actions as manageActions } from '../../src/routes/(portal)/subscribe/manage/+page.server';
 import { lastMailUrl, rejectionCause } from '../helpers/db';
+import { queuedMailCleanup } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 
 // Unmocked, the actions' `getDb()` would open a second pool that nothing closes.
 vi.mock('#lib/server/db/instance.ts', () => ({ getDb: () => db }));
 
-beforeAll(() => {
+beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	// `getConfig()` memoises, so this must be set before any action runs.
 	Object.assign(process.env, {
@@ -44,6 +47,7 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
+	await cleanUpMail();
 	await close();
 });
 
@@ -132,7 +136,7 @@ describe('subscribe', () => {
 			email,
 			locale: 'de',
 			topics: ['advisory', 'document'],
-			ttlMinutes: 60
+			origin: {}
 		});
 
 		expect(result.kind).toBe('created');
@@ -146,13 +150,13 @@ describe('subscribe', () => {
 			email: `Mixed-${stamp}@Example.Test`,
 			locale: 'de',
 			topics: ['advisory'],
-			ttlMinutes: 60
+			origin: {}
 		});
 		const second = await subscribe(db, {
 			email: `mixed-${stamp}@example.test`,
 			locale: 'de',
 			topics: ['document'],
-			ttlMinutes: 60
+			origin: {}
 		});
 
 		expect(second.subscriptionId).toBe(first.subscriptionId);
@@ -166,13 +170,13 @@ describe('subscribe', () => {
 			email,
 			locale: 'de',
 			topics: ['advisory'],
-			ttlMinutes: 60
+			origin: {}
 		});
 		const second = await subscribe(db, {
 			email,
 			locale: 'en',
 			topics: ['certification', 'document'],
-			ttlMinutes: 60
+			origin: {}
 		});
 
 		if (first.kind === 'already' || second.kind === 'already') {
@@ -198,7 +202,7 @@ describe('subscribe', () => {
 			email,
 			locale: 'de',
 			topics: ['advisory'],
-			ttlMinutes: 60
+			origin: {}
 		});
 
 		await db
@@ -215,7 +219,7 @@ describe('subscribe', () => {
 			email,
 			locale: 'en',
 			topics: ['document', 'subprocessor'],
-			ttlMinutes: 60
+			origin: {}
 		});
 
 		expect(again.kind).toBe('already');
@@ -240,12 +244,12 @@ describe('confirmSubscription', () => {
 			email,
 			locale: 'de',
 			topics: ['advisory'],
-			ttlMinutes: 60
+			origin: {}
 		});
 		const token = created.kind === 'created' ? created.confirmToken : '';
 
 		const before = Date.now();
-		const confirmed = await confirmSubscription(db, token);
+		const confirmed = await confirmSubscription(db, token, {});
 
 		expect(confirmed?.subscriptionId).toBe(created.subscriptionId);
 		expect(confirmed?.email).toBe(email);
@@ -259,7 +263,7 @@ describe('confirmSubscription', () => {
 		expect(row?.confirmExpiresAt).toBeNull();
 		expect(row!.lastNotifiedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
 
-		expect(await confirmSubscription(db, token)).toBeNull();
+		expect(await confirmSubscription(db, token, {})).toBeNull();
 
 		await db.delete(subscription).where(eq(subscription.id, created.subscriptionId));
 	});
@@ -270,7 +274,7 @@ describe('confirmSubscription', () => {
 			email,
 			locale: 'de',
 			topics: ['advisory'],
-			ttlMinutes: 60
+			origin: {}
 		});
 		const token = created.kind === 'created' ? created.confirmToken : '';
 
@@ -279,21 +283,21 @@ describe('confirmSubscription', () => {
 			.set({ confirmExpiresAt: new Date(Date.now() - 1000) })
 			.where(eq(subscription.id, created.subscriptionId));
 
-		expect(await confirmSubscription(db, token)).toBeNull();
+		expect(await confirmSubscription(db, token, {})).toBeNull();
 		await db.delete(subscription).where(eq(subscription.id, created.subscriptionId));
 	});
 
 	it('refuses an unknown token', async () => {
-		expect(await confirmSubscription(db, 'not-a-token')).toBeNull();
+		expect(await confirmSubscription(db, 'not-a-token', {})).toBeNull();
 	});
 });
 
 describe('managing a subscription', () => {
 	async function confirmed(topics: UpdateKind[] = ['advisory']) {
 		const email = `manage-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
-		const created = await subscribe(db, { email, locale: 'de', topics, ttlMinutes: 60 });
+		const created = await subscribe(db, { email, locale: 'de', topics, origin: {} });
 		const token = created.kind === 'created' ? created.confirmToken : '';
-		const result = await confirmSubscription(db, token);
+		const result = await confirmSubscription(db, token, {});
 		if (!result) throw new Error('fixture failed to confirm');
 		const issued = await issueManageToken(db, result.subscriptionId);
 		return { ...result, manageToken: issued!.token };
@@ -318,10 +322,15 @@ describe('managing a subscription', () => {
 			.where(eq(subscription.id, it.subscriptionId));
 
 		const before = Date.now();
-		await saveSubscription(db, it.subscriptionId, {
-			locale: 'en',
-			topics: ['document', 'subprocessor']
-		});
+		await saveSubscription(
+			db,
+			it.subscriptionId,
+			{
+				locale: 'en',
+				topics: ['document', 'subprocessor']
+			},
+			{}
+		);
 
 		const [row] = await db
 			.select()
@@ -336,7 +345,7 @@ describe('managing a subscription', () => {
 
 	it('deletes the row and cascades its topics on unsubscribe', async () => {
 		const it = await confirmed(['advisory', 'document']);
-		await unsubscribe(db, it.subscriptionId);
+		await unsubscribe(db, it.subscriptionId, {});
 
 		const rows = await db.select().from(subscription).where(eq(subscription.id, it.subscriptionId));
 		expect(rows).toHaveLength(0);
@@ -350,7 +359,7 @@ describe('sweepUnconfirmedSubscriptions', () => {
 			email: `stale-${Date.now()}@example.test`,
 			locale: 'de',
 			topics: ['advisory'],
-			ttlMinutes: 60
+			origin: {}
 		});
 		await db
 			.update(subscription)
@@ -361,11 +370,12 @@ describe('sweepUnconfirmedSubscriptions', () => {
 			email: `live-${Date.now()}@example.test`,
 			locale: 'de',
 			topics: ['advisory'],
-			ttlMinutes: 60
+			origin: {}
 		});
 		const confirmedRow = await confirmSubscription(
 			db,
-			live.kind === 'created' ? live.confirmToken : ''
+			live.kind === 'created' ? live.confirmToken : '',
+			{}
 		);
 
 		await sweepUnconfirmedSubscriptions(db);

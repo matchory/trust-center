@@ -10,7 +10,7 @@ import {
 	sendAcceptanceReminders,
 	sendExpiryReminders
 } from '../access/expiry';
-import { closeErasedRequests } from '../access/requests';
+import { closeErasedRequests } from '../access/erasure';
 import { runAuditSinkBatch, runAuditSinkShip } from '../auditsink';
 import {
 	accessRequest,
@@ -24,7 +24,7 @@ import { runEgressClaim, runEgressDeliveries } from '../egress';
 import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
 import { activateWaitingGrants } from '../nda/activation';
-import { acceptanceDueDays } from '../nda/settings';
+import { acceptanceDueDaysSetting } from '../nda/settings';
 import {
 	expireUnsentQuestions,
 	sweepEventDeliveries,
@@ -195,7 +195,7 @@ export const JOBS: readonly Job[] = [
 			});
 			await settleWaitingGrants(db, {
 				reminderDays: config.accessGrantReminderDays,
-				dueDays: await acceptanceDueDays(db, config.ndaAcceptanceDueDays),
+				dueDays: await acceptanceDueDaysSetting.get(db),
 				locales: config.locales,
 				baseUrl: config.baseUrl,
 				linkTtlMinutes: config.magicLinkTtlMinutes

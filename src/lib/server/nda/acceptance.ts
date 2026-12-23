@@ -11,9 +11,10 @@ import {
 } from '../db/schema';
 import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
+import { getConfig } from '../config';
 import { effectiveVersion, signableAgreements, versionsInForce } from './templates';
 import { agreementTitles } from './names';
-import { acceptanceScope } from './settings';
+import { acceptanceScopeSetting } from './settings';
 import type { OwedAgreement } from './waiting';
 import { grantIsLive, owedAgreements } from '../access/grants';
 import type { EffectiveVersion } from './templates';
@@ -212,7 +213,7 @@ export async function grantAgreements(
 	if (requesterIds.length === 0) return new Map();
 
 	const [scope, people] = await Promise.all([
-		options.scope ?? acceptanceScope(db),
+		options.scope ?? acceptanceScopeSetting.get(db),
 		db
 			.select({ id: requester.id, companyDomain: requester.companyDomain })
 			.from(requester)
@@ -272,13 +273,14 @@ export async function outstandingAgreements(
 	db: Db,
 	requesterId: string,
 	options: {
-		locales: readonly string[];
 		locale: string;
-		scope: AcceptanceScope;
 		now?: Date;
 		grantId?: string;
 	}
 ): Promise<OutstandingAgreement[]> {
+	const locales = getConfig().locales;
+	const scope = await acceptanceScopeSetting.get(db);
+
 	const [person] = await db
 		.select({ companyDomain: requester.companyDomain })
 		.from(requester)
@@ -299,7 +301,7 @@ export async function outstandingAgreements(
 		...(await signableAgreements(
 			db,
 			[...owed.values()].flatMap((grant) => grant.owed),
-			options.locales
+			locales
 		))
 	].sort();
 
@@ -324,8 +326,8 @@ export async function outstandingAgreements(
 			requesterId,
 			companyDomain: person.companyDomain,
 			templateId,
-			scope: options.scope,
-			locales: options.locales
+			scope,
+			locales
 		});
 		if (!held) outstanding.push(templateId);
 	}

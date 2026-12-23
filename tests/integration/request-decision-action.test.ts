@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import {
@@ -50,7 +50,7 @@ afterAll(async () => {
 
 async function pendingRequest(): Promise<{ requestId: string; email: string }> {
 	const { db } = await dbModules();
-	const { submitRequest } = await import('../../src/lib/server/access/requests');
+	const { submitRequest } = await import('../../src/lib/server/access/submit');
 	const { verifyRequest } = await import('../../src/lib/server/access/verify');
 
 	const email = `decided-${randomUUID()}@decided-${randomUUID().slice(0, 8)}.example`;
@@ -64,14 +64,13 @@ async function pendingRequest(): Promise<{ requestId: string; email: string }> {
 		documentIds: [],
 		tiers: ['request'],
 		locale: 'en',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 	const verified = await verifyRequest(db, {
 		token: magicLinkToken,
 		ip: null,
 		ua: null,
-		locale: 'en',
-		grantTtlDays: 30
+		locale: 'en'
 	});
 	if (!verified.ok || verified.status !== 'pending') {
 		throw new Error(`fixture request is not pending — got ${JSON.stringify(verified)}`);
@@ -359,7 +358,9 @@ describe('a decision and its mail', () => {
 		const mails = await db
 			.select({ template: schema.outboundEmail.template, payload: schema.outboundEmail.payload })
 			.from(schema.outboundEmail)
-			.where(eq(schema.outboundEmail.to, email));
+			.where(
+				and(eq(schema.outboundEmail.to, email), ne(schema.outboundEmail.template, 'verify_request'))
+			);
 		expect(mails.map((mail) => mail.template).sort()).toEqual([
 			'access_started',
 			'request_approved'

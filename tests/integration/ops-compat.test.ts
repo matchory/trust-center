@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
 import { PNG_1PX } from '../helpers/images';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { seedStaff } from '../setup/fixtures';
+import { BY, seedStaff } from '../setup/fixtures';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -461,7 +461,7 @@ describe('a reorder to the order that stands', () => {
 
 	it('the document groups page does the same', async () => {
 		const { db, groups } = await modules();
-		await groups.createGroup(db, { slug: slug() });
+		await groups.createGroup(db, { slug: slug() }, BY);
 		const { actions } = await import('../../src/routes/(admin)/admin/groups/+page.server');
 		const form = new FormData();
 		for (const group of await groups.listGroups(db)) form.append('id', group.id);

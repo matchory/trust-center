@@ -891,7 +891,6 @@
 	"admin_invite_refused_failed": "Konnte nicht eingeladen werden. Versuchen Sie es mit dieser Adresse erneut.",
 	"admin_invite_refused_invalid": "Keine gültige E-Mail-Adresse.",
 	"admin_invite_result_invited": "Eingeladen",
-	"admin_invite_result_invited_no_mail": "Freigegeben, aber die Einladungs-E-Mail ist fehlgeschlagen. Die Person weiß noch nichts davon.",
 	"admin_invite_results_domains": "Eingeladen nach Domain: {domains}",
 	"admin_invite_results_summary": "{invited} eingeladen, {refused} nicht eingeladen",
 	"admin_invite_results_title": "Einladungen",

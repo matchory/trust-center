@@ -12,7 +12,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { signInAsAdmin } from '../helpers/admin';
 import { gotoBeforeScripts } from '../helpers/hydration';
-import { seedDocument, seedRequest, seedRequester } from '../setup/fixtures';
+import { BY, seedDocument, seedRequest, seedRequester } from '../setup/fixtures';
 import { expect, test } from './fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -27,14 +27,18 @@ const pattern = `early-${randomUUID().slice(0, 8)}.example`;
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
-	ruleId = await createRule(db, {
-		pattern,
-		action: 'auto_approve',
-		tiers: ['request'],
-		priority: 100,
-		requiredLabelId: null,
-		note: 'saved'
-	});
+	ruleId = await createRule(
+		db,
+		{
+			pattern,
+			action: 'auto_approve',
+			tiers: ['request'],
+			priority: 100,
+			requiredLabelId: null,
+			note: 'saved'
+		},
+		BY
+	);
 });
 
 test.afterAll(async () => {

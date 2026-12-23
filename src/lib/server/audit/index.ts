@@ -46,6 +46,15 @@ export interface AuditEventInput {
 	meta?: Record<string, unknown>;
 }
 
+export interface Origin {
+	ip?: string;
+	ua?: string;
+}
+
+export interface StaffAct extends Origin {
+	staffId: string;
+}
+
 export type AuditEventRow = typeof auditEvent.$inferSelect;
 
 /** Every row below it is final, within one xid epoch: a row's `xmin` is a bare 32-bit xid. */

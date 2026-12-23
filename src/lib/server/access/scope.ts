@@ -1,7 +1,14 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { SCOPE_TIERS } from '../../access-types';
-import { accessGrantGroup, accessGrantTier, accessRequestTier, accessRuleTier } from '../db/schema';
+import { publishedDocument } from '../content/documents';
+import {
+	accessGrantGroup,
+	accessGrantTier,
+	accessRequestTier,
+	accessRuleTier,
+	document
+} from '../db/schema';
 import type { ScopeTier } from '../../access-types';
 import type { Db } from '../db';
 
@@ -9,6 +16,20 @@ export const PHASE_TIERS: readonly ScopeTier[] = SCOPE_TIERS;
 
 export function honouredTiers(tiers: readonly string[]): ScopeTier[] {
 	return PHASE_TIERS.filter((tier) => tiers.includes(tier));
+}
+
+/** `ids` must be distinct. */
+export async function allInScope(db: Db, ids: readonly string[]): Promise<boolean> {
+	if (ids.length === 0) return true;
+	const allowed = await db.$count(
+		document,
+		and(
+			inArray(document.id, [...ids]),
+			inArray(document.tier, [...PHASE_TIERS]),
+			publishedDocument()
+		)
+	);
+	return allowed === ids.length;
 }
 
 export class ScopeGroupInUse extends Error {}

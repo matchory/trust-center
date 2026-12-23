@@ -16,8 +16,10 @@ import {
 } from '../db/schema';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { GrantState } from '../../nda-types';
-import { recordEvent } from '../audit';
-import { issueMagicLink } from './magic-link';
+import { recordEvent, type Origin } from '../audit';
+import { getConfig } from '../config';
+import { enqueueEmail } from '../mail/queue';
+import { issueMagicLink, magicLinkUrl } from './magic-link';
 import type { Db } from '../db';
 
 export const REQUESTER_SESSION_COOKIE = '__Secure-tc_requester_session';
@@ -100,35 +102,47 @@ export async function findOrCreateInvitedRequester(
 /** The caller must answer `null` the same way, or it reveals which addresses are known. */
 export async function requestSignInLink(
 	db: Db,
-	input: { email: string; ttlMinutes: number; ip: string | null; ua: string | null }
-): Promise<{ token: string; expiresAt: Date; requesterId: string; locale: string } | null> {
+	input: { email: string; origin: Origin }
+): Promise<{ token: string; requesterId: string } | null> {
 	const email = input.email.trim().toLowerCase();
+	const config = getConfig();
 
-	const [row] = await db
-		.select({ id: requester.id, locale: requester.locale })
-		.from(requester)
-		.where(eq(requester.email, email))
-		.limit(1);
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ id: requester.id, locale: requester.locale })
+			.from(requester)
+			.where(eq(requester.email, email))
+			.limit(1);
 
-	if (!row) return null;
+		if (!row) return null;
 
-	const { token, expiresAt } = await issueMagicLink(db, {
-		purpose: 'sign_in',
-		ttlMinutes: input.ttlMinutes,
-		requesterId: row.id
+		const { token } = await issueMagicLink(tx, {
+			purpose: 'sign_in',
+			ttlMinutes: config.magicLinkTtlMinutes,
+			requesterId: row.id
+		});
+
+		await enqueueEmail(tx, {
+			to: email,
+			template: 'sign_in',
+			locale: row.locale,
+			payload: {
+				url: magicLinkUrl(config.baseUrl, row.locale, { token, purpose: 'sign_in' }),
+				linkTtlMinutes: config.magicLinkTtlMinutes
+			}
+		});
+
+		await recordEvent(tx, {
+			// `system`: nobody has proven control of the mailbox yet.
+			actor: { type: 'system', id: null },
+			action: 'requester.sign_in_requested',
+			subjectType: 'requester',
+			subjectId: row.id,
+			...input.origin
+		});
+
+		return { token, requesterId: row.id };
 	});
-
-	await recordEvent(db, {
-		// `system`: nobody has proven control of the mailbox yet.
-		actor: { type: 'system', id: null },
-		action: 'requester.sign_in_requested',
-		subjectType: 'requester',
-		subjectId: row.id,
-		ip: input.ip ?? undefined,
-		ua: input.ua ?? undefined
-	});
-
-	return { token, expiresAt, requesterId: row.id, locale: row.locale };
 }
 
 export async function createRequesterSession(
@@ -181,11 +195,31 @@ export async function validateRequesterSession(
 	return { requester: row.requester, expiresAt: row.session.expiresAt };
 }
 
-export async function revokeRequesterSession(db: Db, token: string): Promise<void> {
-	await db
-		.update(requesterSession)
-		.set({ revokedAt: new Date() })
-		.where(eq(requesterSession.tokenHash, tokenDigest(token)));
+export async function signOutRequester(
+	db: Db,
+	input: { token: string; requesterId: string | null; origin: Origin }
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const revoked = await tx
+			.update(requesterSession)
+			.set({ revokedAt: new Date() })
+			.where(
+				and(
+					eq(requesterSession.tokenHash, tokenDigest(input.token)),
+					isNull(requesterSession.revokedAt)
+				)
+			)
+			.returning({ id: requesterSession.id });
+
+		if (revoked.length === 0 || !input.requesterId) return;
+		await recordEvent(tx, {
+			action: 'requester.signed_out',
+			actor: { type: 'requester', id: input.requesterId },
+			subjectType: 'requester',
+			subjectId: input.requesterId,
+			...input.origin
+		});
+	});
 }
 
 export async function revokeAllRequesterSessions(db: Db, requesterId: string): Promise<void> {

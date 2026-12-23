@@ -21,7 +21,8 @@ import { drainOutbox } from '../../src/lib/server/mail/queue';
 import type { OutgoingMail } from '../../src/lib/server/mail';
 import type { StorageAdapter } from '../../src/lib/server/storage';
 import { MAIL_CONTEXT } from '../helpers/mail-context';
-import { seedAgreement, seedDocument, seedDocumentFile, SeededRows } from '../setup/fixtures';
+import { BY, seedAgreement, seedDocument, seedDocumentFile, SeededRows } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
 
 const LOCALES = ['de', 'en'];
 
@@ -34,6 +35,7 @@ const seeded = new SeededRows();
 const REMINDER_DAYS = 7;
 
 beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -59,11 +61,15 @@ beforeAll(async () => {
 		slug: `expiry-${randomUUID()}`,
 		locales: LOCALES
 	});
-	const groupId = await createGroup(db, {
-		slug: `expiry-${randomUUID()}`,
-		position: 0,
-		ndaTemplateId: templateId
-	});
+	const groupId = await createGroup(
+		db,
+		{
+			slug: `expiry-${randomUUID()}`,
+			position: 0,
+			ndaTemplateId: templateId
+		},
+		BY
+	);
 	await setDocumentGroups(db, gatedDocId, [groupId]);
 	const [gated] = await db
 		.select({ categoryId: documentTable.categoryId })

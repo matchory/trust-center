@@ -124,7 +124,7 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'the auto-decision: `pending` when a rule blocked, else the rule action’s outcome.'
 	},
 	{
-		file: 'src/routes/(admin)/admin/requests/[id=uuid]/+page.server.ts',
+		file: 'src/lib/server/access/decide.ts',
 		expr: '`access_request.${decided.status}`',
 		actions: ['access_request.approved', 'access_request.denied', 'access_request.info_requested'],
 		note: 'decideRequest’s three outcomes. `unverified` and `pending` are not decisions.'

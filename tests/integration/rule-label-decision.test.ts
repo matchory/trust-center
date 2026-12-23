@@ -13,23 +13,28 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import { ruleMatchedDomains } from '../../src/lib/server/nda/acceptance';
-import { submitRequest } from '../../src/lib/server/access/requests';
+import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { assertFacts } from '../../src/lib/server/rest/facts';
 import { createLabel } from '../../src/lib/server/access/labels';
 import { grantTiers } from '../../src/lib/server/access/scope';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
-import { seedRule, seedStaff } from '../setup/fixtures';
+import { BY, seedRule, seedStaff } from '../setup/fixtures';
+import { useTestConfig } from '../helpers/config';
+import { queuedMailCleanup } from '../helpers/db';
 
 let db: Db;
 let close: () => Promise<void>;
+let cleanUpMail: () => Promise<void>;
 let docId: string;
 const emails: string[] = [];
 
 beforeAll(async () => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
+	cleanUpMail = await queuedMailCleanup(db);
 
 	const [category] = await db
 		.insert(documentCategory)
@@ -66,6 +71,7 @@ async function cleanupCreated(): Promise<void> {
 }
 
 afterAll(async () => {
+	await cleanUpMail();
 	await db.delete(accessRule);
 	await cleanupCreated();
 	// Whole-tier grants: left behind, each covers every document a later file publishes.
@@ -124,7 +130,7 @@ async function labelledDomain() {
 	const domain = `d${suffix}.example`;
 	const key = `customer-${suffix}`;
 
-	const labelId = await createLabel(db, { key, description: null });
+	const labelId = await createLabel(db, { key, description: null }, BY);
 	createdLabelIds.push(labelId);
 	const { principalId, credentialId } = await createApiClient(db, {
 		scopes: ['facts:write'],
@@ -157,7 +163,7 @@ async function submitFrom(
 		documentIds: [...documentIds],
 		tiers,
 		locale: 'de',
-		linkTtlMinutes: 60
+		origin: {}
 	});
 }
 
@@ -166,9 +172,7 @@ function verify(token: string) {
 		token,
 		ip: null,
 		ua: null,
-		locale: 'de',
-		grantTtlDays: 30,
-		staffNotification: null
+		locale: 'de'
 	});
 }
 
@@ -233,10 +237,14 @@ describe('verification reads the domain labels (spec §6)', () => {
 		const domain = `plain${randomUUID().slice(0, 8)}.example`;
 		const ruleId = await seedRule(db, { pattern: domain, priority: 10, tiers: ['request'] });
 
-		const labelId = await createLabel(db, {
-			key: `unused-${randomUUID().slice(0, 8)}`,
-			description: null
-		});
+		const labelId = await createLabel(
+			db,
+			{
+				key: `unused-${randomUUID().slice(0, 8)}`,
+				description: null
+			},
+			BY
+		);
 		createdLabelIds.push(labelId);
 		const { principalId } = await createApiClient(db, {
 			scopes: ['facts:write'],
