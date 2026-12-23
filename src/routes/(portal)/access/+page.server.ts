@@ -19,38 +19,38 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const db = getDb();
 	const config = getConfig();
+	const scope = await acceptanceScope(db);
 
 	// A grant whose documents no longer need the agreement it waited on starts here,
 	// instead of waiting out its deadline.
-	await activateGrants(db, requester.id, {
-		scope: await acceptanceScope(db),
-		locales: config.locales
-	});
+	await activateGrants(db, requester.id, { scope, locales: config.locales });
 
-	const granted = await grantedDocumentList(db, requester.id, {
-		locale: locals.locale,
-		locales: config.locales
-	});
-
-	const outstanding = await outstandingAgreements(db, requester.id, {
-		locales: config.locales,
-		locale: locals.locale,
-		scope: await acceptanceScope(db)
-	});
-
-	const records = await db
-		.select({
-			acceptanceId: ndaAcceptance.id,
-			acceptedAt: ndaAcceptance.acceptedAt,
-			templateId: ndaTemplate.id,
-			slug: ndaTemplate.slug,
-			version: ndaTemplateVersion.version
-		})
-		.from(ndaAcceptance)
-		.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
-		.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
-		.where(and(eq(ndaAcceptance.requesterId, requester.id), isNotNull(ndaAcceptance.recordPdfKey)))
-		.orderBy(desc(ndaAcceptance.acceptedAt));
+	const [granted, outstanding, records] = await Promise.all([
+		grantedDocumentList(db, requester.id, {
+			locale: locals.locale,
+			locales: config.locales
+		}),
+		outstandingAgreements(db, requester.id, {
+			locales: config.locales,
+			locale: locals.locale,
+			scope
+		}),
+		db
+			.select({
+				acceptanceId: ndaAcceptance.id,
+				acceptedAt: ndaAcceptance.acceptedAt,
+				templateId: ndaTemplate.id,
+				slug: ndaTemplate.slug,
+				version: ndaTemplateVersion.version
+			})
+			.from(ndaAcceptance)
+			.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
+			.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
+			.where(
+				and(eq(ndaAcceptance.requesterId, requester.id), isNotNull(ndaAcceptance.recordPdfKey))
+			)
+			.orderBy(desc(ndaAcceptance.acceptedAt))
+	]);
 
 	const titles = await agreementTitles(
 		db,

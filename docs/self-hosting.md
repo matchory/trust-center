@@ -59,6 +59,7 @@ refusal is recorded in the audit log.
 | Variable | Required | Default | What it does |
 | --- | --- | --- | --- |
 | `DATABASE_URL` | yes | — | Postgres connection string. At start the app waits up to a minute for it to become reachable, logging `database not reachable yet (…)` meanwhile, so a network or a Postgres that comes up second does not fail the boot. A wrong password or database name fails at once. |
+| `DATABASE_POOL_MAX` | no | `10` | Connections each instance opens for requests and background jobs. The job runner holds one more of its own for its locks (§7a), so an instance uses up to this plus one. Keep the sum over all instances below Postgres's `max_connections`. |
 | `BASE_URL` | yes | — | The public origin this deployment is reached at. Used for the OIDC redirect URI, canonical URLs, and the sitemap. Must match what visitors type, including the scheme. A trailing slash is ignored. |
 | `LOCALES` | no | `de,en` | Locales this deployment serves. Must be a subset of the locales compiled into the image — the app refuses to start otherwise. See §5. |
 | `DEFAULT_LOCALE` | no | `de` | The locale an unprefixed request negotiates to, and the fallback shown when content is untranslated. Must be one of `LOCALES`. |
@@ -85,7 +86,7 @@ refusal is recorded in the audit log.
 | `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. |
 | `SMTP_URL` | for mail | — | e.g. `smtp://user:pass@host:587`. Unset means queued mail is never sent. |
 | `MAIL_FROM` | for mail | `trust-center@localhost` | Envelope sender for every message. |
-| `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is stripped of its address and payload. The row stays. |
+| `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is deleted, with its address and payload. |
 | `STAFF_NOTIFICATION_EMAIL` | no | — | Where "a new request is waiting for triage" notices go. Unset means none are sent. |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | — | Your OTLP/HTTP collector, e.g. `https://otel.internal:4318`. Unset means no telemetry is exported and no OpenTelemetry SDK is loaded. See §11. |
 | `OTEL_SERVICE_NAME` | no | `trust-center` | The `service.name` attached to exported traces and metrics. |
@@ -715,17 +716,21 @@ after its interval if that is shorter, and then on its interval.
 | `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
 | `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
-| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, and agents' expired tokens. |
+| `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. Closes requests of erased people that an earlier version left undecided. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, strips settled notifications of their address and payload, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
 than one replica is safe: a second instance whose tick overlaps skips that round
-rather than doing the work twice. Set `RUN_JOBS=false` if you would rather run a
+rather than doing the work twice. The locks are held on one connection of their
+own for as long as the job runs, so `DATABASE_URL` must reach Postgres directly
+or through a pooler in session mode: a pooler in transaction mode hands the
+lock and its release to different server connections. Each job starts at a
+random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
 
 **Mail is queued, never sent inline.** A request or a staff decision is never
@@ -778,7 +783,8 @@ compliance problem. It follows that if your reverse proxy logs full request
 lines, those logs accumulate working management tokens. Treat them accordingly:
 either do not log query strings for `/*/subscribe/*`, or hold those logs to the
 same retention and access rules as the database. A queued mail, link included,
-stays in `outbound_email` until `MAIL_RETENTION_DAYS` clears it.
+stays in `outbound_email` until it has been sent or has failed and is
+`MAIL_RETENTION_DAYS` old.
 
 ## 7b. Access governance
 
@@ -1151,6 +1157,16 @@ drafts and file contents are never searched. Results are capped at 50, and each
 address may search 60 times a minute. The results page is marked `noindex` and
 `robots.txt` disallows it, so search engines do not index it, and it sets no
 cookie.
+
+### Watermarked downloads
+
+A signed-in visitor's single download is read into memory and watermarked for
+them before it is sent. Each container reads and watermarks at most four at a
+time; a fifth request in that moment is answered `503 Service Unavailable` with
+`Retry-After: 10`. A place is freed as soon as the watermarked copy exists, so a
+download that is not read never keeps anyone else waiting. It is cut off after
+the time a 1 Mbit/s line needs for it plus half a minute, as an archive is
+below.
 
 ### "Download all"
 

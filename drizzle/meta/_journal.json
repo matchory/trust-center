@@ -463,6 +463,13 @@
       "when": 1797972505746,
       "tag": "0065_document_content_changed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797981398429,
+      "tag": "0066_jobs_and_data_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
 import { loadPdfWithinBounds, pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
+import { heldBody, slotPool } from './slots';
 import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
@@ -22,6 +23,14 @@ import type { Db } from '../db';
 import { publishedDocument } from '../content/documents';
 
 export { GATED_TIERS };
+
+/**
+ * Per process, because memory is. Held while reading and stamping only: a slot held until the body
+ * was read would let one person keep all of them.
+ */
+export const STAMP_CONCURRENCY = 4;
+const STAMP_RETRY_AFTER_SECONDS = 10;
+export const claimStampSlot = slotPool(STAMP_CONCURRENCY);
 
 /** The gated route lives under `/{locale}/access` because the requester cookie is scoped there. */
 export async function serveDocumentFile(
@@ -50,12 +59,23 @@ export async function serveDocumentFile(
 		// 404, not 403: the caller must not learn whether this file exists.
 		if (!requester) error(404, 'Not found');
 
-		const file = await deliverGatedFile(db, {
-			fileId: params.fileId,
-			requester,
-			locale: locals.locale,
-			tiers
-		});
+		const release = claimStampSlot();
+		if (!release) {
+			event.setHeaders({ 'retry-after': String(STAMP_RETRY_AFTER_SECONDS) });
+			error(503, 'Busy');
+		}
+
+		let file: DeliveredFile | null;
+		try {
+			file = await deliverGatedFile(db, {
+				fileId: params.fileId,
+				requester,
+				locale: locals.locale,
+				tiers
+			});
+		} finally {
+			release();
+		}
 		if (!file) error(404, 'Not found');
 
 		await recordDownload(db, file, {
@@ -66,8 +86,8 @@ export async function serveDocumentFile(
 		});
 
 		return fileResponse(file, {
-			// pdf-lib never allocates in a SharedArrayBuffer, so the narrowing is safe.
-			body: file.bytes as Uint8Array<ArrayBuffer>,
+			// For its send deadline: the slot is already free.
+			body: heldBody(file.bytes, () => {}),
 			// The stamped length: the stored one would truncate the download.
 			contentLength: file.bytes.byteLength
 		});

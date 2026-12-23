@@ -1,6 +1,7 @@
 import { zipSync, type Zippable } from 'fflate';
 import { getBranding } from '../content/branding';
 import { deliverGatedFile, deliverPublicFile, recordDownload, type DeliveredFile } from './serve';
+import { slotPool } from './slots';
 import type { PublicDocumentCategory, PublicDocumentFile } from '../content/documents';
 import type { DocumentTier } from '../../content-types';
 import type { Db } from '../db';
@@ -10,66 +11,6 @@ export const BUNDLE_MAX_BYTES = 200 * 1024 * 1024;
 /** Per process, because memory is. Two pools, so public traffic cannot hold every gated slot. */
 export const BUNDLE_CONCURRENCY = 2;
 export const PUBLIC_PACK_CONCURRENCY = 1;
-
-const SEND_CHUNK_BYTES = 64 * 1024;
-
-/** What a 1 Mbit/s line needs, plus half a minute. */
-export function sendDeadlineMs(byteLength: number): number {
-	return 30_000 + (byteLength / 125_000) * 1000;
-}
-
-/** Holds the slot until read, cancelled or timed out: a stalled client keeps the bytes in memory. */
-export function archiveBody(
-	bytes: Uint8Array,
-	release: () => void,
-	deadlineMs: number = sendDeadlineMs(bytes.byteLength)
-): ReadableStream<Uint8Array> {
-	let rest: Uint8Array | null = bytes;
-	let deadline: ReturnType<typeof setTimeout>;
-	const finish = () => {
-		clearTimeout(deadline);
-		rest = null;
-		release();
-	};
-
-	return new ReadableStream<Uint8Array>(
-		{
-			start(controller) {
-				deadline = setTimeout(() => {
-					finish();
-					controller.error(new Error('The archive was not read in time.'));
-				}, deadlineMs);
-				deadline.unref();
-			},
-			pull(controller) {
-				if (!rest) return;
-				controller.enqueue(rest.subarray(0, SEND_CHUNK_BYTES));
-				rest = rest.subarray(SEND_CHUNK_BYTES);
-				if (rest.byteLength === 0) {
-					controller.close();
-					finish();
-				}
-			},
-			cancel: finish
-		},
-		// Nothing is queued ahead of the reader, so "closed" means "read".
-		{ highWaterMark: 0 }
-	);
-}
-
-function slotPool(size: number): () => (() => void) | null {
-	let building = 0;
-	return () => {
-		if (building >= size) return null;
-		building += 1;
-		let released = false;
-		return () => {
-			if (released) return;
-			released = true;
-			building -= 1;
-		};
-	};
-}
 
 export const claimBundleSlot = slotPool(BUNDLE_CONCURRENCY);
 

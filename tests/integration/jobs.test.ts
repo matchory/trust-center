@@ -4,12 +4,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../../src/lib/server/db';
 import {
 	accessRequest,
+	magicLink,
 	outboundEmail,
 	requesterSession,
 	staffSession,
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { cleanupExpiredSessions, runJob } from '../../src/lib/server/jobs';
+import { createJobLocks, type JobLocks } from '../../src/lib/server/jobs/runner';
+import { consumeMagicLink, issueMagicLink } from '../../src/lib/server/identity/magic-link';
 import { createRequesterSession, upsertRequester } from '../../src/lib/server/identity/requester';
 import { recordingSpans } from '../helpers/telemetry';
 import type { Db } from '../../src/lib/server/db';
@@ -17,11 +20,17 @@ import type { Db } from '../../src/lib/server/db';
 let db: Db;
 let close: () => Promise<void>;
 let staffUserId: string;
+// Two replicas' lock connections: one session is granted a lock it already
+// holds, so only a second session shows whether the lock keeps replicas apart.
+let locks: JobLocks;
+let replica: JobLocks;
 
 const spans = recordingSpans();
 
 beforeAll(async () => {
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
+	locks = createJobLocks(process.env.TEST_DATABASE_URL!);
+	replica = createJobLocks(process.env.TEST_DATABASE_URL!);
 
 	const [row] = await db
 		.insert(staffUser)
@@ -37,13 +46,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+	await locks.sql.end();
+	await replica.sql.end();
 	await close();
 });
 
 describe('runJob', () => {
 	it('runs the job and reports that it ran', async () => {
 		let ran = 0;
-		const result = await runJob(db, `test-${randomUUID()}`, async () => {
+		const result = await runJob(locks, `test-${randomUUID()}`, async () => {
 			ran++;
 		});
 
@@ -51,7 +62,7 @@ describe('runJob', () => {
 		expect(result.ran).toBe(true);
 	});
 
-	it('lets only one of two concurrent runs of the same job proceed', async () => {
+	it('lets only one of two concurrent runs of the same job proceed on two replicas', async () => {
 		const name = `test-${randomUUID()}`;
 		let running = 0;
 		let maxConcurrent = 0;
@@ -63,16 +74,44 @@ describe('runJob', () => {
 			running--;
 		};
 
-		const results = await Promise.all([runJob(db, name, job), runJob(db, name, job)]);
+		const results = await Promise.all([runJob(locks, name, job), runJob(replica, name, job)]);
 
 		expect(maxConcurrent).toBe(1);
 		expect(results.filter((r) => r.ran)).toHaveLength(1);
 	});
 
+	it('lets only one of two overlapping ticks of the same job proceed in one process', async () => {
+		// Every job's lock is held on the one connection, and Postgres grants a
+		// session a lock it already holds, so this is not the database's doing.
+		const name = `test-${randomUUID()}`;
+		let runs = 0;
+		const job = async () => {
+			runs++;
+			await new Promise((resolve) => setTimeout(resolve, 150));
+		};
+
+		const results = await Promise.all([runJob(locks, name, job), runJob(locks, name, job)]);
+
+		expect(runs).toBe(1);
+		expect(results.filter((r) => r.ran)).toHaveLength(1);
+	});
+
+	it('holds the lock while the job runs and releases it after', async () => {
+		const name = `test-${randomUUID()}`;
+		let during: boolean | undefined;
+
+		await runJob(locks, name, async () => {
+			during = (await runJob(replica, name, async () => {})).ran;
+		});
+
+		expect(during).toBe(false);
+		expect((await runJob(replica, name, async () => {})).ran).toBe(true);
+	});
+
 	it('lets two different jobs run at the same time', async () => {
 		const results = await Promise.all([
-			runJob(db, `test-a-${randomUUID()}`, async () => {}),
-			runJob(db, `test-b-${randomUUID()}`, async () => {})
+			runJob(locks, `test-a-${randomUUID()}`, async () => {}),
+			runJob(locks, `test-b-${randomUUID()}`, async () => {})
 		]);
 
 		expect(results.every((r) => r.ran)).toBe(true);
@@ -82,13 +121,13 @@ describe('runJob', () => {
 		const name = `test-${randomUUID()}`;
 
 		await expect(
-			runJob(db, name, async () => {
+			runJob(locks, name, async () => {
 				throw new Error('job failed');
 			})
 		).rejects.toThrow('job failed');
 
-		// A lock leaked on failure would wedge the job.
-		expect((await runJob(db, name, async () => {})).ran).toBe(true);
+		// A lock leaked on failure would wedge the job, on every replica but this one.
+		expect((await runJob(replica, name, async () => {})).ran).toBe(true);
 	});
 });
 
@@ -121,6 +160,30 @@ describe('cleanupExpiredSessions', () => {
 		expect(
 			await db.select().from(requesterSession).where(eq(requesterSession.requesterId, person.id))
 		).toHaveLength(0);
+	});
+});
+
+describe('cleanupExpiredSessions and magic links', () => {
+	it('deletes an expired link and keeps one that can still be used', async () => {
+		const person = await upsertRequester(db, {
+			email: `links-${randomUUID()}@acme.example`,
+			name: 'A',
+			company: 'Acme',
+			locale: 'de'
+		});
+		await issueMagicLink(db, { purpose: 'sign_in', ttlMinutes: -1, requesterId: person.id });
+		const live = await issueMagicLink(db, {
+			purpose: 'sign_in',
+			ttlMinutes: 30,
+			requesterId: person.id
+		});
+
+		await cleanupExpiredSessions(db);
+
+		expect(
+			await db.select().from(magicLink).where(eq(magicLink.requesterId, person.id))
+		).toHaveLength(1);
+		expect(await consumeMagicLink(db, live.token, 'sign_in')).not.toBeNull();
 	});
 });
 
@@ -245,7 +308,7 @@ describe('sweepUnverifiedRequests', () => {
 
 describe('runJob telemetry', () => {
 	it('emits one span per tick, naming the job and whether it held the lock', async () => {
-		await runJob(db, 'telemetry-span-probe', async () => {});
+		await runJob(locks, 'telemetry-span-probe', async () => {});
 
 		const finished = spans();
 		expect(finished).toHaveLength(1);
@@ -257,7 +320,7 @@ describe('runJob telemetry', () => {
 	// An unended span leaks its context into the next tick.
 	it('ends the span and marks it an error when the job throws', async () => {
 		await expect(
-			runJob(db, 'telemetry-error-probe', async () => {
+			runJob(locks, 'telemetry-error-probe', async () => {
 				throw new Error('tick failed');
 			})
 		).rejects.toThrow('tick failed');

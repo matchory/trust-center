@@ -12,7 +12,7 @@ const holder = globalThis as typeof globalThis & {
 
 /** Opened lazily: `vite build` imports this without a database or a configured environment. */
 export function getDb(): Db {
-	const url = getConfig().databaseUrl;
+	const { databaseUrl: url, databasePoolMax } = getConfig();
 	const current = holder[POOL];
 	if (current?.url === url) return current.db;
 
@@ -27,7 +27,7 @@ export function getDb(): Db {
 			})
 		);
 	});
-	const next = { url, ...createDb(url) };
+	const next = { url, ...createDb(url, { max: databasePoolMax }) };
 	holder[POOL] = next;
 	return next.db;
 }

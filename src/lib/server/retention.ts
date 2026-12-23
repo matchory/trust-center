@@ -16,25 +16,22 @@ export async function sweepRateLimits(
 	return { deleted: deleted.length };
 }
 
-// A `verify_request` payload carries the magic link. Pending rows would fail the drain once
-// blanked.
-export async function redactDeliveredMail(
+/** Pending rows stay, however old: withdrawing one is `expireUnsentQuestions`' decision. */
+export async function sweepSettledMail(
 	db: Db,
 	options: { retentionDays: number }
-): Promise<{ redacted: number }> {
-	const redacted = await db
-		.update(outboundEmail)
-		.set({ to: '', payload: {} })
+): Promise<{ deleted: number }> {
+	const deleted = await db
+		.delete(outboundEmail)
 		.where(
 			and(
 				inArray(outboundEmail.status, ['sent', 'failed']),
-				lt(outboundEmail.createdAt, sql`now() - make_interval(days => ${options.retentionDays})`),
-				sql`${outboundEmail.to} <> ''`
+				lt(outboundEmail.createdAt, sql`now() - make_interval(days => ${options.retentionDays})`)
 			)
 		)
 		.returning({ id: outboundEmail.id });
 
-	return { redacted: redacted.length };
+	return { deleted: deleted.length };
 }
 
 export async function sweepEventDeliveries(

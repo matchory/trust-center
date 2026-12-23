@@ -124,6 +124,7 @@ export const accessGrant = pgTable(
 	},
 	(table) => [
 		index('access_grant_requester_idx').on(table.requesterId),
+		index('access_grant_request_idx').on(table.requestId),
 		index('access_grant_expires_idx').on(table.expiresAt),
 		check('access_grant_term_days_check', sql`${table.termDays} >= 1`),
 		// Without a deadline, no sweep would ever find a grant that waits on an acceptance.

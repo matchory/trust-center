@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../src/lib/server/db';
-import type { JobResult } from '../../src/lib/server/jobs/runner';
+import type { JobLocks, JobResult } from '../../src/lib/server/jobs/runner';
 
-const runJob = vi.fn<(db: Db, name: string, fn: () => Promise<void>) => Promise<JobResult>>();
+const runJob =
+	vi.fn<(locks: JobLocks, name: string, fn: () => Promise<void>) => Promise<JobResult>>();
 
 vi.mock('../../src/lib/server/jobs/runner', () => ({
-	runJob: (db: Db, name: string, fn: () => Promise<void>) => runJob(db, name, fn)
+	getJobLocks: () => ({}) as JobLocks,
+	runJob: (locks: JobLocks, name: string, fn: () => Promise<void>) => runJob(locks, name, fn)
 }));
 
 vi.mock('../../src/lib/server/db/instance', () => ({
@@ -41,6 +43,7 @@ function onlyEgress(ran: boolean) {
 afterEach(() => {
 	stopJobRunner();
 	vi.useRealTimers();
+	vi.restoreAllMocks();
 	vi.clearAllMocks();
 });
 
@@ -120,13 +123,14 @@ describe('starting again', () => {
 });
 
 describe('the first tick', () => {
-	it('comes a minute after start for a job whose interval is longer, then on its interval', async () => {
+	it('comes within a minute of start for a job whose interval is longer, then on its interval', async () => {
 		vi.useFakeTimers();
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
 		runJob.mockResolvedValue({ ran: false });
 		const sweeps = () => runJob.mock.calls.filter(([, name]) => name === 'storage:sweep').length;
 
 		startJobRunner();
-		await vi.advanceTimersByTimeAsync(59_000);
+		await vi.advanceTimersByTimeAsync(29_000);
 		expect(sweeps()).toBe(0);
 
 		await vi.advanceTimersByTimeAsync(1_000);

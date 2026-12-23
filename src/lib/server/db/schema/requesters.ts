@@ -37,6 +37,9 @@ export const magicLink = pgTable(
 	},
 	(table) => [
 		index('magic_link_expires_idx').on(table.expiresAt),
+		// For the cascades of a deleted request or requester.
+		index('magic_link_request_idx').on(table.requestId),
+		index('magic_link_requester_idx').on(table.requesterId),
 		check('magic_link_purpose_check', sql`${table.purpose} IN ('verify_request', 'sign_in')`),
 		check(
 			'magic_link_requester_check',
