@@ -46,7 +46,7 @@ afterAll(async () => {
 });
 
 async function post(
-	action: 'publish' | 'retire' | 'save',
+	action: 'publish' | 'retire' | 'save' | 'removeTranslation',
 	templateId: string,
 	versionId: string,
 	fields: Record<string, string>
@@ -193,4 +193,17 @@ it('a text posted for a published version is refused, and writes nothing', async
 	expect(await bodiesOf(versionId)).toEqual({ de: '# NDA\n\nBody.', en: '# NDA\n\nBody.' });
 	expect((await versionRow(versionId)).updatedAt).toEqual(updatedAt);
 	expect(await events('nda_template_version.updated', versionId)).toEqual([]);
+});
+
+it('a removal posted for a published version is refused as published, and removes nothing', async () => {
+	const { templateId, versionId, updatedAt } = await seedVersion(true);
+
+	expect(
+		await post('removeTranslation', templateId, versionId, {
+			expectedUpdatedAt: updatedAt.toISOString(),
+			locale: 'en'
+		})
+	).toMatchObject({ status: 409, data: { field: 'body', message: 'published' } });
+	expect(await bodiesOf(versionId)).toEqual({ de: '# NDA\n\nBody.', en: '# NDA\n\nBody.' });
+	expect(await events('nda_template_version.translation_removed', versionId)).toEqual([]);
 });

@@ -830,6 +830,7 @@ test.describe('controls editor', () => {
 
 			await submitAndWait(page, 'remove-translation-en-confirm', '?/removeTranslation');
 			await expect(page.getByTestId('locale-tab-en')).toContainText('leer');
+			await expect(page.locator('main h1')).toBeFocused();
 			await expect(page.getByTestId('translation-title-en')).toHaveValue('');
 			await expect(page.getByTestId('translation-description-en')).toHaveValue('');
 			expect(await stored()).toEqual([{ locale: 'de', title: `Maßnahme 1 ${suffix}` }]);

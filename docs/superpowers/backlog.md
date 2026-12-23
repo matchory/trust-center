@@ -265,8 +265,8 @@ next reader does not re-verify what has been verified.
   (`deleteTranslationOperation`), over MCP and as `DELETE …/{id}/translations/{locale}`, and a draft
   agreement version's text goes with `agreements.delete_body`. On a published row, an agreement
   with a published version, or a category holding something published, an agent's call waits for
-  the person and an API client needs `content:publish`. A document category's default-locale name
-  is refused, as every other write of it requires one. The console has a button on each language
+  the person and an API client needs `content:publish`. The default-locale name of a document
+  category or an FAQ category is refused, as every other write of it requires one. The console has a button on each language
   tab that holds a text, behind a question, document groups included (no operation; a function
   of their own). The audit verb is `translation_removed`. `tests/integration/translation-removal.test.ts`
   runs every type through the console, an agent, an API client and a confirmation; forcing the

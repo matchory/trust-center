@@ -79,7 +79,11 @@ function asTheVersionPageReadsIt(cause: OpError) {
 }
 
 export const actions: Actions = {
-	removeTranslation: removeTranslationAction(deleteAgreementBodyOp, 'versionId'),
+	removeTranslation: removeTranslationAction(
+		deleteAgreementBodyOp,
+		'versionId',
+		asTheVersionPageReadsIt
+	),
 
 	save: formAction(setAgreementBody, {
 		read: (form, event) => {

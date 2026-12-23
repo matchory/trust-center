@@ -423,17 +423,20 @@ describe.each(KINDS)('$plural delete_translation', (kind) => {
 	});
 });
 
-it('a document category keeps its name in the default locale', async () => {
-	const kind = kindOf('document_categories');
-	const item = await make('document_categories');
-	for (const actor of [inConsole(), agent()]) {
-		expect(await caught(remove(kind, actor, item.id, item.updatedAt, 'de'))).toMatchObject({
-			code: 'precondition',
-			field: 'locale'
-		});
+it.each(['document_categories', 'answer_categories'])(
+	'%s keep their name in the default locale',
+	async (plural) => {
+		const kind = kindOf(plural);
+		const item = await make(plural);
+		for (const actor of [inConsole(), agent()]) {
+			expect(await caught(remove(kind, actor, item.id, item.updatedAt, 'de'))).toMatchObject({
+				code: 'precondition',
+				field: 'locale'
+			});
+		}
+		expect((await stateOf(kind, item.id)).locales).toEqual(['de', 'en']);
 	}
-	expect((await stateOf(kind, item.id)).locales).toEqual(['de', 'en']);
-});
+);
 
 it('removing an answer’s text undoes its review, as changing it does', async () => {
 	const { db, schema } = await modules();

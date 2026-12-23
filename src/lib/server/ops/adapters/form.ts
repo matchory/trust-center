@@ -136,13 +136,18 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 }
 
 /** `key` names the row both in the route and in the operation's input. */
-export const removeTranslationAction = (op: AnyOperation, key: 'id' | 'versionId' = 'id') =>
+export const removeTranslationAction = (
+	op: AnyOperation,
+	key: 'id' | 'versionId' = 'id',
+	onFailure?: FormActionOptions['onFailure']
+) =>
 	formAction(op, {
 		read: (form, event) => ({
 			[key]: event.params[key],
 			expectedUpdatedAt: form.get('expectedUpdatedAt'),
 			locale: form.get('locale')
 		}),
+		onFailure,
 		fallbackField: 'locale'
 	});
 

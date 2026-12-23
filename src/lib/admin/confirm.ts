@@ -27,8 +27,9 @@ export function confirmed(settle: Settle = ({ update }) => update()): SubmitFunc
 
 		// SvelteKit has moved focus to the body, and the pressed button may be gone.
 		await tick();
+		// One in a hidden language pane is connected, and cannot take the focus.
 		const next = [summary, ...alike.slice(at + 1), ...alike.slice(0, at).reverse()].find(
-			(candidate) => candidate?.isConnected
+			(candidate) => candidate?.getClientRects().length
 		);
 		if (next) return next.focus();
 		const heading = document.querySelector<HTMLElement>('main h1');
