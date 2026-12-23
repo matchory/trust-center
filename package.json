@@ -31,7 +31,7 @@
 		"@atlaskit/pragmatic-drag-and-drop": "^4.0.1",
 		"@axe-core/playwright": "^4.14.1",
 		"@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
-		"@inlang/paraglide-js": "^2.24.1",
+		"@inlang/paraglide-js": "^3.5.1",
 		"@inlang/plugin-message-format": "4.6.4",
 		"@lucide/svelte": "^1.42.0",
 		"@milkdown/core": "^7.22.1",

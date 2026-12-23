@@ -34,7 +34,9 @@ export default defineConfig({
 		announcerWithoutInlineStyle(),
 		paraglideVitePlugin({
 			project: './project.inlang',
-			outdir: './src/lib/paraglide'
+			outdir: './src/lib/paraglide',
+			// The default, virtual modules, exists only inside Vite's plugin, which Vitest runs without.
+			outputStructure: 'message-modules'
 			// No `strategy`: both hooks overwrite Paraglide's locale resolver.
 		}),
 		tailwindcss(),
