@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type PlaywrightTestConfig } from '@playwright/test';
 import { CLIENT_ADDRESS_HEADER } from './tests/e2e/fixtures';
 import { provisionE2eDatabase } from './tests/setup/e2e-db';
-import { isSerialLane, SERIAL_LANES } from './tests/setup/e2e-lanes';
+import { isSerialLane, serialLane as laneOf } from './tests/setup/e2e-lanes';
 import { provisionE2ePorts } from './tests/setup/e2e-ports';
 
 // Free ports, new for each run: two worktrees can run at once, and no run meets a stale server.
@@ -30,6 +30,8 @@ const serialLane = isSerialLane(lane) ? lane : null;
 // Awaited here: Playwright reads `webServer.env` before `globalSetup` runs.
 const databaseUrl = await provisionE2eDatabase();
 
+// Pools are sized to what each server serves: a full run is nine servers on one Postgres, and at
+// the default of ten connections each they exhaust its hundred (`too many clients already`).
 // Not `vite preview`, which ignores ADDRESS_HEADER. The first is the one every spec's `baseURL` names.
 const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknown[]> = [
 	{
@@ -44,6 +46,7 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 		// Without ORIGIN adapter-node assumes https and refuses every form POST; without
 		// BODY_SIZE_LIMIT its 512K default preempts the upload route's refusal.
 		env: {
+			DATABASE_POOL_MAX: serialLane ? '4' : '10',
 			// No spec may save a Google family: that would download it.
 			GOOGLE_FONTS_ENABLED: 'true',
 			E2E_FIXTURES: 'true',
@@ -83,6 +86,7 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			PORT: port(ORIGIN_PREVIEW),
 			BASE_URL: CONFIGURED_ORIGIN,
 			DATABASE_URL: databaseUrl,
+			DATABASE_POOL_MAX: '3',
 			RUN_MIGRATIONS: 'false',
 			RUN_JOBS: 'false'
 		}
@@ -100,6 +104,7 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			PORT: port(API_ONLY),
 			BASE_URL: API_ONLY,
 			DATABASE_URL: databaseUrl,
+			DATABASE_POOL_MAX: '3',
 			RUN_MIGRATIONS: 'false',
 			RUN_JOBS: 'false',
 			API_ENABLED: 'true'
@@ -117,6 +122,7 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			PORT: port(MCP_ONLY),
 			BASE_URL: MCP_ONLY,
 			DATABASE_URL: databaseUrl,
+			DATABASE_POOL_MAX: '3',
 			RUN_MIGRATIONS: 'false',
 			RUN_JOBS: 'false',
 			MCP_ENABLED: 'true'
@@ -154,8 +160,12 @@ export default defineConfig({
 				// before `app`.
 				{
 					name: 'serial',
-					testMatch: serialLane ? SERIAL_LANES[serialLane] : /\.serial\.spec\.ts$/,
-					grepInvert: ON_DEMAND,
+					testMatch: serialLane ? laneOf(serialLane).match : /\.serial\.spec\.ts$/,
+					grep: serialLane ? laneOf(serialLane).grep : undefined,
+					grepInvert: [
+						ON_DEMAND,
+						...(serialLane ? [laneOf(serialLane).grepInvert ?? []].flat() : [])
+					],
 					workers: 1,
 					fullyParallel: false
 				},

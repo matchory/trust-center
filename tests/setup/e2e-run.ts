@@ -78,8 +78,9 @@ if (stray.length > 0) {
 
 const lanes = Object.keys(SERIAL_LANES);
 const cores = availableParallelism();
-// A browser is a core. A small machine runs two lanes at a time beside two workers.
-const laneSlots = cores >= 8 ? lanes.length : 2;
+// A browser is a core, and twelve of them on twelve cores time out as they start: four lanes at a
+// time beside the workers, two cores left over. A small machine runs two lanes beside two workers.
+const laneSlots = cores >= 8 ? Math.min(4, lanes.length) : 2;
 const workers = Math.max(2, cores - laneSlots - (cores >= 8 ? 2 : 0));
 const started = Date.now();
 
