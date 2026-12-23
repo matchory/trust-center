@@ -17,3 +17,9 @@ trustPolicyExclude:
   # published by hand by the package's sole maintainer in December 2024; the
   # exact version is excepted, so a later downgrade is still refused.
   - chokidar@4.0.3
+# exceljs 4.4.0 is its newest release and asks for versions with open
+# advisories: unzipper's archive extraction (its streaming reader, which
+# nothing here calls) and uuid's buffer check. Both go when exceljs moves.
+overrides:
+  exceljs>unzipper: ^0.12.5
+  exceljs>uuid: ^11.1.1
