@@ -107,6 +107,7 @@ export const AUDIT_VERB_SENTENCE = {
 	token_refreshed: m.audit_sentence_token_refreshed,
 	token_revoked: m.audit_sentence_token_revoked,
 	topics_changed: m.audit_sentence_topics_changed,
+	translation_removed: m.audit_sentence_translation_removed,
 	unpublished: m.audit_sentence_unpublished,
 	unsubscribed: m.audit_sentence_unsubscribed,
 	updated: m.audit_sentence_updated,
@@ -468,6 +469,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_group.created': { kind: 'access_group', name: named },
 	'access_group.updated': { kind: 'access_group', name: named },
 	'access_group.translation.updated': { kind: 'access_group', name: nameOnly, detail: 'locales' },
+	'access_group.translation_removed': { kind: 'access_group', name: nameOnly, detail: 'locales' },
 	'access_group.deleted': { kind: 'access_group', name: named, detail: 'documentCount' },
 	'access_group.reordered': { kind: 'access_group', name: none },
 	'access_group.members.updated': { kind: 'access_group', name: named },
@@ -475,6 +477,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.created': { kind: 'document', name: named },
 	'document.updated': { kind: 'document', name: named },
 	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
+	'document.translation_removed': { kind: 'document', name: lookup, detail: 'locales' },
 	'document.published': { kind: 'document', name: lookup },
 	'document.archived': { kind: 'document', name: lookup },
 	'document.unpublished': { kind: 'document', name: lookup },
@@ -489,11 +492,21 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'stored_object.deleted': { kind: 'stored_object', name: none, detail: 'objectCount' },
 	'document_category.created': { kind: 'document_category', name: named },
 	'document_category.updated': { kind: 'document_category', name: nameOnly },
+	'document_category.translation_removed': {
+		kind: 'document_category',
+		name: nameOnly,
+		detail: 'locales'
+	},
 	'document_category.deleted': { kind: 'document_category', name: nameOnly },
 	'document_category.reordered': { kind: 'document_category', name: none },
 
 	'answer_category.created': { kind: 'answer_category', name: named },
 	'answer_category.updated': { kind: 'answer_category', name: nameOnly },
+	'answer_category.translation_removed': {
+		kind: 'answer_category',
+		name: nameOnly,
+		detail: 'locales'
+	},
 	'answer_category.deleted': { kind: 'answer_category', name: nameOnly },
 	'answer_category.reordered': { kind: 'answer_category', name: none },
 	'answer.created': { kind: 'answer', name: named },
@@ -507,6 +520,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'answer.references_set': { kind: 'answer', name: nameOnly },
 	'answer.framework_refs_set': { kind: 'answer', name: nameOnly },
 	'answer.translation.updated': { kind: 'answer', name: nameOnly, detail: 'locales' },
+	'answer.translation_removed': { kind: 'answer', name: nameOnly, detail: 'locales' },
 	'answer.deleted': { kind: 'answer', name: nameOnly },
 	'answer.reordered': { kind: 'answer_category', name: nameOnly },
 
@@ -514,6 +528,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'certification.updated': { kind: 'certification', name: named },
 	'certification.published': { kind: 'certification', name: named },
 	'certification.translation.updated': { kind: 'certification', name: nameOnly, detail: 'locales' },
+	'certification.translation_removed': { kind: 'certification', name: nameOnly, detail: 'locales' },
 	'certification.deleted': { kind: 'certification', name: nameOnly },
 	'certification.reordered': { kind: 'certification', name: none },
 
@@ -521,9 +536,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control.updated': { kind: 'control', name: named },
 	'control.published': { kind: 'control', name: named },
 	'control.translation.updated': { kind: 'control', name: nameOnly, detail: 'locales' },
+	'control.translation_removed': { kind: 'control', name: nameOnly, detail: 'locales' },
 	'control.deleted': { kind: 'control', name: nameOnly },
 	'control_group.created': { kind: 'control_group', name: named },
 	'control_group.updated': { kind: 'control_group', name: nameOnly },
+	'control_group.translation_removed': { kind: 'control_group', name: nameOnly, detail: 'locales' },
 	'control.reordered': { kind: 'control_group', name: nameOnly },
 	'control_group.deleted': { kind: 'control_group', name: nameOnly },
 	'control_group.reordered': { kind: 'control_group', name: none },
@@ -532,6 +549,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'posture.updated': { kind: 'posture_statement', name: named },
 	'posture.published': { kind: 'posture_statement', name: named },
 	'posture.translation.updated': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
+	'posture.translation_removed': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.deleted': { kind: 'posture_statement', name: nameOnly },
 	'posture.reordered': { kind: 'posture_statement', name: none },
 
@@ -539,6 +557,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'subprocessor.updated': { kind: 'subprocessor', name: named },
 	'subprocessor.published': { kind: 'subprocessor', name: named },
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
+	'subprocessor.translation_removed': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.deleted': { kind: 'subprocessor', name: nameOnly },
 	'subprocessor.reordered': { kind: 'subprocessor', name: none },
 	'subprocessor.logo_set': { kind: 'subprocessor', name: nameOnly },
@@ -548,13 +567,20 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'update.updated': { kind: 'update_post', name: named },
 	'update.published': { kind: 'update_post', name: named },
 	'update.translation.updated': { kind: 'update_post', name: nameOnly, detail: 'locales' },
+	'update.translation_removed': { kind: 'update_post', name: nameOnly, detail: 'locales' },
 	'update.deleted': { kind: 'update_post', name: nameOnly },
 
 	'nda_template.created': { kind: 'nda_template', name: named },
 	'nda_template.updated': { kind: 'nda_template', name: named },
 	'nda_template.translation.updated': { kind: 'nda_template', name: nameOnly, detail: 'locales' },
+	'nda_template.translation_removed': { kind: 'nda_template', name: nameOnly, detail: 'locales' },
 	'nda_template_version.created': { kind: 'nda_template_version', name: meta('version') },
 	'nda_template_version.updated': {
+		kind: 'nda_template_version',
+		name: none,
+		detail: 'locales'
+	},
+	'nda_template_version.translation_removed': {
 		kind: 'nda_template_version',
 		name: none,
 		detail: 'locales'

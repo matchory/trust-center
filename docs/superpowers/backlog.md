@@ -83,15 +83,6 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   address the vendor names, accepted at `/auth/oauth/token` for `<BASE_URL>/mcp`. That is a second
   kind of client next to the metadata document, so it needs its own decision. Tracked in #201.
 
-- **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
-  (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
-  `refuseEmptied` in `agreements.ts` for a version's text), because it
-  used to be dropped under a "saved"; nothing else can take a language off an item, in the console,
-  over MCP or in the JSON API. What to do: a removal of its own on the language tab, behind a
-  confirmation, over an operation per type. On a published item it changes what a visitor in that
-  language reads (the fallback, labelled as one), and a removed default-locale name can take a
-  document category off the page, so for an agent it waits for the person.
-
 - **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
   day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with
   the deadline, but reads the mapping, the version in force and the acceptance scope as they are when
@@ -267,6 +258,19 @@ Kept with the date and the evidence, so the backlog records what was once consid
 next reader does not re-verify what has been verified.
 
 ### Closed 2026-12-23
+
+- **`TRANSLATION-REMOVE` — no surface removed a translation on purpose.** Emptying one is still
+  refused; removing one is now a call of its own. Each of the eleven content types has
+  `<type>.delete_translation` (id, version, locale), from one definition
+  (`deleteTranslationOperation`), over MCP and as `DELETE …/{id}/translations/{locale}`, and a draft
+  agreement version's text goes with `agreements.delete_body`. On a published row, an agreement
+  with a published version, or a category holding something published, an agent's call waits for
+  the person and an API client needs `content:publish`. A document category's default-locale name
+  is refused, as every other write of it requires one. The console has a button on each language
+  tab that holds a text, behind a question, document groups included (no operation; a function
+  of their own). The audit verb is `translation_removed`. `tests/integration/translation-removal.test.ts`
+  runs every type through the console, an agent, an API client and a confirmation; forcing the
+  mode to `allowed` fails it.
 
 - **`TOUCH-DRAG` — a list could be reordered by touch only after a long press, which also
   selected text.** Reported by the owner from a phone. The lists drag through the browser's own

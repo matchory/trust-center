@@ -1,20 +1,26 @@
 <script lang="ts">
 	import { CircleAlert, CircleCheck } from '@lucide/svelte';
+	import type { TranslationRemoval } from '#lib/admin/translated.ts';
+	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
-	import { endonym } from '#lib/i18n/locale.ts';
+	import { endonym, languageName } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 
 	let {
 		locales,
 		initial,
 		refused = null,
 		completeness,
+		removal = null,
 		children
 	}: {
 		locales: readonly string[];
 		initial: string;
 		refused?: { locale?: string } | null;
 		completeness: (locale: string) => { missing: number; total: number };
+		/** Offered on a tab that is not empty. */
+		removal?: TranslationRemoval | null;
 		children: import('svelte').Snippet<[string]>;
 	} = $props();
 
@@ -24,6 +30,13 @@
 
 	function opened(refusal: typeof refused): string | undefined {
 		return locales.find((locale) => locale === refusal?.locale);
+	}
+
+	function removable(locale: string): boolean {
+		if (!removal || removal.keep === locale) return false;
+		if (removal.stored) return removal.stored(locale);
+		const state = completeness(locale);
+		return state.missing < state.total;
 	}
 
 	$effect(() => {
@@ -68,5 +81,18 @@
 		<!-- Without JavaScript every pane is shown, so each names its language. -->
 		<noscript><p class="mt-4 mb-2 font-medium" lang={locale}>{endonym(locale)}</p></noscript>
 		{@render children(locale)}
+		{#if removable(locale)}
+			{@const language = languageName(locale, getLocale())}
+			<div class="mt-4">
+				<ConfirmAction
+					action="?/removeTranslation"
+					label={m.admin_translation_remove({ language })}
+					sentence={removal!.sentence(language)}
+					testId="remove-translation-{locale}"
+					size="sm"
+					via={{ form: removal!.form, name: 'locale', value: locale }}
+				/>
+			</div>
+		{/if}
 	</div>
 {/each}

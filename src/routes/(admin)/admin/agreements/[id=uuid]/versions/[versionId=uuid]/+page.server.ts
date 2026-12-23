@@ -8,8 +8,9 @@ import { ndaTemplateBody, ndaTemplateVersion } from '#lib/server/db/schema/index
 import { IMPORT_TYPES, importAgreementBody } from '#lib/server/nda/import/index.ts';
 import { PdfHasNoText } from '#lib/server/nda/import/pdf.ts';
 import { getTemplate } from '#lib/server/nda/templates.ts';
-import { formAction } from '#lib/server/ops/adapters/form.ts';
+import { formAction, removeTranslationAction } from '#lib/server/ops/adapters/form.ts';
 import {
+	deleteAgreementBodyOp,
 	publishAgreementVersion,
 	retireAgreementVersion,
 	setAgreementBody
@@ -78,6 +79,8 @@ function asTheVersionPageReadsIt(cause: OpError) {
 }
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteAgreementBodyOp, 'versionId'),
+
 	save: formAction(setAgreementBody, {
 		read: (form, event) => {
 			const { locales } = getConfig();

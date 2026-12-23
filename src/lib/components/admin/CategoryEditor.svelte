@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { textError } from '#lib/admin/form-failures.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import DeletePanel from '#lib/components/admin/editor/DeletePanel.svelte';
@@ -33,7 +33,8 @@
 		blockedSentence,
 		refusedSentence,
 		extra = null,
-		fieldLabels = {}
+		fieldLabels = {},
+		keepLocale
 	}: {
 		title: string;
 		item: {
@@ -58,6 +59,8 @@
 		refusedSentence: string;
 		extra?: Snippet | null;
 		fieldLabels?: Record<string, string>;
+		/** A locale whose name the type cannot be without. */
+		keepLocale?: string;
 	} = $props();
 
 	let dirty = $state(false);
@@ -77,6 +80,7 @@
 	{meta}
 	portalHref={null}
 	formId="{testId}-form"
+	removeTranslation
 	action="?/save"
 	version={item.updatedAt}
 	fieldLabels={labels}
@@ -88,6 +92,7 @@
 			{locales}
 			initial={locale}
 			refused={form}
+			removal={removalOf(`${testId}-form`, title, keepLocale)}
 			completeness={(code) => completeness({ name: item.names[code] }, ['name'])}
 		>
 			{#snippet children(code)}

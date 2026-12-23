@@ -12,6 +12,7 @@ import {
 	changedIn,
 	formAction,
 	landOn,
+	removeTranslationAction,
 	saveAction,
 	translationFailure,
 	translationsFromForm,
@@ -20,6 +21,7 @@ import {
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteControlOp,
+	deleteControlTranslationOp,
 	setControlTranslations,
 	updateControlOp
 } from '#lib/server/ops/content/controls.ts';
@@ -69,6 +71,8 @@ const evidenceFrom = (form: FormData) =>
 const isMeta = (name: string) => ['slug', 'groupId', 'status', 'evidence'].includes(name);
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteControlTranslationOp),
+
 	save: saveAction({
 		steps: async (form, event) => {
 			const id = event.params.id!;

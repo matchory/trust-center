@@ -662,6 +662,33 @@ describe('a service principal', () => {
 		expect(emptied.body).toMatchObject({ field: 'title', locale: 'en', reason: 'not_removable' });
 	});
 
+	it('DELETE on a translation removes it under If-Match, and is 404 once it is gone', async () => {
+		const { token } = await principalToken(['content:read', 'content:write']);
+		const created = await createControl(token);
+		const added = await rest('PUT', `/controls/${created.id}/translations`, {
+			token,
+			ifMatch: `"${created.updatedAt}"`,
+			body: { translations: { en: { title: 'MFA' } } }
+		});
+		expect(added.body).toMatchObject({ titles: { en: 'MFA' } });
+		const path = `/controls/${created.id}/translations/en`;
+
+		expectProblem(await rest('DELETE', path, { token }), 428, 'precondition-required');
+		expectProblem(
+			await rest('DELETE', path, { token, ifMatch: `"${created.updatedAt}"` }),
+			412,
+			'stale'
+		);
+		const removed = await rest('DELETE', path, { token, ifMatch: added.headers.get('etag')! });
+		expect(removed.status).toBe(200);
+		expect((removed.body as { titles: Record<string, string> }).titles).not.toHaveProperty('en');
+		expectProblem(
+			await rest('DELETE', path, { token, ifMatch: removed.headers.get('etag')! }),
+			404,
+			'not-found'
+		);
+	});
+
 	it('403 without a scope on a pending action, which a principal has none of', async () => {
 		const { token } = await principalToken(['content:read', 'content:write', 'content:publish']);
 		const response = await rest('GET', `/pending-actions/${randomUUID()}`, { token });

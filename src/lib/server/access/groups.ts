@@ -14,6 +14,7 @@ import {
 	documentGroup
 } from '../db/schema';
 import { auditName } from '../ops/content/shared';
+import { deleteTranslation } from '../ops/content/translation-removal';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';
@@ -240,6 +241,33 @@ export async function saveGroup(
 				meta: { name, slug: group.slug, added, removed }
 			});
 		}
+		return 'ok';
+	});
+}
+
+export async function removeGroupTranslation(
+	db: Db,
+	id: string,
+	input: { expectedUpdatedAt: string; locale: string },
+	by: StaffAct
+): Promise<'ok' | 'missing' | 'stale'> {
+	return db.transaction(async (tx) => {
+		const version = await lockGroupVersion(tx, id, input.expectedUpdatedAt);
+		if (version !== 'ok') return version;
+		const group = (await getGroup(tx, id))!;
+		if (!(await deleteTranslation(tx, accessGroupTranslation.groupId, id, input.locale))) {
+			return 'missing';
+		}
+		await touchGroup(tx, id);
+		await recordEvent(tx, {
+			action: 'access_group.translation_removed',
+			actor: { type: 'staff', id: by.staffId },
+			subjectType: 'access_group',
+			subjectId: id,
+			ip: by.ip,
+			ua: by.ua,
+			meta: { name: auditName(group.names), locales: [input.locale] }
+		});
 		return 'ok';
 	});
 }

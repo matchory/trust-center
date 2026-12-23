@@ -296,7 +296,8 @@ describe('/mcp', () => {
 	it("every tool's annotations follow its operation", async () => {
 		// By name: the server copies the definitions, so a wrong flag there would pass.
 		const isRead = (name: string) => /\.(list|get|search|list_gaps)$/.test(name);
-		const isDestructive = (name: string) => /\.(delete|delete_file|retire_version)$/.test(name);
+		const isDestructive = (name: string) =>
+			/\.(delete|delete_file|delete_translation|delete_body|retire_version)$/.test(name);
 
 		const { listOperations } = await import('../../src/lib/server/ops/index');
 		const { toolName } = await import('../../src/lib/server/mcp/server');

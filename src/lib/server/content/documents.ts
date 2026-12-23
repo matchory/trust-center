@@ -558,18 +558,6 @@ export async function setDocumentTranslation(
 		});
 }
 
-export async function deleteDocumentTranslation(
-	db: Db,
-	documentId: string,
-	locale: string
-): Promise<void> {
-	await db
-		.delete(documentTranslation)
-		.where(
-			and(eq(documentTranslation.documentId, documentId), eq(documentTranslation.locale, locale))
-		);
-}
-
 export interface NewDocumentFile {
 	documentId: string;
 	locale: string;

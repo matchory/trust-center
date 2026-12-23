@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { filledLocales, readableSentence } from '#lib/admin/publishing.ts';
 	import { subprocessorState } from '#lib/admin/subprocessors.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
@@ -129,6 +129,7 @@
 	meta={item.legalEntity !== item.name ? item.legalEntity : null}
 	portalHref={data.portalHref}
 	{formId}
+	removeTranslation
 	action="?/save"
 	multipart
 	version={item.updatedAt}
@@ -171,6 +172,7 @@
 			locales={data.locales}
 			initial={data.locale}
 			refused={form}
+			removal={removalOf(formId, data.breadcrumb)}
 			completeness={(locale) => completeness(translationFor(locale), ['purpose', 'dataCategories'])}
 		>
 			{#snippet children(locale)}

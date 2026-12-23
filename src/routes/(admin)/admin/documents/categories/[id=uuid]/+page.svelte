@@ -16,6 +16,7 @@
 	defaultLocale={data.defaultLocale}
 	{form}
 	testId="category"
+	keepLocale={data.defaultLocale}
 	meta={m.admin_document_category_held({ count })}
 	history={data.history}
 	subjectType="document_category"

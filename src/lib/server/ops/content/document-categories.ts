@@ -25,6 +25,7 @@ export const listDocumentCategoriesOp = ops.list;
 export const createDocumentCategoryOp = ops.create;
 export const updateDocumentCategoryOp = ops.update;
 export const reorderDocumentCategoriesOp = ops.reorder;
+export const deleteDocumentCategoryTranslationOp = ops.removeTranslation;
 export const deleteDocumentCategoryOp = ops.delete;
 
 export const DOCUMENT_CATEGORY_OPERATIONS = [
@@ -32,5 +33,6 @@ export const DOCUMENT_CATEGORY_OPERATIONS = [
 	createDocumentCategoryOp,
 	updateDocumentCategoryOp,
 	reorderDocumentCategoriesOp,
+	deleteDocumentCategoryTranslationOp,
 	deleteDocumentCategoryOp
 ];

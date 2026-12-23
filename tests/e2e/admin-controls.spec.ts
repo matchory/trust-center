@@ -801,6 +801,58 @@ test.describe('controls editor', () => {
 		}
 	});
 
+	test('a translation is removed from its language tab once confirmed, beside an unsaved edit', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { ids, suffix } = await seedGroup(fx);
+			const controlId = ids[0]!;
+			await setControlTranslation(fx.db, controlId, 'en', {
+				title: `Gone ${suffix}`,
+				description: 'About to go'
+			});
+			const stored = () =>
+				fx.db
+					.select({ locale: controlTranslation.locale, title: controlTranslation.title })
+					.from(controlTranslation)
+					.where(eq(controlTranslation.controlId, controlId))
+					.orderBy(controlTranslation.locale);
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+
+			await page.getByTestId('translation-title-de').fill(`Getippt ${suffix}`);
+			await page.getByTestId('locale-tab-en').click();
+			expect(await openConfirm(page, 'remove-translation-en')).toBe(
+				`Den Text von „Maßnahme 1 ${suffix}“ auf Englisch entfernen? Wo das Portal ihn zeigt, lesen Besuchende dieser Sprache dann den Text einer anderen Sprache, oder keinen, wenn es keinen Ersatz gibt. Das lässt sich nicht rückgängig machen.`
+			);
+			expect(await stored()).toHaveLength(2);
+
+			await submitAndWait(page, 'remove-translation-en-confirm', '?/removeTranslation');
+			await expect(page.getByTestId('locale-tab-en')).toContainText('leer');
+			await expect(page.getByTestId('translation-title-en')).toHaveValue('');
+			await expect(page.getByTestId('translation-description-en')).toHaveValue('');
+			expect(await stored()).toEqual([{ locale: 'de', title: `Maßnahme 1 ${suffix}` }]);
+			const events = await fx.db
+				.select({ meta: auditEvent.meta })
+				.from(auditEvent)
+				.where(
+					and(
+						eq(auditEvent.subjectId, controlId),
+						eq(auditEvent.action, 'control.translation_removed')
+					)
+				);
+			expect(events).toEqual([{ meta: { name: `Maßnahme 1 ${suffix}`, locales: ['en'] } }]);
+
+			await expect(page.getByTestId('translation-title-de')).toHaveValue(`Getippt ${suffix}`);
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			await expect(page.getByTestId('save-bar')).toHaveCount(0);
+			expect(await stored()).toEqual([{ locale: 'de', title: `Getippt ${suffix}` }]);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('a text that fills its field with line breaks is saved', async ({ page }) => {
 		const fx = openDb();
 		try {

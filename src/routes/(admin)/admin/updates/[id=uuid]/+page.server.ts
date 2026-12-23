@@ -11,6 +11,7 @@ import {
 	changedIn,
 	formAction,
 	landOn,
+	removeTranslationAction,
 	saveAction,
 	translationFailure,
 	translationsFromForm,
@@ -19,6 +20,7 @@ import {
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteUpdateOp,
+	deleteUpdateTranslationOp,
 	setUpdateTranslations,
 	updateUpdateOp
 } from '#lib/server/ops/content/updates.ts';
@@ -81,6 +83,8 @@ function publishedAtFrom(form: FormData, stored: Date | null): string | null {
 }
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteUpdateTranslationOp),
+
 	save: saveAction({
 		steps: async (form, event) => {
 			const id = event.params.id!;

@@ -10,6 +10,7 @@ import {
 	changedIn,
 	formAction,
 	landOn,
+	removeTranslationAction,
 	saveAction,
 	textOrNull,
 	translationFailure,
@@ -19,6 +20,7 @@ import {
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deletePostureOp,
+	deletePostureTranslationOp,
 	setPostureTranslations,
 	updatePostureOp
 } from '#lib/server/ops/content/posture.ts';
@@ -68,6 +70,8 @@ function linkFrom(form: FormData) {
 }
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deletePostureTranslationOp),
+
 	save: saveAction({
 		steps: async (form, event) => {
 			const id = event.params.id!;
