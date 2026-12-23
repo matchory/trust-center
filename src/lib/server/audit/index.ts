@@ -106,6 +106,11 @@ export interface AuditMatch {
 	subjectId?: string;
 	from?: Date;
 	to?: Date;
+	/** A second lower bound, beside `from`. */
+	since?: Date;
+	/** What a download event names in its `meta`. */
+	documentId?: string;
+	tier?: string;
 }
 
 export interface AuditFilter extends AuditMatch {
@@ -126,6 +131,11 @@ export function matchConditions(match: AuditMatch): SQL[] {
 	if (match.subjectId) conditions.push(eq(auditEvent.subjectId, match.subjectId));
 	if (match.from) conditions.push(gte(auditEvent.at, match.from));
 	if (match.to) conditions.push(lte(auditEvent.at, match.to));
+	if (match.since) conditions.push(gte(auditEvent.at, match.since));
+	if (match.documentId) {
+		conditions.push(sql`${auditEvent.meta}->>'documentId' = ${match.documentId}`);
+	}
+	if (match.tier) conditions.push(sql`${auditEvent.meta}->>'tier' = ${match.tier}`);
 	return conditions;
 }
 

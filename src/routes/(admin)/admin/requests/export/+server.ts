@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { parseRequestSegment } from '#lib/admin-types.ts';
 import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/queue.ts';
+import { requestDrill } from '#lib/server/analytics/drill.ts';
 import { redirectForeignNavigation } from '#lib/server/admin/guard.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { csvRow } from '#lib/server/csv.ts';
@@ -45,7 +46,8 @@ export const GET: RequestHandler = async (event) => {
 
 	const db = getDb();
 	const segment = parseRequestSegment(event.url.searchParams.get('segment'));
-	const rows = await listRequestsForAdmin(db, { statuses: statusesForSegment(segment) });
+	const { where } = await requestDrill(db, event.url.searchParams);
+	const rows = await listRequestsForAdmin(db, { statuses: statusesForSegment(segment), where });
 
 	await recordEvent(db, {
 		action: 'request_export.generated',

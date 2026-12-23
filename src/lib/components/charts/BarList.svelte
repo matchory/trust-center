@@ -1,7 +1,9 @@
 <script lang="ts">
+	import type { ChartState } from 'layerchart';
 	import { BarChart, Text } from 'layerchart/svg';
 	import { formatCount } from '#lib/format.ts';
 	import ChartFrame from './ChartFrame.svelte';
+	import type { Mark } from './MarkKeys.svelte';
 	import { TONES } from './series';
 
 	type Row = { key: string; label: string; value: number; note?: string | null };
@@ -11,6 +13,7 @@
 		locale,
 		label,
 		strong = false,
+		onpick = null,
 		'data-testid': testId
 	}: {
 		/** A row's note is drawn between it and the row above: a funnel's step rate. */
@@ -19,6 +22,7 @@
 		label: string;
 		/** Figures a size up, where the list is the panel's headline. */
 		strong?: boolean;
+		onpick?: ((row: Row) => void) | null;
 		'data-testid'?: string;
 	} = $props();
 
@@ -31,17 +35,48 @@
 	let band = $derived(NAME + BAR + GAP + (noted ? NOTE : 0));
 	let width = $state(0);
 	const count = (value: number) => formatCount(value, locale);
+
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	let context: ChartState<any, any, any> | undefined = $state();
+	let marks = $derived.by((): Mark[] => {
+		const state = context;
+		const scale = state?.yScale;
+		if (!state || !scale || typeof scale.bandwidth !== 'function') return [];
+		const band = scale.bandwidth();
+		return rows.map((row) => ({
+			key: row.key,
+			label: `${row.label}: ${count(row.value)}`,
+			left: 0,
+			top: scale(row.key) ?? 0,
+			width: state.width,
+			height: band
+		}));
+	});
+
+	const shown = (index: number | null) =>
+		index === null ? context?.tooltip.hide() : context?.tooltip.show({ data: rows[index] });
 </script>
 
 <ChartFrame
 	kind="rows"
 	count={rows.length}
+	class={onpick ? '[&_.lc-tooltip-rect]:cursor-pointer' : ''}
 	{label}
+	{marks}
+	onmark={shown}
+	onpick={onpick ? (index) => onpick(rows[index]!) : null}
 	data-testid={testId}
 	bind:width
 	height={rows.length * band}
 >
 	<BarChart
+		bind:context
+		tooltipContext={{
+			onclick: (_, detail) => {
+				const row = rows.find((entry) => entry.key === detail.data.key);
+				if (row) onpick?.(row);
+			}
+		}}
 		data={rows as Row[]}
 		y="key"
 		orientation="horizontal"

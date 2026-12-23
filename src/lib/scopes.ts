@@ -3,7 +3,8 @@ export const SCOPES = [
 	'content:write',
 	'content:publish',
 	'activity:read',
-	'facts:write'
+	'facts:write',
+	'insights:read'
 ] as const;
 export type Scope = (typeof SCOPES)[number];
 

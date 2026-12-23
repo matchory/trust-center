@@ -28,11 +28,30 @@
 	let filtered = $derived(Object.values(data.filter).some(Boolean));
 	let paged = $derived(page.url.searchParams.has('before') || page.url.searchParams.has('after'));
 
+	let notes = $derived(
+		[
+			data.filter.tz && m.admin_audit_note_tz({ timezone: data.filter.tz }),
+			data.filter.since &&
+				m.admin_audit_note_since({
+					time: `${new Intl.DateTimeFormat(data.locale, {
+						dateStyle: 'medium',
+						timeStyle: 'short',
+						timeZone: data.filter.tz || 'UTC'
+					}).format(new Date(data.filter.since))} ${data.filter.tz || 'UTC'}`
+				}),
+			data.filter.document &&
+				m.admin_audit_note_document({ document: data.documentTitle ?? data.filter.document }),
+			data.filter.tier && m.admin_audit_note_tier({ tier: data.filter.tier })
+		].filter((note) => typeof note === 'string' && note !== '')
+	);
+
 	function showBucket(bucket: { start: string }, unit: BucketUnit) {
 		const params = new URLSearchParams(page.url.search);
 		const days = bucketDays(bucket.start, unit);
 		params.set('from', days.from);
 		params.set('to', days.to);
+		// The chart's buckets are UTC's.
+		params.delete('tz');
 		params.delete('before');
 		params.delete('after');
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
@@ -87,6 +106,10 @@
 				</Select>
 			</label>
 
+			{#each ['tz', 'since', 'document', 'tier'] as const as key (key)}
+				{#if data.filter[key]}<input type="hidden" name={key} value={data.filter[key]} />{/if}
+			{/each}
+
 			<label class="flex flex-col gap-1">
 				<span class="text-ink-muted">{m.admin_audit_from()}</span>
 				<Input type="date" name="from" data-testid="audit-filter-from" value={data.filter.from} />
@@ -109,6 +132,11 @@
 				</span>
 			{/if}
 		</div>
+		{#if notes.length > 0}
+			<ul class="mt-3 grid gap-1 text-sm text-ink-muted" data-testid="audit-filter-notes">
+				{#each notes as note (note)}<li>{note}</li>{/each}
+			</ul>
+		{/if}
 	</Panel>
 </form>
 

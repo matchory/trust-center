@@ -35,7 +35,7 @@ export const servicePrincipal = pgTable(
 		// Kept in sync with `SCOPES` (`src/lib/scopes.ts`) by hand.
 		check(
 			'service_principal_scopes_check',
-			sql`${table.scopes} <@ ARRAY['content:read', 'content:write', 'content:publish', 'activity:read', 'facts:write']::text[]`
+			sql`${table.scopes} <@ ARRAY['content:read', 'content:write', 'content:publish', 'activity:read', 'facts:write', 'insights:read']::text[]`
 		)
 	]
 );

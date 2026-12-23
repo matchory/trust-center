@@ -5,6 +5,8 @@
 	import type { BucketUnit } from '#lib/time-buckets.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import ChartLegend from './ChartLegend.svelte';
+	import ChartView from './ChartView.svelte';
+	import { seriesFigures } from './time';
 	import { seriesTotal, type Series, type SeriesRow } from './series';
 	import TimeArea from './TimeArea.svelte';
 	import TimeColumns from './TimeColumns.svelte';
@@ -12,13 +14,18 @@
 	let {
 		activity,
 		grants = null,
+		views = null,
 		locale
 	}: {
 		activity: { unit: BucketUnit; requests: readonly SeriesRow[]; downloads: readonly SeriesRow[] };
 		/** With grants the charts are stacked over one time axis; without, they sit side by side. */
 		grants?: readonly { start: string; started: number; ended: number }[] | null;
+		/** Per chart: its file, what it counts, and where a column leads. */
+		views?: Record<'requests' | 'downloads' | 'grants', View> | null;
 		locale: string;
 	} = $props();
+
+	type View = { csv: string; how: string; onpick?: ((row: SeriesRow) => void) | null };
 
 	const REQUESTS: Series[] = [
 		{ key: 'approved', label: m.admin_dashboard_funnel_approved(), tone: 'accent' },
@@ -27,7 +34,7 @@
 	];
 	const DOWNLOADS: Series[] = [
 		{ key: 'gated', label: m.admin_dashboard_downloads_gated(), tone: 'accent' },
-		{ key: 'open', label: m.admin_dashboard_downloads_public(), tone: 'tint' }
+		{ key: 'public', label: m.admin_dashboard_downloads_public(), tone: 'tint' }
 	];
 	const GRANTS: Series[] = [
 		{ key: 'started', label: m.admin_insights_grants_started(), tone: 'accent' },
@@ -65,48 +72,94 @@
 	</div>
 {/snippet}
 
+{#snippet viewed(
+	key: 'requests' | 'downloads' | 'grants',
+	label: string,
+	series: Series[],
+	rows: readonly SeriesRow[],
+	chart: import('svelte').Snippet
+)}
+	{#if views}
+		<ChartView
+			{label}
+			figures={seriesFigures(rows, series, activity.unit, locale)}
+			csv={views[key].csv}
+			how={views[key].how}
+			described
+			data-testid="view-{key}"
+		>
+			{@render chart()}
+		</ChartView>
+	{:else}
+		{@render chart()}
+	{/if}
+{/snippet}
+
 <!-- By index: the columns are placed by bucket start as text, the area by date. -->
 <ChartGroup series={false} pointer={{ match: 'index', tooltip: false }}>
 	<div class="grid gap-x-8 gap-y-6 [&>*]:min-w-0 {grantRows ? '' : 'md:grid-cols-2'}">
 		<div class="grid gap-2">
 			{@render heading(m.admin_activity_requests(), REQUESTS, activity.requests, requestChart)}
-			<TimeColumns
-				rows={activity.requests}
-				series={REQUESTS}
-				unit={activity.unit}
-				{locale}
-				label={m.admin_activity_requests()}
-				timeAxis={!grantRows}
-				bind:context={requestChart}
-				data-testid="activity-requests"
-			/>
+			{#snippet requests()}
+				<TimeColumns
+					rows={activity.requests}
+					series={REQUESTS}
+					unit={activity.unit}
+					{locale}
+					label={m.admin_activity_requests()}
+					timeAxis={!grantRows}
+					onpick={views?.requests.onpick}
+					bind:context={requestChart}
+					data-testid="activity-requests"
+				/>
+			{/snippet}
+			{@render viewed(
+				'requests',
+				m.admin_activity_requests(),
+				REQUESTS,
+				activity.requests,
+				requests
+			)}
 		</div>
 		<div class="grid gap-2">
 			{@render heading(m.admin_activity_downloads(), DOWNLOADS, activity.downloads, downloadChart)}
-			<TimeArea
-				rows={activity.downloads}
-				series={DOWNLOADS}
-				unit={activity.unit}
-				{locale}
-				label={m.admin_activity_downloads()}
-				timeAxis={!grantRows}
-				bind:context={downloadChart}
-				data-testid="activity-downloads"
-			/>
+			{#snippet downloads()}
+				<TimeArea
+					rows={activity.downloads}
+					series={DOWNLOADS}
+					unit={activity.unit}
+					{locale}
+					label={m.admin_activity_downloads()}
+					timeAxis={!grantRows}
+					onpick={views?.downloads.onpick}
+					bind:context={downloadChart}
+					data-testid="activity-downloads"
+				/>
+			{/snippet}
+			{@render viewed(
+				'downloads',
+				m.admin_activity_downloads(),
+				DOWNLOADS,
+				activity.downloads,
+				downloads
+			)}
 		</div>
 		{#if grantRows}
 			<div class="grid gap-2">
 				{@render heading(m.admin_insights_grants(), GRANTS, grantRows, grantChart)}
-				<TimeColumns
-					rows={grantRows}
-					series={GRANTS}
-					unit={activity.unit}
-					{locale}
-					label={m.admin_insights_grants()}
-					diverging
-					bind:context={grantChart}
-					data-testid="activity-grants"
-				/>
+				{#snippet granted()}
+					<TimeColumns
+						rows={grantRows}
+						series={GRANTS}
+						unit={activity.unit}
+						{locale}
+						label={m.admin_insights_grants()}
+						diverging
+						bind:context={grantChart}
+						data-testid="activity-grants"
+					/>
+				{/snippet}
+				{@render viewed('grants', m.admin_insights_grants(), GRANTS, grantRows, granted)}
 			</div>
 		{/if}
 	</div>

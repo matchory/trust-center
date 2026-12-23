@@ -125,14 +125,20 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   row, which no list query has; `activity()` in `src/lib/server/analytics/index.ts` is the shape.
 - **`AUDIT-ACTION-TIME-INDEX` — no index serves an audit query by action and time.** `audit_event`
   has `(at)` and `(action, seq)`. The daily download counts (`activity()`, on every load of the
-  overview), both queries of `downloads()` and the audit chart under an action filter read every
+  overview), `downloads()`, `headline()` and the audit chart under an action filter read every
   event of the window and test the action row by row. An `(action, at)` index makes them range
-  scans. Insights also counts the window's downloads three times (`downloads()` twice,
-  `activity()` once); the daily series could carry the public and gated totals.
-- **`CHART-KEYBOARD` — a chart's bars cannot be reached from the keyboard.** The audit log's
-  histogram narrows the log when a bar is selected, by pointer only; the From and To fields beside
-  it do the same from the keyboard. LayerChart's hover layer takes no focus
-  (`src/lib/components/charts/TimeColumns.svelte`).
+  scans. Insights also counts the period’s downloads three times (`downloads()`, `activity()`
+  and `headline()` once each); the series could carry the totals.
+- **`GRANT-TIME-INDEX` — no index serves the grants chart.** `grantFlow()` reads `access_grant` by
+  `granted_at`, and by `coalesce(revoked_at, expires_at)` for the grants that ended; both are
+  sequential scans (`tests/integration/insights-plan.test.ts` leaves them out of its scan
+  assertion). The table has a row per approval, so it is small where `audit_event` is not.
+- **`INSIGHTS-LATER` — figures the Insights page does not have.** How long open requests have
+  waited, outcomes by rule and by person, grants about to expire, agreement acceptances, portal
+  searches with no result, and a weekly digest by mail. Each would be an `insights.*` operation.
+- **`AUDIT-DRILL-COMPANY` — a download mark does not open the audit log under a company or label
+  filter.** The log holds a requester only as `actor_id`, and has no filter by company; the marks
+  of the download charts are then not buttons.
 - **`HOOK-TESTS-LOAD` — six hook unit tests failed once in a full run and passed alone and in the
   next full run.** Seen 2026-12-23 on a machine at load 13 with a build running beside the suite:
   `hooks-cors` (both preflights), `hooks-form-limit` (both 413 cases), `hooks-staff` (the approver

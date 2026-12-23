@@ -282,6 +282,32 @@ describe('/mcp', () => {
 		await sdk.close();
 	});
 
+	it('an insight is a read-only tool, answered with the period it counted', async () => {
+		const sdk = await client((await connected()).token);
+		const { tools } = await sdk.listTools();
+		const tool = tools.find((candidate) => candidate.name === 'insights_headline')!;
+		expect(tool.annotations).toMatchObject({ readOnlyHint: true });
+		expect(tool.inputSchema.properties).toHaveProperty('timezone');
+
+		const result = await sdk.callTool({
+			name: 'insights_headline',
+			arguments: { from: '2021-03-01', to: '2021-03-07', timezone: 'Europe/Berlin', compare: true }
+		});
+		expect(result.isError).toBeFalsy();
+		expect(parsed(result)).toMatchObject({
+			period: { from: '2021-02-28T23:00:00.000Z', to: '2021-03-07T23:00:00.000Z', days: 7 },
+			previous: { period: { from: '2021-02-21T23:00:00.000Z' } }
+		});
+
+		const refused = await sdk.callTool({
+			name: 'insights_headline',
+			arguments: { timezone: 'Mars/Olympus' }
+		});
+		expect(refused.isError).toBe(true);
+		expect(parsed(refused)).toMatchObject({ code: 'invalid', field: 'timezone' });
+		await sdk.close();
+	});
+
 	it('an operation with no entry in the tool list is neither listed nor callable', async () => {
 		const sdk = await client((await connected({ role: 'admin' })).token);
 		const { tools } = await sdk.listTools();
@@ -295,7 +321,8 @@ describe('/mcp', () => {
 
 	it("every tool's annotations follow its operation", async () => {
 		// By name: the server copies the definitions, so a wrong flag there would pass.
-		const isRead = (name: string) => /\.(list|get|search|list_gaps)$/.test(name);
+		const isRead = (name: string) =>
+			/\.(list|get|search|list_gaps)$/.test(name) || name.startsWith('insights.');
 		const isDestructive = (name: string) => /\.(delete|delete_file|retire_version)$/.test(name);
 
 		const { listOperations } = await import('../../src/lib/server/ops/index');

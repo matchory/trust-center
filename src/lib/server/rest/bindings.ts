@@ -76,7 +76,17 @@ export const REST_BINDINGS: readonly RestBinding[] = [
 	bind('agreements.publish_version', 'POST', '/agreement-versions/{versionId}/publish'),
 	bind('agreements.retire_version', 'POST', '/agreement-versions/{versionId}/retire'),
 
-	bind('pending_actions.get', 'GET', '/pending-actions/{id}')
+	bind('pending_actions.get', 'GET', '/pending-actions/{id}'),
+
+	bind('insights.headline', 'GET', '/insights/headline'),
+	bind('insights.activity', 'GET', '/insights/activity'),
+	bind('insights.funnel', 'GET', '/insights/funnel'),
+	bind('insights.decisions', 'GET', '/insights/decisions'),
+	bind('insights.arrivals', 'GET', '/insights/arrivals'),
+	bind('insights.grants', 'GET', '/insights/grants'),
+	bind('insights.downloads', 'GET', '/insights/downloads'),
+	bind('insights.demand', 'GET', '/insights/demand'),
+	bind('insights.companies', 'GET', '/insights/companies')
 ];
 
 export const NOT_OVER_HTTP: readonly string[] = [];

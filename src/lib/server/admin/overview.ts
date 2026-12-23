@@ -11,10 +11,9 @@ import { surfaceOpen } from '../http/agent-surface';
 import { listPendingActions } from '../ops/pending';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
-import type { AnalyticsWindow } from '../../analytics-types';
 import type { Db } from '../db';
 
-const NET_WINDOW_DAYS = 30 satisfies AnalyticsWindow;
+const NET_WINDOW_DAYS = 30;
 
 export { EXPIRING_WINDOW_DAYS };
 

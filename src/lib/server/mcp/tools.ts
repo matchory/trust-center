@@ -90,7 +90,16 @@ export const MCP_TOOLS: Readonly<Record<string, string>> = {
 	'agreements.create_version': 'agreements_create_version',
 	'agreements.set_body': 'agreements_set_body',
 	'agreements.publish_version': 'agreements_publish_version',
-	'agreements.retire_version': 'agreements_retire_version'
+	'agreements.retire_version': 'agreements_retire_version',
+	'insights.headline': 'insights_headline',
+	'insights.activity': 'insights_activity',
+	'insights.funnel': 'insights_funnel',
+	'insights.decisions': 'insights_decisions',
+	'insights.arrivals': 'insights_arrivals',
+	'insights.grants': 'insights_grants',
+	'insights.downloads': 'insights_downloads',
+	'insights.demand': 'insights_demand',
+	'insights.companies': 'insights_companies'
 };
 
 export function mcpTools(operations: AnyOperation[]): { op: AnyOperation; tool: string }[] {

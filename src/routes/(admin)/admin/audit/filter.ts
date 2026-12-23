@@ -1,5 +1,11 @@
 import { SUBJECT_KINDS } from '#lib/admin/audit-subject.ts';
+import { DOCUMENT_TIERS } from '#lib/content-types.ts';
+import { DEFAULT_TIMEZONE, isDay, isTimeZone } from '#lib/insights.ts';
+import { spanOf } from '#lib/server/analytics/index.ts';
 import { ACTOR_TYPES, type AuditFilter } from '#lib/server/audit/index.ts';
+import type { Db } from '#lib/server/db/index.ts';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const isSubjectKind = (value: string) => (SUBJECT_KINDS as readonly string[]).includes(value);
 
@@ -25,7 +31,18 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 	const subjectId = text(params, 'subjectId');
 	const subject = isSubjectKind(subjectType) && subjectId !== '';
 
+	const document = text(params, 'document').toLowerCase();
+	const tier = DOCUMENT_TIERS.find((value) => value === text(params, 'tier'));
+
+	// An instant, where the days of `from` cannot say it: the start of a rolling window.
+	const since = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(text(params, 'since'))
+		? new Date(text(params, 'since'))
+		: undefined;
+
 	return {
+		since: since && !Number.isNaN(since.getTime()) ? since : undefined,
+		documentId: UUID.test(document) ? document : undefined,
+		tier,
 		action: action || undefined,
 		actorType,
 		from: day(from, false),
@@ -35,4 +52,24 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 		subjectType: subject ? subjectType : undefined,
 		subjectId: subject ? subjectId : undefined
 	};
+}
+
+export function timezoneOf(params: URLSearchParams): string {
+	const timezone = text(params, 'tz');
+	return isTimeZone(timezone) ? timezone : DEFAULT_TIMEZONE;
+}
+
+/** With `tz`, the days of `from` and `to` are that timezone's. */
+export async function zonedFilterFrom(db: Db, params: URLSearchParams): Promise<AuditFilter> {
+	const filter = filterFrom(params);
+	const timezone = timezoneOf(params);
+	if (timezone === DEFAULT_TIMEZONE) return filter;
+
+	const from = text(params, 'from');
+	const to = text(params, 'to');
+	if (isDay(from)) filter.from = (await spanOf(db, { from, to: from }, timezone)).since;
+	if (isDay(to)) {
+		filter.to = new Date((await spanOf(db, { from: to, to }, timezone)).until.getTime() - 1);
+	}
+	return filter;
 }

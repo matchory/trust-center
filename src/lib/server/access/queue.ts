@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { groupByKey } from '../collections';
 import { accessRequest, accessRequestDocument, accessRequestTier, requester } from '../db/schema';
 import { closedByErasure } from './erasure';
@@ -34,11 +34,16 @@ export function statusesForSegment(
 	return undefined;
 }
 
-export async function requestSegmentCounts(db: Db): Promise<Record<RequestSegment, number>> {
+/** `where` may read `requester`. */
+export async function requestSegmentCounts(
+	db: Db,
+	where?: SQL
+): Promise<Record<RequestSegment, number>> {
 	const rows = await db
 		.select({ status: accessRequest.status, count: sql<number>`count(*)::int` })
 		.from(accessRequest)
-		.where(ne(accessRequest.status, 'unverified'))
+		.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
+		.where(and(ne(accessRequest.status, 'unverified'), where))
 		.groupBy(accessRequest.status);
 
 	const open = new Set<string>(OPEN_REQUEST_STATUSES);
@@ -103,6 +108,18 @@ export async function cachedOpenRequestCount(db: Db): Promise<number> {
 export interface ListRequestsOptions {
 	statuses?: readonly AccessRequestStatus[];
 	limit?: number;
+	/** May read `requester`. */
+	where?: SQL;
+}
+
+/** The requests nobody verified that `where` keeps: the list never shows them. */
+export async function unverifiedCount(db: Db, where?: SQL): Promise<number> {
+	const [row] = await db
+		.select({ count: sql<number>`count(*)::int` })
+		.from(accessRequest)
+		.leftJoin(requester, eq(accessRequest.requesterId, requester.id))
+		.where(and(eq(accessRequest.status, 'unverified'), where));
+	return row?.count ?? 0;
 }
 
 export async function listRequestsForAdmin(
@@ -127,7 +144,8 @@ export async function listRequestsForAdmin(
 		.where(
 			and(
 				ne(accessRequest.status, 'unverified'),
-				options.statuses ? inArray(accessRequest.status, [...options.statuses]) : undefined
+				options.statuses ? inArray(accessRequest.status, [...options.statuses]) : undefined,
+				options.where
 			)
 		)
 		.orderBy(desc(accessRequest.createdAt));

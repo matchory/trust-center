@@ -141,6 +141,35 @@ describe('the OpenAPI document', () => {
 		}
 	});
 
+	it('a GET lists its other fields as query parameters, described and typed', () => {
+		const headline = document.paths['/insights/headline']!.get!;
+		expect(headline.requestBody).toBeUndefined();
+		const parameters = headline.parameters as unknown as {
+			name: string;
+			in: string;
+			required: boolean;
+			description?: string;
+			schema: { type?: string; description?: string };
+		}[];
+		expect(parameters.map((parameter) => parameter.name)).toEqual([
+			'window',
+			'from',
+			'to',
+			'timezone',
+			'company',
+			'documentId',
+			'tier',
+			'label',
+			'compare'
+		]);
+		expect(parameters.every((parameter) => parameter.in === 'query')).toBe(true);
+		expect(parameters.every((parameter) => !parameter.required)).toBe(true);
+		const window = parameters.find((parameter) => parameter.name === 'window')!;
+		expect(window.schema.type).toBe('integer');
+		expect(window.description).toContain('rolling');
+		expect(window.schema.description).toBeUndefined();
+	});
+
 	it('answers.list_gaps and answers.get are distinct paths', () => {
 		expect(at('get', '/answers/gaps').operationId).toBe('answers.list_gaps');
 		expect(at('get', '/answers/{id}').operationId).toBe('answers.get');

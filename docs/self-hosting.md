@@ -2602,6 +2602,45 @@ library and report gaps, and no other tool is offered to it.
   through MCP, and `API_RATE_LIMIT_PER_MINUTE` through the JSON API; each message of an MCP batch sent in one
   request counts as one.
 
+### Insights as data
+
+The figures on the console's **Insights** page are nine read-only operations,
+so an agent or an API client reads the numbers the page draws, from the same
+definitions:
+
+| Operation | JSON API | What it counts |
+| --- | --- | --- |
+| `insights.headline` | `GET /api/v2/insights/headline` | Requests, decisions, approvals, the median time to a decision, downloads |
+| `insights.activity` | `GET /api/v2/insights/activity` | Requests and downloads per day, week or month |
+| `insights.funnel` | `GET /api/v2/insights/funnel` | Requests submitted, confirmed, approved, and followed by a download |
+| `insights.decisions` | `GET /api/v2/insights/decisions` | How long decisions took, and how many a rule or a person made |
+| `insights.arrivals` | `GET /api/v2/insights/arrivals` | Requests by weekday and hour |
+| `insights.grants` | `GET /api/v2/insights/grants` | Grants that began and that ended, per day, week or month |
+| `insights.downloads` | `GET /api/v2/insights/downloads` | The documents downloaded most |
+| `insights.demand` | `GET /api/v2/insights/demand` | The documents requested most |
+| `insights.companies` | `GET /api/v2/insights/companies` | Requests and downloads per company domain |
+
+- **Who may read them.** An agent whose person is an approver or an admin, the
+  roles that open the page, and an API client that holds `insights:read`.
+- **The period.** `window` is a number of days ending now, 30 when nothing is
+  sent. `from` and `to` are calendar days instead, both included, 1096 days at
+  most. Every answer carries `period`, the instants it counted between.
+- **The timezone.** `timezone` is an IANA name such as `Europe/Berlin`, `UTC`
+  when it is left out. Days, weeks and hours are cut in it, and `from` and `to`
+  are its days. An offset such as `+02:00` is refused.
+- **Filters.** `company` (a domain), `documentId`, `tier` and `label` (a label's
+  key) narrow every figure. A public download has no requester, so `company`
+  and `label` leave it out.
+- **Comparison.** `insights.headline` and `insights.funnel` take `compare`, and
+  then also answer `previous`: the same figures for the span of the same length
+  before.
+- **Columns.** A span of up to 31 days is counted per day, up to 183 per week
+  (from Monday), and a longer one per month; the answer says which in `unit`.
+- **What they return.** Counts, document ids and titles, and in
+  `insights.companies` the company domains. No answer holds a requester's name
+  or address. The tools are `insights_headline` and so on over MCP; over the
+  JSON API the fields are the query string.
+
 ### The JSON API
 
 With `API_ENABLED=true`, the same operations are a REST API at
@@ -2696,6 +2735,8 @@ once.
 A client may also hold `activity:read` and `facts:write`, which open the activity
 feed and facts and need no switch (§14).
 
+- `insights:read` reads the figures of the Insights page ("Insights as data"
+  above), company domains included, and nothing else.
 - `content:read` lists and reads the content types of "What an agent can do".
 - `content:write` creates, edits, translates and deletes them, and uploads
   files, apart from what `content:publish` covers. An operation an agent may

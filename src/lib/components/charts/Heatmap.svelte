@@ -1,19 +1,24 @@
 <script lang="ts">
+	import type { ChartState } from 'layerchart';
 	import { Axis, Cell, Chart, Layer, Text, Tooltip } from 'layerchart/svg';
 	import { formatCount } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import ChartFrame from './ChartFrame.svelte';
+	import type { Mark } from './MarkKeys.svelte';
 
 	let {
 		grid,
 		locale,
 		label,
+		onpick = null,
 		'data-testid': testId
 	}: {
 		/** Seven rows from Monday, twenty-four hours each. */
 		grid: readonly (readonly number[])[];
 		locale: string;
 		label: string;
+		/** The weekday counts from 1, Monday. */
+		onpick?: ((cell: { weekday: number; hour: number }) => void) | null;
 		'data-testid'?: string;
 	} = $props();
 
@@ -50,16 +55,57 @@
 			hour: slot.hour,
 			count: slot.count
 		});
+
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	let chart: ChartState<any, any, any> | undefined = $state();
+	let marks = $derived.by((): Mark[] => {
+		const state = chart;
+		const across = state?.xScale;
+		const down = state?.yScale;
+		if (
+			!state ||
+			!across ||
+			!down ||
+			typeof across.bandwidth !== 'function' ||
+			typeof down.bandwidth !== 'function'
+		) {
+			return [];
+		}
+		const wide = across.bandwidth();
+		const tall = down.bandwidth();
+		return slots.map((slot) => ({
+			key: `${slot.weekday}-${slot.hour}`,
+			label: sentence(slot),
+			left: (state.padding.left ?? 0) + (across(slot.hour) ?? 0),
+			top: (state.padding.top ?? 0) + (down(slot.weekday) ?? 0),
+			width: wide,
+			height: tall
+		}));
+	});
+	const shown = (index: number | null) =>
+		index === null ? chart?.tooltip.hide() : chart?.tooltip.show({ data: slots[index] });
+	const picked = (slot: Slot) =>
+		onpick?.({ weekday: Number(slot.weekday) + 1, hour: Number(slot.hour.slice(0, 2)) });
 </script>
 
 <div data-testid={testId}>
-	<ChartFrame kind="cells" {label} height={7 * ROW + 20}>
+	<ChartFrame
+		kind="cells"
+		class={onpick ? '[&_.lc-tooltip-rect]:cursor-pointer' : ''}
+		{label}
+		{marks}
+		columns={24}
+		onmark={shown}
+		onpick={onpick ? (index) => picked(slots[index]!) : null}
+		height={7 * ROW + 20}
+	>
 		<Chart
+			bind:context={chart}
 			data={slots}
 			x="hour"
 			y="weekday"
 			padding={{ top: 0, right: 32, bottom: 20, left: 36 }}
-			tooltipContext={{ mode: 'band' }}
+			tooltipContext={{ mode: 'band', onclick: (_, detail) => picked(detail.data) }}
 		>
 			{#snippet children({ context })}
 				<Layer>

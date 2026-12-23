@@ -75,6 +75,17 @@ export function sourcedFields(binding: RestBinding): Set<string> {
 	return sourced;
 }
 
+/** A query string holds text only; what does not read as the field's type is left for the schema to refuse. */
+function fromQuery(value: string, schema: JsonSchema | undefined): unknown {
+	const types = [schema?.type ?? []].flat();
+	if (types.includes('integer') || types.includes('number')) {
+		const number = Number(value);
+		return value.trim() !== '' && Number.isFinite(number) ? number : value;
+	}
+	if (types.includes('boolean')) return value === 'true' ? true : value === 'false' ? false : value;
+	return value;
+}
+
 /** Counts the bytes read as well: Content-Length can be missing or lie. */
 async function readBounded(request: Request, limit: number): Promise<Uint8Array | null> {
 	const declared = Number(request.headers.get('content-length'));
@@ -103,7 +114,10 @@ async function readBounded(request: Request, limit: number): Promise<Uint8Array 
 	return bytes;
 }
 
-/** A body key naming the row or the version is refused, or it could override the path or `If-Match`. */
+/**
+ * A body key naming the row or the version is refused, or it could override the path or `If-Match`.
+ * A GET takes its other fields from the query string.
+ */
 export async function decodeRequest(
 	request: Request,
 	match: { binding: RestBinding; params: Record<string, string> },
@@ -171,6 +185,15 @@ export async function decodeRequest(
 					);
 				}
 			}
+		}
+	}
+
+	if (binding.method === 'GET') {
+		const { properties } = shapeOf(op);
+		for (const [key, value] of new URL(request.url).searchParams) {
+			if (sourced.has(key)) return invalid(key, 'is named by the path');
+			if (key in body) return invalid(key, 'is given more than once');
+			body[key] = fromQuery(value, properties[key]);
 		}
 	}
 

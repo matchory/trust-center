@@ -84,7 +84,7 @@ export async function createGrant(
 	});
 }
 
-function grantCoversDocument() {
+export function grantCoversDocument() {
 	return or(
 		sql`EXISTS (
 			SELECT 1 FROM ${accessGrantDocument}

@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { recordEvent } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
 import {
+	accessRequest,
+	accessRequestDocument,
 	document as documentTable,
 	documentCategory,
 	documentTranslation,
 	requester
 } from '../../src/lib/server/db/schema';
-import { seedDocument, seedRequester } from '../setup/fixtures';
+import { seedDocument, seedRequest, seedRequester } from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 import { drawnText } from '../helpers/pdf';
 
@@ -34,13 +36,224 @@ test('the dashboard renders its panels for an approver', async ({ page }) => {
 
 	const arrivals = page.getByTestId('insights-arrivals');
 	await arrivals.locator('.lc-tooltip-rect').first().hover();
-	await expect(page.locator('.lc-tooltip-root')).toContainText(/\d{2}:00 UTC: \d+ Anfragen?/);
+	await expect(page.locator('.lc-tooltip-root')).toContainText(/\d{2}:00: \d+ Anfragen?/);
 
 	// Selecting a legend item leaves only its series drawn.
 	const requests = page.getByTestId('activity-requests');
 	await expect(requests.locator('.lc-bars')).toHaveCount(3);
 	await page.getByRole('button', { name: /^Abgelehnt/ }).click();
 	await expect(requests.locator('.lc-bars')).toHaveCount(1);
+});
+
+test('a chart is shown as a table, served as CSV, and says how it counts', async ({ page }) => {
+	await signInAsApprover(page);
+	await gotoAdmin(page, '/en/admin/insights?window=7');
+
+	const view = page.getByTestId('view-requests');
+	await expect(view.getByTestId('activity-requests')).toBeVisible();
+	await view.getByTestId('view-requests-toggle').click();
+	const table = view.getByTestId('view-requests-table');
+	await expect(table).toBeVisible();
+	// Seven days back from now reach into an eighth calendar day.
+	await expect(table.locator('tbody tr')).toHaveCount(8);
+	await expect(table.locator('thead th')).toHaveText([
+		'Period',
+		'Approved',
+		'Denied',
+		'No decision'
+	]);
+	await view.getByTestId('view-requests-toggle').click();
+	await expect(view.getByTestId('activity-requests')).toBeVisible();
+
+	await view.getByTestId('view-requests-how').locator('summary').click();
+	await expect(view.getByTestId('view-requests-how')).toContainText(
+		'counted in the period it was submitted in'
+	);
+
+	const href = await view.getByTestId('view-requests-csv').getAttribute('href');
+	expect(href).toContain('/en/admin/insights/export/requests?window=7');
+	const csv = await page.request.get(href!);
+	expect(csv.status()).toBe(200);
+	expect(csv.headers()['content-type']).toContain('text/csv');
+	expect(csv.headers()['content-disposition']).toContain('insights-requests-7-days.csv');
+	const lines = (await csv.text()).trim().split(/\r?\n/);
+	expect(lines[0]).toBe('"start","approved","denied","open"');
+	expect(lines).toHaveLength(9);
+
+	for (const metric of [
+		'downloads',
+		'grants',
+		'funnel',
+		'decisions',
+		'arrivals',
+		'top-downloads',
+		'demand',
+		'companies'
+	]) {
+		const response = await page.request.get(`/en/admin/insights/export/${metric}?window=7`);
+		expect(response.status(), metric).toBe(200);
+	}
+	expect((await page.request.get('/en/admin/insights/export/nothing')).status()).toBe(404);
+	expect(
+		(await page.request.get('/en/admin/insights/export/requests?tz=Mars/Olympus')).status()
+	).toBe(200);
+});
+
+test('the address holds the range, the timezone and the filters', async ({ page }) => {
+	await signInAsApprover(page);
+	await gotoAdmin(
+		page,
+		'/en/admin/insights?from=2021-03-01&to=2021-03-07&tz=Europe%2FBerlin&company=acme.example'
+	);
+
+	await expect(page.getByTestId('insights-from')).toHaveValue('2021-03-01');
+	await expect(page.getByTestId('insights-to')).toHaveValue('2021-03-07');
+	await expect(page.getByTestId('insights-timezone')).toHaveValue('Europe/Berlin');
+	await expect(page.getByTestId('insights-company')).toHaveValue('acme.example');
+	await expect(page.getByText(/both days included, in Europe\/Berlin\./)).toBeVisible();
+	await expect(page.getByTestId('insights-requests')).toContainText('7 days before');
+
+	const week = await page.getByTestId('dashboard-window-7').getAttribute('href');
+	expect(week).toContain('window=7');
+	expect(week).toContain('company=acme.example');
+	expect(week).toContain('tz=Europe%2FBerlin');
+	expect(week).not.toContain('from=');
+
+	await page.getByTestId('insights-tier').selectOption('nda');
+	await page.getByTestId('insights-apply').click();
+	await expect(page).toHaveURL(/tier=nda/);
+	await expect(page).toHaveURL(/from=2021-03-01/);
+	await expect(page.getByTestId('insights-tier')).toHaveValue('nda');
+
+	await page.getByTestId('insights-compare').click();
+	await expect(page).toHaveURL(/compare=off/);
+	await expect(page.getByTestId('insights-compare')).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.getByTestId('insights-requests')).not.toContainText('before');
+
+	// Applying kept the timezone for this browser: an address that names none gets it.
+	await gotoAdmin(page, '/en/admin/insights');
+	await expect(page).toHaveURL(/tz=Europe%2FBerlin/);
+	await expect(page.getByTestId('insights-timezone')).toHaveValue('Europe/Berlin');
+});
+
+test.describe('in a browser set to another timezone', () => {
+	test.use({ timezoneId: 'America/New_York' });
+
+	test('the page offers the reader’s timezone once, and counts in it', async ({ page }) => {
+		await signInAsApprover(page);
+		await gotoAdmin(page, '/en/admin/insights');
+
+		await expect(page.getByTestId('insights-timezone')).toHaveValue('UTC');
+		await page.getByTestId('insights-timezone-yours').click();
+		await expect(page).toHaveURL(/tz=America%2FNew_York/);
+		await expect(page.getByTestId('insights-timezone')).toHaveValue('America/New_York');
+		await expect(page.getByText('Per day, in America/New_York.')).toBeVisible();
+		await expect(page.getByTestId('insights-timezone-yours')).toHaveCount(0);
+	});
+});
+
+test('a mark leads to the requests it counted, by keyboard, and says what the list leaves out', async ({
+	page
+}) => {
+	const { db, close } = createDb(process.env.DATABASE_URL!);
+	const suffix = randomUUID().slice(0, 8);
+	const slug = `drill-${suffix}`;
+	const requesterId = await seedRequester(db, { email: `a@drill-${suffix}.example` });
+	const documentId = await seedDocument(db, { slug, tier: 'request' });
+	const listed = await seedRequest(db, { requesterId });
+	const elsewhere = await seedRequest(db, { requesterId });
+	const [unverified] = await db
+		.insert(accessRequest)
+		.values({ status: 'unverified', submittedEmail: `b@drill-${suffix}.example` })
+		.returning({ id: accessRequest.id });
+	await db.insert(accessRequestDocument).values([
+		{ requestId: listed, documentId },
+		{ requestId: unverified!.id, documentId }
+	]);
+	try {
+		await signInAsApprover(page);
+		await gotoAdmin(page, `/en/admin/insights?window=7&document=${documentId}`);
+		await expect(page.getByTestId('insights-requests')).toContainText('2');
+
+		const marks = page.getByTestId('activity-requests').locator('button[data-mark]');
+		await expect(marks).toHaveCount(8);
+		await marks.first().focus();
+		await page.keyboard.press('End');
+		await expect(marks.last()).toBeFocused();
+		await expect(page.locator('.lc-tooltip-root')).toBeVisible();
+		await page.keyboard.press('ArrowLeft');
+		await expect(marks.nth(6)).toBeFocused();
+		await page.keyboard.press('ArrowRight');
+		await page.keyboard.press('Enter');
+
+		await expect(page).toHaveURL(/\/en\/admin\/requests\?.*bucket=\d{4}-\d\d-\d\d/);
+		await expect(page.getByTestId('requests-narrowed')).toContainText(`Names the document ${slug}`);
+		await expect(page.getByTestId(`request-${listed}`)).toBeVisible();
+		await expect(page.locator('[data-testid^="request-status-"]')).toHaveCount(1);
+		await expect(page.getByTestId('requests-narrowed-unverified')).toContainText(
+			'1 more request in this selection never confirmed'
+		);
+
+		await page.getByTestId('requests-narrowed-clear').click();
+		await expect(page.getByTestId(`request-${elsewhere}`)).toBeVisible();
+	} finally {
+		await db
+			.delete(accessRequest)
+			.where(inArray(accessRequest.id, [listed, elsewhere, unverified!.id]));
+		await db.delete(documentTable).where(eq(documentTable.id, documentId));
+		await db.delete(documentCategory).where(eq(documentCategory.slug, `cat-${slug}`));
+		await db.delete(requester).where(eq(requester.id, requesterId));
+		await close();
+	}
+});
+
+async function withDownload(run: (documentId: string, slug: string) => Promise<void>) {
+	const { db, close } = createDb(process.env.DATABASE_URL!);
+	const slug = `drill-dl-${randomUUID().slice(0, 8)}`;
+	const documentId = await seedDocument(db, { slug, tier: 'public' });
+	await recordEvent(db, {
+		action: 'document.downloaded',
+		actor: { type: 'system', id: null },
+		subjectType: 'document_file',
+		subjectId: randomUUID(),
+		meta: { documentId, tier: 'public', watermarked: false }
+	});
+	try {
+		await run(documentId, slug);
+	} finally {
+		await db.delete(documentTable).where(eq(documentTable.id, documentId));
+		await db.delete(documentCategory).where(eq(documentCategory.slug, `cat-${slug}`));
+		await close();
+	}
+}
+
+test('a download bar leads an admin to the audit log, narrowed to the document', async ({
+	page
+}) => {
+	await withDownload(async (documentId, slug) => {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/en/admin/insights?window=7&document=${documentId}`);
+		// The buttons are for the keyboard and let the pointer through to the bar under them.
+		const bars = page.getByTestId('insights-top-downloads');
+		await expect(bars.locator('button[data-mark]')).toHaveCount(1);
+		await bars.locator('.lc-tooltip-rect').first().click();
+
+		await expect(page).toHaveURL(/\/en\/admin\/audit\?action=document\.downloaded&since=/);
+		await expect(page.getByTestId('audit-filter-notes')).toContainText(slug);
+		await expect(page.locator('[data-testid^="audit-action-"]')).toHaveCount(1);
+	});
+});
+
+test('a download bar is no button for an approver, who cannot read the audit log', async ({
+	page
+}) => {
+	await withDownload(async (documentId) => {
+		await signInAsApprover(page);
+		await gotoAdmin(page, `/en/admin/insights?window=7&document=${documentId}`);
+		const bars = page.getByTestId('insights-top-downloads').locator('[data-mark]');
+		await expect(bars).toHaveCount(1);
+		await expect(bars).toHaveAttribute('role', 'img');
+	});
 });
 
 test('an admin sees the report link on a company page', async ({ page }) => {

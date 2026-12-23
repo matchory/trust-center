@@ -7,7 +7,7 @@ import {
 } from '#lib/server/audit/index.ts';
 import { csvRow } from '#lib/server/csv.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { filterFrom } from '../filter';
+import { zonedFilterFrom } from '../filter';
 import type { RequestHandler } from './$types';
 
 const COLUMNS: Record<keyof AuditExportRow, string> = {
@@ -32,7 +32,7 @@ export const GET: RequestHandler = async (event) => {
 	const staff = requireAdminRole(locals, 'The audit log is restricted to administrators.');
 
 	const db = getDb();
-	const filter = filterFrom(url.searchParams);
+	const filter = await zonedFilterFrom(db, url.searchParams);
 	const rows = await queryEventsForExport(db, filter);
 
 	// Before the body is returned, so no export goes unrecorded. `meta` must never carry a row's ip, ua

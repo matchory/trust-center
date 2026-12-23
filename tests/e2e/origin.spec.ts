@@ -61,6 +61,8 @@ test('with agents and SCIM off, no spelling of their paths reaches its route', a
 		['GET', '/de/admin/%61gents'],
 		['GET', '/api/%762/openapi.json'],
 		['POST', '/api/%762/controls.list'],
+		['GET', '/api/v2/insights/headline'],
+		['GET', '/api/%762/insights/headline'],
 		['GET', '/.well-known/oauth-protected-resource/api/%762']
 	] as const) {
 		const response = await request.fetch(path, {

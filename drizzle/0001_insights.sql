@@ -1,0 +1,3 @@
+ALTER TABLE "service_principal" DROP CONSTRAINT "service_principal_scopes_check";--> statement-breakpoint
+CREATE INDEX "requester_company_domain_idx" ON "requester" USING btree ("company_domain");--> statement-breakpoint
+ALTER TABLE "service_principal" ADD CONSTRAINT "service_principal_scopes_check" CHECK ("service_principal"."scopes" <@ ARRAY['content:read', 'content:write', 'content:publish', 'activity:read', 'facts:write', 'insights:read']::text[]);
