@@ -1,5 +1,5 @@
 <script lang="ts" generics="Option extends { id: string }">
-	import { Plus } from '@lucide/svelte';
+	import Plus from '@lucide/svelte/icons/plus';
 	import { tick, type Snippet } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';

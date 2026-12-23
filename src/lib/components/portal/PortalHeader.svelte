@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { Menu, X } from '@lucide/svelte';
+	import Menu from '@lucide/svelte/icons/menu';
+	import X from '@lucide/svelte/icons/x';
 	import { onMount, tick } from 'svelte';
 	import Drawer from '#lib/components/Drawer.svelte';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';

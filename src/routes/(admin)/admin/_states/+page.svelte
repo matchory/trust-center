@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Inbox } from '@lucide/svelte';
+	import Inbox from '@lucide/svelte/icons/inbox';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import Field from '#lib/components/ui/Field.svelte';

@@ -35,7 +35,7 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
-	import { GripVertical } from '@lucide/svelte';
+	import GripVertical from '@lucide/svelte/icons/grip-vertical';
 	import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 	import {
 		draggable,

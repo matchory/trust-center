@@ -6,7 +6,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
-	import { Monitor, Moon, Sun } from '@lucide/svelte';
+	import Monitor from '@lucide/svelte/icons/monitor';
+	import Moon from '@lucide/svelte/icons/moon';
+	import Sun from '@lucide/svelte/icons/sun';
 	import type { Snippet } from 'svelte';
 	import { parseTheme, THEMES, type Theme } from '#lib/theme.ts';
 	import { documentTitle } from '#lib/document-title.ts';

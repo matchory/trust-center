@@ -24,7 +24,18 @@ function announcerWithoutInlineStyle(): Plugin {
 	};
 }
 
-export default defineConfig({
+// Generated code nobody steps through, and its inline maps were 11 MB of every dev page load.
+function messagesWithoutSourceMaps(): Plugin {
+	return {
+		name: 'messages-without-source-maps',
+		apply: 'serve',
+		transform(code, id) {
+			return id.includes('/src/lib/paraglide/') ? { code, map: { mappings: '' } } : null;
+		}
+	};
+}
+
+export default defineConfig(({ command }) => ({
 	// Node can import neither when Vite externalizes them: lucide ships raw `.svelte` files, and the
 	// drag-and-drop package's subpaths are directories without an `exports` map.
 	ssr: {
@@ -32,11 +43,13 @@ export default defineConfig({
 	},
 	plugins: [
 		announcerWithoutInlineStyle(),
+		messagesWithoutSourceMaps(),
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',
-			// The default, virtual modules, exists only inside Vite's plugin, which Vitest runs without.
-			outputStructure: 'message-modules'
+			// Both are files on disk, which Vitest needs: it runs without this plugin. One module per
+			// message is some two thousand requests a page from the dev server.
+			outputStructure: command === 'serve' ? 'locale-modules' : 'message-modules'
 			// No `strategy`: both hooks overwrite Paraglide's locale resolver.
 		}),
 		tailwindcss(),
@@ -69,4 +82,4 @@ export default defineConfig({
 			adapter: adapter()
 		})
 	]
-});
+}));

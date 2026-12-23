@@ -1,7 +1,11 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
-	import { ArrowDown, ArrowUp, ArrowUpDown, ArrowRight, ChevronRight } from '@lucide/svelte';
+	import ArrowDown from '@lucide/svelte/icons/arrow-down';
+	import ArrowUp from '@lucide/svelte/icons/arrow-up';
+	import ArrowUpDown from '@lucide/svelte/icons/arrow-up-down';
+	import ArrowRight from '@lucide/svelte/icons/arrow-right';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { createTable, type SortingState } from '@tanstack/svelte-table';
 	import {
 		columnDefsFrom,

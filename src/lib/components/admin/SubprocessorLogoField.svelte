@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { Globe, RotateCcw, Trash2 } from '@lucide/svelte';
+	import Globe from '@lucide/svelte/icons/globe';
+	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { kept } from '#lib/admin/kept.svelte.ts';
 	import { domainFromInput } from '#lib/domain.ts';
 	import { VENDOR_LOGO_CONTENT_TYPES, VENDOR_LOGO_MAX_BYTES } from '#lib/content-types.ts';

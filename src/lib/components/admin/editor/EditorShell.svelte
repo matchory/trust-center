@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import { ExternalLink } from '@lucide/svelte';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import type { Snippet } from 'svelte';
 	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';

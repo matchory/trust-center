@@ -13,7 +13,9 @@
 	import AdminTopBar from '#lib/components/admin/AdminTopBar.svelte';
 	import SignOutForm from '#lib/components/admin/SignOutForm.svelte';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
-	import { Menu, ShieldCheck, X } from '@lucide/svelte';
+	import Menu from '@lucide/svelte/icons/menu';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import X from '@lucide/svelte/icons/x';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { staffRoleLabel } from '#lib/admin/words.ts';

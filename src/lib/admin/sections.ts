@@ -1,31 +1,29 @@
-import {
-	BadgeCheck,
-	Bot,
-	Building2,
-	ChartLine,
-	CircleQuestionMark,
-	Contact,
-	Cpu,
-	Database,
-	FilePen,
-	FileText,
-	Inbox,
-	KeyRound,
-	LayoutDashboard,
-	LibraryBig,
-	ListChecks,
-	LockKeyhole,
-	LogIn,
-	Megaphone,
-	Palette,
-	Plug,
-	Scale,
-	ScrollText,
-	ShieldCheck,
-	Tags,
-	type LucideIcon,
-	UsersRound
-} from '@lucide/svelte';
+import BadgeCheck from '@lucide/svelte/icons/badge-check';
+import Bot from '@lucide/svelte/icons/bot';
+import Building2 from '@lucide/svelte/icons/building-2';
+import ChartLine from '@lucide/svelte/icons/chart-line';
+import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
+import Contact from '@lucide/svelte/icons/contact';
+import Cpu from '@lucide/svelte/icons/cpu';
+import Database from '@lucide/svelte/icons/database';
+import FilePen from '@lucide/svelte/icons/file-pen';
+import FileText from '@lucide/svelte/icons/file-text';
+import Inbox from '@lucide/svelte/icons/inbox';
+import KeyRound from '@lucide/svelte/icons/key-round';
+import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
+import LibraryBig from '@lucide/svelte/icons/library-big';
+import ListChecks from '@lucide/svelte/icons/list-checks';
+import LockKeyhole from '@lucide/svelte/icons/lock-keyhole';
+import LogIn from '@lucide/svelte/icons/log-in';
+import Megaphone from '@lucide/svelte/icons/megaphone';
+import Palette from '@lucide/svelte/icons/palette';
+import Plug from '@lucide/svelte/icons/plug';
+import Scale from '@lucide/svelte/icons/scale';
+import ScrollText from '@lucide/svelte/icons/scroll-text';
+import ShieldCheck from '@lucide/svelte/icons/shield-check';
+import Tags from '@lucide/svelte/icons/tags';
+import UsersRound from '@lucide/svelte/icons/users-round';
+import type { LucideIcon } from '@lucide/svelte';
 import { m } from '#lib/paraglide/messages.js';
 import type { StaffRole } from '#lib/server/auth/roles.ts';
 

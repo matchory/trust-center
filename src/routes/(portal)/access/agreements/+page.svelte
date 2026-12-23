@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PAGE_HEADER } from '#lib/components/portal/styles.ts';
-	import { ArrowLeft } from '@lucide/svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
