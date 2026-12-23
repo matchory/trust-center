@@ -5,6 +5,7 @@ import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { agentResourceUrl } from '#lib/server/http/agent-auth.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import { surfaceOpen } from '#lib/server/http/agent-surface.ts';
@@ -28,7 +29,8 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	// The hook lets a signed-in read through while agents are off, so this page must refuse itself.
-	if (!surfaceOpen('either', getConfig())) error(404, 'Agents are not enabled on this deployment.');
+	const config = getConfig();
+	if (!surfaceOpen('either', config)) error(404, 'Agents are not enabled on this deployment.');
 	const db = getDb();
 	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
 	const isAdmin = locals.staff!.role === 'admin';
@@ -54,6 +56,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			translations: proposed.get(action.id)?.translations ?? null
 		})),
 		isAdmin,
+		mcpUrl: surfaceOpen('mcp', config) ? agentResourceUrl('mcp') : null,
 		review: reviewed && { types: REVIEW_TYPES, reviewed }
 	};
 };

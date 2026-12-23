@@ -2761,7 +2761,10 @@ person's machine for a local client.
 
 ### Connecting an agent
 
-With `MCP_ENABLED` on, add `<BASE_URL>/mcp` to the client as a remote MCP
+With `MCP_ENABLED` on, the console's Agents page shows the steps for Claude and
+ChatGPT, and says that Gemini and Microsoft Copilot cannot connect: both need a
+client ID and secret, or a registration, that this deployment does not offer.
+For any other client, add `<BASE_URL>/mcp` to it as a remote MCP
 server; a client of the JSON API connects as "The JSON API" below describes,
 through the same consent page. The client finds
 this deployment's authorization server on its own, and sends the person to a

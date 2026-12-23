@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { agentResourceUrl } from '../http/agent-auth';
 import { oauthGrant, oauthToken, staffUser } from '../db/schema';
 import type { Role } from '../ops/define';
 import { assertRedirectAllowed, resolveClient, type ResolvedClient } from './clients';
@@ -39,10 +40,10 @@ export class AuthorizeError extends Error {
 export const AUTHORIZE_LIMIT_PER_MINUTE = 20;
 
 export function agentResources(): string[] {
-	const { baseUrl, mcp, api } = getConfig();
+	const { mcp, api } = getConfig();
 	return [
-		...(mcp.enabled ? [`${baseUrl}/mcp`] : []),
-		...(api.enabled ? [`${baseUrl}/api/v2`] : [])
+		...(mcp.enabled ? [agentResourceUrl('mcp')] : []),
+		...(api.enabled ? [agentResourceUrl('api')] : [])
 	];
 }
 
