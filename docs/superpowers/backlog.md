@@ -93,11 +93,6 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   inputs when the deadline passes, or activate at acceptance for everybody a colleague's acceptance
   covers.
 
-- **`GRANT-WAIVE` — an agreement can be waived when a request is decided, and never afterwards.** The
-  waiver is a choice on the decision (`src/lib/server/access/decide.ts`); a live grant that owes
-  an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
-  request.
-
 - **`DOCUMENT-THUMBNAIL` — an uploaded file is shown by its original name only.** Reported by the
   owner on 2026-12-23, trying the document editor on a phone. Nothing renders a PDF page today.
   What to do: render the first page when a file is uploaded, store the image beside the file
@@ -271,6 +266,14 @@ next reader does not re-verify what has been verified.
   of their own). The audit verb is `translation_removed`. `tests/integration/translation-removal.test.ts`
   runs every type through the console, an agent, an API client and a confirmation; forcing the
   mode to `allowed` fails it.
+
+- **`GRANT-WAIVE` — an agreement could be waived when a request was decided, and never afterwards.**
+  A live grant's page now has a waive action, with a reason, on every agreement it needs and
+  nobody accepted (`src/lib/server/nda/waive.ts`), an agreement with no version in force included.
+  It records `access_grant.agreement_waived`, and a grant that waited for nothing else starts in
+  the same transaction and mails its holder as any other start does. Console only.
+  `tests/integration/grant-waive.test.ts`; without the check that the agreement is still owed,
+  three of its cases fail.
 
 - **`TOUCH-DRAG` — a list could be reordered by touch only after a long press, which also
   selected text.** Reported by the owner from a phone. The lists drag through the browser's own

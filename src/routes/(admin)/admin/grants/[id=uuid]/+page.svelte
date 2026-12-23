@@ -3,6 +3,7 @@
 	import { nameOf } from '#lib/admin/names.ts';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
+	import Input from '#lib/components/ui/Input.svelte';
 	import GrantStateBadge from '#lib/components/admin/GrantStateBadge.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
@@ -14,7 +15,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	let showsDeadline = $derived(
 		data.displayState === 'unaccepted' ||
@@ -23,6 +24,18 @@
 </script>
 
 <PageHeader title={data.grant.email} description={`${data.grant.name}, ${data.grant.company}`} />
+
+{#if form && 'message' in form && form.message}
+	<div class="mb-6 max-w-prose">
+		<Notice
+			tone="danger"
+			title={m.admin_grant_waive_refused_title()}
+			data-testid="grant-waive-refused"
+		>
+			{m.admin_grant_waive_refused()}
+		</Notice>
+	</div>
+{/if}
 
 {#each data.blocked as blocked (blocked.slug)}
 	<div class="mb-6 max-w-prose">
@@ -92,10 +105,10 @@
 				{#if data.current.owed.length > 0}
 					<ul class="grid gap-3">
 						{#each data.current.owed as agreement (agreement.templateId)}
+							{@const name =
+								nameOf(agreement.names, data.locale, data.defaultLocale) ?? agreement.slug}
 							<li class="grid gap-0.5" data-testid="grant-current-{agreement.slug}">
-								<span class="text-sm font-medium">
-									{nameOf(agreement.names, data.locale, data.defaultLocale) ?? agreement.slug}
-								</span>
+								<span class="text-sm font-medium">{name}</span>
 								{#if agreement.acceptedAt}
 									<span class="text-sm text-ink-muted">{m.admin_grant_current_accepted()}</span>
 								{:else if agreement.signable}
@@ -104,6 +117,32 @@
 									<span class="text-sm text-danger">
 										{m.admin_agreement_no_effective_version()}
 									</span>
+								{/if}
+								{#if !agreement.acceptedAt}
+									<div class="mt-1">
+										<ConfirmAction
+											action="?/waive"
+											testId="grant-waive-{agreement.slug}"
+											size="sm"
+											tone="neutral"
+											label={m.admin_grant_waive()}
+											accessibleLabel={m.admin_grant_waive_label({ name })}
+											sentence={m.admin_grant_waive_confirm({ name, email: data.grant.email })}
+										>
+											{#snippet fields()}
+												<input type="hidden" name="templateId" value={agreement.templateId} />
+												<label class="block">
+													<span class="mb-1 block text-sm">{m.admin_requirement_reason()}</span>
+													<Input
+														name="reason"
+														maxlength={500}
+														class="w-full"
+														data-testid="grant-waive-{agreement.slug}-reason"
+													/>
+												</label>
+											{/snippet}
+										</ConfirmAction>
+									</div>
 								{/if}
 							</li>
 						{/each}
@@ -122,7 +161,6 @@
 		</Panel>
 	{/if}
 
-	<!-- What was decided, which can differ from what the grant asks for now. -->
 	<Panel title={m.admin_grant_requirements_title()} description={m.admin_grant_requirements_hint()}>
 		<ul class="grid gap-3" data-testid="grant-detail-requirements">
 			{#each data.requirements as row (row.templateId)}
