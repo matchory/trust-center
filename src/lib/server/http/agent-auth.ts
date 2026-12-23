@@ -41,6 +41,10 @@ type AgentRequest = Pick<RequestEvent, 'request' | 'getClientAddress'>;
 
 const RESOURCE_PATH: Record<AgentResource, string> = { mcp: '/mcp', api: '/api/v2' };
 
+export function agentResourceUrl(resource: AgentResource): string {
+	return `${getConfig().baseUrl}${RESOURCE_PATH[resource]}`;
+}
+
 export function verifyAgentToken(
 	db: Db,
 	token: string,
@@ -99,11 +103,7 @@ export async function authenticateAgent(
 	};
 	let verified: GrantCaller | ServiceCaller;
 	try {
-		verified = await verifyAgentToken(
-			db,
-			bearer,
-			`${getConfig().baseUrl}${RESOURCE_PATH[resource]}`
-		);
+		verified = await verifyAgentToken(db, bearer, agentResourceUrl(resource));
 	} catch (cause) {
 		if (!(cause instanceof OAuthError)) throw cause;
 		await recordAgentTokenRefusal(db, { token: bearer, cause, caller });

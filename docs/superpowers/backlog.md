@@ -50,6 +50,17 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`AGENT-CLIENT-SECRET` — Gemini and Microsoft Copilot cannot connect.** The authorization server
+  knows an agent only by its Client ID Metadata Document, as a public client. Gemini Enterprise's
+  custom MCP connector takes a client ID and a client secret an administrator pastes in, and says
+  secretless PKCE clients are not supported; Copilot Studio's MCP wizard offers dynamic client
+  registration or a pasted client ID and secret (read from the vendors' documentation on
+  2026-12-23, not tried against a deployment). The Agents page's setup banner
+  (`AgentSetup.svelte`) therefore gives both a card that says they cannot connect. What would open
+  both: a client an admin registers on the console, with a secret shown once and the redirect
+  address the vendor names, accepted at `/auth/oauth/token` for `<BASE_URL>/mcp`. That is a second
+  kind of client next to the metadata document, so it needs its own decision. Tracked in #201.
+
 - **`TRANSLATION-REMOVE` — no surface removes a translation on purpose.** Emptying one is refused
   (`not_removable`, `readTranslationChange` in `src/lib/server/ops/content/shared.ts`, and
   `refuseEmptied` in `agreements.ts` for a version's text), because it

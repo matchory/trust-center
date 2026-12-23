@@ -115,6 +115,35 @@ async function published(controlId: string) {
 	return row!.published;
 }
 
+test("the setup banner asks which agent, then shows that agent's steps with the MCP address", async ({
+	page,
+	baseURL
+}) => {
+	await signedIn(page, 'approver');
+	await gotoAdmin(page, '/en/admin/agents');
+
+	const setup = page.getByTestId('agents-setup');
+	await expect(setup.getByTestId('agents-setup-title')).toHaveText('Connect an agent');
+	for (const id of ['claude', 'chatgpt', 'gemini', 'copilot', 'other']) {
+		await expect(setup.getByTestId(`agents-setup-${id}`)).toBeVisible();
+	}
+
+	await setup.getByTestId('agents-setup-claude').click();
+	await expect(setup.getByTestId('agents-setup-title')).toHaveText('Connect Claude');
+	await expect(setup.getByTestId('agents-setup-title')).toBeFocused();
+	await expect(setup.getByTestId('agents-setup-steps').getByRole('listitem')).toHaveCount(4);
+	await expect(setup.getByTestId('agents-setup-url')).toHaveText(`${baseURL}/mcp`);
+
+	await setup.getByTestId('agents-setup-back').click();
+	await expect(setup.getByTestId('agents-setup-title')).toHaveText('Connect an agent');
+
+	await setup.getByTestId('agents-setup-gemini').click();
+	await expect(setup.getByTestId('agents-setup-unsupported')).toContainText(
+		'Gemini cannot connect to this trust center.'
+	);
+	await expect(setup.getByTestId('agents-setup-steps')).toHaveCount(0);
+});
+
 test('a person sees their grants (host, since, last used) and revokes one', async ({ page }) => {
 	const me = await signedIn(page, 'approver');
 	const grant = await grantFor(me);
