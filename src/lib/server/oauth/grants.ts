@@ -246,7 +246,10 @@ export function blocksConnection(db: Db): SQL {
 	return and(
 		isNotNull(oauthGrant.revokedAt),
 		isNull(oauthGrant.reallowedAt),
-		or(isNull(oauthGrant.revokedReason), ne(oauthGrant.revokedReason, 'agent')),
+		or(
+			isNull(oauthGrant.revokedReason),
+			notInArray(oauthGrant.revokedReason, ['agent', 'client_deleted', 'client_changed'])
+		),
 		or(
 			isNotNull(oauthGrant.issuer),
 			and(

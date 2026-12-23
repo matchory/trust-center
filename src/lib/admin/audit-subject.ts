@@ -25,6 +25,7 @@ export const SUBJECT_KINDS = [
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
+	'oauth_client',
 	'oauth_grant',
 	'pending_action',
 	'posture_statement',
@@ -78,6 +79,8 @@ export const AUDIT_VERB_SENTENCE = {
 	purged: m.audit_sentence_purged,
 	reallowed: m.audit_sentence_reallowed,
 	recorded: m.audit_sentence_recorded,
+	redirect_set: m.audit_sentence_redirect_set,
+	registered: m.audit_sentence_registered,
 	reordered: m.audit_sentence_reordered,
 	refresh_reissued: m.audit_sentence_refresh_reissued,
 	refresh_refused: m.audit_sentence_refresh_refused,
@@ -98,6 +101,7 @@ export const AUDIT_VERB_SENTENCE = {
 	pins_set: m.audit_sentence_pins_set,
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
+	secret_replaced: m.audit_sentence_secret_replaced,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
 	signed_in: m.audit_sentence_signed_in,
 	signed_out: m.audit_sentence_signed_out,
@@ -136,6 +140,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	answer_category: {
 		named: m.audit_subject_answer_category_named,
 		bare: m.audit_subject_answer_category
+	},
+	oauth_client: {
+		named: m.audit_subject_oauth_client_named,
+		bare: m.audit_subject_oauth_client
 	},
 	oauth_grant: {
 		named: m.audit_subject_oauth_grant_named,
@@ -329,6 +337,8 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	disabled: m.audit_reason_disabled,
 	scim_deactivated: m.audit_reason_scim_deactivated,
 	scim_reactivated: m.audit_reason_scim_reactivated,
+	client_changed: m.audit_reason_client_changed,
+	client_deleted: m.audit_reason_client_deleted,
 	code_reused: m.audit_reason_code_reused,
 	refresh_reused: m.audit_reason_refresh_reused,
 	refresh_reused_in_grace: m.audit_reason_refresh_reused_in_grace,
@@ -422,6 +432,10 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	// `subject_id` is the label's, but the action deletes facts, not the label.
 	'api.fact.deleted': { kind: 'fact', name: meta('pattern') },
 
+	'oauth_client.registered': { kind: 'oauth_client', name: meta('name') },
+	'oauth_client.secret_replaced': { kind: 'oauth_client', name: meta('name') },
+	'oauth_client.redirect_set': { kind: 'oauth_client', name: meta('name') },
+	'oauth_client.deleted': { kind: 'oauth_client', name: meta('name') },
 	'oauth_grant.created': { kind: 'oauth_grant', name: meta('clientHost') },
 	'oauth_grant.revoked': { kind: 'oauth_grant', name: meta('clientHost'), detail: 'reason' },
 	'oauth_grant.reallowed': { kind: 'oauth_grant', name: meta('clientHost') },

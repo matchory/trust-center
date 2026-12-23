@@ -2485,10 +2485,9 @@ person's machine for a local client.
 
 ### Connecting an agent
 
-With `MCP_ENABLED` on, the console's Agents page shows the steps for Claude and
-ChatGPT, and says that Gemini and Microsoft Copilot cannot connect: both need a
-client ID and secret, or a registration, that this deployment does not offer.
-For any other client, add `<BASE_URL>/mcp` to it as a remote MCP
+With `MCP_ENABLED` on, the console's Agents page shows the steps for Claude,
+ChatGPT, Gemini Enterprise and Microsoft Copilot Studio; the last two need a
+client with a secret, described below. For any other client, add `<BASE_URL>/mcp` to it as a remote MCP
 server; a client of the JSON API connects as "The JSON API" below describes,
 through the same consent page. The client finds
 this deployment's authorization server on its own, and sends the person to a
@@ -2506,6 +2505,41 @@ the HTTPS URL of a JSON document about it. This deployment fetches that document
 itself, only from public addresses, with a 16 KiB and three-second limit, and
 caches it for between five minutes and a day. There is no dynamic client
 registration, so a client that needs one cannot connect.
+
+### Clients with a secret
+
+Some agents cannot present a metadata document: they sign in with a client ID
+and a client secret that an administrator pastes into them. Gemini Enterprise
+and Microsoft Copilot Studio are two. For these, an admin registers a client
+under **Clients with a secret** on the Agents page, which is there while
+`MCP_ENABLED` is on:
+
+- The client has a name, shown to each person on the consent page, and one
+  redirect address: a plain `https` address the vendor names, compared
+  character for character with the one the agent sends. A vendor that shows
+  its redirect address only after it holds the client ID and secret (Copilot
+  Studio does) gets a client registered without one, and the address is
+  entered afterwards; until then nobody can connect through it. Saving another
+  address later ends every connection made through the client.
+- The client ID (`tcagent_…`) stays on the page. The secret (`tcs_…`) is shown
+  once and stored as a digest. **Replace secret** issues a new one and stops
+  the earlier one at once; there is one secret at a time.
+- The agent presents the secret at `/auth/oauth/token` on every exchange and
+  refresh, as HTTP Basic or in the form body (`client_secret_basic`,
+  `client_secret_post`). Ten attempts in five minutes are allowed per client
+  and per address. PKCE is not required of such a client, but a challenge it
+  sends is held to; it may omit `resource`, and it connects to
+  `<BASE_URL>/mcp` only, never to the JSON API.
+- Nothing else changes: each person approves their own connection on the
+  consent page, the agent acts as that person, and the connection appears
+  under Connected agents. The host the Agents page and the audit log show for
+  it is the redirect address's.
+- Deleting a client ends its connections and retires its client ID for good.
+  A person whose connection ended this way is not blocked from connecting
+  through another client.
+
+The steps the Agents page gives for the two vendors follow their documentation
+and have not been tried against either product.
 
 ### Clients in a browser
 

@@ -6,7 +6,7 @@ import type { RequestHandler } from './$types';
 
 /** Lists only what the token endpoint accepts under this configuration. */
 export const GET: RequestHandler = () => {
-	const { baseUrl, api } = getConfig();
+	const { baseUrl, api, mcp } = getConfig();
 	return Response.json(
 		{
 			issuer: baseUrl,
@@ -32,7 +32,12 @@ export const GET: RequestHandler = () => {
 						token_endpoint_auth_signing_alg_values_supported: ['RS256', 'ES256', 'EdDSA'],
 						scopes_supported: SCOPES
 					}
-				: { token_endpoint_auth_methods_supported: ['none'] }),
+				: {
+						// `none` stays first and present: Claude presents its metadata document only then.
+						token_endpoint_auth_methods_supported: mcp.enabled
+							? ['none', 'client_secret_basic', 'client_secret_post']
+							: ['none']
+					}),
 			revocation_endpoint_auth_methods_supported: ['none'],
 			client_id_metadata_document_supported: true,
 			authorization_response_iss_parameter_supported: true

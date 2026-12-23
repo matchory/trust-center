@@ -18,7 +18,8 @@ export class ConnectionBlocked extends Error {
 export interface AuthorizeRequest {
 	client: ResolvedClient;
 	redirectUri: string;
-	codeChallenge: string;
+	/** Null only for a registered client, whose secret stands in for it. */
+	codeChallenge: string | null;
 	state: string | null;
 	resource: string;
 }
@@ -91,10 +92,25 @@ export async function validateAuthorizeRequest(
 		refuse('unsupported_response_type', 'only response_type=code is supported');
 	}
 	const codeChallenge = params.get('code_challenge');
-	if (!codeChallenge || params.get('code_challenge_method') !== 'S256') {
+	const method = params.get('code_challenge_method');
+	// The vendors a client is registered for send PKCE as an option or not at all.
+	if (
+		client.registered
+			? codeChallenge
+				? method !== 'S256'
+				: method !== null
+			: !codeChallenge || method !== 'S256'
+	) {
 		refuse('invalid_request', 'PKCE with code_challenge_method=S256 is required');
 	}
 	const resources = params.getAll('resource');
+	if (client.registered) {
+		const mcp = agentResourceUrl('mcp');
+		if (!agentResources().includes(mcp) || resources.some((named) => named !== mcp)) {
+			refuse('invalid_target', `a registered client connects to ${mcp} only`);
+		}
+		return { client, redirectUri, codeChallenge: codeChallenge || null, state, resource: mcp };
+	}
 	const resource = resources[0];
 	if (resources.length !== 1 || !agentResources().includes(resource!)) {
 		refuse('invalid_target', `resource must be one of ${agentResources().join(', ')}`);
@@ -135,7 +151,9 @@ export async function approveAuthorization(
 					eq(oauthGrant.consentedRole, input.role),
 					isNull(oauthGrant.revokedAt),
 					eq(oauthToken.kind, 'code'),
-					eq(oauthToken.codeChallenge, request.codeChallenge),
+					request.codeChallenge === null
+						? isNull(oauthToken.codeChallenge)
+						: eq(oauthToken.codeChallenge, request.codeChallenge),
 					eq(oauthToken.redirectUri, request.redirectUri),
 					gt(oauthToken.expiresAt, new Date())
 				)

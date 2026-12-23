@@ -5,12 +5,26 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import CopyValue from '#lib/components/admin/CopyValue.svelte';
 
-	let { mcpUrl }: { mcpUrl: string } = $props();
+	let { mcpUrl, oauth }: { mcpUrl: string; oauth: { authorize: string; token: string } } = $props();
 
-	type Step = { text: string; copyUrl?: true; note?: string };
-	type Agent = { id: string; name: string; mark?: string } & (
-		{ steps: Step[]; note: string } | { unsupported: string }
-	);
+	type Copy = { label?: string; value: () => string; testId: string };
+	type Step = { text: string; copy?: Copy[]; note?: string };
+	type Agent = { id: string; name: string; mark?: string; steps: Step[]; note: string };
+
+	const url: Copy[] = [{ value: () => mcpUrl, testId: 'agents-setup-url' }];
+	const endpoints: Copy[] = [
+		{
+			label: m.admin_agents_setup_authorize_url(),
+			value: () => oauth.authorize,
+			testId: 'agents-setup-authorize'
+		},
+		{
+			label: m.admin_agents_setup_token_url(),
+			value: () => oauth.token,
+			testId: 'agents-setup-token'
+		}
+	];
+	const GEMINI_REDIRECT = 'https://vertexaisearch.cloud.google.com/oauth-redirect';
 
 	// The marks are Simple Icons paths (CC0), drawn on a 24-unit grid.
 	const CLAUDE =
@@ -29,7 +43,7 @@
 			mark: CLAUDE,
 			steps: [
 				{ text: m.admin_agents_setup_claude_1(), note: m.admin_agents_setup_claude_1_note() },
-				{ text: m.admin_agents_setup_claude_2(), copyUrl: true },
+				{ text: m.admin_agents_setup_claude_2(), copy: url },
 				{ text: m.admin_agents_setup_claude_3() },
 				{ text: m.admin_agents_setup_approve({ agent: 'Claude' }) }
 			],
@@ -41,7 +55,7 @@
 			mark: OPENAI,
 			steps: [
 				{ text: m.admin_agents_setup_chatgpt_1(), note: m.admin_agents_setup_chatgpt_1_note() },
-				{ text: m.admin_agents_setup_chatgpt_2(), copyUrl: true },
+				{ text: m.admin_agents_setup_chatgpt_2(), copy: url },
 				{ text: m.admin_agents_setup_chatgpt_3() },
 				{ text: m.admin_agents_setup_approve({ agent: 'ChatGPT' }) }
 			],
@@ -49,21 +63,37 @@
 		},
 		{
 			id: 'gemini',
-			name: 'Gemini',
+			name: 'Gemini Enterprise',
 			mark: GEMINI,
-			unsupported: m.admin_agents_setup_gemini_note()
+			steps: [
+				{
+					text: m.admin_agents_setup_gemini_1(),
+					copy: [{ value: () => GEMINI_REDIRECT, testId: 'agents-setup-redirect' }]
+				},
+				{ text: m.admin_agents_setup_gemini_2(), copy: url },
+				{ text: m.admin_agents_setup_secret_fields(), copy: endpoints },
+				{ text: m.admin_agents_setup_approve({ agent: 'Gemini Enterprise' }) }
+			],
+			note: m.admin_agents_setup_secret_note({ agent: 'Gemini Enterprise' })
 		},
 		{
 			id: 'copilot',
-			name: 'Microsoft Copilot',
+			name: 'Microsoft Copilot Studio',
 			mark: MICROSOFT,
-			unsupported: m.admin_agents_setup_copilot_note()
+			steps: [
+				{ text: m.admin_agents_setup_copilot_1() },
+				{ text: m.admin_agents_setup_copilot_2(), copy: url },
+				{ text: m.admin_agents_setup_secret_fields(), copy: endpoints },
+				{ text: m.admin_agents_setup_copilot_4() },
+				{ text: m.admin_agents_setup_approve({ agent: 'Copilot Studio' }) }
+			],
+			note: m.admin_agents_setup_secret_note({ agent: 'Copilot Studio' })
 		},
 		{
 			id: 'other',
 			name: m.admin_agents_setup_other(),
 			steps: [
-				{ text: m.admin_agents_setup_other_1(), copyUrl: true },
+				{ text: m.admin_agents_setup_other_1(), copy: url },
 				{ text: m.admin_agents_setup_approve({ agent: m.admin_agents_setup_other_agent() }) }
 			],
 			note: m.admin_agents_setup_other_note()
@@ -138,20 +168,11 @@
 						<span class="grid size-10 shrink-0 place-items-center rounded-lg bg-panel-muted">
 							{@render mark(agent)}
 						</span>
-						<span class="grid min-w-0">
-							<span class="font-medium text-ink">{agent.name}</span>
-							{#if 'unsupported' in agent}
-								<span class="text-sm text-ink-muted">{m.admin_agents_setup_unsupported()}</span>
-							{/if}
-						</span>
+						<span class="min-w-0 font-medium text-ink">{agent.name}</span>
 					</button>
 				</li>
 			{/each}
 		</ul>
-	{:else if 'unsupported' in chosen}
-		<p class="mt-4 max-w-prose text-base text-ink" data-testid="agents-setup-unsupported">
-			{chosen.unsupported}
-		</p>
 	{:else}
 		<ol class="mt-4 grid max-w-prose gap-4" data-testid="agents-setup-steps">
 			{#each chosen.steps as step, index (index)}
@@ -164,13 +185,16 @@
 					</span>
 					<div class="grid gap-2 pt-0.5 text-base text-ink">
 						<p>{step.text}</p>
-						{#if step.copyUrl}
-							<CopyValue
-								value={mcpUrl}
-								class="rounded bg-panel px-2 py-1.5 text-sm"
-								data-testid="agents-setup-url"
-							/>
-						{/if}
+						{#each step.copy ?? [] as copy (copy.testId)}
+							<div class="grid gap-1">
+								{#if copy.label}<span class="text-sm text-ink-muted">{copy.label}</span>{/if}
+								<CopyValue
+									value={copy.value()}
+									class="rounded bg-panel px-2 py-1.5 text-sm"
+									data-testid={copy.testId}
+								/>
+							</div>
+						{/each}
 						{#if step.note}<p class="text-sm text-ink-muted">{step.note}</p>{/if}
 					</div>
 				</li>

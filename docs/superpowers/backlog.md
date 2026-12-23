@@ -72,16 +72,26 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   decide: a longer limit for the cases that import the hook, or fewer workers when the machine is
   shared.
 
-- **`AGENT-CLIENT-SECRET` — Gemini and Microsoft Copilot cannot connect.** The authorization server
-  knows an agent only by its Client ID Metadata Document, as a public client. Gemini Enterprise's
-  custom MCP connector takes a client ID and a client secret an administrator pastes in, and says
-  secretless PKCE clients are not supported; Copilot Studio's MCP wizard offers dynamic client
-  registration or a pasted client ID and secret (read from the vendors' documentation on
-  2026-12-23, not tried against a deployment). The Agents page's setup banner
-  (`AgentSetup.svelte`) therefore gives both a card that says they cannot connect. What would open
-  both: a client an admin registers on the console, with a secret shown once and the redirect
-  address the vendor names, accepted at `/auth/oauth/token` for `<BASE_URL>/mcp`. That is a second
-  kind of client next to the metadata document, so it needs its own decision. Tracked in #201.
+- **`AGENT-CLIENT-SECRET` — the client with a secret is built, and not yet tried against Gemini
+  Enterprise or Copilot Studio.** An admin registers a client on the Agents page ("Clients with a
+  secret", `src/lib/server/oauth/registered.ts`): a client ID, a secret shown once, one redirect
+  address, `<BASE_URL>/mcp` only, the secret checked at `/auth/oauth/token` as Basic or in the
+  body. `tests/e2e/registered-client.spec.ts` drives registration, consent, exchange, an MCP call,
+  refresh, a replaced secret and deletion over HTTP. What is open is the vendors' side, read from
+  their documentation on 2026-12-23 and never run: that Gemini Enterprise's redirect address is
+  the one the setup card names, that Copilot Studio's manual OAuth mode works with a redirect
+  address entered after registration and without PKCE, and that neither needs a scope or a
+  `resource` this server does not accept. The setup cards say they are untried; a first real
+  connection either confirms the steps or corrects them. Dynamic client registration was looked
+  at and not built (the findings are on #201). Tracked in #201.
+
+- **`E2E-PG-CONNECTIONS` — e2e runs in several worktrees exhaust the dev Postgres.** Seen
+  2026-12-23 with two other runs going: `PostgresError: sorry, too many clients already` in a
+  spec's `beforeAll`, and after it an `afterAll` failing on an undefined id
+  (`oauth-consent.spec.ts`, `security.spec.ts`), which reads as a broken spec. One run's database
+  held 46 of the server's 100 connections. Each run mints its own database but they share the
+  one server, so the ceiling is per machine. Either raise `max_connections` in the dev compose
+  file or cap the pool the e2e servers and specs open.
 
 - **`DEADLINE-READS-TODAY` — a passed deadline is judged by today's agreements, not by those of the
   day it passed.** `waitingVerdict` (`src/lib/server/nda/waiting.ts`) compares each acceptance with

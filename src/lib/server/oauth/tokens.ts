@@ -22,6 +22,7 @@ import {
 	oauthAssertionJti,
 	oauthClient,
 	oauthGrant,
+	oauthRegisteredClient,
 	oauthToken,
 	staffUser,
 	type OAuthTokenKind
@@ -118,14 +119,14 @@ async function tokenSet(db: Db, grantId: string, now: Date, parentId?: string): 
 
 export async function issueCode(
 	db: Db,
-	input: { grantId: string; codeChallenge: string; redirectUri: string; now?: Date }
+	input: { grantId: string; codeChallenge: string | null; redirectUri: string; now?: Date }
 ): Promise<string> {
 	return issue(db, {
 		grantId: input.grantId,
 		kind: 'code',
 		ttlMs: CODE_TTL_MS,
 		now: input.now ?? new Date(),
-		codeChallenge: input.codeChallenge,
+		codeChallenge: input.codeChallenge ?? undefined,
 		redirectUri: input.redirectUri
 	});
 }
@@ -147,11 +148,13 @@ async function lookup(db: Db, token: string, kind: OAuthTokenKind) {
 			consentedRole: oauthGrant.consentedRole,
 			revokedAt: oauthGrant.revokedAt,
 			lastUsedAt: oauthGrant.lastUsedAt,
-			clientIdUrl: oauthClient.clientIdUrl
+			clientIdUrl: oauthClient.clientIdUrl,
+			registered: sql<boolean>`${oauthRegisteredClient.id} is not null`
 		})
 		.from(oauthToken)
 		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
 		.innerJoin(oauthClient, eq(oauthClient.id, oauthGrant.clientId))
+		.leftJoin(oauthRegisteredClient, eq(oauthRegisteredClient.clientId, oauthClient.id))
 		.where(and(eq(oauthToken.tokenHash, tokenDigest(token)), eq(oauthToken.kind, kind)));
 	return row ?? null;
 }
@@ -200,9 +203,11 @@ export async function exchangeCode(
 	db: Db,
 	input: {
 		code: string;
-		codeVerifier: string;
+		codeVerifier: string | null;
 		redirectUri: string;
 		clientIdUrl: string;
+		/** The client proved a registered client's secret on this request. */
+		secretChecked?: boolean;
 		resource?: string;
 		caller?: TokenCaller;
 		now?: Date;
@@ -227,9 +232,15 @@ export async function exchangeCode(
 	if (input.resource !== undefined && row.resource !== input.resource) {
 		throw new OAuthError('invalid_grant', 'resource differs from the authorization request');
 	}
-	if (!pkceMatches(input.codeVerifier, row.codeChallenge)) {
-		throw new OAuthError('invalid_grant', 'code_verifier does not match');
+	if (row.registered && !input.secretChecked) {
+		throw new OAuthError('invalid_client', 'this client authenticates with its secret');
 	}
+	// Only a registered client's code can lack a challenge, and its secret was checked above.
+	const verified =
+		row.codeChallenge === null
+			? row.registered && input.codeVerifier === null
+			: input.codeVerifier !== null && pkceMatches(input.codeVerifier, row.codeChallenge);
+	if (!verified) throw new OAuthError('invalid_grant', 'code_verifier does not match');
 	// One transaction: a fault after the spend would make the client's retry a replay, which ends the
 	// grant.
 	return db.transaction(async (tx) => {
@@ -277,6 +288,7 @@ export async function refresh(
 	input: {
 		refreshToken: string;
 		clientIdUrl: string;
+		secretChecked?: boolean;
 		resource?: string;
 		agentSignInMaxAgeDays?: number;
 		caller?: TokenCaller;
@@ -318,6 +330,9 @@ export async function refresh(
 	}
 	if (row.clientIdUrl !== input.clientIdUrl) {
 		throw new OAuthError('invalid_grant', 'refresh token issued to another client');
+	}
+	if (row.registered && !input.secretChecked) {
+		throw new OAuthError('invalid_client', 'this client authenticates with its secret');
 	}
 	if (input.resource !== undefined && row.resource !== input.resource) {
 		throw new OAuthError('invalid_grant', 'resource differs from the grant');

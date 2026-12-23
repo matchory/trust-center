@@ -138,10 +138,19 @@ test("the setup banner asks which agent, then shows that agent's steps with the 
 	await expect(setup.getByTestId('agents-setup-title')).toHaveText('Connect an agent');
 
 	await setup.getByTestId('agents-setup-gemini').click();
-	await expect(setup.getByTestId('agents-setup-unsupported')).toContainText(
-		'Gemini cannot connect to this trust center.'
+	await expect(setup.getByTestId('agents-setup-title')).toHaveText('Connect Gemini Enterprise');
+	await expect(setup.getByTestId('agents-setup-steps').getByRole('listitem')).toHaveCount(4);
+	await expect(setup.getByTestId('agents-setup-redirect')).toHaveText(
+		'https://vertexaisearch.cloud.google.com/oauth-redirect'
 	);
-	await expect(setup.getByTestId('agents-setup-steps')).toHaveCount(0);
+	await expect(setup.getByTestId('agents-setup-authorize')).toHaveText(
+		`${baseURL}/auth/oauth/authorize`
+	);
+	await expect(setup.getByTestId('agents-setup-token')).toHaveText(`${baseURL}/auth/oauth/token`);
+
+	await setup.getByTestId('agents-setup-back').click();
+	await setup.getByTestId('agents-setup-copilot').click();
+	await expect(setup.getByTestId('agents-setup-steps').getByRole('listitem')).toHaveCount(5);
 });
 
 test('a person sees their grants (host, since, last used) and revokes one', async ({ page }) => {

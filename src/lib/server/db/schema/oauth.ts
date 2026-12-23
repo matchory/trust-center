@@ -24,6 +24,26 @@ export const oauthClient = pgTable('oauth_client', {
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
+/**
+ * A client an admin registered for an agent that cannot present a metadata document. Its
+ * `oauth_client` row is what grants name; a deleted one keeps both rows and loses its secret.
+ */
+export const oauthRegisteredClient = pgTable('oauth_registered_client', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	clientId: uuid('client_id')
+		.notNull()
+		.unique()
+		.references(() => oauthClient.id),
+	name: text('name').notNull(),
+	/** Null until the vendor has shown it, which some do only once they hold the id and secret. */
+	redirectUri: text('redirect_uri'),
+	secretHash: text('secret_hash'),
+	createdByStaffId: uuid('created_by_staff_id').references(() => staffUser.id),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	secretSetAt: timestamp('secret_set_at', { withTimezone: true }).notNull().defaultNow(),
+	deletedAt: timestamp('deleted_at', { withTimezone: true })
+});
+
 /** Never deleted: the audit log names it. */
 export const oauthGrant = pgTable(
 	'oauth_grant',

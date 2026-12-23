@@ -527,6 +527,7 @@ describe('assertRedirectAllowed', () => {
 		host: 'agent.example',
 		name: null,
 		homepage: null,
+		registered: false,
 		redirectUris: ['https://agent.example/callback', 'http://127.0.0.1/callback']
 	};
 
