@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
-import { seedStaff } from '../setup/fixtures';
+import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -19,105 +20,30 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-answers-'))
 	});
-	const { db } = await modules();
+	const { db } = await opsModules();
 	categoryId = await insertAnswerCategory(db, 'ops-answers');
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, confirmPendingAction };
-}
-
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
 const answers: string[] = [];
 let categoryId: string;
 const categories: string[] = [];
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	await deleteAnswerCategories(db, categories);
 	if (answers.length > 0) await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
 	// After the answers: a category that holds one is RESTRICT.
 	if (categoryId) {
 		await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, categoryId));
 	}
-	if (grants.length > 0) {
-		await db.delete(schema.pendingAction).where(inArray(schema.pendingAction.grantId, grants));
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale: 'en' });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 type AdminAnswer = {
@@ -139,7 +65,7 @@ async function newAnswer(actor: Actor): Promise<AdminAnswer> {
 }
 
 async function events(action: string, subjectId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	return db
 		.select()
 		.from(schema.auditEvent)
@@ -162,7 +88,7 @@ function updateInput(current: AdminAnswer, overrides: Record<string, unknown> = 
 
 describe('answer operations', () => {
 	it('create writes answer.created and starts unpublished on the request tier', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		expect(created).toMatchObject({ published: false, tier: 'request' });
@@ -174,7 +100,7 @@ describe('answer operations', () => {
 	});
 
 	it('update writes answer.updated, and answer.published once published on the public tier, as the console does', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		const updated = (await run(
@@ -201,7 +127,7 @@ describe('answer operations', () => {
 	});
 
 	it('stale expectedUpdatedAt is a conflict', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		await run('answers.update', inConsole(id), updateInput(created));
 
@@ -213,7 +139,7 @@ describe('answer operations', () => {
 	});
 
 	it('a position sent to update is ignored', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		const updated = (await run(
@@ -227,7 +153,7 @@ describe('answer operations', () => {
 	});
 
 	it('a category that does not exist is invalid on categoryId', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 		const missing = randomUUID();
 
@@ -247,7 +173,7 @@ describe('answer operations', () => {
 	});
 
 	it('taken slug is a conflict on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const first = await newAnswer(inConsole(id));
 		const second = await newAnswer(inConsole(id));
 
@@ -257,9 +183,9 @@ describe('answer operations', () => {
 	});
 
 	it('publishing an answer with a stale version is a conflict, and nothing waits', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(agent);
 		expect(
 			await caught(
@@ -284,8 +210,8 @@ describe('answer operations', () => {
 	});
 
 	it('publishing an answer through an agent needs confirmation; an unpublished edit runs', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(agent);
 
 		expect(
@@ -297,8 +223,8 @@ describe('answer operations', () => {
 	});
 
 	it('publishing an answer through an agent while changing anything else is refused', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(agent);
 
 		for (const other of [{ slug: `${created.slug}-x` }, { tier: 'public' }]) {
@@ -311,9 +237,9 @@ describe('answer operations', () => {
 	});
 
 	it('confirming an agent publish publishes it, as the person', async () => {
-		const { confirmPendingAction, db } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { confirmPendingAction, db } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(agent);
 		const refusal = (await caught(
 			run('answers.update', agent, updateInput(created, { published: true }))
@@ -331,11 +257,11 @@ describe('answer operations', () => {
 	});
 
 	it("an admin confirming another person's agent publish is named on the answer's own events", async () => {
-		const { confirmPendingAction, db, schema } = await modules();
-		const owner = await person();
-		const admin = await person();
+		const { confirmPendingAction, db, schema } = await opsModules();
+		const owner = await people.person();
+		const admin = await people.person();
 		await db.update(schema.staffUser).set({ role: 'admin' }).where(eq(schema.staffUser.id, admin));
-		const agent = await agentOf(owner);
+		const agent = await people.agentOf(owner);
 		const created = await newAnswer(agent);
 		const refusal = (await caught(
 			run('answers.update', agent, updateInput(created, { published: true }))
@@ -364,8 +290,8 @@ describe('answer operations', () => {
 	});
 
 	it('changing the tier of an unpublished answer through an agent runs; of a published one needs confirmation', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(inConsole(id));
 
 		const moved = (await run(
@@ -398,8 +324,8 @@ describe('answer operations', () => {
 	});
 
 	it('an agent changing only the owner or review interval of a published answer is applied', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(inConsole(id));
 		const published = (await run(
 			'answers.update',
@@ -416,9 +342,9 @@ describe('answer operations', () => {
 	});
 
 	it('a tier change waits with the sentence a person reads, and confirming applies it', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
-		const id = await person();
-		const agent = await agentOf(id);
+		const { db, schema, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(inConsole(id));
 		let current = (await run(
 			'answers.update',
@@ -462,8 +388,8 @@ describe('answer operations', () => {
 	});
 
 	it('changing the tier of a published answer along with anything else is refused on tier', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(inConsole(id));
 		const published = (await run(
 			'answers.update',
@@ -483,7 +409,7 @@ describe('answer operations', () => {
 	});
 
 	it('owner and review interval are saved, audited and cleared with null', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		const set = (await run(
@@ -500,7 +426,7 @@ describe('answer operations', () => {
 	});
 
 	it('an owner who does not exist is invalid on ownerStaffId', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		expect(
@@ -511,7 +437,7 @@ describe('answer operations', () => {
 	});
 
 	it('a review interval outside 1 to 1095 is invalid', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		for (const reviewIntervalDays of [0, 1096]) {
@@ -524,8 +450,8 @@ describe('answer operations', () => {
 	});
 
 	it('deleting a published answer through an agent needs confirmation', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(inConsole(id));
 		await run('answers.update', inConsole(id), updateInput(created, { published: true }));
 
@@ -534,7 +460,7 @@ describe('answer operations', () => {
 			pendingActionId: string;
 		};
 		expect(refusal.code).toBe('confirmation_required');
-		const { confirmPendingAction, db } = await modules();
+		const { confirmPendingAction, db } = await opsModules();
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
 			staffId: id,
@@ -550,10 +476,10 @@ describe('answer operations', () => {
 	});
 
 	it('a pending delete fails as stale once the answer changed, and deletes nothing', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const created = await newAnswer(inConsole(id));
 		const published = (await run(
 			'answers.update',
@@ -601,7 +527,7 @@ describe('answer operations', () => {
 	});
 
 	it('set_translations refuses a half-filled locale', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		expect(
@@ -616,7 +542,7 @@ describe('answer operations', () => {
 	});
 
 	it('get returns the admin shape including updatedAt; delete writes answer.deleted', async () => {
-		const id = await person();
+		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		expect(await run('answers.get', inConsole(id), { id: created.id })).toMatchObject({
@@ -637,7 +563,7 @@ describe('an answer is named by its question', () => {
 	const question = () => `Where is our data hosted ${randomUUID().slice(0, 8)}`;
 
 	it('a create with a question and no slug makes the slug from the default-locale question', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = question();
 		const created = (await run('answers.create', inConsole(id), {
 			categoryId,
@@ -655,7 +581,7 @@ describe('an answer is named by its question', () => {
 	});
 
 	it('a second answer with the same question gets the next free slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = question();
 		const input = {
 			categoryId,
@@ -669,7 +595,7 @@ describe('an answer is named by its question', () => {
 	});
 
 	it('a create with neither a slug nor a question is invalid on slug', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(await caught(run('answers.create', inConsole(id), { categoryId }))).toMatchObject({
 			code: 'invalid',
 			field: 'slug'
@@ -677,8 +603,8 @@ describe('an answer is named by its question', () => {
 	});
 
 	it('the sentence a person confirms quotes the question, not the slug', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = question();
 		const created = (await run('answers.create', agent, {
 			categoryId,
@@ -692,7 +618,7 @@ describe('an answer is named by its question', () => {
 		const refusal = (await caught(
 			run('answers.update', agent, updateInput(created, { published: true }))
 		)) as { pendingActionId: string };
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [pending] = await db
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
@@ -701,8 +627,8 @@ describe('an answer is named by its question', () => {
 	});
 
 	it('publishing a public-tier answer says it opens it to every visitor', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const name = question();
 		const created = (await run('answers.create', agent, {
 			categoryId,
@@ -720,7 +646,7 @@ describe('an answer is named by its question', () => {
 		const refusal = (await caught(
 			run('answers.update', agent, updateInput(moved, { tier: 'public', published: true }))
 		)) as { pendingActionId: string };
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [pending] = await db
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
@@ -729,7 +655,7 @@ describe('an answer is named by its question', () => {
 	});
 
 	it('the delete event names the answer as it read', async () => {
-		const id = await person();
+		const id = await people.person();
 		const name = question();
 		const created = (await run('answers.create', inConsole(id), {
 			categoryId,
@@ -744,7 +670,7 @@ describe('an answer is named by its question', () => {
 
 	describe('review and auto-send', () => {
 		async function sentence(id: string) {
-			const { db, schema } = await modules();
+			const { db, schema } = await opsModules();
 			const [pending] = await db
 				.select({ description: schema.pendingAction.description })
 				.from(schema.pendingAction)
@@ -753,9 +679,9 @@ describe('an answer is named by its question', () => {
 		}
 
 		it("an agent's mark_reviewed waits with a sentence a person can read; a person's applies", async () => {
-			const { db, confirmPendingAction } = await modules();
-			const id = await person();
-			const agent = await agentOf(id);
+			const { db, confirmPendingAction } = await opsModules();
+			const id = await people.person();
+			const agent = await people.agentOf(id);
 			const created = await newAnswer(inConsole(id));
 
 			const refusal = (await caught(
@@ -790,8 +716,8 @@ describe('an answer is named by its question', () => {
 		});
 
 		it('mark_reviewed with a stale version is a conflict, and nothing waits', async () => {
-			const id = await person();
-			const agent = await agentOf(id);
+			const id = await people.person();
+			const agent = await people.agentOf(id);
 			const created = await newAnswer(inConsole(id));
 			await run(
 				'answers.update',
@@ -809,7 +735,7 @@ describe('an answer is named by its question', () => {
 		});
 
 		it('set_auto_send on an unpublished answer is invalid on approved', async () => {
-			const id = await person();
+			const id = await people.person();
 			const created = await newAnswer(inConsole(id));
 			expect(
 				await caught(
@@ -822,7 +748,7 @@ describe('an answer is named by its question', () => {
 			).toMatchObject({ code: 'invalid', field: 'approved' });
 			expect(
 				await caught(
-					run('answers.set_auto_send', await agentOf(id), {
+					run('answers.set_auto_send', await people.agentOf(id), {
 						id: created.id,
 						expectedUpdatedAt: created.updatedAt,
 						approved: true
@@ -832,9 +758,9 @@ describe('an answer is named by its question', () => {
 		});
 
 		it('auto-send approval and revocation wait for an agent, apply for a person, and are audited', async () => {
-			const { db, confirmPendingAction } = await modules();
-			const id = await person();
-			const agent = await agentOf(id);
+			const { db, confirmPendingAction } = await opsModules();
+			const id = await people.person();
+			const agent = await people.agentOf(id);
 			const created = await newAnswer(inConsole(id));
 			let current = (await run(
 				'answers.update',
@@ -922,9 +848,9 @@ describe('an answer is named by its question', () => {
 		}
 
 		it("an agent's review interval change on an approved answer waits, alone; on an unapproved one it applies", async () => {
-			const { db, confirmPendingAction } = await modules();
-			const id = await person();
-			const agent = await agentOf(id);
+			const { db, confirmPendingAction } = await opsModules();
+			const id = await people.person();
+			const agent = await people.agentOf(id);
 			const question = `Is data encrypted ${randomUUID()}?`;
 			const current = await approvedAnswer(id, question);
 			const interval = { published: true };
@@ -977,9 +903,9 @@ describe('an answer is named by its question', () => {
 		});
 
 		it('an approval stops counting once an agent changes the text, until a person reviews it again', async () => {
-			const { db, confirmPendingAction } = await modules();
-			const id = await person();
-			const agent = await agentOf(id);
+			const { db, confirmPendingAction } = await opsModules();
+			const id = await people.person();
+			const agent = await people.agentOf(id);
 			const question = `Do you encrypt backups ${randomUUID()}?`;
 			const approved = await approvedAnswer(id, question);
 			const search = async () => {
@@ -1023,7 +949,7 @@ describe('an answer is named by its question', () => {
 		});
 
 		it('editing the text does not move reviewedAt', async () => {
-			const id = await person();
+			const id = await people.person();
 			const created = await newAnswer(inConsole(id));
 			const reviewed = (await run('answers.mark_reviewed', inConsole(id), {
 				id: created.id,
@@ -1038,8 +964,8 @@ describe('an answer is named by its question', () => {
 		});
 
 		it('state counts staff and agent outcomes, not buyer_agent, and references that still exist', async () => {
-			const { db, schema } = await modules();
-			const id = await person();
+			const { db, schema } = await opsModules();
+			const id = await people.person();
 			const created = await newAnswer(inConsole(id));
 			await run('answers.set_translations', inConsole(id), {
 				id: created.id,
@@ -1102,7 +1028,7 @@ describe('answers.reorder', () => {
 	type Row = AdminAnswer & { categoryId: string };
 
 	async function categoryOf(actor: Actor, questions: string[]) {
-		const { db } = await modules();
+		const { db } = await opsModules();
 		const category = await insertAnswerCategory(db, 'ops-reorder', { names: { en: 'Access' } });
 		categories.push(category);
 		const rows: Row[] = [];
@@ -1126,7 +1052,7 @@ describe('answers.reorder', () => {
 	}
 
 	it('a new answer goes after every other in its category, whatever other categories hold', async () => {
-		const id = await person();
+		const id = await people.person();
 		await categoryOf(inConsole(id), ['X', 'Y', 'Z', 'W']);
 		const { rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
 		expect(
@@ -1138,8 +1064,8 @@ describe('answers.reorder', () => {
 	});
 
 	it('an import puts its answers after the category last, in the order of the sheet', async () => {
-		const { db, schema } = await modules();
-		const id = await person();
+		const { db, schema } = await opsModules();
+		const id = await people.person();
 		const { category, rows } = await categoryOf(inConsole(id), ['X', 'Y']);
 		const suffix = randomUUID().slice(0, 8);
 		await run('answers.import', inConsole(id), {
@@ -1168,7 +1094,7 @@ describe('answers.reorder', () => {
 	});
 
 	it('an answer moved to another category goes after every answer there', async () => {
-		const id = await person();
+		const id = await people.person();
 		const { category: target } = await categoryOf(inConsole(id), ['X', 'Y']);
 		const { rows } = await categoryOf(inConsole(id), ['A']);
 		const moved = (await run(
@@ -1180,7 +1106,7 @@ describe('answers.reorder', () => {
 	});
 
 	it('reorder writes the order and leaves every version alone', async () => {
-		const id = await person();
+		const id = await people.person();
 		const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
 		const [a, b, c] = rows;
 
@@ -1205,7 +1131,7 @@ describe('answers.reorder', () => {
 	});
 
 	it('reorder refuses a list that is not exactly the category answers', async () => {
-		const id = await person();
+		const id = await people.person();
 		const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
 		const { rows: others } = await categoryOf(inConsole(id), ['X']);
 		const [a, b, c] = rows.map((row) => row.id);
@@ -1226,14 +1152,14 @@ describe('answers.reorder', () => {
 	});
 
 	it('a category that does not exist is not found', async () => {
-		const id = await person();
+		const id = await people.person();
 		expect(
 			await caught(run('answers.reorder', inConsole(id), { categoryId: randomUUID(), ids: [] }))
 		).toMatchObject({ code: 'not_found' });
 	});
 
 	async function reviewedCategory(id: string) {
-		const { db } = await modules();
+		const { db } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
 		const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
 		await run('answers.update', inConsole(id), {
@@ -1245,10 +1171,10 @@ describe('answers.reorder', () => {
 	}
 
 	it('an agent reorder is allowed, and waits when answers are under review and a published answer moves', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { category, rows } = await categoryOf(inConsole(id), ['A', 'B', 'C']);
 			const [a, b, c] = rows.map((row) => row.id);
@@ -1279,10 +1205,10 @@ describe('answers.reorder', () => {
 	});
 
 	it("under review, an agent's list that is not the category's answers is refused at once, and nothing waits", async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { category, ids } = await reviewedCategory(id);
 			const [a, b, c] = ids as [string, string, string];
@@ -1308,10 +1234,10 @@ describe('answers.reorder', () => {
 	});
 
 	it('under review, a reorder that moves only unpublished answers runs at once', async () => {
-		const { db } = await modules();
+		const { db } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { category, ids } = await reviewedCategory(id);
 			const [a, b, c] = ids;
@@ -1323,10 +1249,10 @@ describe('answers.reorder', () => {
 	});
 
 	it('a confirmed pending reorder applies, and its event carries the confirmation', async () => {
-		const { db, confirmPendingAction } = await modules();
+		const { db, confirmPendingAction } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { category, ids } = await reviewedCategory(id);
 			const [a, b, c] = ids;
@@ -1352,10 +1278,10 @@ describe('answers.reorder', () => {
 	});
 
 	it('a pending reorder confirmed after a person reordered the category fails as a conflict', async () => {
-		const { db, schema, confirmPendingAction } = await modules();
+		const { db, schema, confirmPendingAction } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		try {
 			const { category, ids } = await reviewedCategory(id);
 			const [a, b, c] = ids;

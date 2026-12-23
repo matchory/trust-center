@@ -173,9 +173,10 @@ describe('access groups', () => {
 		const joins = await seedDocument(db, { slug: 'joins', tier: 'request' });
 		await setDocumentGroups(db, kept, [id]);
 		await setDocumentGroups(db, gone, [id]);
-		const [before] = await db
-			.select({ updatedAt: document.updatedAt, contentChangedAt: document.contentChangedAt })
-			.from(document)
+		const past = new Date('2026-01-01T00:00:00Z');
+		await db
+			.update(document)
+			.set({ updatedAt: past, contentChangedAt: past })
 			.where(eq(document.id, joins));
 
 		expect(await changeGroupMembers(db, id, [joins, kept], [gone])).toEqual({
@@ -187,8 +188,8 @@ describe('access groups', () => {
 			.select({ updatedAt: document.updatedAt, contentChangedAt: document.contentChangedAt })
 			.from(document)
 			.where(eq(document.id, joins));
-		expect(after!.updatedAt.getTime()).toBeGreaterThan(before!.updatedAt.getTime());
-		expect(after!.contentChangedAt).toEqual(before!.contentChangedAt);
+		expect(after!.updatedAt.getTime()).toBeGreaterThan(past.getTime());
+		expect(after!.contentChangedAt).toEqual(past);
 	});
 
 	it('checks the version its editor loaded', async () => {

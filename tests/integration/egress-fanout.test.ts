@@ -57,6 +57,7 @@ describe('the visibility watermark', () => {
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => (release = resolve));
 
+		const written = Promise.withResolvers<void>();
 		const held = slow.db.transaction(async (tx) => {
 			await recordEvent(tx, {
 				action: 'access_request.approved',
@@ -64,10 +65,12 @@ describe('the visibility watermark', () => {
 				subjectType: 'access_request',
 				subjectId: slowSubject
 			});
+			written.resolve();
 			await gate;
 		});
 
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		// Raced with the transaction, so an error inside it fails here.
+		await Promise.race([written.promise, held]);
 		await recordEvent(db, {
 			action: 'access_request.pending',
 			actor: { type: 'system', id: null },
@@ -110,9 +113,11 @@ describe('the visibility watermark', () => {
 		let releaseSlow: () => void = () => {};
 		const slowGate = new Promise<void>((resolve) => (releaseSlow = resolve));
 
+		const earlyHasXid = Promise.withResolvers<void>();
 		const heldEarly = early.db.transaction(async (tx) => {
 			// Assigns the xid now, so it is low while the seq will be high.
 			await tx.execute(sql`SELECT txid_current()`);
+			earlyHasXid.resolve();
 			await earlyGate;
 			await recordEvent(tx, {
 				action: 'access_request.approved',
@@ -122,14 +127,16 @@ describe('the visibility watermark', () => {
 			});
 		});
 
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await Promise.race([earlyHasXid.promise, heldEarly]);
 
+		const slowHasXid = Promise.withResolvers<void>();
 		const heldSlow = slow.db.transaction(async (tx) => {
 			await tx.execute(sql`SELECT txid_current()`);
+			slowHasXid.resolve();
 			await slowGate;
 		});
 
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await Promise.race([slowHasXid.promise, heldSlow]);
 
 		// T_fast: a later xid and a lower seq, committing now.
 		await recordEvent(db, {

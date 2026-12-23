@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { QUESTION_MAX } from '../../src/lib/server/ops/content/shared';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
+import { opsModules } from '../helpers/ops';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -20,26 +21,17 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'answer-import-'))
 	});
-	const { db } = await modules();
+	const { db } = await opsModules();
 	categoryId = await insertAnswerCategory(db, 'answer-import');
 	staffId = await seedStaff(db);
 });
-
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	const { getOperation } = await import('../../src/lib/server/ops/registry');
-	await import('../../src/lib/server/ops/index');
-	const { runOperation } = await import('../../src/lib/server/ops/run');
-	return { db: getDb(), schema, getOperation, runOperation };
-}
 
 let categoryId: string;
 let staffId: string;
 const suffix = randomUUID().slice(0, 8);
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	// Answers before their category (RESTRICT).
 	await db.delete(schema.answer).where(eq(schema.answer.categoryId, categoryId));
 	await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, categoryId));
@@ -47,7 +39,7 @@ afterAll(async () => {
 });
 
 async function run(name: string, input: unknown) {
-	const { getOperation, runOperation } = await modules();
+	const { getOperation, runOperation } = await opsModules();
 	return runOperation(
 		getOperation(name)!,
 		{ kind: 'staff', staffId, via: { kind: 'console' } },
@@ -90,7 +82,7 @@ const importRows = (
 	}) as Promise<Result>;
 
 async function counts() {
-	const { db, schema } = await modules();
+	const { db, schema } = await opsModules();
 	const answers = await db
 		.select({ id: schema.answer.id })
 		.from(schema.answer)
@@ -129,7 +121,7 @@ describe('answers.import', () => {
 			[5, variantId]
 		]);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [kept] = await db
 			.select({ answer: schema.answerTranslation.answer })
 			.from(schema.answerTranslation)
@@ -144,7 +136,7 @@ describe('answers.import', () => {
 		const result = await importRows([{ row: 2, question, answer: 'Yearly.' }], { tier: 'nda' });
 		expect(result.created).toBe(1);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const [row] = await db
 			.select({
 				id: schema.answer.id,
@@ -188,7 +180,7 @@ describe('answers.import', () => {
 			{ row: 2, question: `Backup plan ${suffix}`, answer: 'B.' }
 		]);
 		expect(result.created).toBe(2);
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const slugs = await db
 			.select({ slug: schema.answer.slug })
 			.from(schema.answer)
@@ -200,7 +192,7 @@ describe('answers.import', () => {
 	});
 
 	it('steps past slugs the library holds, and pairs each answer with its row', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const base = `stepped-${suffix}`;
 		for (const slug of [base, `${base}-2`]) {
 			const id = await existing(`Taken ${slug}?`, 'Old.');
@@ -274,7 +266,7 @@ describe('answers.import', () => {
 		expect(results.map((result) => result.created).sort()).toEqual([0, 2]);
 		expect(results.map((result) => result.duplicate).sort()).toEqual([0, 2]);
 
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const made = await db
 			.select({ slug: schema.answer.slug })
 			.from(schema.answer)
@@ -283,7 +275,7 @@ describe('answers.import', () => {
 	});
 
 	it('chooses again for a slug another transaction takes while it runs', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await opsModules();
 		const question = `Raced ${suffix}`;
 		const slug = `raced-${suffix}`;
 		let imported: Promise<Result> | undefined;
@@ -353,7 +345,7 @@ describe('answers.import', () => {
 	});
 
 	it('refuses 2001 rows, a NUL, a locale nobody enabled and a category that does not exist', async () => {
-		const { runOperation, getOperation } = await modules();
+		const { runOperation, getOperation } = await opsModules();
 		const refusal = async (input: Record<string, unknown>) => {
 			try {
 				await runOperation(
@@ -396,7 +388,7 @@ describe('answers.import', () => {
 	});
 
 	it('is an operation an agent may run without confirmation', async () => {
-		const { getOperation } = await modules();
+		const { getOperation } = await opsModules();
 		expect(getOperation('answers.import')!.agent).toBe('allowed');
 	});
 });

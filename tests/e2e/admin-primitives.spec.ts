@@ -198,7 +198,7 @@ test('a status badge stays on one line in German at 900px', async ({ page }) => 
 	expect(box!.height).toBeLessThan(32);
 });
 
-test.describe('the portal primitives on the states sheet', () => {
+test.describe('the portal primitives on the states sheet', { tag: '@states' }, () => {
 	test.skip(!process.env.STATES_URL, 'the states sheet exists only on a dev server');
 	test.use({ baseURL: process.env.STATES_URL });
 	// In turn: Vite reloads every open page when it compiles a module, which aborts the other case.

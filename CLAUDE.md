@@ -23,6 +23,7 @@ pnpm test:integration tests/integration/audit.test.ts -t 'append-only'
 pnpm test:e2e tests/e2e/portal.spec.ts --project=app  # --project=origin runs origin.spec.ts only
 pnpm test:e2e tests/e2e/request.spec.ts --project=app --no-deps     # skip the serial project
 pnpm test:e2e tests/e2e/portal-a11y.serial.spec.ts --project=serial
+SHOTS=1 pnpm test:e2e                                  # only the screenshot captures, tagged @shots
 ```
 
 The **`serial` Playwright project** runs `*.serial.spec.ts` on one worker, in file-name order, on the freshly provisioned database, and `app` depends on it. A spec belongs there when it applies the fixture theme, changes branding or access settings that public pages read, or asserts on counts, absence or emptiness of portal content; each such spec restores what it changed in `afterAll`, and one that needs an empty portal is named to sort first (`portal-00-…`). A focused `app` run needs `--no-deps`, or it runs the whole serial project first.
@@ -31,7 +32,7 @@ Locally `pnpm test:e2e` rebuilds first (`pnpm build && node build/index.js`); un
 
 **The e2e servers run `build/index.js`, the same entry the Dockerfile's CMD names — not `vite preview`.** Parity was always the intent, but the forcing reason is that `vite preview` reads the socket address and ignores `ADDRESS_HEADER` entirely, so a per-worker client address is unreachable under it. Two settings follow from running the real adapter and are easy to mistake for unrelated breakage: `ORIGIN`, without which adapter-node assumes `https` and refuses every form POST as a CSRF mismatch; and `BODY_SIZE_LIMIT`, without which the adapter's 512K default preempts the upload route's own refusal.
 
-CI (`.github/workflows/ci.yml`) runs lint → check → build → unit → integration → e2e → Docker image smoke test. `pnpm check` and `pnpm build` deliberately run with **no `.env`**, proving the build needs neither secrets nor a database.
+CI (`.github/workflows/ci.yml`) runs three jobs side by side: lint → check → unit; integration; and build → e2e → Docker image smoke test (`.github/scripts/smoke-image.sh`, which each release leg also runs on the image it publishes). `pnpm check` and `pnpm build` deliberately run with **no `.env`**, proving the build needs neither secrets nor a database. A screenshot capture or other on-demand case is tagged (`@shots`, `@states`) and left out of the default projects, not skipped inside them, so a skip in the report is a case that should have run.
 
 ## Architecture
 

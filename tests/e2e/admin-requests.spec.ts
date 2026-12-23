@@ -395,9 +395,15 @@ test('the queue never lists an unverified request', async ({ page }) => {
 		linkTtlMinutes: 60
 	});
 
+	// Seeded in the same test so the absence below is measured against a queue
+	// that has loaded: a verified request next to it must be listed first.
+	const { requestId: listedId, email: listedEmail } = await pendingRequest();
+
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/requests');
 
+	await expect(page.getByTestId(`request-status-${listedId}`)).toHaveText('Offen');
+	expect(await page.content()).toContain(listedEmail);
 	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveCount(0);
 	expect(await page.content()).not.toContain(email);
 });

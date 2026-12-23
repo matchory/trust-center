@@ -456,9 +456,7 @@ test.describe('with forty requestable documents', () => {
 	});
 });
 
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	let seed: PortalSeed | undefined;
 	const SHOT_EMAIL = 'j.moreau@acme.example';
 

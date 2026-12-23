@@ -49,6 +49,21 @@ export default ts.config(
 		}
 	},
 	{
+		// Caught here as well as by the runners under CI, so a focused case never
+		// reaches a commit. A selector rather than a plugin: every runner here
+		// spells focus as a call through `.only` (`test.only`, `test.describe.only`).
+		files: ['tests/**/*.ts'],
+		rules: {
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector: "CallExpression > MemberExpression.callee[property.name='only']",
+					message: 'A focused test runs alone, and the suite passes with it.'
+				}
+			]
+		}
+	},
+	{
 		files: ['**/*.svelte', '**/*.svelte.ts'],
 		languageOptions: {
 			parserOptions: {

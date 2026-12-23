@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedDocument, seedGrant, seedRequester, seedStaff } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 // Unless a test seeds one, every submit names a document that does not exist, so one that passes the
 // form's checks is still refused for its scope and leaves no requester behind.
@@ -23,32 +24,26 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 const staffIds: string[] = [];
 const requesterIds: string[] = [];
 const documentIds: string[] = [];
 
 async function staffMember(): Promise<string> {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	const id = await seedStaff(db);
 	staffIds.push(id);
 	return id;
 }
 
 async function nameableDocument(tier: 'request' | 'nda'): Promise<string> {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	const id = await seedDocument(db, { slug: `invite-action-${randomUUID()}`, tier });
 	documentIds.push(id);
 	return id;
 }
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 	for (const id of requesterIds) {
 		await db.delete(schema.accessGrant).where(eq(schema.accessGrant.requesterId, id));
@@ -108,7 +103,7 @@ async function post(
 }
 
 async function counted(staffId: string): Promise<number> {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 	const [row] = await db
 		.select({ count: schema.rateLimit.count })
@@ -118,7 +113,7 @@ async function counted(staffId: string): Promise<number> {
 }
 
 async function charge(staffId: string, count: number): Promise<void> {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
 	await db
 		.insert(schema.rateLimit)
@@ -181,7 +176,7 @@ describe('the invitation form', () => {
 
 	it('does not count an address it skips as already holding access', async () => {
 		const { MAX_INVITES_PER_HOUR } = await import('../../src/lib/admin/invite-addresses');
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const staffId = await staffMember();
 		const held = `held-${randomUUID()}@invite-action.example`;
 		const requesterId = await seedRequester(db, { email: held });
@@ -323,7 +318,7 @@ describe('the invitation form', () => {
 	});
 
 	it('names a missing standard agreement, not an empty scope, for one address too', async () => {
-		const { db } = await modules();
+		const { db } = await dbModules();
 		const { defaultTemplateId, setDefaultTemplateId } =
 			await import('../../src/lib/server/nda/settings');
 		const before = await defaultTemplateId(db);
@@ -348,7 +343,7 @@ describe('the invitation form', () => {
 		const queue = await import('../../src/lib/server/mail/queue');
 		const failing = vi.spyOn(queue, 'enqueueEmail').mockRejectedValue(new Error('queue down'));
 		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const documentId = await nameableDocument('request');
 		const staffId = await staffMember();
 		const email = addresses(1);

@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedGrant, seedInertGrant, seedRequester, seedStaff } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -21,23 +22,17 @@ beforeAll(async () => {
 	});
 });
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 let staffId: string;
 let requesterId: string;
 
 beforeAll(async () => {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	staffId = await seedStaff(db);
 	requesterId = await seedRequester(db);
 });
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	await db.delete(schema.requester).where(eq(schema.requester.id, requesterId));
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
@@ -60,7 +55,7 @@ async function revoke(grantId: string) {
 }
 
 async function revokedEvents(grantId: string) {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	return db
 		.select({ id: schema.auditEvent.id })
 		.from(schema.auditEvent)
@@ -74,7 +69,7 @@ async function revokedEvents(grantId: string) {
 
 describe('revoking a grant', () => {
 	it('records the revocation once, however often the form arrives', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const grantId = await seedGrant(db, { requesterId });
 
 		await revoke(grantId);
@@ -90,7 +85,7 @@ describe('revoking a grant', () => {
 	});
 
 	it('ends a grant whose term has not begun, from either page', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		for (const end of [revoke, revokeFromPage]) {
 			const grantId = await seedInertGrant(db, { requesterId, requires: [] });
 			await end(grantId);
@@ -105,7 +100,7 @@ describe('revoking a grant', () => {
 	});
 
 	it('leaves a grant that already ended as it ended', async () => {
-		const { db, schema } = await modules();
+		const { db, schema } = await dbModules();
 		const expired = await seedGrant(db, { requesterId, expiresAt: new Date(Date.now() - 1000) });
 		const closed = await seedInertGrant(db, { requesterId, requires: [], dueInDays: -1 });
 		await db

@@ -211,9 +211,7 @@ test('the 61st search in a minute from one address is refused with a message', a
 	expect(form?.status()).toBe(200);
 });
 
-test.describe('screenshots', () => {
-	test.skip(!process.env.SHOTS, 'set SHOTS=1 to capture');
-
+test.describe('screenshots', { tag: '@shots' }, () => {
 	const states = [
 		{ state: 'home', path: '/en', ready: 'home-search' },
 		{ state: 'results', path: '/en/search?q=penetr', ready: 'search-results' },

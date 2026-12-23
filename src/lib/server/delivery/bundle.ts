@@ -1,4 +1,4 @@
-import { zipSync, type Zippable } from 'fflate';
+import JSZip from 'jszip';
 import { getBranding } from '../content/branding';
 import { deliverGatedFile, deliverPublicFile, recordDownload, type DeliveredFile } from './serve';
 import { slotPool } from './slots';
@@ -104,12 +104,13 @@ async function buildBundle(
 	}
 
 	const names = entryNames(delivered.map((file) => file.filename));
-	const entries: Zippable = {};
+	const zip = new JSZip();
 	delivered.forEach((file, index) => {
-		entries[names[index]!] = [file.bytes, { level: 0, mtime: at }];
+		// Stored, not deflated: a PDF's streams are already compressed.
+		zip.file(names[index]!, file.bytes, { date: at, compression: 'STORE' });
 	});
 
-	const bytes = zipSync(entries);
+	const bytes = await zip.generateAsync({ type: 'uint8array' });
 	const filename = archiveName((await getBranding(db)).organizationName, at);
 
 	await db.transaction(async (tx) => {

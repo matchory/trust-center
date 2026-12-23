@@ -6,9 +6,10 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
 import { insertAnswerCategory } from '../helpers/answers';
-import { seedStaff } from '../setup/fixtures';
+import { caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
 // Gaps have no answer to cascade from, so each is removed by its normalised text.
+const people = trackPeople();
 beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -36,9 +37,6 @@ async function modules() {
 	return { db: getDb(), schema, getOperation, runOperation, searchLibrary, answerStates };
 }
 
-const staff: string[] = [];
-const grants: string[] = [];
-const clients: string[] = [];
 const answers: string[] = [];
 const gapTexts: string[] = [];
 let categoryId: string;
@@ -58,75 +56,14 @@ afterAll(async () => {
 	}
 	if (answers.length > 0) await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
 	await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, categoryId));
-	if (grants.length > 0) {
-		await db.delete(schema.oauthGrant).where(inArray(schema.oauthGrant.id, grants));
-	}
-	if (clients.length > 0) {
-		await db.delete(schema.oauthClient).where(inArray(schema.oauthClient.id, clients));
-	}
-	if (staff.length > 0)
-		await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
+	await people.release();
 });
-
-async function person(): Promise<string> {
-	const { db } = await modules();
-	const id = await seedStaff(db);
-	staff.push(id);
-	return id;
-}
-
-async function agentOf(staffId: string) {
-	const { db, schema } = await modules();
-	const [client] = await db
-		.insert(schema.oauthClient)
-		.values({
-			clientIdUrl: `https://agent-${randomUUID()}.example/client.json`,
-			host: 'agent.example',
-			metadata: {},
-			fetchedAt: new Date(),
-			cacheUntil: new Date()
-		})
-		.returning({ id: schema.oauthClient.id });
-	clients.push(client!.id);
-	const [grant] = await db
-		.insert(schema.oauthGrant)
-		.values({
-			staffUserId: staffId,
-			clientId: client!.id,
-			clientHost: 'agent.example',
-			resource: 'https://trust.example.com/mcp',
-			consentedRole: 'admin'
-		})
-		.returning({ id: schema.oauthGrant.id });
-	grants.push(grant!.id);
-	return {
-		kind: 'staff' as const,
-		staffId,
-		via: { kind: 'oauth' as const, grantId: grant!.id, clientHost: 'agent.example' }
-	};
-}
-
-const inConsole = (staffId: string) => ({
-	kind: 'staff' as const,
-	staffId,
-	via: { kind: 'console' as const }
-});
-type Actor = ReturnType<typeof inConsole> | Awaited<ReturnType<typeof agentOf>>;
 
 async function run(name: string, actor: Actor, input: unknown, locale = 'en') {
 	const { getOperation, runOperation } = await modules();
 	const op = getOperation(name);
 	if (!op) throw new Error(`no operation ${name}`);
 	return runOperation(op, actor, input, { locale });
-}
-
-async function caught(promise: Promise<unknown>) {
-	try {
-		await promise;
-	} catch (error) {
-		return error;
-	}
-	throw new Error('expected a refusal');
 }
 
 async function newAnswer(published = true): Promise<string> {
@@ -157,7 +94,7 @@ async function gapsOf(normalized: string) {
 
 describe('answers.record_outcome', () => {
 	it('an accepted outcome for a new phrasing creates one variant and clears the gap', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		const question = ask('How do you protect stored data');
 		await run('answers.report_gap', inConsole(id), { locale: 'en', question });
@@ -192,11 +129,11 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('records an agent as the source of the outcome and of its variant', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		const question = ask('Where is customer data kept');
 
-		await run('answers.record_outcome', await agentOf(id), {
+		await run('answers.record_outcome', await people.agentOf(id), {
 			answerId,
 			locale: 'en',
 			question,
@@ -213,7 +150,7 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('creates no variant for the canonical question', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 
 		await run('answers.record_outcome', inConsole(id), {
@@ -239,7 +176,7 @@ describe('answers.record_outcome', () => {
 	}
 
 	it("rejected_match removes an agent's variant, and search then leaves the pair out", async () => {
-		const agent = await agentOf(await person());
+		const agent = await people.agentOf(await people.person());
 		const answerId = await newAnswer();
 		const question = ask('Do you wrap backups');
 		await run('answers.record_outcome', agent, {
@@ -262,12 +199,12 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('rejected_match keeps a staff variant, and search still leaves the pair out', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		const question = ask('Do you shred old disks');
 		await run('answers.add_variant', inConsole(id), { id: answerId, locale: 'en', question });
 
-		await run('answers.record_outcome', await agentOf(id), {
+		await run('answers.record_outcome', await people.agentOf(id), {
 			answerId,
 			locale: 'en',
 			question,
@@ -281,8 +218,8 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('a later accepted outcome brings a rejected answer back for that question', async () => {
-		const id = await person();
-		const agent = await agentOf(id);
+		const id = await people.person();
+		const agent = await people.agentOf(id);
 		const answerId = await newAnswer();
 		const question = ask('Do you rotate tapes');
 		await run('answers.record_outcome', agent, {
@@ -303,10 +240,10 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('a staff variant added after the rejection brings the answer back', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		const question = ask('Do you vault keys');
-		await run('answers.record_outcome', await agentOf(id), {
+		await run('answers.record_outcome', await people.agentOf(id), {
 			answerId,
 			locale: 'en',
 			question,
@@ -320,7 +257,7 @@ describe('answers.record_outcome', () => {
 
 	it('at 200 variants add_variant is refused and an outcome keeps no phrasing', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		await db.insert(schema.answerVariant).values(
 			Array.from({ length: 200 }, (_, i) => ({
@@ -360,7 +297,7 @@ describe('answers.record_outcome', () => {
 
 	it('variants added at once one below the cap cannot together pass it', async () => {
 		const { db, schema } = await modules();
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		await db.insert(schema.answerVariant).values(
 			Array.from({ length: 199 }, (_, i) => ({
@@ -386,7 +323,7 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('rejected_answer lowers acceptance, rejected_match does not, buyer_agent counts for neither', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		const { db, schema, answerStates } = await modules();
 		const state = async () => (await answerStates(db, [answerId], 'de')).get(answerId)!;
@@ -420,7 +357,7 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('refuses an answer that does not exist, and a locale that is not enabled', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		const missing = await caught(
 			run('answers.record_outcome', inConsole(id), {
@@ -443,7 +380,7 @@ describe('answers.record_outcome', () => {
 	});
 
 	it('writes no audit event', async () => {
-		const id = await person();
+		const id = await people.person();
 		const answerId = await newAnswer();
 		await run('answers.record_outcome', inConsole(id), {
 			answerId,
@@ -462,10 +399,10 @@ describe('answers.record_outcome', () => {
 
 describe('gaps', () => {
 	it('reports one row per question, counting each asking, however it was spelled', async () => {
-		const id = await person();
+		const id = await people.person();
 		const question = ask('Do you have a unicorn policy');
 		await run('answers.report_gap', inConsole(id), { locale: 'en', question });
-		await run('answers.report_gap', await agentOf(id), {
+		await run('answers.report_gap', await people.agentOf(id), {
 			locale: 'en',
 			question: question.toUpperCase().replace('?', '')
 		});
@@ -477,7 +414,7 @@ describe('gaps', () => {
 	});
 
 	it('lists by count, then recency, and dismisses one', async () => {
-		const id = await person();
+		const id = await people.person();
 		const once = ask('Asked once');
 		const twice = ask('Asked twice');
 		await run('answers.report_gap', inConsole(id), { locale: 'en', question: once });

@@ -25,8 +25,6 @@ import {
 import { applyFixtureTheme, resetTheme } from '../helpers/theme';
 import { seedManageToken } from '../helpers/db';
 
-test.skip(!process.env.SHOTS, 'a capture harness, not an assertion — set SHOTS=1 to run it');
-
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
 	throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
@@ -376,7 +374,7 @@ const STATES: [name: string, visit: (v: Visit) => Promise<void | (() => Promise<
 ];
 
 for (const theme of THEMES) {
-	test.describe(`${theme} theme`, () => {
+	test.describe(`${theme} theme`, { tag: '@shots' }, () => {
 		if (theme === 'fixture') {
 			test.beforeAll(async () => {
 				await applyFixtureTheme(db);

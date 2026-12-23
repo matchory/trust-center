@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { insertAnswerCategory } from '../helpers/answers';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { seedStaff } from '../setup/fixtures';
+import { dbModules } from '../helpers/ops';
 
 const LOCALES = ['de', 'en'];
 const PAST = new Date(Date.UTC(2026, 0, 1));
@@ -32,19 +33,13 @@ const created = {
 	answerCategories: [] as string[]
 };
 
-async function modules() {
-	const { getDb } = await import('../../src/lib/server/db/instance');
-	const schema = await import('../../src/lib/server/db/schema');
-	return { db: getDb(), schema };
-}
-
 beforeAll(async () => {
-	const { db } = await modules();
+	const { db } = await dbModules();
 	staffId = await seedStaff(db);
 });
 
 afterAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	// Documents before the categories they reference.
 	for (const id of created.documents)
 		await db.delete(schema.document).where(eq(schema.document.id, id));
@@ -86,7 +81,7 @@ async function saveTranslations(
 }
 
 it('moves a document’s date when only its translation changed', async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const slug = `touch-${crypto.randomUUID().slice(0, 8)}`;
 	const [category] = await db
 		.insert(schema.documentCategory)
@@ -122,7 +117,7 @@ it('moves a document’s date when only its translation changed', async () => {
 });
 
 it('moves an answer’s date when only its translation changed', async () => {
-	const { db, schema } = await modules();
+	const { db, schema } = await dbModules();
 	const categoryId = await insertAnswerCategory(db, 'touch');
 	created.answerCategories.push(categoryId);
 	const [row] = await db
