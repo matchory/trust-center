@@ -334,6 +334,26 @@ test('two submits of one question form send it once, and a later question is sti
 	expect(await counts()).toEqual({ mails: 2, events: 2 });
 });
 
+test('a ticked tier marks the single documents it already holds, deciding and inviting', async ({
+	page
+}) => {
+	const { requestId } = await pendingRequest();
+	await signInAsAdmin(page);
+
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+	await expect(page.getByTestId('decision-covered-triage-fixture-b')).toBeHidden();
+	await page.getByTestId('decision-tier-request').check();
+	await expect(page.getByTestId('decision-covered-triage-fixture-b')).toHaveText(
+		'In der Stufe enthalten'
+	);
+
+	await gotoAdmin(page, '/de/admin/grants/new');
+	await page.getByTestId('invite-tier-request').check();
+	await expect(page.getByTestId('invite-covered-triage-fixture-b')).toHaveText(
+		'In der Stufe enthalten'
+	);
+});
+
 test('a queue row says whether there is work behind it, and leads there', async ({ page }) => {
 	const { requestId } = await pendingRequest();
 
@@ -342,6 +362,7 @@ test('a queue row says whether there is work behind it, and leads there', async 
 
 	const row = page.getByTestId(`request-${requestId}`);
 	await expect(row.locator('[aria-hidden="true"]', { hasText: /^\s*EP\s*$/ })).toBeVisible();
+	await expect(row.getByRole('link', { name: 'E2E Person', exact: true })).toBeVisible();
 
 	const review = page.getByTestId(`request-open-${requestId}`);
 	await expect(review).toHaveText(/^Prüfen/);

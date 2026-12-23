@@ -708,7 +708,6 @@
 	"admin_document_delete_confirm_pinned": "Delete the document “{name}” with all its translations and files? Its place on the home page becomes free. The audit log keeps its entries. This cannot be undone.",
 	"admin_document_groups_none": "No document groups yet. Groups release several documents together.",
 	"admin_document_groups_manage": "Create document groups",
-	"admin_domain": "Domain",
 	"admin_dpa_url": "DPA link",
 	"admin_dpa_url_error": "Enter a web address starting with https:// or http://.",
 	"admin_egress_reason_destination_denied": "The host points to a local or private network address that the Trust Center may not reach.",
@@ -2604,6 +2603,7 @@
 		}
 	],
 	"admin_timeline_grant": "Open the grant",
+	"admin_timeline_staff_unnamed": "a staff member",
 	"admin_timeline_waiting": "Waiting for a decision",
 	"admin_request_timeline": "Timeline",
 	"admin_request_erased_title": "Erased requester",

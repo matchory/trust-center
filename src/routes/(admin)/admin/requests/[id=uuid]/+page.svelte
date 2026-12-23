@@ -5,7 +5,6 @@
 	import Mail from '@lucide/svelte/icons/mail';
 	import { nameOf } from '#lib/admin/names.ts';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
-	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -14,16 +13,15 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import OptionCard from '#lib/components/admin/OptionCard.svelte';
+	import ScopePicker from '#lib/components/admin/ScopePicker.svelte';
 	import AuditEventList from '#lib/components/admin/AuditEventList.svelte';
 	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
 	import RequestTimeline from '#lib/components/admin/RequestTimeline.svelte';
 	import { formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
-	import { tierLabel } from '#lib/portal/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { SvelteSet } from 'svelte/reactivity';
-	import type { ScopeTier } from '#lib/access-types.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -62,12 +60,6 @@
 		approve: 'group-has-[[data-reveals=approve]:checked]/decision:grid',
 		request_info: 'group-has-[[data-reveals=request-info]:checked]/decision:grid',
 		deny: 'group-has-[[data-reveals=deny]:checked]/decision:grid'
-	};
-
-	// Whole strings: Tailwind reads class names from the source and cannot assemble one.
-	const COVERED: Record<ScopeTier, string> = {
-		request: 'group-has-[input[name=tiers][value=request]:checked]/scope:inline-flex',
-		nda: 'group-has-[input[name=tiers][value=nda]:checked]/scope:inline-flex'
 	};
 </script>
 
@@ -175,73 +167,17 @@
 		{:else if !decided}
 			<form method="POST" action="?/decide">
 				<Panel title={m.admin_decision_grant()} description={m.admin_decision_grant_hint()}>
-					<div class="group/scope grid gap-6">
-						<fieldset class="grid gap-2">
-							<legend class={LEGEND}>
-								{m.admin_decision_documents()}
-							</legend>
-
-							{#each data.documents as doc (doc.id)}
-								<OptionCard
-									name="documentIds"
-									value={doc.id}
-									data-testid="decision-document-{doc.slug}"
-									checked={asked.has(doc.id)}
-									title={doc.title}
-								>
-									<Badge>{tierLabel(doc.tier, 'list')}</Badge>
-									{#if asked.has(doc.id)}
-										<Badge tone="info">{m.admin_request_asked_for()}</Badge>
-									{/if}
-									<span class="hidden {COVERED[doc.tier]}">
-										<Badge tone="ok">{m.admin_decision_covered()}</Badge>
-									</span>
-								</OptionCard>
-							{:else}
-								<p class="text-sm text-ink-muted">{m.admin_decision_no_documents()}</p>
-							{/each}
-						</fieldset>
-
-						<fieldset>
-							<legend class={LEGEND}>
-								{m.admin_decision_tiers()}
-							</legend>
-
-							<div class="grid gap-2 sm:grid-cols-2">
-								{#each data.tiers as tier (tier)}
-									<OptionCard
-										name="tiers"
-										value={tier}
-										data-testid="decision-tier-{tier}"
-										checked={data.request.tiers.includes(tier)}
-										title={scopeTierLabel(tier)}
-										hint={m.admin_decision_tier_hint({
-											count: data.documents.filter((doc) => doc.tier === tier).length
-										})}
-									/>
-								{/each}
-							</div>
-						</fieldset>
-
-						{#if data.groups.length > 0}
-							<fieldset>
-								<legend class={LEGEND}>
-									{m.admin_decision_groups()}
-								</legend>
-
-								<div class="grid gap-2 sm:grid-cols-2">
-									{#each data.groups as group (group.id)}
-										<OptionCard
-											name="groupIds"
-											value={group.id}
-											data-testid="decision-group-{group.slug}"
-											title={nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}
-											hint={m.admin_scope_document_count({ count: group.documentCount })}
-										/>
-									{/each}
-								</div>
-							</fieldset>
-						{/if}
+					<div class="grid gap-6">
+						<ScopePicker
+							prefix="decision"
+							documents={data.documents}
+							tiers={data.tiers}
+							groups={data.groups}
+							locale={data.locale}
+							defaultLocale={data.defaultLocale}
+							{asked}
+							askedTiers={data.request.tiers}
+						/>
 
 						<fieldset class="grid gap-2">
 							<legend class={LEGEND}>
