@@ -1,3 +1,37 @@
+<script lang="ts" module>
+	type DragData = Record<string, unknown>;
+	type TouchTarget = {
+		canDrop: (data: DragData) => boolean;
+		mark: (data: DragData, y: number) => void;
+		leave: () => void;
+		drop: (data: DragData, y: number) => void;
+	};
+
+	// Shared by every table on the page, so a touch drag reaches the other table of a `dragGroup`.
+	const touchTargets = new WeakMap<Element, TouchTarget>();
+
+	function touchTargetAt(x: number, y: number, data: DragData): TouchTarget | null {
+		for (let el = document.elementFromPoint(x, y); el; el = el.parentElement) {
+			const target = touchTargets.get(el);
+			if (target) return target.canDrop(data) ? target : null;
+		}
+		return null;
+	}
+
+	function scrollerOf(element: Element): Element {
+		for (let el = element.parentElement; el; el = el.parentElement) {
+			const { overflowY } = getComputedStyle(el);
+			if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight) {
+				return el;
+			}
+		}
+		return document.scrollingElement ?? document.documentElement;
+	}
+
+	const SCROLL_ZONE = 64;
+	const SCROLL_STEP = 12;
+</script>
+
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
 	import { onMount, tick } from 'svelte';
@@ -293,47 +327,119 @@
 		else moveTo(sectionId, id, beforeId, false);
 	}
 
+	let touchDragging = $state<string | null>(null);
+
+	// Native drag starts on touch only after a long press, which also selects text.
+	function touchDrag(handle: HTMLButtonElement, id: string, data: () => DragData) {
+		let stop: (() => void) | null = null;
+
+		const start = (down: PointerEvent) => {
+			if (down.pointerType === 'mouse' || !down.isPrimary || !canMove || stop) return;
+			down.preventDefault();
+			const source = data();
+			const scroller = scrollerOf(handle);
+			let point = { x: down.clientX, y: down.clientY };
+			let target: TouchTarget | null = null;
+			let frame = 0;
+			touchDragging = id;
+
+			const retarget = () => {
+				const next = touchTargetAt(point.x, point.y, source);
+				if (next !== target) target?.leave();
+				target = next;
+				target?.mark(source, point.y);
+			};
+			const scroll = () => {
+				const before = scroller.scrollTop;
+				if (point.y < SCROLL_ZONE) scroller.scrollTop -= SCROLL_STEP;
+				else if (point.y > window.innerHeight - SCROLL_ZONE) scroller.scrollTop += SCROLL_STEP;
+				if (scroller.scrollTop !== before) retarget();
+				frame = requestAnimationFrame(scroll);
+			};
+			const mine = (event: PointerEvent) => event.pointerId === down.pointerId;
+			const move = (event: PointerEvent) => {
+				if (!mine(event)) return;
+				point = { x: event.clientX, y: event.clientY };
+				retarget();
+			};
+			const up = (event: PointerEvent) => {
+				if (!mine(event)) return;
+				const dropOn = target;
+				stop?.();
+				dropOn?.drop(source, point.y);
+			};
+			const cancel = (event: PointerEvent) => {
+				if (mine(event)) stop?.();
+			};
+
+			stop = () => {
+				stop = null;
+				cancelAnimationFrame(frame);
+				window.removeEventListener('pointermove', move);
+				window.removeEventListener('pointerup', up);
+				window.removeEventListener('pointercancel', cancel);
+				target?.leave();
+				touchDragging = null;
+			};
+			window.addEventListener('pointermove', move);
+			window.addEventListener('pointerup', up);
+			window.addEventListener('pointercancel', cancel);
+			frame = requestAnimationFrame(scroll);
+		};
+
+		handle.addEventListener('pointerdown', start);
+		return () => {
+			handle.removeEventListener('pointerdown', start);
+			stop?.();
+		};
+	}
+
 	const dnd = (sectionId: string, id: string) => (handle: HTMLButtonElement) => {
 		const row = handle.closest('tr')!;
 		handles[id] = handle;
-		const accepts = (data: Record<string, unknown>) =>
-			(data.table === hintId && data.id !== id && (!!linked || data.section === sectionId)) ||
-			isForeign(data);
-		const edge = (data: Record<string, unknown>, y: number) =>
-			edgeFor(sectionId, String(data.id), id, { y, row });
-		const mark = ({ source, location }: ElementDropTargetEventBasePayload) => {
-			over = {
-				id,
-				edge: edge(source.data, location.current.input.clientY),
-				refused: refuses(sectionId, source.data)
-			};
+		const edge = (data: DragData, y: number) => edgeFor(sectionId, String(data.id), id, { y, row });
+		const target: TouchTarget = {
+			canDrop: (data) =>
+				(data.table === hintId && data.id !== id && (!!linked || data.section === sectionId)) ||
+				isForeign(data),
+			mark: (data, y) => {
+				over = { id, edge: edge(data, y), refused: refuses(sectionId, data) };
+			},
+			leave: () => {
+				if (over?.id === id) over = null;
+			},
+			drop: (data, y) => {
+				const ids = idsOf(sectionId);
+				const below = edge(data, y) === 'bottom';
+				drop(data, sectionId, below ? (ids[ids.indexOf(id) + 1] ?? null) : id);
+			}
 		};
+		const mark = ({ source, location }: ElementDropTargetEventBasePayload) =>
+			target.mark(source.data, location.current.input.clientY);
+		const data = () => ({ table: hintId, group: dragGroup, section: sectionId, id });
 
+		touchTargets.set(row, target);
 		const cleanup = combine(
 			draggable({
 				element: row,
 				dragHandle: handle,
-				canDrag: () => canMove,
-				getInitialData: () => ({ table: hintId, group: dragGroup, section: sectionId, id })
+				canDrag: () => canMove && touchDragging === null,
+				getInitialData: data
 			}),
 			dropTargetForElements({
 				element: row,
-				canDrop: ({ source }) => accepts(source.data),
+				canDrop: ({ source }) => target.canDrop(source.data),
 				onDragEnter: mark,
 				onDrag: mark,
-				onDragLeave: () => {
-					if (over?.id === id) over = null;
-				},
-				onDrop: ({ source, location }) => {
-					const ids = idsOf(sectionId);
-					const below = edge(source.data, location.current.input.clientY) === 'bottom';
-					drop(source.data, sectionId, below ? (ids[ids.indexOf(id) + 1] ?? null) : id);
-				}
-			})
+				onDragLeave: target.leave,
+				onDrop: ({ source, location }) => target.drop(source.data, location.current.input.clientY)
+			}),
+			touchDrag(handle, id, data)
 		);
 
 		return () => {
 			cleanup();
+			touchTargets.delete(row);
 			if (handles[id] === handle) delete handles[id];
 		};
 	};
@@ -359,22 +465,31 @@
 		foreign!.drop(id, sectionId, beforeId);
 	}
 
-	const emptyTarget = (sectionId: string) => (cell: HTMLTableRowElement) =>
-		dropTargetForElements({
-			element: cell,
-			canDrop: ({ source }) => (!!linked && source.data.table === hintId) || isForeign(source.data),
-			onDragEnter: ({ source }) => {
-				over = {
-					id: `empty-${sectionId}`,
-					edge: 'top',
-					refused: refuses(sectionId, source.data)
-				};
+	const emptyTarget = (sectionId: string) => (cell: HTMLTableRowElement) => {
+		const target: TouchTarget = {
+			canDrop: (data) => (!!linked && data.table === hintId) || isForeign(data),
+			mark: (data) => {
+				over = { id: `empty-${sectionId}`, edge: 'top', refused: refuses(sectionId, data) };
 			},
-			onDragLeave: () => {
+			leave: () => {
 				if (over?.id === `empty-${sectionId}`) over = null;
 			},
-			onDrop: ({ source }) => drop(source.data, sectionId, null)
+			drop: (data) => drop(data, sectionId, null)
+		};
+
+		touchTargets.set(cell, target);
+		const cleanup = dropTargetForElements({
+			element: cell,
+			canDrop: ({ source }) => target.canDrop(source.data),
+			onDragEnter: ({ source }) => target.mark(source.data, 0),
+			onDragLeave: target.leave,
+			onDrop: ({ source }) => target.drop(source.data, 0)
 		});
+		return () => {
+			cleanup();
+			touchTargets.delete(cell);
+		};
+	};
 
 	// On the cells: a `<tr>` border does not render in a collapsed table.
 	const EDGE = {
@@ -471,6 +586,7 @@
 						<tr
 							data-testid="{testIdPrefix}-{row.id}"
 							class="border-t border-line hover:bg-panel-muted/60 {STACKED.row}
+								{touchDragging === row.id ? 'opacity-50' : ''}
 								{over?.id === row.id ? (over.refused ? REFUSED_EDGE : EDGE)[over.edge] : ''}"
 						>
 							<td class="px-2 py-3 align-middle {STACKED.lead}">
@@ -483,8 +599,10 @@
 										aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
 										onkeydown={(event) => onHandleKey(event, section.id, row.id)}
 										{@attach dnd(section.id, row.id)}
-										class="inline-grid size-6 cursor-grab place-items-center rounded text-ink-muted
-											hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+										class="relative inline-grid size-6 cursor-grab touch-none place-items-center rounded
+											text-ink-muted select-none [-webkit-touch-callout:none] hover:text-ink
+											pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5
+											disabled:cursor-not-allowed disabled:opacity-40"
 									>
 										<GripVertical size={14} aria-hidden="true" />
 										<span class="sr-only">{name(row)}</span>
