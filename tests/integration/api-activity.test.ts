@@ -8,7 +8,7 @@ import {
 	readActivity,
 	type ActivityPage,
 	serializeActivityPage
-} from '../../src/lib/server/api/activity';
+} from '../../src/lib/server/rest/activity';
 import { rejectionCause } from '../helpers/db';
 import { awaitHorizon } from '../helpers/horizon';
 import { writeAcrossDigitBoundary } from '../helpers/seq-boundary';

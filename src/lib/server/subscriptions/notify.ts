@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
+import { newSecret, tokenDigest } from '../crypto/token';
 import { localizePath, pickTranslation } from '../../i18n/locale';
-import { hashToken, managePath, newToken, subscriptionLocale } from './index';
+import { managePath, subscriptionLocale } from './index';
 import { outboundEmail, subscriptionManageToken } from '../db/schema';
 import type { Db } from '../db';
 import type { MailNoticeItem, MailTemplate } from '../mail/templates';
@@ -169,7 +170,7 @@ export async function notifySubscribers(
 				id: row.subscription_id,
 				email: row.email,
 				locale: row.locale,
-				manageToken: newToken(),
+				manageToken: newSecret(),
 				posts: []
 			};
 			bySubscription.set(row.subscription_id, item);
@@ -207,7 +208,7 @@ export async function notifySubscribers(
 			// A concurrent unsubscribe fails this tick on the foreign key, so nobody gone is mailed.
 			await tx.insert(subscriptionManageToken).values(
 				mails.map((plan) => ({
-					tokenHash: hashToken(bySubscription.get(plan.subscriptionId)!.manageToken),
+					tokenHash: tokenDigest(bySubscription.get(plan.subscriptionId)!.manageToken),
 					subscriptionId: plan.subscriptionId
 				}))
 			);

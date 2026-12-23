@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { and, eq, isNull, lt, lte, or } from 'drizzle-orm';
 import { isScope, SCOPES, type Scope } from '../../scopes';
 import { recordEvent } from '../audit';
@@ -7,7 +6,7 @@ import { servicePrincipal, servicePrincipalCredential, servicePrincipalToken } f
 import { OAuthError } from '../oauth/errors';
 import type { AccessTokenResponse, TokenCaller } from '../oauth/tokens';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
-import { tokenDigest } from '../api/token-format';
+import { newSecret, tokenDigest } from '../crypto/token';
 import { BEARER_SECRET_PREFIX, liveCredential } from './store';
 
 export const PRINCIPAL_TOKEN_PREFIX = 'tct_';
@@ -79,7 +78,7 @@ export async function issuePrincipalToken(
 			throw new OAuthError('invalid_scope', 'scope names a scope the client does not hold');
 		}
 
-		const token = PRINCIPAL_TOKEN_PREFIX + randomBytes(32).toString('base64url');
+		const token = newSecret(PRINCIPAL_TOKEN_PREFIX);
 		await tx.insert(servicePrincipalToken).values({
 			credentialId: input.credentialId,
 			principalId: input.principalId,

@@ -7,9 +7,25 @@ import {
 	OIDC_VERIFIER_COOKIE,
 	OIDC_FLOW_COOKIE_OPTIONS
 } from '#lib/server/auth/oidc.ts';
+import { signInFailedPath } from '#lib/server/auth/sign-in-failure.ts';
+import { getDb } from '#lib/server/db/instance.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ cookies, url: requestUrl }) => {
+/** Each start mints the cookies that let a callback spend this client's allowance at the IdP. */
+const STARTS_PER_ADDRESS = 30;
+const WINDOW_SECONDS = 600;
+
+export const GET: RequestHandler = async (event) => {
+	const { cookies, url: requestUrl, locals } = event;
+	const limited = await consumeRateLimit(getDb(), {
+		key: rateLimitKey('sso-login', limiterAddress(clientIp(event))),
+		limit: STARTS_PER_ADDRESS,
+		windowSeconds: WINDOW_SECONDS
+	});
+	if (!limited.allowed) redirect(303, signInFailedPath('throttled', locals.locale));
+
 	const { url, state, codeVerifier } = await beginLogin();
 
 	const options = { ...OIDC_FLOW_COOKIE_OPTIONS, maxAge: 600 };

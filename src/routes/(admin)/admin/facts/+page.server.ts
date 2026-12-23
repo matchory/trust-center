@@ -2,7 +2,7 @@ import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
-import { deleteFact } from '#lib/server/api/facts.ts';
+import { deleteFact } from '#lib/server/rest/facts.ts';
 import { patternsOverlap } from '#lib/server/access/rules.ts';
 import { accessRule, domainLabel, label, servicePrincipal } from '#lib/server/db/schema/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';

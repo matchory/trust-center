@@ -1,19 +1,15 @@
 import type { RequestEvent } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
 import { recordEvent } from '../audit/index';
 import { getConfig } from '../config/index';
 import { getDb } from '../db/instance';
-import { staffUser } from '../db/schema/index';
-import { OAuthError } from '../oauth/errors';
-import { recordTokenRefusal } from '../oauth/tokens';
+import { authenticateAgent } from '../http/agent-auth';
 import { getOperation } from '../ops/index';
 import { OpError } from '../ops/errors';
 import { runOperation } from '../ops/run';
-import { authenticateApi } from './authenticate';
 import { matchRoute } from './bindings';
 import { decodeRequest, etagOf } from './decode';
 import { opProblem, routeProblem } from './problem';
-import { insufficientScope, json, problemResponse, unauthorized } from './respond';
+import { agentRefused, insufficientScope, json, problemResponse } from './respond';
 
 const PREFIX = '/api/v2';
 
@@ -36,21 +32,9 @@ export async function handleRest(event: RequestEvent): Promise<Response> {
 	const config = getConfig();
 	const db = getDb();
 
-	const authenticated = await authenticateApi(db, event);
-	if (authenticated instanceof Response) return authenticated;
-	const { who, bearer, caller } = authenticated;
-
-	if (who.kind === 'grant') {
-		const [person] = await db
-			.select({ disabledAt: staffUser.disabledAt })
-			.from(staffUser)
-			.where(eq(staffUser.id, who.staffId));
-		if (!person || person.disabledAt) {
-			const cause = new OAuthError('invalid_token', 'person disabled');
-			await recordTokenRefusal(db, { kind: 'access', token: bearer, cause, caller });
-			return unauthorized('invalid_token');
-		}
-	}
+	const authenticated = await authenticateAgent(event, 'api');
+	if ('refused' in authenticated) return agentRefused(authenticated);
+	const { who, caller } = authenticated;
 
 	const path = routePath(event.url.pathname);
 	const match = path === null ? null : matchRoute(request.method, path);

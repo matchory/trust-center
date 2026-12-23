@@ -30,12 +30,8 @@ import {
 } from '../../src/lib/server/identity/requester';
 import { OAuthError } from '../../src/lib/server/oauth/errors';
 import { createGrant as createOAuthGrant } from '../../src/lib/server/oauth/grants';
-import {
-	exchangeCode,
-	issueCode,
-	refresh,
-	verifyAccessToken
-} from '../../src/lib/server/oauth/tokens';
+import { exchangeCode, issueCode, refresh } from '../../src/lib/server/oauth/tokens';
+import { verifyAgentToken } from '../../src/lib/server/http/agent-auth';
 import { OpError } from '../../src/lib/server/ops/errors';
 import {
 	confirmPendingAction,
@@ -258,10 +254,10 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 	it('an OAuth access token is refused', async () => {
 		const grant = await newOAuthGrant();
 		const tokens = await (await code(grant)).exchange();
-		await expect(verifyAccessToken(db, tokens.access_token, MCP)).resolves.toBeDefined();
+		await expect(verifyAgentToken(db, tokens.access_token, MCP)).resolves.toBeDefined();
 
 		await lapseOAuth(tokens.access_token);
-		expect(await refusal(verifyAccessToken(db, tokens.access_token, MCP))).toBe(
+		expect(await refusal(verifyAgentToken(db, tokens.access_token, MCP))).toBe(
 			'invalid_token: access token expired'
 		);
 	});
@@ -307,7 +303,7 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 				now: new Date(),
 				caller: { ip: '203.0.113.20', ua: 'test' }
 			});
-			await expect(verifyAccessToken(db, issued.access_token, API)).resolves.toBeDefined();
+			await expect(verifyAgentToken(db, issued.access_token, API)).resolves.toBeDefined();
 			return { principalId, credentialId: added.credentialId, token: issued.access_token };
 		}
 
@@ -318,7 +314,7 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 				.set({ expiresAt: PAST() })
 				.where(eq(servicePrincipalToken.principalId, principalId));
 
-			expect(await refusal(verifyAccessToken(db, token, API))).toBe(
+			expect(await refusal(verifyAgentToken(db, token, API))).toBe(
 				'invalid_token: access token expired'
 			);
 		});
@@ -330,7 +326,7 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 				.set({ expiresAt: PAST() })
 				.where(eq(servicePrincipalCredential.id, credentialId));
 
-			expect(await refusal(verifyAccessToken(db, token, API))).toBe(
+			expect(await refusal(verifyAgentToken(db, token, API))).toBe(
 				'invalid_token: credential expired'
 			);
 		});
@@ -343,7 +339,7 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 			staffId: await newStaff()
 		});
 		apiClients.push(client.principalId);
-		await expect(verifyAccessToken(db, client.secret, API)).resolves.toMatchObject({
+		await expect(verifyAgentToken(db, client.secret, API)).resolves.toMatchObject({
 			principalId: client.principalId
 		});
 
@@ -352,7 +348,7 @@ describe('a credential past its expiry, with no cleanup having run', () => {
 			.set({ expiresAt: PAST() })
 			.where(eq(servicePrincipalCredential.id, client.credentialId));
 
-		expect(await refusal(verifyAccessToken(db, client.secret, API))).toBe(
+		expect(await refusal(verifyAgentToken(db, client.secret, API))).toBe(
 			'invalid_token: credential expired'
 		);
 	});

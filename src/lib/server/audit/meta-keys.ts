@@ -445,6 +445,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `oidcSub`, `email` and `groups` are staff data for access reviews, withheld from consumers
 	// below.
 	'staff.login_failed': ['reason', 'error', 'errorDescription', 'hasSub', 'hasEmail'],
+	'staff.login_failures_suppressed': ['kind', 'limit'],
 	'staff.login.denied': ['oidcSub', 'email', 'groups', 'reason', 'role'],
 	'staff.login.succeeded': ['role'],
 	'staff.logout': [],

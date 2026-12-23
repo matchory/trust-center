@@ -377,10 +377,10 @@ describe('/auth/oauth/token', () => {
 		expect(status).toBe(200);
 
 		const { db } = await dbModules();
-		const { verifyAccessToken } = await import('../../src/lib/server/oauth/tokens');
+		const { verifyAgentToken } = await import('../../src/lib/server/http/agent-auth');
 		const { access_token } = body as { access_token: string };
-		await expect(verifyAccessToken(db, access_token, `${BASE}/api/v2`)).resolves.toBeDefined();
-		await expect(verifyAccessToken(db, access_token, `${BASE}/mcp`)).rejects.toMatchObject({
+		await expect(verifyAgentToken(db, access_token, `${BASE}/api/v2`)).resolves.toBeDefined();
+		await expect(verifyAgentToken(db, access_token, `${BASE}/mcp`)).rejects.toMatchObject({
 			code: 'invalid_token'
 		});
 	});

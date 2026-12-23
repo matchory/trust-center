@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { multiLineText, refusedForControl, singleLineText } from '../../src/lib/server/text-input';
+import {
+	clipText,
+	multiLineText,
+	refusedForControl,
+	singleLineText
+} from '../../src/lib/server/text-input';
 
 describe('free text a visitor types', () => {
 	it.each(['Nina\u0000Example', 'Eve\n+ Mallory', 'Eve\r\nMallory', 'Tab\there', 'Del\u007f'])(
@@ -27,5 +32,13 @@ describe('free text a visitor types', () => {
 	it('tells a missing value from a control character', () => {
 		const parsed = singleLineText().trim().min(1).safeParse('   ');
 		expect(refusedForControl(parsed.error!)).toBe(false);
+	});
+});
+
+describe('clipText', () => {
+	it('cuts by code point, never inside a surrogate pair, and drops NUL', () => {
+		expect(clipText(`ab\u{1F600}c`, 3)).toBe(`ab\u{1F600}`);
+		expect(clipText(`a\u0000b`, 5)).toBe('ab');
+		expect(clipText('short', 10)).toBe('short');
 	});
 });

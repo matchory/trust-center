@@ -21,13 +21,37 @@ import { getConfig } from '#lib/server/config/index.ts';
 import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffUser } from '#lib/server/db/schema/index.ts';
-import { clientIp } from '#lib/server/http/client-ip.ts';
+import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
+import {
+	assertionGrantOffered,
+	exchangeAddress,
+	staffWithAddress
+} from '#lib/server/oauth/enterprise.ts';
 import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
+import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
+import { clipText } from '#lib/server/text-input.ts';
 import type { RequestHandler } from './$types';
 import { safeReturnPath } from '#lib/server/auth/return-to.ts';
 import { type SignInFailure, signInFailedPath } from '#lib/server/auth/sign-in-failure.ts';
+
+/**
+ * `open` failures anyone can send; `flow` ones need a started sign-in. Counted apart, so junk cannot
+ * hide a replayed code, and across addresses too, because an IPv6 /48 holds 65,536 /64s.
+ */
+const RECORDED_PER_ADDRESS = { open: 10, flow: 30 } as const;
+const RECORDED_IN_ALL = { open: 1000, flow: 1000 } as const;
+const MAX_IDP_ERROR_LENGTH = 64;
+const MAX_IDP_ERROR_DESCRIPTION_LENGTH = 256;
+
+type FailureKind = keyof typeof RECORDED_PER_ADDRESS;
+const FAILURE_KIND = {
+	idp_error: 'open',
+	state_mismatch: 'open',
+	code_exchange_failed: 'flow',
+	missing_claims: 'flow'
+} as const satisfies Record<string, FailureKind>;
 
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals, request } = event;
@@ -37,8 +61,34 @@ export const GET: RequestHandler = async (event) => {
 	const ip = clientIp(event) ?? undefined;
 	const ua = request.headers.get('user-agent') ?? undefined;
 
+	// Anyone can call this URL, and the log is never pruned, so recording is limited.
 	// `meta` never carries a `cause`: `openid-client` attaches the authorization code to its errors.
-	async function recordFailure(reason: string, extra: Record<string, unknown> = {}) {
+	async function recordFailure(
+		reason: keyof typeof FAILURE_KIND,
+		extra: Record<string, unknown> = {}
+	) {
+		const kind: FailureKind = FAILURE_KIND[reason];
+		const own = await consumeRateLimit(db, {
+			key: rateLimitKey(`sso-failure:${kind}`, limiterAddress(ip ?? null)),
+			limit: RECORDED_PER_ADDRESS[kind],
+			windowSeconds: 3600
+		});
+		if (!own.allowed) return;
+		const all = await consumeRateLimit(db, {
+			key: rateLimitKey(`sso-failure:${kind}-all`, 'all'),
+			limit: RECORDED_IN_ALL[kind],
+			windowSeconds: 3600
+		});
+		if (!all.allowed) {
+			if (all.count === RECORDED_IN_ALL[kind] + 1) {
+				await recordEvent(db, {
+					action: 'staff.login_failures_suppressed',
+					actor: { type: 'system', id: null },
+					meta: { kind, limit: RECORDED_IN_ALL[kind] }
+				});
+			}
+			return;
+		}
 		await recordEvent(db, {
 			action: 'staff.login_failed',
 			actor: { type: 'staff-unresolved', id: null },
@@ -67,9 +117,11 @@ export const GET: RequestHandler = async (event) => {
 
 	const idpError = url.searchParams.get('error');
 	if (idpError) {
+		const description = url.searchParams.get('error_description');
 		await recordFailure('idp_error', {
-			error: idpError,
-			errorDescription: url.searchParams.get('error_description')
+			error: clipText(idpError, MAX_IDP_ERROR_LENGTH),
+			errorDescription:
+				description === null ? null : clipText(description, MAX_IDP_ERROR_DESCRIPTION_LENGTH)
 		});
 		fail('idp');
 	}
@@ -137,15 +189,27 @@ export const GET: RequestHandler = async (event) => {
 			ua,
 			meta: { oidcSub: sub, email, groups }
 		});
-		// By the verified subject, never the address, which may pass to somebody else. `disabled_at` is
-		// not set by this refusal, so sessions and agents end here.
-		const [known] = await db
+		// `disabled_at` is not set by this refusal, so sessions and agents end here. By the verified
+		// subject; failing that, by the address, on an assertion exchange's terms.
+		const bySubject = await db
 			.select({ id: staffUser.id })
 			.from(staffUser)
 			.where(eq(staffUser.oidcSub, sub));
-		if (known) {
-			await revokeAllStaffSessions(db, known.id);
-			await refuseAgents(known.id, 'no_role');
+		const address = assertionGrantOffered() ? exchangeAddress(email) : null;
+		// Where people edit their own address, an unverified one could end an admin's sessions.
+		const verified = claims.email_verified === undefined || claims.email_verified === true;
+		const byAddress =
+			bySubject.length === 0 && address && 'email' in address && verified
+				? await db
+						.select({ id: staffUser.id })
+						.from(staffUser)
+						.where(staffWithAddress(address.email))
+						.limit(2)
+				: [];
+		const known = bySubject.length > 0 ? bySubject : byAddress.length === 1 ? byAddress : [];
+		for (const person of known) {
+			await revokeAllStaffSessions(db, person.id);
+			await refuseAgents(person.id, 'no_role');
 		}
 		fail('no_role');
 	}

@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { newSecret, tokenDigest } from '../crypto/token';
 import { groupByKey } from '../collections';
 import { closedByErasure } from '../access/erasure';
 import { grantState } from '../access/grants';
@@ -38,11 +38,6 @@ export function requesterCookieOptions(locale: string) {
 }
 
 export type Requester = typeof requester.$inferSelect;
-
-/** Duplicated from the staff session on purpose: a requester must never validate as staff. */
-function hashToken(token: string): string {
-	return createHash('sha256').update(token).digest('hex');
-}
 
 export function domainOf(email: string): string {
 	return email.toLowerCase().split('@').pop() ?? '';
@@ -140,11 +135,11 @@ export async function createRequesterSession(
 	db: Db,
 	input: { requesterId: string; ttlHours: number; ip?: string | null; ua?: string | null }
 ): Promise<{ token: string; expiresAt: Date }> {
-	const token = randomBytes(32).toString('base64url');
+	const token = newSecret();
 	const expiresAt = new Date(Date.now() + input.ttlHours * 60 * 60 * 1000);
 
 	await db.insert(requesterSession).values({
-		tokenHash: hashToken(token),
+		tokenHash: tokenDigest(token),
 		requesterId: input.requesterId,
 		expiresAt,
 		ip: input.ip ?? null,
@@ -174,7 +169,7 @@ export async function validateRequesterSession(
 		.from(requesterSession)
 		.innerJoin(requester, eq(requesterSession.requesterId, requester.id))
 		.where(
-			and(eq(requesterSession.tokenHash, hashToken(token)), isNull(requesterSession.revokedAt))
+			and(eq(requesterSession.tokenHash, tokenDigest(token)), isNull(requesterSession.revokedAt))
 		)
 		.limit(1);
 
@@ -190,7 +185,7 @@ export async function revokeRequesterSession(db: Db, token: string): Promise<voi
 	await db
 		.update(requesterSession)
 		.set({ revokedAt: new Date() })
-		.where(eq(requesterSession.tokenHash, hashToken(token)));
+		.where(eq(requesterSession.tokenHash, tokenDigest(token)));
 }
 
 export async function revokeAllRequesterSessions(db: Db, requesterId: string): Promise<void> {

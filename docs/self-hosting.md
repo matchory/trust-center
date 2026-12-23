@@ -1489,6 +1489,19 @@ are reading when you set them.
 | `EVENT_SIGNING_KEY` | — | Root key, at least 32 characters. Required before a `generic` endpoint can be saved; `teams` endpoints do not need one. |
 | `EVENT_EGRESS_ALLOW` | — | Comma-separated `host:port` entries permitting delivery to private address ranges. Only needed for a receiver inside your own network. |
 
+**Which addresses are refused whatever you list.** Loopback, link-local
+(including the cloud metadata endpoint at `169.254.169.254`), unspecified,
+multicast, broadcast, the reserved, documentation and benchmarking blocks
+(`198.18.0.0/15` among them, so a DNS proxy that answers with fake addresses
+from that range cannot be used), and the IPv6 prefixes that carry an IPv4
+address inside (IPv4-compatible, SIIT's `::ffff:0:0:0/96`, the local-use NAT64
+prefix `64:ff9b:1::/48`, 6to4 and Teredo). An IPv4-mapped address and one on
+the well-known NAT64 prefix `64:ff9b::/96` are judged as the IPv4 address they
+carry, so a host with IPv6 only behind DNS64 reaches IPv4 receivers, and a
+private one among them is admitted exactly as its IPv4 address would be. The
+same list guards the fetch of an agent's client
+metadata document.
+
 Generate a key with `openssl rand -hex 32`. It is never stored: each endpoint's
 secret is derived from it, so a stolen database backup yields every endpoint
 row and still no ability to forge a signature. The flip side is that changing
@@ -2388,6 +2401,25 @@ them" is exactly the question an access review asks long after there is any
 error description, which some directories fill with the account that was
 attempted.
 
+The callback is a URL anyone can call, so `staff.login_failed` is recorded only
+so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
+`state_mismatch`, which includes a callback that carries no sign-in cookie, as
+when they lapsed while the person was at the IdP) is recorded ten times an hour
+per client address (an IPv6 address counts by its `/64`). A failure past the
+sign-in's own check (`code_exchange_failed`, `missing_claims`) has an allowance
+of thirty an hour per address. Each of the two kinds also has an allowance of a
+thousand an hour shared by every address. The first failure past a shared
+allowance in its hour writes one `staff.login_failures_suppressed` event, with
+the kind and the allowance, so the log says when recording stopped; past an
+allowance the callback still answers, and records nothing. The IdP's error and
+description are cut to 64 and 256 characters, and every event keeps at most
+512 characters of the user agent.
+
+One client address may start thirty sign-ins at `/auth/sso/login` in ten
+minutes. Each start sets the cookies a callback needs to reach your identity
+provider's token endpoint; past the limit the person is shown a page asking
+them to try again in a few minutes, and is not sent to the identity provider.
+
 Those belong in your record and not in a third party's automation, so the audit
 row keeps them and the API projection drops them. **An `activity:read` client
 therefore cannot enumerate your staff.** It still sees that a login was refused
@@ -3043,6 +3075,19 @@ longer in either group (§4), or because your identity provider's SCIM record
 says they are deactivated (§15), ends their connections too, and counts as
 their last sign-in being too old: Claude cannot connect them automatically
 until they sign in successfully again.
+
+That refusal finds the person by their identity provider's subject. If the
+provider has issued them a new one, no record has it, and the refusal instead
+closes the record an automatic connection would find for the address (see
+"Who it connects" below), on the same terms: only while an issuer is trusted,
+only for an address in `AGENT_EMAIL_DOMAINS` that is plain ASCII and that exactly
+one record has (with two, an automatic connection connects nobody), and never when
+the provider marks the address as anything but verified (`email_verified`
+absent or `true`). Entra ID does not send `email_verified` by default, so there
+the address is taken as the provider gives it, as an automatic connection takes
+it; an identity provider that lets people edit their own address should send
+the claim, or a person with no role who sets a colleague's address can end that
+colleague's sessions and agents.
 
 **Disconnect** on the Agents page ends a connection at once, and rejects
 anything it was still waiting on. Each person sees and ends their own; an admin

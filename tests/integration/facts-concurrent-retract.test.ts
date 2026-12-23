@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createLabel } from '../../src/lib/server/access/labels';
-import { assertFacts } from '../../src/lib/server/api/facts';
+import { assertFacts } from '../../src/lib/server/rest/facts';
 import { queryEvents } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { domainLabel, label } from '../../src/lib/server/db/schema';

@@ -12,6 +12,12 @@ vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	completeLogin: async () => claims
 }));
 
+let assertionGrant = true;
+vi.mock('../../src/lib/server/oauth/enterprise', async (original) => ({
+	...(await original<typeof import('../../src/lib/server/oauth/enterprise')>()),
+	assertionGrantOffered: () => assertionGrant
+}));
+
 beforeAll(() => {
 	Object.assign(process.env, {
 		DATABASE_URL: process.env.TEST_DATABASE_URL,
@@ -22,7 +28,8 @@ beforeAll(() => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
-		MCP_ENABLED: 'true'
+		MCP_ENABLED: 'true',
+		AGENT_EMAIL_DOMAINS: 'fixture.example'
 	});
 });
 
@@ -104,7 +111,7 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(inArray(schema.staffUser.id, staff));
 });
 
-async function person(overrides: { disabledAt?: Date } = {}) {
+async function person(overrides: { disabledAt?: Date; email?: string } = {}) {
 	const { db, schema } = await dbModules();
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
 	const sub = `sub-${randomUUID()}`;
@@ -144,14 +151,16 @@ async function person(overrides: { disabledAt?: Date } = {}) {
 
 async function signIn(
 	who: { sub: string; username: string; email: string },
-	groups: string[] = ['trust-center-admins']
+	groups: string[] = ['trust-center-admins'],
+	extra: Record<string, unknown> = {}
 ) {
 	claims = {
 		sub: who.sub,
 		email: who.email,
 		name: 'A Person',
 		groups,
-		preferred_username: who.username
+		preferred_username: who.username,
+		...extra
 	};
 	const { GET } = await import('../../src/routes/auth/sso/callback/+server');
 	const url = new URL(`${BASE}/auth/sso/callback?code=x&state=present`);
@@ -319,11 +328,112 @@ describe('the sign-in callback and a person’s agents', () => {
 		const who = await person();
 
 		const answer = await signIn(
-			{ sub: `sub-${randomUUID()}`, username: 'nobody', email: who.email },
+			{
+				sub: `sub-${randomUUID()}`,
+				username: 'nobody',
+				email: `nobody-${randomUUID()}@fixture.example`
+			},
 			[]
 		);
 
 		expect(answer).toMatchObject(refused('no_role'));
 		expect((await after(who)).revokedAt).toBeNull();
+	});
+
+	it('a sign-in refused for want of a role under a new subject ends the address’s agents', async () => {
+		const { db, schema } = await dbModules();
+		const { createStaffSession } = await import('../../src/lib/server/auth/session');
+		const who = await person();
+		const other = await person();
+		await createStaffSession(db, { staffUserId: who.id, ttlHours: 8 });
+
+		const answer = await signIn(
+			{ sub: `sub-${randomUUID()}`, username: who.username, email: who.email.toUpperCase() },
+			[]
+		);
+
+		expect(answer).toMatchObject(refused('no_role'));
+		const state = await after(who);
+		expect(state.revokedAt).not.toBeNull();
+		expect(state.lastLoginAt).toBeNull();
+		const live = await db
+			.select()
+			.from(schema.staffSession)
+			.where(
+				and(eq(schema.staffSession.staffUserId, who.id), isNull(schema.staffSession.revokedAt))
+			);
+		expect(live).toHaveLength(0);
+		expect(await claudeExchange(who.email)).toMatchObject({
+			code: 'access_denied',
+			description: 'sign in to the trust center to connect agents'
+		});
+		const [row] = await db
+			.select({ oidcSub: schema.staffUser.oidcSub })
+			.from(schema.staffUser)
+			.where(eq(schema.staffUser.id, who.id));
+		expect(row!.oidcSub).toBe(who.sub);
+		expect((await after(other)).revokedAt).toBeNull();
+	});
+	describe('under a new subject, the address closes nothing', () => {
+		async function refusedUnderNewSubject(
+			who: { username: string; email: string },
+			extra: Record<string, unknown> = {}
+		) {
+			return signIn(
+				{ sub: `sub-${randomUUID()}`, username: who.username, email: who.email },
+				[],
+				extra
+			);
+		}
+
+		it('when the IdP marks the address unverified', async () => {
+			const who = await person();
+			expect(await refusedUnderNewSubject(who, { email_verified: false })).toMatchObject(
+				refused('no_role')
+			);
+			expect((await after(who)).revokedAt).toBeNull();
+		});
+
+		it('when the IdP says anything but true about it', async () => {
+			const who = await person();
+			expect(await refusedUnderNewSubject(who, { email_verified: 'true' })).toMatchObject(
+				refused('no_role')
+			);
+			expect((await after(who)).revokedAt).toBeNull();
+		});
+
+		it('when the address is outside the exchange’s domains', async () => {
+			const who = await person({ email: `outside-${randomUUID()}@elsewhere.example` });
+			expect(await refusedUnderNewSubject(who)).toMatchObject(refused('no_role'));
+			expect((await after(who)).revokedAt).toBeNull();
+		});
+
+		it('when the address is not plain ASCII', async () => {
+			// U+212A lowercases to `k` under Unicode rules; the exchange refuses it.
+			const who = await person({ email: `kelvin-${randomUUID()}@fixture.example` });
+			const lookalike = { ...who, email: who.email.replace('k', '\u212a') };
+			expect(await refusedUnderNewSubject(lookalike)).toMatchObject(refused('no_role'));
+			expect((await after(who)).revokedAt).toBeNull();
+		});
+
+		it('when two rows share the address', async () => {
+			const shared = `shared-${randomUUID()}@fixture.example`;
+			const one = await person({ email: shared });
+			const two = await person({ email: shared });
+			expect(await refusedUnderNewSubject(one)).toMatchObject(refused('no_role'));
+			expect((await after(one)).revokedAt).toBeNull();
+			expect((await after(two)).revokedAt).toBeNull();
+		});
+
+		it('when the assertion grant is not offered', async () => {
+			const who = await person();
+			assertionGrant = false;
+			try {
+				expect(await refusedUnderNewSubject(who)).toMatchObject(refused('no_role'));
+			} finally {
+				assertionGrant = true;
+			}
+			expect((await after(who)).revokedAt).toBeNull();
+		});
 	});
 });

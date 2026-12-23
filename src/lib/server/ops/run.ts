@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { uniqueViolationField } from '../admin/actions';
-import { ROLE_RANK } from '../auth/roles';
+import { lowerRole, ROLE_RANK } from '../auth/roles';
 import { pgConstraintName, pgErrorCode } from '../db/errors';
 import { getConfig } from '../config';
 import type { Db } from '../db';
@@ -22,10 +22,6 @@ import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
 import { createPendingAction } from './pending';
 import { reviewedTypes } from './review';
 import { sentences } from './sentences';
-
-export function lowerRole(a: Role, b: Role): Role {
-	return ROLE_RANK[a] <= ROLE_RANK[b] ? a : b;
-}
 
 export interface RunOptions {
 	db?: Db;

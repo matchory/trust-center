@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, gte, lt, lte, sql, type SQL } from 'drizzle-orm
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { activeTraceId } from '../telemetry';
+import { clipText } from '../text-input';
 import { applyMetaFreeze, reportUndeclaredMetaKeys } from './meta-keys';
 
 /** A `staff` id is always a `staff_user.id`, never an OIDC `sub`, which belongs in `meta`. */
@@ -56,6 +57,9 @@ export async function currentHorizon(db: Db): Promise<bigint> {
 	return BigInt(rows[0]!.horizon);
 }
 
+/** The header is the caller's to write, at any length, and a row is never deleted. */
+export const MAX_UA_LENGTH = 512;
+
 /** The only way into the log, so the freeze on `meta` cannot be bypassed. */
 export async function recordEvent(db: Db, input: AuditEventInput): Promise<void> {
 	await recordEvents(db, [input]);
@@ -73,7 +77,7 @@ export async function recordEvents(db: Db, inputs: AuditEventInput[]): Promise<v
 			subjectType: input.subjectType ?? null,
 			subjectId: input.subjectId ?? null,
 			ip: input.ip ?? null,
-			ua: input.ua ?? null,
+			ua: typeof input.ua === 'string' ? clipText(input.ua, MAX_UA_LENGTH) : null,
 			requestId: input.requestId ?? activeTraceId() ?? null,
 			meta,
 			actorGrantId: input.actor.type === 'staff' ? (input.actor.via?.grantId ?? null) : null,

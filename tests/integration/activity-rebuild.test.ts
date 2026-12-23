@@ -12,7 +12,7 @@ import {
 	decodeCursor,
 	encodeCursor,
 	readActivity
-} from '../../src/lib/server/api/activity';
+} from '../../src/lib/server/rest/activity';
 import {
 	LOCK_TIMEOUT_SECONDS,
 	REBUILT_ACTION,

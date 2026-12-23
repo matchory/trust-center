@@ -59,7 +59,8 @@ function subscribeEvent(email: string, ua: string): any {
 async function exportCsv(filter: Record<string, string>): Promise<string> {
 	const response = await (GET as unknown as (event: unknown) => Promise<Response>)({
 		locals: { staff: { id: '00000000-0000-0000-0000-0000000000ad', role: 'admin' } },
-		url: new URL(`https://trust.example.test/de/admin/audit/export?${new URLSearchParams(filter)}`)
+		url: new URL(`https://trust.example.test/de/admin/audit/export?${new URLSearchParams(filter)}`),
+		request: new Request('https://trust.example.test/de/admin/audit/export')
 	});
 
 	expect(response.status).toBe(200);

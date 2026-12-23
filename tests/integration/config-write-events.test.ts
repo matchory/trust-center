@@ -42,7 +42,7 @@ async function modules() {
 	const labels = await import('../../src/lib/server/access/labels');
 	const groups = await import('../../src/lib/server/access/groups');
 	const rules = await import('../../src/lib/server/access/rules');
-	const facts = await import('../../src/lib/server/api/facts');
+	const facts = await import('../../src/lib/server/rest/facts');
 	const branding = await import('../../src/lib/server/content/branding');
 	return { db: getDb(), schema, labels, groups, rules, facts, branding };
 }

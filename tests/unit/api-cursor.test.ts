@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCursor, encodeCursor } from '../../src/lib/server/api/activity';
+import { decodeCursor, encodeCursor } from '../../src/lib/server/rest/activity';
 
 describe('activity cursor', () => {
 	it('round-trips a position', () => {

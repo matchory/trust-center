@@ -15,7 +15,8 @@ const MESSAGES: Record<SignInFailure, () => string> = {
 	no_role: m.auth_failed_no_role,
 	scim_inactive: m.auth_failed_scim_inactive,
 	no_username: m.auth_failed_no_username,
-	disabled: m.auth_failed_disabled
+	disabled: m.auth_failed_disabled,
+	throttled: m.auth_failed_throttled
 };
 
 // The other reasons wait on an administrator.

@@ -1,5 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm';
+import { newSecret, tokenDigest } from '../crypto/token';
 import type { UpdateKind } from '../../content-types';
 import { localizePath } from '../../i18n/locale';
 import { subscription, subscriptionManageToken, subscriptionTopic } from '../db/schema';
@@ -7,14 +7,6 @@ import type { Db } from '../db';
 
 /** Drizzle does not export its transaction type, and `Db` is not assignable to it. */
 type DbTransaction = Parameters<Parameters<Db['transaction']>[0]>[0];
-
-export function hashToken(token: string): string {
-	return createHash('sha256').update(token).digest('hex');
-}
-
-export function newToken(): string {
-	return randomBytes(32).toString('base64url');
-}
 
 /** A mail in a locale since removed would still render, but its unsubscribe link would 404. */
 export function subscriptionLocale(
@@ -58,7 +50,7 @@ export async function subscribe(
 	}
 ): Promise<SubscribeResult> {
 	const email = input.email.trim().toLowerCase();
-	const token = newToken();
+	const token = newSecret();
 	const expiresAt = new Date(Date.now() + input.ttlMinutes * 60_000);
 
 	return db.transaction(async (tx) => {
@@ -68,7 +60,7 @@ export async function subscribe(
 			.values({
 				email,
 				locale: input.locale,
-				confirmTokenHash: hashToken(token),
+				confirmTokenHash: tokenDigest(token),
 				confirmExpiresAt: expiresAt
 			})
 			.onConflictDoNothing({ target: subscription.email })
@@ -93,7 +85,7 @@ export async function subscribe(
 			.update(subscription)
 			.set({
 				locale: input.locale,
-				confirmTokenHash: hashToken(token),
+				confirmTokenHash: tokenDigest(token),
 				confirmExpiresAt: expiresAt
 			})
 			.where(eq(subscription.id, existing.id));
@@ -117,10 +109,10 @@ export async function issueManageToken(
 			.for('update');
 		if (!row) return null;
 
-		const token = newToken();
+		const token = newSecret();
 		await tx
 			.insert(subscriptionManageToken)
-			.values({ tokenHash: hashToken(token), subscriptionId: id });
+			.values({ tokenHash: tokenDigest(token), subscriptionId: id });
 		return { token, locale: row.locale };
 	});
 }
@@ -148,7 +140,7 @@ export async function confirmSubscription(
 		})
 		.where(
 			and(
-				eq(subscription.confirmTokenHash, hashToken(token)),
+				eq(subscription.confirmTokenHash, tokenDigest(token)),
 				isNull(subscription.confirmedAt),
 				gt(subscription.confirmExpiresAt, now)
 			)
@@ -184,7 +176,7 @@ export async function subscriptionByManageToken(
 		})
 		.from(subscriptionManageToken)
 		.innerJoin(subscription, eq(subscription.id, subscriptionManageToken.subscriptionId))
-		.where(eq(subscriptionManageToken.tokenHash, hashToken(token)));
+		.where(eq(subscriptionManageToken.tokenHash, tokenDigest(token)));
 
 	if (!row) return null;
 

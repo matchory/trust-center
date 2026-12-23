@@ -97,7 +97,7 @@ export const init: ServerInit = async () => {
 
 		// Not an exit: only the activity feed depends on this. Without migrations the table may not
 		// exist.
-		const { activityIdsFit } = await import('#lib/server/api/activity.ts');
+		const { activityIdsFit } = await import('#lib/server/rest/activity.ts');
 		if (!(await activityIdsFit(getDb()))) {
 			console.error(
 				JSON.stringify({

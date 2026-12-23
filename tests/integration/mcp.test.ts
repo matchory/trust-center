@@ -911,6 +911,42 @@ describe('/mcp', () => {
 		expect((await post(ping(101))).status).toBe(429);
 	});
 
+	it('a caller over the limit is refused before its body is read', async () => {
+		const { token } = await connected();
+		const post = (body: BodyInit) =>
+			route(
+				new Request(`${BASE}/mcp`, {
+					method: 'POST',
+					headers: {
+						authorization: `Bearer ${token}`,
+						'content-type': 'application/json',
+						accept: 'application/json, text/event-stream'
+					},
+					body,
+					duplex: 'half'
+				} as RequestInit)
+			);
+		for (let i = 0; i < RATE_LIMIT; i++) {
+			expect((await post(JSON.stringify({ jsonrpc: '2.0', id: i, method: 'ping' }))).status).toBe(
+				200
+			);
+		}
+
+		let read = false;
+		// No high-water mark, so nothing is pulled until somebody reads.
+		const unreadable = new ReadableStream(
+			{
+				pull() {
+					read = true;
+					throw new Error('the body was read');
+				}
+			},
+			{ highWaterMark: 0 }
+		);
+		expect((await post(unreadable)).status).toBe(429);
+		expect(read).toBe(false);
+	});
+
 	it('a body that is not JSON is a parse error, and is counted once', async () => {
 		const { token } = await connected();
 		const post = (body: string) =>

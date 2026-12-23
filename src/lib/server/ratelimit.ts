@@ -18,7 +18,7 @@ export interface RateLimitResult {
 export async function consumeRateLimit(
 	db: Db,
 	input: { key: string; limit: number; windowSeconds: number; cost?: number }
-): Promise<RateLimitResult> {
+): Promise<RateLimitResult & { count: number }> {
 	const cost = input.cost ?? 1;
 	const window = sql`make_interval(secs => ${input.windowSeconds})`;
 
@@ -46,7 +46,7 @@ export async function consumeRateLimit(
 	const row = rows[0];
 	if (!row) throw new Error('rate limit upsert returned no row');
 
-	return { allowed: row.count <= input.limit, retryAfterSeconds: row.retryAfter };
+	return { allowed: row.count <= input.limit, retryAfterSeconds: row.retryAfter, count: row.count };
 }
 
 export interface SpendResult extends RateLimitResult {
