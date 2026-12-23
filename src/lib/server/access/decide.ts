@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { recordEvent, type Origin } from '../audit';
 import { getConfig } from '../config';
-import { accessRequest, outboundEmail, requester } from '../db/schema';
+import { accessRequest, accessRequestQuestion, outboundEmail, requester } from '../db/schema';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
 import { replyToAddress } from '../mail/address';
@@ -108,7 +108,12 @@ export async function decideRequest(
 
 		let decided: DecidedRequest;
 		if (input.decision === 'request_info') {
-			decided = await askQuestion(tx, request.id, input.questionAskedAt ?? null);
+			decided = await askQuestion(
+				tx,
+				request.id,
+				input.question ?? '',
+				input.questionAskedAt ?? null
+			);
 		} else {
 			await withdrawPendingQuestions(tx, request.id);
 			decided =
@@ -198,6 +203,7 @@ export async function decideRequest(
 async function askQuestion(
 	tx: Db,
 	requestId: string,
+	question: string,
 	questionAskedAt: Date | null
 ): Promise<DecidedRequest> {
 	const asked = await tx
@@ -214,6 +220,8 @@ async function askQuestion(
 		.returning({ id: accessRequest.id });
 
 	if (asked.length === 0) throw new QuestionNotCurrent();
+
+	await tx.insert(accessRequestQuestion).values({ requestId, text: question });
 
 	return { status: 'info_requested', grantId: null, requirements: [] };
 }

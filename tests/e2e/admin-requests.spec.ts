@@ -266,6 +266,7 @@ test('a question is mailed to the requester and the request stays open', async (
 
 	await page.reload();
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Rückfrage gestellt');
+	await expect(page.getByTestId('request-detail-question-asked')).toContainText(question);
 
 	const questions = (
 		await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))

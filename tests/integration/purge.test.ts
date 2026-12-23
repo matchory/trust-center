@@ -8,6 +8,7 @@ import { recordEvent } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
 import {
 	accessRequest,
+	accessRequestQuestion,
 	auditEvent,
 	ndaAcceptance,
 	ndaTemplate,
@@ -194,6 +195,30 @@ describe('purgeRequester', () => {
 
 		expect(mine.find((row) => row.action === 'access_grant.revoked')!.ip).toBe('198.51.100.7');
 		expect((await about(other.id))[0]!.ip).toBe('203.0.113.10');
+	});
+
+	it('deletes the questions asked about the person’s requests, and nobody else’s', async () => {
+		const { id } = await person();
+		const other = await person();
+		const [mine, theirs] = await db
+			.insert(accessRequest)
+			.values([
+				{ requesterId: id, status: 'info_requested' },
+				{ requesterId: other.id, status: 'info_requested' }
+			])
+			.returning({ id: accessRequest.id });
+		await db.insert(accessRequestQuestion).values([
+			{ requestId: mine!.id, text: 'Are you Jo from Acme?' },
+			{ requestId: theirs!.id, text: 'Which entity signs?' }
+		]);
+
+		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
+
+		const left = await db
+			.select({ requestId: accessRequestQuestion.requestId })
+			.from(accessRequestQuestion)
+			.where(inArray(accessRequestQuestion.requestId, [mine!.id, theirs!.id]));
+		expect(left).toEqual([{ requestId: theirs!.id }]);
 	});
 
 	it('closes the requests nobody decided, by name of who erased, and leaves the others', async () => {

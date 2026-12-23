@@ -99,6 +99,20 @@ export const accessRequestDocument = pgTable(
 	(table) => [primaryKey({ columns: [table.requestId, table.documentId] })]
 );
 
+export const accessRequestQuestion = pgTable(
+	'access_request_question',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		requestId: uuid('request_id')
+			.notNull()
+			.references(() => accessRequest.id, { onDelete: 'cascade' }),
+		// The transaction's time, as on the `access_request.info_requested` event written with it.
+		askedAt: timestamp('asked_at', { withTimezone: true }).notNull().defaultNow(),
+		text: text('text').notNull()
+	},
+	(table) => [index('access_request_question_request_idx').on(table.requestId)]
+);
+
 export const accessGrant = pgTable(
 	'access_grant',
 	{
