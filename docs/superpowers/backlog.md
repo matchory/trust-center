@@ -250,7 +250,7 @@ next reader does not re-verify what has been verified.
   failure was a 30-second timeout in a console case, on a machine at a load average of 13 and more,
   and each passed alone in 7 to 11 seconds. Decided by the owner: a longer timeout for those cases,
   not fewer workers, since a run cannot tell that another worktree is busy. A case or hook that
-  signs in (`signInAs`) now has 60 seconds; the portal's cases keep 30. Not covered: the one run
+  signs in (`submitLogin`) now has 60 seconds; the portal's cases keep 30. Not covered: the one run
   whose server never started within `webServer.timeout`, seen once at a load average near 56.
 
 - **`TRANSLATION-REMOVE` — no surface removed a translation on purpose.** Emptying one is still
