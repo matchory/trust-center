@@ -31,3 +31,8 @@ export function getDb(): Db {
 	holder[POOL] = next;
 	return next.db;
 }
+
+/** The ended pool is kept: a late query fails, where a new pool would keep the process alive. */
+export async function closeDb(): Promise<void> {
+	await holder[POOL]?.close();
+}

@@ -46,7 +46,7 @@
 	const ROW = 'grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3';
 
 	function title(entry: TimelineEntry): string {
-		const name = entry.staff ?? m.audit_actor_staff();
+		const name = entry.staff ?? m.admin_timeline_staff_unnamed();
 		switch (entry.step) {
 			case 'submitted':
 				return m.admin_timeline_submitted();
@@ -80,6 +80,7 @@
 			return m.admin_timeline_term({ count: entry.termDays });
 		}
 		if (entry.step === 'denied') return reason;
+		if (entry.step === 'asked') return entry.question;
 		return null;
 	}
 

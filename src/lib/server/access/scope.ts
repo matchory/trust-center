@@ -18,6 +18,21 @@ export function honouredTiers(tiers: readonly string[]): ScopeTier[] {
 	return PHASE_TIERS.filter((tier) => tiers.includes(tier));
 }
 
+export interface PostedScope {
+	documentIds: string[];
+	tiers: string[];
+	groupIds: string[];
+}
+
+export function postedScope(form: FormData): PostedScope {
+	const values = (name: string) => form.getAll(name).map(String).filter(Boolean);
+	return {
+		documentIds: values('documentIds'),
+		tiers: values('tiers'),
+		groupIds: values('groupIds')
+	};
+}
+
 /** `ids` must be distinct. */
 export async function allInScope(db: Db, ids: readonly string[]): Promise<boolean> {
 	if (ids.length === 0) return true;

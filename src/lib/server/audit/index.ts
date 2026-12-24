@@ -98,7 +98,7 @@ export async function recordEvents(db: Db, inputs: AuditEventInput[]): Promise<v
 	}
 }
 
-export interface AuditFilter {
+export interface AuditMatch {
 	action?: string;
 	actorType?: AuditActor['type'];
 	actorId?: string;
@@ -106,6 +106,9 @@ export interface AuditFilter {
 	subjectId?: string;
 	from?: Date;
 	to?: Date;
+}
+
+export interface AuditFilter extends AuditMatch {
 	beforeSeq?: bigint;
 	afterSeq?: bigint;
 	limit?: number;
@@ -113,16 +116,21 @@ export interface AuditFilter {
 
 export const MAX_LIMIT = 500;
 
-/** Shared with the export, which would otherwise leak rows the page's filter hides. */
-function auditConditions(filter: AuditFilter): SQL[] {
+/** Shared with the export and the chart, which would otherwise show rows the page's filter hides. */
+export function matchConditions(match: AuditMatch): SQL[] {
 	const conditions: SQL[] = [];
-	if (filter.action) conditions.push(eq(auditEvent.action, filter.action));
-	if (filter.actorType) conditions.push(eq(auditEvent.actorType, filter.actorType));
-	if (filter.actorId) conditions.push(eq(auditEvent.actorId, filter.actorId));
-	if (filter.subjectType) conditions.push(eq(auditEvent.subjectType, filter.subjectType));
-	if (filter.subjectId) conditions.push(eq(auditEvent.subjectId, filter.subjectId));
-	if (filter.from) conditions.push(gte(auditEvent.at, filter.from));
-	if (filter.to) conditions.push(lte(auditEvent.at, filter.to));
+	if (match.action) conditions.push(eq(auditEvent.action, match.action));
+	if (match.actorType) conditions.push(eq(auditEvent.actorType, match.actorType));
+	if (match.actorId) conditions.push(eq(auditEvent.actorId, match.actorId));
+	if (match.subjectType) conditions.push(eq(auditEvent.subjectType, match.subjectType));
+	if (match.subjectId) conditions.push(eq(auditEvent.subjectId, match.subjectId));
+	if (match.from) conditions.push(gte(auditEvent.at, match.from));
+	if (match.to) conditions.push(lte(auditEvent.at, match.to));
+	return conditions;
+}
+
+function pageConditions(filter: AuditFilter): SQL[] {
+	const conditions = matchConditions(filter);
 	// Never OFFSET: new events would shift the pages.
 	if (filter.beforeSeq !== undefined) conditions.push(lt(auditEvent.seq, filter.beforeSeq));
 	if (filter.afterSeq !== undefined) conditions.push(gt(auditEvent.seq, filter.afterSeq));
@@ -139,7 +147,7 @@ function newestFirst<T>(filter: AuditFilter, rows: T[]): T[] {
 }
 
 export async function queryEvents(db: Db, filter: AuditFilter): Promise<AuditEventRow[]> {
-	const conditions = auditConditions(filter);
+	const conditions = pageConditions(filter);
 
 	const rows = await db
 		.select()
@@ -165,7 +173,7 @@ export interface AuditExportRow {
 
 /** Read as text, or the driver would turn `meta` numerics into doubles. */
 export async function queryEventsForExport(db: Db, filter: AuditFilter): Promise<AuditExportRow[]> {
-	const conditions = auditConditions(filter);
+	const conditions = pageConditions(filter);
 
 	const rows = await db
 		.select({

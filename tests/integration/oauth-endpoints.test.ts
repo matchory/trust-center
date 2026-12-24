@@ -527,8 +527,6 @@ describe('/auth/oauth/token', () => {
 describe('/auth/oauth/token: client credentials', () => {
 	const principals: string[] = [];
 	const clientIds: string[] = [];
-	// An address of this block's own, so its refusals spend no other case's allowance.
-	const ADDRESS = `198.51.100.${Math.floor(Math.random() * 250) + 1}`;
 
 	afterAll(async () => {
 		const { db, schema } = await dbModules();
@@ -544,11 +542,7 @@ describe('/auth/oauth/token: client credentials', () => {
 				.delete(schema.servicePrincipal)
 				.where(inArray(schema.servicePrincipal.id, principals));
 		}
-		const keys = [
-			rateLimitKey('sp-auth:ip', ADDRESS),
-			...clientIds.map((id) => rateLimitKey('sp-auth:client', id)),
-			...principals.map((id) => rateLimitKey('sp-issue:principal', id))
-		];
+		const keys = principals.map((id) => rateLimitKey('sp-issue:principal', id));
 		await db.delete(schema.rateLimit).where(inArray(schema.rateLimit.key, keys));
 	});
 
@@ -582,15 +576,11 @@ describe('/auth/oauth/token: client credentials', () => {
 	async function post(form: Record<string, string>, headers: Record<string, string> = {}) {
 		const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 		const response = (await POST(
-			event(
-				'/auth/oauth/token',
-				{
-					method: 'POST',
-					headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
-					body: new URLSearchParams(form).toString()
-				},
-				ADDRESS
-			)
+			event('/auth/oauth/token', {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
+				body: new URLSearchParams(form).toString()
+			})
 		)) as Response;
 		return {
 			status: response.status,
@@ -674,6 +664,14 @@ describe('/auth/oauth/token: client credentials', () => {
 		expect(byBasic.headers.get('www-authenticate')).toBe('Basic realm="trust-center"');
 	});
 
+	it('is not locked out by wrong secrets sent from its own address', async () => {
+		const p = await withSecret();
+		for (let i = 0; i < 11; i++) {
+			expect((await post(grant(p, { client_secret: 'tcs_wrong' }))).status).toBe(401);
+		}
+		expect((await post(grant(p))).status).toBe(200);
+	});
+
 	it('refuses a principal its 61st token in an hour, and no other principal', async () => {
 		const { db, schema } = await dbModules();
 		const { consumeRateLimit, rateLimitKey } = await import('../../src/lib/server/ratelimit');
@@ -731,15 +729,11 @@ describe('/auth/oauth/token: client credentials', () => {
 			body.append(name, 'second');
 			const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 			const response = (await POST(
-				event(
-					'/auth/oauth/token',
-					{
-						method: 'POST',
-						headers: { 'content-type': 'application/x-www-form-urlencoded' },
-						body: body.toString()
-					},
-					ADDRESS
-				)
+				event('/auth/oauth/token', {
+					method: 'POST',
+					headers: { 'content-type': 'application/x-www-form-urlencoded' },
+					body: body.toString()
+				})
 			)) as Response;
 			expect(response.status, name).toBe(400);
 			expect(await response.json(), name).toMatchObject({ error: 'invalid_request' });

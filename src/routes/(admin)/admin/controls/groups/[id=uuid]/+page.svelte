@@ -14,6 +14,7 @@
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
+	keptNameSentence={m.admin_control_group_default_name_kept()}
 	{form}
 	testId="group"
 	description

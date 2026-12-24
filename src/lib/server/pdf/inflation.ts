@@ -147,7 +147,7 @@ function objectHeaders(text: string) {
 }
 
 /**
- * Neither library decodes images, so their pixels are not counted. The dictionary must fill the space
+ * A reader that only parses decodes no image, so their pixels are not counted for it. The dictionary must fill the space
  * between header and keyword: a header faked inside another one leaves an unmatched `>>`.
  */
 function isImage(
@@ -207,7 +207,8 @@ async function inflatedSize(data: Uint8Array, budget: number): Promise<number> {
 /** Streams are found by keyword, wherever either library starts one: our own parser could disagree. */
 export async function assertPdfInflationWithinBounds(
 	bytes: Uint8Array,
-	maxInflatedBytes: number
+	maxInflatedBytes: number,
+	reader: 'parses' | 'draws' = 'parses'
 ): Promise<void> {
 	const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
 	// Unescaped as pdf-lib does, so `#xx` cannot hide a name.
@@ -240,7 +241,7 @@ export async function assertPdfInflationWithinBounds(
 
 		for (const start of pdfjs === pdfLib ? [pdfLib] : [pdfLib, pdfjs]) {
 			if (start + 2 > bytes.length || !isZlibHeader(bytes[start]!, bytes[start + 1]!)) continue;
-			if (isImage(text, at, headerBefore(at), previous)) break;
+			if (reader === 'parses' && isImage(text, at, headerBefore(at), previous)) break;
 			total += await inflatedSize(bytes.subarray(start + 2), maxInflatedBytes - total);
 			if (total > maxInflatedBytes) throw new PdfInflationRefused('too large once unpacked');
 		}

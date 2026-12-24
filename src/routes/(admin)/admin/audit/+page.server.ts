@@ -1,5 +1,6 @@
 import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import { ACTOR_TYPES, MAX_LIMIT, queryEvents, type AuditFilter } from '#lib/server/audit/index.ts';
+import { eventFrequency } from '#lib/server/audit/frequency.ts';
 import { resolveAuditNames } from '#lib/server/audit/subject-names.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { filterFrom, text } from './filter';
@@ -24,6 +25,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	};
 
 	const db = getDb();
+	// Not awaited: it reads every matching row, and the page of a hundred must not wait for it.
+	const frequency = eventFrequency(db, filterFrom(params));
+	// Until the load returns nothing else listens, and an unhandled rejection ends the process.
+	frequency.catch(() => {});
 	const rows = await queryEvents(db, filter);
 	const forward = filter.afterSeq !== undefined;
 	const page = forward ? rows.slice(-PAGE_SIZE) : rows.slice(0, PAGE_SIZE);
@@ -67,6 +72,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			subjectType: filter.subjectType ?? '',
 			subjectId: filter.subjectId ?? ''
 		},
+		frequency,
 		actorTypes: ACTOR_TYPES,
 		older,
 		newer,

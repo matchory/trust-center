@@ -55,5 +55,19 @@ services:
         name: IdP API
         app_protocol: http
 
+  phone-idp:
+    profiles: [phone]
+    build: ./tools/dev-idp
+    environment:
+      ISSUER: https://${PHONE_HOST:-}:8443
+      APP_ORIGIN: https://${PHONE_HOST:-}
+    ports:
+      - host_ip: 127.0.0.1
+        target: 5556
+        published: ${PHONE_IDP_PORT:-5557}
+        protocol: tcp
+        name: Phone preview IdP
+        app_protocol: http
+
 volumes:
   pgdata:

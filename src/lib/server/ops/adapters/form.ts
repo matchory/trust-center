@@ -42,6 +42,7 @@ export function formFailure(
 		case 'precondition':
 			return fail<AdminActionFailure>(409, {
 				field: cause.field ?? fallbackField,
+				...(cause.locale !== undefined && { locale: cause.locale }),
 				message: 'precondition'
 			});
 		case 'not_found':

@@ -1,18 +1,27 @@
-import { error } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { grantHasEnded } from '#lib/nda-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { getGrantForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
+import { invalidFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
+import { readForm } from '#lib/server/http/read-form.ts';
 import { accessGrant } from '#lib/server/db/schema/index.ts';
 import { grantAgreements } from '#lib/server/nda/acceptance.ts';
 import { grantRequirements } from '#lib/server/nda/requirements.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
+import { waiveGrantAgreement } from '#lib/server/nda/waive.ts';
 import type { Actions, PageServerLoad } from './$types';
+
+const WaiverForm = z.object({
+	templateId: z.string().uuid(),
+	reason: z.string().trim().max(500)
+});
 
 export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
@@ -39,7 +48,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	return {
 		grant,
 		displayState,
-		breadcrumb: grant.email,
+		breadcrumb: grant.name || grant.email,
 		blocked: blocked.get(grant.id) ?? [],
 		groupNames: names,
 		current: !grantHasEnded(displayState)
@@ -73,5 +82,31 @@ export const actions: Actions = {
 	revoke: async (event) => {
 		await revokeGrant(getDb(), event.params.id, staffAct(event));
 		return { revoked: true };
+	},
+	waive: async (event) => {
+		const form = await readForm(event.request);
+		const parsed = WaiverForm.safeParse({
+			templateId: form.get('templateId'),
+			reason: form.get('reason') ?? ''
+		});
+		if (!parsed.success) return invalidFail(parsed.error, 'templateId');
+
+		const config = getConfig();
+		const outcome = await waiveGrantAgreement(
+			getDb(),
+			event.params.id,
+			{ templateId: parsed.data.templateId, reason: parsed.data.reason || null },
+			staffAct(event),
+			{
+				locales: config.locales,
+				baseUrl: config.baseUrl,
+				linkTtlMinutes: config.magicLinkTtlMinutes
+			}
+		);
+		if (outcome === 'missing') error(404, 'Not found');
+		if (outcome !== 'waived') {
+			return fail<AdminActionFailure>(409, { field: 'templateId', message: outcome });
+		}
+		return { waived: parsed.data.templateId };
 	}
 };

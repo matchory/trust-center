@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { staffNames } from '../audit/subject-names';
-import { accessRule, auditEvent } from '../db/schema';
+import { accessRequestQuestion, accessRule, auditEvent } from '../db/schema';
 import type { Db } from '../db';
 import { metaText as text } from './attribution';
 
@@ -17,6 +17,8 @@ export interface TimelineEntry {
 	blockedBy: 'tier' | 'requirement' | null;
 	termDays: number | null;
 	grantId: string | null;
+	/** Null once the requester is erased. */
+	question: string | null;
 }
 
 const STAFF_STEP: Record<string, TimelineStep> = {
@@ -56,8 +58,12 @@ export async function requestTimeline(db: Db, requestId: string): Promise<Timeli
 	);
 	const ruleIds = [...new Set(events.flatMap((row) => (row.ruleId ? [row.ruleId] : [])))];
 
-	const [staff, rules] = await Promise.all([
+	const [staff, questions, rules] = await Promise.all([
 		staffNames(db, staffIds),
+		db
+			.select({ askedAt: accessRequestQuestion.askedAt, text: accessRequestQuestion.text })
+			.from(accessRequestQuestion)
+			.where(eq(accessRequestQuestion.requestId, requestId)),
 		ruleIds.length === 0
 			? []
 			: db
@@ -66,6 +72,8 @@ export async function requestTimeline(db: Db, requestId: string): Promise<Timeli
 					.where(inArray(accessRule.id, ruleIds))
 	]);
 	const patterns = new Map(rules.map((rule) => [rule.id, rule.pattern]));
+	// A question and its event carry one transaction's `now()`.
+	const asked = new Map(questions.map((row) => [row.askedAt.getTime(), row.text]));
 
 	const rows = events.map((row) => ({
 		...row,
@@ -81,7 +89,8 @@ export async function requestTimeline(db: Db, requestId: string): Promise<Timeli
 			rule: null,
 			blockedBy: null,
 			termDays: null,
-			grantId: null
+			grantId: null,
+			question: null
 		};
 
 		if (row.action === 'access_request.submitted') return [{ ...entry, step: 'submitted' }];
@@ -95,7 +104,8 @@ export async function requestTimeline(db: Db, requestId: string): Promise<Timeli
 					step,
 					staff: row.staff,
 					termDays: step === 'approved' && row.termDays ? Number(row.termDays) : null,
-					grantId: step === 'approved' ? row.grantId : null
+					grantId: step === 'approved' ? row.grantId : null,
+					question: step === 'asked' ? (asked.get(row.at.getTime()) ?? null) : null
 				}
 			];
 		}

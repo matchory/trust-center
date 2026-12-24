@@ -101,6 +101,7 @@ export const AUDIT_VERB_SENTENCE = {
 	pins_set: m.audit_sentence_pins_set,
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
+	agreement_waived: m.audit_sentence_agreement_waived,
 	secret_replaced: m.audit_sentence_secret_replaced,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
 	signed_in: m.audit_sentence_signed_in,
@@ -414,6 +415,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 
 	'access_grant.invited': { kind: 'access_grant', name: lookup, detail: 'termDays' },
 	'access_grant.revoked': { kind: 'access_grant', name: lookup },
+	'access_grant.agreement_waived': { kind: 'access_grant', name: lookup },
 	'access_grant.activated': { kind: 'access_grant', name: lookup, detail: 'termDays' },
 	'requester.sign_in_requested': { kind: 'requester', name: none },
 	'requester.signed_in': { kind: 'requester', name: none },

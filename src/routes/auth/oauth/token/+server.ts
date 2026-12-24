@@ -160,8 +160,7 @@ export const POST: RequestHandler = async (event) => {
 						clientId: clientIdUrl,
 						clientSecret: field('client_secret'),
 						clientAssertionType: field('client_assertion_type'),
-						clientAssertion: field('client_assertion'),
-						ip: caller.ip
+						clientAssertion: field('client_assertion')
 					},
 					{ issuer: baseUrl }
 				);

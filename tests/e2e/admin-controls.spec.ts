@@ -15,6 +15,7 @@ import {
 	control,
 	controlEvidence,
 	controlGroup,
+	controlGroupTranslation,
 	controlTranslation,
 	// Renamed: the browser callbacks here read the page's `document`.
 	document as documentTable,
@@ -796,6 +797,55 @@ test.describe('controls editor', () => {
 					and(eq(controlTranslation.controlId, controlId), eq(controlTranslation.locale, 'en'))
 				);
 			expect(row?.title).toBe(`Changed ${suffix}`);
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('a group keeps its default-language name while it holds a published control, and says why', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { groupId, groupName, ids } = await seedGroup(fx);
+			await fx.db.update(control).set({ published: true }).where(eq(control.id, ids[0]!));
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/groups/${groupId}`);
+
+			await openConfirm(page, 'remove-translation-de');
+			await submitAndWait(page, 'remove-translation-de-confirm', '?/removeTranslation');
+
+			await expect(page.getByTestId('error-group-name')).toHaveText(
+				'Dieser Name bleibt, solange die Gruppe veröffentlichte Maßnahmen enthält: Ohne Namen in der Standardsprache zeigt das Portal die Gruppe und ihre Maßnahmen überall dort nicht mehr, wo die Gruppe keinen Namen in der Sprache der Besuchenden hat.'
+			);
+			await expect(page.getByTestId('group-name-de')).toHaveValue(groupName);
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('a group named only in another language keeps that name, and says why on its tab', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { groupId, groupName, ids } = await seedGroup(fx);
+			await fx.db
+				.update(controlGroupTranslation)
+				.set({ locale: 'en' })
+				.where(eq(controlGroupTranslation.groupId, groupId));
+			await fx.db.update(control).set({ published: true }).where(eq(control.id, ids[0]!));
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/groups/${groupId}`);
+
+			await page.getByTestId('locale-tab-en').click();
+			await openConfirm(page, 'remove-translation-en');
+			await submitAndWait(page, 'remove-translation-en-confirm', '?/removeTranslation');
+
+			await expect(page.locator('#locale-pane-en').getByTestId('error-group-name')).toContainText(
+				'Dieser Name bleibt, solange die Gruppe veröffentlichte Maßnahmen enthält'
+			);
+			await expect(page.getByTestId('group-name-en')).toHaveValue(groupName);
 		} finally {
 			await fx.close();
 		}

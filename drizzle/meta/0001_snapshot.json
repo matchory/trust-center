@@ -1,5 +1,5 @@
 {
-  "id": "e66abc3d-35f7-4377-a58a-e995c4c27588",
+  "id": "396c8125-5f4a-44e1-92e3-2eec24ff044f",
   "prevId": "c63c56d9-4640-442b-8604-19175449b90e",
   "version": "7",
   "dialect": "postgresql",
@@ -820,6 +820,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "thumbnail_key": {
+          "name": "thumbnail_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "sha256": {
           "name": "sha256",
@@ -6590,111 +6596,6 @@
           "value": "\"oauth_grant\".\"consented_role\" IN ('admin', 'approver', 'contributor')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.oauth_registered_client": {
-      "name": "oauth_registered_client",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "redirect_uri": {
-          "name": "redirect_uri",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "secret_hash": {
-          "name": "secret_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_staff_id": {
-          "name": "created_by_staff_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "secret_set_at": {
-          "name": "secret_set_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "deleted_at": {
-          "name": "deleted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "oauth_registered_client_client_id_oauth_client_id_fk": {
-          "name": "oauth_registered_client_client_id_oauth_client_id_fk",
-          "tableFrom": "oauth_registered_client",
-          "tableTo": "oauth_client",
-          "columnsFrom": [
-            "client_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "oauth_registered_client_created_by_staff_id_staff_user_id_fk": {
-          "name": "oauth_registered_client_created_by_staff_id_staff_user_id_fk",
-          "tableFrom": "oauth_registered_client",
-          "tableTo": "staff_user",
-          "columnsFrom": [
-            "created_by_staff_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "oauth_registered_client_client_id_unique": {
-          "name": "oauth_registered_client_client_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "client_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.oauth_token": {
