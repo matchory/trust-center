@@ -1496,7 +1496,7 @@
 	"admin_rule_label_none": "Keines",
 	"admin_rule_pattern": "Domain",
 	"admin_rule_pattern_hint": "acme.example oder *.acme.example für ihre Subdomains, was acme.example selbst nicht einschließt.",
-	"admin_rule_public_suffix_warning": "Unter {suffix} liegen Domains voneinander unabhängiger Organisationen, und diese Regel gilt für alle. Ersetzen Sie sie durch eine Regel je Organisation.",
+	"admin_rule_public_suffix_warning": "Unter {suffix} liegen Domains voneinander unabhängiger Organisationen, und diese Regel kann auf jede davon zutreffen. Ersetzen Sie sie durch eine Regel je Organisation.",
 	"admin_rule_tier_nda_pending": "wird zur Prüfung vorgelegt statt automatisch angenommen",
 	"admin_rule_tiers": "Zugangsstufen",
 	"admin_rule_tiers_hint": "Gilt nur für die automatische Annahme. Freigegeben wird das Angefragte der gewählten Zugangsstufen; eine Anfrage nach einem Dokument einer anderen Stufe wird zur Prüfung vorgelegt.",

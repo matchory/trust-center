@@ -1496,7 +1496,7 @@
 	"admin_rule_label_none": "None",
 	"admin_rule_pattern": "Domain",
 	"admin_rule_pattern_hint": "acme.example, or *.acme.example for its subdomains, which does not include acme.example itself.",
-	"admin_rule_public_suffix_warning": "Unrelated organizations have domains under {suffix}, and this rule applies to all of them. Replace it with one rule per organization.",
+	"admin_rule_public_suffix_warning": "Unrelated organizations have domains under {suffix}, and this rule can match any of them. Replace it with one rule per organization.",
 	"admin_rule_tier_nda_pending": "goes to review instead of automatic approval",
 	"admin_rule_tiers": "Access tiers",
 	"admin_rule_tiers_hint": "For automatic approval only. A request gets what it asks for at the checked tiers; one that names a document at another tier goes to review.",

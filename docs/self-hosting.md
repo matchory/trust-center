@@ -2322,12 +2322,16 @@ pattern, `*.com` is not either, and a wildcard over a longer public suffix such 
 domains **you have already written a rule for**, and it can only affect them with
 labels **an administrator ticked for it**. A stolen secret cannot label a domain into existence.
 
-Two things that bound does not cover, and you should know both:
+Three things that bound does not cover, and you should know them all:
 
 - **The public suffix list is as old as your release.** A suffix added since is
   not recognised until you upgrade, and a rule over it turns a per-customer label
   into one for everybody under that suffix. Read your rule list, not just your
   client list.
+- **Only a wildcard directly over a suffix is refused.** `*.amazonaws.com` is
+  accepted although customers of AWS have names further down, under suffixes such
+  as `compute-1.amazonaws.com`: refusing every domain with a suffix somewhere
+  below it would refuse ordinary companies too, `*.salesforce.com` among them.
 - **A fact outlives the client that reported it.** Disabling a client stops it
   writing; it does not retract what it already wrote. That is why
   `/admin/facts` has a delete — after disabling a compromised client, go and look
