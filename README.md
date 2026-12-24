@@ -39,8 +39,8 @@ Licensed under [AGPL-3.0-or-later](./LICENSE).
   - **An inbound API** behind scoped, revocable tokens: `activity:read` reads the audit log, and
     `facts:write` lets your own automation — a CRM, say — assert labels about a company's domain
     that access rules act on.
-  - **SCIM deprovisioning.** When your identity provider deactivates a staff member, their session
-    ends on their next request rather than when it expires.
+  - **SCIM provisioning.** When your identity provider deactivates a staff member or changes their
+    groups, their session ends or their role changes on their next request.
 
 ## Running it
 

@@ -2,7 +2,12 @@
  * Stands in for the framework's check, which is off because OAuth clients post forms with no `Origin`.
  * An exempt route must never read a cookie.
  */
-const EXEMPT_ROUTES = new Set(['/auth/oauth/token', '/auth/oauth/revoke', '/api/v2/[...path]']);
+const EXEMPT_ROUTES = new Set([
+	'/auth/oauth/token',
+	'/auth/oauth/revoke',
+	'/api/v2/[...path]',
+	'/auth/scim/Groups/[id=uuid]'
+]);
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 

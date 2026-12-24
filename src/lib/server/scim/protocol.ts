@@ -5,6 +5,7 @@ import { z } from 'zod';
 
 export const SCIM_CONTENT_TYPE = 'application/scim+json';
 export const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User';
+export const GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';
 export const LIST_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:ListResponse';
 const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 
@@ -179,6 +180,149 @@ export function applyPatch(current: UserFields, body: unknown): UserFields {
 	}
 
 	return next;
+}
+
+export interface GroupFields {
+	displayName: string;
+	externalId: string | null;
+	members: ReadonlySet<string>;
+}
+
+const memberList = z.array(z.object({ value: z.uuid().toLowerCase() }));
+
+const groupBody = z.object({
+	displayName: userName,
+	externalId: optionalText,
+	members: memberList.nullish()
+});
+
+function readMembers(value: unknown): string[] {
+	const parsed = memberList.safeParse(Array.isArray(value) ? value : [value]);
+	if (!parsed.success) {
+		throw new ScimError(400, 'invalidValue', 'members must be a list of { value: <user id> }');
+	}
+	return parsed.data.map((member) => member.value);
+}
+
+/** `members` is null where the body names none: read as an empty group, it would end access. */
+export function parseGroupBody(
+	body: unknown
+): Omit<GroupFields, 'members'> & { members: ReadonlySet<string> | null } {
+	const parsed = groupBody.safeParse(body);
+	if (!parsed.success) {
+		const attribute = String(parsed.error.issues[0]?.path[0] ?? 'displayName');
+		throw new ScimError(400, 'invalidValue', `${attribute} is missing or not valid`);
+	}
+	const { displayName, externalId, members } = parsed.data;
+	return {
+		displayName,
+		externalId: externalId || null,
+		members: members ? new Set(members.map((member) => member.value)) : null
+	};
+}
+
+const MEMBER_PATH = /^members\[\s*value\s+eq\s+"([^"]*)"\s*\]$/i;
+
+export function applyGroupPatch(current: GroupFields, body: unknown): GroupFields {
+	const parsed = patchBody.safeParse(body);
+	if (!parsed.success) throw new ScimError(400, 'invalidSyntax', 'Operations is required');
+
+	let { displayName, externalId } = current;
+	let members = new Set(current.members);
+
+	function set(path: string, op: 'add' | 'replace', value: unknown) {
+		const bare = path.startsWith(`${GROUP_SCHEMA}:`) ? path.slice(GROUP_SCHEMA.length + 1) : path;
+		switch (bare.toLowerCase()) {
+			case 'displayname': {
+				const name = userName.safeParse(value);
+				if (!name.success) throw new ScimError(400, 'invalidValue', 'displayName must be a string');
+				displayName = name.data;
+				return;
+			}
+			case 'externalid': {
+				const id = optionalText.safeParse(value);
+				if (!id.success) throw new ScimError(400, 'invalidValue', 'externalId must be a string');
+				externalId = id.data || null;
+				return;
+			}
+			case 'members': {
+				const named = readMembers(value);
+				members = op === 'replace' ? new Set(named) : new Set([...members, ...named]);
+			}
+		}
+	}
+
+	function remove(path: string | undefined, value: unknown) {
+		if (path === undefined) throw new ScimError(400, 'noTarget', 'remove needs a path');
+		const bare = path.startsWith(`${GROUP_SCHEMA}:`) ? path.slice(GROUP_SCHEMA.length + 1) : path;
+		const one = MEMBER_PATH.exec(bare);
+		if (one) {
+			members.delete(one[1]!.toLowerCase());
+			return;
+		}
+		switch (bare.toLowerCase()) {
+			case 'displayname':
+				throw new ScimError(400, 'mutability', 'displayName cannot be removed');
+			case 'externalid':
+				externalId = null;
+				return;
+			case 'members':
+				// Entra ID names the members to remove in the value; without one, all of them go.
+				if (value === undefined || value === null) members.clear();
+				else for (const id of readMembers(value)) members.delete(id);
+				return;
+			default:
+				// Ignoring it would report a removal that did not happen.
+				if (/^members\b/i.test(bare)) {
+					throw new ScimError(400, 'invalidPath', 'only members[value eq "…"]');
+				}
+		}
+	}
+
+	for (const { op: written, path, value } of parsed.data.Operations) {
+		const op = written.toLowerCase();
+		if (op === 'remove') {
+			remove(path, value);
+		} else if (op === 'add' || op === 'replace') {
+			if (path !== undefined) {
+				set(path, op, value);
+			} else if (typeof value === 'object' && value !== null) {
+				for (const [name, item] of Object.entries(value)) set(name, op, item);
+			} else {
+				throw new ScimError(400, 'invalidValue', 'an operation without a path needs an object');
+			}
+		} else {
+			throw new ScimError(400, 'invalidSyntax', `unsupported op: ${written}`);
+		}
+	}
+
+	return { displayName, externalId, members };
+}
+
+export interface GroupFilter {
+	attribute: 'displayName' | 'externalId';
+	value: string;
+}
+
+const GROUP_FILTER = /^\s*(displayName|externalId)\s+eq\s+"((?:[^"\\]|\\.)*)"\s*$/i;
+
+export function parseGroupFilter(filter: string | null): GroupFilter | null {
+	if (filter === null || filter.trim() === '') return null;
+
+	const match = GROUP_FILTER.exec(filter);
+	if (!match) throw new ScimError(400, 'invalidFilter', 'only displayName eq and externalId eq');
+
+	return {
+		attribute: match[1]!.toLowerCase() === 'displayname' ? 'displayName' : 'externalId',
+		value: match[2]!.replace(/\\(.)/g, '$1')
+	};
+}
+
+/** Entra ID asks for a group without its members, which can be thousands. */
+export function membersExcluded(params: URLSearchParams): boolean {
+	return (params.get('excludedAttributes') ?? '')
+		.split(',')
+		.some((name) => name.trim().toLowerCase() === 'members');
 }
 
 export interface UserFilter {

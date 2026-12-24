@@ -27,6 +27,8 @@ vi.mock('../../src/lib/server/scim/secret.ts', () => ({
 	revokeScimSecret
 }));
 
+vi.mock('../../src/lib/server/scim/roles', () => ({ scimDecides: async () => false }));
+
 const { actions, load } =
 	await import('../../src/routes/(admin)/admin/settings/sign-in/+page.server');
 

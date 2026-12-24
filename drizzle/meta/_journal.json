@@ -64,6 +64,13 @@
       "when": 1798117343756,
       "tag": "0008_content_reviews",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798137492914,
+      "tag": "0009_scim_groups",
+      "breakpoints": true
     }
   ]
 }

@@ -1,16 +1,32 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { dbModules } from '../helpers/ops';
 
 const BASE = 'https://trust.example.com';
 let claims: Record<string, unknown> = {};
+let afterClaims: (() => Promise<unknown>) | null = null;
 
 vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/oidc')>()),
-	completeLogin: async () => claims
+	completeLogin: async () => {
+		await afterClaims?.();
+		return claims;
+	}
 }));
+
+let beforeSession: (() => Promise<unknown>) | null = null;
+vi.mock('../../src/lib/server/auth/session', async (original) => {
+	const actual = await original<typeof import('../../src/lib/server/auth/session')>();
+	return {
+		...actual,
+		createStaffSession: async (...args: Parameters<typeof actual.createStaffSession>) => {
+			await beforeSession?.();
+			return actual.createStaffSession(...args);
+		}
+	};
+});
 
 let assertionGrant = true;
 vi.mock('../../src/lib/server/oauth/enterprise', async (original) => ({
@@ -29,6 +45,7 @@ beforeAll(() => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
+		SCIM_ENABLED: 'true',
 		AGENT_EMAIL_DOMAINS: 'fixture.example'
 	});
 });
@@ -255,6 +272,105 @@ describe('the sign-in callback and a person’s agents', () => {
 			actorType: 'system',
 			meta: { clientHost: 'agent.example', reason: 'scim_inactive' }
 		});
+	});
+
+	async function inAdminsGroup() {
+		const { db, schema } = await dbModules();
+		const who = await person();
+		const [record] = await db
+			.insert(schema.scimUser)
+			.values({ userName: who.username })
+			.returning();
+		const [group] = await db
+			.insert(schema.scimGroup)
+			.values({ displayName: 'trust-center-admins' })
+			.returning();
+		await db.insert(schema.scimGroupMember).values({ groupId: group!.id, scimUserId: record!.id });
+		const { deleteScimGroup } = await import('../../src/lib/server/scim/groups');
+		const leave = () =>
+			deleteScimGroup(db, group!.id, { secretId: randomUUID() }, { admin: 'trust-center-admins' });
+		return { who, leave };
+	}
+
+	async function liveSessions(staffId: string) {
+		const { db, schema } = await dbModules();
+		return db
+			.select()
+			.from(schema.staffSession)
+			.where(
+				and(eq(schema.staffSession.staffUserId, staffId), isNull(schema.staffSession.revokedAt))
+			);
+	}
+
+	it('a sign-in under way does not outlive a removal from the last group', async () => {
+		const { who, leave } = await inAdminsGroup();
+		let removal: Promise<void> | undefined;
+		beforeSession = () => {
+			removal = leave();
+			// It finishes here, or waits for the sign-in.
+			return Promise.race([removal, new Promise((resolve) => setTimeout(resolve, 1000))]);
+		};
+		try {
+			await signIn(who);
+		} finally {
+			beforeSession = null;
+		}
+		await removal;
+
+		expect(await liveSessions(who.id)).toEqual([]);
+		expect((await after(who)).lastLoginAt).toBeNull();
+	});
+
+	it('a sign-in whose claims were read before a removal from the last group starts over', async () => {
+		const { who, leave } = await inAdminsGroup();
+		afterClaims = leave;
+		try {
+			expect(await signIn(who)).toMatchObject({
+				status: 303,
+				location: '/auth/sso/login?restarted=1'
+			});
+		} finally {
+			afterClaims = null;
+		}
+
+		expect(await liveSessions(who.id)).toEqual([]);
+
+		// The claims read since then count again.
+		expect(await signIn(who)).toMatchObject({ location: '/de/admin' });
+	});
+
+	it('a sign-in starts over when the removal began before it and committed after its claims', async () => {
+		const { db, schema } = await dbModules();
+		const { who, leave } = await inAdminsGroup();
+		const held = Promise.withResolvers<void>();
+		const locked = Promise.withResolvers<void>();
+		const holder = db.transaction(async (tx) => {
+			await tx.execute(sql`LOCK TABLE ${schema.scimGroup} IN SHARE ROW EXCLUSIVE MODE`);
+			locked.resolve();
+			await held.promise;
+		});
+		await locked.promise;
+		const leaving = leave();
+		await vi.waitFor(async () => {
+			const waiting = await db.execute(
+				sql`SELECT 1 FROM pg_locks
+					WHERE NOT granted AND relation = 'scim_group'::regclass
+						AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+			);
+			expect(waiting).toHaveLength(1);
+		});
+		afterClaims = async () => {
+			held.resolve();
+			await Promise.all([holder, leaving]);
+		};
+		try {
+			expect(await signIn(who)).toMatchObject({ location: '/auth/sso/login?restarted=1' });
+		} finally {
+			afterClaims = null;
+			held.resolve();
+			await Promise.all([holder, leaving]);
+		}
+		expect(await liveSessions(who.id)).toEqual([]);
 	});
 
 	it('a sign-in refused for want of a role ends the person’s agents', async () => {

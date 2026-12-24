@@ -27,6 +27,7 @@ export const AUDIT_VERB_TONE = {
 	expired: 'warn',
 	review_due: 'warn',
 	redirect_set: 'warn',
+	role_changed: 'warn',
 	secret_replaced: 'warn',
 	archived: 'danger',
 	auto_send_revoked: 'danger',
@@ -47,6 +48,7 @@ export const AUDIT_VERB_TONE = {
 	token_revoked: 'danger',
 	retracted: 'danger',
 	revoked: 'danger',
+	role_removed: 'danger',
 	unpublished: 'danger',
 
 	downloaded: 'info',

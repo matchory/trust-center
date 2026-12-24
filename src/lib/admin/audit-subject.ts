@@ -3,6 +3,7 @@ import { languageName } from '#lib/i18n/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { endpointDisabledReason, scopeTierLabel, staffRoleLabel } from './words';
+import type { StaffRole } from '#lib/server/auth/roles.ts';
 import type { AuditVerb } from './audit-tone';
 
 export const SUBJECT_KINDS = [
@@ -106,6 +107,8 @@ export const AUDIT_VERB_SENTENCE = {
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	agreement_waived: m.audit_sentence_agreement_waived,
+	role_changed: m.audit_sentence_role_changed,
+	role_removed: m.audit_sentence_role_removed,
 	secret_replaced: m.audit_sentence_secret_replaced,
 	sign_in_requested: m.audit_sentence_sign_in_requested,
 	signed_in: m.audit_sentence_signed_in,
@@ -276,6 +279,11 @@ export const DETAIL = {
 			value === 'admin' || value === 'approver' || value === 'contributor'
 				? staffRoleLabel(value, options)
 				: m.audit_detail_role({ role: String(value) }, options)
+	},
+	roleChange: {
+		metaKey: 'to',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_role_change({ role: staffRoleLabel(value as StaffRole, options) }, options)
 	},
 	rowCount: {
 		metaKey: 'rowCount',
@@ -662,7 +670,9 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.logout': { kind: 'staff', name: none },
 
 	'staff.disabled': { kind: 'staff', name: none, detail: 'reason' },
-	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' }
+	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' },
+	'staff.role_changed': { kind: 'staff', name: none, detail: 'roleChange' },
+	'staff.role_removed': { kind: 'staff', name: none }
 };
 
 /** Consulted first, for actions their verb's shared template would misstate. */

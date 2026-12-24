@@ -1058,6 +1058,7 @@ describe('consent', () => {
 	async function consentRequest() {
 		const staffId = await seedStaff(db);
 		staff.push(staffId);
+		await db.update(staffUser).set({ lastLoginAt: new Date() }).where(eq(staffUser.id, staffId));
 		const [client] = await db
 			.insert(oauthClient)
 			.values({

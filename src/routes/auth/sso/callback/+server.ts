@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	completeLogin,
@@ -14,6 +14,7 @@ import {
 	SESSION_COOKIE,
 	STAFF_COOKIE_OPTIONS,
 	createStaffSession,
+	endStaffAccess,
 	recordStaffLogin,
 	revokeAllStaffSessions,
 	upsertStaffUser
@@ -28,7 +29,6 @@ import {
 	exchangeAddress,
 	staffWithAddress
 } from '#lib/server/oauth/enterprise.ts';
-import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
 import { clipText } from '#lib/server/text-input.ts';
@@ -102,19 +102,6 @@ export const GET: RequestHandler = async (event) => {
 		redirect(303, signInFailedPath(reason, locals.locale));
 	}
 
-	// `disabled_at` stays unset, so without clearing `last_login_at` an exchange could reconnect.
-	async function refuseAgents(staffId: string, reason: string) {
-		await db.transaction(async (tx) => {
-			await tx
-				.select({ id: staffUser.id })
-				.from(staffUser)
-				.where(eq(staffUser.id, staffId))
-				.for('update');
-			await tx.update(staffUser).set({ lastLoginAt: null }).where(eq(staffUser.id, staffId));
-			await revokeStaffGrants(tx as unknown as Db, { staffId, reason });
-		});
-	}
-
 	const idpError = url.searchParams.get('error');
 	if (idpError) {
 		const description = url.searchParams.get('error_description');
@@ -124,6 +111,13 @@ export const GET: RequestHandler = async (event) => {
 				description === null ? null : clipText(description, MAX_IDP_ERROR_DESCRIPTION_LENGTH)
 		});
 		fail('idp');
+	}
+
+	function startOver(): never {
+		if (wasRestarted(url.searchParams.get('state'))) fail('expired');
+		const restart = new URLSearchParams({ restarted: '1' });
+		if (returnTo) restart.set('returnTo', returnTo);
+		redirect(303, `/auth/sso/login?${restart}`);
 	}
 
 	const state = cookies.get(OIDC_STATE_COOKIE);
@@ -139,12 +133,10 @@ export const GET: RequestHandler = async (event) => {
 	if (!state || !codeVerifier || url.searchParams.get('state') !== state) {
 		await recordFailure('state_mismatch');
 		if (locals.staff) redirect(303, consolePath(returnTo, locals.locale));
-		if (wasRestarted(url.searchParams.get('state'))) fail('expired');
-		const restart = new URLSearchParams({ restarted: '1' });
-		if (returnTo) restart.set('returnTo', returnTo);
-		redirect(303, `/auth/sso/login?${restart}`);
+		startOver();
 	}
 
+	const [clock] = await db.execute<{ now: string }>(sql`SELECT now()::text AS now`);
 	let claims: Record<string, unknown>;
 	try {
 		claims = await completeLogin(url, { state, codeVerifier });
@@ -177,13 +169,14 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	const groups = extractGroups(claims, config.oidc.groupsClaim);
-	const role = mapRole(groups, {
+	const roleGroups = {
 		admin: config.oidc.adminGroup,
 		approver: config.oidc.approverGroup,
 		contributor: config.oidc.contributorGroup
-	});
+	};
+	const claimed = mapRole(groups, roleGroups);
 
-	if (role === null) {
+	if (claimed === null) {
 		// Staff identity in `meta` is deliberate: an access review needs it, and only requester data is
 		// barred.
 		await recordEvent(db, {
@@ -212,26 +205,40 @@ export const GET: RequestHandler = async (event) => {
 				: [];
 		const known = bySubject.length > 0 ? bySubject : byAddress.length === 1 ? byAddress : [];
 		for (const person of known) {
-			await revokeAllStaffSessions(db, person.id);
-			await refuseAgents(person.id, 'no_role');
+			await endStaffAccess(db, { staffId: person.id, reason: 'no_role' });
 		}
 		fail('no_role');
 	}
 
-	const user = await upsertStaffUser(db, { oidcSub: sub, email, name, role });
+	const user = await upsertStaffUser(db, { oidcSub: sub, email, name, role: claimed });
 
 	// Before the `disabledAt` check: the SCIM record can refuse a login whose row was never linked to
 	// it.
 	const usernameClaim = claims[config.oidc.usernameClaim];
-	const verdict = await reconcileLogin(
-		db,
-		user.id,
-		typeof usernameClaim === 'string' && usernameClaim !== '' ? usernameClaim : null
-	);
+	const username = typeof usernameClaim === 'string' && usernameClaim !== '' ? usernameClaim : null;
+	const { verdict, role, session } = await db.transaction(async (transaction) => {
+		const tx = transaction as unknown as Db;
+		const login = await reconcileLogin(tx, user.id, username, {
+			claimed,
+			scim: config.scim.enabled ? { groups: roleGroups, claimsSince: clock!.now } : null
+		});
+		if (login.verdict !== 'allowed' || user.disabledAt !== null) return { ...login, session: null };
+
+		// Under the SCIM record's lock, so a removal from a group ends this session too.
+		await recordStaffLogin(tx, user.id);
+		await revokeAllStaffSessions(tx, user.id);
+		const session = await createStaffSession(tx, {
+			staffUserId: user.id,
+			ttlHours: config.sessionTtlHours,
+			ip,
+			ua
+		});
+		return { ...login, session };
+	});
+	if (verdict === 'outdated') startOver();
 	if (verdict !== 'allowed') {
 		if (verdict === 'scim_inactive') {
-			await revokeAllStaffSessions(db, user.id);
-			await refuseAgents(user.id, verdict);
+			await endStaffAccess(db, { staffId: user.id, reason: verdict });
 		}
 		await recordEvent(db, {
 			action: 'staff.login.denied',
@@ -242,10 +249,10 @@ export const GET: RequestHandler = async (event) => {
 			ua,
 			meta: { reason: verdict, role }
 		});
-		fail(verdict === 'scim_inactive' ? 'scim_inactive' : 'no_username');
+		fail(verdict === 'missing_username' ? 'no_username' : verdict);
 	}
 
-	if (user.disabledAt !== null) {
+	if (session === null) {
 		await recordEvent(db, {
 			action: 'staff.login.denied',
 			actor: { type: 'staff', id: user.id },
@@ -258,19 +265,6 @@ export const GET: RequestHandler = async (event) => {
 		fail('disabled');
 	}
 
-	// Past every refusal: agents may act for days after this moment.
-	await recordStaffLogin(db, user.id);
-
-	// Before the new session is minted, or it would revoke itself.
-	await revokeAllStaffSessions(db, user.id);
-
-	const { token, expiresAt } = await createStaffSession(db, {
-		staffUserId: user.id,
-		ttlHours: config.sessionTtlHours,
-		ip,
-		ua
-	});
-
 	await recordEvent(db, {
 		action: 'staff.login.succeeded',
 		actor: { type: 'staff', id: user.id },
@@ -281,7 +275,10 @@ export const GET: RequestHandler = async (event) => {
 		meta: { role }
 	});
 
-	cookies.set(SESSION_COOKIE, token, { ...STAFF_COOKIE_OPTIONS, expires: expiresAt });
+	cookies.set(SESSION_COOKIE, session.token, {
+		...STAFF_COOKIE_OPTIONS,
+		expires: session.expiresAt
+	});
 
 	redirect(303, consolePath(returnTo, locals.locale));
 };

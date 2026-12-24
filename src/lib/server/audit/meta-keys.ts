@@ -574,7 +574,9 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'staff.logout': [],
 
 	'staff.disabled': ['reason'],
-	'staff.enabled': ['reason']
+	'staff.enabled': ['reason'],
+	'staff.role_changed': ['from', 'to'],
+	'staff.role_removed': ['from']
 };
 
 /**

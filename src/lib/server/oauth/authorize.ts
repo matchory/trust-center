@@ -128,13 +128,13 @@ export async function approveAuthorization(
 ): Promise<string | null> {
 	return db.transaction(async (raw) => {
 		const tx = raw as unknown as Db;
-		// Locked, so a concurrent deactivation either sees this grant committed or is seen here.
+		// Locked, so a concurrent end of their access either sees this grant committed or is seen here.
 		const [person] = await tx
-			.select({ disabledAt: staffUser.disabledAt })
+			.select({ disabledAt: staffUser.disabledAt, lastLoginAt: staffUser.lastLoginAt })
 			.from(staffUser)
 			.where(eq(staffUser.id, input.staffId))
 			.for('update');
-		if (!person || person.disabledAt !== null) return null;
+		if (!person?.lastLoginAt || person.disabledAt !== null) return null;
 		if (request.client.registered) await holdRegisteredClient(tx, request);
 		// Read under the person's lock, which SCIM and a refused sign-in also revoke under.
 		if (await connectionBlocked(tx, { staffId: input.staffId, clientId: request.client.id })) {

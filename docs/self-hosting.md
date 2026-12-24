@@ -121,7 +121,7 @@ refusal is recorded in the audit log.
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v2` calls one API client or connected agent may make per minute, the activity feed and facts included — each, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
 | `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
 | `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
-| `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on. Off, its paths answer 404. Independent of the two switches above. See §15. |
+| `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on and change their roles through groups. Off, its paths answer 404. Independent of the two switches above. See §15. |
 | `GOOGLE_FONTS_ENABLED` | no | `true` | Offers the Google Fonts picker on the branding page, for which this server fetches Google's family list and a chosen family's files. Off, the server never contacts Google and typefaces are uploaded only. Visitors' browsers never contact Google either way. See "Typeface". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
@@ -2419,19 +2419,20 @@ agreement to an entire domain — that would mean a CRM edit could activate a
 dormant grant, or retract documents out of a live one mid-term. If you want a
 domain's acceptance to cover colleagues, write an unconditional rule for it.
 
-## 15. SCIM deprovisioning
+## 15. SCIM provisioning
 
 Without SCIM, removing someone at your identity provider stops their *next*
 sign-in, but a session they already hold stays valid for up to
 `SESSION_TTL_HOURS`. SCIM closes that gap: when your IdP deactivates a staff
 member, their session ends on the next request they make.
 
-That is the whole of what it does. It switches staff members **off and on**,
-and nothing else:
+If your IdP provisions groups too, a change of role arrives the same way: it
+applies to the person's next request and to their agents' next call, without a
+new sign-in. See *Groups and roles* below.
 
-- **Roles still come from the groups claim**, re-read at every sign-in
-  (`OIDC_GROUPS_CLAIM`). SCIM groups are not supported, and a role change takes
-  effect at the person's next sign-in, as before.
+- **Groups are optional.** With users only, SCIM switches staff members off and
+  on, and roles come from the groups claim (`OIDC_GROUPS_CLAIM`), read at every
+  sign-in.
 - **SCIM does not create staff members.** A user your IdP provisions appears as
   staff only once they sign in. Until then, the record only waits to be matched.
 - **It is optional.** A deployment that never sets it up signs in exactly as it
@@ -2476,9 +2477,47 @@ including one that was started in the moment the deactivation arrived.
 `missing_username`). That is deliberate: no deactivation could ever reach such
 a login. Make sure your IdP releases the claim before you provision anyone.
 
+### Groups and roles
+
+A group counts when it is one of `OIDC_ADMIN_GROUP`, `OIDC_APPROVER_GROUP` and
+`OIDC_CONTRIBUTOR_GROUP`: the setting has to equal the SCIM group's
+`displayName` or its `externalId`, exactly. Entra ID puts a group's object id in
+the claim and sends the same id as `externalId`, so one setting fits both. Other
+groups are stored and give nobody a role.
+
+- **A change applies at once.** Someone in several groups has the highest of
+  their roles. The audit log records `staff.role_changed` with the old and the
+  new role, and the console's sessions stay open.
+- **Leaving the last of these groups ends access**, as a sign-in refused for
+  want of a role does: sessions and agent connections are revoked, and the log
+  records `staff.role_removed`. The person is not disabled. They can sign in
+  again if the groups claim then gives them a role.
+- **SCIM sets roles only once it has the whole picture**: every group you have
+  set has arrived, and the administrators' group has at least one member. The
+  first sync therefore demotes nobody while it is still under way. Until then a
+  change can only take away a role these groups gave. A higher
+  role that the first sync did not apply arrives with the person's next sign-in.
+  The console's
+  **Sign-in** page says which of the two applies.
+- **At sign-in the lower role counts** when SCIM and the groups claim disagree,
+  since either can be out of date. A claim that gives no role refuses the
+  sign-in whatever SCIM says, and someone in none of the SCIM groups gets the
+  claim's role. After a promotion, a person may therefore keep the lower role
+  until your IdP has sent the change.
+- **The last administrator can be removed.** The deployment is not locked: put
+  someone in the administrators' group at your IdP and let them sign in.
+- **Set `SCIM_ENABLED=false` if you stop provisioning.** The groups that arrived
+  last stay stored, and while SCIM is on, they go on capping the roles of their
+  members at sign-in, even with every secret revoked.
+
+Because SCIM can raise a role, `OIDC_USERNAME_CLAIM` must be a name that people
+**cannot change themselves** at your IdP. Someone who could take a colleague's
+sign-in name would be matched to that colleague's SCIM user, and so to their
+groups.
+
 ### How fast "immediately" is
 
-The session ends on the first request after your IdP calls this endpoint, and
+A change applies to the first request after your IdP calls this endpoint, and
 when that call happens is up to your IdP. Okta sends a change as it happens.
 Entra ID provisions in cycles, roughly every 40 minutes, so a deactivation can
 take that long to arrive. Either way, it is far shorter than a session's
@@ -2502,11 +2541,20 @@ lifetime.
    - **Okta:** a SCIM 2.0 app with base URL `https://<your host>/auth/scim`
      and HTTP header authentication with the token. Enable *Create Users*,
      *Update User Attributes* and *Deactivate Users*.
+
+   To send groups as well:
+   - **Entra ID:** under *Mappings*, enable *Provision Microsoft Entra ID
+     Groups* and keep `externalId` mapped from `objectId`. Assign the role
+     groups to the application, and set *Scope* to assigned users and groups.
+     Members of a group nested in an assigned one are not provisioned.
+   - **Okta:** enable *Push Groups* and push each role group by name. Assign
+     the same people to the application: a pushed group holds only members who
+     are assigned to it.
 4. Check that the sign-in name your IdP sends as `userName` is the one it
    releases in `OIDC_USERNAME_CLAIM`. For Entra ID that means the user
    principal name in `preferred_username`.
 
-### There is no DELETE
+### There is no DELETE for users
 
 A deactivation is `PATCH` or `PUT` with `active: false`, which is what Entra ID
 and Okta send when someone is disabled or unassigned. A SCIM `DELETE` is
@@ -2517,15 +2565,22 @@ forbidden"*. That is why Entra ID's *Delete* action must be unticked. Entra
 sends it when a user is permanently deleted, which comes after the deactivation
 has already taken effect, so nothing is lost by refusing it.
 
+A group can be deleted. Its members lose the role it gave them, as if each had
+been removed from it.
+
 ### What the endpoint supports
 
 `GET` and `POST /auth/scim/Users`, `GET`, `PUT` and `PATCH
-/auth/scim/Users/{id}`, and `GET /auth/scim/ServiceProviderConfig`, all
-behind the secret and without a rate limit. Filters
-are limited to `userName eq "…"` and `externalId eq "…"`, which is what IdP
-clients send to check whether a user exists. Of a user, only `userName`,
-`externalId`, `displayName` and `active` are kept. Other attributes your IdP
-maps, such as emails and names, are accepted and ignored.
+/auth/scim/Users/{id}`, the same with `DELETE` under `/auth/scim/Groups`, and
+`GET /auth/scim/ServiceProviderConfig`, all behind the secret and without a rate
+limit. Filters are limited to `userName eq "…"` and `externalId eq "…"` for
+users, `displayName eq "…"` and `externalId eq "…"` for groups, which is what
+IdP clients send to check whether one exists. Of a user, only `userName`,
+`externalId`, `displayName` and `active` are kept; of a group, `displayName`,
+`externalId` and `members`. Other attributes your IdP maps, such as emails and
+names, are accepted and ignored. A group's members are the ids of SCIM users; a
+change that names an unknown one is refused whole. `excludedAttributes=members`
+leaves them out of a response.
 
 ## 16. Agents and MCP
 
@@ -2535,7 +2590,8 @@ the person who connected it, with the role the consent page named**, and the
 audit log names both. If the
 person's role changes later, the agent acts with the lower of the two: a
 demotion reaches it when the person's role here is next read from the identity
-provider, at their next sign-in, and a promotion only once the person connects
+provider, at their next sign-in or when SCIM sends a change of groups (§15),
+and a promotion only once the person connects
 it again. The Agents page shows the role each connection acts with.
 
 ### Turning it on
@@ -2967,8 +3023,9 @@ credential a token was issued from with every event (§13).
 A connected agent keeps working until its person's last sign-in is older than
 `AGENT_SIGNIN_MAX_AGE_DAYS` (seven by default); then the person signs in again
 and reconnects it. Signing in also re-reads their role from your identity
-provider, so a demotion reaches the agent at the latest by then. Deactivating
-a person through SCIM (§15) ends their connections at once, and reactivating
+provider, so a demotion reaches the agent at the latest by then, and at once if
+your identity provider sends groups through SCIM (§15). Deactivating
+a person through SCIM ends their connections at once, and reactivating
 them later does not bring any back. A sign-in refused because the person is no
 longer in either group (§4), or because your identity provider's SCIM record
 says they are deactivated (§15), ends their connections too, and counts as

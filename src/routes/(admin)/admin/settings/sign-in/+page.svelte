@@ -110,6 +110,11 @@
 				</dd>
 			{/each}
 		</DescriptionList>
+		{#if data.scimEnabled}
+			<p class="mt-4 text-sm text-ink-muted" data-testid="idp-roles-source">
+				{data.scimDecides ? m.admin_idp_roles_scim() : m.admin_idp_roles_scim_waiting()}
+			</p>
+		{/if}
 	</Panel>
 
 	{#if !data.scimEnabled}

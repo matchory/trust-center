@@ -31,6 +31,7 @@ let close: () => Promise<void>;
 let actor: ScimActor;
 let minter: string;
 
+const CLAIM = { claimed: 'admin', scim: null } as const;
 const staffIds: string[] = [];
 const scimIds: string[] = [];
 const clientIds: string[] = [];
@@ -66,7 +67,7 @@ async function staff(username?: string) {
 		role: 'admin'
 	});
 	staffIds.push(user.id);
-	if (username !== undefined) await reconcileLogin(db, user.id, username);
+	if (username !== undefined) await reconcileLogin(db, user.id, username, CLAIM);
 
 	const { token } = await createStaffSession(db, { staffUserId: user.id, ttlHours: 1 });
 	return { id: user.id, token };
@@ -289,11 +290,13 @@ describe('userName uniqueness', () => {
 describe('reconcileLogin', () => {
 	it('allows a login no record names, and links one a record does', async () => {
 		const member = await staff();
-		expect(await reconcileLogin(db, member.id, uniqueName())).toBe('allowed');
+		expect(await reconcileLogin(db, member.id, uniqueName(), CLAIM)).toMatchObject({
+			verdict: 'allowed'
+		});
 
 		const name = uniqueName();
 		const record = await provision(name);
-		expect(await reconcileLogin(db, member.id, name)).toBe('allowed');
+		expect(await reconcileLogin(db, member.id, name, CLAIM)).toMatchObject({ verdict: 'allowed' });
 
 		const [row] = await db.select().from(scimUser).where(eq(scimUser.id, record.id));
 		expect(row?.staffUserId).toBe(member.id);
@@ -304,13 +307,17 @@ describe('reconcileLogin', () => {
 		await provision(name, false);
 		const member = await staff();
 
-		expect(await reconcileLogin(db, member.id, name)).toBe('scim_inactive');
+		expect(await reconcileLogin(db, member.id, name, CLAIM)).toMatchObject({
+			verdict: 'scim_inactive'
+		});
 	});
 
 	it('refuses a login without a sign-in name once any record exists', async () => {
 		await provision(uniqueName());
 		const member = await staff();
 
-		expect(await reconcileLogin(db, member.id, null)).toBe('missing_username');
+		expect(await reconcileLogin(db, member.id, null, CLAIM)).toMatchObject({
+			verdict: 'missing_username'
+		});
 	});
 });

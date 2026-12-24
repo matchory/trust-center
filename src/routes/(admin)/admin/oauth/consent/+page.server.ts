@@ -117,7 +117,10 @@ export const actions: Actions = {
 			throw cause;
 		}
 		if (code === null)
-			error(403, { message: 'Your account has been disabled.', code: 'account-disabled' });
+			error(403, {
+				message: 'You no longer have access to this console.',
+				code: 'account-disabled'
+			});
 		return { location: redirectWith(authorize.redirectUri, { code }, authorize.state) };
 	},
 

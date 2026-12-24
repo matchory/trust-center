@@ -1,5 +1,14 @@
 import { sql } from 'drizzle-orm';
-import { boolean, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+	boolean,
+	index,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	uniqueIndex,
+	uuid
+} from 'drizzle-orm/pg-core';
 import { staffUser } from './staff';
 
 /** Apart from `staff_user`: the IdP can provision a person who has never signed in. */
@@ -19,6 +28,32 @@ export const scimUser = pgTable(
 		// SCIM's `userName` is case-insensitive (RFC 7643 §4.1.1).
 		uniqueIndex('scim_user_user_name_idx').on(sql`lower(${table.userName})`),
 		uniqueIndex('scim_user_staff_user_idx').on(table.staffUserId)
+	]
+);
+
+/** Names are not unique: a directory may hold two groups of one name. */
+export const scimGroup = pgTable('scim_group', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	displayName: text('display_name').notNull(),
+	externalId: text('external_id'),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/** The SCIM user, not a staff member: a member may not have signed in yet. */
+export const scimGroupMember = pgTable(
+	'scim_group_member',
+	{
+		groupId: uuid('group_id')
+			.notNull()
+			.references(() => scimGroup.id, { onDelete: 'cascade' }),
+		scimUserId: uuid('scim_user_id')
+			.notNull()
+			.references(() => scimUser.id, { onDelete: 'cascade' })
+	},
+	(table) => [
+		primaryKey({ columns: [table.groupId, table.scimUserId] }),
+		index('scim_group_member_user_idx').on(table.scimUserId)
 	]
 );
 

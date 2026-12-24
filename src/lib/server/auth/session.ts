@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { staffSession, staffUser } from '../db/schema';
 import type { Db } from '../db';
+import { revokeStaffGrants } from '../oauth/grants';
 import type { StaffRole } from './roles';
 
 export const SESSION_COOKIE = '__Host-tc_staff_session';
@@ -17,6 +18,7 @@ export const STAFF_COOKIE_OPTIONS = {
 
 export type StaffUser = typeof staffUser.$inferSelect;
 
+/** `role` is for a new row only: `reconcileLogin` sets it once SCIM's groups are read. */
 export async function upsertStaffUser(
 	db: Db,
 	input: { oidcSub: string; email: string; name: string; role: StaffRole }
@@ -33,8 +35,7 @@ export async function upsertStaffUser(
 			target: staffUser.oidcSub,
 			set: {
 				email: input.email,
-				name: input.name,
-				role: input.role
+				name: input.name
 			}
 		})
 		.returning();
@@ -89,6 +90,27 @@ export async function revokeAllStaffSessions(db: Db, staffUserId: string): Promi
 		.update(staffSession)
 		.set({ revokedAt: new Date() })
 		.where(and(eq(staffSession.staffUserId, staffUserId), isNull(staffSession.revokedAt)));
+}
+
+/**
+ * For someone who may no longer sign in but is not disabled. Without clearing `last_login_at` an
+ * assertion exchange could reconnect their agents. Returns the role they held.
+ */
+export async function endStaffAccess(
+	db: Db,
+	input: { staffId: string; reason: string; byScimSecretId?: string }
+): Promise<string | undefined> {
+	return db.transaction(async (tx) => {
+		const [staff] = await tx
+			.select({ role: staffUser.role })
+			.from(staffUser)
+			.where(eq(staffUser.id, input.staffId))
+			.for('update');
+		await tx.update(staffUser).set({ lastLoginAt: null }).where(eq(staffUser.id, input.staffId));
+		await revokeAllStaffSessions(tx as unknown as Db, input.staffId);
+		await revokeStaffGrants(tx as unknown as Db, input);
+		return staff?.role;
+	});
 }
 
 export async function revokeStaffSession(db: Db, token: string): Promise<void> {

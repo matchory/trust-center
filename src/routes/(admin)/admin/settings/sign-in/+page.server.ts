@@ -5,6 +5,8 @@ import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import { redirectUri } from '#lib/server/auth/oidc.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { scimDecides } from '#lib/server/scim/roles.ts';
+import { roleGroups } from '#lib/server/scim/route.ts';
 import { createScimSecret, listScimSecrets, revokeScimSecret } from '#lib/server/scim/secret.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -31,6 +33,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			contributorGroup: oidc.contributorGroup ?? null
 		},
 		scimEnabled: scim.enabled,
+		scimDecides: scim.enabled && (await scimDecides(getDb(), roleGroups())),
 		// Live secrets are listed while SCIM is off too: they work again the moment it is turned on.
 		scimUrl: scim.enabled ? `${baseUrl}/auth/scim` : null,
 		secrets: scim.enabled ? secrets : secrets.filter((secret) => !secret.revokedAt)
