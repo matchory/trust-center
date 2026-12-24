@@ -18,6 +18,7 @@ import {
 	requester
 } from '../db/schema';
 import { closedByErasure } from '../access/erasure';
+import { grantStartedAt } from '../access/grants';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
@@ -284,9 +285,9 @@ export async function grantFlow(db: Db, days: AnalyticsWindow, now = new Date())
 
 	const [started, ended] = await Promise.all([
 		db
-			.select({ bucket: bucketOf(accessGrant.grantedAt, unit), count: sql<number>`count(*)::int` })
+			.select({ bucket: bucketOf(grantStartedAt, unit), count: sql<number>`count(*)::int` })
 			.from(accessGrant)
-			.where(gte(accessGrant.grantedAt, since))
+			.where(sql`${grantStartedAt} >= ${sinceText}`)
 			.groupBy(sql`1`),
 		db
 			.select({
@@ -294,7 +295,9 @@ export async function grantFlow(db: Db, days: AnalyticsWindow, now = new Date())
 				count: sql<number>`count(*)::int`
 			})
 			.from(accessGrant)
-			.where(sql`${endedAt} >= ${sinceText} AND ${endedAt} <= ${nowText}`)
+			.where(
+				sql`${grantStartedAt} IS NOT NULL AND ${endedAt} >= ${sinceText} AND ${endedAt} <= ${nowText}`
+			)
 			.groupBy(sql`1`)
 	]);
 
