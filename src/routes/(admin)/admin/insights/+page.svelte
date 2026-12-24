@@ -152,10 +152,13 @@
 	] as const;
 
 	let funnelRows = $derived(
-		STEPS.map((step, index) => {
+		STEPS.flatMap((step) => {
 			const value = data.funnel[step.key];
-			const above = index > 0 ? data.funnel[STEPS[index - 1]!.key] : 0;
-			const earlier = data.funnel.previous?.[step.key];
+			return value === null ? [] : [{ ...step, value }];
+		}).map((step, index, steps) => {
+			const { value } = step;
+			const above = index > 0 ? steps[index - 1]!.value : 0;
+			const earlier = data.funnel.previous?.[step.key] ?? undefined;
 			return {
 				key: step.key as string,
 				label: step.label(),

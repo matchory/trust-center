@@ -38,6 +38,7 @@ import {
 	companyDetail
 } from '../../src/lib/server/analytics';
 import { recordEvent } from '../../src/lib/server/audit';
+import { sweepUnverifiedRequests } from '../../src/lib/server/jobs';
 import { seedStaff } from '../setup/fixtures';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { purgeRequester } from '../../src/lib/server/purge';
@@ -400,7 +401,7 @@ describe('funnel', () => {
 
 		expect(await funnel(db, await win(30))).toEqual({
 			submitted: before.submitted + 3,
-			verified: before.verified + 3,
+			verified: before.verified! + 3,
 			approved: before.approved + 1,
 			downloaded: before.downloaded
 		});
@@ -415,6 +416,32 @@ describe('funnel', () => {
 		const after = await funnel(db, await win(30));
 		expect(after.submitted).toBe(before.submitted + 1);
 		expect(after.verified).toBe(before.verified);
+	});
+
+	it('still counts a request as submitted once the sweep deleted it, except under a filter', async () => {
+		const range = { from: '2019-05-06', to: '2019-05-07', timezone: 'UTC' };
+		const submittedAt = new Date('2019-05-06T12:00:00Z');
+		const read = async (filter = {}) => funnel(db, await resolveScope(db, { ...range, ...filter }));
+		const before = await read();
+
+		const id = await seedRequest('', 'unverified');
+		await db.update(accessRequest).set({ createdAt: submittedAt }).where(eq(accessRequest.id, id));
+		await db.insert(auditEvent).values({
+			at: submittedAt,
+			actorType: 'system',
+			action: 'access_request.submitted',
+			subjectType: 'access_request',
+			subjectId: id,
+			meta: { documentCount: 0, tiers: ['nda'] }
+		});
+		const waiting = { ...before, submitted: before.submitted + 1 };
+		expect(await read()).toEqual(waiting);
+
+		await sweepUnverifiedRequests(db, 30);
+
+		expect(await db.select().from(accessRequest).where(eq(accessRequest.id, id))).toEqual([]);
+		expect(await read()).toEqual(waiting);
+		expect(await read({ tier: 'nda' })).toMatchObject({ submitted: 0, verified: null });
 	});
 
 	it('counts an approved request once its requester downloads a gated document afterwards', async () => {

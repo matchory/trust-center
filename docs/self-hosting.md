@@ -2642,8 +2642,10 @@ definitions:
   and `label` leave it out.
 - **Unconfirmed requests.** A request whose email address is not confirmed is
   deleted four lifetimes of the link after it was submitted
-  (`MAGIC_LINK_TTL_MINUTES`), and is counted only until then. In a past period
-  nearly every request counted is therefore a confirmed one.
+  (`MAGIC_LINK_TTL_MINUTES`). `insights.funnel` still counts it as submitted,
+  from the audit log, which holds nothing about the person; no other figure
+  does. Under a filter deleted requests are left out and `verified` is `null`,
+  because a deleted request can no longer be matched to one.
 - **Comparison.** `insights.headline` and `insights.funnel` take `compare`, and
   then also answer `previous`: the same figures for the span of the same length
   before.

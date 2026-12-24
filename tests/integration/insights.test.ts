@@ -281,7 +281,7 @@ describe('a week of one company, in UTC', () => {
 	it('counts the funnel, the waits and who decided', async () => {
 		expect(await read('funnel', mine)).toMatchObject({
 			submitted: 3,
-			verified: 3,
+			verified: null,
 			approved: 1,
 			downloaded: 1,
 			previous: null
@@ -395,7 +395,7 @@ describe('the filters', () => {
 	it('by document: the requests that name it, its downloads, the grants that cover it', async () => {
 		const only = { ...WEEK, documentId: doc };
 		// The unverified request has no requester, so only this filter reaches it.
-		expect(await read('funnel', only)).toMatchObject({ submitted: 2, verified: 1, approved: 1 });
+		expect(await read('funnel', only)).toMatchObject({ submitted: 2, verified: null, approved: 1 });
 		expect((await read<{ downloads: number }>('headline', only)).downloads).toBe(2);
 		const { buckets } = await read<{ buckets: Series[] }>('grants', only);
 		expect(days(buckets)['2021-03-03']).toEqual({ started: 1, ended: 0 });

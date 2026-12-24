@@ -455,21 +455,47 @@ export async function headline(db: Db, scope: InsightScope): Promise<Headline> {
 	return { ...requests!, downloads: events?.count ?? 0 };
 }
 
-export type Funnel = { submitted: number; verified: number; approved: number; downloaded: number };
+/** `verified` is null under a filter: which of the deleted requests it keeps is not known. */
+export type Funnel = {
+	submitted: number;
+	verified: number | null;
+	approved: number;
+	downloaded: number;
+};
+
+const isFiltered = (scope: InsightFilters) =>
+	[scope.company, scope.documentId, scope.tier, scope.label].some((value) => value !== undefined);
+
+/** Unconfirmed requests the sweep deleted. The cast waits for the action: other subjects vary. */
+const deletedIn = (scope: InsightScope) => sql`(
+	SELECT count(*) FROM ${auditEvent}
+	WHERE ${auditEvent.action} = 'access_request.submitted'
+		AND ${within(auditEvent.at, scope)}
+		AND NOT EXISTS (
+			SELECT 1 FROM ${accessRequest}
+			WHERE ${accessRequest.id} = CASE WHEN ${auditEvent.action} = 'access_request.submitted'
+				THEN ${auditEvent.subjectId}::uuid END
+		)
+)`;
 
 /** Of the requests submitted in the scope, how far each got. */
 export async function funnel(db: Db, scope: InsightScope): Promise<Funnel> {
+	const filtered = isFiltered(scope);
 	const [row] = await db
 		.select({
-			submitted: sql<number>`count(*)::int`,
-			verified: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} <> 'unverified')::int`,
+			submitted: filtered
+				? sql<number>`count(*)::int`
+				: sql<number>`(count(*) + ${deletedIn(scope)})::int`,
+			verified: filtered
+				? sql<null>`NULL`
+				: sql<number>`count(*) FILTER (WHERE ${accessRequest.status} <> 'unverified')::int`,
 			approved: sql<number>`count(*) FILTER (WHERE ${APPROVED})::int`,
 			downloaded: sql<number>`count(*) FILTER (WHERE ${APPROVED} AND ${DOWNLOADED_AFTER})::int`
 		})
 		.from(accessRequest)
 		.where(requestsIn(scope));
 
-	return row ?? { submitted: 0, verified: 0, approved: 0, downloaded: 0 };
+	return row!;
 }
 
 /** Upper bounds in seconds; the last bin is everything slower. */

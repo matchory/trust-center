@@ -277,6 +277,10 @@ test('a chart also gives its figures as text', async ({ page }) => {
 	const funnel = page.getByRole('table', { name: 'From request to access' });
 	await expect(funnel.getByRole('row')).toHaveCount(4);
 	await expect(funnel.getByRole('row', { name: /^Submitted \d+$/ })).toBeAttached();
+
+	await gotoAdmin(page, '/en/admin/insights?tier=nda');
+	await expect(funnel.getByRole('row')).toHaveCount(3);
+	await expect(funnel.getByRole('row', { name: /^Email confirmed/ })).toHaveCount(0);
 });
 
 test.describe('east of UTC', () => {

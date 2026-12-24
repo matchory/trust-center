@@ -50,10 +50,9 @@ const SHEETS: Record<string, (event: Event, query: InsightQuery) => Promise<Shee
 		const funnel = await runConsoleOperation(event, insightsFunnel, query);
 		return {
 			head: ['step', 'requests'],
-			rows: (['submitted', 'verified', 'approved', 'downloaded'] as const).map((step) => [
-				step,
-				funnel[step]
-			])
+			rows: (['submitted', 'verified', 'approved', 'downloaded'] as const).flatMap(
+				(step): Cell[][] => (funnel[step] === null ? [] : [[step, funnel[step]]])
+			)
 		};
 	},
 	decisions: async (event, query) => {

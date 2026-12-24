@@ -232,9 +232,14 @@ const funnelFigures = z.object({
 	submitted: z
 		.number()
 		.describe(
-			'A request that is not confirmed in time is deleted, so in a past period nearly every one counted is confirmed.'
+			'Includes requests deleted because nobody confirmed the address, except under a filter.'
 		),
-	verified: z.number().describe('The requester confirmed the address.'),
+	verified: z
+		.number()
+		.nullable()
+		.describe(
+			'The requester confirmed the address. Null under a filter: a deleted request can no longer be matched to one.'
+		),
 	approved: z.number(),
 	downloaded: z
 		.number()
