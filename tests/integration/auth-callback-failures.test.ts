@@ -63,7 +63,12 @@ function address(): string {
 
 async function callback(
 	query: string,
-	opts: { address: string; ua: string; cookies?: Record<string, string> }
+	opts: {
+		address: string;
+		ua: string;
+		cookies?: Record<string, string>;
+		staff?: App.Locals['staff'];
+	}
 ) {
 	const { GET } = await import('../../src/routes/auth/sso/callback/+server');
 	const url = new URL(`${BASE}/auth/sso/callback?${query}`);
@@ -76,7 +81,7 @@ async function callback(
 				set: () => {},
 				delete: () => {}
 			},
-			locals: { locale: 'de' },
+			locals: { locale: 'de', staff: opts.staff ?? null },
 			getClientAddress: () => opts.address
 		} as never);
 		throw new Error('the callback answers by redirecting');
@@ -203,7 +208,7 @@ describe('the sign-in callback’s failures', () => {
 
 		expect(await callback('code=forged&state=forged', { address: address(), ua })).toMatchObject({
 			status: 303,
-			location: '/de/auth/sso/failed?reason=expired'
+			location: '/auth/sso/login?restarted=1'
 		});
 		await callback('code=forged&state=older', {
 			address: address(),
@@ -217,16 +222,45 @@ describe('the sign-in callback’s failures', () => {
 	});
 });
 
+const STAFF = { id: 'staff-1', email: 'a@example.test', name: 'A', role: 'admin' } as const;
+
+describe('a callback whose flow has lapsed', () => {
+	const RETURN = { '__Host-tc_oidc_return': '/de/admin/requests?status=open' };
+
+	it('starts the sign-in over, for the page it was meant for', async () => {
+		expect(
+			await callback('code=c&state=older', { address: address(), ua: 'lapsed', cookies: RETURN })
+		).toMatchObject({
+			status: 303,
+			location: '/auth/sso/login?restarted=1&returnTo=%2Fde%2Fadmin%2Frequests%3Fstatus%3Dopen'
+		});
+	});
+
+	it('is refused when it was started over already', async () => {
+		expect(
+			await callback('code=c&state=older.restarted', { address: address(), ua: 'lapsed' })
+		).toMatchObject({ status: 303, location: '/de/auth/sso/failed?reason=expired' });
+	});
+
+	it('goes on to the console for someone signed in meanwhile', async () => {
+		const from = { address: address(), ua: 'lapsed', staff: STAFF };
+		expect(await callback('code=c&state=older', from)).toMatchObject({ location: '/de/admin' });
+		expect(await callback('code=c&state=older', { ...from, cookies: RETURN })).toMatchObject({
+			location: '/de/admin/requests?status=open'
+		});
+	});
+});
+
 describe('starting a sign-in', () => {
-	async function start(from: string) {
+	async function start(from: string, query = '', staff: App.Locals['staff'] = null) {
 		const { GET } = await import('../../src/routes/auth/sso/login/+server');
-		const url = new URL(`${BASE}/auth/sso/login`);
+		const url = new URL(`${BASE}/auth/sso/login${query}`);
 		try {
 			await GET({
 				url,
 				request: new Request(url),
 				cookies: { get: () => undefined, set: () => {}, delete: () => {} },
-				locals: { locale: 'de' },
+				locals: { locale: 'de', staff },
 				getClientAddress: () => from
 			} as never);
 			throw new Error('a sign-in start answers by redirecting');
@@ -234,6 +268,16 @@ describe('starting a sign-in', () => {
 			return thrown as { status: number; location: string };
 		}
 	}
+
+	it('sends someone already signed in to the console, or the console page asked for', async () => {
+		expect(await start(address(), '', STAFF)).toMatchObject({ location: '/de/admin' });
+		expect(await start(address(), '?returnTo=%2Fen%2Fadmin%2Fdocuments', STAFF)).toMatchObject({
+			location: '/en/admin/documents'
+		});
+		expect(await start(address(), '?returnTo=https%3A%2F%2Fevil.example', STAFF)).toMatchObject({
+			location: '/de/admin'
+		});
+	});
 
 	it('is refused past thirty in ten minutes from one address, without the IdP', async () => {
 		const from = address();

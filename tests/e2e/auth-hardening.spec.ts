@@ -70,7 +70,7 @@ test('a callback with no flow cookie is refused and recorded', async ({ page }) 
 	const ua = `no-flow-${crypto.randomUUID()}`;
 	await page.setExtraHTTPHeaders({ 'user-agent': ua });
 
-	const response = await page.goto('/auth/sso/callback?code=forged&state=forged');
+	const response = await page.goto('/auth/sso/callback?code=forged&state=forged.restarted');
 	expect(response?.status()).toBe(400);
 	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
 	await expect(page.getByTestId('root-error-sign-in')).toBeVisible();
@@ -120,7 +120,7 @@ test('a flood of IdP errors from one address is answered, and recorded only so o
 	}
 });
 
-test('a callback whose state does not match the cookie is refused as expired', async ({
+test('a callback whose state does not match the cookie starts the sign-in over', async ({
 	page,
 	context,
 	baseURL
@@ -139,8 +139,8 @@ test('a callback whose state does not match the cookie is refused as expired', a
 	);
 
 	const response = await page.goto('/auth/sso/callback?code=forged&state=from-the-older-one');
-	expect(response?.status()).toBe(400);
-	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
+	expect(response?.status()).toBe(200);
+	await expect(page.getByPlaceholder('Enter any login')).toBeVisible();
 
 	const failures = await db
 		.select({ meta: auditEvent.meta })
@@ -173,7 +173,7 @@ test('the sign-in flow cookies are host-locked', async ({ request }) => {
 	}
 });
 
-test('a callback carrying only flow cookies another host could plant is refused as expired', async ({
+test('a callback carrying only flow cookies another host could plant signs nobody in', async ({
 	page,
 	context,
 	baseURL
@@ -187,7 +187,7 @@ test('a callback carrying only flow cookies another host could plant is refused 
 	]);
 
 	const response = await page.goto('/auth/sso/callback?code=attacker-code&state=planted-state');
-	expect(response?.status()).toBe(400);
+	expect(response?.status()).toBe(200);
 
 	const failures = await db
 		.select({ meta: auditEvent.meta })
@@ -197,8 +197,39 @@ test('a callback carrying only flow cookies another host could plant is refused 
 	// compared, let alone exchanged.
 	const reasons = failures.map((row) => (row.meta as { reason?: string } | null)?.reason);
 	expect(reasons).toEqual(['state_mismatch']);
-	await expect(page).toHaveURL(/\/auth\/sso\/failed\?reason=expired$/);
+	await expect(page.getByPlaceholder('Enter any login')).toBeVisible();
 	expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(
 		'__Host-tc_staff_session'
 	);
+});
+
+test('a sign-in left at the IdP until it lapsed finishes on the page it was for', async ({
+	page,
+	context
+}) => {
+	await setDisabled(null);
+	await page.goto('/en/admin/documents');
+	await expect(page.getByPlaceholder('Enter any login')).toBeVisible();
+	await context.clearCookies({ name: /^__Host-tc_oidc_(state|verifier)$/ });
+
+	await page.getByPlaceholder('Enter any login').fill(DISABLED_ACCOUNT);
+	await page.getByPlaceholder('and password').fill('any-password');
+	await page.getByRole('button', { name: /sign-?in/i }).click();
+	await page.getByRole('button', { name: /continue/i }).click();
+
+	await expect(page).toHaveURL(/\/en\/admin\/documents$/);
+});
+
+test('someone signed in is sent past the sign-in pages', async ({ page }) => {
+	await setDisabled(null);
+	await signInAs(page, DISABLED_ACCOUNT);
+
+	for (const path of [
+		'/auth/sso/login',
+		'/de/auth/sso/failed?reason=expired',
+		'/auth/sso/callback?code=stale&state=stale'
+	]) {
+		await page.goto(path);
+		await expect(page, path).toHaveURL(/\/admin$/);
+	}
 });

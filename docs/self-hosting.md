@@ -2156,14 +2156,16 @@ of thirty an hour per address. Each of the two kinds also has an allowance of a
 thousand an hour shared by every address. The first failure past a shared
 allowance in its hour writes one `staff.login_failures_suppressed` event, with
 the kind and the allowance, so the log says when recording stopped; past an
-allowance the callback still answers, and records nothing. The IdP's error and
-description are cut to 64 and 256 characters, and every event keeps at most
-512 characters of the user agent.
+allowance the callback still answers, and records nothing. After a
+`state_mismatch` the callback starts the sign-in over once, so the person sees an
+error only if that fails too. The IdP's error and description are cut to 64 and
+256 characters, and every event keeps at most 512 characters of the user agent.
 
 One client address may start thirty sign-ins at `/auth/sso/login` in ten
-minutes. Each start sets the cookies a callback needs to reach your identity
-provider's token endpoint; past the limit the person is shown a page asking
-them to try again in a few minutes, and is not sent to the identity provider.
+minutes; someone already signed in is sent on to the console and starts none.
+Each start sets the cookies a callback needs to reach your identity provider's
+token endpoint; past the limit the person is shown a page asking them to try
+again in a few minutes, and is not sent to the identity provider.
 
 Those belong in your record and not in a third party's automation, so the audit
 row keeps them and the API projection drops them. **An `activity:read` client

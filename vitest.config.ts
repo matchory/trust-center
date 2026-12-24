@@ -6,6 +6,8 @@ export default defineConfig({
 	plugins: [svelte()],
 	test: {
 		environment: 'node',
-		include: ['tests/unit/**/*.test.ts']
+		include: ['tests/unit/**/*.test.ts'],
+		// A file's first import of the hooks is compiled from cold, past the default five seconds.
+		testTimeout: 30_000
 	}
 });

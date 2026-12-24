@@ -1,4 +1,5 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
+import { consolePath } from '#lib/server/auth/return-to.ts';
 import {
 	isSignInFailure,
 	SIGN_IN_FAILURES,
@@ -23,9 +24,10 @@ const MESSAGES: Record<SignInFailure, () => string> = {
 const RETRYABLE: ReadonlySet<SignInFailure> = new Set(['expired', 'exchange', 'idp']);
 
 // From a page load: an endpoint's own error would be the bare static page.
-export const load: PageServerLoad = ({ url, setHeaders }) => {
+export const load: PageServerLoad = ({ url, locals, setHeaders }) => {
 	const reason = url.searchParams.get('reason');
 	if (!isSignInFailure(reason)) error(404, 'Not Found');
+	if (locals.staff) redirect(303, consolePath(null, locals.locale));
 	setHeaders({ 'x-robots-tag': 'noindex, nofollow' });
 	error(SIGN_IN_FAILURES[reason], {
 		message: MESSAGES[reason](),
