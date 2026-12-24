@@ -264,6 +264,20 @@
 	{/snippet}
 </PageHeader>
 
+<!-- Known only once the page has started, so it takes no line of its own. -->
+{#snippet timezoneOffer()}
+	{#if offered}
+		<a
+			href={address({ ...query, timezone: offered })}
+			class="text-sm text-ink-muted underline underline-offset-4"
+			data-testid="insights-timezone-yours"
+			onclick={() => remember(offered)}
+		>
+			{m.admin_insights_timezone_use({ timezone: offered })}
+		</a>
+	{/if}
+{/snippet}
+
 {#snippet filterHelp()}
 	<dl class="grid gap-1.5 text-ink-muted [&_dt]:font-medium [&_dt]:text-ink">
 		<div>
@@ -286,6 +300,7 @@
 <form method="GET" action={page()} class="mb-4" onsubmit={apply} data-testid="insights-filters">
 	<Panel
 		title={m.admin_insights_filters()}
+		actions={timezoneOffer}
 		help={{
 			title: m.admin_insights_filters_how(),
 			body: filterHelp,
@@ -312,7 +327,7 @@
 			</label>
 			<label class="flex flex-col gap-1">
 				<span class="text-ink-muted">{m.admin_insights_timezone()}</span>
-				<Select name={PARAMS.timezone} data-testid="insights-timezone">
+				<Select name={PARAMS.timezone} class="max-w-56 min-w-56" data-testid="insights-timezone">
 					{#each listed as zone (zone)}
 						<option value={zone} selected={zone === timezone}>{zone}</option>
 					{/each}
@@ -372,18 +387,6 @@
 				</a>
 			{/if}
 		</div>
-		{#if offered}
-			<p class="mt-3 text-sm text-ink-muted">
-				<a
-					href={address({ ...query, timezone: offered })}
-					class="underline underline-offset-4"
-					data-testid="insights-timezone-yours"
-					onclick={() => remember(offered)}
-				>
-					{m.admin_insights_timezone_use({ timezone: offered })}
-				</a>
-			</p>
-		{/if}
 	</Panel>
 </form>
 

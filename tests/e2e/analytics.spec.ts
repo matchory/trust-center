@@ -106,8 +106,11 @@ test('the help of a card opens on hover and stays open on a click', async ({ pag
 	await expect(icon).toHaveAccessibleName('Requests: How this is counted');
 	await expect(panel).toBeHidden();
 	await icon.hover();
+	await expect(panel).toBeInViewport({ ratio: 1 });
 	await expect(panel).toContainText('counted in the period it was submitted in');
-	await panel.hover();
+	// `panel.hover()` may scroll, which takes the icon from under the pointer and closes the panel.
+	const { x, y, width, height } = (await panel.boundingBox())!;
+	await page.mouse.move(x + width / 2, y + height / 2);
 	await page.waitForTimeout(400);
 	await expect(panel).toBeVisible();
 	await elsewhere.hover();
@@ -225,6 +228,24 @@ test.describe('in a browser set to another timezone', () => {
 		await expect(page.getByText('Per day, in America/New_York.')).toBeVisible();
 		await expect(page.getByTestId('insights-timezone-yours')).toHaveCount(0);
 	});
+
+	for (const width of [1600, 1280, 1024]) {
+		test(`the figures stay in place while the page starts, ${width} wide`, async ({ page }) => {
+			await signInAsApprover(page);
+			await page.setViewportSize({ width, height: 900 });
+			const top = async () => (await page.getByTestId('insights-requests').boundingBox())!.y;
+
+			await page.route('**/*.js', (route) => route.abort());
+			await page.goto('/en/admin/insights?window=7');
+			const before = await top();
+			await page.unroute('**/*.js');
+
+			await gotoAdmin(page, '/en/admin/insights?window=7');
+			await expect(page.getByTestId('insights-timezone-yours')).toBeVisible();
+			await expect(page.getByTestId('insights-timezone').locator('option')).not.toHaveCount(1);
+			expect(await top()).toBe(before);
+		});
+	}
 });
 
 test('a mark leads to the requests it counted, by keyboard, and says what the list leaves out', async ({
