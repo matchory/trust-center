@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { rolledBack } from '../helpers/db';
 import {
 	activity,
 	arrivals,
@@ -28,8 +29,6 @@ beforeAll(() => {
 afterAll(async () => {
 	await sql.end();
 });
-
-class Undo extends Error {}
 
 const READS = {
 	activity: (scope) => activity(db, scope),
@@ -68,16 +67,15 @@ beforeAll(async () => {
 		found[name as keyof typeof QUERIES] = plans;
 	}
 
-	await sql
-		.begin(async (tx) => {
-			await tx.unsafe(
-				`INSERT INTO requester (email, name, company, company_domain, locale)
+	await rolledBack(sql, async (tx) => {
+		await tx.unsafe(
+			`INSERT INTO requester (email, name, company, company_domain, locale)
 				 SELECT 'plan-' || g || '@plan-' || (g % 500) || '.example', 'P', 'C',
 				        'plan-' || (g % 500) || '.example', 'en'
 				 FROM generate_series(1, 5000) g`
-			);
-			await tx.unsafe(
-				`INSERT INTO access_request (requester_id, status, created_at, decided_at)
+		);
+		await tx.unsafe(
+			`INSERT INTO access_request (requester_id, status, created_at, decided_at)
 				 SELECT r.id, CASE WHEN (r.n + g) % 3 = 0 THEN 'approved' ELSE 'pending' END,
 				        now() - ((r.n * 10 + g) % 730) * interval '1 day' - (r.n % 24) * interval '1 hour',
 				        CASE WHEN (r.n + g) % 3 = 0
@@ -85,36 +83,32 @@ beforeAll(async () => {
 				 FROM (SELECT id, row_number() OVER () AS n FROM requester
 				       WHERE email LIKE 'plan-%') r
 				 CROSS JOIN generate_series(1, 10) g`
-			);
-			await tx.unsafe(
-				`INSERT INTO access_grant (requester_id, term_days, granted_at, expires_at)
+		);
+		await tx.unsafe(
+			`INSERT INTO access_grant (requester_id, term_days, granted_at, expires_at)
 				 SELECT id, 90, now() - (n % 730) * interval '1 day',
 				        now() - (n % 730) * interval '1 day' + interval '90 days'
 				 FROM (SELECT id, row_number() OVER () AS n FROM requester
 				       WHERE email LIKE 'plan-%') r`
-			);
-			await tx.unsafe(
-				`INSERT INTO audit_event (at, actor_type, actor_id, action, meta)
+		);
+		await tx.unsafe(
+			`INSERT INTO audit_event (at, actor_type, actor_id, action, meta)
 				 SELECT now() - (g % 730) * interval '1 day', 'requester', gen_random_uuid()::text,
 				        CASE WHEN g % 20 = 0 THEN 'document.downloaded' ELSE 'plan.filler.' || (g % 40) END,
 				        '{"tier":"nda"}'::jsonb
 				 FROM generate_series(1, 100000) g`
-			);
-			for (const table of ['requester', 'access_request', 'access_grant', 'audit_event']) {
-				await tx.unsafe(`ANALYZE ${table}`);
-			}
-			const explain = async (statement: (typeof statements)[number]) => {
-				const rows = await tx.unsafe(`EXPLAIN ${statement.query}`, statement.params as never[]);
-				return rows.map((row) => row['QUERY PLAN']).join('\n');
-			};
-			for (const statement of statements) statement.into.chosen.push(await explain(statement));
-			await tx.unsafe('SET LOCAL enable_sort = off');
-			for (const statement of statements) statement.into.unsorted.push(await explain(statement));
-			throw new Undo();
-		})
-		.catch((error: unknown) => {
-			if (!(error instanceof Undo)) throw error;
-		});
+		);
+		for (const table of ['requester', 'access_request', 'access_grant', 'audit_event']) {
+			await tx.unsafe(`ANALYZE ${table}`);
+		}
+		const explain = async (statement: (typeof statements)[number]) => {
+			const rows = await tx.unsafe(`EXPLAIN ${statement.query}`, statement.params as never[]);
+			return rows.map((row) => row['QUERY PLAN']).join('\n');
+		};
+		for (const statement of statements) statement.into.chosen.push(await explain(statement));
+		await tx.unsafe('SET LOCAL enable_sort = off');
+		for (const statement of statements) statement.into.unsorted.push(await explain(statement));
+	});
 }, 120_000);
 
 const all = (pick: (plans: Plans) => string[], metrics = Object.keys(READS) as Metric[]) =>

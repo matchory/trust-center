@@ -1,0 +1,9 @@
+drizzle/meta/** linguist-generated
+package-lock.json linguist-generated
+pnpm-lock.yaml linguist-generated
+**/__snapshots__/** linguist-generated
+
+drizzle/*.sql linguist-detectable
+.prettierrc linguist-language=JSON
+src/app.d.ts -linguist-vendored
+.github/scripts/** -linguist-vendored

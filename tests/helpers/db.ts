@@ -1,3 +1,4 @@
+import type postgres from 'postgres';
 import { createHash } from 'node:crypto';
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { outboundEmail, subscriptionManageToken } from '../../src/lib/server/db/schema';
@@ -44,4 +45,23 @@ export async function queuedMailCleanup(db: Db): Promise<() => Promise<void>> {
 	return async () => {
 		await db.delete(outboundEmail).where(gte(outboundEmail.createdAt, since));
 	};
+}
+
+class Undo extends Error {}
+
+/** postgres.js commits a callback that returns, so this ends it with a throw of its own. */
+export async function rolledBack<T>(
+	sql: postgres.Sql,
+	run: (tx: postgres.TransactionSql) => Promise<T>
+): Promise<T> {
+	let result: { value: T } | undefined;
+	await sql
+		.begin(async (tx) => {
+			result = { value: await run(tx) };
+			throw new Undo();
+		})
+		.catch((error: unknown) => {
+			if (!(error instanceof Undo)) throw error;
+		});
+	return result!.value;
 }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { rolledBack } from '../helpers/db';
 import { schema, type Db } from '../../src/lib/server/db';
 import { sweepUnverifiedRequests } from '../../src/lib/server/jobs';
 import { sweepSettledMail } from '../../src/lib/server/retention';
@@ -37,7 +38,7 @@ afterAll(async () => {
  * statistics included.
  */
 async function plansOf(statements: { query: string; params: unknown[] }[]): Promise<string[]> {
-	return sql.begin(async (tx) => {
+	return rolledBack(sql, async (tx) => {
 		await tx.unsafe(
 			`INSERT INTO outbound_email (\"to\", template, locale, payload, status, created_at)
 			 SELECT 'plan-' || g || '@example.test', 'verify_request', 'de', '{}', 'sent',
