@@ -190,6 +190,29 @@ export function withIsoUpdatedAt<T extends { updatedAt: Date }>(
 	return { ...row, updatedAt: row.updatedAt.toISOString() };
 }
 
+export const reviewIntervalField = z.number().int().min(1).max(1095).nullable();
+
+export const reviewInput = {
+	ownerStaffId: z.string().uuid().nullable(),
+	reviewIntervalDays: reviewIntervalField
+};
+
+export const reviewOutput = {
+	ownerStaffId: z.string().nullable(),
+	reviewIntervalDays: z.number().nullable(),
+	reviewedAt: z.string().nullable()
+};
+
+export const reviewWords = {
+	ownerStaffId: m.pending_field_owner,
+	reviewIntervalDays: m.pending_field_review_interval
+};
+
+export const withIsoDates = <T extends { updatedAt: Date; reviewedAt: Date | null }>(row: T) => ({
+	...withIsoUpdatedAt(row),
+	reviewedAt: row.reviewedAt?.toISOString() ?? null
+});
+
 export const optionalDate = z.iso.date().nullable();
 
 export const optionalText = (max: number) => textField(max).trim().min(1).nullable();

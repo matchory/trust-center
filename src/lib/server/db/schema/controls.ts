@@ -11,6 +11,7 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 import { document } from './documents';
+import { reviewColumns } from './review';
 
 export const controlGroup = pgTable('control_group', {
 	id: uuid('id').primaryKey().defaultRandom(),
@@ -44,6 +45,11 @@ export const control = pgTable(
 		status: text('status').notNull().default('planned'),
 		published: boolean('published').notNull().default(false),
 		position: integer('position').notNull().default(0),
+		...reviewColumns(),
+		// What visitors are told. `updated_at` also moves with the owner and reviews, which they do not see.
+		contentChangedAt: timestamp('content_changed_at', { withTimezone: true })
+			.notNull()
+			.defaultNow(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 	},

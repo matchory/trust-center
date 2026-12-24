@@ -160,7 +160,9 @@ it('a control moved to another group goes last there, and one that stays keeps i
 			groupId,
 			status,
 			published: false,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		});
 
 	await update(moved, to.id, 'planned');

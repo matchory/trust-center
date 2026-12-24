@@ -13,7 +13,8 @@ import {
 	setSubprocessorLogo,
 	setSubprocessorTranslation,
 	updateSubprocessor,
-	type AdminSubprocessor
+	type AdminSubprocessor,
+	touchSubprocessor
 } from '../../content/subprocessors';
 import { sniffVendorLogoType } from '../../content/vendor-logo-sniff';
 import { DOMAIN_MAX, parseDomain } from '../../domain';
@@ -48,9 +49,13 @@ import {
 	textField,
 	translationsInput,
 	webAddress,
-	withIsoUpdatedAt,
-	listed
+	listed,
+	reviewInput,
+	reviewOutput,
+	reviewWords,
+	withIsoDates
 } from './shared';
+import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const subprocessorAdmin = z.object({
@@ -74,6 +79,7 @@ const subprocessorAdmin = z.object({
 	endedAt: z.string().nullable(),
 	published: z.boolean(),
 	position: z.number(),
+	...reviewOutput,
 	coverage: z.enum(['addition-unannounced', 'removal-unannounced']).nullable(),
 	translations: z.array(
 		z.object({ locale: z.string(), purpose: z.string(), dataCategories: z.string() })
@@ -84,7 +90,7 @@ const subprocessorAdmin = z.object({
 const byId = z.object({ id: z.string().uuid() });
 
 const withDays = (row: AdminSubprocessor) => ({
-	...withIsoUpdatedAt(row),
+	...withIsoDates(row),
 	startedAt: utcDay(row.startedAt),
 	endedAt: utcDay(row.endedAt)
 });
@@ -227,7 +233,9 @@ const UPDATE_COMPARED = [
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',
-	'endedAt'
+	'endedAt',
+	'ownerStaffId',
+	'reviewIntervalDays'
 ] as const;
 
 const REVIEWED = {
@@ -242,16 +250,18 @@ const REVIEWED = {
 	startedAt: m.pending_field_start_date,
 	endedAt: m.pending_field_end_date
 } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
 
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
 	title: 'Update subprocessor',
 	summary:
-		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example, null for none), hosting provider and DPA URL (null for none), and the dates it started and ended (YYYY-MM-DD, null for none). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one waits.",
+		"Change a subprocessor's slug, name, legal entity, country, region, published flag, website domain (a hostname such as acme.example, null for none), hosting provider and DPA URL (null for none), the dates it started and ended (YYYY-MM-DD, null for none), owner (the staff member reminded when its review is due, null for nobody) and review interval in days (null for no regular review). The order is subprocessors.reorder's. Publishing, withdrawing, and setting, changing or clearing the end date of a published subprocessor each wait for your person and must be the only change. When an admin has put subprocessors under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
+	foreignKeyFields: { subprocessor_owner_staff_id_staff_user_id_fk: 'ownerStaffId' },
 	input: z.object({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
@@ -265,7 +275,8 @@ export const updateSubprocessorOp = defineOperation({
 		hostingProvider: optionalText(SHORT_TEXT_MAX),
 		dpaUrl: webAddress,
 		startedAt: optionalDate,
-		endedAt: optionalDate
+		endedAt: optionalDate,
+		...reviewInput
 	}),
 	output: subprocessorAdmin,
 	current: async (ctx, input) => {
@@ -282,6 +293,8 @@ export const updateSubprocessorOp = defineOperation({
 				dpaUrl: subprocessor.dpaUrl,
 				startedAt: subprocessor.startedAt,
 				endedAt: subprocessor.endedAt,
+				ownerStaffId: subprocessor.ownerStaffId,
+				reviewIntervalDays: subprocessor.reviewIntervalDays,
 				updatedAt: subprocessor.updatedAt
 			})
 			.from(subprocessor)
@@ -326,7 +339,11 @@ export const updateSubprocessorOp = defineOperation({
 		}
 		const item = m.pending_item_subprocessor_published({ label }, { locale });
 		if (input.endedAt === current.endedAt) {
-			return reviewedChange(item, changesOf(input, current, REVIEWED, [], locale), locale);
+			return reviewedChange(
+				item,
+				changesOf(input, current, DESCRIBED, ['ownerStaffId'], locale),
+				locale
+			);
 		}
 		return input.endedAt
 			? m.pending_subprocessor_end({ item, date: input.endedAt }, { locale })
@@ -346,7 +363,9 @@ export const updateSubprocessorOp = defineOperation({
 			hostingProvider: input.hostingProvider,
 			dpaUrl: input.dpaUrl,
 			startedAt: toDate(input.startedAt),
-			endedAt: toDate(input.endedAt)
+			endedAt: toDate(input.endedAt),
+			ownerStaffId: input.ownerStaffId,
+			reviewIntervalDays: input.reviewIntervalDays
 		};
 		await updateSubprocessor(ctx.db, input.id, meta);
 		await recordEvent(ctx.db, {
@@ -392,7 +411,7 @@ export const setSubprocessorTranslations = defineOperation({
 	run: async (ctx, input) => {
 		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
-		await updateSubprocessor(ctx.db, input.id, {});
+		await touchSubprocessor(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('subprocessor'),
 			...audited(ctx, input.id),
@@ -656,11 +675,25 @@ export const deleteSubprocessorTranslationOp = deleteTranslationOperation({
 	label: (_ctx, row) => quoted(row.name, row.slug),
 	item: m.pending_item_subprocessor_published,
 	auditName: nameOf,
-	touch: (db, id) => updateSubprocessor(db, id, {}),
+	touch: touchSubprocessor,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const markSubprocessorReviewed = markReviewedOperation({
+	name: 'subprocessors.mark_reviewed',
+	noun: 'subprocessor',
+	table: subprocessor,
+	subjectType: 'subprocessor',
+	output: subprocessorAdmin,
+	label: (_ctx, row) => quoted(row.name, row.slug),
+	item: m.pending_item_subprocessor,
+	auditName: nameOf,
+	mark: updateSubprocessor,
 	shape: (ctx, id) => adminShape(ctx.db, id)
 });
 
 export const SUBPROCESSOR_OPERATIONS = [
+	markSubprocessorReviewed,
 	listSubprocessors,
 	getSubprocessor,
 	createSubprocessorOp,

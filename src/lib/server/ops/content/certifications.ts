@@ -44,9 +44,13 @@ import {
 	SHORT_TEXT_MAX,
 	textField,
 	translationsInput,
-	withIsoUpdatedAt,
-	listed
+	listed,
+	reviewInput,
+	reviewOutput,
+	reviewWords,
+	withIsoDates
 } from './shared';
+import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const certificationAdmin = z.object({
@@ -57,7 +61,7 @@ const certificationAdmin = z.object({
 	validFrom: z.string().nullable(),
 	validUntil: z.string().nullable(),
 	certificateDocumentId: z.string().nullable(),
-	ownerStaffId: z.string().nullable(),
+	...reviewOutput,
 	published: z.boolean(),
 	position: z.number(),
 	translations: z.array(z.object({ locale: z.string(), scope: z.string() })),
@@ -67,7 +71,7 @@ const certificationAdmin = z.object({
 const byId = z.object({ id: z.string().uuid() });
 
 const withDays = (row: AdminCertification) => ({
-	...withIsoUpdatedAt(row),
+	...withIsoDates(row),
 	validFrom: utcDay(row.validFrom),
 	validUntil: utcDay(row.validUntil)
 });
@@ -100,7 +104,7 @@ const REVIEWED = {
 	validFrom: m.pending_field_valid_from,
 	validUntil: m.pending_field_valid_until
 } as const;
-const DESCRIBED = { ...REVIEWED, ownerStaffId: m.pending_field_owner } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -189,7 +193,7 @@ export const updateCertificationOp = defineOperation({
 	name: 'certifications.update',
 	title: 'Update certification',
 	summary:
-		"Change a certification's slug, framework, issuer (null for none), published flag, certificate document, validity dates (YYYY-MM-DD, null for none) and owner (the staff member reminded before it expires, null for nobody). The order is certifications.reorder's. When an admin has put certifications under review, any change to a published one but its owner waits for your person.",
+		"Change a certification's slug, framework, issuer (null for none), published flag, certificate document, validity dates (YYYY-MM-DD, null for none), owner (the staff member reminded before it expires and when its review is due, null for nobody) and review interval in days (null for no regular review). The order is certifications.reorder's. When an admin has put certifications under review, any change to a published one but its owner and review interval waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -206,7 +210,7 @@ export const updateCertificationOp = defineOperation({
 		issuer: optionalText(SHORT_TEXT_MAX),
 		published: z.boolean(),
 		certificateDocumentId: z.string().uuid().nullable(),
-		ownerStaffId: z.string().uuid().nullable(),
+		...reviewInput,
 		validFrom: optionalDate,
 		validUntil: optionalDate
 	}),
@@ -220,6 +224,7 @@ export const updateCertificationOp = defineOperation({
 				published: certification.published,
 				certificateDocumentId: certification.certificateDocumentId,
 				ownerStaffId: certification.ownerStaffId,
+				reviewIntervalDays: certification.reviewIntervalDays,
 				validFrom: certification.validFrom,
 				validUntil: certification.validUntil,
 				updatedAt: certification.updatedAt
@@ -244,6 +249,7 @@ export const updateCertificationOp = defineOperation({
 				'issuer',
 				'certificateDocumentId',
 				'ownerStaffId',
+				'reviewIntervalDays',
 				'validFrom',
 				'validUntil'
 			],
@@ -276,6 +282,7 @@ export const updateCertificationOp = defineOperation({
 			published: input.published,
 			certificateDocumentId: input.certificateDocumentId,
 			ownerStaffId: input.ownerStaffId,
+			reviewIntervalDays: input.reviewIntervalDays,
 			validFrom: toDate(input.validFrom),
 			validUntil: toDate(input.validUntil)
 		};
@@ -471,7 +478,21 @@ export const deleteCertificationTranslationOp = deleteTranslationOperation({
 	shape: (ctx, id) => adminShape(ctx.db, id)
 });
 
+export const markCertificationReviewed = markReviewedOperation({
+	name: 'certifications.mark_reviewed',
+	noun: 'certification',
+	table: certification,
+	subjectType: 'certification',
+	output: certificationAdmin,
+	label: (_ctx, row) => quoted(row.framework, row.slug),
+	item: m.pending_item_certification,
+	auditName: frameworkOf,
+	mark: updateCertification,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const CERTIFICATION_OPERATIONS = [
+	markCertificationReviewed,
 	listCertifications,
 	getCertification,
 	createCertificationOp,

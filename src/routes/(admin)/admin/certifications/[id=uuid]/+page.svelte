@@ -10,8 +10,8 @@
 	import DeletePanel from '#lib/components/admin/editor/DeletePanel.svelte';
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
-	import OwnerField from '#lib/components/admin/editor/OwnerField.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
+	import ReviewPanel from '#lib/components/admin/editor/ReviewPanel.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
@@ -78,6 +78,7 @@
 		validUntil: m.admin_valid_until(),
 		certificateDocumentId: m.admin_certificate(),
 		ownerStaffId: m.admin_owner(),
+		reviewIntervalDays: m.admin_review_interval(),
 		...translatedLabels(data.locales, { scope: m.admin_scope() })
 	});
 
@@ -204,15 +205,6 @@
 						{/each}
 					</Select>
 				</Field>
-
-				<OwnerField
-					owners={data.owners}
-					value={data.certification.ownerStaffId}
-					{formId}
-					testId="certification-owner"
-					hint={data.mailOff ? null : m.admin_owner_expiry_hint()}
-					refused={form?.field === 'ownerStaffId'}
-				/>
 			</div>
 		</Panel>
 	{/snippet}
@@ -223,6 +215,17 @@
 			publishing={!data.certification.published}
 			disabled={dirty}
 			expectedUpdatedAt={data.certification.updatedAt.toISOString()}
+		/>
+
+		<ReviewPanel
+			item={data.certification}
+			owners={data.owners}
+			{formId}
+			testId="certification"
+			ownerHint={data.mailOff ? null : m.admin_owner_expiry_hint()}
+			locale={data.locale}
+			{dirty}
+			{form}
 		/>
 
 		<AddressPanel

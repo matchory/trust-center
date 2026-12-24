@@ -7,6 +7,7 @@ import {
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import type { Db } from '../db';
+import { contentDate } from './content-date';
 import {
 	control,
 	controlEvidence,
@@ -198,6 +199,9 @@ export interface AdminControl {
 	translations: { locale: string; title: string; description: string | null }[];
 	titles: Record<string, string>;
 	evidenceDocumentIds: string[];
+	ownerStaffId: string | null;
+	reviewIntervalDays: number | null;
+	reviewedAt: Date | null;
 	updatedAt: Date;
 }
 
@@ -241,6 +245,9 @@ export async function listControlsForAdmin(
 			evidenceDocumentIds: evidence
 				.filter((item) => item.controlId === row.id)
 				.map((item) => item.documentId),
+			ownerStaffId: row.ownerStaffId,
+			reviewIntervalDays: row.reviewIntervalDays,
+			reviewedAt: row.reviewedAt,
 			updatedAt: row.updatedAt
 		};
 	});
@@ -276,13 +283,24 @@ export async function updateControl(
 		groupId: string;
 		status: ControlStatus;
 		published: boolean;
+		ownerStaffId: string | null;
+		reviewIntervalDays: number | null;
+		reviewedAt: Date;
+		reviewedByStaffId: string;
 	}>
 ): Promise<boolean> {
+	const now = new Date();
 	const changed = await db
 		.update(control)
 		.set({
 			...input,
-			updatedAt: new Date(),
+			updatedAt: now,
+			contentChangedAt: contentDate(control.contentChangedAt, now, [
+				[control.slug, input.slug],
+				[control.groupId, input.groupId],
+				[control.status, input.status],
+				[control.published, input.published]
+			]),
 			...(input.groupId !== undefined && {
 				position: positionAfterMove(control.position, control.groupId, input.groupId)
 			})
@@ -290,6 +308,11 @@ export async function updateControl(
 		.where(eq(control.id, id))
 		.returning({ id: control.id });
 	return changed.length > 0;
+}
+
+export async function touchControl(db: Db, id: string): Promise<void> {
+	const now = new Date();
+	await db.update(control).set({ updatedAt: now, contentChangedAt: now }).where(eq(control.id, id));
 }
 
 /** The caller holds a lock on every row. */
@@ -327,7 +350,7 @@ export async function setControlEvidence(
 ): Promise<void> {
 	await db.transaction(async (tx) => {
 		const wanted = [...new Set(documentIds)];
-		await tx
+		const removed = await tx
 			.delete(controlEvidence)
 			.where(
 				wanted.length > 0
@@ -336,7 +359,8 @@ export async function setControlEvidence(
 							notInArray(controlEvidence.documentId, wanted)
 						)
 					: eq(controlEvidence.controlId, controlId)
-			);
+			)
+			.returning({ documentId: controlEvidence.documentId });
 		const kept = new Set(
 			(
 				await tx
@@ -350,6 +374,12 @@ export async function setControlEvidence(
 			await tx
 				.insert(controlEvidence)
 				.values(added.map((documentId) => ({ controlId, documentId })));
+		}
+		if (added.length > 0 || removed.length > 0) {
+			await tx
+				.update(control)
+				.set({ contentChangedAt: new Date() })
+				.where(eq(control.id, controlId));
 		}
 	});
 }

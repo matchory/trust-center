@@ -532,7 +532,8 @@ describe('document file operations', () => {
 				categoryId: published.categoryId,
 				tier: 'request',
 				groupIds: [],
-				ownerStaffId: null
+				ownerStaffId: null,
+				reviewIntervalDays: null
 			}) as Promise<AdminDocument>;
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
 		const renamed = await rename(published, junk);
@@ -790,7 +791,8 @@ describe('document file operations', () => {
 				categoryId: published.categoryId,
 				tier: 'request',
 				groupIds: [],
-				ownerStaffId: null
+				ownerStaffId: null,
+				reviewIntervalDays: null
 			}) as Promise<AdminDocument>;
 		const junk = `tmp-test-${randomUUID().slice(0, 8)}`;
 		const renamed = await rename(published, junk);

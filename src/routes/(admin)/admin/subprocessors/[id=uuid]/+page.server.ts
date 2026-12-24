@@ -5,6 +5,7 @@ import { localizePath, readableIn } from '#lib/i18n/locale.ts';
 import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getSubprocessorForAdmin } from '#lib/server/content/subprocessors.ts';
+import { listOwners } from '#lib/server/content/owners.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { consoleDomain, logoStep } from '#lib/server/admin/subprocessor-form.ts';
 import {
@@ -17,10 +18,12 @@ import {
 	translationFailure,
 	translationsFromForm,
 	versionAfter,
-	type SaveStep
+	type SaveStep,
+	numberOrNull
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteSubprocessorOp,
+	markSubprocessorReviewed,
 	deleteSubprocessorTranslationOp,
 	setSubprocessorTranslations,
 	updateSubprocessorOp
@@ -34,6 +37,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		subjectHistory(db, 'subprocessor', params.id)
 	]);
 	if (!item) error(404, 'Subprocessor not found');
+	const owners = await listOwners(db, item.ownerStaffId, { contributors: false });
 
 	const { baseUrl, locales, defaultLocale } = getConfig();
 	const portalPath = `${localizePath('/subprocessors', locals.locale)}#subprocessor-${item.slug}`;
@@ -47,6 +51,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		breadcrumb: item.name,
 		// Named on the server: the browser's names can differ and break hydration.
 		countries: countryOptionsWith(item.country, locals.locale),
+		owners,
 		history,
 		portalHref: item.published && shownIn.includes(locals.locale) ? portalPath : null,
 		address: new URL(portalPath, baseUrl).href
@@ -64,7 +69,9 @@ const isMeta = (name: string) =>
 		'hostingProvider',
 		'dpaUrl',
 		'startedAt',
-		'endedAt'
+		'endedAt',
+		'ownerStaffId',
+		'reviewIntervalDays'
 	].includes(name);
 const isLogo = (name: string) => name === 'logoChange';
 
@@ -94,7 +101,9 @@ export const actions: Actions = {
 						hostingProvider: textOrNull(form.get('hostingProvider')),
 						dpaUrl: textOrNull(form.get('dpaUrl')),
 						startedAt: textOrNull(form.get('startedAt')),
-						endedAt: textOrNull(form.get('endedAt'))
+						endedAt: textOrNull(form.get('endedAt')),
+						ownerStaffId: textOrNull(form.get('ownerStaffId')),
+						reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays'))
 					})
 				});
 			}
@@ -140,10 +149,20 @@ export const actions: Actions = {
 				hostingProvider: current.hostingProvider,
 				dpaUrl: current.dpaUrl,
 				startedAt: utcDay(current.startedAt),
-				endedAt: utcDay(current.endedAt)
+				endedAt: utcDay(current.endedAt),
+				ownerStaffId: current.ownerStaffId,
+				reviewIntervalDays: current.reviewIntervalDays
 			};
 		},
 		fallbackField: 'published'
+	}),
+
+	markReviewed: formAction(markSubprocessorReviewed, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt')
+		}),
+		fallbackField: 'reviewed'
 	}),
 
 	remove: formAction(deleteSubprocessorOp, {

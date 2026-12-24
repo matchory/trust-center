@@ -122,7 +122,11 @@ exports[`the catalogue 1`] = `
   "none": [
     "answers.mark_reviewed",
     "answers.set_auto_send",
+    "certifications.mark_reviewed",
+    "controls.mark_reviewed",
+    "documents.mark_reviewed",
     "pending_actions.get",
+    "subprocessors.mark_reviewed",
   ],
   "strong:content:publish": [
     "agreements.delete_translation",

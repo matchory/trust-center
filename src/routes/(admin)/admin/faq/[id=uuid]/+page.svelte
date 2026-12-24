@@ -120,7 +120,7 @@
 		categoryId: m.admin_category(),
 		tier: m.admin_tier(),
 		ownerStaffId: m.admin_owner(),
-		reviewIntervalDays: m.admin_answer_review_interval(),
+		reviewIntervalDays: m.admin_review_interval(),
 		reference: m.admin_answer_references(),
 		framework: m.admin_answer_framework_refs(),
 		ref: m.admin_answer_framework_refs(),
@@ -329,7 +329,7 @@
 				/>
 
 				<Field
-					label={m.admin_answer_review_interval()}
+					label={m.admin_review_interval()}
 					hint={m.admin_answer_review_interval_hint({ days: DEFAULT_REVIEW_INTERVAL_DAYS })}
 					error={form?.field === 'reviewIntervalDays' ? m.admin_error_review_interval() : null}
 				>
@@ -360,9 +360,9 @@
 				{@render claim({
 					testId: 'answer-mark-reviewed',
 					action: '?/markReviewed',
-					label: m.admin_answer_mark_reviewed(),
+					label: m.admin_mark_reviewed(),
 					sentence: m.admin_answer_mark_reviewed_confirm(),
-					confirm: m.admin_answer_mark_reviewed_yes(),
+					confirm: m.admin_mark_reviewed_yes(),
 					disabled: dirty
 				})}
 

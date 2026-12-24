@@ -117,7 +117,9 @@ test('a secret client gets a token, creates a control and publishes it', async (
 			groupId,
 			status: row.status,
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		}
 	});
 	expect(publish.status()).toBe(200);

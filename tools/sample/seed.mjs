@@ -167,7 +167,9 @@ for (const [slug, group, status, en, enD, de, deD] of controls) {
 			groupId: groups[group].id,
 			status,
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		});
 }
 
@@ -291,6 +293,7 @@ for (const [slug, framework, issuer, from, until, en, de] of [
 			published: true,
 			certificateDocumentId: null,
 			ownerStaffId: null,
+			reviewIntervalDays: null,
 			validFrom: from,
 			validUntil: until
 		});
@@ -354,7 +357,9 @@ for (const [slug, name, legal, country, region, domain, enP, enC, deP, deC] of [
 			hostingProvider: null,
 			dpaUrl: null,
 			startedAt: '2025-01-15',
-			endedAt: null
+			endedAt: null,
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		});
 }
 

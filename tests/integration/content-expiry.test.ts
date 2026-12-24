@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-	listExpiringContent,
-	sendContentExpiryReminders
-} from '../../src/lib/server/content/expiry';
+import { listExpiringContent } from '../../src/lib/server/content/expiry';
+import { sendContentReminders } from '../../src/lib/server/content/reminders';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	auditEvent,
@@ -30,7 +28,7 @@ const seeded = new SeededRows();
 const certifications: string[] = [];
 const staff: string[] = [];
 
-const remind = (now = NOW) => sendContentExpiryReminders(db, { ...OPTIONS, now });
+const remind = (now = NOW) => sendContentReminders(db, { ...OPTIONS, now });
 
 async function person(role: 'admin' | 'approver' | 'contributor', disabled = false) {
 	const email = `${role}-${randomUUID()}@staff.example`;
@@ -256,8 +254,8 @@ describe('reminders of content that expires', () => {
 		expect(mails).toHaveLength(1);
 		expect(mails[0]!.payload).toMatchObject({
 			items: [
-				{ title: 'ISO 27001', validUntil: '2025-04-27', expired: true },
-				{ title: 'Pentest (German)', validUntil: '2026-05-31', expired: true }
+				{ title: 'ISO 27001', kind: 'expired', date: '2025-04-27' },
+				{ title: 'Pentest (German)', kind: 'expired', date: '2026-05-31' }
 			]
 		});
 		const [event] = await eventsOf(id);
@@ -339,21 +337,21 @@ describe('reminders of content that expires', () => {
 
 		const mails = await mailsTo(owner.email);
 		expect(mails).toHaveLength(1);
-		expect(mails[0]).toMatchObject({ template: 'staff_content_expiring', locale: 'en' });
+		expect(mails[0]).toMatchObject({ template: 'staff_content_attention', locale: 'en' });
 		expect(mails[0]!.payload).toEqual({
 			url: 'https://trust.example/en/admin/attention',
 			items: [
 				{
 					title: 'ISO 27001',
 					url: `https://trust.example/en/admin/certifications/${id}`,
-					validUntil: '2026-06-06',
-					expired: false
+					kind: 'expiring',
+					date: '2026-06-06'
 				},
 				{
 					title: 'Pentest (German)',
 					url: `https://trust.example/en/admin/documents/${documentId}`,
-					validUntil: '2026-06-21',
-					expired: false
+					kind: 'expiring',
+					date: '2026-06-21'
 				}
 			]
 		});

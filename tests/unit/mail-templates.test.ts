@@ -171,24 +171,31 @@ describe('the sender and the links a reader acts on', () => {
 		expect(render('staff_new_request', 'en', SAMPLE).text).not.toContain('-- \n');
 	});
 
-	it('lists what expires with its day and its editor', () => {
+	it('lists what expires or is due for review with its day and its editor', () => {
 		const items = [
 			{
 				title: 'ISO 27001',
 				url: 'https://trust.example/c/1',
-				validUntil: '2027-03-01',
-				expired: false
+				kind: 'expiring',
+				date: '2027-03-01'
 			},
 			{
 				title: 'Pentest',
+				url: 'https://trust.example/c/4',
+				kind: 'expired',
+				date: '2027-02-01'
+			},
+			{
+				title: 'Backups',
 				url: 'https://trust.example/d/2',
-				validUntil: '2027-04-01',
-				expired: true
-			}
-		];
-		const { text } = render('staff_content_expiring', 'en', { ...SAMPLE, items });
+				kind: 'review_overdue',
+				date: '2027-04-01'
+			},
+			{ title: 'MFA', url: 'https://trust.example/d/3', kind: 'never_reviewed' }
+		] as const;
+		const { text } = render('staff_content_attention', 'en', { ...SAMPLE, items });
 		expect(text).toContain(
-			'ISO 27001\nValid until Mar 1, 2027\nhttps://trust.example/c/1\n\nPentest\nExpired on Apr 1, 2027\nhttps://trust.example/d/2'
+			'ISO 27001\nValid until Mar 1, 2027\nhttps://trust.example/c/1\n\nPentest\nExpired on Feb 1, 2027\nhttps://trust.example/c/4\n\nBackups\nReview overdue since Apr 1, 2027\nhttps://trust.example/d/2\n\nMFA\nNot reviewed yet\nhttps://trust.example/d/3'
 		);
 	});
 

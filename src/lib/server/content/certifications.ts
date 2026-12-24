@@ -123,6 +123,8 @@ export interface AdminCertification {
 	validUntil: Date | null;
 	certificateDocumentId: string | null;
 	ownerStaffId: string | null;
+	reviewIntervalDays: number | null;
+	reviewedAt: Date | null;
 	published: boolean;
 	position: number;
 	updatedAt: Date;
@@ -197,6 +199,9 @@ export async function updateCertification(
 		validUntil: Date | null;
 		certificateDocumentId: string | null;
 		ownerStaffId: string | null;
+		reviewIntervalDays: number | null;
+		reviewedAt: Date;
+		reviewedByStaffId: string;
 		published: boolean;
 	}>
 ): Promise<boolean> {

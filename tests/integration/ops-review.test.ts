@@ -249,6 +249,8 @@ const CASES: Case[] = [
 				...pick(row, ['id', 'slug', 'groupId', 'status']),
 				expectedUpdatedAt: row.updatedAt,
 				evidence: [],
+				ownerStaffId: null,
+				reviewIntervalDays: null,
 				published: true
 			});
 		},
@@ -260,6 +262,8 @@ const CASES: Case[] = [
 							...pick(item, ['id', 'slug', 'groupId', 'published']),
 							expectedUpdatedAt: item.updatedAt,
 							evidence: [],
+							ownerStaffId: null,
+							reviewIntervalDays: null,
 							status: 'planned'
 						}
 					}
@@ -299,6 +303,8 @@ const CASES: Case[] = [
 					...pick(control, ['id', 'slug', 'groupId', 'status']),
 					expectedUpdatedAt: control.updatedAt,
 					evidence: [],
+					ownerStaffId: null,
+					reviewIntervalDays: null,
 					published: true
 				});
 			}
@@ -344,6 +350,7 @@ const CASES: Case[] = [
 					'issuer',
 					'certificateDocumentId',
 					'ownerStaffId',
+					'reviewIntervalDays',
 					'validFrom',
 					'validUntil'
 				]),
@@ -362,6 +369,7 @@ const CASES: Case[] = [
 					'published',
 					'certificateDocumentId',
 					'ownerStaffId',
+					'reviewIntervalDays',
 					'validFrom'
 				]),
 				expectedUpdatedAt: item.updatedAt,
@@ -553,7 +561,9 @@ const SUBPROCESSOR_FIELDS = [
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',
-	'endedAt'
+	'endedAt',
+	'ownerStaffId',
+	'reviewIntervalDays'
 ];
 
 async function versionUpdatedAt(templateId: string, versionId: string) {
@@ -701,6 +711,52 @@ describe('the review setting', () => {
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId!));
 		expect(await read('de')).toBe(await read('en'));
 	});
+
+	it.each(['controls', 'subprocessors', 'certifications', 'documents'])(
+		'an owner and a review interval of a published item under %s review do not wait',
+		async (type) => {
+			const { review, db } = await modules();
+			const item = await CASES.find((entry) => entry.type === type)!.make(true);
+			await review.setReviewedTypes(db, [type as never]);
+			const fields = {
+				controls: ['slug', 'groupId', 'status', 'published'],
+				subprocessors: [...SUBPROCESSOR_FIELDS, 'published'],
+				certifications: [
+					'slug',
+					'framework',
+					'issuer',
+					'published',
+					'certificateDocumentId',
+					'validFrom',
+					'validUntil'
+				],
+				documents: ['slug', 'categoryId', 'tier', 'groupIds']
+			}[type]!;
+			const input = {
+				...pick(item, fields),
+				id: item.id,
+				...(type === 'controls' && { evidence: [] }),
+				expectedUpdatedAt: item.updatedAt,
+				ownerStaffId: staffId,
+				reviewIntervalDays: 90
+			};
+
+			expect(await run(`${type}.update`, await agent(), input)).toMatchObject({
+				ownerStaffId: staffId,
+				reviewIntervalDays: 90
+			});
+			const { updatedAt } = await run(`${type}.get`, inConsole(), { id: item.id });
+			expect(
+				await caught(
+					run(`${type}.update`, inConsole(), {
+						...input,
+						expectedUpdatedAt: updatedAt,
+						ownerStaffId: randomUUID()
+					})
+				)
+			).toMatchObject({ field: 'ownerStaffId' });
+		}
+	);
 
 	it('a call that changes nothing does not wait', async () => {
 		const certification = CASES.find((c) => c.type === 'certifications')!;

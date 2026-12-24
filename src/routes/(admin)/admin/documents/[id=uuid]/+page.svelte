@@ -15,8 +15,8 @@
 	import DeletePanel from '#lib/components/admin/editor/DeletePanel.svelte';
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
-	import OwnerField from '#lib/components/admin/editor/OwnerField.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
+	import ReviewPanel from '#lib/components/admin/editor/ReviewPanel.svelte';
 	import SegmentedChoice from '#lib/components/admin/editor/SegmentedChoice.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -122,6 +122,7 @@
 		tier: m.admin_tier(),
 		groupIds: m.admin_document_groups(),
 		ownerStaffId: m.admin_owner(),
+		reviewIntervalDays: m.admin_review_interval(),
 		...translatedLabels(data.locales, { title: m.admin_title(), summary: m.admin_summary() })
 	});
 
@@ -417,15 +418,6 @@
 						<p class="text-sm text-danger">{m.admin_error_missing_group()}</p>
 					{/if}
 				</fieldset>
-
-				<OwnerField
-					owners={data.owners}
-					value={data.document.ownerStaffId}
-					{formId}
-					testId="document-owner"
-					hint={data.mailOff ? null : m.admin_owner_expiry_hint()}
-					refused={form?.field === 'ownerStaffId'}
-				/>
 			</div>
 		</Panel>
 
@@ -449,6 +441,17 @@
 				{/if}
 			</div>
 		</Panel>
+
+		<ReviewPanel
+			item={data.document}
+			owners={data.owners}
+			{formId}
+			testId="document"
+			ownerHint={data.mailOff ? null : m.admin_owner_expiry_hint()}
+			locale={data.locale}
+			{dirty}
+			{form}
+		/>
 
 		<AddressPanel url={data.address} value={data.document.slug} {form} {published} {formId} />
 

@@ -1,9 +1,22 @@
 const DAY_MS = 86_400_000;
 
+export type Freshness = 'never_reviewed' | 'fresh' | 'due' | 'stale';
+
+export function reviewFreshness(
+	reviewedAt: Date | null,
+	intervalDays: number,
+	now: Date
+): Freshness {
+	if (!reviewedAt) return 'never_reviewed';
+	const age = now.getTime() - reviewedAt.getTime();
+	const interval = intervalDays * DAY_MS;
+	return age <= 0.8 * interval ? 'fresh' : age <= interval ? 'due' : 'stale';
+}
+
 export interface AnswerState {
 	accepted: number;
 	offered: number;
-	freshness: 'never_reviewed' | 'fresh' | 'due' | 'stale';
+	freshness: Freshness;
 	detail: 'thin' | 'ok' | 'long';
 	references: number;
 	changedSinceReview: boolean;
@@ -28,15 +41,7 @@ export interface AnswerStateInput {
 export function answerState(input: AnswerStateInput): AnswerState {
 	const offered = input.accepted + input.edited + input.rejectedAnswer;
 
-	let freshness: AnswerState['freshness'];
-	if (!input.reviewedAt) {
-		freshness = 'never_reviewed';
-	} else {
-		const age = input.now.getTime() - input.reviewedAt.getTime();
-		const interval = input.reviewIntervalDays * DAY_MS;
-		freshness = age <= 0.8 * interval ? 'fresh' : age <= interval ? 'due' : 'stale';
-	}
-
+	const freshness = reviewFreshness(input.reviewedAt, input.reviewIntervalDays, input.now);
 	const detail = input.answerLength < 80 ? 'thin' : input.answerLength > 2000 ? 'long' : 'ok';
 
 	const changedSinceReview =
