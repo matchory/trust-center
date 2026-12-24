@@ -28,8 +28,8 @@ export const PUT: RequestHandler = (event) =>
 export const PATCH: RequestHandler = (event) =>
 	scim(event, async (actor) => {
 		const body = await readJson(event.request);
-		const row = await patchScimGroup(getDb(), event.params.id, body, actor, roleGroups());
-		return scimResponse(toGroupResource(row, getConfig().baseUrl));
+		await patchScimGroup(getDb(), event.params.id, body, actor, roleGroups());
+		return scimResponse(null, 204);
 	});
 
 export const DELETE: RequestHandler = (event) =>

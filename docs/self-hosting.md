@@ -2446,6 +2446,9 @@ groups are stored and give nobody a role.
   until your IdP has sent the change.
 - **The last administrator can be removed.** The deployment is not locked: put
   someone in the administrators' group at your IdP and let them sign in.
+- **Set `SCIM_ENABLED=false` if you stop provisioning.** The groups that arrived
+  last stay stored, and while SCIM is on, they go on capping the roles of their
+  members at sign-in, even with every secret revoked.
 
 Because SCIM can raise a role, `OIDC_USERNAME_CLAIM` must be a name that people
 **cannot change themselves** at your IdP. Someone who could take a colleague's

@@ -140,7 +140,7 @@ test('a change of SCIM groups reaches a live session, and leaving the last one e
 			headers,
 			data: { schemas: [PATCH_SCHEMA], Operations: [operation] }
 		});
-		expect(response.status()).toBe(200);
+		expect(response.status()).toBe(204);
 	};
 
 	const account = `approver9${randomUUID().replace(/\D/g, '').slice(0, 8)}`;

@@ -322,9 +322,8 @@ export async function patchScimGroup(
 	body: unknown,
 	actor: ScimActor,
 	groups: RoleGroups
-): Promise<ScimGroupRow> {
-	const row = await change(db, id, actor, groups, (current) => applyGroupPatch(current!, body));
-	return row!;
+): Promise<void> {
+	await change(db, id, actor, groups, (current) => applyGroupPatch(current!, body));
 }
 
 export async function deleteScimGroup(
