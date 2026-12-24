@@ -4,6 +4,8 @@ import { EXPIRING_SOON_DAYS, EXPIRY_REMINDER_DAYS, fileValidity, utcDay } from '
 import { languageName, localizePath } from '../../i18n/locale';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
+import { publishedCertification } from './certifications';
+import { publishedDocument } from './documents';
 import {
 	certification,
 	document,
@@ -54,7 +56,7 @@ export async function listExpiringContent(
 			})
 			.from(certification)
 			.leftJoin(staffUser, eq(staffUser.id, certification.ownerStaffId))
-			.where(and(certification.published, lte(certification.validUntil, horizon))),
+			.where(and(publishedCertification(), lte(certification.validUntil, horizon))),
 		db
 			.select({
 				id: documentFile.id,
@@ -76,7 +78,7 @@ export async function listExpiringContent(
 			.leftJoin(staffUser, eq(staffUser.id, document.ownerStaffId))
 			.where(
 				and(
-					eq(document.status, 'published'),
+					publishedDocument(),
 					documentFile.isCurrent,
 					inArray(documentFile.locale, [...options.locales]),
 					lte(documentFile.validUntil, horizon)
