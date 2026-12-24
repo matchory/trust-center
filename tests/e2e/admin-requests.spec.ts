@@ -158,8 +158,12 @@ test('the request an erasure closed offers no decision, and says why', async ({ 
 	await expect(page.getByTestId('decision-erased')).toContainText('has been erased');
 	await expect(page.getByTestId('decision-approve')).toHaveCount(0);
 	await expect(page.getByTestId('request-detail-status')).toHaveText('Closed, data erased');
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Erased requester');
 	await gotoAdmin(page, '/en/admin/requests?segment=decided');
 	await expect(page.getByTestId(`request-status-${requestId}`)).toHaveText('Closed, data erased');
+	await expect(
+		page.getByTestId(`request-${requestId}`).getByRole('link', { name: 'Erased requester' })
+	).toHaveCount(2);
 	const csv = await page.request.get('/en/admin/requests/export?segment=decided');
 	expect((await csv.text()).split('\r\n').find((line) => line.includes(requestId))).toContain(
 		'"closed"'
@@ -190,6 +194,32 @@ test('an approver grants a group and a term in days', async ({ page }) => {
 	const days = (grant!.expiresAt!.getTime() - Date.now()) / (24 * 60 * 60 * 1000);
 	expect(days).toBeGreaterThan(13);
 	expect(days).toBeLessThanOrEqual(14);
+});
+
+test('a refused approval keeps the scope and term that were chosen, not the ones asked for', async ({
+	page
+}) => {
+	const { requestId } = await pendingRequest();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
+	await page.getByTestId('decision-document-triage-fixture-b').uncheck();
+	await page.getByTestId('decision-tier-request').check();
+	await page.getByTestId('decision-verdict-approve').check();
+	await page.getByTestId('decision-term-days').fill('7');
+
+	await db.update(document).set({ status: 'draft' }).where(eq(document.id, docA));
+	try {
+		await page.getByTestId('decision-approve').click();
+		await expect(page.getByTestId('decision-error')).toBeVisible();
+	} finally {
+		await db.update(document).set({ status: 'published' }).where(eq(document.id, docA));
+	}
+
+	await expect(page.getByTestId('decision-verdict-approve')).toBeChecked();
+	await expect(page.getByTestId('decision-document-triage-fixture-b')).not.toBeChecked();
+	await expect(page.getByTestId('decision-tier-request')).toBeChecked();
+	await expect(page.getByTestId('decision-term-days')).toHaveValue('7');
 });
 
 test('a denial records a reason, mints no grant, and mails the requester', async ({ page }) => {

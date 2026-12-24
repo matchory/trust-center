@@ -17,6 +17,7 @@
 		defaultLocale,
 		asked = new Set(),
 		askedTiers = [],
+		picked = null,
 		blockedTier = null,
 		blockedBy = undefined,
 		tiersNote
@@ -34,6 +35,12 @@
 		defaultLocale: string;
 		asked?: ReadonlySet<string>;
 		askedTiers?: readonly ScopeTier[];
+		/** What a refused submit had chosen: it takes the place of what was asked for. */
+		picked?: {
+			documentIds: readonly string[];
+			tiers: readonly string[];
+			groupIds: readonly string[];
+		} | null;
 		blockedTier?: ScopeTier | null;
 		/** The id of the element that says why `blockedTier` cannot be chosen. */
 		blockedBy?: string;
@@ -58,7 +65,7 @@
 				name="documentIds"
 				value={doc.id}
 				data-testid="{prefix}-document-{doc.slug}"
-				checked={asked.has(doc.id)}
+				checked={picked ? picked.documentIds.includes(doc.id) : asked.has(doc.id)}
 				title={doc.title}
 			>
 				<Badge>{tierLabel(doc.tier, 'list')}</Badge>
@@ -83,7 +90,7 @@
 					name="tiers"
 					value={tier}
 					data-testid="{prefix}-tier-{tier}"
-					checked={askedTiers.includes(tier)}
+					checked={tier !== blockedTier && (picked?.tiers ?? askedTiers).includes(tier)}
 					disabled={tier === blockedTier}
 					aria-describedby={tier === blockedTier ? blockedBy : undefined}
 					title={scopeTierLabel(tier)}
@@ -106,6 +113,7 @@
 					<OptionCard
 						name="groupIds"
 						value={group.id}
+						checked={picked?.groupIds.includes(group.id)}
 						data-testid="{prefix}-group-{group.slug}"
 						title={nameOf(group.names, locale, defaultLocale) ?? group.slug}
 						hint={m.admin_scope_document_count({ count: group.documentCount })}

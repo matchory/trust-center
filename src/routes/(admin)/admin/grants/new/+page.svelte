@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -19,6 +20,9 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// Once, and only from a post without JavaScript: an enhanced refusal leaves the fields alone.
+	const sent = untrack(() => form?.sent);
 
 	let addresses = $state<string[]>([]);
 	let selected = $state<string | null>(null);
@@ -215,7 +219,7 @@
 			<Field label={m.admin_invite_locale()}>
 				<Select data-testid="invite-locale" name="locale">
 					{#each data.locales as locale (locale)}
-						<option value={locale} selected={locale === data.defaultLocale}>
+						<option value={locale} selected={locale === (sent?.locale || data.defaultLocale)}>
 							{endonym(locale)}
 						</option>
 					{/each}
@@ -233,6 +237,7 @@
 				groups={data.groups}
 				locale={data.locale}
 				defaultLocale={data.defaultLocale}
+				picked={sent}
 				blockedTier={data.noDefaultAgreement ? 'nda' : null}
 				blockedBy="invite-no-default"
 			>
@@ -264,7 +269,7 @@
 					min="1"
 					max="3650"
 					name="termDays"
-					value={data.defaultTermDays}
+					value={sent?.termDays || data.defaultTermDays}
 					data-testid="invite-term-days"
 					class="w-full"
 				/>

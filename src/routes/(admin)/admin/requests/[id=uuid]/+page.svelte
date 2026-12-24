@@ -39,7 +39,7 @@
 	const waived = new SvelteSet<string>();
 
 	let termOverride: number | null = $state(null);
-	let termDays = $derived(termOverride ?? data.defaultTermDays);
+	let termDays = $derived(termOverride ?? form?.termDays ?? data.defaultTermDays);
 
 	let outstanding = $derived(requirements.filter((row) => !waived.has(row.id)).length);
 	let resolvedExpiry = $derived(
@@ -177,6 +177,7 @@
 							defaultLocale={data.defaultLocale}
 							{asked}
 							askedTiers={data.request.tiers}
+							picked={form?.scope}
 						/>
 
 						<fieldset class="grid gap-2">
