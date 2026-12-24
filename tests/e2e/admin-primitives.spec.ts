@@ -167,7 +167,8 @@ test('a wide table scrolls to its last column in German at 900px', async ({ page
 	await page.setViewportSize({ width: 900, height: 900 });
 	await gotoAdmin(page, '/de/admin/audit');
 
-	const table = page.getByRole('table');
+	// The chart above the log carries a table of its own, for screen readers.
+	const table = page.locator('main :not(.sr-only) > table');
 	const wrapper = table.locator('xpath=..');
 	expect(await wrapper.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
 
