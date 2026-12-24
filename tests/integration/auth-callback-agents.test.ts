@@ -12,6 +12,18 @@ vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	completeLogin: async () => claims
 }));
 
+let beforeSession: (() => Promise<unknown>) | null = null;
+vi.mock('../../src/lib/server/auth/session', async (original) => {
+	const actual = await original<typeof import('../../src/lib/server/auth/session')>();
+	return {
+		...actual,
+		createStaffSession: async (...args: Parameters<typeof actual.createStaffSession>) => {
+			await beforeSession?.();
+			return actual.createStaffSession(...args);
+		}
+	};
+});
+
 let assertionGrant = true;
 vi.mock('../../src/lib/server/oauth/enterprise', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/oauth/enterprise')>()),
@@ -255,6 +267,48 @@ describe('the sign-in callback and a person’s agents', () => {
 			actorType: 'system',
 			meta: { clientHost: 'agent.example', reason: 'scim_inactive' }
 		});
+	});
+
+	it('a sign-in under way does not outlive a removal from the last group', async () => {
+		const { db, schema } = await dbModules();
+		const { deleteScimGroup } = await import('../../src/lib/server/scim/groups');
+		const who = await person();
+		const [record] = await db
+			.insert(schema.scimUser)
+			.values({ userName: who.username })
+			.returning();
+		const [group] = await db
+			.insert(schema.scimGroup)
+			.values({ displayName: 'trust-center-admins' })
+			.returning();
+		await db.insert(schema.scimGroupMember).values({ groupId: group!.id, scimUserId: record!.id });
+
+		let removal: Promise<void> | undefined;
+		beforeSession = () => {
+			removal = deleteScimGroup(
+				db,
+				group!.id,
+				{ secretId: randomUUID() },
+				{ admin: 'trust-center-admins' }
+			);
+			// It finishes here, or waits for the sign-in.
+			return Promise.race([removal, new Promise((resolve) => setTimeout(resolve, 1000))]);
+		};
+		try {
+			await signIn(who);
+		} finally {
+			beforeSession = null;
+		}
+		await removal;
+
+		const live = await db
+			.select()
+			.from(schema.staffSession)
+			.where(
+				and(eq(schema.staffSession.staffUserId, who.id), isNull(schema.staffSession.revokedAt))
+			);
+		expect(live).toEqual([]);
+		expect((await after(who)).lastLoginAt).toBeNull();
 	});
 
 	it('a sign-in refused for want of a role ends the person’s agents', async () => {

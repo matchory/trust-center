@@ -20,6 +20,7 @@ import {
 	upsertStaffUser
 } from '#lib/server/auth/session.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffUser } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
@@ -210,9 +211,24 @@ export const GET: RequestHandler = async (event) => {
 	// it.
 	const usernameClaim = claims[config.oidc.usernameClaim];
 	const username = typeof usernameClaim === 'string' && usernameClaim !== '' ? usernameClaim : null;
-	const { verdict, role } = await reconcileLogin(db, user.id, username, {
-		claimed,
-		groups: config.scim.enabled ? roleGroups : null
+	const { verdict, role, session } = await db.transaction(async (transaction) => {
+		const tx = transaction as unknown as Db;
+		const login = await reconcileLogin(tx, user.id, username, {
+			claimed,
+			groups: config.scim.enabled ? roleGroups : null
+		});
+		if (login.verdict !== 'allowed' || user.disabledAt !== null) return { ...login, session: null };
+
+		// Under the SCIM record's lock, so a removal from a group ends this session too.
+		await recordStaffLogin(tx, user.id);
+		await revokeAllStaffSessions(tx, user.id);
+		const session = await createStaffSession(tx, {
+			staffUserId: user.id,
+			ttlHours: config.sessionTtlHours,
+			ip,
+			ua
+		});
+		return { ...login, session };
 	});
 	if (verdict !== 'allowed') {
 		if (verdict === 'scim_inactive') {
@@ -230,7 +246,7 @@ export const GET: RequestHandler = async (event) => {
 		fail(verdict === 'missing_username' ? 'no_username' : verdict);
 	}
 
-	if (user.disabledAt !== null) {
+	if (session === null) {
 		await recordEvent(db, {
 			action: 'staff.login.denied',
 			actor: { type: 'staff', id: user.id },
@@ -243,19 +259,6 @@ export const GET: RequestHandler = async (event) => {
 		fail('disabled');
 	}
 
-	// Past every refusal: agents may act for days after this moment.
-	await recordStaffLogin(db, user.id);
-
-	// Before the new session is minted, or it would revoke itself.
-	await revokeAllStaffSessions(db, user.id);
-
-	const { token, expiresAt } = await createStaffSession(db, {
-		staffUserId: user.id,
-		ttlHours: config.sessionTtlHours,
-		ip,
-		ua
-	});
-
 	await recordEvent(db, {
 		action: 'staff.login.succeeded',
 		actor: { type: 'staff', id: user.id },
@@ -266,7 +269,10 @@ export const GET: RequestHandler = async (event) => {
 		meta: { role }
 	});
 
-	cookies.set(SESSION_COOKIE, token, { ...STAFF_COOKIE_OPTIONS, expires: expiresAt });
+	cookies.set(SESSION_COOKIE, session.token, {
+		...STAFF_COOKIE_OPTIONS,
+		expires: session.expiresAt
+	});
 
 	redirect(303, consolePath(returnTo, locals.locale));
 };

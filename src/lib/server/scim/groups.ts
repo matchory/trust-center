@@ -148,11 +148,15 @@ async function change(
 		const wanted = next(current && { ...current, members: new Set(current.members) });
 
 		const before = await rolesFromGroups(tx, groups);
-		const involved = new Set([
-			...before.keys(),
-			...(current?.members ?? []),
-			...(wanted?.members ?? [])
-		]);
+		const decided = await scimDecides(tx, groups);
+		const had = new Set(current?.members);
+		const kept =
+			current?.displayName === wanted?.displayName && current?.externalId === wanted?.externalId;
+		const touched = [...new Set([...had, ...(wanted?.members ?? [])])].filter(
+			(member) => !kept || had.has(member) !== wanted?.members.has(member)
+		);
+		// Everyone while SCIM does not decide, as this change may be the one that completes it.
+		const involved = new Set([...touched, ...(decided ? [] : before.keys())]);
 		// In id order, and before any staff row, as a sign-in locks them.
 		const people =
 			involved.size === 0
@@ -169,7 +173,9 @@ async function change(
 						.for('update');
 
 		const known = new Set(people.map((person) => person.id));
-		const unknown = [...(wanted?.members ?? [])].find((member) => !known.has(member));
+		const unknown = [...(wanted?.members ?? [])].find(
+			(member) => !had.has(member) && !known.has(member)
+		);
 		if (unknown) throw new ScimError(400, 'invalidValue', `no such user: ${unknown}`);
 
 		const row = await write(tx, current, wanted);
@@ -177,16 +183,16 @@ async function change(
 		const after = await rolesFromGroups(tx, groups);
 		const decides = await scimDecides(tx, groups);
 		for (const person of people) {
-			const had = before.get(person.id);
+			const old = before.get(person.id);
 			const has = after.get(person.id);
-			if (!has && !had) continue;
-			if (!decides && had === has) continue;
+			if (!has && !old) continue;
+			if (old === has && (decided || !decides)) continue;
 			// Only a promotion raises: a sign-in may have lowered someone since SCIM last heard of them.
-			const promoted = decides && has !== had && (!had || lowerRole(had, has!) === had);
+			const promoted = decides && has !== old && (!old || lowerRole(old, has!) === old);
 
 			for (const staff of await governedStaff(tx, person)) {
 				// While SCIM does not decide, a change may only take away what these groups gave.
-				if (!decides && (!had || lowerRole(had, staff.role) !== staff.role)) continue;
+				if (!decides && (!old || lowerRole(old, staff.role) !== staff.role)) continue;
 
 				if (!has) await endAccess(tx, staff.id, actor);
 				else await setRole(tx, staff.id, promoted ? has : lowerRole(has, staff.role), actor);
