@@ -89,9 +89,12 @@
 	const sentence = $derived.by(() => {
 		if (answer.tier !== 'public') {
 			const tier = tierLabel(answer.tier, 'list');
-			return answer.published
-				? m.admin_answer_restricted({ tier })
-				: m.admin_answer_unpublished_restricted({ tier });
+			if (answer.published) {
+				return data.showsRestrictedAnswers
+					? m.admin_answer_restricted_shown({ tier })
+					: m.admin_answer_restricted({ tier });
+			}
+			return m.admin_answer_unpublished_restricted({ tier });
 		}
 		if (!categoryNamed(answer.categoryId)) {
 			return answer.published

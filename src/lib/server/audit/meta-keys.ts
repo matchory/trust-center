@@ -58,6 +58,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'requester.sign_in_requested': [],
 	'requester.signed_in': [],
 	'requester.signed_out': [],
+	'requester.answers_viewed': ['answerCount', 'locale', 'tiers'],
 	'requester.purged': ['eventsPseudonymized'],
 
 	// `noteLength`, not the note: it is free text, which could never be redacted here.
@@ -543,6 +544,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'settings.access.response_time_set': ['responseTimeDays'],
 	'settings.access.personal_email_notice_set': ['refusesPersonalEmail'],
+	'settings.access.restricted_answers_set': ['showsRestrictedAnswers'],
 	'settings.agents.review_set': ['review'],
 	'settings.branding.updated': ['changed', 'logoReplaced'],
 

@@ -11,6 +11,7 @@ import { grantDefaultDaysSetting } from './grants';
 import {
 	refusesPersonalEmailSetting,
 	responseTimeSetting,
+	showsRestrictedAnswersSetting,
 	type ResponseTimeDays
 } from './portal-settings';
 import type { Db } from '../db';
@@ -22,6 +23,7 @@ export interface AccessSettings {
 	acceptanceDueDays: number;
 	responseTimeDays: ResponseTimeDays | null;
 	refusesPersonalEmail: boolean;
+	showsRestrictedAnswers: boolean;
 }
 
 export async function getAccessSettings(db: Db): Promise<AccessSettings> {
@@ -31,14 +33,16 @@ export async function getAccessSettings(db: Db): Promise<AccessSettings> {
 		acceptanceScope,
 		acceptanceDueDays,
 		responseTimeDays,
-		refusesPersonalEmail
+		refusesPersonalEmail,
+		showsRestrictedAnswers
 	] = await readSettings(db, [
 		grantDefaultDaysSetting,
 		defaultTemplateSetting,
 		acceptanceScopeSetting,
 		acceptanceDueDaysSetting,
 		responseTimeSetting,
-		refusesPersonalEmailSetting
+		refusesPersonalEmailSetting,
+		showsRestrictedAnswersSetting
 	]);
 
 	return {
@@ -47,7 +51,8 @@ export async function getAccessSettings(db: Db): Promise<AccessSettings> {
 		acceptanceScope,
 		acceptanceDueDays,
 		responseTimeDays,
-		refusesPersonalEmail
+		refusesPersonalEmail,
+		showsRestrictedAnswers
 	};
 }
 
@@ -59,10 +64,12 @@ export async function saveAccessSettings(
 	await db.transaction(async (tx) => {
 		// Two saves must not both read the old value and record the same move twice.
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('settings.access'))`);
-		const [previousResponseTime, previousPersonalEmail] = await readSettings(tx, [
-			responseTimeSetting,
-			refusesPersonalEmailSetting
-		]);
+		const [previousResponseTime, previousPersonalEmail, previousRestrictedAnswers] =
+			await readSettings(tx, [
+				responseTimeSetting,
+				refusesPersonalEmailSetting,
+				showsRestrictedAnswersSetting
+			]);
 
 		await grantDefaultDaysSetting.set(tx, input.grantDefaultDays);
 		await defaultTemplateSetting.set(tx, input.defaultTemplateId);
@@ -103,6 +110,15 @@ export async function saveAccessSettings(
 				...event,
 				action: 'settings.access.personal_email_notice_set',
 				meta: { refusesPersonalEmail: input.refusesPersonalEmail }
+			});
+		}
+
+		if (input.showsRestrictedAnswers !== previousRestrictedAnswers) {
+			await showsRestrictedAnswersSetting.set(tx, input.showsRestrictedAnswers);
+			await recordEvent(tx, {
+				...event,
+				action: 'settings.access.restricted_answers_set',
+				meta: { showsRestrictedAnswers: input.showsRestrictedAnswers }
 			});
 		}
 	});

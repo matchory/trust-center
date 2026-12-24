@@ -3,6 +3,7 @@ import { variantKey } from '#lib/admin/answers.ts';
 import { nameOf, namesFrom } from '#lib/admin/names.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
 import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { showsRestrictedAnswersSetting } from '#lib/server/access/portal-settings.ts';
 import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { dedupeBy } from '#lib/server/collections.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -53,20 +54,23 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const db = getDb();
 	const item = await getAnswerForAdmin(db, params.id, locals.locale);
 	if (!item) error(404, 'Answer not found');
-	const [categories, controls, documents, certifications, owners, history] = await Promise.all([
-		listAnswerCategories(db),
-		listControlsForAdmin(db),
-		listDocumentsForAdmin(db),
-		listCertificationsForAdmin(db),
-		listOwners(db, item.ownerStaffId, { contributors: true }),
-		subjectHistory(db, 'answer', params.id)
-	]);
+	const [categories, controls, documents, certifications, owners, history, showsRestrictedAnswers] =
+		await Promise.all([
+			listAnswerCategories(db),
+			listControlsForAdmin(db),
+			listDocumentsForAdmin(db),
+			listCertificationsForAdmin(db),
+			listOwners(db, item.ownerStaffId, { contributors: true }),
+			subjectHistory(db, 'answer', params.id),
+			showsRestrictedAnswersSetting.get(db)
+		]);
 	const { baseUrl, defaultLocale } = getConfig();
 	const name = (names: Record<string, string>, slug: string) =>
 		nameOf(names, locals.locale, defaultLocale) ?? slug;
 	const portalPath = `${localizePath('/faq', locals.locale)}#question-${item.slug}`;
 	return {
 		answer: item,
+		showsRestrictedAnswers,
 		categories,
 		owners,
 		variantQuestionMax: VARIANT_QUESTION_MAX,

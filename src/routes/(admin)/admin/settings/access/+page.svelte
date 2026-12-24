@@ -154,6 +154,21 @@
 				<span class="text-sm text-ink-muted">{m.admin_access_refuses_personal_email_hint()}</span>
 			</div>
 
+			<div class="grid gap-1">
+				<label class="flex items-center gap-2 text-sm font-medium text-ink">
+					<input
+						type="checkbox"
+						name="showsRestrictedAnswers"
+						data-testid="access-shows-restricted-answers"
+						defaultChecked={data.showsRestrictedAnswers}
+					/>
+					{m.admin_access_shows_restricted_answers()}
+				</label>
+				<span class="text-sm text-ink-muted">
+					{m.admin_access_shows_restricted_answers_hint()}
+				</span>
+			</div>
+
 			{#if form?.saved}
 				<p data-testid="access-saved" class="text-sm text-ok">{m.admin_saved()}</p>
 			{/if}

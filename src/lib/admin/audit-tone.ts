@@ -53,6 +53,7 @@ export const AUDIT_VERB_TONE = {
 
 	downloaded: 'info',
 	generated: 'info',
+	answers_viewed: 'info',
 
 	closed: 'neutral',
 	info_requested: 'neutral',
@@ -72,6 +73,7 @@ export const AUDIT_VERB_TONE = {
 	logo_removed: 'neutral',
 	variant_deleted: 'neutral',
 	response_time_set: 'neutral',
+	restricted_answers_set: 'neutral',
 	review_set: 'neutral',
 	sign_in_requested: 'neutral',
 	signed_out: 'neutral',

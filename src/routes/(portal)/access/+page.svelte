@@ -266,6 +266,30 @@
 	</section>
 {/if}
 
+{#if data.answerCount > 0}
+	<section
+		data-testid="access-answers"
+		aria-labelledby="access-answers-title"
+		class="p-card mt-14 flex flex-wrap items-center gap-x-5 gap-y-3 bg-panel px-[22px] py-[18px]"
+	>
+		<div class="min-w-[min(260px,100%)] flex-1">
+			<h2 id="access-answers-title" class="p-group">{m.portal_access_answers_title()}</h2>
+			<p class="mt-0.5 p-small text-ink-muted">
+				{m.portal_access_answers_count({ count: data.answerCount })}
+			</p>
+		</div>
+		<!-- Opening the page is recorded, so hovering over its link must not load it. -->
+		<a
+			href={localizePath('/access/answers', data.locale)}
+			data-sveltekit-preload-data="off"
+			data-testid="access-answers-open"
+			class="p-link"
+		>
+			{m.portal_access_answers_open()}
+		</a>
+	</section>
+{/if}
+
 {#if data.records.length > 0}
 	<section class="mt-14" aria-labelledby="access-records-title">
 		<h2 id="access-records-title" class="mb-4 p-group">{m.access_records_title()}</h2>

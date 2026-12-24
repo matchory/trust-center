@@ -22,6 +22,7 @@ import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings'
 import { signableAgreements } from '../nda/templates';
 import { getConfig } from '../config';
 import { defineSetting } from '../settings';
+import { answerAccess } from './your-answers';
 import {
 	grantGroups,
 	grantTiers,
@@ -120,6 +121,10 @@ export function grantIsLive(now: Date): SQL {
 	)!;
 }
 
+export function grantIsRunning(): SQL {
+	return and(isNull(accessGrant.revokedAt), gt(accessGrant.expiresAt, sql`now()`))!;
+}
+
 export function grantIsWaiting(): SQL {
 	return and(
 		isNull(accessGrant.expiresAt),
@@ -151,8 +156,7 @@ export async function documentGrantCount(
 /** Tier and status are read now, so an unpublished document stops being downloadable at once. */
 function grantConfersDocument() {
 	return and(
-		isNull(accessGrant.revokedAt),
-		gt(accessGrant.expiresAt, sql`now()`),
+		grantIsRunning(),
 		publishedDocument(),
 		inArray(document.tier, [...PHASE_TIERS]),
 		grantCoversDocument()
@@ -531,6 +535,7 @@ export async function agreementOwed(
 		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
 	);
 	if ([...owed.values()].some((grant) => grant.owed.includes(templateId))) return true;
+	if ((await answerAccess(db, requesterId)).owed === templateId) return true;
 
 	const defaultTemplate = await defaultTemplateSetting.get(db);
 	const open = await db

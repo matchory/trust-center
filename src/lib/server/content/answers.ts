@@ -6,7 +6,8 @@ import {
 	DEFAULT_REVIEW_INTERVAL_DAYS,
 	type AnswerReferenceKind,
 	type AnswerTier,
-	type Framework
+	type Framework,
+	type GatedTier
 } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
@@ -34,6 +35,7 @@ import { lastPosition, positionAfterMove, writeOrder } from './positions';
 export interface PublicAnswer {
 	id: string;
 	slug: string;
+	tier: AnswerTier;
 	question: string;
 	answer: string;
 	translationLocale: string;
@@ -52,20 +54,38 @@ export function publicAnswer() {
 	return and(eq(answer.published, true), eq(answer.tier, 'public'));
 }
 
-export async function listPublicAnswers(
+/** `tiers` are the ones a grant opened: nothing else may decide them. */
+export function restrictedAnswer(tiers: readonly GatedTier[]) {
+	return and(eq(answer.published, true), inArray(answer.tier, [...tiers]));
+}
+
+interface AnswerLocales {
+	locale: string;
+	defaultLocale: string;
+}
+
+export const listPublicAnswers = (db: Db, opts: AnswerLocales) =>
+	listAnswers(db, publicAnswer(), opts);
+
+export const listRestrictedAnswers = (db: Db, tiers: readonly GatedTier[], opts: AnswerLocales) =>
+	listAnswers(db, restrictedAnswer(tiers), opts);
+
+async function listAnswers(
 	db: Db,
-	opts: { locale: string; defaultLocale: string }
+	where: SQL | undefined,
+	opts: AnswerLocales
 ): Promise<PublicAnswerGroup[]> {
 	const rows = await db
 		.select({
 			id: answer.id,
 			slug: answer.slug,
+			tier: answer.tier,
 			categoryId: answer.categoryId,
 			categorySlug: answerCategory.slug
 		})
 		.from(answer)
 		.innerJoin(answerCategory, eq(answerCategory.id, answer.categoryId))
-		.where(publicAnswer())
+		.where(where)
 		.orderBy(
 			asc(answerCategory.position),
 			asc(answerCategory.slug),
@@ -139,6 +159,7 @@ export async function listPublicAnswers(
 			group.answers.push({
 				id: row.id,
 				slug: row.slug,
+				tier: row.tier as AnswerTier,
 				question: question.value,
 				answer: body.value,
 				translationLocale: question.locale,

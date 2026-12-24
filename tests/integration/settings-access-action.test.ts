@@ -40,7 +40,11 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-async function submit(fields: { responseTimeDays: string; refusesPersonalEmail: boolean }) {
+async function submit(fields: {
+	responseTimeDays: string;
+	refusesPersonalEmail: boolean;
+	showsRestrictedAnswers?: boolean;
+}) {
 	const { actions } = await import('../../src/routes/(admin)/admin/settings/access/+page.server');
 	const form = new FormData();
 	form.set('grantDefaultDays', '90');
@@ -49,6 +53,7 @@ async function submit(fields: { responseTimeDays: string; refusesPersonalEmail: 
 	form.set('acceptanceDueDays', '14');
 	form.set('responseTimeDays', fields.responseTimeDays);
 	if (fields.refusesPersonalEmail) form.set('refusesPersonalEmail', 'on');
+	if (fields.showsRestrictedAnswers) form.set('showsRestrictedAnswers', 'on');
 
 	const event = fakeRequestEvent({ params: {}, locals: { staff: { id: staffId } } as never });
 	const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
@@ -57,7 +62,8 @@ async function submit(fields: { responseTimeDays: string; refusesPersonalEmail: 
 
 const SET_ACTIONS = [
 	'settings.access.response_time_set',
-	'settings.access.personal_email_notice_set'
+	'settings.access.personal_email_notice_set',
+	'settings.access.restricted_answers_set'
 ] as const;
 
 async function setEvents() {
@@ -98,6 +104,15 @@ describe('access settings action', () => {
 		expect((await setEvents()).slice(2)).toEqual([
 			{ action: 'settings.access.response_time_set', meta: { responseTimeDays: null } },
 			{ action: 'settings.access.personal_email_notice_set', meta: { refusesPersonalEmail: false } }
+		]);
+
+		const answers = { responseTimeDays: '', refusesPersonalEmail: false };
+		await submit({ ...answers, showsRestrictedAnswers: true });
+		await submit({ ...answers, showsRestrictedAnswers: true });
+		await submit(answers);
+		expect((await setEvents()).slice(4)).toEqual([
+			{ action: 'settings.access.restricted_answers_set', meta: { showsRestrictedAnswers: true } },
+			{ action: 'settings.access.restricted_answers_set', meta: { showsRestrictedAnswers: false } }
 		]);
 	});
 });

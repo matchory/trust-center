@@ -165,6 +165,7 @@ describe('llms.txt', () => {
 						{
 							id: 'a',
 							slug: 'keys',
+							tier: 'public',
 							question: 'Who holds the keys?',
 							answer: 'We do:\n- in Frankfurt\n\n# Always',
 							translationLocale: 'en',

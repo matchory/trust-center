@@ -13,6 +13,8 @@
 	"admin_acceptance_scope_person": "Jede Person stimmt selbst zu",
 	"admin_access_refuses_personal_email": "Im Anfrageformular darauf hinweisen, dass private E-Mail-Adressen nicht zugelassen sind",
 	"admin_access_refuses_personal_email_hint": "Zeigt nur den Hinweis; abgelehnt werden solche Adressen erst durch eine Zugangsregel.",
+	"admin_access_shows_restricted_answers": "Nicht öffentliche Antworten Personen mit Zugang zeigen",
+	"admin_access_shows_restricted_answers_hint": "Veröffentlichte Antworten einer nicht öffentlichen Stufe erscheinen dann unter „Ihre Dokumente“ für alle, deren Zugang die ganze Stufe umfasst, NDA-Antworten erst, wenn der Standardvereinbarung zugestimmt oder auf sie verzichtet wurde. Prüfen Sie zuerst die vorhandenen Antworten: Sie erscheinen sofort.",
 	"admin_access_response_time": "Übliche Antwortzeit",
 	"admin_access_response_time_hint": "Erscheint auf der Anfrageseite.",
 	"admin_access_response_time_invalid": "Wählen Sie eine der angebotenen Antwortzeiten.",
@@ -1501,7 +1503,8 @@
 	"admin_answer_partly_shown": "Veröffentlicht, aber auf der FAQ-Seite nur auf {languages} gezeigt. Auf {language} geschrieben, erscheint sie in jeder Sprache.",
 	"admin_answer_not_shown": "Veröffentlicht, aber auf der FAQ-Seite nicht gezeigt, weil Frage und Antwort fehlen. Auf {language} geschrieben, erscheint sie in jeder Sprache.",
 	"admin_answer_not_shown_category": "Veröffentlicht, aber auf der FAQ-Seite nicht gezeigt, weil ihre Kategorie keinen Namen hat.",
-	"admin_answer_restricted": "Veröffentlicht auf der Stufe „{tier}“. Das Portal zeigt sie nirgends: Sie ist für Fragebögen an Personen gedacht, die Zugang zu dieser Stufe haben.",
+	"admin_answer_restricted": "Veröffentlicht auf der Stufe „{tier}“. Das Portal zeigt sie nicht, weil nicht öffentliche Antworten in den Zugangseinstellungen ausgeblendet sind.",
+	"admin_answer_restricted_shown": "Veröffentlicht auf der Stufe „{tier}“. Auf der FAQ-Seite steht sie nicht. Lesen können sie Personen, deren Zugang die ganze Stufe umfasst, sobald eine dafür nötige Vereinbarung erfüllt ist.",
 	"admin_answer_unpublished": "Nicht veröffentlicht. Veröffentlicht steht sie auf der FAQ-Seite des Portals.",
 	"admin_answer_unpublished_partly": "Nicht veröffentlicht. Veröffentlicht zeigt die FAQ-Seite sie nur auf {languages}; auf {language} geschrieben, erscheint sie in jeder Sprache.",
 	"admin_answer_unpublished_untranslated": "Nicht veröffentlicht. Auch veröffentlicht zeigt die FAQ-Seite sie erst mit Frage und Antwort; auf {language} geschrieben, erscheint sie in jeder Sprache.",
@@ -1989,6 +1992,8 @@
 	"audit_sentence_service_call_refused": "{actor} versuchte einen Aufruf und wurde abgewiesen",
 	"audit_sentence_sign_in_requested": "{actor} forderte einen Anmeldelink an",
 	"audit_sentence_signed_in": "{actor} meldete sich an",
+	"audit_sentence_answers_viewed": "{actor} öffnete die Seite mit nicht öffentlichen Antworten",
+	"audit_sentence_restricted_answers_set": "{actor} änderte, ob nicht öffentliche Antworten gezeigt werden",
 	"audit_sentence_signed_out": "{actor} meldete sich ab",
 	"audit_sentence_submitted": "{actor} reichte {subject} ein",
 	"audit_sentence_succeeded": "{actor} meldete sich an",
@@ -2392,6 +2397,19 @@
 	"pending_update_publish": "{item} am {date} veröffentlichen; ab dann kann er im Portal erscheinen, und wer „{kind}“ abonniert hat, erhält dazu möglicherweise eine E-Mail",
 	"pending_update_withdraw": "{item} aus dem Portal zurückziehen",
 	"pending_withdraw": "{item} zurückziehen",
+	"portal_access_answers_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 nicht öffentliche Antwort",
+				"countPlural=other": "{count} nicht öffentliche Antworten"
+			}
+		}
+	],
+	"portal_access_answers_lead": "Diese Antworten sind nicht öffentlich. Sie können sie lesen, weil Ihr Zugang sie umfasst.",
+	"portal_access_answers_open": "Antworten lesen",
+	"portal_access_answers_title": "Ihre Antworten",
 	"portal_access_col_status": "Status",
 	"portal_access_confirmed": "Ihre E-Mail-Adresse ist bestätigt.",
 	"portal_access_download_all": "Alle herunterladen",
