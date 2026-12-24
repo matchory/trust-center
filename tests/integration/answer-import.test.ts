@@ -288,7 +288,8 @@ describe('answers.import', () => {
 				if (tries === 100) throw new Error('the import never waited on the held slug');
 				const waiting = (await db.execute(sql`
 					SELECT 1 FROM pg_stat_activity
-					WHERE wait_event_type = 'Lock' AND query ILIKE 'insert into "answer"%'
+					WHERE wait_event_type = 'Lock' AND datname = current_database()
+						AND query ILIKE 'insert into "answer"%'
 				`)) as unknown as unknown[];
 				if (waiting.length > 0) break;
 				await new Promise((resolve) => setTimeout(resolve, 50));
