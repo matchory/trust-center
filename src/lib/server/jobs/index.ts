@@ -2,6 +2,7 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import { getConfig } from '../config';
 import { getBranding } from '../content/branding';
 import { hasGatedDocuments } from '../content/documents';
+import { sendContentExpiryReminders } from '../content/expiry';
 import { getDb } from '../db/instance';
 import {
 	announceStartedGrant,
@@ -198,6 +199,14 @@ export const JOBS: readonly Job[] = [
 				baseUrl: config.baseUrl,
 				linkTtlMinutes: config.magicLinkTtlMinutes
 			});
+		}
+	},
+	{
+		name: 'content:remind',
+		everyMs: 6 * 60 * 60 * 1000,
+		run: async (db) => {
+			const { locales, defaultLocale, baseUrl } = getConfig();
+			await sendContentExpiryReminders(db, { locales, defaultLocale, baseUrl });
 		}
 	},
 	{

@@ -75,6 +75,7 @@ function updateInput(current: AdminCertification, overrides: Record<string, unkn
 		issuer: current.issuer,
 		published: false,
 		certificateDocumentId: null,
+		ownerStaffId: null,
 		validFrom: null,
 		validUntil: null,
 		...overrides
@@ -97,6 +98,39 @@ describe('certification operations', () => {
 			actorId: id,
 			meta: { slug: created.slug, name: 'SOC 2', framework: 'SOC 2' }
 		});
+	});
+
+	it('an agent changes the owner of a published one at once, beside its text', async () => {
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const created = await newCertification(inConsole(id));
+		const live = (await run(
+			'certifications.update',
+			inConsole(id),
+			updateInput(created, { published: true })
+		)) as AdminCertification;
+
+		const edited = await run(
+			'certifications.update',
+			agent,
+			updateInput(live, { published: true, ownerStaffId: id })
+		);
+		expect(edited).toMatchObject({ published: true, ownerStaffId: id });
+		expect((await events('certification.published', created.id)).at(-1)).toMatchObject({
+			meta: { ownerStaffId: id }
+		});
+	});
+
+	it('an owner who does not exist is refused by field', async () => {
+		const id = await people.person();
+		const created = await newCertification(inConsole(id));
+		await expect(
+			run(
+				'certifications.update',
+				inConsole(id),
+				updateInput(created, { ownerStaffId: randomUUID() })
+			)
+		).rejects.toMatchObject({ field: 'ownerStaffId' });
 	});
 
 	it('update writes certification.updated with the console meta', async () => {

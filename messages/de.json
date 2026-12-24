@@ -1212,6 +1212,16 @@
 	"admin_overview_grants_net": "{net} in den letzten 30 Tagen",
 	"admin_overview_item_agent_pending": "{host} wartet auf Ihre Bestätigung: {description}.",
 	"admin_overview_item_blocked": "Niemand kann „{name}“ zustimmen, weil sich keine Fassung davon anzeigen lässt.",
+	"admin_overview_item_content": [
+		{
+			"declarations": ["input count", "input days", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} veröffentlichtes Zertifikat oder Dokument ist abgelaufen oder läuft innerhalb von {days} Tagen ab.",
+				"countPlural=other": "{count} veröffentlichte Zertifikate oder Dokumente sind abgelaufen oder laufen innerhalb von {days} Tagen ab."
+			}
+		}
+	],
 	"admin_overview_item_expiring": "Die Freigabe für {name} läuft am {date} ab.",
 	"admin_overview_item_mail_off": "Es werden keine E-Mails verschickt, weil SMTP_URL nicht gesetzt ist. Anfragende können keine Anfrage bestätigen und keine Einladung öffnen.",
 	"admin_overview_item_sink": "Audit-Log-Einträge seit {date} sind noch nicht im Archiv.",
@@ -1292,8 +1302,9 @@
 	"admin_priority": "Priorität",
 	"admin_priority_hint": "Niedrigere Zahlen werden zuerst geprüft. Bei Gleichstand gewinnt die genauere Domain.",
 	"admin_publish": "Veröffentlichen",
-	"admin_answer_owner": "Verantwortlich",
-	"admin_answer_no_owner": "Niemand",
+	"admin_owner_expiry_hint": "Erhält 60, 30 und 7 Tage vor Ablauf der Gültigkeit und nach dem Ablauf eine E-Mail. Ohne verantwortliche Person erhalten sie die Admins.",
+	"admin_owner": "Verantwortlich",
+	"admin_no_owner": "Niemand",
 	"admin_answer_review_interval": "Prüfintervall (Tage)",
 	"admin_answer_review_interval_hint": "1 bis 1095. Ohne Angabe {days} Tage.",
 	"admin_answer_variants": "Andere Formulierungen",
@@ -1349,6 +1360,12 @@
 	],
 	"admin_answer_state_thin": "kurze Antwort",
 	"admin_answer_state_long": "lange Antwort",
+	"admin_attention_expiring_title": "Abgelaufen oder bald ablaufend",
+	"admin_attention_expiring_hint": "Veröffentlichte Zertifikate und aktuelle Dateien, die abgelaufen sind oder innerhalb von {days} Tagen ablaufen, die frühesten zuerst. Sie stehen hier, bis sie erneuert, ersetzt oder nicht mehr veröffentlicht sind.",
+	"admin_attention_expiring_empty_title": "Nichts läuft bald ab",
+	"admin_attention_expiring_empty": "Kein veröffentlichtes Zertifikat oder Dokument ist abgelaufen oder läuft innerhalb von {days} Tagen ab.",
+	"admin_attention_certification": "Zertifikat",
+	"admin_attention_document": "Dokument, {language}",
 	"admin_attention": "Handlungsbedarf",
 	"admin_attention_answers_title": "Antworten",
 	"admin_attention_answers_hint": "Bis zu 50, die dringendsten zuerst: Prüfung fehlt oder ist fällig, kurze Antwort, keine Verweise, oft abgelehnt.",
@@ -1838,6 +1855,7 @@
 			}
 		}
 	],
+	"audit_detail_valid_until": "gültig bis {date}",
 	"audit_detail_version": "Version {version}",
 	"audit_reason_code_exchange_failed": "die Anmeldung beim Identitätsanbieter ließ sich nicht abschließen",
 	"audit_reason_code_expired": "der Code war abgelaufen",
@@ -1904,6 +1922,8 @@
 	"audit_sentence_disabled": "{actor} deaktivierte {subject}",
 	"audit_sentence_downloaded": "{actor} lud {subject} herunter",
 	"audit_sentence_enabled": "{actor} aktivierte {subject}",
+	"audit_sentence_expired": "{subject} ist abgelaufen",
+	"audit_sentence_expiring": "{subject} läuft bald ab",
 	"audit_sentence_failed": "{actor} bestätigte {subject}, die Ausführung schlug fehl",
 	"audit_sentence_generated": "{actor} erzeugte {subject}",
 	"audit_sentence_info_requested": "{actor} beantwortete {subject} mit einer Rückfrage",
@@ -2175,6 +2195,9 @@
 	"mail_request_question_subject": "Eine Frage zu Ihrer Dokumentenanfrage",
 	"mail_sign_in_body": "Über diesen Link öffnen Sie Ihre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
 	"mail_sign_in_subject": "Ihr Anmeldelink",
+	"mail_expired_on": "Abgelaufen am {date}",
+	"mail_staff_content_expiring_body": "Diese Einträge im Trust Center sind abgelaufen oder laufen bald ab:\n\n{items}\n\nAlles, was abgelaufen ist oder bald abläuft:\n{url}",
+	"mail_staff_content_expiring_subject": "Trust Center: Inhalte abgelaufen oder bald ablaufend",
 	"mail_staff_new_request_body": "Eine neue Anfrage wartet auf Ihre Prüfung:\n{url}",
 	"mail_staff_new_request_subject": "Neue Anfrage im Trust Center",
 	"mail_subscription_already_body": "Diese Adresse hat Neuigkeiten bereits abonniert. Wir haben nichts geändert.\n\nThemen ändern oder abbestellen:\n{url}",

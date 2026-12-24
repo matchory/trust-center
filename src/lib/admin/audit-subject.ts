@@ -1,3 +1,4 @@
+import { formatDay } from '#lib/format.ts';
 import { languageName } from '#lib/i18n/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -66,6 +67,8 @@ export const AUDIT_VERB_SENTENCE = {
 	disabled: m.audit_sentence_disabled,
 	downloaded: m.audit_sentence_downloaded,
 	enabled: m.audit_sentence_enabled,
+	expiring: m.audit_sentence_expiring,
+	expired: m.audit_sentence_expired,
 	failed: m.audit_sentence_failed,
 	generated: m.audit_sentence_generated,
 	info_requested: m.audit_sentence_info_requested,
@@ -306,6 +309,14 @@ export const DETAIL = {
 		render: (value: unknown, options?: MessageLocale) =>
 			m.audit_detail_topic_count({ count: countOf(value) }, options)
 	},
+	validUntil: {
+		metaKey: 'validUntil',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_valid_until(
+				{ date: formatDay(new Date(String(value)), options?.locale ?? getLocale()) },
+				options
+			)
+	},
 	version: {
 		metaKey: 'version',
 		render: (value: unknown, options?: MessageLocale) =>
@@ -498,6 +509,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.archived': { kind: 'document', name: lookup },
 	'document.unpublished': { kind: 'document', name: lookup },
 	'document.deleted': { kind: 'document', name: nameOnly },
+	'document.expiring': { kind: 'document_file', name: lookup, detail: 'validUntil' },
+	'document.expired': { kind: 'document_file', name: lookup, detail: 'validUntil' },
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
@@ -540,6 +553,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'answer.deleted': { kind: 'answer', name: nameOnly },
 	'answer.reordered': { kind: 'answer_category', name: nameOnly },
 
+	'certification.expiring': { kind: 'certification', name: named, detail: 'validUntil' },
+	'certification.expired': { kind: 'certification', name: named, detail: 'validUntil' },
 	'certification.created': { kind: 'certification', name: named },
 	'certification.updated': { kind: 'certification', name: named },
 	'certification.published': { kind: 'certification', name: named },

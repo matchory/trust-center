@@ -15,6 +15,7 @@
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import FrameworkRefs from '#lib/components/admin/editor/FrameworkRefs.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
+	import OwnerField from '#lib/components/admin/editor/OwnerField.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
 	import ReferencePicker from '#lib/components/admin/editor/ReferencePicker.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
@@ -118,7 +119,7 @@
 		slug: m.admin_slug(),
 		categoryId: m.admin_category(),
 		tier: m.admin_tier(),
-		ownerStaffId: m.admin_answer_owner(),
+		ownerStaffId: m.admin_owner(),
 		reviewIntervalDays: m.admin_answer_review_interval(),
 		reference: m.admin_answer_references(),
 		framework: m.admin_answer_framework_refs(),
@@ -319,21 +320,13 @@
 					</Select>
 				</Field>
 
-				<Field
-					label={m.admin_answer_owner()}
-					error={form?.field === 'ownerStaffId' ? m.admin_error_missing_owner() : null}
-				>
-					<Select data-testid="answer-owner" name="ownerStaffId" form={formId} class="w-full">
-						<option value="" selected={answer.ownerStaffId === null}>
-							{m.admin_answer_no_owner()}
-						</option>
-						{#each data.owners as owner (owner.id)}
-							<option value={owner.id} selected={owner.id === answer.ownerStaffId}>
-								{owner.name}
-							</option>
-						{/each}
-					</Select>
-				</Field>
+				<OwnerField
+					owners={data.owners}
+					value={answer.ownerStaffId}
+					{formId}
+					testId="answer-owner"
+					refused={form?.field === 'ownerStaffId'}
+				/>
 
 				<Field
 					label={m.admin_answer_review_interval()}

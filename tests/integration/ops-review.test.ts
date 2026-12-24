@@ -343,6 +343,7 @@ const CASES: Case[] = [
 					'framework',
 					'issuer',
 					'certificateDocumentId',
+					'ownerStaffId',
 					'validFrom',
 					'validUntil'
 				]),
@@ -360,6 +361,7 @@ const CASES: Case[] = [
 					'issuer',
 					'published',
 					'certificateDocumentId',
+					'ownerStaffId',
 					'validFrom'
 				]),
 				expectedUpdatedAt: item.updatedAt,

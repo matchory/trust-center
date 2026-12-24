@@ -10,6 +10,7 @@ import {
 	listCertificationsForAdmin,
 	reorderCertifications,
 	setCertificationTranslation,
+	touchCertification,
 	updateCertification,
 	type AdminCertification
 } from '../../content/certifications';
@@ -56,6 +57,7 @@ const certificationAdmin = z.object({
 	validFrom: z.string().nullable(),
 	validUntil: z.string().nullable(),
 	certificateDocumentId: z.string().nullable(),
+	ownerStaffId: z.string().nullable(),
 	published: z.boolean(),
 	position: z.number(),
 	translations: z.array(z.object({ locale: z.string(), scope: z.string() })),
@@ -98,6 +100,7 @@ const REVIEWED = {
 	validFrom: m.pending_field_valid_from,
 	validUntil: m.pending_field_valid_until
 } as const;
+const DESCRIBED = { ...REVIEWED, ownerStaffId: m.pending_field_owner } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -186,13 +189,14 @@ export const updateCertificationOp = defineOperation({
 	name: 'certifications.update',
 	title: 'Update certification',
 	summary:
-		"Change a certification's slug, framework, issuer (null for none), published flag, certificate document and validity dates (YYYY-MM-DD, null for none). The order is certifications.reorder's. When an admin has put certifications under review, any change to a published one waits for your person.",
+		"Change a certification's slug, framework, issuer (null for none), published flag, certificate document, validity dates (YYYY-MM-DD, null for none) and owner (the staff member reminded before it expires, null for nobody). The order is certifications.reorder's. When an admin has put certifications under review, any change to a published one but its owner waits for your person.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
-		certification_certificate_document_id_document_id_fk: 'certificateDocumentId'
+		certification_certificate_document_id_document_id_fk: 'certificateDocumentId',
+		certification_owner_staff_id_staff_user_id_fk: 'ownerStaffId'
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -202,6 +206,7 @@ export const updateCertificationOp = defineOperation({
 		issuer: optionalText(SHORT_TEXT_MAX),
 		published: z.boolean(),
 		certificateDocumentId: z.string().uuid().nullable(),
+		ownerStaffId: z.string().uuid().nullable(),
 		validFrom: optionalDate,
 		validUntil: optionalDate
 	}),
@@ -214,6 +219,7 @@ export const updateCertificationOp = defineOperation({
 				issuer: certification.issuer,
 				published: certification.published,
 				certificateDocumentId: certification.certificateDocumentId,
+				ownerStaffId: certification.ownerStaffId,
 				validFrom: certification.validFrom,
 				validUntil: certification.validUntil,
 				updatedAt: certification.updatedAt
@@ -232,7 +238,15 @@ export const updateCertificationOp = defineOperation({
 	agent: (input, current) =>
 		publishOnly(input, current, {
 			published: (row) => row.published,
-			compare: ['slug', 'framework', 'issuer', 'certificateDocumentId', 'validFrom', 'validUntil'],
+			compare: [
+				'slug',
+				'framework',
+				'issuer',
+				'certificateDocumentId',
+				'ownerStaffId',
+				'validFrom',
+				'validUntil'
+			],
 			field: 'published'
 		}),
 	review: {
@@ -243,7 +257,7 @@ export const updateCertificationOp = defineOperation({
 		current && input.published === current.published
 			? reviewedChange(
 					m.pending_item_certification_published({ label: current.label }, { locale }),
-					changesOf(input, current, REVIEWED, ['certificateDocumentId'], locale),
+					changesOf(input, current, DESCRIBED, ['certificateDocumentId', 'ownerStaffId'], locale),
 					locale
 				)
 			: (input.published ? m.pending_publish : m.pending_withdraw)(
@@ -261,6 +275,7 @@ export const updateCertificationOp = defineOperation({
 			issuer: input.issuer,
 			published: input.published,
 			certificateDocumentId: input.certificateDocumentId,
+			ownerStaffId: input.ownerStaffId,
 			validFrom: toDate(input.validFrom),
 			validUntil: toDate(input.validUntil)
 		};
@@ -312,7 +327,7 @@ export const setCertificationTranslations = defineOperation({
 	run: async (ctx, input) => {
 		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
-		await updateCertification(ctx.db, input.id, {});
+		await touchCertification(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('certification'),
 			...audited(ctx, input.id),
@@ -452,7 +467,7 @@ export const deleteCertificationTranslationOp = deleteTranslationOperation({
 	label: (_ctx, row) => quoted(row.framework, row.slug),
 	item: m.pending_item_certification_published,
 	auditName: frameworkOf,
-	touch: (db, id) => updateCertification(db, id, {}),
+	touch: touchCertification,
 	shape: (ctx, id) => adminShape(ctx.db, id)
 });
 

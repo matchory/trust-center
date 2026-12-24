@@ -18,6 +18,7 @@ export const MAIL_TEMPLATES = [
 	'grant_expiring',
 	'acceptance_expiring',
 	'staff_new_request',
+	'staff_content_expiring',
 	'nda_record',
 	'subscription_confirm',
 	'subscription_notice',
@@ -37,9 +38,21 @@ export interface MailNoticeItem {
 	fallbackLocale?: string;
 }
 
+export interface MailExpiryItem {
+	title: string;
+	url: string;
+	/** A day, `YYYY-MM-DD`. */
+	validUntil: string;
+	expired: boolean;
+}
+
 export type MailPayload = Record<
 	string,
-	string | number | readonly MailAttachment[] | readonly MailNoticeItem[]
+	| string
+	| number
+	| readonly MailAttachment[]
+	| readonly MailNoticeItem[]
+	| readonly MailExpiryItem[]
 >;
 
 /** Resolved when a mail is sent, not queued, so a rename reaches mail still waiting. */
@@ -52,7 +65,7 @@ export interface MailContext {
 }
 
 const EXTERNAL: ReadonlySet<MailTemplate> = new Set(
-	MAIL_TEMPLATES.filter((id) => id !== 'staff_new_request')
+	MAIL_TEMPLATES.filter((id) => !id.startsWith('staff_'))
 );
 
 function mailDay(value: unknown, locale: string): string {
@@ -197,6 +210,18 @@ function renderBody(
 				subject: m.mail_staff_new_request_subject({}, options),
 				text: m.mail_staff_new_request_body({ url }, options)
 			};
+		case 'staff_content_expiring': {
+			const items = (payload.items ?? []) as readonly MailExpiryItem[];
+			const lines = items.map(({ title, url, validUntil, expired }) => {
+				const date = mailDay(validUntil, options.locale);
+				const state = (expired ? m.mail_expired_on : m.documents_valid_until)({ date }, options);
+				return `${title}\n${state}\n${url}`;
+			});
+			return {
+				subject: m.mail_staff_content_expiring_subject({}, options),
+				text: m.mail_staff_content_expiring_body({ items: lines.join('\n\n'), url }, options)
+			};
+		}
 		case 'nda_record':
 			return {
 				subject: m.mail_nda_record_subject({ agreement }, options),

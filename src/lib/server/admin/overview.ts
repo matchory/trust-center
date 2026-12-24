@@ -6,6 +6,7 @@ import { grantStartedAt } from '../access/grants';
 import { openRequestSummary } from '../access/queue';
 import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
+import { listExpiringContent } from '../content/expiry';
 import { accessGrant } from '../db/schema';
 import { getConfig } from '../config';
 import { surfaceOpen } from '../http/agent-surface';
@@ -110,7 +111,7 @@ export async function overviewSnapshot(
 	const nowText = sql`${now.toISOString()}::timestamptz`;
 	const sinceText = sql`${since.toISOString()}::timestamptz`;
 
-	const [waiting, grants, expiring, blocked, backlog, published, untranslated, pending] =
+	const [waiting, grants, expiring, blocked, backlog, published, untranslated, pending, content] =
 		await Promise.all([
 			openRequestSummary(db),
 			// `::int`, because `int8` arrives as a string.
@@ -138,7 +139,12 @@ export async function overviewSnapshot(
 			// With both agent switches off `/admin/agents` is a 404, so there is nothing to link to.
 			options.staffId && surfaceOpen('either', getConfig())
 				? listPendingActions(db, { staffId: options.staffId, now, locale: options.locale })
-				: []
+				: [],
+			listExpiringContent(db, {
+				locales: options.locales,
+				defaultLocale: getConfig().defaultLocale,
+				now
+			})
 		]);
 
 	const row = grants[0];
@@ -164,7 +170,8 @@ export async function overviewSnapshot(
 			expiring,
 			backlog,
 			mailOff: !getConfig().mail.smtpUrl,
-			pending
+			pending,
+			content
 		}),
 		portal: {
 			lastPublishedAt: published,

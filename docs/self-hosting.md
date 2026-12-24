@@ -470,7 +470,7 @@ Take a database backup before upgrading. Migrations are not reversible.
 
 ## 7a. Background jobs
 
-The server runs ten jobs in-process on a timer. There is nothing to install and
+The server runs eleven jobs in-process on a timer. There is nothing to install and
 no scheduler to configure. Each runs first a minute after the server starts, or
 after its interval if that is shorter, and then on its interval.
 
@@ -483,6 +483,7 @@ after its interval if that is shorter, and then on its interval.
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
+| `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, and once it has expired (see "Content that expires" below). |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
@@ -522,6 +523,29 @@ first, or because it had waited seven days without being sent.
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
 value. For the full wording, ask the mail provider for its log of the message.
+
+### Content that expires
+
+A certificate and a document's file can carry an end date. The console's
+**Needs attention** page lists every published certificate and every current
+file of a published document that has expired or expires within 60 days, and the
+overview shows how many there are. An entry leaves the list when the certificate
+gets a later date, the file is replaced, or the item is no longer published.
+The end date is the last valid day: an item counts as expired from the next day,
+in UTC. Nothing is withdrawn by itself: the portal goes on showing the item,
+marked as expired.
+
+60, 30 and 7 days before the end, and when the item has expired,
+`content:remind` reminds once: it mails the
+item's owner, chosen in its editor, or every admin when it has no owner, or one
+who is disabled or no longer an approver or admin. Items that fall due together
+share one mail. An item that is already inside several of these periods when it
+is first seen is reminded of once, and so is one that has already expired. A new
+end date or a new file starts over.
+
+Each reminder is also an event, `certification.expiring` or `document.expiring`
+before the end and `certification.expired` or `document.expired` after it, which an endpoint can subscribe to (§12). The page and the events work without
+`SMTP_URL`; the mail does not.
 
 ### Update notifications
 
@@ -1433,6 +1457,11 @@ on the total you are actually signing up for.
 Which events belong in your channel is your decision, not this application's;
 you are told what you are choosing rather than quietly given less than you
 asked for.
+
+**`certification.expiring`** and **`document.expiring`** are sent 60, 30 and 7
+days before published content expires (§7a). Their `data` names the item, its end
+date (`validUntil`) and the reminder (`daysBefore`). **`certification.expired`**
+and **`document.expired`** are sent once it has expired, with a `daysBefore` of 0.
 
 **Filters can name any action**, including ones the audit log writes but this
 subsystem has no enricher for. Those still deliver, carrying the audit event's

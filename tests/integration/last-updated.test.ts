@@ -92,7 +92,7 @@ describe('portalLastUpdated', () => {
 				framework: 'ISO/IEC 27001:2022',
 				issuer: 'Example CERT',
 				published: true,
-				updatedAt: at(1)
+				contentChangedAt: at(1)
 			});
 			await insertDocument(tx, 'published', at(3));
 			await insertDocument(tx, 'draft', at(30));
@@ -326,7 +326,7 @@ describe('portalLastUpdated', () => {
 					slug: `last-updated-${crypto.randomUUID()}`,
 					framework: 'ISO/IEC 27001:2022',
 					published: true,
-					updatedAt: at(4)
+					contentChangedAt: at(4)
 				})
 				.returning({ id: certification.id });
 			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
@@ -340,6 +340,58 @@ describe('portalLastUpdated', () => {
 				.insert(certificationTranslation)
 				.values({ certificationId: row!.id, locale: 'en', scope: 'Operations' });
 			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(4));
+		});
+	});
+
+	it('moves with what a certification shows and says, not with its owner', async () => {
+		await inEmptyPortal(async (tx) => {
+			const run = await answerOps(tx);
+			const [row] = await tx
+				.insert(certification)
+				.values({
+					slug: `last-updated-${crypto.randomUUID()}`,
+					framework: 'ISO/IEC 27001:2022',
+					published: true,
+					contentChangedAt: at(1)
+				})
+				.returning();
+			await tx
+				.insert(certificationTranslation)
+				.values({ certificationId: row!.id, locale: 'en', scope: 'Operations' });
+			let version = row!.updatedAt.toISOString();
+			const save = async (name: string, input: Record<string, unknown>) => {
+				({ updatedAt: version } = await run(name, {
+					id: row!.id,
+					expectedUpdatedAt: version,
+					...input
+				}));
+			};
+			const fields = {
+				slug: row!.slug,
+				framework: row!.framework,
+				issuer: null,
+				published: true,
+				certificateDocumentId: null,
+				ownerStaffId: await seedStaff(tx),
+				validFrom: null,
+				validUntil: null
+			};
+
+			await save('certifications.update', fields);
+			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));
+
+			await save('certifications.update', { ...fields, validUntil: '2030-01-01' });
+			const dated = await portalLastUpdated(tx, ENABLED);
+			expect(dated!.getTime()).toBeGreaterThan(at(1).getTime());
+
+			await tx
+				.update(certification)
+				.set({ contentChangedAt: at(1) })
+				.where(eq(certification.id, row!.id));
+			await save('certifications.set_translations', {
+				translations: { en: { scope: 'All operations' } }
+			});
+			expect((await portalLastUpdated(tx, ENABLED))!.getTime()).toBeGreaterThan(at(1).getTime());
 		});
 	});
 

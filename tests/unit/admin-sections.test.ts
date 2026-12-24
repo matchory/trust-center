@@ -86,8 +86,8 @@ describe('the admin sections registry', () => {
 		}
 	});
 
-	it('seats twenty-five entries, the Overview, Agents, Library, API clients and Sign-in included', () => {
-		expect(ADMIN_SECTIONS).toHaveLength(25);
+	it('seats twenty-six entries, the Overview, Agents, Library, API clients and Sign-in included', () => {
+		expect(ADMIN_SECTIONS).toHaveLength(26);
 		expect(ADMIN_SECTIONS[0]?.path).toBe('/admin');
 	});
 

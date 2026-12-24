@@ -158,7 +158,7 @@ describe('subscription templates', () => {
 describe('the sender and the links a reader acts on', () => {
 	it('names the organisation in every subject a requester or subscriber reads', () => {
 		for (const id of MAIL_TEMPLATES) {
-			if (id === 'staff_new_request') continue;
+			if (id.startsWith('staff_')) continue;
 			for (const locale of ['de', 'en'] as const) {
 				expect(render(id, locale, SAMPLE).subject, `${id}/${locale}`).toContain('Acme Test');
 			}
@@ -169,6 +169,27 @@ describe('the sender and the links a reader acts on', () => {
 		const mail = render('sign_in', 'de', SAMPLE);
 		expect(mail.text.endsWith('\n\n-- \nAcme Test\nhttps://trust.example/de')).toBe(true);
 		expect(render('staff_new_request', 'en', SAMPLE).text).not.toContain('-- \n');
+	});
+
+	it('lists what expires with its day and its editor', () => {
+		const items = [
+			{
+				title: 'ISO 27001',
+				url: 'https://trust.example/c/1',
+				validUntil: '2027-03-01',
+				expired: false
+			},
+			{
+				title: 'Pentest',
+				url: 'https://trust.example/d/2',
+				validUntil: '2027-04-01',
+				expired: true
+			}
+		];
+		const { text } = render('staff_content_expiring', 'en', { ...SAMPLE, items });
+		expect(text).toContain(
+			'ISO 27001\nValid until Mar 1, 2027\nhttps://trust.example/c/1\n\nPentest\nExpired on Apr 1, 2027\nhttps://trust.example/d/2'
+		);
 	});
 
 	it('links the expiry reminder to the request form', () => {

@@ -89,6 +89,7 @@ const documentAdmin = z.object({
 		z.object({ locale: z.string(), title: z.string(), summary: z.string().nullable() })
 	),
 	groupIds: z.array(z.string()),
+	ownerStaffId: z.string().nullable(),
 	// Never the storage key.
 	files: z.array(
 		z.object({
@@ -151,6 +152,7 @@ const REVIEWED = {
 	categoryId: m.pending_field_category,
 	groupIds: m.pending_field_access_groups
 } as const;
+const DESCRIBED = { ...REVIEWED, ownerStaffId: m.pending_field_owner } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -243,21 +245,23 @@ const updateInput = z.object({
 	slug: slugField,
 	categoryId: z.string().uuid(),
 	tier: z.enum(DOCUMENT_TIERS),
-	groupIds: idListField
+	groupIds: idListField,
+	ownerStaffId: z.string().uuid().nullable()
 });
 
 export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier and access groups (the full list; one left out is removed). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one waits.",
+		"Change a document's slug, category, tier, access groups (the full list; one left out is removed) and owner (the staff member reminded before its file expires, null for nobody). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one but its owner waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
 		document_category_id_document_category_id_fk: 'categoryId',
-		document_group_group_id_access_group_id_fk: 'groupIds'
+		document_group_group_id_access_group_id_fk: 'groupIds',
+		document_owner_staff_id_staff_user_id_fk: 'ownerStaffId'
 	},
 	input: updateInput,
 	output: documentAdmin,
@@ -269,6 +273,7 @@ export const updateDocumentOp = defineOperation({
 				categoryId: document.categoryId,
 				tier: document.tier,
 				status: document.status,
+				ownerStaffId: document.ownerStaffId,
 				updatedAt: document.updatedAt
 			})
 			.from(document)
@@ -292,6 +297,7 @@ export const updateDocumentOp = defineOperation({
 			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
 			categoryId: row.categoryId,
 			tier: row.tier,
+			ownerStaffId: row.ownerStaffId,
 			updatedAt: row.updatedAt,
 			groupIds: await documentGroupIds(ctx.db, input.id),
 			askedGroups: [...groupByKey(asked, (row) => row.id).values()].map((rows) => ({
@@ -311,6 +317,7 @@ export const updateDocumentOp = defineOperation({
 		const unchanged =
 			input.slug === current.slug &&
 			input.categoryId === current.categoryId &&
+			input.ownerStaffId === current.ownerStaffId &&
 			(tierChanges ? sameSet(input.groupIds, current.groupIds) : true);
 		if (!unchanged) {
 			throw new OpError('invalid', {
@@ -334,7 +341,7 @@ export const updateDocumentOp = defineOperation({
 		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
 			return reviewedChange(
 				item,
-				changesOf(input, current, REVIEWED, ['categoryId', 'groupIds'], locale),
+				changesOf(input, current, DESCRIBED, ['categoryId', 'groupIds', 'ownerStaffId'], locale),
 				locale
 			);
 		}
@@ -348,8 +355,8 @@ export const updateDocumentOp = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const { slug, categoryId, tier, groupIds } = input;
-		await updateDocument(ctx.db, input.id, { slug, categoryId, tier });
+		const { slug, categoryId, tier, groupIds, ownerStaffId } = input;
+		await updateDocument(ctx.db, input.id, { slug, categoryId, tier, ownerStaffId });
 		await setDocumentGroups(ctx.db, input.id, groupIds);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -361,6 +368,7 @@ export const updateDocumentOp = defineOperation({
 				categoryId,
 				tier,
 				groupIds,
+				ownerStaffId,
 				...ctx.confirmation
 			}
 		});

@@ -4,6 +4,7 @@ import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
+import { contentDate } from './content-date';
 import {
 	certification,
 	document,
@@ -281,6 +282,7 @@ export interface AdminDocumentFile {
 }
 
 export interface AdminDocument extends AdminDocumentRow {
+	ownerStaffId: string | null;
 	translations: { locale: string; title: string; summary: string | null }[];
 	files: AdminDocumentFile[];
 }
@@ -357,6 +359,7 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 		status: row.status as DocumentStatus,
 		position: row.position,
 		pinPosition: row.pinPosition,
+		ownerStaffId: row.ownerStaffId,
 		updatedAt: row.updatedAt,
 		titles: Object.fromEntries(translations.map((t) => [t.locale, t.title])),
 		translations: translations.map((t) => ({
@@ -395,27 +398,21 @@ export async function updateDocument(
 		categoryId: string;
 		tier: DocumentTier;
 		status: DocumentStatus;
+		ownerStaffId: string | null;
 	}>
 ): Promise<boolean> {
 	const now = new Date();
-	const visible = (
-		[
-			[document.slug, input.slug],
-			[document.categoryId, input.categoryId],
-			[document.tier, input.tier],
-			[document.status, input.status]
-		] as const
-	)
-		.filter(([, value]) => value !== undefined)
-		.map(([column, value]) => sql`${column} IS DISTINCT FROM ${sql.param(value, column)}`);
 	const changed = await db
 		.update(document)
 		.set({
 			...input,
 			updatedAt: now,
-			...(visible.length > 0 && {
-				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, document.contentChangedAt)} ELSE ${document.contentChangedAt} END`
-			}),
+			contentChangedAt: contentDate(document.contentChangedAt, now, [
+				[document.slug, input.slug],
+				[document.categoryId, input.categoryId],
+				[document.tier, input.tier],
+				[document.status, input.status]
+			]),
 			...(input.categoryId !== undefined && {
 				position: positionAfterMove(document.position, document.categoryId, input.categoryId)
 			})
