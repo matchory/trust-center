@@ -54,6 +54,24 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'The shared category operations, one `type` per kind: answer-categories.ts, document-categories.ts and control-groups.ts.'
 	},
 	{
+		file: 'src/lib/server/ops/content/translation-removal.ts',
+		expr: '`${spec.action}.translation_removed`',
+		actions: [
+			'control.translation_removed',
+			'answer.translation_removed',
+			'document.translation_removed',
+			'certification.translation_removed',
+			'subprocessor.translation_removed',
+			'posture.translation_removed',
+			'update.translation_removed',
+			'nda_template.translation_removed',
+			'control_group.translation_removed',
+			'document_category.translation_removed',
+			'answer_category.translation_removed'
+		],
+		note: 'The shared removal of one locale’s texts, one `action` per content type.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: "resolveMetaAction('control', meta, (data) => data.published)",
 		actions: ['control.updated', 'control.published'],
@@ -182,6 +200,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		expr: 'ctx.confirmation',
 		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/translation-removal.ts',
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
+		note: 'Set only when a person confirmed an agent’s pending action.'
 	},
 	{
 		file: 'src/lib/server/ops/content/certifications.ts',

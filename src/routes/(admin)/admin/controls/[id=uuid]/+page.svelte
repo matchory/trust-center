@@ -3,7 +3,7 @@
 	import { nameOf } from '#lib/admin/names.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { readableSentence } from '#lib/admin/publishing.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -101,6 +101,7 @@
 	meta={nameOf(data.group.names, data.locale, data.defaultLocale) ?? data.group.slug}
 	portalHref={data.portalHref}
 	{formId}
+	removeTranslation
 	action="?/save"
 	version={data.control.updatedAt}
 	{fieldLabels}
@@ -112,6 +113,7 @@
 			locales={data.locales}
 			initial={data.locale}
 			refused={form}
+			removal={removalOf(formId, data.breadcrumb)}
 			completeness={(locale) => completeness(translationFor(locale), ['title'])}
 		>
 			{#snippet children(locale)}

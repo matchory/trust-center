@@ -22,6 +22,7 @@ export const listAnswerCategoriesOp = ops.list;
 export const createAnswerCategoryOp = ops.create;
 export const updateAnswerCategoryOp = ops.update;
 export const reorderAnswerCategoriesOp = ops.reorder;
+export const deleteAnswerCategoryTranslationOp = ops.removeTranslation;
 export const deleteAnswerCategoryOp = ops.delete;
 
 export const ANSWER_CATEGORY_OPERATIONS = [
@@ -29,5 +30,6 @@ export const ANSWER_CATEGORY_OPERATIONS = [
 	createAnswerCategoryOp,
 	updateAnswerCategoryOp,
 	reorderAnswerCategoriesOp,
+	deleteAnswerCategoryTranslationOp,
 	deleteAnswerCategoryOp
 ];

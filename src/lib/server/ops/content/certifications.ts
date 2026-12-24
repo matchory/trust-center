@@ -20,7 +20,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -46,6 +46,7 @@ import {
 	withIsoUpdatedAt,
 	listed
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const certificationAdmin = z.object({
 	id: z.string(),
@@ -280,7 +281,7 @@ export const updateCertificationOp = defineOperation({
 export const setCertificationTranslations = defineOperation({
 	name: 'certifications.set_translations',
 	title: 'Set certification translations',
-	summary: `Write a certification's scope (required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put certifications under review, a change to a published one waits for your person.`,
+	summary: `Write a certification's scope (required) per locale. A locale left out is unchanged. ${notRemovable('certifications')} When an admin has put certifications under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -437,6 +438,24 @@ export const reorderCertificationsOp = defineOperation({
 	}
 });
 
+export const deleteCertificationTranslationOp = deleteTranslationOperation({
+	name: 'certifications.delete_translation',
+	title: 'Remove certification translation',
+	summary: removalSummary("a certification's scope", 'On a published certification it'),
+	role: 'approver',
+	table: certification,
+	owner: certificationTranslation.certificationId,
+	action: 'certification',
+	subjectType: 'certification',
+	output: certificationAdmin,
+	published: (_ctx, row) => row.published,
+	label: (_ctx, row) => quoted(row.framework, row.slug),
+	item: m.pending_item_certification_published,
+	auditName: frameworkOf,
+	touch: (db, id) => updateCertification(db, id, {}),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const CERTIFICATION_OPERATIONS = [
 	listCertifications,
 	getCertification,
@@ -444,5 +463,6 @@ export const CERTIFICATION_OPERATIONS = [
 	updateCertificationOp,
 	reorderCertificationsOp,
 	setCertificationTranslations,
+	deleteCertificationTranslationOp,
 	deleteCertificationOp
 ];

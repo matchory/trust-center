@@ -187,6 +187,30 @@ test.describe('admin document groups', () => {
 		}
 	});
 
+	test('a name in one language is removed from its tab once confirmed', async ({ page }) => {
+		const { db, close } = createDb(process.env.DATABASE_URL!);
+		const fx = await openFull(page, db);
+		try {
+			await page.getByTestId('locale-tab-en').click();
+			await openConfirm(page, 'remove-translation-en');
+			expect((await getGroup(db, fx.groupId))!.names).toHaveProperty('en');
+
+			await submitAndWait(page, 'remove-translation-en-confirm', '?/removeTranslation');
+			await expect(page.getByTestId('locale-tab-en')).toContainText('leer');
+			await expect(page.getByTestId('group-name-en')).toHaveValue('');
+			const group = (await getGroup(db, fx.groupId))!;
+			expect(group.names).toEqual({ de: `N de ${fx.suffix}` });
+			expect(group.descriptions).toEqual({ de: `D de ${fx.suffix}` });
+
+			await page.getByTestId('group-name-en').fill(`Again ${fx.suffix}`);
+			await saveKeepingForm(page);
+			expect((await getGroup(db, fx.groupId))!.names.en).toBe(`Again ${fx.suffix}`);
+		} finally {
+			await fx.cleanUp();
+			await close();
+		}
+	});
+
 	test('what is edited while a save runs stays, and is not taken for saved', async ({ page }) => {
 		const { db, close } = createDb(process.env.DATABASE_URL!);
 		const fx = await openFull(page, db);

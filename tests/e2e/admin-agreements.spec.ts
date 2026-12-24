@@ -561,6 +561,31 @@ test('emptying a saved text is refused on the text, in its own language', async 
 	await expect(page.getByTestId('preview-en')).toContainText('Agreement');
 });
 
+test('a draft’s text in one language is removed from its tab once confirmed', async ({ page }) => {
+	const url = await draftVersion(page);
+	await gotoAdmin(page, url);
+	await fillBody(page, 'de', '# Vertrag');
+	await fillBody(page, 'en', '# Agreement');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await gotoAdmin(page, url);
+
+	await page.getByTestId('locale-tab-en').click();
+	expect(await openConfirm(page, 'remove-translation-en')).toBe(
+		'Den Text dieser Fassung auf Englisch entfernen? Eine Fassung lässt sich nur mit einem Text in jeder Sprache veröffentlichen. Das lässt sich nicht rückgängig machen.'
+	);
+	await submitAndWait(page, 'remove-translation-en-confirm', '?/removeTranslation');
+
+	await expect(page.getByTestId('locale-tab-en')).toContainText('leer');
+	await expect(page.getByTestId('body-en')).toHaveValue('');
+	await expect(page.getByTestId('body-en-editor').locator('.ProseMirror')).toHaveText('');
+	await expect(page.getByTestId('save-bar')).toHaveCount(0);
+
+	await gotoAdmin(page, url);
+	await expect(page.getByTestId('body-de')).toHaveValue('# Vertrag');
+	await page.getByTestId('locale-tab-en').click();
+	await expect(page.getByTestId('body-en')).toHaveValue('');
+});
+
 test('reports a node the server refuses, which the editor cannot show', async ({ page }) => {
 	await gotoAdmin(page, await draftVersion(page));
 

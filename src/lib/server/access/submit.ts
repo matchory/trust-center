@@ -6,6 +6,7 @@ import { accessRequest, accessRequestDocument, document, documentTranslation } f
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { enqueueEmail } from '../mail/queue';
 import { allInScope, honouredTiers, PHASE_TIERS, setRequestTiers } from './scope';
+import type { ScopeTier } from '#lib/access-types.ts';
 import type { Db } from '../db';
 
 export class RequestRejected extends Error {}
@@ -14,7 +15,7 @@ export interface RequestableDocument {
 	id: string;
 	slug: string;
 	title: string;
-	requiresAgreement: boolean;
+	tier: ScopeTier;
 }
 
 export async function requestableDocuments(db: Db, locale: string): Promise<RequestableDocument[]> {
@@ -37,7 +38,7 @@ export async function requestableDocuments(db: Db, locale: string): Promise<Requ
 		id: row.id,
 		slug: row.slug,
 		title: row.title ?? row.slug,
-		requiresAgreement: row.tier === 'nda'
+		tier: row.tier as ScopeTier
 	}));
 }
 

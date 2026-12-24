@@ -570,6 +570,25 @@ test.describe('document editor on the shell', () => {
 		}
 	});
 
+	test('a category offers to remove a name in any language but the default', async ({ page }) => {
+		const fx = await seededDocument();
+		try {
+			await setCategoryTranslation(fx.db, fx.otherId, 'en', { name: `Other ${fx.tag}` });
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/documents/categories/${fx.otherId}`);
+
+			await expect(page.getByTestId('category-name-de')).toHaveValue(`Andere ${fx.tag}`);
+			await expect(page.getByTestId('remove-translation-de')).toHaveCount(0);
+			await page.getByTestId('locale-tab-en').click();
+			await openConfirm(page, 'remove-translation-en');
+			await submitAndWait(page, 'remove-translation-en-confirm', '?/removeTranslation');
+			await expect(page.getByTestId('locale-tab-en')).toContainText('leer');
+			await expect(page.getByTestId('category-name-en')).toHaveValue('');
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('the rail says what each state means, and files wait for unsaved changes', async ({
 		page
 	}) => {

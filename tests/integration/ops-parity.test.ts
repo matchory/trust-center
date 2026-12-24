@@ -151,9 +151,9 @@ describe('operations parity', () => {
 		const names = [...actions.matchAll(/^\t(\w+): /gm)]
 			.map((match) => match[1])
 			.filter((name) => !handWritten.includes(name!));
-		const wrapped = [...actions.matchAll(/^\t(\w+): (?:formAction|saveAction)\(/gm)].map(
-			(match) => match[1]
-		);
+		const wrapped = [
+			...actions.matchAll(/^\t(\w+): (?:formAction|saveAction|removeTranslationAction)\(/gm)
+		].map((match) => match[1]);
 		expect(names.length).toBeGreaterThan(0);
 		expect(wrapped).toEqual(names);
 		if (uploads.length > 0) expect(source).toMatch(/runConsoleOperation\(/);

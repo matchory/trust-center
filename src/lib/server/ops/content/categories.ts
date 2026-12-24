@@ -12,7 +12,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import type { ReviewType } from '../review';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	auditName,
 	createSlug,
 	expectedUpdatedAt,
@@ -32,6 +32,7 @@ import {
 	withIsoUpdatedAt,
 	listed
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 export interface CategoryKind {
 	/** Permanent. */
@@ -162,7 +163,7 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. ${NOT_REMOVABLE} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
+		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. ${notRemovable(kind.plural)} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',
@@ -325,5 +326,48 @@ export function categoryOperations(kind: CategoryKind) {
 		}
 	});
 
-	return { list, create, update, reorder, delete: remove };
+	const removeTranslation = deleteTranslationOperation({
+		name: `${kind.plural}.delete_translation`,
+		title: `Remove ${kind.noun} translation`,
+		summary: `${removalSummary(
+			`a ${kind.noun}'s name${kind.description ? ' and description' : ''}`,
+			`On a ${kind.short} that holds published ${kind.holds.word} it`
+		)}${kind.requireDefaultName ? ' The name in the default locale cannot be removed.' : ''}`,
+		role: 'approver',
+		table: store.table,
+		owner: store.key,
+		action: kind.type,
+		subjectType: kind.type,
+		output: shape,
+		published: async (ctx, row) => {
+			const [held] = await ctx.db
+				.select({ id: kind.holds.column })
+				.from(kind.holds.column.table)
+				.where(and(eq(kind.holds.column, row.id), kind.review.published))
+				.limit(1);
+			return !!held;
+		},
+		label: async (ctx, row) =>
+			named(
+				await namesOf(ctx.db, store.key, store.translations.name, row.id),
+				ctx.locale,
+				row.slug
+			),
+		item: kind.sentences.item,
+		auditName: async (db, id) =>
+			auditName(await namesOf(db, store.key, store.translations.name, id)),
+		touch: (db, id) => store.update(db, id, {}),
+		shape: (ctx, id) => adminShape(ctx.db, id),
+		...(kind.requireDefaultName && {
+			refuse: (locale: string) => {
+				if (locale !== getConfig().defaultLocale) return;
+				throw new OpError('precondition', {
+					field: 'locale',
+					detail: 'a name in the default locale is required'
+				});
+			}
+		})
+	});
+
+	return { list, create, update, reorder, removeTranslation, delete: remove };
 }
