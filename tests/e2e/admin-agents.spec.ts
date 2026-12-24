@@ -151,6 +151,13 @@ test("the setup banner asks which agent, then shows that agent's steps with the 
 	await setup.getByTestId('agents-setup-back').click();
 	await setup.getByTestId('agents-setup-copilot').click();
 	await expect(setup.getByTestId('agents-setup-steps').getByRole('listitem')).toHaveCount(5);
+	await expect(setup.getByTestId('agents-setup-steps')).toContainText(
+		'Enter the token address as the refresh URL too.'
+	);
+
+	await setup.getByTestId('agents-setup-back').click();
+	await setup.getByTestId('agents-setup-other').click();
+	await expect(setup).toContainText('an administrator registers a client');
 });
 
 test('a person sees their grants (host, since, last used) and revokes one', async ({ page }) => {

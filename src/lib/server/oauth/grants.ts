@@ -144,7 +144,7 @@ function revocationStrength(
 }
 
 // The person first, as every path that creates a grant locks: a concurrent grant is seen here or
-// comes after the refusal.
+// comes after the refusal. Grants in `id` order, as ending a registered client's locks them.
 export async function revokeStaffGrants(
 	db: Db,
 	input: { staffId: string; reason: string; byScimSecretId?: string }
@@ -158,7 +158,8 @@ export async function revokeStaffGrants(
 		const live = await tx
 			.select({ id: oauthGrant.id })
 			.from(oauthGrant)
-			.where(and(eq(oauthGrant.staffUserId, input.staffId), isNull(oauthGrant.revokedAt)));
+			.where(and(eq(oauthGrant.staffUserId, input.staffId), isNull(oauthGrant.revokedAt)))
+			.orderBy(oauthGrant.id);
 		for (const grant of live) {
 			await revokeGrant(tx as unknown as Db, {
 				grantId: grant.id,

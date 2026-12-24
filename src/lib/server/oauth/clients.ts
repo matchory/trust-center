@@ -229,7 +229,7 @@ export function assertRedirectAllowed(client: ResolvedClient, redirectUri: strin
 	}
 
 	const listed = client.redirectUris.some((uri) => {
-		if (!loopback) return uri === target.href;
+		if (!loopback) return uri === redirectUri;
 		try {
 			const candidate = new URL(uri);
 			return (

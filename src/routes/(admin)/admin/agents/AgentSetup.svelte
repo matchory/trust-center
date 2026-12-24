@@ -83,7 +83,7 @@
 			steps: [
 				{ text: m.admin_agents_setup_copilot_1() },
 				{ text: m.admin_agents_setup_copilot_2(), copy: url },
-				{ text: m.admin_agents_setup_secret_fields(), copy: endpoints },
+				{ text: m.admin_agents_setup_copilot_3(), copy: endpoints },
 				{ text: m.admin_agents_setup_copilot_4() },
 				{ text: m.admin_agents_setup_approve({ agent: 'Copilot Studio' }) }
 			],

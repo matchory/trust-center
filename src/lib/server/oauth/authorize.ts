@@ -2,7 +2,7 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { agentResourceUrl } from '../http/agent-auth';
-import { oauthGrant, oauthToken, staffUser } from '../db/schema';
+import { oauthGrant, oauthRegisteredClient, oauthToken, staffUser } from '../db/schema';
 import type { Role } from '../ops/define';
 import { assertRedirectAllowed, resolveClient, type ResolvedClient } from './clients';
 import { OAuthError, type OAuthErrorCode } from './errors';
@@ -135,6 +135,7 @@ export async function approveAuthorization(
 			.where(eq(staffUser.id, input.staffId))
 			.for('update');
 		if (!person || person.disabledAt !== null) return null;
+		if (request.client.registered) await holdRegisteredClient(tx, request);
 		// Read under the person's lock, which SCIM and a refused sign-in also revoke under.
 		if (await connectionBlocked(tx, { staffId: input.staffId, clientId: request.client.id })) {
 			throw new ConnectionBlocked();
@@ -175,4 +176,21 @@ export async function approveAuthorization(
 			redirectUri: request.redirectUri
 		});
 	});
+}
+
+/** Locked, so ending the client's connections waits for this one and then sees it. */
+async function holdRegisteredClient(tx: Db, request: AuthorizeRequest): Promise<void> {
+	const [client] = await tx
+		.select({ redirectUri: oauthRegisteredClient.redirectUri })
+		.from(oauthRegisteredClient)
+		.where(
+			and(
+				eq(oauthRegisteredClient.clientId, request.client.id),
+				isNull(oauthRegisteredClient.deletedAt)
+			)
+		)
+		.for('share');
+	if (client?.redirectUri !== request.redirectUri) {
+		throw new AuthorizeError('invalid_client', 'the client was changed or deleted', null);
+	}
 }

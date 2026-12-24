@@ -3,9 +3,9 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import { newSecret, safeEqual, tokenDigest } from '../crypto/token';
 import type { Db } from '../db';
-import { oauthClient, oauthGrant, oauthRegisteredClient } from '../db/schema';
+import { oauthClient, oauthGrant, oauthRegisteredClient, staffUser } from '../db/schema';
 import { limiterAddress } from '../http/client-ip';
-import { consumeRateLimit, rateLimitKey } from '../ratelimit';
+import { consumeRateLimit, rateLimitKey, refundRateLimit } from '../ratelimit';
 import { parseBasic } from '../service-principals/client-auth';
 import { OAuthError } from './errors';
 import { revokeGrant } from './grants';
@@ -135,7 +135,9 @@ export async function setClientRedirect(
 ): Promise<boolean> {
 	const now = input.now ?? new Date();
 	const host = hostOf(input.redirectUri);
-	const changed = await db.transaction(async (tx) => {
+	return db.transaction(async (raw) => {
+		const tx = raw as unknown as Db;
+		await lockPerson(tx, input.staffId);
 		const [row] = await tx
 			.select({
 				clientId: oauthRegisteredClient.clientId,
@@ -145,8 +147,8 @@ export async function setClientRedirect(
 			.from(oauthRegisteredClient)
 			.where(and(eq(oauthRegisteredClient.id, input.id), isNull(oauthRegisteredClient.deletedAt)))
 			.for('update');
-		if (!row) return null;
-		if (row.redirectUri === input.redirectUri) return { clientId: row.clientId, moved: false };
+		if (!row) return false;
+		if (row.redirectUri === input.redirectUri) return true;
 
 		await tx
 			.update(oauthRegisteredClient)
@@ -169,30 +171,37 @@ export async function setClientRedirect(
 			ip: input.ip,
 			meta: { name: row.name, clientHost: host }
 		});
-		return { clientId: row.clientId, moved: true };
-	});
-	if (!changed) return false;
-	if (changed.moved) {
-		await revokeClientGrants(db, changed.clientId, {
+		await revokeClientGrants(tx, row.clientId, {
 			staffId: input.staffId,
 			reason: 'client_changed',
 			now
 		});
-	}
-	return true;
+		return true;
+	});
+}
+
+// Before the client's row, as an approval locks: a revocation needs this lock too, and taking it
+// last could deadlock.
+async function lockPerson(tx: Db, staffId: string): Promise<void> {
+	await tx
+		.select({ id: staffUser.id })
+		.from(staffUser)
+		.where(eq(staffUser.id, staffId))
+		.for('key share');
 }
 
 async function revokeClientGrants(
-	db: Db,
+	tx: Db,
 	clientId: string,
 	input: { staffId: string; reason: string; now: Date }
 ): Promise<void> {
-	const grants = await db
+	const grants = await tx
 		.select({ id: oauthGrant.id })
 		.from(oauthGrant)
-		.where(and(eq(oauthGrant.clientId, clientId), isNull(oauthGrant.revokedAt)));
+		.where(and(eq(oauthGrant.clientId, clientId), isNull(oauthGrant.revokedAt)))
+		.orderBy(asc(oauthGrant.id));
 	for (const grant of grants) {
-		await revokeGrant(db, {
+		await revokeGrant(tx, {
 			grantId: grant.id,
 			byStaffId: input.staffId,
 			reason: input.reason,
@@ -236,32 +245,35 @@ export async function deleteRegisteredClient(
 	input: { id: string; staffId: string; ip?: string; now?: Date }
 ): Promise<boolean> {
 	const now = input.now ?? new Date();
-	const [row] = await db
-		.update(oauthRegisteredClient)
-		.set({ deletedAt: now, secretHash: null })
-		.where(and(eq(oauthRegisteredClient.id, input.id), isNull(oauthRegisteredClient.deletedAt)))
-		.returning({ clientId: oauthRegisteredClient.clientId, name: oauthRegisteredClient.name });
-	if (!row) return false;
+	return db.transaction(async (raw) => {
+		const tx = raw as unknown as Db;
+		await lockPerson(tx, input.staffId);
+		const [row] = await tx
+			.update(oauthRegisteredClient)
+			.set({ deletedAt: now, secretHash: null })
+			.where(and(eq(oauthRegisteredClient.id, input.id), isNull(oauthRegisteredClient.deletedAt)))
+			.returning({ clientId: oauthRegisteredClient.clientId, name: oauthRegisteredClient.name });
+		if (!row) return false;
 
-	const [client] = await db
-		.select({ host: oauthClient.host })
-		.from(oauthClient)
-		.where(eq(oauthClient.id, row.clientId));
-	await recordEvent(db, {
-		action: 'oauth_client.deleted',
-		actor: { type: 'staff', id: input.staffId },
-		subjectType: 'oauth_client',
-		subjectId: input.id,
-		ip: input.ip,
-		meta: { name: row.name, clientHost: client!.host }
+		const [client] = await tx
+			.select({ host: oauthClient.host })
+			.from(oauthClient)
+			.where(eq(oauthClient.id, row.clientId));
+		await recordEvent(tx, {
+			action: 'oauth_client.deleted',
+			actor: { type: 'staff', id: input.staffId },
+			subjectType: 'oauth_client',
+			subjectId: input.id,
+			ip: input.ip,
+			meta: { name: row.name, clientHost: client!.host }
+		});
+		await revokeClientGrants(tx, row.clientId, {
+			staffId: input.staffId,
+			reason: 'client_deleted',
+			now
+		});
+		return true;
 	});
-	// After the secret is gone, so no exchange can start a grant this loop has passed.
-	await revokeClientGrants(db, row.clientId, {
-		staffId: input.staffId,
-		reason: 'client_deleted',
-		now
-	});
-	return true;
 }
 
 export interface PresentedClient {
@@ -271,10 +283,14 @@ export interface PresentedClient {
 	ip?: string;
 }
 
-/** The id a token request names, from the body or from HTTP Basic. */
+/**
+ * The id a token request names. HTTP Basic counts only for a registered client: a public one is
+ * named by the body, whatever header it or a proxy sent.
+ */
 export function claimedClientId(input: PresentedClient): string | null {
 	if (input.authorization !== null && /^basic /i.test(input.authorization)) {
-		return parseBasic(input.authorization)?.clientId ?? input.clientId;
+		const named = parseBasic(input.authorization)?.clientId;
+		if (named !== undefined && isRegisteredClientId(named)) return named;
 	}
 	return input.clientId;
 }
@@ -298,14 +314,15 @@ export async function authenticateRegisteredClient(
 	const clientId = basic ? basic.clientId : input.clientId;
 	const secret = basic ? basic.secret : input.clientSecret;
 
-	const keys = [rateLimitKey('rc-auth:ip', limiterAddress(input.ip ?? null))];
-	if (clientId) keys.push(rateLimitKey('rc-auth:client', clientId));
-	const spent = await Promise.all(
-		keys.map((key) =>
-			consumeRateLimit(db, { key, limit: AUTH_LIMIT, windowSeconds: AUTH_WINDOW_S })
-		)
-	);
-	if (spent.some((result) => !result.allowed)) refuse('throttled');
+	// By address only: the client id is in every authorization URL, so a count on it would let
+	// anyone who has seen one lock the client out.
+	const attempts = {
+		key: rateLimitKey('rc-auth:ip', limiterAddress(input.ip ?? null)),
+		windowSeconds: AUTH_WINDOW_S
+	};
+	if (!(await consumeRateLimit(db, { ...attempts, limit: AUTH_LIMIT })).allowed) {
+		refuse('throttled');
+	}
 
 	if (basic === null) refuse('malformed client authentication');
 	if (!clientId || !secret) refuse('no client secret');
@@ -321,5 +338,6 @@ export async function authenticateRegisteredClient(
 	// Compared even for an unknown client, so the answer takes as long either way.
 	const matches = safeEqual(tokenDigest(secret), row?.secretHash ?? tokenDigest(''));
 	if (!row?.secretHash || !matches) refuse('wrong client secret');
+	await refundRateLimit(db, { ...attempts, cost: 1 });
 	return clientId;
 }

@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RequestEvent } from '@sveltejs/kit';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
 import { dbModules } from '../helpers/ops';
@@ -112,7 +112,12 @@ async function codeFor(clientId: string, overrides: Record<string, string> = {})
 
 let address = 0;
 
-async function token(form: Record<string, string>, headers: Record<string, string> = {}) {
+async function token(
+	form: Record<string, string>,
+	headers: Record<string, string> = {},
+	// An address of its own, so the cases do not share a secret-guessing allowance.
+	ip = `198.51.100.${(address = (address % 250) + 1)}`
+) {
 	const { POST } = await import('../../src/routes/auth/oauth/token/+server');
 	const url = new URL(`${BASE}/auth/oauth/token`);
 	const response = await POST({
@@ -127,8 +132,7 @@ async function token(form: Record<string, string>, headers: Record<string, strin
 		route: { id: null },
 		params: {},
 		setHeaders: () => {},
-		// An address of its own, so the cases do not share a secret-guessing allowance.
-		getClientAddress: () => `198.51.100.${(address = (address % 250) + 1)}`
+		getClientAddress: () => ip
 	} as unknown as RequestEvent as never);
 	return {
 		status: response.status,
@@ -157,7 +161,48 @@ async function refusal(promise: Promise<unknown>) {
 	);
 }
 
+type Database = Awaited<ReturnType<typeof modules>>['db'];
+
+async function backendPid(tx: Database): Promise<number> {
+	const rows = await tx.execute(sql`SELECT pg_backend_pid() AS pid`);
+	return Number((rows as unknown as { pid: number }[])[0]!.pid);
+}
+
+// From another connection than the holder's: a transaction reads `pg_stat_activity` only once.
+async function untilBlockedBy(db: Database, pid: number) {
+	const deadline = Date.now() + 10_000;
+	for (;;) {
+		const rows = (await db.execute(sql`
+			SELECT count(*)::int AS n FROM pg_stat_activity
+			WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`)) as unknown as { n: number }[];
+		if (rows[0]!.n > 0) return;
+		if (Date.now() > deadline) throw new Error('nothing waited on this transaction');
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+}
+
 describe('a registered client at the authorization endpoint', () => {
+	it('is matched on the redirect address as it was registered', async () => {
+		const { db, authorize } = await modules();
+		for (const redirect of [
+			'https://vendor.example',
+			'https://vendor.example:443/cb',
+			'https://Vendor.example/cb'
+		]) {
+			const { clientId } = await register(redirect);
+			const request = await authorize.validateAuthorizeRequest(
+				db,
+				query(clientId, { redirect_uri: redirect })
+			);
+			expect(request.redirectUri).toBe(redirect);
+			expect(
+				await refusal(
+					authorize.validateAuthorizeRequest(db, query(clientId, { redirect_uri: `${redirect}/` }))
+				)
+			).toEqual({ code: 'invalid_request', redirected: false });
+		}
+	});
+
 	it('needs neither PKCE nor a resource, and is given the MCP server', async () => {
 		const { db, authorize } = await modules();
 		const { clientId } = await register();
@@ -294,6 +339,52 @@ describe('a registered client at the token endpoint', () => {
 		).toBe(200);
 	});
 
+	it('renews as often as its people need from one address', async () => {
+		const { clientId, secret } = await register();
+		const { code } = await codeFor(clientId);
+		const ip = '203.0.113.21';
+		let answer = await token(exchange(code), basic(clientId, secret), ip);
+		for (let renewal = 0; renewal < 12; renewal++) {
+			expect(answer.status).toBe(200);
+			answer = await token(
+				{ grant_type: 'refresh_token', refresh_token: answer.body.refresh_token! },
+				basic(clientId, secret),
+				ip
+			);
+		}
+		expect(answer.status).toBe(200);
+	});
+
+	it('leaves a public client named by the body, whatever Basic header comes along', async () => {
+		const answer = await token(
+			{
+				grant_type: 'refresh_token',
+				refresh_token: 'tcr_unknown',
+				client_id: 'https://agent.example/client.json'
+			},
+			basic('proxy-user', 'proxy-password')
+		);
+		expect(answer).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+
+		const { claimedClientId } = (await modules()).registered;
+		const named = (clientId: string, authorization: string) =>
+			claimedClientId({ clientId, authorization, clientSecret: null });
+		const url = 'https://agent.example/client.json';
+		expect(named(url, basic('proxy-user', 'x').authorization)).toBe(url);
+		expect(named(url, basic('tcagent_a', 'x').authorization)).toBe('tcagent_a');
+	});
+
+	it('throttles the address that guesses, and nobody else', async () => {
+		const { clientId, secret } = await register();
+		const { code } = await codeFor(clientId);
+		const guesser = '203.0.113.22';
+		for (let guess = 0; guess < 10; guess++) {
+			await token(exchange(code), basic(clientId, `${secret}${guess}`), guesser);
+		}
+		expect((await token(exchange(code), basic(clientId, secret), guesser)).status).toBe(401);
+		expect((await token(exchange(code), basic(clientId, secret))).status).toBe(200);
+	});
+
 	it('refuses the earlier secret once it is replaced', async () => {
 		const { db, registered } = await modules();
 		const made = await register();
@@ -361,6 +452,83 @@ describe('a registered client and its redirect address', () => {
 		expect(await reason()).toBe('client_changed');
 		expect(await grants.connectionBlocked(db, { staffId, clientId: request.client.id })).toBe(
 			false
+		);
+	});
+});
+
+describe('a registered client changed under a request', () => {
+	it('is not connected by an approval read before its address changed or it was deleted', async () => {
+		const { db, schema, registered, authorize } = await modules();
+		const staffId = await person();
+		const changes = [
+			(id: string) =>
+				registered.setClientRedirect(db, { id, redirectUri: `${REDIRECT}/moved`, staffId }),
+			(id: string) => registered.deleteRegisteredClient(db, { id, staffId })
+		];
+		for (const change of changes) {
+			const made = await register();
+			const request = await authorize.validateAuthorizeRequest(db, query(made.clientId));
+			expect(await change(made.id)).toBe(true);
+			await expect(
+				authorize.approveAuthorization(db, request, { staffId, role: 'approver' })
+			).rejects.toMatchObject({ name: 'AuthorizeError', redirect: null });
+			expect(
+				await db.$count(schema.oauthGrant, eq(schema.oauthGrant.clientId, request.client.id))
+			).toBe(0);
+		}
+	});
+
+	it('waits for an approval under way, and ends the connection it made', async () => {
+		const { db, schema, registered } = await modules();
+		const made = await register();
+		const { staffId, request } = await codeFor(made.clientId);
+		let deletion!: Promise<boolean>;
+		await db.transaction(async (tx) => {
+			await tx
+				.select({ id: schema.staffUser.id })
+				.from(schema.staffUser)
+				.where(eq(schema.staffUser.id, staffId))
+				.for('update');
+			deletion = registered.deleteRegisteredClient(db, { id: made.id, staffId });
+			await untilBlockedBy(db, await backendPid(tx as unknown as typeof db));
+			await tx
+				.select({ id: schema.oauthRegisteredClient.id })
+				.from(schema.oauthRegisteredClient)
+				.where(eq(schema.oauthRegisteredClient.id, made.id))
+				.for('share');
+			await tx.insert(schema.oauthGrant).values({
+				staffUserId: staffId,
+				clientId: request.client.id,
+				clientHost: request.client.host,
+				resource: MCP,
+				consentedRole: 'approver'
+			});
+		});
+		expect(await deletion).toBe(true);
+		const rows = await db
+			.select({ reason: schema.oauthGrant.revokedReason })
+			.from(schema.oauthGrant)
+			.where(eq(schema.oauthGrant.clientId, request.client.id));
+		expect(rows).toEqual([{ reason: 'client_deleted' }, { reason: 'client_deleted' }]);
+	});
+
+	it('keeps its address and its row when its connections cannot be ended', async () => {
+		const { db, registered } = await modules();
+		const made = await register();
+		await codeFor(made.clientId);
+		const nobody = '00000000-0000-4000-8000-000000000000';
+		await expect(
+			registered.setClientRedirect(db, {
+				id: made.id,
+				redirectUri: `${REDIRECT}/moved`,
+				staffId: nobody
+			})
+		).rejects.toThrow();
+		await expect(
+			registered.deleteRegisteredClient(db, { id: made.id, staffId: nobody })
+		).rejects.toThrow();
+		expect(await registered.listRegisteredClients(db)).toContainEqual(
+			expect.objectContaining({ id: made.id, redirectUri: REDIRECT, liveGrants: 1 })
 		);
 	});
 });
