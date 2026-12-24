@@ -34,6 +34,14 @@ test('the sitemap lists no empty section', async ({ request }) => {
 	expect(body).not.toMatch(/\/(subscribe|request)</);
 });
 
+test('llms.txt says that nothing is published, and names no section', async ({ request }) => {
+	const response = await request.get('/en/llms.txt');
+	expect(response.status()).toBe(200);
+	const body = await response.text();
+	expect(body).toContain('Nothing has been published here yet.');
+	expect(body).not.toMatch(/\/(documents|controls|subprocessors|faq|updates|subscribe|request)\b/);
+});
+
 test('an empty portal shows the title and nothing that would have no rows', async ({ page }) => {
 	await page.goto('/en');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Trust Center');

@@ -748,3 +748,59 @@ test.describe('screenshots', { tag: '@shots' }, () => {
 		);
 	});
 });
+
+test.describe('llms.txt', () => {
+	test('is the default language whatever the visitor prefers, cacheable and without a cookie', async ({
+		request
+	}) => {
+		const [plain, english] = await Promise.all(
+			['de', 'en'].map((language) =>
+				request.get('/llms.txt', { headers: { 'accept-language': language }, maxRedirects: 0 })
+			)
+		);
+		expect(plain!.status()).toBe(200);
+		expect(plain!.headers()['content-type']).toBe('text/plain; charset=utf-8');
+		expect(plain!.headers()['cache-control']).toBe(
+			'public, max-age=0, s-maxage=60, must-revalidate'
+		);
+		expect(plain!.headers()['vary'] ?? '').not.toMatch(/accept-language/i);
+		expect(plain!.headers()['set-cookie']).toBeUndefined();
+
+		const body = await plain!.text();
+		expect(await english!.text()).toBe(body);
+		expect(body).toContain('## Dokumente');
+		expect(body).toContain('/en/llms.txt)');
+	});
+
+	test('holds what the public pages hold, in words, and nothing else', async ({
+		request,
+		baseURL
+	}) => {
+		const { documents, answers } = seed!;
+		const body = await (await request.get('/en/llms.txt')).text();
+		for (const heading of ['Documents', 'Security controls', 'Subprocessors', 'FAQ', 'Updates']) {
+			expect(body).toContain(`\n## ${heading}\n`);
+		}
+		expect(body).toContain(`[Download PDF](${baseURL}/api/documents/${documents.public.fileId})`);
+		for (const gated of [documents.request, documents.nda]) {
+			expect(body).toContain(`[Request access](${baseURL}/en/request?document=${gated.id})`);
+			expect(body).not.toContain(gated.fileId);
+		}
+		expect(body).toContain(`#question-${answers.publicSlugs[0]}`);
+		expect(body).not.toContain('Who is on call for incidents?');
+		expect(body).toContain('In place.');
+		expect(body).not.toMatch(/\b(in_progress|implemented|undefined|null)\b/);
+	});
+
+	test('leaves out a document that is a draft', async ({ request }) => {
+		const { id, slug } = seed!.documents.request;
+		const lists = async () => (await (await request.get('/en/llms.txt')).text()).includes(slug);
+		expect(await lists()).toBe(true);
+		await db.update(documentTable).set({ status: 'draft' }).where(eq(documentTable.id, id));
+		try {
+			expect(await lists()).toBe(false);
+		} finally {
+			await db.update(documentTable).set({ status: 'published' }).where(eq(documentTable.id, id));
+		}
+	});
+});

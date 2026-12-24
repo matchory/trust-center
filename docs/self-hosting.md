@@ -925,6 +925,21 @@ address may search 60 times a minute. The results page is marked `noindex` and
 `robots.txt` disallows it, so search engines do not index it, and it sets no
 cookie.
 
+### The portal as text, for AI assistants
+
+`/llms.txt` is the whole portal as one Markdown file, for assistants and other
+programs that read text better than pages: certifications, documents, security
+controls, subprocessors, public answers, the latest ten updates and the contact
+links. It holds **published, public content only**, under the same rules as the
+pages: a document shared on request appears with its name, its summary and a
+link to the request form, as on the documents page, and never with a download.
+There is nothing to turn on.
+
+`/llms.txt` is in the default language and links to the other enabled ones at
+`/{locale}/llms.txt`. It is cached like the pages and sets no cookie. A program
+that follows a "Download PDF" link in it is counted as a download, as it would be
+from the documents page; `robots.txt` asks crawlers not to.
+
 ### Watermarked downloads
 
 A signed-in visitor's single download is read into memory and watermarked for
