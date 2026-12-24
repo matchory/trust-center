@@ -979,7 +979,9 @@ you trust.** Without them every audit event records the proxy's address instead
 of the visitor's, which makes the download trail worthless — and that trail is
 most of why this product exists. The portal's per-address rate limits read the
 same address, counting an IPv6 client by its /64 network and an IPv4 client by
-its address, so without the header every visitor shares the proxy's allowance.
+its address, so without the header every visitor shares the proxy's allowance:
+one visitor who uses it up can stop everyone from signing in, requesting access,
+searching or connecting an agent until it resets.
 
 ### If you serve plain HTTP, set `ORIGIN`
 
@@ -2787,10 +2789,9 @@ registered key; no other algorithm is accepted) whose claims are:
   time is refused.
 
 Every refused client authentication answers **401** `{"error": "invalid_client"}`,
-whatever the cause. Attempts are limited per address (and, for a secret, per
-client): an IPv6 address counts by its /64, so a client behind one network
-shares a limit. Then call `/api/v2` with `Authorization: Bearer <token>`, as
-"The JSON API" describes, except that a change a person would otherwise confirm
+whatever the cause. Refused attempts are not counted, so nobody can lock a
+client out by sending wrong secrets for it. Then call `/api/v2` with
+`Authorization: Bearer <token>`, as "The JSON API" describes, except that a change a person would otherwise confirm
 needs `content:publish` and is then done, never answered 202. A call outside the
 client's scopes is 403, with `error="insufficient_scope"` and the scope it
 needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/auth/oauth/revoke` with
