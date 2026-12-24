@@ -110,6 +110,10 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
 	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
 	// The client's host and the issuer URL, never a token, an assertion or a person.
+	'oauth_client.registered': ['name', 'clientHost'],
+	'oauth_client.secret_replaced': ['name', 'clientHost'],
+	'oauth_client.redirect_set': ['name', 'clientHost'],
+	'oauth_client.deleted': ['name', 'clientHost'],
 	'oauth_grant.created': ['clientHost', 'resource', 'issuer'],
 	'oauth_grant.revoked': ['clientHost', 'resource', 'reason'],
 	'oauth_grant.reallowed': ['clientHost', 'resource'],

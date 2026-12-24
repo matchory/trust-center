@@ -6,12 +6,16 @@ import { OAuthError } from '#lib/server/oauth/errors.ts';
 import { agentResourceUrl } from '#lib/server/http/agent-auth.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
+import {
+	authenticateRegisteredClient,
+	claimedClientId,
+	isRegisteredClientId
+} from '#lib/server/oauth/registered.ts';
+import { invalidClient, NO_STORE } from '#lib/server/oauth/responses.ts';
 import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
 import { authenticateClient } from '#lib/server/service-principals/client-auth.ts';
 import { grantedScopes, issuePrincipalToken } from '#lib/server/service-principals/tokens.ts';
 import type { RequestHandler } from './$types';
-
-const NO_STORE = { 'cache-control': 'no-store', pragma: 'no-cache' };
 
 function oauthError(code: string, description: string): Response {
 	return Response.json(
@@ -35,20 +39,6 @@ function unsupportedGrant(offered: { assertion: boolean; clientCredentials: bool
 	return oauthError(
 		'unsupported_grant_type',
 		`grant_type must be ${grants.slice(0, -1).join(', ')} or ${grants.at(-1)}`
-	);
-}
-
-/** RFC 6749 §5.2. No description, so the answer never says which client ids exist. */
-function invalidClient(usedBasic: boolean): Response {
-	return Response.json(
-		{ error: 'invalid_client' },
-		{
-			status: 401,
-			headers: {
-				...NO_STORE,
-				...(usedBasic ? { 'www-authenticate': 'Basic realm="trust-center"' } : {})
-			}
-		}
 	);
 }
 
@@ -85,6 +75,18 @@ export const POST: RequestHandler = async (event) => {
 	const { api, baseUrl } = getConfig();
 	const authorization = request.headers.get('authorization');
 	let presented: { kind: 'code' | 'refresh'; token: string } | null = null;
+	const secretClient = {
+		clientId: clientIdUrl,
+		authorization,
+		clientSecret: field('client_secret')
+	};
+	const claimed = claimedClientId(secretClient);
+	const registered = claimed !== null && isRegisteredClientId(claimed);
+	// Before the code or token is looked at, so a wrong secret learns nothing about either.
+	const secretChecked = async () => {
+		if (registered) await authenticateRegisteredClient(getDb(), secretClient);
+		return registered;
+	};
 
 	try {
 		switch (field('grant_type')) {
@@ -92,18 +94,20 @@ export const POST: RequestHandler = async (event) => {
 				const code = field('code');
 				const codeVerifier = field('code_verifier');
 				const redirectUri = field('redirect_uri');
-				if (!code || !codeVerifier || !redirectUri || !clientIdUrl) {
+				if (!code || !redirectUri || !claimed || !(codeVerifier || registered)) {
 					return oauthError(
 						'invalid_request',
 						'code, code_verifier, redirect_uri and client_id are required'
 					);
 				}
+				const checked = await secretChecked();
 				presented = { kind: 'code', token: code };
 				const tokens = await exchangeCode(getDb(), {
+					secretChecked: checked,
 					code,
 					codeVerifier,
 					redirectUri,
-					clientIdUrl,
+					clientIdUrl: claimed,
 					resource,
 					caller
 				});
@@ -111,11 +115,18 @@ export const POST: RequestHandler = async (event) => {
 			}
 			case 'refresh_token': {
 				const refreshToken = field('refresh_token');
-				if (!refreshToken || !clientIdUrl) {
+				if (!refreshToken || !claimed) {
 					return oauthError('invalid_request', 'refresh_token and client_id are required');
 				}
+				const checked = await secretChecked();
 				presented = { kind: 'refresh', token: refreshToken };
-				const tokens = await refresh(getDb(), { refreshToken, clientIdUrl, resource, caller });
+				const tokens = await refresh(getDb(), {
+					secretChecked: checked,
+					refreshToken,
+					clientIdUrl: claimed,
+					resource,
+					caller
+				});
 				return Response.json(tokens, { headers: NO_STORE });
 			}
 			case ASSERTION_GRANT: {
@@ -190,8 +201,11 @@ export const POST: RequestHandler = async (event) => {
 		if (!(cause instanceof OAuthError)) throw cause;
 		if (presented) await recordTokenRefusal(getDb(), { ...presented, cause, caller });
 		// The other grants' clients are public, so their reason gives nothing away.
-		if (cause.code === 'invalid_client' && field('grant_type') === CLIENT_CREDENTIALS) {
-			return invalidClient(authorization !== null && /^basic /i.test(authorization));
+		if (
+			cause.code === 'invalid_client' &&
+			(registered || field('grant_type') === CLIENT_CREDENTIALS)
+		) {
+			return invalidClient(authorization);
 		}
 		return oauthError(cause.code, cause.description);
 	}

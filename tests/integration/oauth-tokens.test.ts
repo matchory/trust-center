@@ -1076,6 +1076,7 @@ describe('consent', () => {
 				host: 'agent.example',
 				name: null,
 				homepage: null,
+				registered: false,
 				redirectUris: [REDIRECT]
 			},
 			redirectUri: REDIRECT,

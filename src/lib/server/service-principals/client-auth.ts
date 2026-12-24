@@ -41,7 +41,7 @@ function formDecode(value: string): string | null {
 	}
 }
 
-function parseBasic(header: string): { clientId: string; secret: string } | null {
+export function parseBasic(header: string): { clientId: string; secret: string } | null {
 	const encoded = header.slice('Basic '.length).trim();
 	// `Buffer.from` skips what is not base64 rather than refusing it.
 	if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return null;

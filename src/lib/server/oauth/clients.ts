@@ -1,8 +1,9 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../db';
-import { oauthClient, oauthGrant } from '../db/schema';
+import { oauthClient, oauthGrant, oauthRegisteredClient } from '../db/schema';
 import { OAuthError } from './errors';
 import { guardedGet, type GuardedFetchOptions, type PinnedResponse } from './fetch-guard';
+import { isRegisteredClientId } from './registered';
 
 export { guardedGet, resolveAll, type GuardedFetchOptions } from './fetch-guard';
 
@@ -15,6 +16,8 @@ export interface ResolvedClient {
 	name: string | null;
 	homepage: string | null;
 	redirectUris: string[];
+	/** Registered on the console with a secret, and not known by a document it serves. */
+	registered: boolean;
 }
 
 type ResolveOptions = GuardedFetchOptions & { now?: Date };
@@ -27,6 +30,8 @@ export async function resolveClient(
 	clientIdUrl: string,
 	opts: ResolveOptions = {}
 ): Promise<ResolvedClient> {
+	if (isRegisteredClientId(clientIdUrl)) return registeredClient(db, clientIdUrl);
+
 	const now = opts.now ?? new Date();
 	let url: URL;
 	try {
@@ -78,12 +83,39 @@ export async function resolveClient(
 	return fromRow(row!.id, clientIdUrl, row!);
 }
 
+async function registeredClient(db: Db, clientId: string): Promise<ResolvedClient> {
+	const [row] = await db
+		.select({
+			id: oauthClient.id,
+			host: oauthClient.host,
+			name: oauthRegisteredClient.name,
+			redirectUri: oauthRegisteredClient.redirectUri
+		})
+		.from(oauthRegisteredClient)
+		.innerJoin(oauthClient, eq(oauthClient.id, oauthRegisteredClient.clientId))
+		.where(and(eq(oauthClient.clientIdUrl, clientId), isNull(oauthRegisteredClient.deletedAt)));
+	if (!row) throw new OAuthError('invalid_client', 'unknown client');
+	return {
+		id: row.id,
+		clientIdUrl: clientId,
+		host: row.host,
+		name: shownText(row.name, NAME_MAX),
+		homepage: null,
+		redirectUris: row.redirectUri ? [row.redirectUri] : [],
+		registered: true
+	};
+}
+
 /** A client with any grant stays, live or not: grants are never deleted. */
 export async function sweepUnusedClients(db: Db): Promise<void> {
 	await db.delete(oauthClient).where(
 		sql`${oauthClient.fetchedAt} < now() - make_interval(hours => 24)
 			    AND NOT EXISTS (
 				    SELECT 1 FROM ${oauthGrant} WHERE ${oauthGrant.clientId} = ${oauthClient.id}
+			    )
+			    AND NOT EXISTS (
+				    SELECT 1 FROM ${oauthRegisteredClient}
+				    WHERE ${oauthRegisteredClient.clientId} = ${oauthClient.id}
 			    )`
 	);
 }
@@ -174,7 +206,8 @@ function fromRow(
 		host: row.host,
 		name: shownText(doc.client_name, NAME_MAX),
 		homepage: homepageOf(doc.client_uri, new URL(clientIdUrl).hostname),
-		redirectUris: doc.redirect_uris
+		redirectUris: doc.redirect_uris,
+		registered: false
 	};
 }
 
@@ -196,7 +229,7 @@ export function assertRedirectAllowed(client: ResolvedClient, redirectUri: strin
 	}
 
 	const listed = client.redirectUris.some((uri) => {
-		if (!loopback) return uri === target.href;
+		if (!loopback) return uri === redirectUri;
 		try {
 			const candidate = new URL(uri);
 			return (

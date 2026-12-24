@@ -3,6 +3,7 @@ import { inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import type { Db } from '#lib/server/db/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { agentResourceUrl } from '#lib/server/http/agent-auth.ts';
@@ -18,6 +19,15 @@ import {
 	reallowGrant,
 	revokeGrant
 } from '#lib/server/oauth/grants.ts';
+import {
+	REGISTERED_NAME_MAX,
+	deleteRegisteredClient,
+	listRegisteredClients,
+	registerClient,
+	registeredRedirect,
+	replaceClientSecret,
+	setClientRedirect
+} from '#lib/server/oauth/registered.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
 import {
 	confirmPendingAction,
@@ -25,7 +35,7 @@ import {
 	rejectPendingAction
 } from '#lib/server/ops/pending.ts';
 import { REVIEW_TYPES, reviewedTypes, setReviewedTypes } from '#lib/server/ops/review.ts';
-import type { Actions, PageServerLoad } from './$types';
+import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	// The hook lets a signed-in read through while agents are off, so this page must refuse itself.
@@ -34,11 +44,13 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const db = getDb();
 	const scope = locals.staff!.role === 'admin' ? {} : { staffId: locals.staff!.id };
 	const isAdmin = locals.staff!.role === 'admin';
-	const [grants, blocked, pending, reviewed] = await Promise.all([
+	const mcp = surfaceOpen('mcp', config);
+	const [grants, blocked, pending, reviewed, clients] = await Promise.all([
 		listGrants(db, scope),
 		listBlockedGrants(db, scope),
 		listPendingActions(db, { ...scope, locale: locals.locale }),
-		isAdmin ? reviewedTypes(db) : null
+		isAdmin ? reviewedTypes(db) : null,
+		isAdmin && mcp ? listRegisteredClients(db) : null
 	]);
 	const proposed = await proposedText(
 		db,
@@ -55,7 +67,12 @@ export const load: PageServerLoad = async ({ locals }) => {
 			translations: proposed.get(action.id)?.translations ?? null
 		})),
 		isAdmin,
-		mcpUrl: surfaceOpen('mcp', config) ? agentResourceUrl('mcp') : null,
+		mcpUrl: mcp ? agentResourceUrl('mcp') : null,
+		oauth: {
+			authorize: `${config.baseUrl}/auth/oauth/authorize`,
+			token: `${config.baseUrl}/auth/oauth/token`
+		},
+		clients,
 		review: reviewed && { types: REVIEW_TYPES, reviewed }
 	};
 };
@@ -113,7 +130,78 @@ async function grantForDecision(request: Request, locals: App.Locals) {
 	return { db, grantId: grantId.data, grant };
 }
 
+/** A registered client is the MCP server's alone, and an administrator's to manage. */
+async function clientForm(event: RequestEvent) {
+	if (event.locals.staff!.role !== 'admin') error(403, 'Forbidden');
+	if (!surfaceOpen('mcp', getConfig())) error(404, 'Not found');
+	const form = await readForm(event.request);
+	return {
+		form,
+		staffId: event.locals.staff!.id,
+		ip: clientIp(event) ?? undefined,
+		clientId: () => {
+			const parsed = id.safeParse(form.get('clientId'));
+			if (!parsed.success) error(404, 'Not found');
+			return parsed.data;
+		}
+	};
+}
+
+const text = (value: FormDataEntryValue | null) => (typeof value === 'string' ? value.trim() : '');
+
 export const actions: Actions = {
+	registerClient: async (event) => {
+		const { form, staffId, ip } = await clientForm(event);
+		const name = text(form.get('name'));
+		const address = text(form.get('redirectUri'));
+		const redirectUri = address === '' ? null : registeredRedirect(address);
+		const field =
+			name === '' || name.length > REGISTERED_NAME_MAX
+				? 'clientName'
+				: address !== '' && redirectUri === null
+					? 'clientRedirect'
+					: null;
+		if (field) {
+			return fail<AdminActionFailure>(400, {
+				field,
+				values: { name, redirectUri: address }
+			});
+		}
+		const made = await registerClient(getDb(), { name, redirectUri, staffId, ip });
+		return { secret: made.secret, secretFor: made.name };
+	},
+
+	replaceSecret: async (event) => {
+		const { staffId, ip, clientId } = await clientForm(event);
+		const made = await replaceClientSecret(getDb(), { id: clientId(), staffId, ip });
+		if (!made) error(404, 'Not found');
+		return { secret: made.secret, secretFor: made.name };
+	},
+
+	setRedirect: async (event) => {
+		const { form, staffId, ip, clientId } = await clientForm(event);
+		const rowId = clientId();
+		const redirectUri = registeredRedirect(text(form.get('redirectUri')));
+		if (redirectUri === null) {
+			return fail<AdminActionFailure & { clientId: string }>(400, {
+				field: 'clientRedirect',
+				clientId: rowId
+			});
+		}
+		if (!(await setClientRedirect(getDb(), { id: rowId, redirectUri, staffId, ip }))) {
+			error(404, 'Not found');
+		}
+		return { saved: true };
+	},
+
+	deleteClient: async (event) => {
+		const { staffId, ip, clientId } = await clientForm(event);
+		if (!(await deleteRegisteredClient(getDb(), { id: clientId(), staffId, ip }))) {
+			error(404, 'Not found');
+		}
+		return { saved: true };
+	},
+
 	revoke: async ({ request, locals }) => {
 		const { db, grantId } = await grantForDecision(request, locals);
 		await revokeGrant(db, { grantId, byStaffId: locals.staff!.id });
