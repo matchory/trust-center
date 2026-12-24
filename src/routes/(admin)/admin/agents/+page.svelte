@@ -199,7 +199,14 @@
 
 {#if data.review}
 	<section class="mt-8" data-testid="agents-review">
-		<Panel title={m.admin_agents_review()}>
+		<Panel
+			title={m.admin_agents_review()}
+			help={{
+				title: m.admin_agents_review_how(),
+				body: m.admin_agents_review_how_text(),
+				'data-testid': 'agents-review-how'
+			}}
+		>
 			<p class="mb-3 max-w-2xl text-sm text-ink-muted">{m.admin_agents_review_intro()}</p>
 			<form method="POST" action="?/review" use:enhance={guardSubmit} class="grid gap-3">
 				<div class="grid gap-1 sm:grid-cols-2">

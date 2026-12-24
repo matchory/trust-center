@@ -63,7 +63,9 @@
 	"admin_agents_resource_api": "JSON-API",
 	"admin_agents_resource_mcp": "MCP-Server",
 	"admin_agents_review": "Änderungen von Agenten prüfen",
-	"admin_agents_review_intro": "Für jeden hier angekreuzten Bereich wartet die Änderung eines Agenten an dem, was ein veröffentlichter oder geplanter Eintrag zeigt, etwa an seinem Text, einem Status oder einem Datum, unter „Zur Bestätigung“, bis jemand sie bestätigt. Das gilt auch für das Umbenennen einer Kategorie oder Maßnahmengruppe mit veröffentlichten Einträgen. Entwürfe bearbeitet der Agent weiter selbst, und API-Clients sind nicht betroffen.",
+	"admin_agents_review_intro": "Für jeden hier angekreuzten Bereich wartet die Änderung eines Agenten an dem, was ein veröffentlichter oder geplanter Eintrag zeigt, etwa an seinem Text, einem Status oder einem Datum, unter „Zur Bestätigung“, bis jemand sie bestätigt.",
+	"admin_agents_review_how": "Was wartet und was nicht",
+	"admin_agents_review_how_text": "Auch das Umbenennen einer Kategorie oder Maßnahmengruppe mit veröffentlichten Einträgen wartet.\nEntwürfe bearbeitet der Agent weiter selbst, und API-Clients sind nicht betroffen.",
 	"admin_agents_review_save": "Prüfeinstellungen speichern",
 	"admin_agents_revoke": "Trennen",
 	"admin_agents_setup_approve": "Wenn {agent} Sie zur Anmeldung auffordert, gelangen Sie zu diesem Trust Center. Bestätigen Sie dort die Verbindung, dann erscheint der Agent auf dieser Seite unter „Verbundene Agenten“.",
@@ -321,7 +323,31 @@
 	"admin_insights_approval_rate": "Annahmequote",
 	"admin_insights_approval_detail": "{approved} von {decided} entschiedenen",
 	"admin_insights_decision_time": "Median bis zur Entscheidung",
-	"admin_insights_before": "{value} in den {days} Tagen davor",
+	"admin_insights_before": "In den {days} Tagen davor: {value}.",
+	"admin_trend_flat": "Etwa gleich",
+	"admin_trend_increase": "{share} mehr",
+	"admin_trend_decrease": "{share} weniger",
+	"admin_trend_from_none": "Keine im Zeitraum davor",
+	"admin_trend_points_higher": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Punkt höher",
+				"countPlural=other": "{count} Punkte höher"
+			}
+		}
+	],
+	"admin_trend_points_lower": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Punkt niedriger",
+				"countPlural=other": "{count} Punkte niedriger"
+			}
+		}
+	],
 	"admin_insights_funnel_hint": "Wie weit die Anfragen kamen, die in diesem Zeitraum eingereicht wurden.",
 	"admin_insights_funnel_step": "{share} der Stufe darüber",
 	"admin_insights_funnel_downloaded": "Dokument mit Freigabe heruntergeladen",
@@ -368,11 +394,17 @@
 	"admin_insights_filter_label": "Merkmal",
 	"admin_insights_filter_any": "Alle",
 	"admin_insights_filters_how": "So wirken die Filter",
-	"admin_insights_filters_how_text": "Eine Unternehmens-Domain oder ein Merkmal behält die Anfragen, Downloads und Freigaben von Anfragenden mit passender Domain; öffentliche Downloads sind anonym und fallen heraus. Ein Dokument behält die Anfragen, die es nennen, seine Downloads und die Freigaben, die es heute abdecken. Eine Zugangsstufe behält die Anfragen nach der ganzen Stufe oder nach einem Dokument, das heute diese Stufe hat, die Downloads von Dateien, die beim Download diese Stufe hatten, und die Freigaben der ganzen Stufe.",
+	"admin_insights_filters_how_requester": "Behält die Anfragen, Downloads und Freigaben von Anfragenden mit passender Domain. Öffentliche Downloads sind anonym und fallen heraus.",
+	"admin_insights_filters_how_document": "Behält die Anfragen, die es nennen, seine Downloads und die Freigaben, die es heute abdecken.",
+	"admin_insights_filters_how_tier": "Behält die Anfragen nach der ganzen Stufe oder nach einem Dokument, das heute diese Stufe hat, die Downloads von Dateien, die beim Download diese Stufe hatten, und die Freigaben der ganzen Stufe.",
+	"admin_insights_how_total_requests": "Jede in diesem Zeitraum eingereichte Zugangsanfrage, ob ihre E-Mail-Adresse schon bestätigt ist oder nicht. Eine Anfrage, die nicht rechtzeitig bestätigt wird, wird gelöscht und zählt hier nicht mehr. Ein Filter nach Unternehmen oder Merkmal lässt unbestätigte Anfragen weg.",
+	"admin_insights_how_total_downloads": "Jeder in diesem Zeitraum im Audit-Log festgehaltene Datei-Download, von öffentlichen wie von beschränkten Dokumenten. Öffentliche Downloads sind anonym, ein Filter nach Unternehmen oder Merkmal lässt sie deshalb weg.",
+	"admin_insights_how_approval": "Der Anteil der genehmigten an den in diesem Zeitraum eingereichten Anfragen, die heute genehmigt oder abgelehnt sind. Anfragen ohne Entscheidung bleiben außen vor, ebenso eine, die geschlossen wurde, weil die Daten der anfragenden Person gelöscht wurden.",
+	"admin_insights_how_decision_time": "Die Zeit vom Einreichen bis zur Entscheidung, für die in diesem Zeitraum eingereichten Anfragen, die heute genehmigt oder abgelehnt sind. Die Hälfte davon wurde schneller entschieden, die andere Hälfte brauchte länger. Entscheidungen durch eine Zugangsregel zählen mit.",
 	"admin_insights_how_requests": "Jede Zugangsanfrage zählt in dem Zeitraum, in dem sie eingereicht wurde, und ist nach ihrem heutigen Stand eingefärbt. Eine Anfrage, deren E-Mail-Adresse nicht bestätigt ist, hat keine Entscheidung, ebenso eine, die geschlossen wurde, weil die Daten der anfragenden Person gelöscht wurden.",
 	"admin_insights_how_downloads": "Jeder im Audit-Log festgehaltene Datei-Download zählt zum Zeitpunkt des Downloads. Beschränkt oder öffentlich ist die Stufe, die das Dokument in diesem Moment hatte.",
 	"admin_insights_how_grants": "Eine Freigabe zählt als begonnen, wenn ihr Zugang begonnen hat: Eine, die auf eine Vereinbarung wartet, hat nicht begonnen und zählt nirgends, bis diese angenommen ist. Sie zählt als beendet, wenn sie widerrufen wurde, sonst wenn sie abgelaufen ist; eine laufende Freigabe ist nicht beendet.",
-	"admin_insights_how_funnel": "Von den in diesem Zeitraum eingereichten Anfragen: wie viele ihre E-Mail-Adresse bestätigt haben, wie viele heute genehmigt sind und bei wie vielen die anfragende Person nach der Genehmigung ein beschränktes Dokument heruntergeladen hat. Ein späterer Schritt zählt, wann immer er geschah, auch nach dem Zeitraum. Eine Anfrage, die nicht rechtzeitig bestätigt wird, wird gelöscht. Dieses Diagramm zählt sie weiter als eingereicht, die Anfragenliste und die übrigen Zahlen nicht. Ist ein Filter gesetzt, fehlen gelöschte Anfragen und der Schritt der Bestätigung, weil sie sich keinem Filter mehr zuordnen lassen.",
+	"admin_insights_how_funnel": "Von den in diesem Zeitraum eingereichten Anfragen: wie viele ihre E-Mail-Adresse bestätigt haben, wie viele heute genehmigt sind und bei wie vielen die anfragende Person nach der Genehmigung ein beschränktes Dokument heruntergeladen hat.\nEin späterer Schritt zählt, wann immer er geschah, auch nach dem Zeitraum.\nEine Anfrage, die nicht rechtzeitig bestätigt wird, wird gelöscht. Dieses Diagramm zählt sie weiter als eingereicht, die Anfragenliste und die übrigen Zahlen nicht.\nIst ein Filter gesetzt, fehlen gelöschte Anfragen und der Schritt der Bestätigung, weil sie sich keinem Filter mehr zuordnen lassen.",
 	"admin_insights_how_decisions": "Die in diesem Zeitraum eingereichten Anfragen, die heute genehmigt oder abgelehnt sind, nach der Zeit vom Einreichen bis zu dieser Entscheidung. Eine Anfrage, die geschlossen wurde, weil die Daten der anfragenden Person gelöscht wurden, bleibt außen vor. Eine Regel hat entschieden, wenn eine Zugangsregel ohne Zutun einer Person genehmigt oder abgelehnt hat.",
 	"admin_insights_how_arrivals": "Jede in diesem Zeitraum eingereichte Anfrage steht beim Wochentag und der Stunde ihres Einreichens in {timezone}.",
 	"admin_insights_how_top_downloads": "Jeder Datei-Download in diesem Zeitraum, öffentliche Dokumente eingeschlossen. Versionen und Sprachen eines Dokuments zählen zusammen. Gezeigt werden die zehn Dokumente mit den meisten Downloads.",

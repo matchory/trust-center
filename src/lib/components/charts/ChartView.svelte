@@ -7,7 +7,6 @@
 		label,
 		figures,
 		csv = null,
-		how = null,
 		toggle = true,
 		'data-testid': testId,
 		children
@@ -16,8 +15,6 @@
 		figures: Figures;
 		/** Where the same rows are served as a file. */
 		csv?: string | null;
-		/** What the chart counts, in a sentence or two. */
-		how?: string | null;
 		/** False where what is drawn is a table already. */
 		toggle?: boolean;
 		'data-testid': string;
@@ -49,12 +46,6 @@
 		{/if}
 		{#if csv}
 			<a href={csv} download class={LINK} data-testid="{testId}-csv">{m.admin_chart_csv()}</a>
-		{/if}
-		{#if how}
-			<details class="grow basis-64" data-testid="{testId}-how">
-				<summary class="cursor-pointer">{m.admin_chart_how()}</summary>
-				<p class="mt-1 max-w-prose text-ink">{how}</p>
-			</details>
 		{/if}
 	</div>
 </div>

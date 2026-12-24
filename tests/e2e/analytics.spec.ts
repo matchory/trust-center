@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { expectAccessible } from '../helpers/a11y';
 import { recordEvent } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
 import {
@@ -45,7 +46,7 @@ test('the dashboard renders its panels for an approver', async ({ page }) => {
 	await expect(requests.locator('.lc-bars')).toHaveCount(1);
 });
 
-test('a chart is shown as a table, served as CSV, and says how it counts', async ({ page }) => {
+test('a chart is shown as a table and served as CSV', async ({ page }) => {
 	await signInAsApprover(page);
 	await gotoAdmin(page, '/en/admin/insights?window=7');
 
@@ -64,11 +65,6 @@ test('a chart is shown as a table, served as CSV, and says how it counts', async
 	]);
 	await view.getByTestId('view-requests-toggle').click();
 	await expect(view.getByTestId('activity-requests')).toBeVisible();
-
-	await view.getByTestId('view-requests-how').locator('summary').click();
-	await expect(view.getByTestId('view-requests-how')).toContainText(
-		'counted in the period it was submitted in'
-	);
 
 	const href = await view.getByTestId('view-requests-csv').getAttribute('href');
 	expect(href).toContain('/en/admin/insights/export/requests?window=7');
@@ -99,6 +95,65 @@ test('a chart is shown as a table, served as CSV, and says how it counts', async
 	).toBe(200);
 });
 
+test('the help of a card opens on hover and stays open on a click', async ({ page }) => {
+	await signInAsApprover(page);
+	await gotoAdmin(page, '/en/admin/insights?window=7');
+
+	const icon = page.getByTestId('requests-how');
+	const panel = page.getByTestId('requests-how-panel');
+	const elsewhere = page.getByRole('heading', { level: 1 });
+
+	await expect(icon).toHaveAccessibleName('Requests: How this is counted');
+	await expect(panel).toBeHidden();
+	await icon.hover();
+	await expect(panel).toContainText('counted in the period it was submitted in');
+	await panel.hover();
+	await page.waitForTimeout(400);
+	await expect(panel).toBeVisible();
+	await elsewhere.hover();
+	await expect(panel).toBeHidden();
+
+	await icon.hover();
+	await expect(panel).toBeVisible();
+	await icon.click();
+	await elsewhere.hover();
+	await page.waitForTimeout(400);
+	await expect(panel).toBeVisible();
+	await expectAccessible(page);
+	await page.getByTestId('downloads-how').hover();
+	await page.waitForTimeout(400);
+	await expect(panel).toBeVisible();
+	await page.getByTestId('downloads-how').click();
+	await expect(page.getByTestId('downloads-how-panel')).toBeVisible();
+	await expect(panel).toBeHidden();
+	await icon.click();
+	await expect(panel).toBeVisible();
+	await icon.click();
+	await expect(panel).toBeHidden();
+
+	await elsewhere.hover();
+	await icon.focus();
+	await page.keyboard.press('Enter');
+	await expect(panel).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(panel).toBeHidden();
+});
+
+test('a range that is not over yet shows no trend of its totals', async ({ page }) => {
+	const day = (offset: number) =>
+		new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+	await signInAsApprover(page);
+	await gotoAdmin(page, `/en/admin/insights?from=${day(-3)}&to=${day(3)}`);
+
+	await page.getByTestId('insights-requests-how').click();
+	await expect(page.getByTestId('insights-requests-how-panel')).toContainText(
+		'In the 7 days before'
+	);
+	for (const tile of ['insights-requests', 'insights-downloads']) {
+		await expect(page.getByTestId(tile).locator('[data-trend]')).toHaveCount(0);
+	}
+});
+
 test('the address holds the range, the timezone and the filters', async ({ page }) => {
 	await signInAsApprover(page);
 	await gotoAdmin(
@@ -111,7 +166,13 @@ test('the address holds the range, the timezone and the filters', async ({ page 
 	await expect(page.getByTestId('insights-timezone')).toHaveValue('Europe/Berlin');
 	await expect(page.getByTestId('insights-company')).toHaveValue('acme.example');
 	await expect(page.getByText(/both days included, in Europe\/Berlin\./)).toBeVisible();
-	await expect(page.getByTestId('insights-requests')).toContainText('7 days before');
+	const trend = page.getByTestId('insights-requests').locator('[data-trend]');
+	await expect(trend).toHaveAttribute('data-trend', 'flat');
+	await page.getByTestId('insights-requests-how').click();
+	await expect(page.getByTestId('insights-requests-how-panel')).toContainText(
+		'In the 7 days before: 0.'
+	);
+	await page.keyboard.press('Escape');
 
 	const week = await page.getByTestId('dashboard-window-7').getAttribute('href');
 	expect(week).toContain('window=7');
@@ -127,8 +188,8 @@ test('the address holds the range, the timezone and the filters', async ({ page 
 
 	await page.getByTestId('insights-compare').click();
 	await expect(page).toHaveURL(/compare=off/);
-	await expect(page.getByTestId('insights-compare')).toHaveAttribute('aria-pressed', 'false');
-	await expect(page.getByTestId('insights-requests')).not.toContainText('before');
+	await expect(page.getByTestId('insights-compare')).not.toHaveAttribute('aria-current');
+	await expect(trend).toHaveCount(0);
 
 	// Applying kept the timezone for this browser: an address that names none gets it.
 	await gotoAdmin(page, '/en/admin/insights');

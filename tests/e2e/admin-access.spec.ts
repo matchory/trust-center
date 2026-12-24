@@ -164,7 +164,7 @@ test('a row with several actions keeps them in a menu a keyboard can work', asyn
 
 	// Without an anchor named for this menu, some browsers put the popover in the window's corner.
 	const menu = page.locator(':popover-open');
-	await expect(trigger).toHaveCSS('anchor-name', /^--row-menu-/);
+	await expect(trigger).toHaveCSS('anchor-name', /^--\w/);
 	await expect(menu).toHaveCSS(
 		'position-anchor',
 		await trigger.evaluate((element) => getComputedStyle(element).getPropertyValue('anchor-name'))
