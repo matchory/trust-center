@@ -724,10 +724,20 @@ export const ACTOR_LOOKUP: Record<string, 'staff' | 'requester' | 'service_princ
 	service: 'service_principal'
 };
 
+/** Marks a name, which keeps its own first letter where a sentence opens with it. */
+const NAME = '\ue000';
+
+function sentenceCase(sentence: string): string {
+	const cased = sentence.startsWith(NAME)
+		? sentence
+		: sentence.charAt(0).toUpperCase() + sentence.slice(1);
+	return cased.replaceAll(NAME, '');
+}
+
 function actorName(row: SentenceRow, names: AuditNames, options?: MessageLocale): string {
 	const table = ACTOR_LOOKUP[row.actorType];
 	const resolved = table && row.actorId ? names[`${table}:${row.actorId}`] : undefined;
-	if (resolved?.label) return resolved.label;
+	if (resolved?.label) return NAME + resolved.label;
 
 	return (ACTOR_NOUN[row.actorType] ?? m.audit_actor_system)(undefined, options);
 }
@@ -746,7 +756,7 @@ function subjectPhrase(
 		if (resolved?.erased) {
 			return (ERASED_SUBJECT[spec.kind] ?? m.audit_subject_erased)(undefined, options);
 		}
-		if (resolved?.label) return noun.named({ name: resolved.label }, options);
+		if (resolved?.label) return noun.named({ name: NAME + resolved.label }, options);
 		return noun.bare(undefined, options);
 	}
 
@@ -756,12 +766,12 @@ function subjectPhrase(
 			recorded[spec.name.key] ?? (spec.name.fallback ? recorded[spec.name.fallback] : undefined);
 		return value === undefined || value === null
 			? noun.bare(undefined, options)
-			: noun.named({ name: String(value) }, options);
+			: noun.named({ name: NAME + String(value) }, options);
 	}
 
 	if (spec.name.from === 'id' && row.subjectId) {
 		const word = spec.kind === 'setting' ? SETTING_NAME[row.subjectId] : undefined;
-		return noun.named({ name: word ? word(undefined, options) : row.subjectId }, options);
+		return noun.named({ name: word ? word(undefined, options) : NAME + row.subjectId }, options);
 	}
 
 	return noun.bare(undefined, options);
@@ -794,9 +804,13 @@ export function auditSubjectSentence(
 		AUDIT_ACTION_SENTENCE[row.action] ??
 		AUDIT_VERB_SENTENCE[verb as AuditVerb];
 
-	if (!spec || !template) return m.audit_sentence_unknown({ actor, action: row.action }, options);
+	if (!spec || !template) {
+		return sentenceCase(m.audit_sentence_unknown({ actor, action: row.action }, options));
+	}
 
-	const sentence = template({ actor, subject: subjectPhrase(spec, row, names, options) }, options);
+	const sentence = sentenceCase(
+		template({ actor, subject: subjectPhrase(spec, row, names, options) }, options)
+	);
 	const detail = spec.detail ? detailClause(spec.detail, row.meta, options) : null;
 
 	return detail ? `${sentence} — ${detail}` : sentence;

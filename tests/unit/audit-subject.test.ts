@@ -220,6 +220,29 @@ describe('the audit sentence', () => {
 		).toBe('l.reiter nahm die Anfrage einer gelöschten Person an');
 	});
 
+	it('opens with a capital, unless it opens with a name', () => {
+		const pending = row({
+			action: 'access_request.pending',
+			actorType: 'system',
+			actorId: null,
+			subjectType: 'access_request',
+			subjectId: 'req-1'
+		});
+		const from = { 'access_request:req-1': { label: 's.o@zollern.example', erased: false } };
+		expect(auditSubjectSentence(pending, from, EN)).toBe(
+			'The request from s.o@zollern.example was sent for review'
+		);
+		expect(auditSubjectSentence(pending, from, DE)).toBe(
+			'Die Anfrage von s.o@zollern.example wurde zur Prüfung vorgelegt'
+		);
+		expect(auditSubjectSentence(row({ actorId: null }), {}, DE)).toBe(
+			'Ein Teammitglied widerrief eine Freigabe'
+		);
+		expect(auditSubjectSentence(row({ action: 'plan.unknown' }), STAFF, EN)).toBe(
+			'l.reiter: plan.unknown'
+		);
+	});
+
 	it('falls back to the actor type when actor_id resolves to nothing', () => {
 		expect(
 			auditSubjectSentence(
@@ -234,7 +257,7 @@ describe('the audit sentence', () => {
 				{ 'document_file:file-1': { label: 'soc2-type-ii', erased: false } },
 				EN
 			)
-		).toBe('someone downloaded the file of document soc2-type-ii — version 4');
+		).toBe('Someone downloaded the file of document soc2-type-ii — version 4');
 	});
 
 	it('falls back to the bare noun when a lookup finds nothing', () => {
@@ -307,16 +330,16 @@ describe('the audit sentence', () => {
 		it.each([
 			[
 				'oauth_grant.code_exchanged',
-				'the agent of l.reiter (agent.example) collected its first tokens'
+				'The agent of l.reiter (agent.example) collected its first tokens'
 			],
-			['oauth_grant.token_refreshed', 'the agent of l.reiter (agent.example) renewed its tokens'],
+			['oauth_grant.token_refreshed', 'The agent of l.reiter (agent.example) renewed its tokens'],
 			[
 				'oauth_grant.assertion_exchanged',
-				'the agent of l.reiter (agent.example) exchanged an identity assertion for an access token'
+				'The agent of l.reiter (agent.example) exchanged an identity assertion for an access token'
 			],
-			['oauth_grant.revoked', 'the agent of l.reiter (agent.example) ended its own connection'],
-			['mcp.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused'],
-			['api_v2.call_refused', 'the agent of l.reiter (agent.example) made a call and was refused']
+			['oauth_grant.revoked', 'The agent of l.reiter (agent.example) ended its own connection'],
+			['mcp.call_refused', 'The agent of l.reiter (agent.example) made a call and was refused'],
+			['api_v2.call_refused', 'The agent of l.reiter (agent.example) made a call and was refused']
 		])('%s reads as the agent’s', (action, sentence) => {
 			expect(auditSubjectSentence(agent(action), STAFF, EN)).toBe(sentence);
 		});
@@ -328,12 +351,12 @@ describe('the audit sentence', () => {
 					STAFF,
 					EN
 				)
-			).toBe('the agent of l.reiter (agent.example) updated control mfa');
+			).toBe('The agent of l.reiter (agent.example) updated control mfa');
 		});
 
 		it('reads as the agent’s in German too', () => {
 			expect(auditSubjectSentence(agent('oauth_grant.token_refreshed'), STAFF, DE)).toBe(
-				'der Agent von l.reiter (agent.example) erneuerte seine Tokens'
+				'Der Agent von l.reiter (agent.example) erneuerte seine Tokens'
 			);
 		});
 

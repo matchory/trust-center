@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { blockedAgreementSentence } from '#lib/admin/agreements.ts';
+	import { grantHolder, revokeQuestion } from '#lib/admin/grant-holder.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
@@ -17,6 +18,7 @@
 
 	let { data, form }: PageProps = $props();
 
+	let holder = $derived(grantHolder(data.grant));
 	let showsDeadline = $derived(
 		data.displayState === 'unaccepted' ||
 			(data.current?.owed.some((row) => row.signable && !row.acceptedAt) ?? false)
@@ -24,8 +26,8 @@
 </script>
 
 <PageHeader
-	title={data.grant.name || data.grant.email}
-	description={[data.grant.company, data.grant.name ? data.grant.email : null]
+	title={holder.title}
+	description={[data.grant.company, data.grant.name ? holder.address : null]
 		.filter(Boolean)
 		.join(' · ')}
 />
@@ -123,7 +125,7 @@
 										{m.admin_agreement_no_effective_version()}
 									</span>
 								{/if}
-								{#if !agreement.acceptedAt}
+								{#if !agreement.acceptedAt && !data.grant.requesterPurged}
 									<div class="mt-1">
 										<ConfirmAction
 											action="?/waive"
@@ -192,9 +194,7 @@
 			action="?/revoke"
 			testId="grant-revoke"
 			label={m.admin_revoke()}
-			sentence={data.grant.expiresAt
-				? m.admin_grant_revoke_confirm({ email: data.grant.email })
-				: m.admin_grant_revoke_waiting_confirm({ email: data.grant.email })}
+			sentence={revokeQuestion(data.grant)}
 		/>
 	{/if}
 </div>

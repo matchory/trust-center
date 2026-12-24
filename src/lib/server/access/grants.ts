@@ -613,6 +613,7 @@ export interface AdminGrantRow {
 	email: string;
 	name: string;
 	company: string;
+	requesterPurged: boolean;
 	tiers: ScopeTier[];
 	groupIds: string[];
 	documentCount: number;
@@ -648,7 +649,8 @@ export async function listGrantsForAdmin(db: Db, now = new Date()): Promise<Admi
 			revokedAt: accessGrant.revokedAt,
 			email: requester.email,
 			name: requester.name,
-			company: requester.company
+			company: requester.company,
+			requesterPurged: sql<boolean>`${requester.purgedAt} is not null`
 		})
 		.from(accessGrant)
 		.innerJoin(requester, eq(accessGrant.requesterId, requester.id))
@@ -713,7 +715,8 @@ export async function getGrantForAdmin(
 			email: requester.email,
 			name: requester.name,
 			company: requester.company,
-			companyDomain: requester.companyDomain
+			companyDomain: requester.companyDomain,
+			requesterPurged: sql<boolean>`${requester.purgedAt} is not null`
 		})
 		.from(accessGrant)
 		.innerJoin(requester, eq(accessGrant.requesterId, requester.id))

@@ -6,7 +6,7 @@ import { accessGrant, accessRule, requester } from '../../src/lib/server/db/sche
 import { gotoAdmin, signInAsAdmin, signInAsApprover, signInAsContributor } from '../helpers/admin';
 import { createRule } from '../../src/lib/server/access/rules';
 import type { Page } from '@playwright/test';
-import { BY } from '../setup/fixtures';
+import { BY, seedDocument } from '../setup/fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -15,9 +15,15 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: () => Promise<void>;
+/** A whole tier would take in documents other files put behind an agreement of theirs. */
+let documentId: string;
+let documentChoice: string;
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
+	const slug = `invite-${randomUUID().slice(0, 8)}`;
+	documentId = await seedDocument(db, { slug, tier: 'request' });
+	documentChoice = `invite-document-${slug}`;
 });
 
 test.afterAll(async () => {
@@ -68,7 +74,7 @@ test('several addresses are invited one by one, and the page says what happened 
 		`Recipients by domain: first-${stamp}.example (1), second-${stamp}.example (1)`
 	);
 
-	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId(documentChoice).check();
 	await page.getByTestId('invite-send').click();
 	await expect(page.getByTestId('invite-results')).toHaveCount(0);
 	await expect(field).toBeFocused();
@@ -129,7 +135,7 @@ test('Enter in the details closes them and sends nothing', async ({ page }) => {
 		}
 	});
 
-	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId(documentChoice).check();
 	await addAddresses(page, [first, second]);
 	for (const [field, value] of [
 		['invite-name', 'Fiona First'],
@@ -173,9 +179,9 @@ test('the first click after typing the last address counts', async ({ page }) =>
 
 	await field.fill(`click-a-${stamp}${at}, `);
 	await field.pressSequentially(`click-b-${stamp}${at}`);
-	await pressAndRelease(page, 'invite-tier-request');
+	await pressAndRelease(page, documentChoice);
 	await expect(page.getByTestId('invite-email-chip')).toHaveCount(2);
-	await expect(page.getByTestId('invite-tier-request')).toBeChecked();
+	await expect(page.getByTestId(documentChoice)).toBeChecked();
 
 	await field.pressSequentially('not-an-address');
 	await pressAndRelease(page, 'invite-send');
@@ -251,7 +257,7 @@ test('the send button says it is busy while an invitation is being sent', async 
 	});
 
 	await addAddresses(page, addresses);
-	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId(documentChoice).check();
 	const send = page.getByTestId('invite-send');
 	await send.click();
 	// Busy, not disabled: `disabled` would mute the button's fill on every send.
@@ -304,7 +310,7 @@ test('more addresses than one form may send stay out of the list, and nothing is
 		'At most 50 addresses at a time.'
 	);
 
-	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId(documentChoice).check();
 	await page.getByTestId('invite-send').click();
 	await expect(page.getByTestId('invite-email')).toBeFocused();
 	expect(
@@ -475,7 +481,7 @@ test('one address is still the single invitation, and lands on the grants list',
 	await gotoAdmin(page, '/en/admin/grants/new');
 
 	await addAddresses(page, [`single-${randomUUID().slice(0, 8)}@single.example`]);
-	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId(documentChoice).check();
 	await page.getByTestId('invite-send').click();
 
 	await expect(page).toHaveURL(/\/en\/admin\/grants$/);
@@ -513,7 +519,7 @@ test('the confirmation of a deny rule is asked of one address, not of a list', a
 		await signInAsAdmin(page);
 		await gotoAdmin(page, '/en/admin/grants/new');
 		await addAddresses(page, [`one@${domain}`]);
-		await page.getByTestId('invite-tier-request').check();
+		await page.getByTestId(documentChoice).check();
 		await page.getByTestId('invite-send').click();
 		await expect(page.getByTestId('invite-deny-confirm')).toBeVisible();
 
@@ -534,13 +540,13 @@ test('an address that already holds access is skipped, and says so', async ({ pa
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/grants/new');
 	await addAddresses(page, [held]);
-	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId(documentChoice).check();
 	await page.getByTestId('invite-send').click();
 	await expect(page).toHaveURL(/\/en\/admin\/grants$/);
 
 	await gotoAdmin(page, '/en/admin/grants/new');
 	await addAddresses(page, [held, fresh]);
-	await page.getByTestId('invite-tier-request').check();
+	await page.getByTestId(documentChoice).check();
 	await page.getByTestId('invite-send').click();
 
 	await expect(page.getByTestId('invite-skipped-holds_grant')).toHaveText(
@@ -576,7 +582,7 @@ test('the same form posted twice without JavaScript sends once', async ({ page }
 	// As a double click without scripts sends them; for `*/*` SvelteKit would answer in JSON.
 	const post = () =>
 		page.request.post('/en/admin/grants/new', {
-			form: { addresses: addresses.join(', '), tiers: 'request', termDays: '30', token },
+			form: { addresses: addresses.join(', '), documentIds: documentId, termDays: '30', token },
 			headers: { origin: new URL(page.url()).origin, accept: 'text/html' },
 			maxRedirects: 0
 		});
@@ -620,7 +626,7 @@ test.describe('without JavaScript', () => {
 		await page.goto('/en/admin/grants/new');
 
 		await page.getByLabel('Email addresses').fill(addresses.join(', '));
-		await page.getByTestId('invite-tier-request').check();
+		await page.getByTestId(documentChoice).check();
 		await page.getByTestId('invite-send').click();
 
 		await expect(page.getByTestId('invite-results')).toContainText('2 invited, 0 not invited');
@@ -652,13 +658,13 @@ test.describe('without JavaScript', () => {
 			await signInAsAdmin(page);
 			await page.goto('/en/admin/grants/new');
 			await page.getByLabel('Email addresses').fill(`one@${domain}`);
-			await page.getByTestId('invite-tier-request').check();
+			await page.getByTestId(documentChoice).check();
 			await page.getByTestId('invite-term-days').fill('7');
 			await page.getByTestId('invite-locale').selectOption('en');
 			await page.getByTestId('invite-send').click();
 
 			await expect(page.getByTestId('invite-deny-confirm')).toBeVisible();
-			await expect(page.getByTestId('invite-tier-request')).toBeChecked();
+			await expect(page.getByTestId(documentChoice)).toBeChecked();
 			await expect(page.getByTestId('invite-term-days')).toHaveValue('7');
 			await expect(page.getByTestId('invite-locale')).toHaveValue('en');
 		} finally {

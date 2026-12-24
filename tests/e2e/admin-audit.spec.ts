@@ -249,7 +249,7 @@ test('an event made through an agent names the agent beside the person', async (
 	const row = page.locator('tbody tr[data-testid^="audit-"]').first();
 	await expect(row).toContainText('through agent claude.ai');
 	await expect(row.getByTestId(/^audit-subject-/)).toContainText('(claude.ai)');
-	await expect(row.getByTestId(/^audit-subject-/)).toContainText('the agent of');
+	await expect(row.getByTestId(/^audit-subject-/)).toContainText('The agent of');
 	await page.locator('[data-testid^="audit-details-"]').first().locator('summary').click();
 	await expect(page.locator('[data-testid$="-expanded"]').first()).toContainText(
 		'IP address and browser are the agent’s, not the person’s.'
