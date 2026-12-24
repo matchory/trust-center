@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
 	listExpiringContent,
@@ -201,6 +201,25 @@ describe('reminders of content that expires', () => {
 		await Promise.all([remind(), remind(), remind()]);
 
 		expect(await mailsTo(owner.email)).toHaveLength(1);
+	});
+
+	it('are sent by the next run when a mail could not be queued', async () => {
+		const owner = await person('approver');
+		const id = await certificate({ validUntil: at(5), ownerStaffId: owner.id });
+		await db.execute(
+			sql`ALTER TABLE outbound_email ADD CONSTRAINT refuse_mail CHECK (false) NOT VALID`
+		);
+		try {
+			await expect(remind()).rejects.toThrow();
+		} finally {
+			await db.execute(sql`ALTER TABLE outbound_email DROP CONSTRAINT refuse_mail`);
+		}
+		expect(await eventsOf(id)).toEqual([]);
+
+		await remind();
+
+		expect(await mailsTo(owner.email)).toHaveLength(1);
+		expect(await eventsOf(id)).toHaveLength(1);
 	});
 
 	it('are sent once for what had already expired, also when it is published again', async () => {
