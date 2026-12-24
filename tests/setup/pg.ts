@@ -8,9 +8,11 @@ let containers: StartedPostgreSqlContainer[] = [];
 // Dependabot bumps the image in compose.dev.yaml, so the suite follows it.
 const IMAGE = /^\s*image: (postgres:\S+)$/m.exec(readFileSync('compose.dev.yaml', 'utf8'))![1]!;
 
+export const postgresServer = () => new PostgreSqlContainer(IMAGE);
+
 // Nothing here outlives the run, so nothing is flushed to disk; every worker holds pools of its own.
-async function migrated(): Promise<StartedPostgreSqlContainer> {
-	const container = await new PostgreSqlContainer(IMAGE)
+const unsyncedServer = () =>
+	postgresServer()
 		.withCommand([
 			'postgres',
 			'-c',
@@ -22,8 +24,12 @@ async function migrated(): Promise<StartedPostgreSqlContainer> {
 			'-c',
 			'max_connections=1000'
 		])
-		.withTmpFs({ '/var/lib/postgresql': 'rw' })
-		.start();
+		.withTmpFs({ '/var/lib/postgresql': 'rw' });
+
+export async function startMigrated(
+	server: PostgreSqlContainer
+): Promise<StartedPostgreSqlContainer> {
+	const container = await server.start();
 	const { db, close } = createDb(container.getConnectionUri());
 	await migrate(db, { migrationsFolder: './drizzle' });
 	await close();
@@ -36,7 +42,10 @@ async function migrated(): Promise<StartedPostgreSqlContainer> {
  * themselves and run one after another (`vitest.integration.config.ts`).
  */
 export async function setup() {
-	containers = await Promise.all([migrated(), migrated()]);
+	containers = await Promise.all([
+		startMigrated(unsyncedServer()),
+		startMigrated(unsyncedServer())
+	]);
 	process.env.TEST_DATABASE_TEMPLATE_URL = containers[0]!.getConnectionUri();
 	process.env.TEST_DATABASE_HORIZON_URL = containers[1]!.getConnectionUri();
 }
