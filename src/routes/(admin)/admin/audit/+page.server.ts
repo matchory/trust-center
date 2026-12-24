@@ -27,10 +27,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const filter: AuditFilter = { ...match, limit: PAGE_SIZE + 1 };
 
 	// Not awaited: it reads every matching row, and the page of a hundred must not wait for it.
-	const frequency = eventFrequency(db, {
-		...match,
-		from: match.since && (!match.from || match.since > match.from) ? match.since : match.from
-	});
+	const frequency = eventFrequency(
+		db,
+		{
+			...match,
+			from: match.since && (!match.from || match.since > match.from) ? match.since : match.from
+		},
+		new Date(),
+		timezone
+	);
 	// Until the load returns nothing else listens, and an unhandled rejection ends the process.
 	frequency.catch(() => {});
 	const rows = await queryEvents(db, filter);

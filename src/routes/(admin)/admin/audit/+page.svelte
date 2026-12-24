@@ -51,8 +51,6 @@
 		const days = bucketDays(bucket.start, unit, { from, to });
 		params.set('from', days.from);
 		params.set('to', days.to);
-		// The chart's buckets are UTC's.
-		params.delete('tz');
 		params.delete('before');
 		params.delete('after');
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
@@ -153,7 +151,8 @@
 			)}
 		{@const range = m.admin_audit_frequency_range({
 			from: named(frequency.from),
-			to: named(frequency.to)
+			to: named(frequency.to),
+			timezone: data.filter.tz || 'UTC'
 		})}
 		<!-- The filter knows days only, so an hour has nothing to narrow to. -->
 		{@const picks = frequency.unit !== 'hour'}

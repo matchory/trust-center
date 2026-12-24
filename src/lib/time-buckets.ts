@@ -12,6 +12,24 @@ function utc(year: number, month: number, day: number, hour = 0): Date {
 	return date;
 }
 
+/** What a clock in the timezone shows at an instant, as the date whose UTC fields say the same. */
+export function wallClock(date: Date, timezone: string): Date {
+	const parts = new Intl.DateTimeFormat('en', {
+		timeZone: timezone,
+		hourCycle: 'h23',
+		year: 'numeric',
+		month: 'numeric',
+		day: 'numeric',
+		hour: 'numeric',
+		minute: 'numeric',
+		second: 'numeric'
+	}).formatToParts(date);
+	const part = (type: string) => Number(parts.find((entry) => entry.type === type)!.value);
+	const wall = utc(part('year'), part('month') - 1, part('day'), part('hour'));
+	wall.setUTCMinutes(part('minute'), part('second'), date.getUTCMilliseconds());
+	return wall;
+}
+
 /** Weeks start on Monday, as Postgres' `date_trunc('week')` has them. */
 export function bucketStart(date: Date, unit: BucketUnit): Date {
 	const year = date.getUTCFullYear();

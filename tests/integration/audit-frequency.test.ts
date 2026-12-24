@@ -68,6 +68,43 @@ describe('eventFrequency', () => {
 		expect(total(counted)).toBe(1);
 	});
 
+	it('cuts its buckets on the clock of the timezone, the days without a range included', async () => {
+		const subjectId = randomUUID();
+		const at = (iso: string) => new Date(iso);
+		// Half past midnight on 20 December in Berlin, and one hour before 21 November began there.
+		for (const instant of ['2026-12-19T23:30:00Z', '2026-11-20T22:00:00Z']) {
+			await db.insert(auditEvent).values({
+				action: 'frequency.zoned',
+				actorType: 'system',
+				subjectType: 'frequency',
+				subjectId,
+				at: at(instant)
+			});
+		}
+		const counted = async (range: { from?: Date; to?: Date }) =>
+			(await eventFrequency(
+				db,
+				{ subjectType: 'frequency', subjectId, ...range },
+				at('2026-12-20T10:00:00Z'),
+				'Europe/Berlin'
+			))!;
+
+		const month = await counted({});
+		expect(month.buckets).toHaveLength(30);
+		expect(month.buckets[0]!.start).toBe('2026-11-21T00:00:00.000Z');
+		expect(month.buckets.at(-1)).toEqual({ start: '2026-12-20T00:00:00.000Z', count: 1 });
+		expect(total(month)).toBe(1);
+
+		const day = await counted({
+			from: at('2026-12-19T23:00:00.000Z'),
+			to: at('2026-12-20T22:59:59.999Z')
+		});
+		expect(day.unit).toBe('hour');
+		expect(day.buckets).toHaveLength(24);
+		expect(day.buckets[0]).toEqual({ start: '2026-12-20T00:00:00.000Z', count: 1 });
+		expect(day.to.toISOString()).toBe('2026-12-20T23:59:59.999Z');
+	});
+
 	it('puts an hour of events in its own bucket when one day is asked for', async () => {
 		const subjectId = randomUUID();
 		await recordEvent(db, {

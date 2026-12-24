@@ -402,7 +402,7 @@
 	"admin_audit_export": "Export CSV",
 	"admin_audit_export_cap": "Exports at most the {count} newest matching events.",
 	"admin_audit_frequency_events": "Events",
-	"admin_audit_frequency_range": "{from} to {to}, in UTC.",
+	"admin_audit_frequency_range": "{from} to {to}, in {timezone}.",
 	"admin_audit_frequency_pick": "Select a bar to show its events.",
 	"admin_audit_frequency_title": "Events over time",
 	"admin_audit_from": "From",

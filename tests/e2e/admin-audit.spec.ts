@@ -75,6 +75,15 @@ test('a bar at the edge of the range stays inside it', async ({ page }) => {
 	await chart.locator('.lc-tooltip-rect').last().click();
 
 	await expect(page.getByTestId('audit-filter-to')).toHaveValue(day(0));
+
+	// Auckland's first day begins on the day before it in UTC.
+	const zoned = `from=${day(5)}&to=${day(-1)}&tz=Pacific/Auckland`;
+	await gotoAdmin(page, `/de/admin/audit?${zoned}`);
+	await expect(page.getByText(/, in Pacific\/Auckland\. Wählen Sie/)).toBeVisible();
+	await chart.locator('.lc-tooltip-rect').first().click();
+	await expect(page.getByTestId('audit-filter-to')).toHaveValue(day(5));
+	await expect(page.getByTestId('audit-filter-from')).toHaveValue(day(5));
+	await expect(page).toHaveURL(/tz=Pacific(\/|%2F)Auckland/);
 });
 
 test('the log pages forward again, and the newest page offers no Newer', async ({ page }) => {
