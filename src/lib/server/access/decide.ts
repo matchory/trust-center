@@ -409,7 +409,6 @@ export function questionReplyTo(
 	return replyToAddress(staffEmail) ?? (staffNotificationEmail?.trim() || null);
 }
 
-/** The payload is the only copy: audit `meta` is never redacted and `reason` survives a purge. */
 export async function queueQuestion(
 	tx: Db,
 	input: { requestId: string; to: string; locale: string; question: string; replyTo: string | null }
