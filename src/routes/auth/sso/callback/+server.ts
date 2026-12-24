@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	completeLogin,
@@ -113,6 +113,13 @@ export const GET: RequestHandler = async (event) => {
 		fail('idp');
 	}
 
+	function startOver(): never {
+		if (wasRestarted(url.searchParams.get('state'))) fail('expired');
+		const restart = new URLSearchParams({ restarted: '1' });
+		if (returnTo) restart.set('returnTo', returnTo);
+		redirect(303, `/auth/sso/login?${restart}`);
+	}
+
 	const state = cookies.get(OIDC_STATE_COOKIE);
 	const codeVerifier = cookies.get(OIDC_VERIFIER_COOKIE);
 	// Checked again: the cookie is the browser's to send.
@@ -126,12 +133,10 @@ export const GET: RequestHandler = async (event) => {
 	if (!state || !codeVerifier || url.searchParams.get('state') !== state) {
 		await recordFailure('state_mismatch');
 		if (locals.staff) redirect(303, consolePath(returnTo, locals.locale));
-		if (wasRestarted(url.searchParams.get('state'))) fail('expired');
-		const restart = new URLSearchParams({ restarted: '1' });
-		if (returnTo) restart.set('returnTo', returnTo);
-		redirect(303, `/auth/sso/login?${restart}`);
+		startOver();
 	}
 
+	const [clock] = await db.execute<{ now: string }>(sql`SELECT now()::text AS now`);
 	let claims: Record<string, unknown>;
 	try {
 		claims = await completeLogin(url, { state, codeVerifier });
@@ -215,7 +220,7 @@ export const GET: RequestHandler = async (event) => {
 		const tx = transaction as unknown as Db;
 		const login = await reconcileLogin(tx, user.id, username, {
 			claimed,
-			groups: config.scim.enabled ? roleGroups : null
+			scim: config.scim.enabled ? { groups: roleGroups, claimsSince: clock!.now } : null
 		});
 		if (login.verdict !== 'allowed' || user.disabledAt !== null) return { ...login, session: null };
 
@@ -230,6 +235,7 @@ export const GET: RequestHandler = async (event) => {
 		});
 		return { ...login, session };
 	});
+	if (verdict === 'outdated') startOver();
 	if (verdict !== 'allowed') {
 		if (verdict === 'scim_inactive') {
 			await endStaffAccess(db, { staffId: user.id, reason: verdict });

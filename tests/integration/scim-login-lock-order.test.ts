@@ -61,7 +61,7 @@ async function provision(userName: string): Promise<string> {
 }
 
 const signIn = async (staffId: string, name: string) =>
-	(await reconcileLogin(db, staffId, name, { claimed: 'admin', groups: null })).verdict;
+	(await reconcileLogin(db, staffId, name, { claimed: 'admin', scim: null })).verdict;
 
 const uniqueName = () => `${randomUUID()}@acme.example`;
 

@@ -203,6 +203,19 @@ async function applyRoles(
 	const { before, after, decided, decides } = roles;
 
 	const moved = people.filter((person) => before.get(person.id) !== after.get(person.id));
+	if (moved.length > 0) {
+		// A sign-in whose claims are older than this starts over.
+		await tx
+			.update(scimUser)
+			.set({ updatedAt: sql`now()` })
+			.where(
+				inArray(
+					scimUser.id,
+					moved.map((person) => person.id)
+				)
+			);
+	}
+
 	const governed = new Map<string, { old?: StaffRole; has?: StaffRole }>();
 	for (const person of decides && !decided ? people : moved) {
 		const old = before.get(person.id);

@@ -1,4 +1,4 @@
-import { eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import { mapRole, type RoleGroups, type StaffRole } from '../auth/roles';
 import { scimGroup, scimGroupMember } from '../db/schema';
@@ -36,10 +36,11 @@ export async function scimDecides(db: Reader, groups: RoleGroups): Promise<boole
 	);
 }
 
-/** The role each SCIM user's groups map to, whether or not SCIM decides yet. */
+/** The role each SCIM user's groups map to, or only one user's, whether or not SCIM decides yet. */
 export async function rolesFromGroups(
 	db: Reader,
-	groups: RoleGroups
+	groups: RoleGroups,
+	scimUserId?: string
 ): Promise<Map<string, StaffRole>> {
 	const rows = await db
 		.select({
@@ -49,7 +50,12 @@ export async function rolesFromGroups(
 		})
 		.from(scimGroupMember)
 		.innerJoin(scimGroup, eq(scimGroup.id, scimGroupMember.groupId))
-		.where(isRoleGroup(groups));
+		.where(
+			and(
+				isRoleGroup(groups),
+				scimUserId === undefined ? undefined : eq(scimGroupMember.scimUserId, scimUserId)
+			)
+		);
 
 	const names = new Map<string, string[]>();
 	for (const row of rows) {
@@ -65,6 +71,6 @@ export async function scimRole(
 	scimUserId: string,
 	groups: RoleGroups
 ): Promise<StaffRole | null> {
-	const role = (await rolesFromGroups(db, groups)).get(scimUserId);
+	const role = (await rolesFromGroups(db, groups, scimUserId)).get(scimUserId);
 	return role && (await scimDecides(db, groups)) ? role : null;
 }

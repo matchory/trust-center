@@ -31,7 +31,7 @@ let close: () => Promise<void>;
 let actor: ScimActor;
 let minter: string;
 
-const CLAIM = { claimed: 'admin', groups: null } as const;
+const CLAIM = { claimed: 'admin', scim: null } as const;
 const staffIds: string[] = [];
 const scimIds: string[] = [];
 const clientIds: string[] = [];

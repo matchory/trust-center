@@ -6,10 +6,14 @@ import { dbModules } from '../helpers/ops';
 
 const BASE = 'https://trust.example.com';
 let claims: Record<string, unknown> = {};
+let afterClaims: (() => Promise<unknown>) | null = null;
 
 vi.mock('../../src/lib/server/auth/oidc', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/oidc')>()),
-	completeLogin: async () => claims
+	completeLogin: async () => {
+		await afterClaims?.();
+		return claims;
+	}
 }));
 
 let beforeSession: (() => Promise<unknown>) | null = null;
@@ -41,6 +45,7 @@ beforeAll(() => {
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		MCP_ENABLED: 'true',
+		SCIM_ENABLED: 'true',
 		AGENT_EMAIL_DOMAINS: 'fixture.example'
 	});
 });
@@ -269,9 +274,8 @@ describe('the sign-in callback and a person’s agents', () => {
 		});
 	});
 
-	it('a sign-in under way does not outlive a removal from the last group', async () => {
+	async function inAdminsGroup() {
 		const { db, schema } = await dbModules();
-		const { deleteScimGroup } = await import('../../src/lib/server/scim/groups');
 		const who = await person();
 		const [record] = await db
 			.insert(schema.scimUser)
@@ -282,15 +286,27 @@ describe('the sign-in callback and a person’s agents', () => {
 			.values({ displayName: 'trust-center-admins' })
 			.returning();
 		await db.insert(schema.scimGroupMember).values({ groupId: group!.id, scimUserId: record!.id });
+		const { deleteScimGroup } = await import('../../src/lib/server/scim/groups');
+		const leave = () =>
+			deleteScimGroup(db, group!.id, { secretId: randomUUID() }, { admin: 'trust-center-admins' });
+		return { who, leave };
+	}
 
+	async function liveSessions(staffId: string) {
+		const { db, schema } = await dbModules();
+		return db
+			.select()
+			.from(schema.staffSession)
+			.where(
+				and(eq(schema.staffSession.staffUserId, staffId), isNull(schema.staffSession.revokedAt))
+			);
+	}
+
+	it('a sign-in under way does not outlive a removal from the last group', async () => {
+		const { who, leave } = await inAdminsGroup();
 		let removal: Promise<void> | undefined;
 		beforeSession = () => {
-			removal = deleteScimGroup(
-				db,
-				group!.id,
-				{ secretId: randomUUID() },
-				{ admin: 'trust-center-admins' }
-			);
+			removal = leave();
 			// It finishes here, or waits for the sign-in.
 			return Promise.race([removal, new Promise((resolve) => setTimeout(resolve, 1000))]);
 		};
@@ -301,14 +317,26 @@ describe('the sign-in callback and a person’s agents', () => {
 		}
 		await removal;
 
-		const live = await db
-			.select()
-			.from(schema.staffSession)
-			.where(
-				and(eq(schema.staffSession.staffUserId, who.id), isNull(schema.staffSession.revokedAt))
-			);
-		expect(live).toEqual([]);
+		expect(await liveSessions(who.id)).toEqual([]);
 		expect((await after(who)).lastLoginAt).toBeNull();
+	});
+
+	it('a sign-in whose claims were read before a removal from the last group starts over', async () => {
+		const { who, leave } = await inAdminsGroup();
+		afterClaims = leave;
+		try {
+			expect(await signIn(who)).toMatchObject({
+				status: 303,
+				location: '/auth/sso/login?restarted=1'
+			});
+		} finally {
+			afterClaims = null;
+		}
+
+		expect(await liveSessions(who.id)).toEqual([]);
+
+		// The claims read since then count again.
+		expect(await signIn(who)).toMatchObject({ location: '/de/admin' });
 	});
 
 	it('a sign-in refused for want of a role ends the person’s agents', async () => {

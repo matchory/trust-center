@@ -210,12 +210,12 @@ export function patchScimUser(
 	return update(db, id, actor, (current) => applyPatch(current, body));
 }
 
-export type LoginVerdict = 'allowed' | 'scim_inactive' | 'missing_username';
+export type LoginVerdict = 'allowed' | 'scim_inactive' | 'missing_username' | 'outdated';
 
-/** What the groups claim says, and the settings SCIM groups are matched to, or null with SCIM off. */
 export interface LoginRoles {
 	claimed: StaffRole;
-	groups: RoleGroups | null;
+	/** Null with SCIM off. `claimsSince` is the database's time before the claims were fetched. */
+	scim: { groups: RoleGroups; claimsSince: string } | null;
 }
 
 // Once any SCIM record exists, a login without a sign-in name is refused: no deactivation could
@@ -234,7 +234,8 @@ export async function reconcileLogin(
 				id: scimUser.id,
 				active: scimUser.active,
 				staffUserId: scimUser.staffUserId,
-				named: sql<boolean>`coalesce(lower(${scimUser.userName}) = lower(${username}), false)`
+				named: sql<boolean>`coalesce(lower(${scimUser.userName}) = lower(${username}), false)`,
+				newerThanClaims: sql<boolean>`${scimUser.updatedAt} >= ${roles.scim?.claimsSince ?? 'infinity'}::timestamptz`
 			})
 			.from(scimUser)
 			.where(
@@ -247,7 +248,12 @@ export async function reconcileLogin(
 		const named = records.find((record) => record.named);
 		const record = named ?? records[0];
 		// Read under the record's lock, so a group change is either seen here or applied after.
-		const fromGroups = record && roles.groups ? await scimRole(tx, record.id, roles.groups) : null;
+		const fromGroups =
+			record && roles.scim ? await scimRole(tx, record.id, roles.scim.groups) : null;
+		// Without a SCIM role to cap it, an older claim would give back what a change just took away.
+		if (record?.active && record.newerThanClaims && !fromGroups) {
+			return { verdict: 'outdated', role: roles.claimed };
+		}
 		// The lower, as either may be stale: an IdP can take most of an hour to send a change.
 		const role = fromGroups ? lowerRole(fromGroups, roles.claimed) : roles.claimed;
 

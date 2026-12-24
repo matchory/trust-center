@@ -30,6 +30,7 @@ import { createScimSecret } from '../../src/lib/server/scim/secret';
 import { createScimUser, reconcileLogin, type ScimActor } from '../../src/lib/server/scim/users';
 
 const GROUPS = { admin: 'admins', approver: 'approvers-id', contributor: 'contributors' };
+const SCIM = { groups: GROUPS, claimsSince: 'infinity' };
 
 let db: Db;
 let close: () => Promise<void>;
@@ -88,7 +89,7 @@ async function provision(userName = `${randomUUID()}@acme.example`) {
 async function person(role: StaffRole) {
 	const { scimId, userName } = await provision();
 	const id = await staff(role);
-	await reconcileLogin(db, id, userName, { claimed: role, groups: null });
+	await reconcileLogin(db, id, userName, { claimed: role, scim: null });
 	const { token } = await createStaffSession(db, { staffUserId: id, ttlHours: 1 });
 	return { id, scimId, userName, token };
 }
@@ -220,7 +221,7 @@ describe('a change of groups', () => {
 	it('reaches a staff member who signed in before their SCIM record existed', async () => {
 		const id = await staff('contributor');
 		const userName = `${randomUUID()}@acme.example`;
-		await reconcileLogin(db, id, userName, { claimed: 'contributor', groups: null });
+		await reconcileLogin(db, id, userName, { claimed: 'contributor', scim: null });
 		const { scimId } = await provision(userName);
 
 		const groups = await allGroups({});
@@ -233,7 +234,7 @@ describe('a change of groups', () => {
 		const who = await person('admin');
 		const other = await person('approver');
 		const groups = await allGroups({ admin: [who.scimId], approver: [who.scimId] });
-		await reconcileLogin(db, who.id, who.userName, { claimed: 'contributor', groups: GROUPS });
+		await reconcileLogin(db, who.id, who.userName, { claimed: 'contributor', scim: SCIM });
 
 		await add(groups.approver, other.scimId);
 		expect(await roleOf(who.id)).toBe('contributor');
@@ -319,10 +320,36 @@ describe('a sign-in', () => {
 		const who = await person('contributor');
 		await allGroups({ [scim]: [who.scimId] });
 
-		const result = await reconcileLogin(db, who.id, who.userName, { claimed, groups: GROUPS });
+		const result = await reconcileLogin(db, who.id, who.userName, { claimed, scim: SCIM });
 
 		expect(result).toEqual({ verdict: 'allowed', role: expected });
 		expect(await roleOf(who.id)).toBe(expected);
+	});
+
+	it('starts over with older claims, unless a SCIM role caps them', async () => {
+		const admin = await person('admin');
+		const approver = await person('approver');
+		const contributors = await group('contributors');
+		await group('Approvers', [admin.scimId], 'approvers-id');
+		const admins = await group('admins', [admin.scimId]);
+		const early = {
+			claimed: 'admin',
+			scim: { groups: GROUPS, claimsSince: '-infinity' }
+		} as const;
+		await add(contributors, approver.scimId);
+
+		expect(await reconcileLogin(db, approver.id, approver.userName, early)).toEqual({
+			verdict: 'allowed',
+			role: 'contributor'
+		});
+
+		// Without an admin SCIM no longer decides, so nothing would cap the claim.
+		await remove(admins, admin.scimId);
+
+		expect(await reconcileLogin(db, admin.id, admin.userName, early)).toMatchObject({
+			verdict: 'outdated'
+		});
+		expect(await roleOf(admin.id)).toBe('approver');
 	});
 
 	it('takes the claim for someone in no SCIM group, and with SCIM off', async () => {
@@ -330,8 +357,8 @@ describe('a sign-in', () => {
 		const member = await person('contributor');
 		await allGroups({ contributor: [member.scimId] });
 
-		await reconcileLogin(db, who.id, who.userName, { claimed: 'admin', groups: GROUPS });
-		await reconcileLogin(db, member.id, member.userName, { claimed: 'admin', groups: null });
+		await reconcileLogin(db, who.id, who.userName, { claimed: 'admin', scim: SCIM });
+		await reconcileLogin(db, member.id, member.userName, { claimed: 'admin', scim: null });
 
 		expect(await roleOf(who.id)).toBe('admin');
 		expect(await roleOf(member.id)).toBe('admin');
@@ -390,8 +417,8 @@ it('two changes and a sign-in at once all finish', async () => {
 		await Promise.all([
 			add(groups.admin, who.scimId),
 			add(groups.contributor, other.scimId),
-			reconcileLogin(db, who.id, who.userName, { claimed: 'admin', groups: GROUPS }),
-			reconcileLogin(db, other.id, other.userName, { claimed: 'admin', groups: GROUPS })
+			reconcileLogin(db, who.id, who.userName, { claimed: 'admin', scim: SCIM }),
+			reconcileLogin(db, other.id, other.userName, { claimed: 'admin', scim: SCIM })
 		]);
 		expect(await roleOf(who.id)).toBe('admin');
 		expect(await roleOf(other.id)).toBe('approver');
