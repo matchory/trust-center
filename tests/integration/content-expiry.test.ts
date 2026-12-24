@@ -220,6 +220,22 @@ describe('reminders of content that expires', () => {
 		expect(await eventsOf(id)).toHaveLength(1);
 	});
 
+	it('call nothing expired on its last valid day', async () => {
+		const owner = await person('approver');
+		const validUntil = new Date('2027-08-30T00:00:00Z');
+		const id = await certificate({ validUntil, ownerStaffId: owner.id });
+		const actions = async () => (await eventsOf(id)).map((event) => event.action);
+
+		await remind(new Date('2027-08-25T12:00:00Z'));
+		await remind(new Date('2027-08-30T00:05:00Z'));
+		await remind(new Date('2027-08-30T23:55:00Z'));
+		expect(await actions()).toEqual(['certification.expiring']);
+
+		await remind(new Date('2027-08-31T00:05:00Z'));
+		expect(await actions()).toEqual(['certification.expiring', 'certification.expired']);
+		expect(await mailsTo(owner.email)).toHaveLength(2);
+	});
+
 	it('are sent once for what had already expired, also when it is published again', async () => {
 		const owner = await person('approver');
 		const id = await certificate({ validUntil: at(-400), ownerStaffId: owner.id });

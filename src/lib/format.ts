@@ -11,7 +11,8 @@ export function fileValidity(
 	if (!file.validUntil) return 'current';
 
 	const remainingDays = (file.validUntil.getTime() - now.getTime()) / 86_400_000;
-	if (remainingDays < 0) return 'expired';
+	// `validUntil` is midnight UTC at the start of the last valid day.
+	if (remainingDays <= -1) return 'expired';
 	if (remainingDays <= EXPIRING_SOON_DAYS) return 'expiring';
 	return 'current';
 }
