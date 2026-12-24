@@ -26,7 +26,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	auditName,
 	changesOf,
 	createSlug,
@@ -55,6 +55,7 @@ import {
 	versionsField,
 	versionsOf
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const postureAdmin = z.object({
 	id: z.string(),
@@ -378,7 +379,7 @@ export const updatePostureOp = defineOperation({
 export const setPostureTranslations = defineOperation({
 	name: 'posture.set_translations',
 	title: 'Set posture statement translations',
-	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put posture statements under review, a change to a published one waits for your person.`,
+	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${notRemovable('posture')} When an admin has put posture statements under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -605,6 +606,27 @@ export const reorderPostureOp = defineOperation({
 	}
 });
 
+export const deletePostureTranslationOp = deleteTranslationOperation({
+	name: 'posture.delete_translation',
+	title: 'Remove posture statement translation',
+	summary: removalSummary(
+		"a posture statement's label and statement",
+		'On a published statement it'
+	),
+	role: 'approver',
+	table: postureStatement,
+	owner: postureStatementTranslation.statementId,
+	action: 'posture',
+	subjectType: 'posture_statement',
+	output: postureAdmin,
+	published: (_ctx, row) => row.published,
+	label: async (ctx, row) => named(await labelsOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_posture_published,
+	auditName: async (db, id) => auditName(await labelsOf(db, id)),
+	touch: (db, id) => updatePosture(db, id, {}),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const POSTURE_OPERATIONS = [
 	listPosture,
 	getPosture,
@@ -612,5 +634,6 @@ export const POSTURE_OPERATIONS = [
 	updatePostureOp,
 	reorderPostureOp,
 	setPostureTranslations,
+	deletePostureTranslationOp,
 	deletePostureOp
 ];

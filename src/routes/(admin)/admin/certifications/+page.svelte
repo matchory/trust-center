@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { CircleAlert, Clock } from '@lucide/svelte';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
+	import Clock from '@lucide/svelte/icons/clock';
 	import { publishedState } from '#lib/admin/publishing.ts';
 	import { CONTENT_SEGMENT_LABEL, matchesContentSegment, segmentLinks } from '#lib/admin-types.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';

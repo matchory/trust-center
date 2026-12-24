@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { Layers } from '@lucide/svelte';
+	import Layers from '@lucide/svelte/icons/layers';
 	import type { ScopeTier } from '#lib/access-types.ts';
 
 	let {

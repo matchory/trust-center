@@ -31,7 +31,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	auditName,
 	changesOf,
 	createSlug,
@@ -52,6 +52,7 @@ import {
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const updateAdmin = z.object({
 	id: z.string(),
@@ -377,7 +378,7 @@ export const updateUpdateOp = defineOperation({
 export const setUpdateTranslations = defineOperation({
 	name: 'updates.set_translations',
 	title: 'Set update translations',
-	summary: `Write an update's title and body (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put updates under review, a change to a dated one waits for your person.`,
+	summary: `Write an update's title and body (both required) per locale. A locale left out is unchanged. ${notRemovable('updates')} When an admin has put updates under review, a change to a dated one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -472,11 +473,30 @@ export const deleteUpdateOp = defineOperation({
 	}
 });
 
+export const deleteUpdateTranslationOp = deleteTranslationOperation({
+	name: 'updates.delete_translation',
+	title: 'Remove update translation',
+	summary: removalSummary("an update's title and body", 'On a dated update it'),
+	role: 'approver',
+	table: updatePost,
+	owner: updatePostTranslation.postId,
+	action: 'update',
+	subjectType: 'update_post',
+	output: updateAdmin,
+	published: (_ctx, row) => row.publishedAt !== null,
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_update_dated,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	touch: (db, id) => updateUpdate(db, id, {}),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const UPDATE_OPERATIONS = [
 	listUpdates,
 	getUpdate,
 	createUpdateOp,
 	updateUpdateOp,
 	setUpdateTranslations,
+	deleteUpdateTranslationOp,
 	deleteUpdateOp
 ];

@@ -649,12 +649,16 @@ export async function writeAnswerTranslations(
 	for (const [locale, entry] of changed) {
 		await setAnswerTranslation(db, answerId, locale, entry);
 	}
+	await markAnswerTextChanged(db, answerId);
+	return true;
+}
+
+export async function markAnswerTextChanged(db: Db, answerId: string): Promise<void> {
 	const now = new Date();
 	await db
 		.update(answer)
 		.set({ textChangedAt: now, contentChangedAt: now, updatedAt: now })
 		.where(eq(answer.id, answerId));
-	return true;
 }
 
 export async function missingReferenceTargets(

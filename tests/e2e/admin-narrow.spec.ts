@@ -103,6 +103,32 @@ test('a long address, domain or title does not widen its page', async ({ page })
 	}
 });
 
+test('a document titled with one long file name stays inside its card in the scope picker', async ({
+	page
+}) => {
+	const { db, close } = createDb(process.env.DATABASE_URL!);
+	const slug = `token-${randomUUID().slice(0, 8)}`;
+	const documentId = await seedDocument(db, { slug, tier: 'request' });
+	await db.insert(documentTranslation).values({
+		documentId,
+		locale: 'de',
+		title: 'ISO27001_Statement_of_Applicability_2026_signed_v3.pdf',
+		summary: null
+	});
+	try {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/de/admin/grants/new');
+		await expect(page.getByTestId(`invite-document-${slug}`)).toBeVisible();
+		const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+		expect(over).toBeLessThanOrEqual(0);
+	} finally {
+		await db.delete(documentTable).where(eq(documentTable.id, documentId));
+		await db.delete(documentCategory).where(eq(documentCategory.slug, `cat-${slug}`));
+		await close();
+	}
+});
+
 test('the controls header puts its buttons on a row of their own, aligned with the title', async ({
 	page
 }) => {

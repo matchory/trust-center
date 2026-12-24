@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PAGE_HEADER, PAGE_LEAD } from '#lib/components/portal/styles.ts';
-	import { CircleAlert } from '@lucide/svelte';
+	import CircleAlert from '@lucide/svelte/icons/circle-alert';
 	import { enhance } from '$app/forms';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import Button from '#lib/components/ui/Button.svelte';

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { X } from '@lucide/svelte';
+	import X from '@lucide/svelte/icons/x';
 	import { flushSync, onMount, tick, type Snippet } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { isInviteAddress, splitInviteEntries } from '#lib/admin/invite-addresses.ts';

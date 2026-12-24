@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { textError } from '#lib/admin/form-failures.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import DeletePanel from '#lib/components/admin/editor/DeletePanel.svelte';
@@ -33,7 +33,9 @@
 		blockedSentence,
 		refusedSentence,
 		extra = null,
-		fieldLabels = {}
+		fieldLabels = {},
+		keepLocale,
+		keptNameSentence = m.admin_category_default_name_kept()
 	}: {
 		title: string;
 		item: {
@@ -58,6 +60,9 @@
 		refusedSentence: string;
 		extra?: Snippet | null;
 		fieldLabels?: Record<string, string>;
+		/** A locale whose name the type cannot be without. */
+		keepLocale?: string;
+		keptNameSentence?: string;
 	} = $props();
 
 	let dirty = $state(false);
@@ -77,6 +82,7 @@
 	{meta}
 	portalHref={null}
 	formId="{testId}-form"
+	removeTranslation
 	action="?/save"
 	version={item.updatedAt}
 	fieldLabels={labels}
@@ -88,6 +94,7 @@
 			{locales}
 			initial={locale}
 			refused={form}
+			removal={removalOf(`${testId}-form`, title, keepLocale)}
 			completeness={(code) => completeness({ name: item.names[code] }, ['name'])}
 		>
 			{#snippet children(code)}
@@ -95,11 +102,13 @@
 					<Field
 						label={m.admin_name()}
 						errorTestId="error-{testId}-name"
-						error={form?.field === 'name' && (form?.locale ?? defaultLocale) === code
-							? form?.message
-								? textError(form, 'name', { max: TRANSLATION_MAX, required: true })
-								: m.admin_category_name_required({ language: languageName(code, locale) })
-							: null}
+						error={form?.field === 'locale' && form.locale === code
+							? keptNameSentence
+							: form?.field === 'name' && (form?.locale ?? defaultLocale) === code
+								? form?.message
+									? textError(form, 'name', { max: TRANSLATION_MAX, required: true })
+									: m.admin_category_name_required({ language: languageName(code, locale) })
+								: null}
 					>
 						<Input
 							data-testid="{testId}-name-{code}"

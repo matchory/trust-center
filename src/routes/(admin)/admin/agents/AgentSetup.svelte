@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ArrowLeft, Plug } from '@lucide/svelte';
+	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Plug from '@lucide/svelte/icons/plug';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import CopyValue from '#lib/components/admin/CopyValue.svelte';

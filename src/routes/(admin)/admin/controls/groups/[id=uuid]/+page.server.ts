@@ -7,11 +7,13 @@ import { control } from '#lib/server/db/schema/index.ts';
 import {
 	formAction,
 	landOn,
+	removeTranslationAction,
 	translationFailure,
 	translationsFromForm
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteControlGroupOp,
+	deleteControlGroupTranslationOp,
 	updateControlGroupOp
 } from '#lib/server/ops/content/control-groups.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -34,6 +36,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteControlGroupTranslationOp),
+
 	save: formAction(updateControlGroupOp, {
 		read: (form, event) => ({
 			id: event.params.id,

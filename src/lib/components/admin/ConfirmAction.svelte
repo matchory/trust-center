@@ -72,7 +72,6 @@
 			<div class={BOX}>{@render question()}</div>
 		{:else}
 			<form method="POST" {action} use:enhance={submit} class={BOX}>
-				{@render fields?.()}
 				{@render question()}
 			</form>
 		{/if}
@@ -81,6 +80,7 @@
 
 {#snippet question()}
 	<p class="text-sm wrap-anywhere" data-testid="{testId}-sentence">{sentence}</p>
+	{#if !via}{@render fields?.()}{/if}
 	<Button
 		variant={tone === 'danger' ? 'danger' : 'primary'}
 		{size}

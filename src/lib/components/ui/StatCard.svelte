@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
 
 	let {
@@ -10,6 +10,7 @@
 		href = null,
 		icon = null,
 		class: className = '',
+		children = null,
 		...rest
 	}: {
 		label: string;
@@ -18,7 +19,8 @@
 		detail?: string | null;
 		href?: string | null;
 		icon?: Component | null;
-	} & HTMLAttributes<HTMLElement> = $props();
+		children?: Snippet | null;
+	} & Omit<HTMLAttributes<HTMLElement>, 'children'> = $props();
 
 	const SURFACE = {
 		neutral: 'border-line bg-panel text-ink',
@@ -40,7 +42,7 @@
 	{...rest}
 	{href}
 	data-tone={tone}
-	class="grid content-start gap-2 rounded-xl border p-5 {SURFACE[tone]}{className
+	class="flex flex-col gap-2 overflow-hidden rounded-xl border p-5 {SURFACE[tone]}{className
 		? ` ${className}`
 		: ''}"
 >
@@ -54,4 +56,5 @@
 
 	<span class="text-2xl tabular">{value}</span>
 	{#if detail}<span class="text-base {DETAIL[tone]}">{detail}</span>{/if}
+	{#if children}{@render children()}{/if}
 </svelte:element>

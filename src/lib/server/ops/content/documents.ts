@@ -41,7 +41,7 @@ import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '..
 import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	auditName,
 	changesOf,
 	createSlug,
@@ -73,6 +73,7 @@ import {
 	listed,
 	tierChange
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const documentAdmin = z.object({
 	id: z.string(),
@@ -369,7 +370,7 @@ export const updateDocumentOp = defineOperation({
 export const setDocumentTranslations = defineOperation({
 	name: 'documents.set_translations',
 	title: 'Set document translations',
-	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put documents under review, a change to a published one waits for your person.`,
+	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. ${notRemovable('documents')} When an admin has put documents under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -1032,6 +1033,24 @@ export const pinDocumentsOp = defineOperation({
 	}
 });
 
+export const deleteDocumentTranslationOp = deleteTranslationOperation({
+	name: 'documents.delete_translation',
+	title: 'Remove document translation',
+	summary: removalSummary("a document's title and summary", 'On a published document it'),
+	role: 'approver',
+	table: document,
+	owner: documentTranslation.documentId,
+	action: 'document',
+	subjectType: 'document',
+	output: documentAdmin,
+	published: (_ctx, row) => row.status === 'published',
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_document_published,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	touch: touchDocument,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const DOCUMENT_OPERATIONS = [
 	listDocuments,
 	getDocument,
@@ -1040,6 +1059,7 @@ export const DOCUMENT_OPERATIONS = [
 	reorderDocumentsOp,
 	pinDocumentsOp,
 	setDocumentTranslations,
+	deleteDocumentTranslationOp,
 	setDocumentStatus,
 	deleteDocumentOp,
 	uploadDocumentFile,

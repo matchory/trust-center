@@ -3,7 +3,7 @@
 	import { translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { filledLocales, readableSentence } from '#lib/admin/publishing.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { stateParts } from '#lib/answers/state-parts.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
@@ -191,6 +191,7 @@
 		? data.portalPath
 		: null}
 	{formId}
+	removeTranslation
 	action="?/save"
 	version={answer.updatedAt}
 	{fieldLabels}
@@ -202,6 +203,7 @@
 			locales={data.locales}
 			initial={data.locale}
 			refused={form}
+			removal={removalOf(formId, data.breadcrumb)}
 			completeness={(locale) => completeness(translationFor(locale), ['question', 'answer'])}
 		>
 			{#snippet children(locale)}

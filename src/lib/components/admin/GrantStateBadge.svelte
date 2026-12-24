@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { CircleSlash, Clock, OctagonAlert } from '@lucide/svelte';
+	import CircleSlash from '@lucide/svelte/icons/circle-slash';
+	import Clock from '@lucide/svelte/icons/clock';
+	import OctagonAlert from '@lucide/svelte/icons/octagon-alert';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Component } from 'svelte';

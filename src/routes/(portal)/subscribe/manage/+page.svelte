@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ChevronDown } from '@lucide/svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import FieldError from '#lib/components/portal/FieldError.svelte';
 	import { enhance } from '$app/forms';
 	import ChoiceCard from '#lib/components/portal/ChoiceCard.svelte';

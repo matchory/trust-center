@@ -42,6 +42,7 @@ export function formFailure(
 		case 'precondition':
 			return fail<AdminActionFailure>(409, {
 				field: cause.field ?? fallbackField,
+				...(cause.locale !== undefined && { locale: cause.locale }),
 				message: 'precondition'
 			});
 		case 'not_found':
@@ -134,6 +135,22 @@ export function formAction(op: AnyOperation, opts: FormActionOptions) {
 		return { saved: true };
 	};
 }
+
+/** `key` names the row both in the route and in the operation's input. */
+export const removeTranslationAction = (
+	op: AnyOperation,
+	key: 'id' | 'versionId' = 'id',
+	onFailure?: FormActionOptions['onFailure']
+) =>
+	formAction(op, {
+		read: (form, event) => ({
+			[key]: event.params[key],
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			locale: form.get('locale')
+		}),
+		onFailure,
+		fallbackField: 'locale'
+	});
 
 export const textOrNull = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;

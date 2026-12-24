@@ -33,7 +33,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	EMPTIED,
-	NOT_REMOVABLE,
+	notRemovable,
 	AGREEMENT_BODY_MAX,
 	auditName,
 	changesOf,
@@ -53,6 +53,12 @@ import {
 	translationsInput,
 	withIsoUpdatedAt
 } from './shared';
+import {
+	deleteTranslation,
+	deleteTranslationOperation,
+	localeField,
+	removalSummary
+} from './translation-removal';
 
 const templateRow = z.object({
 	id: z.string(),
@@ -256,7 +262,7 @@ export const updateAgreement = defineOperation({
 export const setAgreementTranslations = defineOperation({
 	name: 'agreements.set_translations',
 	title: 'Set agreement translations',
-	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
+	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. ${notRemovable('agreements')} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -446,7 +452,7 @@ export const setAgreementBody = defineOperation({
 	name: 'agreements.set_body',
 	title: 'Set agreement version text',
 	summary:
-		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out is unchanged, and one with no text yet may be sent empty. A text cannot be removed: one that exists is refused when sent empty. The text of a published version cannot change: start a new version with agreements.create_version, with copyFrom to begin from its text.",
+		"Write a version's text (Markdown, in the agreement subset) per locale. A locale left out is unchanged, and one with no text yet may be sent empty. Emptying a text does not remove it: one that exists is refused when sent empty, and agreements.delete_body removes one. The text of a published version cannot change: start a new version with agreements.create_version, with copyFrom to begin from its text.",
 	role: 'admin',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -479,6 +485,46 @@ export const setAgreementBody = defineOperation({
 				locales: submitted.map((entry) => entry.locale),
 				...ctx.confirmation
 			}
+		});
+		return versionShape(ctx.db, row.templateId, input.versionId);
+	}
+});
+
+export const deleteAgreementBodyOp = defineOperation({
+	name: 'agreements.delete_body',
+	title: 'Remove agreement version text',
+	summary:
+		"Remove a version's text in one locale. It cannot be undone, and a locale with no text is not found. The text of a published version cannot be removed.",
+	role: 'admin',
+	scope: 'content:write',
+	destructive: true,
+	agent: 'allowed',
+	input: z.object({
+		versionId: z.string().uuid(),
+		expectedUpdatedAt,
+		locale: localeField
+	}),
+	output: versionAdmin,
+	run: async (ctx, input) => {
+		const row = await lockedVersion(ctx.db, input.versionId);
+		if (!row) throw new OpError('not_found');
+		if (row.effectiveFrom) {
+			throw new OpError('precondition', { field: 'body', detail: 'published' });
+		}
+		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
+		if (
+			!(await deleteTranslation(ctx.db, ndaTemplateBody.versionId, input.versionId, input.locale))
+		) {
+			throw new OpError('not_found');
+		}
+		await ctx.db
+			.update(ndaTemplateVersion)
+			.set({ updatedAt: new Date() })
+			.where(eq(ndaTemplateVersion.id, input.versionId));
+		await recordEvent(ctx.db, {
+			action: 'nda_template_version.translation_removed',
+			...audited(ctx, 'nda_template_version', input.versionId),
+			meta: { locales: [input.locale] }
 		});
 		return versionShape(ctx.db, row.templateId, input.versionId);
 	}
@@ -568,14 +614,42 @@ export const retireAgreementVersion = defineOperation({
 	}
 });
 
+export const deleteAgreementTranslationOp = deleteTranslationOperation({
+	name: 'agreements.delete_translation',
+	title: 'Remove agreement translation',
+	summary: removalSummary(
+		"an agreement template's name and description",
+		'On an agreement with a published version it'
+	),
+	role: 'admin',
+	table: ndaTemplate,
+	owner: ndaTemplateTranslation.templateId,
+	action: 'nda_template',
+	subjectType: 'nda_template',
+	output: templateAdmin,
+	published: async (ctx, row) =>
+		(await ctx.db.$count(
+			ndaTemplateVersion,
+			and(eq(ndaTemplateVersion.templateId, row.id), isNotNull(ndaTemplateVersion.effectiveFrom))
+		)) > 0,
+	label: async (ctx, row) => named(await namesOfTemplate(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_agreement_published,
+	auditName: async (db, id) => auditName(await namesOfTemplate(db, id)),
+	touch: (db, id) =>
+		db.update(ndaTemplate).set({ updatedAt: new Date() }).where(eq(ndaTemplate.id, id)),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const AGREEMENT_OPERATIONS = [
 	listAgreements,
 	getAgreement,
 	createAgreement,
 	updateAgreement,
 	setAgreementTranslations,
+	deleteAgreementTranslationOp,
 	createAgreementVersion,
 	setAgreementBody,
+	deleteAgreementBodyOp,
 	publishAgreementVersion,
 	retireAgreementVersion
 ];

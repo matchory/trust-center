@@ -1,4 +1,5 @@
 import { test as base, type TestInfo } from '@playwright/test';
+import { markScriptless } from '../helpers/hydration';
 
 /** Not `x-forwarded-for`: the adapter treats that name as a list and walks it by `XFF_DEPTH`. */
 export const CLIENT_ADDRESS_HEADER = 'x-e2e-client-address';
@@ -28,6 +29,11 @@ export const test = base.extend<{ clientAddress: string }>({
 	// silently in the shared `unknown` bucket.
 	extraHTTPHeaders: async ({ extraHTTPHeaders, clientAddress }, use) => {
 		await use({ ...extraHTTPHeaders, [CLIENT_ADDRESS_HEADER]: clientAddress });
+	},
+
+	page: async ({ page, javaScriptEnabled }, use) => {
+		if (javaScriptEnabled === false) markScriptless(page);
+		await use(page);
 	}
 });
 

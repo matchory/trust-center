@@ -10,6 +10,7 @@ import {
 	changedIn,
 	formAction,
 	landOn,
+	removeTranslationAction,
 	saveAction,
 	textOrNull,
 	translationFailure,
@@ -19,6 +20,7 @@ import {
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteCertificationOp,
+	deleteCertificationTranslationOp,
 	setCertificationTranslations,
 	updateCertificationOp
 } from '#lib/server/ops/content/certifications.ts';
@@ -56,6 +58,8 @@ const isMeta = (name: string) =>
 	);
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteCertificationTranslationOp),
+
 	save: saveAction({
 		steps: async (form, event) => {
 			const id = event.params.id!;

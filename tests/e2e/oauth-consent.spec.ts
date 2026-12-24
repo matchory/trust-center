@@ -3,7 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { oauthClient, oauthGrant, oauthToken } from '../../src/lib/server/db/schema';
-import { signInAsAdmin } from '../helpers/admin';
+import { signInAsAdmin, submitLogin } from '../helpers/admin';
 
 /** The client document is seeded as already fetched: the server cannot reach a public address. */
 const databaseUrl = process.env.DATABASE_URL;
@@ -126,13 +126,11 @@ test('deny returns access_denied', async ({ page }) => {
 test('authorize without a staff session goes through sign-in and back to consent', async ({
 	page
 }) => {
-	await page.goto(`/auth/oauth/authorize?${query('s4')}`);
-
-	await page.getByPlaceholder('Enter any login').fill(`admin${test.info().parallelIndex}`);
-	await page.getByPlaceholder('and password').fill('any-password');
-	await page.getByRole('button', { name: /sign-?in|continue|login/i }).click();
-	const idpConsent = page.getByRole('button', { name: /continue|authorize|allow/i });
-	if (await idpConsent.isVisible().catch(() => false)) await idpConsent.click();
+	await submitLogin(
+		page,
+		`/auth/oauth/authorize?${query('s4')}`,
+		`admin${test.info().parallelIndex}`
+	);
 
 	await expect(page).toHaveURL(/\/admin\/oauth\/consent\?/, { timeout: 20_000 });
 	await expect(page.getByTestId('consent-client-id')).toContainText(host);

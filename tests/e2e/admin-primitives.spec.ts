@@ -16,7 +16,7 @@ if (!databaseUrl) {
 
 let db: Db;
 let closeDb: () => Promise<void>;
-let waiting: { id: string; email: string };
+let waiting: { id: string };
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -46,7 +46,7 @@ test.beforeAll(async () => {
 		throw new Error(`fixture request is not pending — got ${JSON.stringify(outcome)}`);
 	}
 
-	waiting = { id: requestId, email };
+	waiting = { id: requestId };
 });
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -114,7 +114,7 @@ test('a detail route names its record in the breadcrumb', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/en/admin/requests/${waiting.id}`);
 
-	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText(waiting.email);
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('E2E Person');
 	await expect(page.getByTestId('admin-breadcrumb')).toContainText('Requests');
 });
 
@@ -167,7 +167,8 @@ test('a wide table scrolls to its last column in German at 900px', async ({ page
 	await page.setViewportSize({ width: 900, height: 900 });
 	await gotoAdmin(page, '/de/admin/audit');
 
-	const table = page.getByRole('table');
+	// The chart above the log carries a table of its own, for screen readers.
+	const table = page.locator('main :not(.sr-only) > table');
 	const wrapper = table.locator('xpath=..');
 	expect(await wrapper.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
 

@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { page } from '$app/state';
-	import { ExternalLink } from '@lucide/svelte';
+	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import type { Snippet } from 'svelte';
+	import { confirmed } from '#lib/admin/confirm.ts';
+	import { removeFormId } from '#lib/admin/translated.ts';
 	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -29,6 +31,7 @@
 		saveQuestion = null,
 		dirty = $bindable(false),
 		saving = true,
+		removeTranslation = false,
 		main,
 		below,
 		rail
@@ -58,6 +61,8 @@
 		dirty?: boolean;
 		/** False where there is nothing to save: without JavaScript the bar is always drawn. */
 		saving?: boolean;
+		/** Draws the form a language tab's removal posts: forms cannot nest. */
+		removeTranslation?: boolean;
 		main: Snippet;
 		below?: Snippet;
 		rail: Snippet;
@@ -66,6 +71,7 @@
 	let generation = $state(0);
 	let heading: HTMLElement;
 	let bar = $state<SaveBar>();
+	const removing = confirmed();
 
 	// The pressed button goes with the bar, which would drop focus to the page's body.
 	const focusHeading = () => heading.focus({ preventScroll: true });
@@ -130,6 +136,19 @@
 					{/if}
 					{@render main()}
 				</form>
+				{#if removeTranslation}
+					<form
+						id={removeFormId(formId)}
+						method="POST"
+						action="?/removeTranslation"
+						use:enhance={removing}
+						hidden
+					>
+						{#if version}
+							<input type="hidden" name="expectedUpdatedAt" value={version.toISOString()} />
+						{/if}
+					</form>
+				{/if}
 				{@render below?.()}
 			</div>
 			<div class="grid grid-cols-1 gap-4">{@render rail()}</div>

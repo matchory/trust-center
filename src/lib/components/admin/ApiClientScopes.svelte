@@ -31,7 +31,7 @@
 					type="checkbox"
 					name="scopes"
 					value={scope}
-					checked={selected.includes(scope)}
+					defaultChecked={selected.includes(scope)}
 					data-reveals={scope === 'content:publish'
 						? 'strong'
 						: scope === 'facts:write'
@@ -72,7 +72,7 @@
 					type="checkbox"
 					name="labelIds"
 					value={label.id}
-					checked={selectedLabels.includes(label.id)}
+					defaultChecked={selectedLabels.includes(label.id)}
 					data-testid="api-client-label-{label.key}"
 				/>
 				<span>{label.name}</span>

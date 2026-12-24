@@ -7,11 +7,13 @@ import { document } from '#lib/server/db/schema/index.ts';
 import {
 	formAction,
 	landOn,
+	removeTranslationAction,
 	translationFailure,
 	translationsFromForm
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteDocumentCategoryOp,
+	deleteDocumentCategoryTranslationOp,
 	updateDocumentCategoryOp
 } from '#lib/server/ops/content/document-categories.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -34,6 +36,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteDocumentCategoryTranslationOp),
+
 	save: formAction(updateDocumentCategoryOp, {
 		read: (form, event) => ({
 			id: event.params.id,

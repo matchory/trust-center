@@ -45,7 +45,20 @@ export default ts.config(
 	{
 		plugins: { local },
 		rules: {
-			'local/no-literal-bom': 'error'
+			'local/no-literal-bom': 'error',
+			'@typescript-eslint/no-restricted-imports': [
+				'error',
+				{
+					paths: [
+						{
+							name: '@lucide/svelte',
+							allowTypeImports: true,
+							message:
+								"Import each icon from '@lucide/svelte/icons/<name>': the dev server ships the whole set for this one."
+						}
+					]
+				}
+			]
 		}
 	},
 	{

@@ -52,6 +52,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedDenyRuleId'
 	],
 	'access_grant.revoked': [],
+	'access_grant.agreement_waived': ['templateId'],
 	'access_grant.activated': ['termDays', 'reason', 'templateIds'],
 	// No keys: the address that asked is personal data.
 	'requester.sign_in_requested': [],
@@ -127,6 +128,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'access_group.created': ['name', 'slug', 'position'],
 	'access_group.updated': ['name', 'slug', 'position', 'ndaTemplateId'],
 	'access_group.translation.updated': ['name', 'locales'],
+	'access_group.translation_removed': ['name', 'locales'],
 	'access_group.deleted': ['name', 'slug', 'documentCount'],
 	'access_group.members.updated': ['name', 'slug', 'added', 'removed'],
 	// `*.reordered`: `ids` is the whole list in the order written.
@@ -144,6 +146,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'pendingActionId'
 	],
 	'document.translation.updated': ['name', 'locales'],
+	'document.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'document.published': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'document.archived': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'document.unpublished': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
@@ -174,11 +183,25 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],
 	'document_category.updated': ['name'],
+	'document_category.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'document_category.deleted': ['name'],
 	'document_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'answer_category.created': ['name', 'slug'],
 	'answer_category.updated': ['name'],
+	'answer_category.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'answer_category.deleted': ['name'],
 	'answer_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
@@ -214,6 +237,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.references_set': ['name', 'count'],
 	'answer.framework_refs_set': ['name', 'count'],
 	'answer.translation.updated': ['name', 'locales'],
+	'answer.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'answer.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
@@ -245,6 +275,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'pendingActionId'
 	],
 	'certification.translation.updated': ['name', 'locales'],
+	'certification.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'certification.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'certification.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
@@ -276,6 +313,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'pendingActionId'
 	],
 	'posture.translation.updated': ['name', 'locales'],
+	'posture.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'posture.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'posture.reordered': ['shown', 'hidden', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
@@ -303,9 +347,23 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'pendingActionId'
 	],
 	'control.translation.updated': ['name', 'locales'],
+	'control.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'control.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.created': ['name', 'slug'],
 	'control_group.updated': ['name'],
+	'control_group.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control_group.deleted': ['name'],
 	'control_group.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
@@ -344,6 +402,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'pendingActionId'
 	],
 	'subprocessor.translation.updated': ['name', 'locales'],
+	'subprocessor.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'subprocessor.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'subprocessor.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	// Never the logo's storage key.
@@ -382,13 +447,28 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'pendingActionId'
 	],
 	'update.translation.updated': ['name', 'locales'],
+	'update.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'update.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'nda_template.created': ['name', 'slug'],
 	'nda_template.updated': ['name', 'slug'],
 	'nda_template.translation.updated': ['name', 'locales'],
+	'nda_template.translation_removed': [
+		'name',
+		'locales',
+		'confirmedVia',
+		'confirmedBy',
+		'pendingActionId'
+	],
 	'nda_template_version.created': ['version', 'copiedFrom'],
 	'nda_template_version.updated': ['locales', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'nda_template_version.translation_removed': ['locales'],
 	'nda_template_version.published': ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_template_version.retired': ['version', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'nda_acceptance.recorded': ['templateId', 'versionId'],

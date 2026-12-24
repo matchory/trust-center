@@ -2,6 +2,7 @@ export type BadgeTone = 'neutral' | 'ok' | 'warn' | 'danger' | 'info';
 
 export const AUDIT_VERB_TONE = {
 	activated: 'ok',
+	agreement_waived: 'warn',
 	approved: 'ok',
 	asserted: 'ok',
 	auto_send_approved: 'ok',
@@ -69,6 +70,7 @@ export const AUDIT_VERB_TONE = {
 	submitted: 'neutral',
 	token_refreshed: 'neutral',
 	topics_changed: 'neutral',
+	translation_removed: 'neutral',
 	unsubscribed: 'neutral',
 	updated: 'neutral'
 } as const satisfies Record<string, BadgeTone>;

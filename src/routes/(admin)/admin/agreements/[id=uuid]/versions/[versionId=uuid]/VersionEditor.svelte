@@ -11,7 +11,7 @@
 	} from '#lib/admin/agreements.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
-	import { completeness, translatedLabels } from '#lib/admin/translated.ts';
+	import { completeness, removeFormId, translatedLabels } from '#lib/admin/translated.ts';
 	import AgreementBody from '#lib/components/AgreementBody.svelte';
 	import AgreementVersionBadge from '#lib/components/admin/AgreementVersionBadge.svelte';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
@@ -194,6 +194,7 @@
 	meta={nameOf(data.template.names, data.locale, data.defaultLocale) ?? data.template.slug}
 	portalHref={null}
 	{formId}
+	removeTranslation={editable}
 	action="?/save"
 	version={version.updatedAt}
 	{fieldLabels}
@@ -214,6 +215,13 @@
 			locales={data.locales}
 			initial={data.locale}
 			refused={form}
+			removal={editable
+				? {
+						form: removeFormId(formId),
+						sentence: (language) => m.admin_agreement_body_remove_confirm({ language }),
+						stored: (locale) => !!data.bodies[locale]
+					}
+				: null}
 			completeness={(locale) => completeness({ body: shownTexts[locale]?.trim() }, ['body'])}
 		>
 			{#snippet children(locale)}
