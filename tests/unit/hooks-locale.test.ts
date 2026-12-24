@@ -47,6 +47,7 @@ describe('handle: locale routing', () => {
 	it.each([
 		'/sitemap.xml',
 		'/robots.txt',
+		'/llms.txt',
 		'/branding.css',
 		'/.well-known/security.txt',
 		'/api/v1/activity'

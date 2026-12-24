@@ -2529,6 +2529,7 @@
 	"portal_home_updates_title": "Latest updates",
 	"portal_imprint": "Imprint",
 	"portal_language": "Language",
+	"portal_llms_contact": "Contact and further links",
 	"portal_mail_off": "This Trust Center cannot send email, so no confirmation link can be delivered.",
 	"portal_mail_off_contact": "Please contact {email} instead.",
 	"portal_mail_off_title": "Email is unavailable",

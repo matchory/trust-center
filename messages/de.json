@@ -2529,6 +2529,7 @@
 	"portal_home_updates_title": "Neuigkeiten",
 	"portal_imprint": "Impressum",
 	"portal_language": "Sprache",
+	"portal_llms_contact": "Kontakt und weitere Links",
 	"portal_mail_off": "Dieses Trust Center versendet keine E-Mails, daher kann kein Bestätigungslink zugestellt werden.",
 	"portal_mail_off_contact": "Bitte wenden Sie sich stattdessen an {email}.",
 	"portal_mail_off_title": "E-Mail-Versand nicht verfügbar",
