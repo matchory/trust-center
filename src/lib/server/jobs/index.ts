@@ -34,7 +34,7 @@ import { getStorage } from '../storage';
 import { sweepStorage } from '../storage/sweep';
 import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
-import { getJobLocks, runJob } from './runner';
+import { closeJobLocks, getJobLocks, runJob } from './runner';
 import type { Db } from '../db';
 import { expirePendingActions } from '../ops/pending';
 import { sweepOAuthTokens } from '../oauth/tokens';
@@ -237,6 +237,7 @@ export const JOBS: readonly Job[] = [
 const TIMERS = Symbol.for('trust-center.jobs.timers');
 const holder = globalThis as typeof globalThis & { [TIMERS]?: NodeJS.Timeout[] };
 const timers = (holder[TIMERS] ??= []);
+const ticks = new Set<Promise<void>>();
 
 /** One tick. Never rejects: a failure is logged, and the next tick tries again. */
 export async function tickJob(job: Job): Promise<void> {
@@ -261,7 +262,10 @@ export function startJobRunner(): void {
 	stopJobRunner();
 
 	for (const job of JOBS) {
-		const tick = () => void tickJob(job);
+		const tick = () => {
+			const running = tickJob(job).finally(() => ticks.delete(running));
+			ticks.add(running);
+		};
 
 		const first = setTimeout(
 			() => {
@@ -281,4 +285,11 @@ export function startJobRunner(): void {
 export function stopJobRunner(): void {
 	for (const timer of timers) clearInterval(timer);
 	timers.length = 0;
+}
+
+/** Waits for the ticks under way: they still need the database. */
+export async function shutdownJobRunner(): Promise<void> {
+	stopJobRunner();
+	await Promise.all(ticks);
+	await closeJobLocks();
 }
