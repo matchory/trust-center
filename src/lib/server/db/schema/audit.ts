@@ -41,6 +41,7 @@ export const auditEvent = pgTable(
 		index('audit_event_actor_idx').on(table.actorType, table.actorId),
 		// Ascending: read backwards it is the DESC NULLS FIRST a bare `ORDER BY seq DESC` means.
 		index('audit_event_action_idx').on(table.action, table.seq),
+		index('audit_event_action_at_idx').on(table.action, table.at),
 		// Must match the query's predicate and its bare DESC exactly, or Postgres silently sorts.
 		index('audit_event_published_idx')
 			.on(table.seq.desc().nullsFirst())

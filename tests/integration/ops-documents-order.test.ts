@@ -352,12 +352,15 @@ describe('documents.pin', () => {
 		await run('documents.pin', inConsole(id), { pinned: [b, c] });
 		expect(await pinsNow()).toEqual([b, c]);
 		expect(await events('document.unpinned', a)).toHaveLength(1);
-		const arranged = await events('document.pins_set');
-		expect(arranged.at(-1)).toMatchObject({ subjectType: 'document', meta: { pinned: [b, c] } });
+		const arranged = async () =>
+			(await events('document.pins_set'))
+				.filter((event) => event.actorId === id)
+				.sort((one, other) => Number(one.seq - other.seq));
+		const before = await arranged();
+		expect(before.at(-1)).toMatchObject({ subjectType: 'document', meta: { pinned: [b, c] } });
 
-		const before = arranged.length;
 		await run('documents.pin', inConsole(id), { pinned: [b, c] });
-		expect(await events('document.pins_set')).toHaveLength(before);
+		expect(await arranged()).toHaveLength(before.length);
 	});
 
 	it('refuses a sixth pin, an unknown or repeated document, and a stale expectedOrder', async () => {

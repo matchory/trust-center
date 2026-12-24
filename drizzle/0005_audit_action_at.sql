@@ -1,0 +1,1 @@
+CREATE INDEX "audit_event_action_at_idx" ON "audit_event" USING btree ("action","at");

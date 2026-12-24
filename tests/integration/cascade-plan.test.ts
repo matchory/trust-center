@@ -1,5 +1,6 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { rolledBack } from '../helpers/db';
 
 /**
  * Deleting a request or a requester reaches its magic links and grants
@@ -24,7 +25,7 @@ afterAll(async () => {
 });
 
 it('reaches a request’s or a requester’s links and grants by index', async () => {
-	const plans = await sql.begin(async (tx) => {
+	const plans = await rolledBack(sql, async (tx) => {
 		await tx.unsafe(
 			`INSERT INTO magic_link (token_hash, purpose, expires_at)
 			 SELECT 'plan-' || g || '-' || gen_random_uuid(), 'verify_request', now()
