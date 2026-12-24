@@ -108,6 +108,24 @@ it('counts a grant that ended inside the window against the ones that started', 
 	expect(after.tiles.activeGrants.net30 - before.tiles.activeGrants.net30).toBe(1);
 });
 
+it('does not count a grant that waits on an agreement as started or ended', async () => {
+	const before = await overviewSnapshot(db, { locales: LOCALES });
+
+	const waiting = await liveGrant(30);
+	const withdrawn = await liveGrant(30);
+	const inert = { expiresAt: null, acceptanceDueAt: inDays(5) };
+	await db.update(accessGrant).set(inert).where(eq(accessGrant.id, waiting));
+	const onlyWaiting = await overviewSnapshot(db, { locales: LOCALES });
+	expect(onlyWaiting.tiles.activeGrants.net30 - before.tiles.activeGrants.net30).toBe(1);
+
+	await db
+		.update(accessGrant)
+		.set({ ...inert, revokedAt: new Date() })
+		.where(eq(accessGrant.id, withdrawn));
+	const after = await overviewSnapshot(db, { locales: LOCALES });
+	expect(after.tiles.activeGrants).toEqual(before.tiles.activeGrants);
+});
+
 it('names the nearest two grants expiring inside the window', async () => {
 	await liveGrant(1);
 	await liveGrant(5);

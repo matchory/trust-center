@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { nameOf } from '#lib/admin/names.ts';
+	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -9,17 +9,20 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import AddressChips from '#lib/components/admin/AddressChips.svelte';
+	import ScopePicker from '#lib/components/admin/ScopePicker.svelte';
 	import {
 		domainCounts,
 		MAX_BULK_INVITES,
 		MAX_INVITES_PER_HOUR
 	} from '#lib/admin/invite-addresses.ts';
 	import { endonym, localizePath } from '#lib/i18n/locale.ts';
-	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	// Once, and only from a post without JavaScript: an enhanced refusal leaves the fields alone.
+	const sent = untrack(() => form?.sent);
 
 	let addresses = $state<string[]>([]);
 	let selected = $state<string | null>(null);
@@ -216,156 +219,126 @@
 			<Field label={m.admin_invite_locale()}>
 				<Select data-testid="invite-locale" name="locale">
 					{#each data.locales as locale (locale)}
-						<option value={locale} selected={locale === data.defaultLocale}>
+						<option value={locale} selected={locale === (sent?.locale || data.defaultLocale)}>
 							{endonym(locale)}
 						</option>
 					{/each}
 				</Select>
 			</Field>
+		</div>
+	</Panel>
 
-			<fieldset class="grid gap-1">
-				<legend class="mb-1 text-sm font-medium">{m.admin_scope()}</legend>
+	<Panel title={m.admin_decision_grant()} description={m.admin_invite_agreement_hint()}>
+		<div class="grid gap-6">
+			<ScopePicker
+				prefix="invite"
+				documents={data.documents}
+				tiers={data.tiers}
+				groups={data.groups}
+				locale={data.locale}
+				defaultLocale={data.defaultLocale}
+				picked={sent}
+				blockedTier={data.noDefaultAgreement ? 'nda' : null}
+				blockedBy="invite-no-default"
+			>
+				{#snippet tiersNote()}
+					{#if data.noDefaultAgreement}
+						<p
+							id="invite-no-default"
+							data-testid="invite-no-default"
+							class="mt-2 text-sm text-warn"
+						>
+							{m.admin_invite_no_default_reason()}
+							{#if data.staff.role === 'admin'}
+								<a
+									href={localizePath('/admin/settings/access', data.locale)}
+									class="underline underline-offset-4"
+								>
+									{m.admin_invite_no_default_link()}
+								</a>
+							{/if}
+						</p>
+					{/if}
+				{/snippet}
+			</ScopePicker>
 
-				{#each data.tiers as tier (tier)}
-					<label class="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							name="tiers"
-							value={tier}
-							data-testid="invite-tier-{tier}"
-							disabled={tier === 'nda' && data.noDefaultAgreement}
-							aria-describedby={tier === 'nda' && data.noDefaultAgreement
-								? 'invite-no-default'
-								: undefined}
-						/>
-						<span>{scopeTierLabel(tier)}</span>
-					</label>
-				{/each}
-
-				{#each data.documents as doc (doc.id)}
-					<label class="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							name="documentIds"
-							value={doc.id}
-							data-testid="invite-document-{doc.slug}"
-						/>
-						<span>{doc.title}</span>
-					</label>
-				{/each}
-
-				<span class="mt-1 text-sm text-ink-muted">{m.admin_invite_agreement_hint()}</span>
-
-				{#if data.noDefaultAgreement}
-					<span id="invite-no-default" data-testid="invite-no-default" class="text-sm text-warn">
-						{m.admin_invite_no_default_reason()}
-						{#if data.staff.role === 'admin'}
-							<a
-								href={localizePath('/admin/settings/access', data.locale)}
-								class="underline underline-offset-4"
-							>
-								{m.admin_invite_no_default_link()}
-							</a>
-						{/if}
-					</span>
-				{/if}
-			</fieldset>
-
-			<fieldset class="grid gap-1">
-				<legend class="mb-1 text-sm font-medium">{m.admin_decision_groups()}</legend>
-
-				{#if data.groups.length === 0}
-					<p class="text-sm text-ink-muted">{m.admin_no_entries()}</p>
-				{/if}
-
-				{#each data.groups as group (group.id)}
-					<label class="flex items-center gap-2 text-sm">
-						<input
-							type="checkbox"
-							name="groupIds"
-							value={group.id}
-							data-testid="invite-group-{group.slug}"
-						/>
-						<span>{nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug}</span>
-					</label>
-				{/each}
-			</fieldset>
-
-			<Field label={m.admin_decision_term_days()}>
+			<label class="block max-w-xs">
+				<span class="mb-1 block text-sm font-medium">{m.admin_decision_term_days()}</span>
 				<Input
 					type="number"
 					min="1"
 					max="3650"
 					name="termDays"
-					value={data.defaultTermDays}
+					value={sent?.termDays || data.defaultTermDays}
 					data-testid="invite-term-days"
+					class="w-full"
 				/>
-			</Field>
-
-			<!-- The server refuses the confirmation for a list. -->
-			{#if form?.deny && addresses.length < 2}
-				<div
-					data-testid="invite-deny-warning"
-					class="grid gap-2 rounded-md border border-warn bg-warn-surface p-3 text-sm text-warn"
-				>
-					<strong class="font-medium">{m.admin_deny_title()}</strong>
-					<p>{m.admin_deny_body({ pattern: form.deny.pattern })}</p>
-
-					{#if form.deny.note}
-						<p data-testid="invite-deny-note">{m.admin_deny_note({ note: form.deny.note })}</p>
-					{/if}
-
-					<label class="flex items-center gap-2">
-						<input
-							type="checkbox"
-							name="confirmDenyRuleId"
-							value={form.deny.ruleId}
-							data-testid="invite-deny-confirm"
-							required
-						/>
-						<span>{m.admin_deny_confirm()}</span>
-					</label>
-				</div>
-			{/if}
-
-			{#if form?.field === 'token' && form.message === 'already_sent'}
-				<p data-testid="invite-already-sent" class="text-sm text-danger">
-					{m.admin_invite_error_already_sent()}
-				</p>
-			{:else if form?.field === 'token'}
-				<p data-testid="invite-expired" class="text-sm text-danger">
-					{m.admin_invite_error_expired()}
-				</p>
-			{:else if form?.field === 'email' && form.message === 'throttled'}
-				<p data-testid="invite-throttled" class="text-sm text-danger">
-					{m.admin_invite_error_throttled({
-						max: MAX_INVITES_PER_HOUR,
-						remaining: form.remaining ?? 0
-					})}
-				</p>
-			{:else if form?.field === 'email'}
-				<p data-testid="invite-error" class="text-sm text-danger">
-					{form.message === 'too_many'
-						? m.admin_invite_error_too_many({ max: MAX_BULK_INVITES })
-						: m.admin_invite_error_email()}
-				</p>
-			{:else if form?.field === 'invitee'}
-				<p data-testid="invite-error" class="text-sm text-danger">
-					{m.admin_invite_error_invitee()}
-				</p>
-			{:else if form?.field && form.field !== 'deny'}
-				<p data-testid="invite-error" class="text-sm text-danger">
-					{form.message === 'unrenderable'
-						? m.admin_invite_unrenderable()
-						: form.message === 'no_default'
-							? m.admin_invite_no_default()
-							: m.admin_invite_error_scope()}
-				</p>
-			{/if}
-
-			<Button variant="primary" data-testid="invite-send" class="justify-self-start">
-				{m.admin_invite_send()}
-			</Button>
+			</label>
 		</div>
 	</Panel>
+
+	<!-- The server refuses the confirmation for a list. -->
+	{#if form?.deny && addresses.length < 2}
+		<div
+			data-testid="invite-deny-warning"
+			class="grid gap-2 rounded-md border border-warn bg-warn-surface p-3 text-sm text-warn"
+		>
+			<strong class="font-medium">{m.admin_deny_title()}</strong>
+			<p>{m.admin_deny_body({ pattern: form.deny.pattern })}</p>
+
+			{#if form.deny.note}
+				<p data-testid="invite-deny-note">{m.admin_deny_note({ note: form.deny.note })}</p>
+			{/if}
+
+			<label class="flex items-center gap-2">
+				<input
+					type="checkbox"
+					name="confirmDenyRuleId"
+					value={form.deny.ruleId}
+					data-testid="invite-deny-confirm"
+					required
+				/>
+				<span>{m.admin_deny_confirm()}</span>
+			</label>
+		</div>
+	{/if}
+
+	{#if form?.field === 'token' && form.message === 'already_sent'}
+		<p data-testid="invite-already-sent" class="text-sm text-danger">
+			{m.admin_invite_error_already_sent()}
+		</p>
+	{:else if form?.field === 'token'}
+		<p data-testid="invite-expired" class="text-sm text-danger">
+			{m.admin_invite_error_expired()}
+		</p>
+	{:else if form?.field === 'email' && form.message === 'throttled'}
+		<p data-testid="invite-throttled" class="text-sm text-danger">
+			{m.admin_invite_error_throttled({
+				max: MAX_INVITES_PER_HOUR,
+				remaining: form.remaining ?? 0
+			})}
+		</p>
+	{:else if form?.field === 'email'}
+		<p data-testid="invite-error" class="text-sm text-danger">
+			{form.message === 'too_many'
+				? m.admin_invite_error_too_many({ max: MAX_BULK_INVITES })
+				: m.admin_invite_error_email()}
+		</p>
+	{:else if form?.field === 'invitee'}
+		<p data-testid="invite-error" class="text-sm text-danger">
+			{m.admin_invite_error_invitee()}
+		</p>
+	{:else if form?.field && form.field !== 'deny'}
+		<p data-testid="invite-error" class="text-sm text-danger">
+			{form.message === 'unrenderable'
+				? m.admin_invite_unrenderable()
+				: form.message === 'no_default'
+					? m.admin_invite_no_default()
+					: m.admin_invite_error_scope()}
+		</p>
+	{/if}
+
+	<Button variant="primary" data-testid="invite-send" class="justify-self-start">
+		{m.admin_invite_send()}
+	</Button>
 </form>

@@ -1,0 +1,74 @@
+<script lang="ts">
+	import type { ChartState } from 'layerchart';
+	import { AreaChart } from 'layerchart/svg';
+	import ChartFrame from './ChartFrame.svelte';
+	import { nextBucket, type BucketUnit } from '#lib/time-buckets.ts';
+	import { gentle } from './curve';
+	import ChartTable from './ChartTable.svelte';
+	import { bandPadding, PLOT_PADDING, TONES, type Series, type SeriesRow } from './series';
+	import { bucketLabel, TICK_SPACING, timeChartProps } from './time';
+
+	let {
+		rows,
+		series,
+		unit,
+		locale,
+		label,
+		timeAxis = true,
+		context = $bindable(),
+		'data-testid': testId
+	}: {
+		rows: readonly SeriesRow[];
+		series: readonly Series[];
+		unit: BucketUnit;
+		locale: string;
+		label: string;
+		timeAxis?: boolean;
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		context?: ChartState<any, any, any>;
+		'data-testid'?: string;
+	} = $props();
+
+	let dated = $derived(rows.map((row) => ({ ...row, at: new Date(row.start) })));
+	let width = $state(0);
+	// Where a band scale of this padding puts its centres, so a point sits over its column in a
+	// TimeColumns of the same width.
+	let domain = $derived.by(() => {
+		const first = dated[0]?.at;
+		if (!first) return undefined;
+		const step = nextBucket(first, unit).getTime() - first.getTime();
+		const lead = 0.5 + bandPadding(width, dated.length) / 2;
+		return [
+			new Date(first.getTime() - lead * step),
+			new Date(first.getTime() + (dated.length - 1 + lead) * step)
+		];
+	});
+	// The time scale's own ticks fall on local midnight, not on the points.
+	let ticks = $derived.by(() => {
+		const fit = Math.round((width - PLOT_PADDING.left - PLOT_PADDING.right) / TICK_SPACING);
+		const step = Math.ceil(dated.length / Math.max(1, fit));
+		return dated.filter((_, index) => index % step === 0).map((row) => row.at);
+	});
+	let shared = $derived(
+		timeChartProps(locale, (at: Date, form) => bucketLabel(at.toISOString(), unit, locale, form))
+	);
+</script>
+
+<ChartFrame kind="area" height={timeAxis ? 160 : 112} {label} data-testid={testId} bind:width>
+	<AreaChart
+		bind:context
+		data={dated}
+		x="at"
+		series={series.map(({ key, label, tone }) => ({ key, label, color: TONES[tone].color }))}
+		seriesLayout="stack"
+		xDomain={domain}
+		padding={{ ...PLOT_PADDING, bottom: timeAxis ? 20 : 4 }}
+		axis={timeAxis ? true : 'y'}
+		props={{
+			area: { curve: gentle, fillOpacity: 0.25, line: { strokeWidth: 2 } },
+			...shared,
+			xAxis: { ...shared.xAxis, ticks }
+		}}
+	/>
+</ChartFrame>
+<ChartTable {rows} {series} {unit} {locale} {label} />

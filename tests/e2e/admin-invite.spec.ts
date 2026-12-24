@@ -631,4 +631,38 @@ test.describe('without JavaScript', () => {
 				.where(inArray(requester.email, addresses))
 		).toHaveLength(2);
 	});
+
+	test('a refused invitation keeps the scope, term and language that were chosen', async ({
+		page
+	}) => {
+		const domain = `denied-${randomUUID().slice(0, 8)}.example`;
+		const ruleId = await createRule(
+			db,
+			{
+				pattern: domain,
+				action: 'deny',
+				tiers: [],
+				priority: 1,
+				requiredLabelId: null,
+				note: null
+			},
+			BY
+		);
+		try {
+			await signInAsAdmin(page);
+			await page.goto('/en/admin/grants/new');
+			await page.getByLabel('Email addresses').fill(`one@${domain}`);
+			await page.getByTestId('invite-tier-request').check();
+			await page.getByTestId('invite-term-days').fill('7');
+			await page.getByTestId('invite-locale').selectOption('en');
+			await page.getByTestId('invite-send').click();
+
+			await expect(page.getByTestId('invite-deny-confirm')).toBeVisible();
+			await expect(page.getByTestId('invite-tier-request')).toBeChecked();
+			await expect(page.getByTestId('invite-term-days')).toHaveValue('7');
+			await expect(page.getByTestId('invite-locale')).toHaveValue('en');
+		} finally {
+			await db.delete(accessRule).where(eq(accessRule.id, ruleId));
+		}
+	});
 });

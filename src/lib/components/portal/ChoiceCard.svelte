@@ -33,7 +33,7 @@
 		type="checkbox"
 		{name}
 		{value}
-		{checked}
+		defaultChecked={checked}
 		data-testid={testid}
 		aria-describedby={describedBy}
 		class="mt-[3px] size-[18px] accent-accent"

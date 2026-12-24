@@ -66,7 +66,8 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	await gotoAdmin(page, `/de/admin/requests/${requestId}`);
 	await expect(page.getByTestId('requirement-row')).toHaveCount(1);
 	await expect(page.getByTestId('requirement-waive')).not.toBeChecked();
-	await submitAndWait(page, 'decision-approve', '?/approve');
+	await page.getByTestId('decision-verdict-approve').check();
+	await submitAndWait(page, 'decision-approve', '?/decide');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, requestId));
 	expect(grant?.expiresAt).toBeNull();
@@ -173,7 +174,8 @@ test('a second request by a requester holding a current acceptance activates at 
 	await attachFile(first.documentId);
 
 	await gotoAdmin(page, `/de/admin/requests/${first.requestId}`);
-	await submitAndWait(page, 'decision-approve', '?/approve');
+	await page.getByTestId('decision-verdict-approve').check();
+	await submitAndWait(page, 'decision-approve', '?/decide');
 
 	await page.goto('/de/access');
 	await awaitHydration(page);
@@ -188,7 +190,8 @@ test('a second request by a requester holding a current acceptance activates at 
 	const second = await seedSecondRequest(first.documentId, person!.id);
 
 	await gotoAdmin(page, `/de/admin/requests/${second}`);
-	await submitAndWait(page, 'decision-approve', '?/approve');
+	await page.getByTestId('decision-verdict-approve').check();
+	await submitAndWait(page, 'decision-approve', '?/decide');
 
 	const [grant] = await db.select().from(accessGrant).where(eq(accessGrant.requestId, second));
 	expect(grant?.expiresAt).not.toBeNull();
@@ -210,7 +213,8 @@ test('refuses an import into a version somebody has already accepted', async ({ 
 	const seeded = await seedRequestForAgreement(page, db);
 
 	await gotoAdmin(page, `/de/admin/requests/${seeded.requestId}`);
-	await submitAndWait(page, 'decision-approve', '?/approve');
+	await page.getByTestId('decision-verdict-approve').check();
+	await submitAndWait(page, 'decision-approve', '?/decide');
 
 	await page.goto('/de/access');
 	await awaitHydration(page);

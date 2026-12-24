@@ -23,13 +23,19 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import {
+	activity,
+	arrivals,
+	decisions,
 	downloads,
 	funnel,
 	demand,
+	grantFlow,
+	headline,
 	windowStart,
 	companies,
 	companyDetail
 } from '../../src/lib/server/analytics';
+import { recordEvent } from '../../src/lib/server/audit';
 import { seedStaff } from '../setup/fixtures';
 import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { purgeRequester } from '../../src/lib/server/purge';
@@ -218,58 +224,107 @@ async function seedDownload(
 }
 
 describe('downloads', () => {
-	// Deltas and relative order only: other files' downloads are in the totals and in `top`.
-	it('splits public from gated and ranks documents, inside the window', async () => {
-		const publicDoc = await seedDocument(`analytics-public-${randomUUID()}`);
-		const gatedDoc = await seedDocument(`analytics-gated-${randomUUID()}`);
+	// Relative order only: other files' downloads are in the ranking too.
+	it('ranks documents by their downloads inside the window', async () => {
+		const first = `analytics-first-${randomUUID()}`;
+		const second = `analytics-second-${randomUUID()}`;
+		const firstDoc = await seedDocument(first);
+		const secondDoc = await seedDocument(second);
 		const inside = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
-
-		const before = await downloads(db, 30);
-		await seedDownload(publicDoc, 'public', { at: inside });
-		await seedDownload(publicDoc, 'public', { at: inside });
-		await seedDownload(gatedDoc, 'request', { at: inside });
-		const after = await downloads(db, 30);
-
-		expect(after.publicCount).toBe(before.publicCount + 2);
-		expect(after.gatedCount).toBe(before.gatedCount + 1);
-		const counts = after.top.map((entry) => entry.count);
-		expect(counts.length).toBeGreaterThanOrEqual(2);
-		expect(counts).toEqual([...counts].sort((a, b) => b - a));
-	});
-
-	// A count delta: absence from `top` (LIMIT 10) would pass once ten other documents rank above it.
-	it('excludes an event one second outside the window', async () => {
-		const doc = await seedDocument(`analytics-old-${randomUUID()}`);
 		const outside = new Date(windowStart(7).getTime() - 1000);
 
-		const before = await downloads(db, 7);
-		await seedDownload(doc, 'public', { at: outside });
-		const after = await downloads(db, 7);
+		await seedDownload(firstDoc, 'public', { at: inside });
+		await seedDownload(firstDoc, 'public', { at: inside });
+		await seedDownload(secondDoc, 'request', { at: inside });
+		await seedDownload(secondDoc, 'request', { at: outside });
+		await seedDownload(secondDoc, 'request', { at: outside });
 
-		expect(after.publicCount).toBe(before.publicCount);
+		const top = await downloads(db, 7);
+		const counts = top.map((entry) => entry.count);
+		expect(counts).toEqual([...counts].sort((a, b) => b - a));
+		// Both or neither: ten other documents may rank above them.
+		const mine = top.filter((entry) => entry.slug === first || entry.slug === second);
+		if (mine.length === 2) {
+			expect(mine).toEqual([
+				{ slug: first, count: 2 },
+				{ slug: second, count: 1 }
+			]);
+		}
 	});
 });
 
-describe('funnel', () => {
-	it('counts requests by status inside the window', async () => {
-		const person = await seedRequester();
-		await seedRequest(person, 'pending');
-		await seedRequest(person, 'approved');
-		await seedRequest(person, 'denied');
+describe('activity', () => {
+	const sum = <T>(rows: T[], value: (row: T) => number) =>
+		rows.reduce((total, row) => total + value(row), 0);
 
-		const result = await funnel(db, 30);
+	it('counts a download in the bucket of today, with a bucket for every day of the window', async () => {
+		const now = new Date();
+		const before = await activity(db, 7, now);
+		await recordEvent(db, {
+			action: 'document.downloaded',
+			actor: { type: 'system', id: null },
+			subjectType: 'document',
+			subjectId: randomUUID(),
+			meta: { tier: 'public' }
+		});
+		const after = await activity(db, 7, new Date());
 
-		expect(result.submitted).toBeGreaterThanOrEqual(3);
-		expect(result.verified).toBeGreaterThanOrEqual(2);
-		expect(result.approved).toBeGreaterThanOrEqual(1);
-		expect(result.denied).toBeGreaterThanOrEqual(1);
+		const today = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+		expect(after.unit).toBe('day');
+		expect(after.downloads).toHaveLength(8);
+		expect(after.requests.map((bucket) => bucket.start)).toEqual(
+			after.downloads.map((bucket) => bucket.start)
+		);
+		expect(after.downloads.at(-1)!.start).toBe(today);
+		expect(after.downloads.at(-1)!.open).toBe(before.downloads.at(-1)!.open + 1);
+		expect(after.downloads.at(-1)!.gated).toBe(before.downloads.at(-1)!.gated);
 	});
 
-	it('does not count the request an erasure closed as denied', async () => {
+	it('splits public downloads from gated ones, and leaves out one a second too old', async () => {
+		const doc = await seedDocument(`analytics-split-${randomUUID()}`);
+		const inside = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+		const outside = new Date(windowStart(7).getTime() - 1000);
+
+		const before = await activity(db, 7);
+		await seedDownload(doc, 'public', { at: inside });
+		await seedDownload(doc, 'public', { at: inside });
+		await seedDownload(doc, 'request', { at: inside });
+		await seedDownload(doc, 'nda', { at: outside });
+		const after = await activity(db, 7);
+
+		expect(sum(after.downloads, (row) => row.open)).toBe(
+			sum(before.downloads, (row) => row.open) + 2
+		);
+		expect(sum(after.downloads, (row) => row.gated)).toBe(
+			sum(before.downloads, (row) => row.gated) + 1
+		);
+	});
+
+	it('splits requests by outcome, and buckets ninety days by week', async () => {
+		const person = await seedRequester();
+		const before = await activity(db, 90);
+		await seedRequest(person, 'pending');
+		await seedRequest(person, 'unverified');
+		await seedRequest(person, 'approved');
+		await seedRequest(person, 'denied');
+		const after = await activity(db, 90);
+
+		expect(after.unit).toBe('week');
+		expect(after.requests.length).toBeLessThanOrEqual(14);
+		expect(after.requests.at(-1)).toEqual({
+			start: before.requests.at(-1)!.start,
+			approved: before.requests.at(-1)!.approved + 1,
+			denied: before.requests.at(-1)!.denied + 1,
+			open: before.requests.at(-1)!.open + 2
+		});
+	});
+
+	it('counts the request an erasure closed as undecided, not as denied', async () => {
 		const person = await seedRequester();
 		await seedRequest(person, 'pending');
 		await seedRequest(person, 'denied');
-		const before = await funnel(db, 30);
+		const before = await activity(db, 7);
+		const decided = (await headline(db, 7)).current.decided;
 
 		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, person));
 		await closeErasedRequests(db, {
@@ -278,7 +333,65 @@ describe('funnel', () => {
 			ip: null
 		});
 
-		expect(await funnel(db, 30)).toEqual(before);
+		expect(await activity(db, 7)).toEqual(before);
+		expect((await headline(db, 7)).current.decided).toBe(decided);
+	});
+});
+
+describe('headline', () => {
+	const DAY = 24 * 60 * 60 * 1000;
+
+	it('counts the window and the window before it apart', async () => {
+		const person = await seedRequester();
+		const doc = await seedDocument(`analytics-headline-${randomUUID()}`);
+		const before = await headline(db, 7);
+
+		const recent = await seedRequest(person, 'approved');
+		const earlier = await seedRequest(person, 'denied');
+		const ancient = await seedRequest(person, 'approved');
+		await db
+			.update(accessRequest)
+			.set({ createdAt: new Date(Date.now() - 10 * DAY) })
+			.where(eq(accessRequest.id, earlier));
+		await db
+			.update(accessRequest)
+			.set({ createdAt: new Date(Date.now() - 15 * DAY) })
+			.where(eq(accessRequest.id, ancient));
+		await seedRequest(person, 'pending');
+		await seedDownload(doc, 'public', { at: new Date(Date.now() - DAY) });
+		await seedDownload(doc, 'public', { at: new Date(Date.now() - 10 * DAY) });
+		expect(recent).toBeTruthy();
+
+		const after = await headline(db, 7);
+		expect(after.current).toMatchObject({
+			requests: before.current.requests + 2,
+			decided: before.current.decided + 1,
+			approved: before.current.approved + 1,
+			downloads: before.current.downloads + 1
+		});
+		expect(after.previous).toMatchObject({
+			requests: before.previous.requests + 1,
+			decided: before.previous.decided + 1,
+			approved: before.previous.approved,
+			downloads: before.previous.downloads + 1
+		});
+	});
+});
+
+describe('funnel', () => {
+	it('counts requests by status inside the window', async () => {
+		const person = await seedRequester();
+		const before = await funnel(db, 30);
+		await seedRequest(person, 'pending');
+		await seedRequest(person, 'approved');
+		await seedRequest(person, 'denied');
+
+		expect(await funnel(db, 30)).toEqual({
+			submitted: before.submitted + 3,
+			verified: before.verified + 3,
+			approved: before.approved + 1,
+			downloaded: before.downloaded
+		});
 	});
 
 	it('does not count an unverified request as verified', async () => {
@@ -290,6 +403,145 @@ describe('funnel', () => {
 		const after = await funnel(db, 30);
 		expect(after.submitted).toBe(before.submitted + 1);
 		expect(after.verified).toBe(before.verified);
+	});
+
+	it('counts an approved request once its requester downloads a gated document afterwards', async () => {
+		const person = await seedRequester();
+		const doc = await seedDocument(`analytics-funnel-${randomUUID()}`);
+		const request = await seedRequest(person, 'approved');
+		const decidedAt = new Date(Date.now() - 60 * 60 * 1000);
+		await db.update(accessRequest).set({ decidedAt }).where(eq(accessRequest.id, request));
+		const before = await funnel(db, 30);
+
+		await seedDownload(doc, 'public', { actorId: person });
+		await seedDownload(doc, 'request', {
+			actorId: person,
+			at: new Date(decidedAt.getTime() - 1000)
+		});
+		expect(await funnel(db, 30)).toEqual(before);
+
+		await seedDownload(doc, 'request', { actorId: person });
+		expect(await funnel(db, 30)).toEqual({ ...before, downloaded: before.downloaded + 1 });
+	});
+});
+
+describe('decisions', () => {
+	it('bins the wait from submission and tells a rule from a person', async () => {
+		const person = await seedRequester();
+		const staffId = await seedStaff(db);
+		const before = await decisions(db, 30);
+		const decide = async (waitedSeconds: number, decidedByStaffId: string | null) => {
+			const id = await seedRequest(person, 'approved');
+			const createdAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+			await db
+				.update(accessRequest)
+				.set({
+					createdAt,
+					decidedAt: new Date(createdAt.getTime() + waitedSeconds * 1000),
+					decidedByStaffId
+				})
+				.where(eq(accessRequest.id, id));
+		};
+
+		await decide(30, null);
+		await decide(3600, staffId);
+		await decide(2 * 86_400, staffId);
+		await decide(8 * 86_400, staffId);
+		await seedRequest(person, 'pending');
+
+		const after = await decisions(db, 30);
+		expect(after.bins.map((count, bin) => count - before.bins[bin]!)).toEqual([1, 1, 0, 1, 0, 1]);
+		expect(after.byRule).toBe(before.byRule + 1);
+		expect(after.byStaff).toBe(before.byStaff + 3);
+	});
+});
+
+describe('arrivals', () => {
+	it('places a request at its UTC weekday, Monday first, and hour', async () => {
+		const person = await seedRequester();
+		const id = await seedRequest(person, 'pending');
+		// The most recent Sunday, 23:00 UTC, which is Monday already east of Greenwich.
+		const sunday = new Date();
+		sunday.setUTCDate(sunday.getUTCDate() - ((sunday.getUTCDay() + 6) % 7) - 1);
+		sunday.setUTCHours(23, 30, 0, 0);
+		const before = await arrivals(db, 30);
+
+		await db.update(accessRequest).set({ createdAt: sunday }).where(eq(accessRequest.id, id));
+
+		const after = await arrivals(db, 30);
+		expect(after).toHaveLength(7);
+		expect(after.every((row) => row.length === 24)).toBe(true);
+		expect(after[6]![23]).toBe(before[6]![23]! + 1);
+	});
+});
+
+describe('grantFlow', () => {
+	const total = (flow: Awaited<ReturnType<typeof grantFlow>>) =>
+		flow.buckets.reduce(
+			(sum, bucket) => ({
+				started: sum.started + bucket.started,
+				ended: sum.ended + bucket.ended
+			}),
+			{ started: 0, ended: 0 }
+		);
+
+	it('counts a grant where it began, and where it was revoked or lapsed', async () => {
+		const person = await seedRequester();
+		const DAY = 24 * 60 * 60 * 1000;
+		const before = total(await grantFlow(db, 7));
+
+		const live = await seedGrant(person);
+		const revoked = await seedGrant(person);
+		const lapsed = await seedGrant(person);
+		const old = await seedGrant(person);
+		await db
+			.update(accessGrant)
+			.set({ revokedAt: new Date(Date.now() - DAY) })
+			.where(eq(accessGrant.id, revoked));
+		await db
+			.update(accessGrant)
+			.set({ grantedAt: new Date(Date.now() - 30 * DAY), expiresAt: new Date(Date.now() - DAY) })
+			.where(eq(accessGrant.id, lapsed));
+		await db
+			.update(accessGrant)
+			.set({
+				grantedAt: new Date(Date.now() - 60 * DAY),
+				expiresAt: new Date(Date.now() - DAY),
+				revokedAt: new Date(Date.now() - 20 * DAY)
+			})
+			.where(eq(accessGrant.id, old));
+		expect(live).toBeTruthy();
+
+		const flow = await grantFlow(db, 7);
+		expect(flow.buckets).toHaveLength(8);
+		expect(total(flow)).toEqual({ started: before.started + 2, ended: before.ended + 2 });
+	});
+
+	it('leaves out access that never began, and dates a held-up grant by its start', async () => {
+		const person = await seedRequester();
+		const DAY = 24 * 60 * 60 * 1000;
+		const before = await grantFlow(db, 30);
+
+		const waiting = await seedGrant(person);
+		const withdrawn = await seedGrant(person);
+		const accepted = await seedGrant(person);
+		const inert = { expiresAt: null, acceptanceDueAt: new Date(Date.now() + DAY) };
+		await db.update(accessGrant).set(inert).where(eq(accessGrant.id, waiting));
+		await db
+			.update(accessGrant)
+			.set({ ...inert, revokedAt: new Date() })
+			.where(eq(accessGrant.id, withdrawn));
+		await db
+			.update(accessGrant)
+			.set({ grantedAt: new Date(Date.now() - 10 * DAY) })
+			.where(eq(accessGrant.id, accepted));
+
+		const flow = await grantFlow(db, 30);
+		expect(total(flow)).toEqual({
+			started: total(before).started + 1,
+			ended: total(before).ended
+		});
+		expect(flow.buckets.at(-1)!.started).toBe(before.buckets.at(-1)!.started + 1);
 	});
 });
 
@@ -323,6 +575,9 @@ describe('companies', () => {
 });
 
 describe('companyDetail', () => {
+	const gatedDownloads = async () =>
+		(await activity(db, 30)).downloads.reduce((total, row) => total + row.gated, 0);
+
 	it('lists the requesters at a domain', async () => {
 		const person = await seedRequester();
 
@@ -365,7 +620,7 @@ describe('companyDetail', () => {
 
 		await seedDownload(doc, 'request', { actorId: person });
 
-		const before = await downloads(db, 30);
+		const before = await gatedDownloads();
 		expect((await companyDetail(db, 'acme.example')).requesters.some((r) => r.id === person)).toBe(
 			true
 		);
@@ -383,10 +638,9 @@ describe('companyDetail', () => {
 			storage: noStorage
 		});
 
-		const after = await downloads(db, 30);
 		const detail = await companyDetail(db, 'acme.example');
 
-		expect(after.gatedCount).toBe(before.gatedCount);
+		expect(await gatedDownloads()).toBe(before);
 		expect(detail.requesters.some((row) => row.id === person)).toBe(false);
 		expect(detail.downloads.some((row) => row.slug.startsWith('analytics-erasure-'))).toBe(false);
 	});
