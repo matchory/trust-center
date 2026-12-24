@@ -1,5 +1,6 @@
 import { parseRequestSegment } from '#lib/admin-types.ts';
 import { listRequestsForAdmin, statusesForSegment } from '#lib/server/access/queue.ts';
+import { activity } from '#lib/server/analytics/index.ts';
 import { overviewSnapshot } from '#lib/server/admin/overview.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -16,13 +17,14 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	const { locales } = getConfig();
 	const segment = parseRequestSegment(url.searchParams.get('requests'));
 
-	const [snapshot, requests] = await Promise.all([
+	const [snapshot, requests, daily] = await Promise.all([
 		overviewSnapshot(db, { locales, locale: locals.locale, staffId: locals.staff!.id }),
-		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 })
+		listRequestsForAdmin(db, { statuses: statusesForSegment(segment), limit: 5 }),
+		activity(db, 30)
 	]);
 
 	const anyRequest =
 		requests.length > 0 || (await listRequestsForAdmin(db, { limit: 1 })).length > 0;
 
-	return { ...snapshot, requests, segment, anyRequest };
+	return { ...snapshot, requests, segment, anyRequest, activity: daily };
 };

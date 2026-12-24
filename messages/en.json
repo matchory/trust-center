@@ -256,6 +256,12 @@
 	"admin_grant_current_nothing": "This grant has nothing to download right now.",
 	"admin_grant_current_outstanding": "Not accepted yet",
 	"admin_grant_current_title": "Agreements needed now",
+	"admin_grant_waive": "Waive",
+	"admin_grant_waive_label": "Waive {name}",
+	"admin_grant_waive_confirm": "Waive “{name}” for {email}? This cannot be taken back.",
+	"admin_grant_waive_reason": "Reason (optional)",
+	"admin_grant_waive_refused": "This agreement is no longer outstanding for this grant, or the grant has ended.",
+	"admin_grant_waive_refused_title": "Nothing was waived",
 	"admin_grant_current_unresolvable": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -266,8 +272,8 @@
 			}
 		}
 	],
-	"admin_grant_requirements_hint": "Kept as a record. A waiver still applies wherever a document asks for that agreement.",
-	"admin_grant_requirements_title": "Agreements when it was decided",
+	"admin_grant_requirements_hint": "What was decided with the grant, and what was waived since. A waiver applies wherever a document asks for that agreement.",
+	"admin_grant_requirements_title": "Agreements decided for this grant",
 	"admin_grant_state_ready": "Ready to start",
 	"admin_grant_state_undeliverable": "Nothing to download",
 	"admin_grants_empty_action": "Invite someone",
@@ -281,6 +287,51 @@
 	"admin_library_empty_title": "No answers yet",
 	"admin_menu": "Menu",
 	"admin_menu_close": "Close menu",
+	"admin_activity_downloads": "Downloads",
+	"admin_activity_requests": "Requests",
+	"admin_activity_title": "Activity",
+	"admin_activity_hint": "Per day, in UTC.",
+	"admin_activity_hint_week": "Per week, in UTC.",
+	"admin_activity_undecided": "No decision",
+	"admin_insights_approval_rate": "Approval rate",
+	"admin_insights_approval_detail": "{approved} of {decided} decided",
+	"admin_insights_decision_time": "Median time to a decision",
+	"admin_insights_before": "{value} in the {days} days before",
+	"admin_insights_funnel_hint": "How far the requests submitted in this period got.",
+	"admin_insights_funnel_step": "{share} of the step above",
+	"admin_insights_funnel_downloaded": "Downloaded a restricted document",
+	"admin_insights_decisions": "Time to a decision",
+	"admin_insights_decisions_hint": "From submission to the decision, for requests submitted in this period.",
+	"admin_insights_bin_hour": "< 1 h",
+	"admin_insights_bin_hours": "1–4 h",
+	"admin_insights_bin_day": "4–24 h",
+	"admin_insights_bin_days": "1–3 days",
+	"admin_insights_bin_week": "3–7 days",
+	"admin_insights_bin_longer": "> 7 days",
+	"admin_insights_by_rule": "Decided by a rule",
+	"admin_insights_by_staff": "Decided by a person",
+	"admin_insights_arrivals": "When requests arrive",
+	"admin_insights_arrivals_hint": "By weekday and hour of submission, in UTC, with each weekday’s total.",
+	"admin_insights_arrivals_busiest": "Busiest hour:",
+	"admin_insights_arrivals_cell": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{day}, {hour} UTC: {count} request",
+				"countPlural=other": "{day}, {hour} UTC: {count} requests"
+			}
+		}
+	],
+	"admin_insights_scale_fewer": "Fewer",
+	"admin_insights_scale_more": "More",
+	"admin_insights_grants": "Grants",
+	"admin_insights_grants_started": "Started",
+	"admin_insights_grants_ended": "Revoked or expired",
+	"admin_insights_top_downloads": "Most downloaded",
+	"admin_insights_table_period": "Period",
+	"admin_overview_activity": "Last 30 days",
+	"admin_overview_activity_more": "More in Insights",
 	"admin_audit_action": "Event",
 	"admin_audit_actor": "By",
 	"admin_audit_actor_any": "Anyone",
@@ -298,6 +349,10 @@
 	"admin_audit_copy": "Copy JSON",
 	"admin_audit_export": "Export CSV",
 	"admin_audit_export_cap": "Exports at most the {count} newest matching events.",
+	"admin_audit_frequency_events": "Events",
+	"admin_audit_frequency_range": "{from} to {to}, in UTC.",
+	"admin_audit_frequency_pick": "Select a bar to show its events.",
+	"admin_audit_frequency_title": "Events over time",
 	"admin_audit_from": "From",
 	"admin_audit_immutable": "This entry cannot be edited. You can only copy it.",
 	"admin_audit_intro": "Entries cannot be changed or deleted. Erasing a requester’s data removes only their IP address, browser and identity from them. A filtered view can be shared as a link.",
@@ -488,6 +543,8 @@
 	"admin_categories": "Categories",
 	"admin_category": "Category",
 	"admin_category_name_required": "Please enter a name in {language}.",
+	"admin_category_default_name_kept": "This name cannot be removed: a category needs a name in the default language.",
+	"admin_control_group_default_name_kept": "This name stays while the group holds published controls: without a name in the default language, the portal stops showing the group and its controls wherever the group has no name in the reader’s language.",
 	"admin_category_name_latin": "Use at least one Latin letter or digit in the {language} name.",
 	"admin_category_name_retry": "Somebody else has just created something with the same name. Please try again.",
 	"admin_category_unnamed": "This category has no name, so its documents are not listed on the portal.",
@@ -508,21 +565,30 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} control", "countPlural=other": "{count} controls" }
+			"match": {
+				"countPlural=one": "{count} control",
+				"countPlural=other": "{count} controls"
+			}
 		}
 	],
 	"admin_document_category_held": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} document", "countPlural=other": "{count} documents" }
+			"match": {
+				"countPlural=one": "{count} document",
+				"countPlural=other": "{count} documents"
+			}
 		}
 	],
 	"admin_answer_category_held": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} answer", "countPlural=other": "{count} answers" }
+			"match": {
+				"countPlural=one": "{count} answer",
+				"countPlural=other": "{count} answers"
+			}
 		}
 	],
 	"admin_control_group_delete_sentence": "This deletes the group with its names and descriptions in every language.",
@@ -612,11 +678,9 @@
 	"admin_dashboard_funnel": "From request to access",
 	"admin_dashboard_funnel_approved": "Approved",
 	"admin_dashboard_funnel_denied": "Denied",
-	"admin_dashboard_funnel_granted": "New grants",
 	"admin_dashboard_funnel_submitted": "Submitted",
 	"admin_dashboard_funnel_verified": "Email confirmed",
 	"admin_dashboard_window": "{days} days",
-	"admin_decided_at": "Decided",
 	"admin_decision_approve": "Approve",
 	"admin_decision_deny": "Deny",
 	"admin_decision_deny_hint": "Emails the requester, with your reason",
@@ -1277,14 +1341,9 @@
 	"admin_purge_intro": "Removes this person's name, company and email address. Requests nobody has decided yet are closed, without an email to them. Their requests, grants and audit-log entries stay, without IP address, browser or any link to them. That they accepted an agreement stays on record under their name, as proof. If an audit-log archive is set up, copies already in it are not changed.",
 	"admin_question": "Question",
 	"admin_reorder_moved_into": "{name} is now in “{section}” at position {position} of {count}.",
-	"admin_request_arrival_no_rule": "no access rule matched",
-	"admin_request_arrival_rule": "access rule {pattern} applied",
-	"admin_request_arrival_rule_deleted": "a since-deleted access rule applied",
 	"admin_request_decided_by_rule": "Decided by access rule {pattern}",
 	"admin_request_history": "Earlier activity",
 	"admin_request_history_company": "All activity for {domain} →",
-	"admin_request_question_asked_at": "Last question asked",
-	"admin_request_received_at": "Received {at}",
 	"admin_request_rule_gone": "Decided by an access rule that has since been deleted",
 	"admin_request_state_auto_approved": "Auto-approved",
 	"admin_request_state_pending_aged": "Open {days} d",
@@ -1294,11 +1353,10 @@
 	"admin_request_status_denied": "Denied",
 	"admin_request_status_info_requested": "Information requested",
 	"admin_request_status_pending": "Open",
-	"admin_request_verified_at": "email confirmed {at}",
-	"admin_request_waiting_for": "waiting {days} d {hours} h",
-	"admin_request_waiting_for_hours": "waiting {hours} h",
-	"admin_request_waiting_for_minutes": "waiting {minutes} min",
-	"admin_request_waiting_for_moment": "waiting less than a minute",
+	"admin_request_waiting_for": "Open for {days} d {hours} h",
+	"admin_request_waiting_for_hours": "Open for {hours} h",
+	"admin_request_waiting_for_minutes": "Open for {minutes} min",
+	"admin_request_waiting_for_moment": "Open for less than a minute",
 	"admin_requested_at": "Received",
 	"admin_requester": "Requester",
 	"admin_requester_active": "Active",
@@ -1740,6 +1798,7 @@
 	"audit_sentence_framework_refs_set": "{actor} changed the framework questions {subject} answers",
 	"audit_sentence_reviewed": "{actor} reviewed {subject}",
 	"audit_sentence_revoked": "{actor} revoked {subject}",
+	"audit_sentence_agreement_waived": "{actor} waived an agreement for {subject}",
 	"audit_sentence_rule_approved": "{subject} was approved by an access rule",
 	"audit_sentence_rule_denied": "{subject} was denied by an access rule",
 	"audit_sentence_service_call_refused": "{actor} was refused a call",
@@ -2576,5 +2635,69 @@
 	"admin_grant_revoke_confirm": "{email} can no longer download any document of this grant from now on. This cannot be undone; new access needs a new grant.",
 	"admin_grant_revoke_waiting_confirm": "The access approved for {email} will not begin. This cannot be undone; new access needs a new grant.",
 	"admin_integrations_signature_panel": "Signature",
-	"admin_integrations_test_panel": "Test event"
+	"admin_integrations_test_panel": "Test event",
+	"admin_timeline_submitted": "Request submitted",
+	"admin_timeline_verified": "Email address confirmed",
+	"admin_timeline_held": "Left for a person to decide",
+	"admin_timeline_auto_approved": "Approved automatically",
+	"admin_timeline_approved": "Approved by {name}",
+	"admin_timeline_auto_denied": "Denied automatically",
+	"admin_timeline_denied": "Denied by {name}",
+	"admin_timeline_asked": "Question asked by {name}",
+	"admin_timeline_closed": "Closed by {name}: the requester’s data was erased",
+	"admin_timeline_rule_deleted": "An access rule applied that has since been deleted.",
+	"admin_timeline_rule_applied": "Access rule {pattern} applied.",
+	"admin_timeline_rule_blocked_tier": "Access rule {pattern} matched, but the request names a document the rule does not cover.",
+	"admin_timeline_rule_blocked_requirement": "Access rule {pattern} matched, but the request needs an agreement, which a rule does not decide.",
+	"admin_timeline_no_rule": "No access rule matched.",
+	"admin_timeline_term": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Access period: {count} day",
+				"countPlural=other": "Access period: {count} days"
+			}
+		}
+	],
+	"admin_timeline_grant": "Open the grant",
+	"admin_timeline_staff_unnamed": "a staff member",
+	"admin_timeline_waiting": "Waiting for a decision",
+	"admin_request_timeline": "Timeline",
+	"admin_request_erased_title": "Erased requester",
+	"admin_request_panel": "Request",
+	"admin_request_asked_for": "Asked for",
+	"admin_request_asked_gone": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} more document that can no longer be requested",
+				"countPlural=other": "{count} more documents that can no longer be requested"
+			}
+		}
+	],
+	"admin_decision_grant": "Access to grant",
+	"admin_decision_grant_hint": "Starts from what was asked for. Change it before you approve.",
+	"admin_decision_documents": "Single documents",
+	"admin_decision_covered": "Included in the tier",
+	"admin_decision_no_documents": "No published document needs a request.",
+	"admin_decision_tiers": "Whole tiers",
+	"admin_decision_tier_hint": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} document now, and any marked this way later",
+				"countPlural=other": "{count} documents now, and any marked this way later"
+			}
+		}
+	],
+	"admin_requirement_required_hint": "Access starts once the requester has agreed to it.",
+	"admin_requirement_waived_hint": "Waived: access does not wait for it.",
+	"admin_decision_title": "Your decision",
+	"admin_decision_title_hint": "Choose one, then fill in what it needs.",
+	"admin_decision_approve_hint": "Grants the access chosen above",
+	"admin_decision_deny_card_hint": "Closes the request without access",
+	"admin_decision_verdict_required": "Choose a decision first."
 }

@@ -86,13 +86,11 @@ test('a search typed before a list has hydrated filters it', async ({ page }) =>
 	await expect(page.getByTestId(`rule-${ruleId}`)).toBeVisible();
 });
 
-test('a term typed before the decision page has hydrated is the one its end date shows', async ({
+test('a term typed and a document unticked before the decision page has hydrated both stay', async ({
 	page
 }) => {
-	const documentId = await seedDocument(db, {
-		slug: `early-${randomUUID().slice(0, 8)}`,
-		tier: 'request'
-	});
+	const slug = `early-${randomUUID().slice(0, 8)}`;
+	const documentId = await seedDocument(db, { slug, tier: 'request' });
 	const requesterId = await seedRequester(db);
 	const requestId = await seedRequest(db, { requesterId });
 	await db.insert(accessRequestDocument).values({ requestId, documentId });
@@ -100,8 +98,15 @@ test('a term typed before the decision page has hydrated is the one its end date
 	try {
 		await signInAsAdmin(page);
 		const hydrate = await gotoBeforeScripts(page, `/en/admin/requests/${requestId}`);
+		await page.getByTestId('decision-verdict-approve').check();
 		await page.getByTestId('decision-term-days').fill('3650');
+		await page.getByTestId(`decision-document-${slug}`).uncheck();
+		await page.getByTestId('decision-tier-request').check();
 		await hydrate();
+
+		await expect(page.getByTestId('decision-verdict-approve')).toBeChecked();
+		await expect(page.getByTestId('decision-tier-request')).toBeChecked();
+		await expect(page.getByTestId(`decision-document-${slug}`)).not.toBeChecked();
 
 		await expect(page.getByTestId('decision-term-days')).toHaveValue('3650');
 		const end = new Date(Date.now() + 3650 * 86_400_000);
@@ -115,6 +120,29 @@ test('a term typed before the decision page has hydrated is the one its end date
 			.returning({ categoryId: document.categoryId });
 		await db.delete(documentCategory).where(eq(documentCategory.id, row!.categoryId));
 	}
+});
+
+test('a tier ticked and one unticked before a rule’s page has hydrated both stay', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	const hydrate = await gotoBeforeScripts(page, `/en/admin/rules/${ruleId}`);
+	await page.getByTestId('rule-action').selectOption('auto_approve');
+	await page.getByTestId('rule-tier-request').uncheck();
+	await page.getByTestId('rule-tier-nda').check();
+	await hydrate();
+
+	await expect(page.getByTestId('rule-tier-nda')).toBeChecked();
+	await expect(page.getByTestId('rule-tier-request')).not.toBeChecked();
+});
+
+test('a scope ticked before the new grant page has hydrated stays', async ({ page }) => {
+	await signInAsAdmin(page);
+	const hydrate = await gotoBeforeScripts(page, '/en/admin/grants/new');
+	await page.getByTestId('invite-tier-request').check();
+	await hydrate();
+
+	await expect(page.getByTestId('invite-tier-request')).toBeChecked();
 });
 
 test('a file chosen before the page has hydrated is named', async ({ page }) => {

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
 import { EXPIRING_WINDOW_DAYS } from '#lib/admin-types.ts';
 import { expiringSoon } from '../access/expiry';
+import { grantStartedAt } from '../access/grants';
 import { openRequestSummary } from '../access/queue';
 import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
@@ -121,9 +122,9 @@ export async function overviewSnapshot(
 					WHERE ${accessGrant.revokedAt} IS NULL
 					  AND ${accessGrant.expiresAt} > ${nowText}
 				)::int`,
-					started: sql<number>`count(*) FILTER (WHERE ${accessGrant.grantedAt} >= ${sinceText})::int`,
+					started: sql<number>`count(*) FILTER (WHERE ${grantStartedAt} >= ${sinceText})::int`,
 					ended: sql<number>`count(*) FILTER (
-					WHERE ${accessGrant.revokedAt} >= ${sinceText}
+					WHERE (${accessGrant.revokedAt} >= ${sinceText} AND ${grantStartedAt} IS NOT NULL)
 					   OR (${accessGrant.revokedAt} IS NULL
 					       AND ${accessGrant.expiresAt} >= ${sinceText}
 					       AND ${accessGrant.expiresAt} <= ${nowText})

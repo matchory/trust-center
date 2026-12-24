@@ -15,6 +15,8 @@ export function fileValidity(
 	return 'current';
 }
 
+export function utcDay(date: Date): string;
+export function utcDay(date: Date | null): string | null;
 export function utcDay(date: Date | null): string | null {
 	return date ? date.toISOString().slice(0, 10) : null;
 }
@@ -29,6 +31,32 @@ export function formatBytes(bytes: number, locale: string): string {
 	}
 
 	return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
+}
+
+export function formatCount(value: number, locale: string): string {
+	return new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(value);
+}
+
+export function formatShare(share: number, locale: string): string {
+	return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(
+		share
+	);
+}
+
+/** Minutes up to an hour and a half, hours up to two days, days beyond. */
+export function formatDuration(seconds: number, locale: string): string {
+	const [value, unit] =
+		seconds < 5400
+			? [seconds / 60, 'minute']
+			: seconds < 172_800
+				? [seconds / 3600, 'hour']
+				: [seconds / 86_400, 'day'];
+	return new Intl.NumberFormat(locale, {
+		style: 'unit',
+		unit,
+		unitDisplay: 'short',
+		maximumFractionDigits: value < 10 ? 1 : 0
+	}).format(value);
 }
 
 export function formatDate(date: Date, locale: string): string {
@@ -60,6 +88,22 @@ export const formatMinute = (date: Date, locale: string) =>
 
 export const formatDateTime = (date: Date, locale: string) =>
 	new Intl.DateTimeFormat(locale, { ...TO_THE_MINUTE, second: '2-digit' }).format(date);
+
+/** One sentence per magnitude, so each catalog words its own. */
+export function elapsedSentence(
+	since: Date,
+	say: {
+		days: (parts: { days: number; hours: number }) => string;
+		hours: (parts: { hours: number }) => string;
+		minutes: (parts: { minutes: number }) => string;
+		moment: () => string;
+	}
+): string {
+	const { days, hours, minutes } = elapsedParts(since);
+	if (days > 0) return say.days({ days, hours });
+	if (hours > 0) return say.hours({ hours });
+	return minutes > 0 ? say.minutes({ minutes }) : say.moment();
+}
 
 export function elapsedParts(
 	since: Date,
