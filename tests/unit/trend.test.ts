@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { relativeTrend, shareTrend } from '../../src/lib/admin/trend';
+import { formatShare } from '../../src/lib/format';
 
 describe('relativeTrend', () => {
 	it('gives the change in whole percent of the value before', () => {
@@ -41,5 +42,10 @@ describe('shareTrend', () => {
 			text: expect.stringContaining('15')
 		});
 		expect(shareTrend(null, 0.5, null)).toBeNull();
+	});
+
+	it('rounds each share as the page does', () => {
+		expect(formatShare(23 / 40, 'en')).toBe(formatShare(0.58, 'en'));
+		expect(shareTrend(23 / 40, 0.58, null)).toMatchObject({ direction: 'flat' });
 	});
 });

@@ -1,9 +1,16 @@
+<script lang="ts" module>
+	export type Trend = {
+		direction: 'up' | 'down' | 'flat';
+		tone: 'good' | 'bad' | 'neutral';
+		text: string;
+	};
+</script>
+
 <script lang="ts">
 	import type { Component, Snippet } from 'svelte';
 	import Minus from '@lucide/svelte/icons/minus';
 	import TrendingDown from '@lucide/svelte/icons/trending-down';
 	import TrendingUp from '@lucide/svelte/icons/trending-up';
-	import type { Trend } from '#lib/admin/trend.ts';
 	import type { HTMLAttributes } from 'svelte/elements';
 	import HelpTip, { type Help } from './HelpTip.svelte';
 

@@ -125,9 +125,12 @@
 		return goto(`${localizePath('/admin/audit', data.locale)}?${params}`);
 	}
 
-	const counted = (body: string, testId: string) => ({
+	const counted = (body: string, testId: string, before: string | null = null) => ({
 		title: m.admin_chart_how(),
-		body,
+		body:
+			before === null
+				? body
+				: `${body}\n${m.admin_insights_before({ value: before, days: data.period.days })}`,
 		'data-testid': testId
 	});
 
@@ -137,9 +140,12 @@
 		share === null ? null : formatShare(share, data.locale);
 	const waitText = (seconds: number | null) =>
 		seconds === null ? null : formatDuration(seconds, data.locale);
-	const withBefore = (how: string, value: string | null) =>
-		value === null ? how : `${how}\n${m.admin_insights_before({ value, days: data.period.days })}`;
 	const count = (value: number) => formatCount(value, data.locale);
+
+	// Days still to come would make every total look like a fall.
+	let unfinished = $derived(query.to !== undefined && query.to >= dayIn(new Date(), timezone));
+	const totalTrend = (total: number, before: number) =>
+		unfinished ? null : relativeTrend(total, before, 'up', data.locale);
 
 	let requestTrend = $derived(
 		data.activity.requests.map((row) => ({
@@ -262,10 +268,7 @@
 	<dl class="grid gap-1.5 text-ink-muted [&_dt]:font-medium [&_dt]:text-ink">
 		<div>
 			<dt>
-				{[
-					m.admin_insights_filter_company(),
-					...(data.labels.length > 0 ? [m.admin_insights_filter_label()] : [])
-				].join(', ')}
+				{m.admin_insights_filter_company()}{#if data.labels.length > 0}, {m.admin_insights_filter_label()}{/if}
 			</dt>
 			<dd>{m.admin_insights_filters_how_requester()}</dd>
 		</div>
@@ -390,10 +393,11 @@
 			data-testid="insights-requests"
 			label={m.admin_activity_requests()}
 			value={count(now.requests)}
-			trend={then && relativeTrend(now.requests, then.requests, 'up', data.locale)}
+			trend={then && totalTrend(now.requests, then.requests)}
 			help={counted(
-				withBefore(m.admin_insights_how_total_requests(), then && count(then.requests)),
-				'insights-requests-how'
+				m.admin_insights_how_total_requests(),
+				'insights-requests-how',
+				then && count(then.requests)
 			)}
 		>
 			<div class="-mx-5 mt-auto -mb-5">
@@ -411,12 +415,13 @@
 			value={shareText(rate(now)) ?? '–'}
 			trend={then && shareTrend(rate(now), rate(then), null)}
 			help={counted(
-				withBefore(m.admin_insights_how_approval(), then && shareText(rate(then))),
-				'insights-approval-how'
+				m.admin_insights_how_approval(),
+				'insights-approval-how',
+				then && shareText(rate(then))
 			)}
 		>
 			<div class="mt-auto grid gap-1.5">
-				<Meter share={now.decided > 0 ? now.approved / now.decided : 0} rest="track" />
+				<Meter share={rate(now) ?? 0} rest="track" />
 				<span class="text-sm text-ink-muted">
 					{m.admin_insights_approval_detail({ approved: now.approved, decided: now.decided })}
 				</span>
@@ -429,21 +434,20 @@
 			trend={then &&
 				relativeTrend(now.medianDecisionSeconds, then.medianDecisionSeconds, 'down', data.locale)}
 			help={counted(
-				withBefore(
-					m.admin_insights_how_decision_time(),
-					then && waitText(then.medianDecisionSeconds)
-				),
-				'insights-decision-time-how'
+				m.admin_insights_how_decision_time(),
+				'insights-decision-time-how',
+				then && waitText(then.medianDecisionSeconds)
 			)}
 		/>
 		<StatCard
 			data-testid="insights-downloads"
 			label={m.admin_activity_downloads()}
 			value={count(now.downloads)}
-			trend={then && relativeTrend(now.downloads, then.downloads, 'up', data.locale)}
+			trend={then && totalTrend(now.downloads, then.downloads)}
 			help={counted(
-				withBefore(m.admin_insights_how_total_downloads(), then && count(then.downloads)),
-				'insights-downloads-how'
+				m.admin_insights_how_total_downloads(),
+				'insights-downloads-how',
+				then && count(then.downloads)
 			)}
 		>
 			<div class="-mx-5 mt-auto -mb-5">

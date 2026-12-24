@@ -397,7 +397,7 @@
 	"admin_insights_filters_how_requester": "Keeps the requests, downloads and grants of requesters at a matching domain. Public downloads are anonymous and drop out.",
 	"admin_insights_filters_how_document": "Keeps the requests that name it, its downloads, and the grants that cover it today.",
 	"admin_insights_filters_how_tier": "Keeps the requests that asked for the whole tier or for a document that is at that tier today, the downloads of files that had the tier when they were downloaded, and the grants of the whole tier.",
-	"admin_insights_how_total_requests": "Every access request submitted in this period, whether its email address is confirmed yet or not. A request that is not confirmed in time is deleted and no longer counts here.",
+	"admin_insights_how_total_requests": "Every access request submitted in this period, whether its email address is confirmed yet or not. A request that is not confirmed in time is deleted and no longer counts here. A filter by company or label leaves unconfirmed requests out.",
 	"admin_insights_how_total_downloads": "Every file download recorded in the audit log in this period, of public and restricted documents alike. Public downloads are anonymous, so a filter by company or label leaves them out.",
 	"admin_insights_how_approval": "Of the requests submitted in this period that are approved or denied today, the share that is approved. Requests without a decision are left out, and so is one that was closed because the requester’s data was erased.",
 	"admin_insights_how_decision_time": "The time from submission to the decision, for the requests submitted in this period that are approved or denied today. Half of them were decided faster than this, half took longer. Decisions by an access rule count too.",

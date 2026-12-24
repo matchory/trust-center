@@ -120,6 +120,14 @@ test('the help of a card opens on hover and stays open on a click', async ({ pag
 	await page.waitForTimeout(400);
 	await expect(panel).toBeVisible();
 	await expectAccessible(page);
+	await page.getByTestId('downloads-how').hover();
+	await page.waitForTimeout(400);
+	await expect(panel).toBeVisible();
+	await page.getByTestId('downloads-how').click();
+	await expect(page.getByTestId('downloads-how-panel')).toBeVisible();
+	await expect(panel).toBeHidden();
+	await icon.click();
+	await expect(panel).toBeVisible();
 	await icon.click();
 	await expect(panel).toBeHidden();
 
@@ -129,6 +137,21 @@ test('the help of a card opens on hover and stays open on a click', async ({ pag
 	await expect(panel).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(panel).toBeHidden();
+});
+
+test('a range that is not over yet shows no trend of its totals', async ({ page }) => {
+	const day = (offset: number) =>
+		new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+	await signInAsApprover(page);
+	await gotoAdmin(page, `/en/admin/insights?from=${day(-3)}&to=${day(3)}`);
+
+	await page.getByTestId('insights-requests-how').click();
+	await expect(page.getByTestId('insights-requests-how-panel')).toContainText(
+		'In the 7 days before'
+	);
+	for (const tile of ['insights-requests', 'insights-downloads']) {
+		await expect(page.getByTestId(tile).locator('[data-trend]')).toHaveCount(0);
+	}
 });
 
 test('the address holds the range, the timezone and the filters', async ({ page }) => {

@@ -7,11 +7,13 @@
 		body: string | Snippet;
 		'data-testid'?: string;
 	};
+
+	let pinned: HTMLElement | null = null;
 </script>
 
 <script lang="ts">
 	import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
-	import { anchored } from '#lib/anchored.ts';
+	import { anchorPair } from '#lib/anchored.ts';
 
 	let {
 		about,
@@ -24,41 +26,52 @@
 	} = $props();
 
 	const id = $props.id();
+	const anchor = anchorPair(id);
 	const OPEN_AFTER = 120;
 	const CLOSE_AFTER = 200;
 
 	let trigger: HTMLButtonElement | undefined = $state();
 	let panel: HTMLElement | undefined = $state();
-	let pinned = false;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	const isOpen = () => panel?.matches(':popover-open') ?? false;
+	const isPinned = () => pinned !== null && pinned === panel;
 
 	function enter(event: PointerEvent) {
 		if (event.pointerType !== 'mouse') return;
 		clearTimeout(timer);
-		if (!isOpen()) timer = setTimeout(() => panel?.showPopover({ source: trigger }), OPEN_AFTER);
+		if (isOpen()) return;
+		timer = setTimeout(() => {
+			// Showing one popover closes the other, and a pinned one closes only when asked to.
+			if (!pinned) panel?.showPopover({ source: trigger });
+		}, OPEN_AFTER);
 	}
 
 	function leave(event: PointerEvent) {
 		if (event.pointerType !== 'mouse') return;
 		clearTimeout(timer);
-		if (!pinned) timer = setTimeout(() => panel?.hidePopover(), CLOSE_AFTER);
+		if (!isPinned()) timer = setTimeout(() => panel?.hidePopover(), CLOSE_AFTER);
 	}
 
 	function toggle(event: MouseEvent) {
 		// `popovertarget` alone would close what hovering has just opened.
 		event.preventDefault();
 		clearTimeout(timer);
-		if (isOpen() && pinned) {
+		if (isOpen() && isPinned()) {
 			panel?.hidePopover();
 			return;
 		}
-		pinned = true;
+		pinned = panel ?? null;
 		if (!isOpen()) panel?.showPopover({ source: trigger });
 	}
 
-	$effect(() => () => clearTimeout(timer));
+	$effect(() => {
+		const own = panel;
+		return () => {
+			clearTimeout(timer);
+			if (pinned === own) pinned = null;
+		};
+	});
 </script>
 
 <button
@@ -66,7 +79,7 @@
 	type="button"
 	popovertarget="{id}-help"
 	aria-label="{about}: {title}"
-	{@attach anchored('anchor-name', `help-${id}`)}
+	{@attach anchor.trigger}
 	onpointerenter={enter}
 	onpointerleave={leave}
 	onclick={toggle}
@@ -81,18 +94,15 @@
 	id="{id}-help"
 	popover="auto"
 	role="note"
-	{@attach anchored('position-anchor', `help-${id}`)}
+	{@attach anchor.popover}
 	onpointerenter={enter}
 	onpointerleave={leave}
 	ontoggle={(event) => {
-		if (event.newState === 'closed') pinned = false;
+		if (event.newState === 'closed' && isPinned()) pinned = null;
 	}}
 	data-testid={testId && `${testId}-panel`}
-	class="w-80 max-w-[calc(100vw-2rem)] gap-1.5 rounded-lg border border-line bg-panel p-4 text-left
-		text-sm font-normal text-ink shadow-sm open:grid supports-[position-area:bottom]:inset-auto
-		supports-[position-area:bottom]:m-0 supports-[position-area:bottom]:my-1
-		supports-[position-area:bottom]:[position-area:bottom_span-left]
-		supports-[position-area:bottom]:[position-try-fallbacks:flip-block,flip-inline,flip-block_flip-inline]"
+	class="anchored-below w-80 max-w-[calc(100vw-2rem)] gap-1.5 rounded-lg border border-line bg-panel p-4
+		text-left text-sm font-normal text-ink shadow-sm open:grid"
 >
 	<p class="font-medium">{title}</p>
 	{#if typeof body === 'string'}

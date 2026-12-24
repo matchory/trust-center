@@ -203,6 +203,18 @@
 	--color-surface-content: var(--ui-ink);
 }
 
+@utility anchored-below {
+	@supports (position-area: bottom) {
+		inset: auto;
+		margin: 0.25rem 0;
+		position-area: bottom span-left;
+		position-try-fallbacks:
+			flip-block,
+			flip-inline,
+			flip-block flip-inline;
+	}
+}
+
 @layer base {
 	body {
 		background-color: var(--ui-canvas);
