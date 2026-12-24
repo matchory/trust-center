@@ -47,6 +47,44 @@ describe('decodeRequest', () => {
 		expect(result).toEqual({ input: { id: 'A' } });
 	});
 
+	it('GET reads its other fields from the query string, as the type the schema names', async () => {
+		const counted = op(
+			z.object({
+				window: z.number().int().optional(),
+				compare: z.boolean().default(false),
+				timezone: z.string().default('UTC')
+			})
+		);
+		const query = (search: string) =>
+			decodeRequest(
+				new Request(`http://x.test/api/v2/insights/headline${search}`),
+				{ binding: binding('insights.headline'), params: {} },
+				counted,
+				MAX
+			);
+
+		expect(await query('?window=7&compare=true&timezone=Europe%2FBerlin')).toEqual({
+			input: { window: 7, compare: true, timezone: 'Europe/Berlin' }
+		});
+		// Left as text, which the schema then refuses with the field's name.
+		expect(await query('?window=seven&compare=yes')).toEqual({
+			input: { window: 'seven', compare: 'yes' }
+		});
+		expect(await query('?window=7&window=30')).toMatchObject({
+			problem: { body: { field: 'window' } }
+		});
+	});
+
+	it('GET refuses a query field the path names', async () => {
+		const result = await decodeRequest(
+			new Request('http://x.test/api/v2/controls/A?id=B'),
+			{ binding: get, params: { id: 'A' } },
+			read,
+			MAX
+		);
+		expect(result).toMatchObject({ problem: { body: { field: 'id' } } });
+	});
+
 	it('a JSON body merges with path parameters; an empty body is {}', async () => {
 		expect(
 			await call(put, { id: 'A' }, update, json({ name: 'n' }, { 'if-match': `"${VERSION}"` }))

@@ -133,6 +133,10 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 	expect(listed.status()).toBe(200);
 	expect(Array.isArray(await listed.json())).toBe(true);
 
+	const insight = await request.get('/api/v2/insights/companies?window=7', { headers: bearer });
+	expect(insight.status()).toBe(200);
+	expect(await insight.json()).toMatchObject({ period: { days: 7, timezone: 'UTC' } });
+
 	const doomed = await request.post('/api/v2/controls', {
 		headers: bearer,
 		data: { slug: `api-only-${randomUUID().slice(0, 8)}`, groupId }

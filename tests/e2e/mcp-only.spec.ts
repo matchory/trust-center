@@ -8,6 +8,8 @@ test('with only MCP on, no spelling of the REST API reaches its route', async ({
 	for (const [method, path] of [
 		['GET', '/api/v2/controls'],
 		['GET', '/api/%762/controls'],
+		['GET', '/api/v2/insights/headline'],
+		['GET', '/api/%762/insights/headline'],
 		['GET', '/api/v2/openapi.json'],
 		['GET', '/.well-known/oauth-protected-resource/api/v2']
 	] as const) {

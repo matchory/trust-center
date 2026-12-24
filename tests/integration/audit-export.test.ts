@@ -5,6 +5,7 @@ import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent, subscription } from '../../src/lib/server/db/schema';
 import { actions as subscribeActions } from '../../src/routes/(portal)/subscribe/+page.server';
 import { GET } from '../../src/routes/(admin)/admin/audit/export/+server';
+import { GET as GET_REQUESTS } from '../../src/routes/(admin)/admin/requests/export/+server';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -107,4 +108,45 @@ describe('the event an export writes', () => {
 			expect(JSON.stringify(event!.meta)).not.toContain(subjectId);
 		}
 	);
+
+	it('says which document, tier and instant a chart narrowed the log to', async () => {
+		const documentId = randomUUID();
+		const since = '2026-12-01T10:30:00.000Z';
+		await exportCsv({ document: documentId, tier: 'nda', since });
+
+		const [event] = await db
+			.select({ meta: auditEvent.meta })
+			.from(auditEvent)
+			.where(eq(auditEvent.action, 'audit_export.generated'))
+			.orderBy(desc(auditEvent.seq))
+			.limit(1);
+		expect(event!.meta).toMatchObject({ filterDocumentId: documentId, filterTier: 'nda', since });
+	});
+
+	it('says by what a request export was narrowed, and never names the company', async () => {
+		const response = await (GET_REQUESTS as unknown as (event: unknown) => Promise<Response>)({
+			locals: { staff: { id: '00000000-0000-0000-0000-0000000000ad', role: 'admin' } },
+			url: new URL(
+				'https://trust.example.test/de/admin/requests/export' +
+					'?from=2026-12-01&to=2026-12-07&company=narrow.example&stage=approved&segment=all'
+			),
+			request: new Request('https://trust.example.test/de/admin/requests/export'),
+			getClientAddress: () => '10.0.0.1'
+		});
+		expect(response.status).toBe(200);
+
+		const [event] = await db
+			.select({ meta: auditEvent.meta })
+			.from(auditEvent)
+			.where(eq(auditEvent.action, 'request_export.generated'))
+			.orderBy(desc(auditEvent.seq))
+			.limit(1);
+		expect(event!.meta).toEqual({
+			segment: 'all',
+			narrowedBy: ['company', 'stage'],
+			from: '2026-12-01T00:00:00.000Z',
+			to: '2026-12-08T00:00:00.000Z',
+			rowCount: 0
+		});
+	});
 });

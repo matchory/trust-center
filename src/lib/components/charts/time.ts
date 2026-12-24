@@ -1,5 +1,8 @@
 import { formatCount, utcDay } from '#lib/format.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { lastInstant, type BucketUnit } from '#lib/time-buckets.ts';
+import type { Figures } from './FigureTable.svelte';
+import type { Series, SeriesRow } from './series';
 
 const FORMATS: Record<
 	BucketUnit,
@@ -66,4 +69,32 @@ export function timeChartProps<X>(locale: string, named: (x: X, form: 'axis' | '
 			item: { format: count }
 		}
 	};
+}
+
+/** A time chart's rows as a table, and each row as the sentence its tooltip shows. */
+export function seriesFigures(
+	rows: readonly SeriesRow[],
+	series: readonly Series[],
+	unit: BucketUnit,
+	locale: string
+): Figures {
+	return {
+		head: [m.admin_insights_table_period(), ...series.map((entry) => entry.label)],
+		rows: rows.map((row) => [
+			bucketLabel(row.start, unit, locale, 'full'),
+			...series.map((entry) => formatCount(Math.abs(Number(row[entry.key])), locale))
+		])
+	};
+}
+
+export function seriesSentence(
+	row: SeriesRow,
+	series: readonly Series[],
+	unit: BucketUnit,
+	locale: string
+): string {
+	const counts = series.map(
+		(entry) => `${entry.label} ${formatCount(Math.abs(Number(row[entry.key])), locale)}`
+	);
+	return `${bucketLabel(row.start, unit, locale, 'full')}: ${counts.join(', ')}`;
 }

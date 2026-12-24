@@ -8,7 +8,8 @@ const FILL: Record<string, () => string> = {
 	'[id=uuid]': () => randomUUID(),
 	'[versionId=uuid]': () => randomUUID(),
 	'[fileId=uuid]': () => randomUUID(),
-	'[domain]': () => 'example.com'
+	'[domain]': () => 'example.com',
+	'[metric]': () => 'requests'
 };
 
 export function adminRouteIds(): { routeId: string; path: string }[] {

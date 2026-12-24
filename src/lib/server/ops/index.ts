@@ -10,6 +10,7 @@ import { DOCUMENT_OPERATIONS } from './content/documents';
 import { POSTURE_OPERATIONS } from './content/posture';
 import { SUBPROCESSOR_OPERATIONS } from './content/subprocessors';
 import { UPDATE_OPERATIONS } from './content/updates';
+import { INSIGHT_OPERATIONS } from './insights';
 import { listOperations, registerOperations } from './registry';
 
 registerOperations([
@@ -24,7 +25,8 @@ registerOperations([
 	...POSTURE_OPERATIONS,
 	...UPDATE_OPERATIONS,
 	...AGREEMENT_OPERATIONS,
-	...AGENT_OPERATIONS
+	...AGENT_OPERATIONS,
+	...INSIGHT_OPERATIONS
 ]);
 
 export { getOperation, listOperations } from './registry';

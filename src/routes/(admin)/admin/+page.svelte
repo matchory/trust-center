@@ -94,7 +94,10 @@
 </div>
 
 <div class="mt-6" data-testid="overview-activity">
-	<Panel title={m.admin_overview_activity()} description={m.admin_activity_hint()}>
+	<Panel
+		title={m.admin_overview_activity()}
+		description={m.admin_activity_hint({ timezone: 'UTC' })}
+	>
 		{#snippet actions()}
 			<a
 				href={localizePath('/admin/insights', data.locale)}

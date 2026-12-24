@@ -1,8 +1,10 @@
 import { and, sql } from 'drizzle-orm';
+import { spanOf } from '../analytics';
 import type { Db } from '../db';
 import { bucketOf, fillBuckets } from '../db/buckets';
 import { auditEvent } from '../db/schema';
-import { bucketStart, bucketStarts, type BucketUnit } from '../../time-buckets';
+import { DEFAULT_TIMEZONE } from '../../insights';
+import { bucketStart, bucketStarts, wallClock, type BucketUnit } from '../../time-buckets';
 import { matchConditions, type AuditMatch } from './index';
 
 const DEFAULT_DAYS = 30;
@@ -31,15 +33,33 @@ export function planFrequency(
 	return starts && { unit, from, to, starts };
 }
 
-export async function eventFrequency(db: Db, match: AuditMatch, now = new Date()) {
-	const plan = planFrequency(match, now);
+/** `from`, `to` and the buckets are the timezone's clock, written as if it were UTC. */
+export async function eventFrequency(
+	db: Db,
+	match: AuditMatch,
+	now = new Date(),
+	timezone = DEFAULT_TIMEZONE
+) {
+	const plan = planFrequency(
+		{
+			from: match.from && wallClock(match.from, timezone),
+			to: match.to && wallClock(match.to, timezone)
+		},
+		wallClock(now, timezone)
+	);
 	if (!plan) return null;
 
+	const day = plan.from.toISOString().slice(0, 10);
+	const from = match.from ?? (await spanOf(db, { from: day, to: day }, timezone)).since;
+
 	const rows = await db
-		.select({ bucket: bucketOf(auditEvent.at, plan.unit), count: sql<number>`count(*)::int` })
+		.select({
+			bucket: bucketOf(auditEvent.at, plan.unit, timezone),
+			count: sql<number>`count(*)::int`
+		})
 		.from(auditEvent)
 		// Not `plan.to`: `now` is cut to the millisecond, and `at` holds microseconds.
-		.where(and(...matchConditions({ ...match, from: plan.from })))
+		.where(and(...matchConditions({ ...match, from })))
 		.groupBy(sql`1`);
 
 	return { unit: plan.unit, from: plan.from, to: plan.to, buckets: fillBuckets(plan.starts, rows) };

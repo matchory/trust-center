@@ -177,7 +177,8 @@ describe('metadata', () => {
 				'content:write',
 				'content:publish',
 				'activity:read',
-				'facts:write'
+				'facts:write',
+				'insights:read'
 			],
 			client_id_metadata_document_supported: true
 		});

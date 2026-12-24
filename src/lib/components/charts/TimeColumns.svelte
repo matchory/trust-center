@@ -5,7 +5,8 @@
 	import type { BucketUnit } from '#lib/time-buckets.ts';
 	import ChartTable from './ChartTable.svelte';
 	import { bandPadding, PLOT_PADDING, TONES, type Series, type SeriesRow } from './series';
-	import { bucketLabel, timeChartProps } from './time';
+	import type { Mark } from './MarkKeys.svelte';
+	import { bucketLabel, seriesSentence, timeChartProps } from './time';
 
 	let {
 		rows,
@@ -34,6 +35,24 @@
 	} = $props();
 
 	let width = $state(0);
+
+	let marks = $derived.by((): Mark[] => {
+		const state = context;
+		const scale = state?.xScale;
+		if (!state || !scale || typeof scale.bandwidth !== 'function') return [];
+		const band = scale.bandwidth();
+		return rows.map((row) => ({
+			key: row.start,
+			label: seriesSentence(row, series, unit, locale),
+			left: (state.padding.left ?? 0) + (scale(row.start) ?? 0),
+			top: state.padding.top ?? 0,
+			width: band,
+			height: state.height
+		}));
+	});
+
+	const shown = (index: number | null) =>
+		index === null ? context?.tooltip.hide() : context?.tooltip.show({ data: rows[index] });
 </script>
 
 <ChartFrame
@@ -42,6 +61,9 @@
 	height={timeAxis ? 160 : 112}
 	class={onpick ? '[&_.lc-tooltip-rect]:cursor-pointer' : ''}
 	{label}
+	{marks}
+	onmark={shown}
+	onpick={onpick ? (index) => onpick(rows[index]!) : null}
 	data-testid={testId}
 	bind:width
 >

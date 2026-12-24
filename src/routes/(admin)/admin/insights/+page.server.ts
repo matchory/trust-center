@@ -1,58 +1,72 @@
-import { parseWindow } from '#lib/analytics-types.ts';
-import {
-	activity,
-	arrivals,
-	companies,
-	decisions,
-	demand,
-	downloads,
-	funnel,
-	grantFlow,
-	headline
-} from '#lib/server/analytics/index.ts';
+import { listLabels } from '#lib/server/access/labels.ts';
+import { insightParamsFrom } from '#lib/server/analytics/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
+import { runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
+import {
+	insightsActivity,
+	insightsArrivals,
+	insightsCompanies,
+	insightsDecisions,
+	insightsDemand,
+	insightsDownloads,
+	insightsFunnel,
+	insightsGrants,
+	insightsHeadline
+} from '#lib/server/ops/insights.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ url, locals }) => {
+export const load: PageServerLoad = async (event) => {
+	const { url, locals } = event;
 	const db = getDb();
-	const window = parseWindow(url.searchParams.get('window'));
+	const { query, compare } = await insightParamsFrom(db, url.searchParams);
 
-	const [top, funnelTotals, demanded, active, documents, daily, totals, decided, hours, grants] =
-		await Promise.all([
-			downloads(db, window),
-			funnel(db, window),
-			demand(db, window),
-			companies(db, window),
-			listDocumentsForAdmin(db),
-			activity(db, window),
-			headline(db, window),
-			decisions(db, window),
-			arrivals(db, window),
-			grantFlow(db, window)
-		]);
+	const [
+		headline,
+		activity,
+		funnel,
+		decisions,
+		arrivals,
+		grants,
+		downloads,
+		demand,
+		companies,
+		documents,
+		labels
+	] = await Promise.all([
+		runConsoleOperation(event, insightsHeadline, { ...query, compare }),
+		runConsoleOperation(event, insightsActivity, query),
+		runConsoleOperation(event, insightsFunnel, { ...query, compare }),
+		runConsoleOperation(event, insightsDecisions, query),
+		runConsoleOperation(event, insightsArrivals, query),
+		runConsoleOperation(event, insightsGrants, query),
+		runConsoleOperation(event, insightsDownloads, query),
+		runConsoleOperation(event, insightsDemand, query),
+		runConsoleOperation(event, insightsCompanies, query),
+		listDocumentsForAdmin(db),
+		listLabels(db)
+	]);
 
 	const { defaultLocale } = getConfig();
-	const nameBySlug = new Map(
-		documents.map((doc) => [
-			doc.slug,
-			doc.titles[locals.locale] ?? doc.titles[defaultLocale] ?? doc.slug
-		])
-	);
-	const named = <T extends { slug: string }>(rows: T[]) =>
-		rows.map((row) => ({ ...row, name: nameBySlug.get(row.slug) ?? null }));
-
 	return {
-		window,
-		headline: totals,
-		activity: daily,
-		funnel: funnelTotals,
-		decisions: decided,
-		arrivals: hours,
+		query,
+		compare,
+		period: headline.period,
+		headline,
+		activity,
+		funnel,
+		decisions,
+		arrivals: arrivals.grid,
 		grants,
-		downloads: named(top),
-		demand: named(demanded),
-		companies: active
+		downloads: downloads.documents,
+		demand: demand.documents,
+		companies: companies.companies,
+		documents: documents.map((doc) => ({
+			id: doc.id,
+			title: doc.titles[locals.locale] ?? doc.titles[defaultLocale] ?? doc.slug
+		})),
+		labels: labels.map(({ key, name }) => ({ key, name })),
+		auditLog: locals.staff!.role === 'admin'
 	};
 };

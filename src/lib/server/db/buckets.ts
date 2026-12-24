@@ -1,9 +1,9 @@
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import type { BucketCount, BucketUnit } from '../../time-buckets';
 
-/** The bucket a timestamp falls in, as the ISO text `Date.toISOString` gives its start. */
-export function bucketOf(column: AnyColumn | SQL, unit: BucketUnit) {
-	return sql<string>`to_char(date_trunc(${sql.raw(`'${unit}'`)}, ${column}, 'UTC') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+/** The bucket of the timezone's clock a timestamp falls in, its start written as if it were UTC. */
+export function bucketOf(column: AnyColumn | SQL, unit: BucketUnit, timezone: string) {
+	return sql<string>`to_char(date_trunc(${sql.raw(`'${unit}'`)}, ${column} AT TIME ZONE ${timezone}), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 }
 
 /** One row per start, in order; a bucket no row names gets `zero`. */

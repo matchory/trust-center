@@ -3,19 +3,23 @@ import { check, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-cor
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { accessRequest } from './access';
 
-export const requester = pgTable('requester', {
-	id: uuid('id').primaryKey().defaultRandom(),
-	// Lowercased before insert, so the unique constraint is case-insensitive.
-	email: text('email').notNull().unique(),
-	name: text('name').notNull(),
-	company: text('company').notNull(),
-	companyDomain: text('company_domain').notNull(),
-	locale: text('locale').notNull(),
-	notes: text('notes'),
-	firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
-	// An erased requester keeps its row, blanked, for the grants and requests that reference it.
-	purgedAt: timestamp('purged_at', { withTimezone: true })
-});
+export const requester = pgTable(
+	'requester',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		// Lowercased before insert, so the unique constraint is case-insensitive.
+		email: text('email').notNull().unique(),
+		name: text('name').notNull(),
+		company: text('company').notNull(),
+		companyDomain: text('company_domain').notNull(),
+		locale: text('locale').notNull(),
+		notes: text('notes'),
+		firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+		// An erased requester keeps its row, blanked, for the grants and requests that reference it.
+		purgedAt: timestamp('purged_at', { withTimezone: true })
+	},
+	(table) => [index('requester_company_domain_idx').on(table.companyDomain)]
+);
 
 export const MAGIC_LINK_PURPOSES = ['verify_request', 'sign_in'] as const;
 export type MagicLinkPurpose = (typeof MAGIC_LINK_PURPOSES)[number];

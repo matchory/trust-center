@@ -35,6 +35,8 @@ function summary(scope: Scope, operations: readonly string[]): string {
 			return m.admin_api_client_scope_activity();
 		case 'facts:write':
 			return m.admin_api_client_scope_facts();
+		case 'insights:read':
+			return m.admin_api_client_scope_insights();
 		case 'content:read':
 			return say(m.admin_api_client_scope_reads, types);
 		case 'content:write':

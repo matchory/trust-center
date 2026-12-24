@@ -108,6 +108,17 @@ exports[`the catalogue 1`] = `
     "updates.update",
   ],
   "facts:write": [],
+  "insights:read": [
+    "insights.activity",
+    "insights.arrivals",
+    "insights.companies",
+    "insights.decisions",
+    "insights.demand",
+    "insights.downloads",
+    "insights.funnel",
+    "insights.grants",
+    "insights.headline",
+  ],
   "none": [
     "answers.mark_reviewed",
     "answers.set_auto_send",

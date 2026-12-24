@@ -2,8 +2,11 @@ import { requireAdminRole } from '#lib/server/admin/guard.ts';
 import { ACTOR_TYPES, MAX_LIMIT, queryEvents, type AuditFilter } from '#lib/server/audit/index.ts';
 import { eventFrequency } from '#lib/server/audit/frequency.ts';
 import { resolveAuditNames } from '#lib/server/audit/subject-names.ts';
+import { getConfig } from '#lib/server/config/index.ts';
+import { getDocumentForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { filterFrom, text } from './filter';
+import { DEFAULT_TIMEZONE } from '#lib/insights.ts';
+import { text, zonedFilterFrom } from './filter';
 import type { PageServerLoad } from './$types';
 
 const PAGE_SIZE = 100;
@@ -19,14 +22,20 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	requireAdminRole(locals, 'The audit log is restricted to administrators.');
 
 	const params = url.searchParams;
-	const filter: AuditFilter = {
-		...filterFrom(params),
-		limit: PAGE_SIZE + 1
-	};
-
 	const db = getDb();
+	const { filter: match, timezone } = await zonedFilterFrom(db, params);
+	const filter: AuditFilter = { ...match, limit: PAGE_SIZE + 1 };
+
 	// Not awaited: it reads every matching row, and the page of a hundred must not wait for it.
-	const frequency = eventFrequency(db, filterFrom(params));
+	const frequency = eventFrequency(
+		db,
+		{
+			...match,
+			from: match.since && (!match.from || match.since > match.from) ? match.since : match.from
+		},
+		new Date(),
+		timezone
+	);
 	// Until the load returns nothing else listens, and an unhandled rejection ends the process.
 	frequency.catch(() => {});
 	const rows = await queryEvents(db, filter);
@@ -35,6 +44,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const more = rows.length > PAGE_SIZE;
 
 	const names = await resolveAuditNames(db, page);
+	const named = filter.documentId ? await getDocumentForAdmin(db, filter.documentId) : null;
 
 	// The probe row answers only the direction travelled, and a cursor proves nothing about the other:
 	// a hand-edited `?before=99999999` is still the newest page.
@@ -70,8 +80,15 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 			from: text(params, 'from'),
 			to: text(params, 'to'),
 			subjectType: filter.subjectType ?? '',
-			subjectId: filter.subjectId ?? ''
+			subjectId: filter.subjectId ?? '',
+			since: filter.since?.toISOString() ?? '',
+			document: filter.documentId ?? '',
+			tier: filter.tier ?? '',
+			tz: timezone === DEFAULT_TIMEZONE ? '' : timezone
 		},
+		documentTitle:
+			named &&
+			(named.titles[locals.locale] ?? named.titles[getConfig().defaultLocale] ?? named.slug),
 		frequency,
 		actorTypes: ACTOR_TYPES,
 		older,

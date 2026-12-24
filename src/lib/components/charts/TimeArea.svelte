@@ -6,7 +6,8 @@
 	import { gentle } from './curve';
 	import ChartTable from './ChartTable.svelte';
 	import { bandPadding, PLOT_PADDING, TONES, type Series, type SeriesRow } from './series';
-	import { bucketLabel, TICK_SPACING, timeChartProps } from './time';
+	import type { Mark } from './MarkKeys.svelte';
+	import { bucketLabel, seriesSentence, TICK_SPACING, timeChartProps } from './time';
 
 	let {
 		rows,
@@ -15,6 +16,7 @@
 		locale,
 		label,
 		timeAxis = true,
+		onpick = null,
 		context = $bindable(),
 		'data-testid': testId
 	}: {
@@ -24,6 +26,7 @@
 		locale: string;
 		label: string;
 		timeAxis?: boolean;
+		onpick?: ((row: SeriesRow) => void) | null;
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		context?: ChartState<any, any, any>;
 		'data-testid'?: string;
@@ -52,9 +55,37 @@
 	let shared = $derived(
 		timeChartProps(locale, (at: Date, form) => bucketLabel(at.toISOString(), unit, locale, form))
 	);
+
+	let marks = $derived.by((): Mark[] => {
+		const state = context;
+		const scale = state?.xScale;
+		if (!state || !scale || dated.length === 0) return [];
+		const step = dated.length > 1 ? scale(dated[1]!.at) - scale(dated[0]!.at) : state.width;
+		return dated.map((row, index) => ({
+			key: row.start,
+			label: seriesSentence(rows[index]!, series, unit, locale),
+			left: (state.padding.left ?? 0) + scale(row.at) - step / 2,
+			top: state.padding.top ?? 0,
+			width: step,
+			height: state.height
+		}));
+	});
+
+	const shown = (index: number | null) =>
+		index === null ? context?.tooltip.hide() : context?.tooltip.show({ data: dated[index] });
 </script>
 
-<ChartFrame kind="area" height={timeAxis ? 160 : 112} {label} data-testid={testId} bind:width>
+<ChartFrame
+	kind="area"
+	height={timeAxis ? 160 : 112}
+	class={onpick ? '[&_.lc-tooltip-rect]:cursor-pointer' : ''}
+	{label}
+	{marks}
+	onmark={shown}
+	onpick={onpick ? (index) => onpick(rows[index]!) : null}
+	data-testid={testId}
+	bind:width
+>
 	<AreaChart
 		bind:context
 		data={dated}
@@ -64,6 +95,7 @@
 		xDomain={domain}
 		padding={{ ...PLOT_PADDING, bottom: timeAxis ? 20 : 4 }}
 		axis={timeAxis ? true : 'y'}
+		tooltipContext={{ onclick: (_, detail) => onpick?.(detail.data) }}
 		props={{
 			area: { curve: gentle, fillOpacity: 0.25, line: { strokeWidth: 2 } },
 			...shared,

@@ -538,7 +538,11 @@ test('the queue sorts by a column an operator clicks', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/requests?segment=all');
 
-	const emails = () => page.locator('tbody tr td:first-child a').allTextContents();
+	// An erased person sorts by the name that is stored, not by the words shown for it.
+	const names = async () =>
+		(await page.locator('tbody tr td:first-child a').allTextContents()).filter(
+			(name) => name.trim() !== 'Gelöschte Person'
+		);
 
 	await page.getByTestId('request-sort-requester').click();
 	await expect(page.getByRole('columnheader', { name: /Anfragende Person/ })).toHaveAttribute(
@@ -546,7 +550,7 @@ test('the queue sorts by a column an operator clicks', async ({ page }) => {
 		'ascending'
 	);
 
-	const ascending = await emails();
+	const ascending = await names();
 	expect(ascending.length).toBeGreaterThan(1);
 	expect([...ascending].sort()).toEqual(ascending);
 });

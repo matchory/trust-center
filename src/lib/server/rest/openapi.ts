@@ -11,7 +11,9 @@ const SCOPE_DESCRIPTION: Record<Scope, string> = {
 	'content:write': 'Create, change and delete content, without publishing or withdrawing it.',
 	'content:publish': 'Publish and withdraw content, and the other changes that wait for a person.',
 	'activity:read': 'Read the activity feed.',
-	'facts:write': 'Report and read facts: which labels apply to a domain.'
+	'facts:write': 'Report and read facts: which labels apply to a domain.',
+	'insights:read':
+		'Read the insight figures: counts of requests, downloads and grants, and the company domains behind them.'
 };
 
 const PROBLEM = {
@@ -82,6 +84,18 @@ function operationObject(binding: RestBinding, op: AnyOperation) {
 		required: true,
 		schema: properties[name] ?? { type: 'string' }
 	}));
+	if (binding.method === 'GET') {
+		for (const [name, schema] of Object.entries(bodyProperties)) {
+			const { description, ...rest } = schema as { description?: string };
+			parameters.push({
+				name,
+				in: 'query',
+				required: bodyRequired.includes(name),
+				...(description !== undefined && { description }),
+				schema: rest
+			});
+		}
+	}
 	if (hasVersion) {
 		parameters.push({
 			name: 'If-Match',

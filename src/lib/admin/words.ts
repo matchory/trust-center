@@ -110,7 +110,8 @@ const SCOPE: Record<Scope, () => string> = {
 	'content:write': m.admin_api_client_scope_name_content_write,
 	'content:publish': m.admin_api_client_scope_name_content_publish,
 	'activity:read': m.admin_api_client_scope_name_activity_read,
-	'facts:write': m.admin_api_client_scope_name_facts_write
+	'facts:write': m.admin_api_client_scope_name_facts_write,
+	'insights:read': m.admin_api_client_scope_name_insights_read
 };
 
 export function apiScopeLabel(scope: Scope): string {
