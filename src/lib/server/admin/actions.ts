@@ -32,8 +32,11 @@ export function invalidFail(
 	error: z.ZodError,
 	fallbackField: string
 ): ActionFailure<AdminActionFailure> {
+	const issue = error.issues[0];
+	const reason = issue?.code === 'custom' ? issue.params?.reason : undefined;
 	return fail<AdminActionFailure>(400, {
-		field: String(error.issues[0]?.path[0] ?? fallbackField)
+		field: String(issue?.path[0] ?? fallbackField),
+		...(typeof reason === 'string' && { message: reason })
 	});
 }
 

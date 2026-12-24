@@ -156,6 +156,27 @@ test('refuses a pattern longer than a DNS name', async ({ page, request }) => {
 	expect(response.status()).toBe(422);
 });
 
+test('refuses a wildcard over a public suffix, but lets it be cleared', async ({
+	page,
+	request
+}) => {
+	await signInAsAdmin(page);
+	const key = `suffix-${randomUUID().slice(0, 8)}`;
+	await createLabelViaAdmin(page, key);
+	const { token } = await createApiClientViaAdmin(page, ['facts:write'], { labelKeys: [key] });
+	const put = (labels: string[]) =>
+		request.put('/api/v2/facts', {
+			headers: { authorization: `Bearer ${token}` },
+			data: { pattern: '*.co.uk', labels }
+		});
+
+	const refused = await put([key]);
+	expect(refused.status()).toBe(422);
+	expect((await refused.json()).detail).toBe('pattern covers a public suffix: co.uk');
+
+	expect((await put([])).status()).toBe(200);
+});
+
 test('refuses a facts call from an activity:read token', async ({ page, request }) => {
 	await signInAsAdmin(page);
 	const { token } = await createApiClientViaAdmin(page, ['activity:read']);

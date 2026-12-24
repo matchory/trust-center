@@ -17,14 +17,21 @@
 	}: {
 		rule: PageData['rule'] | null;
 		labels: PageData['labels'];
-		form: { field?: string } | null | undefined;
+		form: { field?: string; message?: string } | null | undefined;
 	} = $props();
+
+	let patternError = $derived.by(() => {
+		if (form?.field !== 'pattern') return null;
+		return form.message === 'public-suffix'
+			? m.admin_error_pattern_public_suffix()
+			: m.admin_error_pattern();
+	});
 </script>
 
 <Field
 	label={m.admin_rule_pattern()}
 	hint={m.admin_rule_pattern_hint()}
-	error={form?.field === 'pattern' ? m.admin_error_pattern() : null}
+	error={patternError}
 	errorTestId="error-pattern"
 >
 	<Input
