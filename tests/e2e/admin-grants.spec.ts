@@ -2,7 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { eq } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { accessGrant, accessGroup, ndaTemplateVersion } from '../../src/lib/server/db/schema';
+import {
+	accessGrant,
+	accessGrantNda,
+	accessGroup,
+	ndaTemplateVersion
+} from '../../src/lib/server/db/schema';
 import {
 	gateGrantBehind,
 	seedAgreement,
@@ -10,7 +15,7 @@ import {
 	seedInertGrant,
 	seedRequester
 } from '../setup/fixtures';
-import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { gotoAdmin, openConfirm, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -29,10 +34,16 @@ test.afterAll(async () => {
 });
 
 /** A body in both locales: a version missing one is not renderable. */
-async function inertGrant(): Promise<{ grantId: string; templateId: string; email: string }> {
+async function inertGrant(): Promise<{
+	grantId: string;
+	templateId: string;
+	email: string;
+	slug: string;
+}> {
 	const stamp = randomUUID().slice(0, 8);
+	const slug = `grants-e2e-${stamp}`;
 	const { templateId } = await seedAgreement(db, {
-		slug: `grants-e2e-${stamp}`,
+		slug,
 		locales: ['de', 'en']
 	});
 	const email = `grants-e2e-${stamp}@grants-e2e.example`;
@@ -40,7 +51,7 @@ async function inertGrant(): Promise<{ grantId: string; templateId: string; emai
 	const grantId = await seedInertGrant(db, { requesterId, requires: [templateId] });
 	await gateGrantBehind(db, { grantId, templateId });
 
-	return { grantId, templateId, email };
+	return { grantId, templateId, email, slug };
 }
 
 test('a grant has a detail view, and it holds what the narrow table sheds', async ({ page }) => {
@@ -71,6 +82,39 @@ test('a grant has a detail view, and it holds what the narrow table sheds', asyn
 	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Required');
 	await gotoAdmin(page, '/en/admin/grants');
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Ready to start');
+});
+
+test('an outstanding agreement is waived on the grant once confirmed, and the grant starts', async ({
+	page
+}) => {
+	const { grantId, email, slug } = await inertGrant();
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, `/en/admin/grants/${grantId}`);
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Waiting for agreement');
+
+	expect(await openConfirm(page, `grant-waive-${slug}`)).toBe(
+		`Waive “${slug}” for ${email}? This cannot be taken back.`
+	);
+	const [before] = await db
+		.select()
+		.from(accessGrantNda)
+		.where(eq(accessGrantNda.grantId, grantId));
+	expect(before!.disposition).toBe('required');
+
+	await page.getByTestId(`grant-waive-${slug}-reason`).fill('Group contract');
+	await submitAndWait(page, `grant-waive-${slug}-confirm`, '?/waive');
+
+	await expect(page.getByTestId('grant-detail-requirements')).toContainText(
+		'Waived: Group contract'
+	);
+	await expect(page.getByTestId('grant-detail-current')).toHaveText('No agreement is needed.');
+	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Active');
+	const [grant] = await db
+		.select({ expiresAt: accessGrant.expiresAt })
+		.from(accessGrant)
+		.where(eq(accessGrant.id, grantId));
+	expect(grant!.expiresAt).toBeInstanceOf(Date);
 });
 
 test('grants with no end date sort last by expiry, whichever way', async ({ page }) => {

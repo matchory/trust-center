@@ -30,7 +30,7 @@ test('no console list scrolls sideways on a phone', async ({ page }) => {
 	for (const list of LISTS) {
 		await gotoAdmin(page, `/de/admin/${list}`);
 		await expect(page.getByRole('heading', { level: 1 }), list).toBeVisible();
-		const tables = await page.locator('main table').evaluateAll((all) =>
+		const tables = await page.locator('main :not(.sr-only) > table').evaluateAll((all) =>
 			all.map((table) => {
 				const box = table.parentElement!;
 				return box.scrollWidth - box.clientWidth;
