@@ -696,6 +696,15 @@ what the scope you approve carries, so an agreement you did not see — because
 you widened the scope, or the page was open while a colleague changed a group —
 is required rather than left out. Only a waiver is ever taken from the form.
 
+**An agreement can also be waived afterwards, on the grant.** A grant's page
+lists the agreements it needs now, and each one nobody has accepted has a
+**Waive** action with a reason, as long as the grant has not ended. This is the
+way out when a grant waits on an agreement the requester holds on paper, or on
+one with no version in force. If the grant was waiting for nothing else, its
+term starts at that moment and the mail that tells the requester is queued. A
+waiver cannot be taken back; to require the agreement again, revoke the grant
+and decide a new request.
+
 **The clock starts at acceptance, not at approval.** An approval with an
 outstanding agreement mints a grant that confers nothing yet: it has no expiry,
 and the requester has `NDA_ACCEPTANCE_DUE_DAYS` (or the value at
@@ -2066,7 +2075,8 @@ Three query parameters, all optional:
   is then rejected with 422 and a message saying so: start again without one,
   and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
-  `access_grant.activated` and `access_grant.revoked`.
+  `access_grant.invited`, `access_grant.activated`,
+  `access_grant.agreement_waived` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
   refused.
 

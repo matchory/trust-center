@@ -256,6 +256,12 @@
 	"admin_grant_current_nothing": "This grant has nothing to download right now.",
 	"admin_grant_current_outstanding": "Not accepted yet",
 	"admin_grant_current_title": "Agreements needed now",
+	"admin_grant_waive": "Waive",
+	"admin_grant_waive_label": "Waive {name}",
+	"admin_grant_waive_confirm": "Waive “{name}” for {email}? This cannot be taken back.",
+	"admin_grant_waive_reason": "Reason (optional)",
+	"admin_grant_waive_refused": "This agreement is no longer outstanding for this grant, or the grant has ended.",
+	"admin_grant_waive_refused_title": "Nothing was waived",
 	"admin_grant_current_unresolvable": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -266,8 +272,8 @@
 			}
 		}
 	],
-	"admin_grant_requirements_hint": "Kept as a record. A waiver still applies wherever a document asks for that agreement.",
-	"admin_grant_requirements_title": "Agreements when it was decided",
+	"admin_grant_requirements_hint": "What was decided with the grant, and what was waived since. A waiver applies wherever a document asks for that agreement.",
+	"admin_grant_requirements_title": "Agreements decided for this grant",
 	"admin_grant_state_ready": "Ready to start",
 	"admin_grant_state_undeliverable": "Nothing to download",
 	"admin_grants_empty_action": "Invite someone",
@@ -1790,6 +1796,7 @@
 	"audit_sentence_framework_refs_set": "{actor} changed the framework questions {subject} answers",
 	"audit_sentence_reviewed": "{actor} reviewed {subject}",
 	"audit_sentence_revoked": "{actor} revoked {subject}",
+	"audit_sentence_agreement_waived": "{actor} waived an agreement for {subject}",
 	"audit_sentence_rule_approved": "{subject} was approved by an access rule",
 	"audit_sentence_rule_denied": "{subject} was denied by an access rule",
 	"audit_sentence_service_call_refused": "{actor} was refused a call",

@@ -52,6 +52,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'confirmedDenyRuleId'
 	],
 	'access_grant.revoked': [],
+	'access_grant.agreement_waived': ['templateId'],
 	'access_grant.activated': ['termDays', 'reason', 'templateIds'],
 	// No keys: the address that asked is personal data.
 	'requester.sign_in_requested': [],

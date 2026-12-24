@@ -256,6 +256,12 @@
 	"admin_grant_current_nothing": "Über diese Freigabe lässt sich derzeit nichts herunterladen.",
 	"admin_grant_current_outstanding": "Noch nicht zugestimmt",
 	"admin_grant_current_title": "Derzeit nötige Vereinbarungen",
+	"admin_grant_waive": "Darauf verzichten",
+	"admin_grant_waive_label": "Auf {name} verzichten",
+	"admin_grant_waive_confirm": "Für {email} auf „{name}“ verzichten? Das lässt sich nicht zurücknehmen.",
+	"admin_grant_waive_reason": "Grund (optional)",
+	"admin_grant_waive_refused": "Diese Vereinbarung steht für diese Freigabe nicht mehr aus, oder die Freigabe ist beendet.",
+	"admin_grant_waive_refused_title": "Es wurde auf nichts verzichtet",
 	"admin_grant_current_unresolvable": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -266,8 +272,8 @@
 			}
 		}
 	],
-	"admin_grant_requirements_hint": "Bleibt als Nachweis erhalten. Ein Verzicht gilt weiter, wo ein Dokument diese Vereinbarung verlangt.",
-	"admin_grant_requirements_title": "Vereinbarungen bei der Entscheidung",
+	"admin_grant_requirements_hint": "Was mit der Freigabe entschieden wurde und worauf seither verzichtet wurde. Ein Verzicht gilt, wo ein Dokument diese Vereinbarung verlangt.",
+	"admin_grant_requirements_title": "Für diese Freigabe entschiedene Vereinbarungen",
 	"admin_grant_state_ready": "Startbereit",
 	"admin_grant_state_undeliverable": "Nichts zum Herunterladen",
 	"admin_grants_empty_action": "Jemanden einladen",
@@ -1790,6 +1796,7 @@
 	"audit_sentence_framework_refs_set": "{actor} änderte die Rahmenwerk-Fragen, die {subject} beantwortet",
 	"audit_sentence_reviewed": "{actor} prüfte {subject}",
 	"audit_sentence_revoked": "{actor} widerrief {subject}",
+	"audit_sentence_agreement_waived": "{actor} verzichtete bei {subject} auf eine Vereinbarung",
 	"audit_sentence_rule_approved": "{subject} wurde von einer Zugangsregel angenommen",
 	"audit_sentence_rule_denied": "{subject} wurde von einer Zugangsregel abgelehnt",
 	"audit_sentence_service_call_refused": "{actor} versuchte einen Aufruf und wurde abgewiesen",
