@@ -350,7 +350,7 @@ export async function setControlEvidence(
 ): Promise<void> {
 	await db.transaction(async (tx) => {
 		const wanted = [...new Set(documentIds)];
-		await tx
+		const removed = await tx
 			.delete(controlEvidence)
 			.where(
 				wanted.length > 0
@@ -359,7 +359,8 @@ export async function setControlEvidence(
 							notInArray(controlEvidence.documentId, wanted)
 						)
 					: eq(controlEvidence.controlId, controlId)
-			);
+			)
+			.returning({ documentId: controlEvidence.documentId });
 		const kept = new Set(
 			(
 				await tx
@@ -373,6 +374,12 @@ export async function setControlEvidence(
 			await tx
 				.insert(controlEvidence)
 				.values(added.map((documentId) => ({ controlId, documentId })));
+		}
+		if (added.length > 0 || removed.length > 0) {
+			await tx
+				.update(control)
+				.set({ contentChangedAt: new Date() })
+				.where(eq(control.id, controlId));
 		}
 	});
 }

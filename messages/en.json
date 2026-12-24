@@ -1351,7 +1351,7 @@
 	"admin_attention_subprocessor": "Subprocessor",
 	"admin_attention_review": "Review",
 	"admin_attention_reviews_title": "Review due",
-	"admin_attention_reviews_hint": "Published certificates, documents, controls and subprocessors with a review interval whose review is due, the longest due first. Each stays here until it is marked reviewed.",
+	"admin_attention_reviews_hint": "Published certificates, documents, controls and subprocessors with a review interval whose review is due, the longest due first. Each stays here until it is marked reviewed, has no interval or is no longer published. A subprocessor that has ended is not listed.",
 	"admin_attention_reviews_answers": "Answers have a list of their own.",
 	"admin_attention_reviews_empty_title": "No review is due",
 	"admin_attention_reviews_empty": "Entries with a review interval appear here once their review is due.",

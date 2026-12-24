@@ -1351,7 +1351,7 @@
 	"admin_attention_subprocessor": "Unterauftragsverarbeiter",
 	"admin_attention_review": "Prüfung",
 	"admin_attention_reviews_title": "Prüfung fällig",
-	"admin_attention_reviews_hint": "Veröffentlichte Zertifikate, Dokumente, Maßnahmen und Unterauftragsverarbeiter mit Prüfintervall, deren Prüfung fällig ist, die am längsten fälligen zuerst. Sie stehen hier, bis sie als geprüft markiert sind.",
+	"admin_attention_reviews_hint": "Veröffentlichte Zertifikate, Dokumente, Maßnahmen und Unterauftragsverarbeiter mit Prüfintervall, deren Prüfung fällig ist, die am längsten fälligen zuerst. Sie stehen hier, bis sie als geprüft markiert sind, kein Prüfintervall mehr haben oder nicht mehr veröffentlicht sind. Beendete Unterauftragsverarbeiter stehen nicht hier.",
 	"admin_attention_reviews_answers": "Antworten haben eine eigene Liste.",
 	"admin_attention_reviews_empty_title": "Keine Prüfung ist fällig",
 	"admin_attention_reviews_empty": "Einträge mit Prüfintervall erscheinen hier, sobald ihre Prüfung fällig ist.",

@@ -9,6 +9,9 @@ import {
 	certification,
 	certificationTranslation,
 	control,
+	controlGroup,
+	controlGroupTranslation,
+	controlTranslation,
 	document,
 	documentCategory,
 	documentFile,
@@ -393,6 +396,114 @@ describe('portalLastUpdated', () => {
 				translations: { en: { scope: 'All operations' } }
 			});
 			expect((await portalLastUpdated(tx, ENABLED))!.getTime()).toBeGreaterThan(at(1).getTime());
+		});
+	});
+
+	it('moves with what a control or a subprocessor shows, not with its owner or interval', async () => {
+		await inEmptyPortal(async (tx) => {
+			const run = await answerOps(tx);
+			const ownerStaffId = await seedStaff(tx);
+			const evidence = await insertDocument(tx, 'draft', at(1));
+			const suffix = crypto.randomUUID();
+			const [group] = await tx
+				.insert(controlGroup)
+				.values({ slug: `last-updated-${suffix}` })
+				.returning();
+			await tx
+				.insert(controlGroupTranslation)
+				.values({ groupId: group!.id, locale: 'en', name: 'Group' });
+			const [shown] = await tx
+				.insert(control)
+				.values({
+					slug: `last-updated-${suffix}`,
+					groupId: group!.id,
+					status: 'implemented',
+					published: true
+				})
+				.returning();
+			await tx
+				.insert(controlTranslation)
+				.values({ controlId: shown!.id, locale: 'en', title: 'Control' });
+			const vendor = {
+				slug: `last-updated-${suffix}`,
+				name: 'Acme',
+				legalEntity: 'Acme GmbH',
+				country: 'DE',
+				region: 'EU',
+				published: true
+			};
+			const [listed] = await tx.insert(subprocessor).values(vendor).returning();
+			await tx.insert(subprocessorTranslation).values({
+				subprocessorId: listed!.id,
+				locale: 'en',
+				purpose: 'x',
+				dataCategories: 'y'
+			});
+
+			const kinds = [
+				{
+					name: 'controls',
+					table: control,
+					id: shown!.id,
+					fields: {
+						slug: shown!.slug,
+						groupId: group!.id,
+						status: 'implemented',
+						published: true,
+						evidence: [] as string[]
+					},
+					visible: [{ status: 'in_progress' }, { evidence: [evidence] }, { evidence: [] }],
+					text: { title: 'Changed' }
+				},
+				{
+					name: 'subprocessors',
+					table: subprocessor,
+					id: listed!.id,
+					fields: {
+						...vendor,
+						domain: null,
+						hostingProvider: null,
+						dpaUrl: null,
+						startedAt: null,
+						endedAt: null
+					},
+					visible: [{ region: 'Frankfurt' }, { startedAt: '2026-01-01' }],
+					text: { purpose: 'Changed', dataCategories: 'y' }
+				}
+			];
+			const reset = async () => {
+				for (const table of [control, subprocessor]) {
+					await tx.update(table).set({ contentChangedAt: at(1) });
+				}
+			};
+
+			for (const { name, table, id, fields, visible, text } of kinds) {
+				const save = async (op: string, input: Record<string, unknown>) => {
+					const [row] = await tx.select().from(table).where(eq(table.id, id));
+					await reset();
+					await run(`${name}.${op}`, {
+						id,
+						expectedUpdatedAt: row!.updatedAt.toISOString(),
+						...input
+					});
+					return (await portalLastUpdated(tx, ENABLED))!.getTime();
+				};
+				let current: Record<string, unknown> = {
+					...fields,
+					ownerStaffId,
+					reviewIntervalDays: 90
+				};
+				expect(await save('update', current), `${name} owner`).toBe(at(1).getTime());
+				for (const change of visible) {
+					current = { ...current, ...change };
+					expect(await save('update', current), JSON.stringify(change)).toBeGreaterThan(
+						at(1).getTime()
+					);
+				}
+				expect(await save('set_translations', { translations: { en: text } })).toBeGreaterThan(
+					at(1).getTime()
+				);
+			}
 		});
 	});
 
