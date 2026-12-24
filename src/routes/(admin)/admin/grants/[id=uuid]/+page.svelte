@@ -23,7 +23,12 @@
 	);
 </script>
 
-<PageHeader title={data.grant.email} description={`${data.grant.name}, ${data.grant.company}`} />
+<PageHeader
+	title={data.grant.name || data.grant.email}
+	description={[data.grant.company, data.grant.name ? data.grant.email : null]
+		.filter(Boolean)
+		.join(' · ')}
+/>
 
 {#if form && 'message' in form && form.message}
 	<div class="mb-6 max-w-prose">

@@ -5,9 +5,9 @@
 		name = null,
 		email = null,
 		size = 'md'
-	}: { name?: string | null; email?: string | null; size?: 'sm' | 'md' } = $props();
+	}: { name?: string | null; email?: string | null; size?: 'sm' | 'md' | 'lg' } = $props();
 
-	const SIZE = { sm: 'size-6 text-xs', md: 'size-8 text-sm' };
+	const SIZE = { sm: 'size-6 text-xs', md: 'size-8 text-sm', lg: 'size-12 text-lg' };
 </script>
 
 <span

@@ -377,7 +377,7 @@
 								name="groupIds"
 								value={group.id}
 								form={formId}
-								checked={data.groupIds.includes(group.id)}
+								defaultChecked={data.groupIds.includes(group.id)}
 							/>
 							{groupNames[group.id]}
 						</label>
