@@ -80,6 +80,7 @@
 			return m.admin_timeline_term({ count: entry.termDays });
 		}
 		if (entry.step === 'denied') return reason;
+		if (entry.step === 'asked') return entry.question;
 		return null;
 	}
 

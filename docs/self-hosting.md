@@ -1140,7 +1140,8 @@ nobody can until the retention period expires. See
   to them, and the payload of every one of those notifications. A notification
   still waiting to go out is stopped.
 - Their actor id, IP address, and user agent from every audit event they caused.
-- The purpose they wrote on each of their requests.
+- The purpose they wrote on each of their requests, and the text of every
+  question staff asked about one.
 - Their place in the queue: a request nobody has decided is closed. No mail is
   sent, the log records `access_request.closed`, and the insights count it as
   neither approved nor denied.
