@@ -2652,6 +2652,7 @@
 		}
 	],
 	"admin_timeline_grant": "Open the grant",
+	"admin_timeline_staff_unnamed": "a staff member",
 	"admin_timeline_waiting": "Waiting for a decision",
 	"admin_request_timeline": "Timeline",
 	"admin_request_erased_title": "Erased requester",

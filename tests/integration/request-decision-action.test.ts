@@ -233,7 +233,7 @@ describe('send a question', () => {
 		expect(await questionMails(email)).toHaveLength(1);
 	});
 
-	it('hands a refused question back, so the page can show what was typed', async () => {
+	it('hands a refused submit back, so the page can show what was typed and chosen', async () => {
 		const { requestId, email } = await pendingRequest();
 		const typed = 'Which entity signs,\nand who countersigns?';
 
@@ -241,7 +241,12 @@ describe('send a question', () => {
 			await submit('request_info', requestId, { question: 'First.', questionAskedAt: '' })
 		).toMatchObject({ kind: 'redirect' });
 
-		const stale = await submit('request_info', requestId, { question: typed, questionAskedAt: '' });
+		const stale = await submit('request_info', requestId, {
+			question: typed,
+			questionAskedAt: '',
+			tiers: 'nda',
+			termDays: '7'
+		});
 		expect(stale).toEqual({
 			kind: 'failure',
 			status: 409,
@@ -249,7 +254,9 @@ describe('send a question', () => {
 				field: 'decision',
 				message: 'question-not-current',
 				question: typed,
-				decision: 'request_info'
+				decision: 'request_info',
+				scope: { documentIds: [], tiers: ['nda'], groupIds: [] },
+				termDays: 7
 			}
 		});
 		expect(await questionMails(email)).toHaveLength(1);

@@ -4,7 +4,8 @@ import { requestRowAction } from '../../src/lib/admin/request-row';
 const row = (status: 'pending' | 'info_requested' | 'approved' | 'denied') => ({
 	id: '00000000-0000-4000-8000-000000000001',
 	email: 'j.moreau@acme.example',
-	status
+	status,
+	requesterPurged: false
 });
 
 describe('requestRowAction', () => {
@@ -18,6 +19,12 @@ describe('requestRowAction', () => {
 				context: 'j.moreau@acme.example'
 			});
 		}
+	});
+
+	it('names an erased requester as erased, not by the placeholder address', () => {
+		expect(
+			requestRowAction({ ...row('denied'), requesterPurged: true }, 'en', 'request').context
+		).toBe('Gelöschte Person');
 	});
 
 	it('is an Open link once it is decided', () => {
