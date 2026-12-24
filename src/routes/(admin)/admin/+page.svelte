@@ -248,9 +248,10 @@
 		{#snippet cell(row, key)}
 			{#if key === 'requester'}
 				<IdentityCell
-					primary={row.email}
-					secondary={row.company}
+					primary={row.requesterPurged ? m.admin_request_erased_title() : row.name}
+					secondary={row.requesterPurged ? null : row.company}
 					name={row.name}
+					email={row.requesterPurged ? null : row.email}
 					href={localizePath(`/admin/requests/${row.id}`, data.locale)}
 				/>
 			{:else if key === 'status'}

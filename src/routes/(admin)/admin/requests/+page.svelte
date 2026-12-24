@@ -108,14 +108,15 @@
 
 {#snippet requesterCell(row: Row)}
 	<IdentityCell
-		primary={row.email}
-		secondary="{row.name}, {row.company}"
+		primary={row.requesterPurged ? m.admin_request_erased_title() : row.name}
+		secondary={row.requesterPurged ? null : row.email}
 		name={row.name}
+		email={row.requesterPurged ? null : row.email}
 		href={localizePath(`/admin/requests/${row.id}`, data.locale)}
 	/>
 {/snippet}
 
-{#snippet domainCell(row: Row)}<span class="mono wrap-anywhere">{row.companyDomain}</span>{/snippet}
+{#snippet companyCell(row: Row)}{row.company}{/snippet}
 
 {#snippet scopeCell(row: Row)}
 	<ScopeSummary tiers={row.tiers} documentCount={row.documentCount} />
@@ -192,7 +193,7 @@
 	{rows}
 	testIdPrefix="request"
 	empty={data.counts.all === 0 && !data.narrowed ? emptyState : null}
-	searchText={(row) => [row.email, row.name, row.company, row.status].join(' ')}
+	searchText={(row) => [row.email, row.name, row.company, row.companyDomain, row.status].join(' ')}
 	segments={REQUEST_SEGMENTS.map((value) => ({
 		value,
 		label: REQUEST_SEGMENT_LABEL[value](),
@@ -206,14 +207,14 @@
 			key: 'requester',
 			header: m.admin_requester(),
 			cell: requesterCell,
-			sortValue: (row) => row.email
+			sortValue: (row) => row.name
 		},
 		{
-			key: 'domain',
-			header: m.admin_domain(),
+			key: 'company',
+			header: m.admin_company(),
 			hideBelow: 'lg',
-			cell: domainCell,
-			sortValue: (row) => row.companyDomain
+			cell: companyCell,
+			sortValue: (row) => row.company
 		},
 		{ key: 'scope', header: m.admin_scope(), hideBelow: 'md', cell: scopeCell },
 		{ key: 'status', header: m.admin_status(), cell: statusCell },

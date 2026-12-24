@@ -27,7 +27,7 @@ import {
 	spendInviteToken
 } from '#lib/server/admin/invite-token.ts';
 import { SESSION_COOKIE } from '#lib/server/auth/session.ts';
-import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { PHASE_TIERS, postedScope, type PostedScope } from '#lib/server/access/scope.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { requestOrigin } from '#lib/server/http/client-ip.ts';
@@ -65,6 +65,7 @@ type InviteFailure = AdminActionFailure & {
 	remaining?: number;
 	/** Read back only without JavaScript, where the refusal would otherwise empty the field. */
 	entered?: Invitee[];
+	sent?: PostedScope & { termDays: string; locale: string };
 };
 
 const schema = z.object({
@@ -124,11 +125,16 @@ export const actions: Actions = {
 		const people = invitees(form);
 		const entered = people ?? typedInvitees(form);
 
+		const scope = postedScope(form);
+		const requested = String(form.get('locale') ?? '');
+		const termDays = String(form.get('termDays') ?? '').trim();
+
 		// A fresh token each time: the one sent may be spent, and an enhanced form keeps the page.
-		const refuse = (status: number, failure: Omit<InviteFailure, 'token' | 'entered'>) =>
+		const refuse = (status: number, failure: Omit<InviteFailure, 'token' | 'entered' | 'sent'>) =>
 			fail<InviteFailure>(status, {
 				...failure,
 				entered,
+				sent: { ...scope, termDays, locale: requested },
 				token: mintInviteToken(session ?? '', staff.id)
 			});
 
@@ -145,18 +151,13 @@ export const actions: Actions = {
 			return refuse(400, { field: 'email' });
 		}
 
-		const parsed = schema.safeParse({
-			termDays: String(form.get('termDays') ?? '').trim() || undefined
-		});
+		const parsed = schema.safeParse({ termDays: termDays || undefined });
 
 		if (!parsed.success) {
 			return refuse(400, { field: String(parsed.error.issues[0]?.path[0] ?? 'termDays') });
 		}
 
-		const documentIds = form.getAll('documentIds').map(String).filter(Boolean);
-		const tiers = form.getAll('tiers').map(String).filter(Boolean);
-		const groupIds = form.getAll('groupIds').map(String).filter(Boolean);
-		if (documentIds.length === 0 && tiers.length === 0 && groupIds.length === 0) {
+		if (Object.values(scope).every((ids) => ids.length === 0)) {
 			return refuse(400, { field: 'scope' });
 		}
 
@@ -185,14 +186,11 @@ export const actions: Actions = {
 			}
 		}
 
-		const requested = String(form.get('locale') ?? '');
 		const locale = config.locales.includes(requested) ? requested : config.defaultLocale;
 
 		const shared = {
 			locale,
-			documentIds,
-			tiers,
-			groupIds,
+			...scope,
 			termDays: parsed.data.termDays,
 			staffUserId: staff.id,
 			origin: requestOrigin(event)

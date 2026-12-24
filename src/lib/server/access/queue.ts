@@ -22,6 +22,7 @@ export interface AdminRequestRow {
 	/** Null on a decided request means a rule decided it. */
 	decidedByStaffId: string | null;
 	closedByErasure: boolean;
+	requesterPurged: boolean;
 }
 
 export const DECIDED_REQUEST_STATUSES = ['approved', 'denied'] as const;
@@ -137,7 +138,8 @@ export async function listRequestsForAdmin(
 			name: requester.name,
 			company: requester.company,
 			companyDomain: requester.companyDomain,
-			closedByErasure
+			closedByErasure,
+			requesterPurged: sql<boolean>`${requester.purgedAt} is not null`
 		})
 		.from(accessRequest)
 		.innerJoin(requester, eq(accessRequest.requesterId, requester.id))
@@ -186,7 +188,6 @@ export interface AdminRequestDetail extends AdminRequestRow {
 	reason: string | null;
 	requesterId: string;
 	requesterLocale: string;
-	requesterPurged: boolean;
 	questionAskedAt: Date | null;
 	requestedDocumentIds: string[];
 }
@@ -208,7 +209,7 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 			company: requester.company,
 			companyDomain: requester.companyDomain,
 			requesterLocale: requester.locale,
-			requesterPurgedAt: requester.purgedAt,
+			requesterPurged: sql<boolean>`${requester.purgedAt} is not null`,
 			closedByErasure
 		})
 		.from(accessRequest)
@@ -226,10 +227,8 @@ export async function getRequestForAdmin(db: Db, id: string): Promise<AdminReque
 		requestTiers(db, row.id)
 	]);
 
-	const { requesterPurgedAt, ...rest } = row;
 	return {
-		...rest,
-		requesterPurged: requesterPurgedAt !== null,
+		...row,
 		status: row.status as AccessRequestStatus,
 		tiers,
 		documentCount: scoped.length,

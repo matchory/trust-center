@@ -4,7 +4,7 @@ import { m } from '../paraglide/messages.js';
 import type { RowAction } from './table';
 
 export function requestRowAction(
-	row: { id: string; email: string; status: AccessRequestStatus },
+	row: { id: string; email: string; status: AccessRequestStatus; requesterPurged: boolean },
 	locale: string,
 	testIdPrefix: string
 ): RowAction {
@@ -15,6 +15,6 @@ export function requestRowAction(
 		href: localizePath(`/admin/requests/${row.id}`, locale),
 		kind: open ? 'button' : 'link',
 		testId: `${testIdPrefix}-open-${row.id}`,
-		context: row.email
+		context: row.requesterPurged ? m.admin_request_erased_title() : row.email
 	};
 }
