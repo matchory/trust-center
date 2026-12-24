@@ -47,9 +47,9 @@ function conflict(): ScimError {
 export async function governedStaff(
 	tx: Tx,
 	row: Pick<ScimUserRow, 'id' | 'userName' | 'staffUserId'>
-): Promise<{ id: string; disabledAt: Date | null; role: StaffRole }[]> {
-	const rows = await tx
-		.select({ id: staffUser.id, disabledAt: staffUser.disabledAt, role: staffUser.role })
+): Promise<{ id: string; disabledAt: Date | null }[]> {
+	return tx
+		.select({ id: staffUser.id, disabledAt: staffUser.disabledAt })
 		.from(staffUser)
 		.where(
 			sql`${staffUser.id} = ${row.staffUserId}
@@ -59,7 +59,6 @@ export async function governedStaff(
 						WHERE other.staff_user_id = ${staffUser.id} AND other.id <> ${row.id}
 					))`
 		);
-	return rows.map((staff) => ({ ...staff, role: staff.role as StaffRole }));
 }
 
 async function enforce(

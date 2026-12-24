@@ -4,6 +4,7 @@ import { lowerRole, type RoleGroups, type StaffRole } from '../auth/roles';
 import { endStaffAccess } from '../auth/session';
 import type { Db } from '../db';
 import { scimGroup, scimGroupMember, scimUser, staffUser } from '../db/schema';
+import { lockStaffGrants } from '../oauth/grants';
 import {
 	applyGroupPatch,
 	GROUP_SCHEMA,
@@ -13,7 +14,7 @@ import {
 	type parseGroupBody
 } from './protocol';
 import { rolesFromGroups, scimDecides } from './roles';
-import { governedStaff, type ScimActor, type Tx } from './users';
+import { governedStaff, type ScimActor, type ScimUserRow, type Tx } from './users';
 
 type GroupRow = typeof scimGroup.$inferSelect;
 export type ScimGroupRow = GroupRow & { members: string[] };
@@ -92,21 +93,22 @@ export async function listScimGroups(
 	};
 }
 
-async function setRole(tx: Tx, staffId: string, role: StaffRole, actor: ScimActor): Promise<void> {
-	const [staff] = await tx
-		.select({ role: staffUser.role })
-		.from(staffUser)
-		.where(eq(staffUser.id, staffId))
-		.for('update');
-	if (!staff || staff.role === role) return;
+async function setRole(
+	tx: Tx,
+	staffId: string,
+	from: StaffRole,
+	to: StaffRole,
+	actor: ScimActor
+): Promise<void> {
+	if (from === to) return;
 
-	await tx.update(staffUser).set({ role }).where(eq(staffUser.id, staffId));
+	await tx.update(staffUser).set({ role: to }).where(eq(staffUser.id, staffId));
 	await recordEvent(tx, {
 		action: 'staff.role_changed',
 		actor: { type: 'scim', id: actor.secretId },
 		subjectType: 'staff',
 		subjectId: staffId,
-		meta: { from: staff.role, to: role }
+		meta: { from, to }
 	});
 }
 
@@ -182,24 +184,60 @@ async function change(
 
 		const after = await rolesFromGroups(tx, groups);
 		const decides = await scimDecides(tx, groups);
-		for (const person of people) {
-			const old = before.get(person.id);
-			const has = after.get(person.id);
-			if (!has && !old) continue;
-			if (old === has && (decided || !decides)) continue;
-			// Only a promotion raises: a sign-in may have lowered someone since SCIM last heard of them.
-			const promoted = decides && has !== old && (!old || lowerRole(old, has!) === old);
-
-			for (const staff of await governedStaff(tx, person)) {
-				// While SCIM does not decide, a change may only take away what these groups gave.
-				if (!decides && (!old || lowerRole(old, staff.role) !== staff.role)) continue;
-
-				if (!has) await endAccess(tx, staff.id, actor);
-				else await setRole(tx, staff.id, promoted ? has : lowerRole(has, staff.role), actor);
-			}
-		}
+		await applyRoles(tx, people, { before, after, decided, decides }, actor);
 		return row;
 	});
+}
+
+async function applyRoles(
+	tx: Tx,
+	people: Pick<ScimUserRow, 'id' | 'userName' | 'staffUserId'>[],
+	roles: {
+		before: Map<string, StaffRole>;
+		after: Map<string, StaffRole>;
+		decided: boolean;
+		decides: boolean;
+	},
+	actor: ScimActor
+): Promise<void> {
+	const { before, after, decided, decides } = roles;
+
+	const moved = people.filter((person) => before.get(person.id) !== after.get(person.id));
+	const governed = new Map<string, { old?: StaffRole; has?: StaffRole }>();
+	for (const person of decides && !decided ? people : moved) {
+		const old = before.get(person.id);
+		const has = after.get(person.id);
+		if (!old && !has) continue;
+		for (const staff of await governedStaff(tx, person)) governed.set(staff.id, { old, has });
+	}
+	if (governed.size === 0) return;
+
+	// Every staff row, then every grant, each in id order: an admin ending a colleague's connection
+	// holds their own row, and one removing a client holds several people's grants.
+	const locked = await tx
+		.select({ id: staffUser.id, role: staffUser.role })
+		.from(staffUser)
+		.where(inArray(staffUser.id, [...governed.keys()]))
+		.orderBy(asc(staffUser.id))
+		.for('update');
+	const affected = locked
+		.map((staff) => ({ id: staff.id, role: staff.role as StaffRole, ...governed.get(staff.id)! }))
+		// While SCIM does not decide, a change may only take away what these groups gave.
+		.filter(({ role, old }) => decides || (old && lowerRole(old, role) === role));
+	await lockStaffGrants(
+		tx,
+		affected.filter((staff) => !staff.has).map((staff) => staff.id)
+	);
+
+	for (const { id, role, old, has } of affected) {
+		if (!has) {
+			await endAccess(tx, id, actor);
+			continue;
+		}
+		// Only a promotion raises: a sign-in may have lowered someone since SCIM last heard of them.
+		const promoted = decides && has !== old && (!old || lowerRole(old, has) === old);
+		await setRole(tx, id, role, promoted ? has : lowerRole(has, role), actor);
+	}
 }
 
 async function write(

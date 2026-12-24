@@ -2,6 +2,7 @@ import {
 	and,
 	desc,
 	eq,
+	inArray,
 	gt,
 	isNotNull,
 	isNull,
@@ -169,6 +170,17 @@ export async function revokeStaffGrants(
 			});
 		}
 	});
+}
+
+/** For ending several people's access at once; the caller holds their staff rows. */
+export async function lockStaffGrants(tx: Pick<Db, 'select'>, staffIds: string[]): Promise<void> {
+	if (staffIds.length === 0) return;
+	await tx
+		.select({ id: oauthGrant.id })
+		.from(oauthGrant)
+		.where(and(inArray(oauthGrant.staffUserId, staffIds), isNull(oauthGrant.revokedAt)))
+		.orderBy(oauthGrant.id)
+		.for('no key update');
 }
 
 export interface GrantRow {
