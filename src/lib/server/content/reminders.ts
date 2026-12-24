@@ -6,10 +6,13 @@ import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import {
 	certification,
+	control,
+	document,
 	documentFile,
 	expiryReminder,
 	reviewReminder,
-	staffUser
+	staffUser,
+	subprocessor
 } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
 import type { MailAttentionItem } from '../mail/templates';
@@ -129,17 +132,19 @@ async function reviewReminders(tx: Db, now: Date, options: Options): Promise<Rem
 		overdue: item.freshness !== 'due'
 	}));
 
-	const current = due.map(
-		(item) =>
-			sql`(${item.subjectType}, ${item.subjectId}::uuid, ${item.dueAt.toISOString()}::timestamptz)`
+	// Kept until the next review, or hiding an item for a while would repeat the reminder. `due_at`
+	// holds milliseconds, `created_at` microseconds.
+	await tx.delete(reviewReminder).where(
+		and(
+			...[certification, document, control, subprocessor].map(
+				(table) => sql`NOT EXISTS (
+					SELECT 1 FROM ${table}
+					WHERE ${table.id} = ${reviewReminder.subjectId}
+						AND date_trunc('milliseconds', coalesce(${table.reviewedAt}, ${table.createdAt})) <= ${reviewReminder.dueAt}
+				)`
+			)
+		)
 	);
-	await tx
-		.delete(reviewReminder)
-		.where(
-			current.length > 0
-				? sql`(${reviewReminder.subjectType}, ${reviewReminder.subjectId}, ${reviewReminder.dueAt}) NOT IN (${sql.join(current, sql`, `)})`
-				: undefined
-		);
 	if (due.length === 0) return [];
 
 	const claimed = await tx

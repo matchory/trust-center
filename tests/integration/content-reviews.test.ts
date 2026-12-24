@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { seedDocument, SeededRows } from '../setup/fixtures';
 import { caught, inConsole, opsModules, trackPeople, type Actor } from '../helpers/ops';
@@ -275,6 +275,40 @@ describe('reminders of a review', () => {
 		await remind(at(10));
 		expect(await person.mails()).toHaveLength(2);
 	});
+
+	it.each(KINDS)(
+		'are not repeated for a %s hidden or without an interval for a while',
+		async (kind) => {
+			const { db, schema } = await opsModules();
+			const person = await owner();
+			// Microseconds, as `now()` writes them.
+			const createdAt = sql`${at(-5).toISOString()}::timestamptz + interval '123 microseconds'`;
+			const reviews = { reviewed: { reviewedAt: at(-90) }, never: { createdAt } };
+			const table = schema[kind];
+			const hidden = kind === 'document' ? { status: 'draft' } : { published: false };
+			const shown = kind === 'document' ? { status: 'published' } : { published: true };
+
+			for (const [name, review] of Object.entries(reviews)) {
+				const id = await make(kind, { ownerStaffId: person.id, reviewIntervalDays: 100 });
+				const set = (values: object) => db.update(table).set(values).where(eq(table.id, id));
+				await set(review);
+				await remind();
+				expect(await events(`${kind}.review_due`, id), name).toHaveLength(1);
+
+				for (const [off, on] of [
+					[hidden, shown],
+					[{ reviewIntervalDays: null }, { reviewIntervalDays: 100 }]
+				] as const) {
+					await set(off);
+					await remind();
+					await set(on);
+					await remind();
+					expect(await events(`${kind}.review_due`, id), name).toHaveLength(1);
+				}
+			}
+			expect(await person.mails()).toHaveLength(2);
+		}
+	);
 
 	it('share one mail with what expires', async () => {
 		const { db, schema } = await opsModules();
