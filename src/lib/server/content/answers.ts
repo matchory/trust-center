@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { normalizeQuestion } from '../../answers/normalize';
 import { type AnswerState, answerState } from '../../answers/state';
 import { nameOf } from '../../admin/names';
 import {
@@ -549,6 +550,7 @@ export async function createAnswersWithText(
 				answerId: ids.get(item.slug)!,
 				locale: input.locale,
 				question: item.question,
+				normalized: normalizeQuestion(item.question),
 				answer: item.answer
 			}))
 		);
@@ -614,12 +616,13 @@ export async function setAnswerTranslation(
 	locale: string,
 	values: { question: string; answer: string }
 ): Promise<void> {
+	const row = { ...values, normalized: normalizeQuestion(values.question) };
 	await db
 		.insert(answerTranslation)
-		.values({ answerId, locale, ...values })
+		.values({ answerId, locale, ...row })
 		.onConflictDoUpdate({
 			target: [answerTranslation.answerId, answerTranslation.locale],
-			set: values
+			set: row
 		});
 }
 

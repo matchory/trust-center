@@ -32,7 +32,8 @@ async function modules() {
 	const schema = await import('../../src/lib/server/db/schema');
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
 	const { issueCode, exchangeCode } = await import('../../src/lib/server/oauth/tokens');
-	return { db: getDb(), schema, createGrant, issueCode, exchangeCode };
+	const { setAnswerTranslation } = await import('../../src/lib/server/content/answers');
+	return { db: getDb(), schema, createGrant, issueCode, exchangeCode, setAnswerTranslation };
 }
 
 const staff: string[] = [];
@@ -44,7 +45,7 @@ let importedId: string;
 let injection: string;
 
 beforeAll(async () => {
-	const { db, schema } = await modules();
+	const { db, schema, setAnswerTranslation } = await modules();
 	const [client] = await db
 		.insert(schema.oauthClient)
 		.values({
@@ -69,9 +70,7 @@ beforeAll(async () => {
 		.values({ slug: `untrusted-live-${suffix}`, categoryId, published: true, tier: 'public' })
 		.returning({ id: schema.answer.id, slug: schema.answer.slug });
 	publishedId = published!.id;
-	await db.insert(schema.answerTranslation).values({
-		answerId: publishedId,
-		locale: 'de',
+	await setAnswerTranslation(db, publishedId, 'de', {
 		question: 'Werden Daten verschlüsselt?',
 		answer: 'Ja.'
 	});
@@ -85,9 +84,7 @@ beforeAll(async () => {
 		.values({ slug: `untrusted-imported-${suffix}`, categoryId, published: false, tier: 'public' })
 		.returning({ id: schema.answer.id });
 	importedId = imported!.id;
-	await db
-		.insert(schema.answerTranslation)
-		.values({ answerId: importedId, locale: 'de', question: injection, answer: '' });
+	await setAnswerTranslation(db, importedId, 'de', { question: injection, answer: '' });
 });
 
 afterAll(async () => {

@@ -32,10 +32,6 @@ export interface LibraryCandidate {
 
 const STEMMING: Partial<Record<string, string>> = { de: 'german', en: 'english' };
 
-/** `normalizeQuestion` in SQL; the two must agree. */
-const normalized = (text: SQL) =>
-	sql`regexp_replace(btrim(regexp_replace(lower(normalize(${text}, NFKC)), '\\s+', ' ', 'g')), '[?!.:;\\s]+$', '')`;
-
 /** `plainto_tsquery` raises a NOTICE on text with no lexeme, hence the CASE around it. */
 function anyWord(config: SQL, text: SQL): SQL {
 	return sql`CASE WHEN length(to_tsvector(${config}, ${text})) > 0
@@ -95,7 +91,7 @@ export async function searchLibrary(
 	const byQuestion = exact
 		? sql`EXISTS (SELECT 1 FROM ${answerTranslation} c
 			WHERE c.answer_id = ${answer.id} AND c.locale = ${input.locale}
-				AND ${normalized(sql`c.question`)} = ${exact})`
+				AND c.normalized = ${exact})`
 		: sql`false`;
 	const byVariant = exact
 		? sql`EXISTS (SELECT 1 FROM ${answerVariant}

@@ -9,7 +9,6 @@ import { schema, type Db } from '../../src/lib/server/db';
 import {
 	answer,
 	answerCategory,
-	answerTranslation,
 	control,
 	controlGroup,
 	controlGroupTranslation,
@@ -23,6 +22,7 @@ import {
 	updatePost,
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
+import { setAnswerTranslation } from '../../src/lib/server/content/answers';
 
 const made = {
 	categories: [] as string[],
@@ -126,12 +126,7 @@ async function addAnswer(
 	for (const locale of ['en', 'de'] as const) {
 		const question = options.q[locale];
 		if (question === undefined) continue;
-		await db.insert(answerTranslation).values({
-			answerId: row!.id,
-			locale,
-			question,
-			answer: options.a[locale] ?? ''
-		});
+		await setAnswerTranslation(db, row!.id, locale, { question, answer: options.a[locale] ?? '' });
 	}
 	return row!;
 }

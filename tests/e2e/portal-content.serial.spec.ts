@@ -4,12 +4,12 @@ import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer as answerTable,
-	answerTranslation,
 	controlEvidence,
 	document as documentTable,
 	documentFile,
 	subprocessor
 } from '../../src/lib/server/db/schema';
+import { setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
 import { applyFixtureTheme, resetTheme, withBranding } from '../helpers/theme';
@@ -612,9 +612,7 @@ test.describe('questions page', () => {
 					tier: 'public'
 				})
 				.returning({ id: answerTable.id });
-			await db.insert(answerTranslation).values({
-				answerId: item!.id,
-				locale: 'en',
+			await setAnswerTranslation(db, item!.id, 'en', {
 				question: 'Is this heading translated?',
 				answer: 'Not yet.'
 			});

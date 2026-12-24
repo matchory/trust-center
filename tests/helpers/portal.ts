@@ -5,7 +5,6 @@ import {
 	answer,
 	answerCategory,
 	answerCategoryTranslation,
-	answerTranslation,
 	certification,
 	certificationTranslation,
 	control,
@@ -24,6 +23,7 @@ import {
 	updatePost,
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
+import { setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { newStorageKey } from '../../src/lib/server/storage/local';
 import { blankPdf } from './pdf';
 import { storage } from './theme';
@@ -518,14 +518,12 @@ async function insertPortal(
 			publicIds.push(row!.id);
 			publicSlugs.push(row!.slug);
 		} else internalId = row!.id;
-		await db.insert(answerTranslation).values(
-			(['en', 'de'] as const).map((locale) => ({
-				answerId: row!.id,
-				locale,
+		for (const locale of ['en', 'de'] as const) {
+			await setAnswerTranslation(db, row!.id, locale, {
 				question: def.q[locale],
 				answer: def.a[locale]
-			}))
-		);
+			});
+		}
 	}
 
 	const updateDefs: { base: string; kind: string; days: number; title: Pair; body: Pair }[] = [

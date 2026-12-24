@@ -33,8 +33,17 @@ async function modules() {
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const { searchLibrary } = await import('../../src/lib/server/content/answer-library');
-	const { answerStates } = await import('../../src/lib/server/content/answers');
-	return { db: getDb(), schema, getOperation, runOperation, searchLibrary, answerStates };
+	const { answerStates, setAnswerTranslation } =
+		await import('../../src/lib/server/content/answers');
+	return {
+		db: getDb(),
+		schema,
+		getOperation,
+		runOperation,
+		searchLibrary,
+		answerStates,
+		setAnswerTranslation
+	};
 }
 
 const answers: string[] = [];
@@ -67,15 +76,13 @@ async function run(name: string, actor: Actor, input: unknown, locale = 'en') {
 }
 
 async function newAnswer(published = true): Promise<string> {
-	const { db, schema } = await modules();
+	const { db, schema, setAnswerTranslation } = await modules();
 	const [row] = await db
 		.insert(schema.answer)
 		.values({ slug: `outcome-${randomUUID().slice(0, 12)}`, categoryId, published })
 		.returning({ id: schema.answer.id });
 	answers.push(row!.id);
-	await db.insert(schema.answerTranslation).values({
-		answerId: row!.id,
-		locale: 'en',
+	await setAnswerTranslation(db, row!.id, 'en', {
 		question: `Is ${token('canon')} encrypted?`,
 		answer: `Everything is encrypted ${token('body')}.`
 	});

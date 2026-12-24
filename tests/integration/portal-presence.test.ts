@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	answer,
-	answerTranslation,
 	certification,
 	certificationTranslation,
 	control,
@@ -17,6 +16,7 @@ import {
 	updatePost,
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
+import { setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { hasPublicCertification } from '../../src/lib/server/content/certifications';
 import { presentSections } from '../../src/lib/server/content/presence';
 import { insertAnswerCategory } from '../helpers/answers';
@@ -141,9 +141,7 @@ describe('presentSections', () => {
 					tier: 'public'
 				})
 				.returning({ id: answer.id });
-			await tx
-				.insert(answerTranslation)
-				.values({ answerId: question!.id, locale: 'en', question: 'Why?', answer: 'Because.' });
+			await setAnswerTranslation(tx, question!.id, 'en', { question: 'Why?', answer: 'Because.' });
 			await tx.insert(updatePost).values({
 				slug: `presence-future-${crypto.randomUUID()}`,
 				kind: 'advisory',

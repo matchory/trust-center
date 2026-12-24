@@ -81,6 +81,7 @@ export const answerTranslation = pgTable(
 			.references(() => answer.id, { onDelete: 'cascade' }),
 		locale: text('locale').notNull(),
 		question: text('question').notNull(),
+		normalized: text('normalized').notNull(),
 		answer: text('answer').notNull()
 	},
 	(table) => [primaryKey({ columns: [table.answerId, table.locale] })]
