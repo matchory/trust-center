@@ -7,6 +7,7 @@ import { openRequestSummary } from '../access/queue';
 import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { listExpiringContent } from '../content/expiry';
+import { listDueReviews } from '../content/reviews';
 import { accessGrant } from '../db/schema';
 import { getConfig } from '../config';
 import { surfaceOpen } from '../http/agent-surface';
@@ -111,41 +112,52 @@ export async function overviewSnapshot(
 	const nowText = sql`${now.toISOString()}::timestamptz`;
 	const sinceText = sql`${since.toISOString()}::timestamptz`;
 
-	const [waiting, grants, expiring, blocked, backlog, published, untranslated, pending, content] =
-		await Promise.all([
-			openRequestSummary(db),
-			// `::int`, because `int8` arrives as a string.
-			db
-				.select({
-					// A null `expires_at` is a grant waiting on an acceptance, which the comparison excludes.
-					live: sql<number>`count(*) FILTER (
+	const [
+		waiting,
+		grants,
+		expiring,
+		blocked,
+		backlog,
+		published,
+		untranslated,
+		pending,
+		content,
+		reviews
+	] = await Promise.all([
+		openRequestSummary(db),
+		// `::int`, because `int8` arrives as a string.
+		db
+			.select({
+				// A null `expires_at` is a grant waiting on an acceptance, which the comparison excludes.
+				live: sql<number>`count(*) FILTER (
 					WHERE ${accessGrant.revokedAt} IS NULL
 					  AND ${accessGrant.expiresAt} > ${nowText}
 				)::int`,
-					started: sql<number>`count(*) FILTER (WHERE ${grantStartedAt} >= ${sinceText})::int`,
-					ended: sql<number>`count(*) FILTER (
+				started: sql<number>`count(*) FILTER (WHERE ${grantStartedAt} >= ${sinceText})::int`,
+				ended: sql<number>`count(*) FILTER (
 					WHERE (${accessGrant.revokedAt} >= ${sinceText} AND ${grantStartedAt} IS NOT NULL)
 					   OR (${accessGrant.revokedAt} IS NULL
 					       AND ${accessGrant.expiresAt} >= ${sinceText}
 					       AND ${accessGrant.expiresAt} <= ${nowText})
 				)::int`
-				})
-				.from(accessGrant),
-			expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
-			blockedGrants(db, options.locales),
-			auditSinkBacklog(db),
-			lastPublishedAt(db),
-			translationGaps(db, options.locales),
-			// With both agent switches off `/admin/agents` is a 404, so there is nothing to link to.
-			options.staffId && surfaceOpen('either', getConfig())
-				? listPendingActions(db, { staffId: options.staffId, now, locale: options.locale })
-				: [],
-			listExpiringContent(db, {
-				locales: options.locales,
-				defaultLocale: getConfig().defaultLocale,
-				now
 			})
-		]);
+			.from(accessGrant),
+		expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
+		blockedGrants(db, options.locales),
+		auditSinkBacklog(db),
+		lastPublishedAt(db),
+		translationGaps(db, options.locales),
+		// With both agent switches off `/admin/agents` is a 404, so there is nothing to link to.
+		options.staffId && surfaceOpen('either', getConfig())
+			? listPendingActions(db, { staffId: options.staffId, now, locale: options.locale })
+			: [],
+		listExpiringContent(db, {
+			locales: options.locales,
+			defaultLocale: getConfig().defaultLocale,
+			now
+		}),
+		listDueReviews(db, { defaultLocale: getConfig().defaultLocale, now })
+	]);
 
 	const row = grants[0];
 
@@ -171,7 +183,8 @@ export async function overviewSnapshot(
 			backlog,
 			mailOff: !getConfig().mail.smtpUrl,
 			pending,
-			content
+			content,
+			reviews
 		}),
 		portal: {
 			lastPublishedAt: published,

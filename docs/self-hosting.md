@@ -483,7 +483,7 @@ after its interval if that is shorter, and then on its interval.
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
-| `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, and once it has expired (see "Content that expires" below). |
+| `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, once it has expired, and when the review of a certificate, document, control or subprocessor is due (see "Content that expires or needs a review" below). |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
@@ -524,7 +524,7 @@ The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
 value. For the full wording, ask the mail provider for its log of the message.
 
-### Content that expires
+### Content that expires or needs a review
 
 A certificate and a document's file can carry an end date. The console's
 **Needs attention** page lists every published certificate and every current
@@ -542,9 +542,20 @@ share one mail. An item that is already inside several of these periods when it
 is first seen is reminded of once, and so is one that has already expired. A new
 end date or a new file starts over.
 
-Each reminder is also an event, `certification.expiring` or `document.expiring`
-before the end and `certification.expired` or `document.expired` after it, which an endpoint can subscribe to (§12). The page and the events work without
-`SMTP_URL`; the mail does not.
+Certificates, documents, controls and subprocessors can also carry a **review
+interval**, set in the editor. Without one, an item has no regular review. With
+one, a published item is listed on the same page once 80 percent of the interval
+has passed since it was last marked reviewed, or at once if it never was, and is
+overdue when the interval has passed. A subprocessor that has ended is left out.
+**Mark reviewed** in the editor starts the interval again; editing the item does
+not. The owner is reminded once when the review falls due and once when it is
+overdue, in the same mail and by the same rules as above.
+
+Each reminder is also an event which an endpoint can subscribe to (§12):
+`certification.expiring` or `document.expiring` before the end,
+`certification.expired` or `document.expired` after it, and
+`<type>.review_due`. The page and the events work without `SMTP_URL`; the mail does not. FAQ answers keep a list of
+their own, under **Needs attention** in the FAQ, and are not mailed about.
 
 ### Update notifications
 
@@ -1461,6 +1472,11 @@ asked for.
 days before published content expires (§7a). Their `data` names the item, its end
 date (`validUntil`) and the reminder (`daysBefore`). **`certification.expired`**
 and **`document.expired`** are sent once it has expired, with a `daysBefore` of 0.
+
+**`certification.review_due`**, **`document.review_due`**, **`control.review_due`**
+and **`subprocessor.review_due`** are sent when a review falls due and again when
+it is overdue. `dueOn` is the day the interval ends, `null` for an item that was
+never reviewed, and `overdue` says which of the two it is.
 
 **Filters can name any action**, including ones the audit log writes but this
 subsystem has no enricher for. Those still deliver, carrying the audit event's
@@ -2852,7 +2868,7 @@ feed and facts and need no switch (§14).
   call, for a client too: save the other changes first, then publish in a
   separate request, or the call is refused with 422.
 
-A client cannot mark an FAQ answer reviewed or approve it for sending without
+A client cannot mark an item reviewed, or approve an FAQ answer for sending without
 review: those are a person's judgement, and no scope covers them. It cannot read
 pending actions either, because it never has one.
 

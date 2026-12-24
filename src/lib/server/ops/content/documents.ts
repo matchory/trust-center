@@ -72,8 +72,13 @@ import {
 	versionsOf,
 	withIsoUpdatedAt,
 	listed,
-	tierChange
+	tierChange,
+	reviewInput,
+	reviewOutput,
+	reviewWords,
+	withIsoDates
 } from './shared';
+import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const documentAdmin = z.object({
@@ -89,7 +94,7 @@ const documentAdmin = z.object({
 		z.object({ locale: z.string(), title: z.string(), summary: z.string().nullable() })
 	),
 	groupIds: z.array(z.string()),
-	ownerStaffId: z.string().nullable(),
+	...reviewOutput,
 	// Never the storage key.
 	files: z.array(
 		z.object({
@@ -123,7 +128,7 @@ async function adminShape(db: Db, id: string) {
 	const row = await getDocumentForAdmin(db, id);
 	if (!row) throw new OpError('not_found');
 	return {
-		...withIsoUpdatedAt(row),
+		...withIsoDates(row),
 		groupIds: await documentGroupIds(db, id),
 		files: row.files.map((file) => ({
 			id: file.id,
@@ -152,7 +157,7 @@ const REVIEWED = {
 	categoryId: m.pending_field_category,
 	groupIds: m.pending_field_access_groups
 } as const;
-const DESCRIBED = { ...REVIEWED, ownerStaffId: m.pending_field_owner } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
 
 async function writeTranslations(
 	db: Db,
@@ -246,14 +251,14 @@ const updateInput = z.object({
 	categoryId: z.string().uuid(),
 	tier: z.enum(DOCUMENT_TIERS),
 	groupIds: idListField,
-	ownerStaffId: z.string().uuid().nullable()
+	...reviewInput
 });
 
 export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier, access groups (the full list; one left out is removed) and owner (the staff member reminded before its file expires, null for nobody). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one but its owner waits.",
+		"Change a document's slug, category, tier, access groups (the full list; one left out is removed), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -274,6 +279,7 @@ export const updateDocumentOp = defineOperation({
 				tier: document.tier,
 				status: document.status,
 				ownerStaffId: document.ownerStaffId,
+				reviewIntervalDays: document.reviewIntervalDays,
 				updatedAt: document.updatedAt
 			})
 			.from(document)
@@ -298,6 +304,7 @@ export const updateDocumentOp = defineOperation({
 			categoryId: row.categoryId,
 			tier: row.tier,
 			ownerStaffId: row.ownerStaffId,
+			reviewIntervalDays: row.reviewIntervalDays,
 			updatedAt: row.updatedAt,
 			groupIds: await documentGroupIds(ctx.db, input.id),
 			askedGroups: [...groupByKey(asked, (row) => row.id).values()].map((rows) => ({
@@ -318,6 +325,7 @@ export const updateDocumentOp = defineOperation({
 			input.slug === current.slug &&
 			input.categoryId === current.categoryId &&
 			input.ownerStaffId === current.ownerStaffId &&
+			input.reviewIntervalDays === current.reviewIntervalDays &&
 			(tierChanges ? sameSet(input.groupIds, current.groupIds) : true);
 		if (!unchanged) {
 			throw new OpError('invalid', {
@@ -355,8 +363,14 @@ export const updateDocumentOp = defineOperation({
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
-		const { slug, categoryId, tier, groupIds, ownerStaffId } = input;
-		await updateDocument(ctx.db, input.id, { slug, categoryId, tier, ownerStaffId });
+		const { slug, categoryId, tier, groupIds, ownerStaffId, reviewIntervalDays } = input;
+		await updateDocument(ctx.db, input.id, {
+			slug,
+			categoryId,
+			tier,
+			ownerStaffId,
+			reviewIntervalDays
+		});
 		await setDocumentGroups(ctx.db, input.id, groupIds);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -369,6 +383,7 @@ export const updateDocumentOp = defineOperation({
 				tier,
 				groupIds,
 				ownerStaffId,
+				reviewIntervalDays,
 				...ctx.confirmation
 			}
 		});
@@ -1083,7 +1098,21 @@ export const deleteDocumentTranslationOp = deleteTranslationOperation({
 	shape: (ctx, id) => adminShape(ctx.db, id)
 });
 
+export const markDocumentReviewed = markReviewedOperation({
+	name: 'documents.mark_reviewed',
+	noun: 'document',
+	table: document,
+	subjectType: 'document',
+	output: documentAdmin,
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_document,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	mark: updateDocument,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const DOCUMENT_OPERATIONS = [
+	markDocumentReviewed,
 	listDocuments,
 	getDocument,
 	createDocumentOp,

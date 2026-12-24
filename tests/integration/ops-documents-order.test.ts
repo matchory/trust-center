@@ -214,7 +214,8 @@ describe('documents.reorder', () => {
 			categoryId: rows[0]!.categoryId,
 			tier: 'public',
 			groupIds: [],
-			ownerStaffId: null
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		})) as Row;
 		expect(moved).toMatchObject({ categoryId: rows[0]!.categoryId, position: 3 });
 	});

@@ -66,6 +66,11 @@ const EMPTY_LISTS = [
 		testId: 'attention-expiring-empty',
 		title: 'Nichts läuft bald ab'
 	},
+	{
+		path: '/de/admin/attention',
+		testId: 'attention-reviews-empty',
+		title: 'Keine Prüfung ist fällig'
+	},
 	{ path: '/de/admin/posture', testId: 'posture-empty', title: 'Noch keine Aussagen' },
 	{
 		path: '/de/admin/subprocessors',

@@ -13,7 +13,8 @@ import {
 	reorderControls,
 	setControlEvidence,
 	setControlTranslation,
-	updateControl
+	updateControl,
+	touchControl
 } from '../../content/controls';
 import type { Db } from '../../db';
 import {
@@ -51,9 +52,13 @@ import {
 	sameOrder,
 	sameSet,
 	translationsInput,
-	withIsoUpdatedAt,
-	listed
+	listed,
+	reviewInput,
+	reviewOutput,
+	reviewWords,
+	withIsoDates
 } from './shared';
+import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const controlAdmin = z.object({
@@ -68,6 +73,7 @@ const controlAdmin = z.object({
 	),
 	titles: z.record(z.string(), z.string()),
 	evidenceDocumentIds: z.array(z.string()),
+	...reviewOutput,
 	updatedAt: z.string()
 });
 
@@ -76,7 +82,7 @@ const byId = z.object({ id: z.string().uuid() });
 async function adminShape(db: Db, id: string) {
 	const row = await getControlForAdmin(db, id);
 	if (!row) throw new OpError('not_found');
-	return withIsoUpdatedAt(row);
+	return withIsoDates(row);
 }
 
 const titlesOf = (db: Db, id: string) =>
@@ -95,13 +101,14 @@ const REVIEWED = {
 	status: m.pending_field_status,
 	evidence: m.pending_field_evidence
 } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
 const STATUS_WORD: Record<ControlStatus, Word> = {
 	implemented: m.pending_control_implemented,
 	in_progress: m.pending_control_in_progress,
 	planned: m.pending_control_planned,
 	not_applicable: m.pending_control_not_applicable
 };
-const REVIEWED_IDS = ['groupId', 'evidence'] as const;
+const DESCRIBED_IDS = ['groupId', 'evidence', 'ownerStaffId'] as const;
 
 async function writeTranslations(
 	db: Db,
@@ -134,7 +141,7 @@ export const listControls = defineOperation({
 	agent: 'allowed',
 	input: z.object({}),
 	output: z.array(controlAdmin),
-	run: async (ctx) => (await listControlsForAdmin(ctx.db)).map(withIsoUpdatedAt)
+	run: async (ctx) => (await listControlsForAdmin(ctx.db)).map(withIsoDates)
 });
 
 export const getControl = defineOperation({
@@ -191,14 +198,15 @@ export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	title: 'Update control',
 	summary:
-		"Change a control's slug, group, status, published flag and evidence (the complete set of document ids). One moved to another group goes last there; the order is controls.reorder's. Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one waits.",
+		"Change a control's slug, group, status, published flag, evidence (the complete set of document ids), owner (the staff member reminded when its review is due, null for nobody) and review interval in days (null for no regular review). One moved to another group goes last there; the order is controls.reorder's. Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: {
 		control_group_id_control_group_id_fk: 'groupId',
-		control_evidence_document_id_document_id_fk: 'evidence'
+		control_evidence_document_id_document_id_fk: 'evidence',
+		control_owner_staff_id_staff_user_id_fk: 'ownerStaffId'
 	},
 	input: z.object({
 		id: z.string().uuid(),
@@ -207,7 +215,8 @@ export const updateControlOp = defineOperation({
 		groupId: z.string().uuid(),
 		status: z.enum(CONTROL_STATUSES),
 		published: z.boolean(),
-		evidence: idListField
+		evidence: idListField,
+		...reviewInput
 	}),
 	output: controlAdmin,
 	// A status crossing `shownControl`'s line shows or withdraws the control as the flag does.
@@ -218,6 +227,8 @@ export const updateControlOp = defineOperation({
 				groupId: control.groupId,
 				status: control.status,
 				published: control.published,
+				ownerStaffId: control.ownerStaffId,
+				reviewIntervalDays: control.reviewIntervalDays,
 				updatedAt: control.updatedAt
 			})
 			.from(control)
@@ -246,6 +257,8 @@ export const updateControlOp = defineOperation({
 			input.slug === current.slug &&
 			input.groupId === current.groupId &&
 			(!publishing || input.status === current.status) &&
+			input.ownerStaffId === current.ownerStaffId &&
+			input.reviewIntervalDays === current.reviewIntervalDays &&
 			sameEvidence;
 		if (!nothingElse) {
 			throw new OpError('invalid', {
@@ -273,7 +286,7 @@ export const updateControlOp = defineOperation({
 		if (isShownControlStatus(input.status) === isShownControlStatus(current.status)) {
 			return reviewedChange(
 				item,
-				changesOf(input, current, REVIEWED, REVIEWED_IDS, locale, { status: STATUS_WORD }),
+				changesOf(input, current, DESCRIBED, DESCRIBED_IDS, locale, { status: STATUS_WORD }),
 				locale
 			);
 		}
@@ -290,7 +303,9 @@ export const updateControlOp = defineOperation({
 			slug: input.slug,
 			groupId: input.groupId,
 			status: input.status,
-			published: input.published
+			published: input.published,
+			ownerStaffId: input.ownerStaffId,
+			reviewIntervalDays: input.reviewIntervalDays
 		};
 		await updateControl(ctx.db, id, meta);
 		await setControlEvidence(ctx.db, id, evidence);
@@ -338,7 +353,7 @@ export const setControlTranslations = defineOperation({
 	run: async (ctx, input) => {
 		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
-		await updateControl(ctx.db, input.id, {});
+		await touchControl(ctx.db, input.id);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('control'),
@@ -481,7 +496,7 @@ export const reorderControlsOp = defineOperation({
 				meta: { name: auditName(names), ids: input.ids, ...ctx.confirmation }
 			});
 		}
-		return (await listControlsForAdmin(ctx.db, { groupId: input.groupId })).map(withIsoUpdatedAt);
+		return (await listControlsForAdmin(ctx.db, { groupId: input.groupId })).map(withIsoDates);
 	}
 });
 
@@ -499,11 +514,25 @@ export const deleteControlTranslationOp = deleteTranslationOperation({
 	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
 	item: m.pending_item_control_published,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
-	touch: (db, id) => updateControl(db, id, {}),
+	touch: touchControl,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const markControlReviewed = markReviewedOperation({
+	name: 'controls.mark_reviewed',
+	noun: 'control',
+	table: control,
+	subjectType: 'control',
+	output: controlAdmin,
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_control,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	mark: updateControl,
 	shape: (ctx, id) => adminShape(ctx.db, id)
 });
 
 export const CONTROL_OPERATIONS = [
+	markControlReviewed,
 	listControls,
 	getControl,
 	createControlOp,

@@ -161,7 +161,9 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 			groupId,
 			status: row.status,
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		}
 	});
 	expect(publish.status()).toBe(202);

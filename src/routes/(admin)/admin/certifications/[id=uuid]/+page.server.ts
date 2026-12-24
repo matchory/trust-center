@@ -17,10 +17,12 @@ import {
 	translationFailure,
 	translationsFromForm,
 	versionAfter,
-	type SaveStep
+	type SaveStep,
+	numberOrNull
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteCertificationOp,
+	markCertificationReviewed,
 	deleteCertificationTranslationOp,
 	setCertificationTranslations,
 	updateCertificationOp
@@ -63,7 +65,8 @@ const isMeta = (name: string) =>
 		'validFrom',
 		'validUntil',
 		'certificateDocumentId',
-		'ownerStaffId'
+		'ownerStaffId',
+		'reviewIntervalDays'
 	].includes(name);
 
 export const actions: Actions = {
@@ -88,6 +91,7 @@ export const actions: Actions = {
 						published: current?.published ?? false,
 						certificateDocumentId: textOrNull(form.get('certificateDocumentId')),
 						ownerStaffId: textOrNull(form.get('ownerStaffId')),
+						reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays')),
 						validFrom: textOrNull(form.get('validFrom')),
 						validUntil: textOrNull(form.get('validUntil'))
 					})
@@ -123,11 +127,20 @@ export const actions: Actions = {
 				published: form.get('published') === 'true',
 				certificateDocumentId: current.certificateDocumentId,
 				ownerStaffId: current.ownerStaffId,
+				reviewIntervalDays: current.reviewIntervalDays,
 				validFrom: utcDay(current.validFrom),
 				validUntil: utcDay(current.validUntil)
 			};
 		},
 		fallbackField: 'published'
+	}),
+
+	markReviewed: formAction(markCertificationReviewed, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt')
+		}),
+		fallbackField: 'reviewed'
 	}),
 
 	remove: formAction(deleteCertificationOp, {

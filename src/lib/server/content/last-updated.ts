@@ -59,11 +59,11 @@ export async function portalLastUpdated(
 			.from(certification)
 			.where(and(publishedCertification(), readableCertification)),
 		db
-			.select({ at: max(control.updatedAt) })
+			.select({ at: max(control.contentChangedAt) })
 			.from(control)
 			.where(shownControl()),
 		db
-			.select({ at: max(subprocessor.updatedAt) })
+			.select({ at: max(subprocessor.contentChangedAt) })
 			.from(subprocessor)
 			.where(shownSubprocessor(opts.locales)),
 		db

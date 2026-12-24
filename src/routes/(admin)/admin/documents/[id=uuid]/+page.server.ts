@@ -22,11 +22,13 @@ import {
 	translationFailure,
 	translationsFromForm,
 	versionAfter,
-	type SaveStep
+	type SaveStep,
+	numberOrNull
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteDocumentFileOp,
 	deleteDocumentOp,
+	markDocumentReviewed,
 	deleteDocumentTranslationOp,
 	setDocumentStatus,
 	setDocumentTranslations,
@@ -90,7 +92,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 const isMeta = (name: string) =>
-	['slug', 'categoryId', 'tier', 'groupIds', 'ownerStaffId'].includes(name);
+	['slug', 'categoryId', 'tier', 'groupIds', 'ownerStaffId', 'reviewIntervalDays'].includes(name);
 
 export const actions: Actions = {
 	removeTranslation: removeTranslationAction(deleteDocumentTranslationOp),
@@ -111,7 +113,8 @@ export const actions: Actions = {
 						categoryId: form.get('categoryId'),
 						tier: form.get('tier'),
 						groupIds: form.getAll('groupIds').map(String).filter(Boolean),
-						ownerStaffId: textOrNull(form.get('ownerStaffId'))
+						ownerStaffId: textOrNull(form.get('ownerStaffId')),
+						reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays'))
 					})
 				});
 			}
@@ -194,6 +197,14 @@ export const actions: Actions = {
 		read: (form, event) => ({ documentId: event.params.id, fileId: form.get('fileId') }),
 		onNotFound: () => {},
 		fallbackField: 'fileId'
+	}),
+
+	markReviewed: formAction(markDocumentReviewed, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt')
+		}),
+		fallbackField: 'reviewed'
 	}),
 
 	remove: formAction(deleteDocumentOp, {

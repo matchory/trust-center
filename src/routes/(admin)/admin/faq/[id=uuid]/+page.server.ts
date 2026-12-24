@@ -20,6 +20,7 @@ import {
 	landOn,
 	removeTranslationAction,
 	saveAction,
+	numberOrNull,
 	textOrNull,
 	translationFailure,
 	translationsFromForm,
@@ -167,13 +168,12 @@ export const actions: Actions = {
 					input: (previous) => ({ id, expectedUpdatedAt: versionAfter(previous, form), ...input })
 				});
 
-			const interval = textOrNull(form.get('reviewIntervalDays'));
 			const meta = {
 				slug: form.get('slug'),
 				categoryId: form.get('categoryId'),
 				tier: form.get('tier'),
 				ownerStaffId: textOrNull(form.get('ownerStaffId')),
-				reviewIntervalDays: interval === null ? null : Number(interval)
+				reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays'))
 			};
 			const metaFields = Object.keys(meta) as (keyof typeof meta)[];
 			if (

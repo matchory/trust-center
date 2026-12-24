@@ -84,8 +84,10 @@ import {
 	VARIANTS_MAX,
 	withIsoUpdatedAt,
 	listed,
-	tierChange
+	tierChange,
+	reviewIntervalField
 } from './shared';
+import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const answerStateShape = z.object({
@@ -274,7 +276,7 @@ export const updateAnswerOp = defineOperation({
 		published: z.boolean(),
 		tier: z.enum(ANSWER_TIERS),
 		ownerStaffId: z.string().uuid().nullable(),
-		reviewIntervalDays: z.number().int().min(1).max(1095).nullable()
+		reviewIntervalDays: reviewIntervalField
 	}),
 	output: answerAdmin,
 	// A longer review interval can turn an overdue review fresh, and with it the approval to send.
@@ -500,40 +502,17 @@ async function stateCurrent(ctx: OpContext, id: string) {
 	return { ...row, label: named(await questionsOf(ctx.db, id), ctx.locale, row.slug) };
 }
 
-export const markAnswerReviewed = defineOperation({
+export const markAnswerReviewed = markReviewedOperation({
 	name: 'answers.mark_reviewed',
-	title: 'Mark answer reviewed',
-	summary:
-		'Record that someone has read this FAQ answer and it still holds. It waits for your person to confirm it: a review is a claim made in their name. Editing the text does not count as a review.',
-	role: 'approver',
-	scope: null,
-	current: (ctx, input) => stateCurrent(ctx, input.id),
-	agent: 'confirm',
-	describe: (input, current, locale) =>
-		m.pending_answer_reviewed(
-			{ item: m.pending_item_answer({ label: current?.label ?? input.id }, { locale }) },
-			{ locale }
-		),
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt }),
+	noun: 'FAQ answer',
+	table: answer,
+	subjectType: 'answer',
 	output: answerAdmin,
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
-		await updateAnswer(ctx.db, input.id, {
-			reviewedAt: new Date(),
-			reviewedByStaffId: requireStaffId(ctx.actor)
-		});
-		const shape = await adminShape(ctx, input.id);
-		await recordEvent(ctx.db, {
-			action: 'answer.reviewed',
-			...audited(ctx, input.id),
-			meta: {
-				name: auditName(shape.questions),
-				...ctx.confirmation
-			}
-		});
-		return shape;
-	}
+	label: async (ctx, row) => named(await questionsOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_answer,
+	auditName: async (db, id) => auditName(await questionsOf(db, id)),
+	mark: updateAnswer,
+	shape: adminShape
 });
 
 const UNPUBLISHED_APPROVAL = new OpError('invalid', {

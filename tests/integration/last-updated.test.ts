@@ -373,6 +373,7 @@ describe('portalLastUpdated', () => {
 				published: true,
 				certificateDocumentId: null,
 				ownerStaffId: await seedStaff(tx),
+				reviewIntervalDays: null,
 				validFrom: null,
 				validUntil: null
 			};
@@ -407,7 +408,7 @@ describe('portalLastUpdated', () => {
 					country: 'DE',
 					region: 'EU',
 					published: true,
-					updatedAt: at(4)
+					contentChangedAt: at(4)
 				})
 				.returning({ id: subprocessor.id });
 			expect(await portalLastUpdated(tx, ENABLED)).toEqual(at(1));

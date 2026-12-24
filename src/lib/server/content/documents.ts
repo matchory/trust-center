@@ -283,6 +283,8 @@ export interface AdminDocumentFile {
 
 export interface AdminDocument extends AdminDocumentRow {
 	ownerStaffId: string | null;
+	reviewIntervalDays: number | null;
+	reviewedAt: Date | null;
 	translations: { locale: string; title: string; summary: string | null }[];
 	files: AdminDocumentFile[];
 }
@@ -360,6 +362,8 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 		position: row.position,
 		pinPosition: row.pinPosition,
 		ownerStaffId: row.ownerStaffId,
+		reviewIntervalDays: row.reviewIntervalDays,
+		reviewedAt: row.reviewedAt,
 		updatedAt: row.updatedAt,
 		titles: Object.fromEntries(translations.map((t) => [t.locale, t.title])),
 		translations: translations.map((t) => ({
@@ -399,6 +403,9 @@ export async function updateDocument(
 		tier: DocumentTier;
 		status: DocumentStatus;
 		ownerStaffId: string | null;
+		reviewIntervalDays: number | null;
+		reviewedAt: Date;
+		reviewedByStaffId: string;
 	}>
 ): Promise<boolean> {
 	const now = new Date();

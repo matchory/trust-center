@@ -18,7 +18,7 @@ export const MAIL_TEMPLATES = [
 	'grant_expiring',
 	'acceptance_expiring',
 	'staff_new_request',
-	'staff_content_expiring',
+	'staff_content_attention',
 	'nda_record',
 	'subscription_confirm',
 	'subscription_notice',
@@ -38,12 +38,12 @@ export interface MailNoticeItem {
 	fallbackLocale?: string;
 }
 
-export interface MailExpiryItem {
+export interface MailAttentionItem {
 	title: string;
 	url: string;
+	kind: 'expiring' | 'expired' | 'review_due' | 'review_overdue' | 'never_reviewed';
 	/** A day, `YYYY-MM-DD`. */
-	validUntil: string;
-	expired: boolean;
+	date?: string;
 }
 
 export type MailPayload = Record<
@@ -52,7 +52,7 @@ export type MailPayload = Record<
 	| number
 	| readonly MailAttachment[]
 	| readonly MailNoticeItem[]
-	| readonly MailExpiryItem[]
+	| readonly MailAttentionItem[]
 >;
 
 /** Resolved when a mail is sent, not queued, so a rename reaches mail still waiting. */
@@ -210,16 +210,21 @@ function renderBody(
 				subject: m.mail_staff_new_request_subject({}, options),
 				text: m.mail_staff_new_request_body({ url }, options)
 			};
-		case 'staff_content_expiring': {
-			const items = (payload.items ?? []) as readonly MailExpiryItem[];
-			const lines = items.map(({ title, url, validUntil, expired }) => {
-				const date = mailDay(validUntil, options.locale);
-				const state = (expired ? m.mail_expired_on : m.documents_valid_until)({ date }, options);
-				return `${title}\n${state}\n${url}`;
-			});
+		case 'staff_content_attention': {
+			const items = (payload.items ?? []) as readonly MailAttentionItem[];
+			const reason = {
+				expiring: m.documents_valid_until,
+				expired: m.mail_expired_on,
+				review_due: m.mail_review_due,
+				review_overdue: m.mail_review_overdue,
+				never_reviewed: m.mail_never_reviewed
+			};
+			const lines = items.map(({ title, url, kind, date }) =>
+				[title, reason[kind]({ date: mailDay(date, options.locale) }, options), url].join('\n')
+			);
 			return {
-				subject: m.mail_staff_content_expiring_subject({}, options),
-				text: m.mail_staff_content_expiring_body({ items: lines.join('\n\n'), url }, options)
+				subject: m.mail_staff_content_attention_subject({}, options),
+				text: m.mail_staff_content_attention_body({ items: lines.join('\n\n'), url }, options)
 			};
 		}
 		case 'nda_record':

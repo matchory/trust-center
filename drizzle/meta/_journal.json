@@ -57,6 +57,13 @@
       "when": 1798116888216,
       "tag": "0007_content_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798117343756,
+      "tag": "0008_content_reviews",
+      "breakpoints": true
     }
   ]
 }

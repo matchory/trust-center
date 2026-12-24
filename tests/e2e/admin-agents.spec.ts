@@ -100,7 +100,9 @@ async function pendingPublish(grantId: string) {
 			groupId,
 			status: row!.status,
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		},
 		description: `Publish the control ${row!.slug}`
 	});

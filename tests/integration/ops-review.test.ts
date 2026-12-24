@@ -249,6 +249,8 @@ const CASES: Case[] = [
 				...pick(row, ['id', 'slug', 'groupId', 'status']),
 				expectedUpdatedAt: row.updatedAt,
 				evidence: [],
+				ownerStaffId: null,
+				reviewIntervalDays: null,
 				published: true
 			});
 		},
@@ -260,6 +262,8 @@ const CASES: Case[] = [
 							...pick(item, ['id', 'slug', 'groupId', 'published']),
 							expectedUpdatedAt: item.updatedAt,
 							evidence: [],
+							ownerStaffId: null,
+							reviewIntervalDays: null,
 							status: 'planned'
 						}
 					}
@@ -299,6 +303,8 @@ const CASES: Case[] = [
 					...pick(control, ['id', 'slug', 'groupId', 'status']),
 					expectedUpdatedAt: control.updatedAt,
 					evidence: [],
+					ownerStaffId: null,
+					reviewIntervalDays: null,
 					published: true
 				});
 			}
@@ -344,6 +350,7 @@ const CASES: Case[] = [
 					'issuer',
 					'certificateDocumentId',
 					'ownerStaffId',
+					'reviewIntervalDays',
 					'validFrom',
 					'validUntil'
 				]),
@@ -362,6 +369,7 @@ const CASES: Case[] = [
 					'published',
 					'certificateDocumentId',
 					'ownerStaffId',
+					'reviewIntervalDays',
 					'validFrom'
 				]),
 				expectedUpdatedAt: item.updatedAt,
@@ -553,7 +561,9 @@ const SUBPROCESSOR_FIELDS = [
 	'hostingProvider',
 	'dpaUrl',
 	'startedAt',
-	'endedAt'
+	'endedAt',
+	'ownerStaffId',
+	'reviewIntervalDays'
 ];
 
 async function versionUpdatedAt(templateId: string, versionId: string) {

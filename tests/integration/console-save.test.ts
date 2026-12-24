@@ -96,6 +96,8 @@ function updateInput(current: AdminControl, overrides: Record<string, unknown> =
 		status: 'in_progress',
 		published: false,
 		evidence: [],
+		ownerStaffId: null,
+		reviewIntervalDays: null,
 		...overrides
 	};
 }

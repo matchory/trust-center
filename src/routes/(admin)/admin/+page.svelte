@@ -146,7 +146,7 @@
 										host: item.clientHost,
 										description: item.description
 									})}
-								{:else if item.kind === 'expiring-content'}
+								{:else if item.kind === 'content'}
 									{m.admin_overview_item_content({ count: item.count, days: EXPIRING_SOON_DAYS })}
 								{:else}
 									{m.admin_overview_item_expiring({

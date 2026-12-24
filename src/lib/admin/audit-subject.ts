@@ -90,6 +90,7 @@ export const AUDIT_VERB_SENTENCE = {
 	rejected: m.audit_sentence_rejected,
 	requested: m.audit_sentence_requested,
 	response_time_set: m.audit_sentence_response_time_set,
+	review_due: m.audit_sentence_review_due,
 	review_set: m.audit_sentence_review_set,
 	retired: m.audit_sentence_retired,
 	retracted: m.audit_sentence_retracted,
@@ -502,6 +503,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_group.members.updated': { kind: 'access_group', name: named },
 
 	'document.created': { kind: 'document', name: named },
+	'document.review_due': { kind: 'document', name: lookup },
+	'document.reviewed': { kind: 'document', name: lookup },
 	'document.updated': { kind: 'document', name: named },
 	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
 	'document.translation_removed': { kind: 'document', name: lookup, detail: 'locales' },
@@ -556,6 +559,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'certification.expiring': { kind: 'certification', name: named, detail: 'validUntil' },
 	'certification.expired': { kind: 'certification', name: named, detail: 'validUntil' },
 	'certification.created': { kind: 'certification', name: named },
+	'certification.review_due': { kind: 'certification', name: nameOnly },
+	'certification.reviewed': { kind: 'certification', name: nameOnly },
 	'certification.updated': { kind: 'certification', name: named },
 	'certification.published': { kind: 'certification', name: named },
 	'certification.translation.updated': { kind: 'certification', name: nameOnly, detail: 'locales' },
@@ -564,6 +569,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'certification.reordered': { kind: 'certification', name: none },
 
 	'control.created': { kind: 'control', name: named },
+	'control.review_due': { kind: 'control', name: nameOnly },
+	'control.reviewed': { kind: 'control', name: nameOnly },
 	'control.updated': { kind: 'control', name: named },
 	'control.published': { kind: 'control', name: named },
 	'control.translation.updated': { kind: 'control', name: nameOnly, detail: 'locales' },
@@ -585,6 +592,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'posture.reordered': { kind: 'posture_statement', name: none },
 
 	'subprocessor.created': { kind: 'subprocessor', name: named },
+	'subprocessor.review_due': { kind: 'subprocessor', name: nameOnly },
+	'subprocessor.reviewed': { kind: 'subprocessor', name: nameOnly },
 	'subprocessor.updated': { kind: 'subprocessor', name: named },
 	'subprocessor.published': { kind: 'subprocessor', name: named },
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },

@@ -76,6 +76,7 @@ function updateInput(current: AdminCertification, overrides: Record<string, unkn
 		published: false,
 		certificateDocumentId: null,
 		ownerStaffId: null,
+		reviewIntervalDays: null,
 		validFrom: null,
 		validUntil: null,
 		...overrides
