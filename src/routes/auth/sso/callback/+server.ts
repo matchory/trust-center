@@ -6,7 +6,8 @@ import {
 	OIDC_RETURN_COOKIE,
 	OIDC_STATE_COOKIE,
 	OIDC_VERIFIER_COOKIE,
-	OIDC_FLOW_COOKIE_OPTIONS
+	OIDC_FLOW_COOKIE_OPTIONS,
+	wasRestarted
 } from '#lib/server/auth/oidc.ts';
 import { extractGroups, mapRole } from '#lib/server/auth/roles.ts';
 import {
@@ -30,10 +31,9 @@ import {
 import { revokeStaffGrants } from '#lib/server/oauth/grants.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import { reconcileLogin } from '#lib/server/scim/users.ts';
-import { localizePath } from '#lib/i18n/locale.ts';
 import { clipText } from '#lib/server/text-input.ts';
 import type { RequestHandler } from './$types';
-import { safeReturnPath } from '#lib/server/auth/return-to.ts';
+import { consolePath, safeReturnPath } from '#lib/server/auth/return-to.ts';
 import { type SignInFailure, signInFailedPath } from '#lib/server/auth/sign-in-failure.ts';
 
 /**
@@ -138,7 +138,11 @@ export const GET: RequestHandler = async (event) => {
 	// Usually a second sign-in overwrote the cookie. openid-client would refuse it too, but opaquely.
 	if (!state || !codeVerifier || url.searchParams.get('state') !== state) {
 		await recordFailure('state_mismatch');
-		fail('expired');
+		if (locals.staff) redirect(303, consolePath(returnTo, locals.locale));
+		if (wasRestarted(url.searchParams.get('state'))) fail('expired');
+		const restart = new URLSearchParams({ restarted: '1' });
+		if (returnTo) restart.set('returnTo', returnTo);
+		redirect(303, `/auth/sso/login?${restart}`);
 	}
 
 	let claims: Record<string, unknown>;
@@ -279,7 +283,7 @@ export const GET: RequestHandler = async (event) => {
 
 	cookies.set(SESSION_COOKIE, token, { ...STAFF_COOKIE_OPTIONS, expires: expiresAt });
 
-	redirect(303, returnTo ?? localizePath('/admin', locals.locale));
+	redirect(303, consolePath(returnTo, locals.locale));
 };
 
 // Never `cause`, `body`, `response` or `parameters`, which hold the authorization code and tokens.

@@ -1979,7 +1979,7 @@
 	"auth_failed_claims": "Ihr Identitätsanbieter hat für Ihr Konto keine Kennung und keine E-Mail-Adresse übermittelt.",
 	"auth_failed_disabled": "Ihr Konto wurde gesperrt.",
 	"auth_failed_exchange": "Die Anmeldung bei Ihrem Identitätsanbieter ließ sich nicht abschließen. Bitte versuchen Sie es erneut; schlägt es weiterhin fehl, findet Ihre Administration den Grund im Protokoll des Trust Centers.",
-	"auth_failed_expired": "Diese Anmeldung wurde vor zu langer Zeit oder in einem anderen Tab begonnen. Bitte melden Sie sich erneut an.",
+	"auth_failed_expired": "Die Anmeldung konnte nicht abgeschlossen werden. Bitte prüfen Sie, ob Ihr Browser Cookies für diese Seite zulässt, und melden Sie sich dann erneut an.",
 	"auth_failed_idp": "Ihr Identitätsanbieter hat die Anmeldung abgelehnt.",
 	"auth_failed_no_role": "Ihr Konto gehört keiner Gruppe an, die dieses Trust Center nutzen darf.",
 	"auth_failed_no_username": "Ihr Identitätsanbieter hat keinen Anmeldenamen übermittelt, den dieses Trust Center benötigt.",

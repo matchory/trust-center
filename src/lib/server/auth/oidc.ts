@@ -48,11 +48,18 @@ export const OIDC_FLOW_COOKIE_OPTIONS = {
 	secure: true
 } as const;
 
-export async function beginLogin(): Promise<PendingLogin> {
+// In the state, not a cookie: a browser that keeps no cookies would restart for ever.
+const RESTARTED = '.restarted';
+
+export function wasRestarted(state: string | null): boolean {
+	return state?.endsWith(RESTARTED) ?? false;
+}
+
+export async function beginLogin(options: { restarted?: boolean } = {}): Promise<PendingLogin> {
 	const oidc = await getOidcConfig();
 	const codeVerifier = client.randomPKCECodeVerifier();
 	const codeChallenge = await client.calculatePKCECodeChallenge(codeVerifier);
-	const state = client.randomState();
+	const state = client.randomState() + (options.restarted ? RESTARTED : '');
 
 	const url = client.buildAuthorizationUrl(oidc, {
 		redirect_uri: redirectUri(),
