@@ -2614,7 +2614,11 @@ library and report gaps, and no other tool is offered to it.
   API clients and the console alike. Removing one is a call of its own,
   `<type>.delete_translation` with the language, and a button on the language's
   tab in the console, behind a question; it cannot be undone. A document
-  category and an FAQ category keep their names in the default language. A
+  category and an FAQ category keep their names in the default language, and
+  so does a control group while it holds published controls: the portal shows
+  a group only under a name in the reader's language or the default one. Where
+  no name in the default language is stored, the others stay until there is
+  one. A
   draft agreement version's text in one language is removed with
   `agreements.delete_body`; a published version's text stays as it is.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
