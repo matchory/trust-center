@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -7,6 +7,7 @@ import { SERIAL_LANES, unassigned } from './e2e-lanes.ts';
 const PLAYWRIGHT = 'node_modules/@playwright/test/cli.js';
 const BUILD_INPUTS = [
 	'src',
+	'tools/activity-ids.js',
 	'static',
 	'messages',
 	'project.inlang',
@@ -33,16 +34,39 @@ function inputsHash(): string {
 	return hash.digest('hex');
 }
 
+const running = new Set<ChildProcess>();
+let interrupted = false;
+
+// Playwright stops its servers and drops its database on SIGINT only, and quits at once on a second
+// one. So each run is a group of its own, out of the terminal's reach, and gets one per signal here.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+	process.on(signal, () => {
+		interrupted = true;
+		for (const child of running) {
+			try {
+				process.kill(-child.pid!, 'SIGINT');
+			} catch {
+				// Gone already.
+			}
+		}
+	});
+}
+
 function run(command: string, args: string[], env: NodeJS.ProcessEnv = {}, quiet = false) {
 	return new Promise<{ code: number; output: string }>((resolve) => {
 		const child = spawn(command, args, {
+			detached: true,
 			env: { ...process.env, ...env },
 			stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit'
 		});
+		running.add(child);
 		let output = '';
 		child.stdout?.on('data', (chunk) => (output += chunk));
 		child.stderr?.on('data', (chunk) => (output += chunk));
-		child.on('close', (code) => resolve({ code: code ?? 1, output }));
+		child.on('close', (code) => {
+			running.delete(child);
+			resolve({ code: interrupted ? 130 : (code ?? 1), output });
+		});
 	});
 }
 
@@ -88,7 +112,7 @@ const queue = [...lanes];
 const results: { lane: string; code: number; output: string }[] = [];
 const serial = Promise.all(
 	Array.from({ length: laneSlots }, async () => {
-		for (let lane = queue.shift(); lane; lane = queue.shift()) {
+		for (let lane = queue.shift(); lane && !interrupted; lane = queue.shift()) {
 			results.push({
 				lane,
 				...(await run(
@@ -118,6 +142,7 @@ const main = run(
 
 let failed = (await main).code !== 0;
 await serial;
+if (interrupted) process.exit(130);
 for (const { lane, code, output } of results) {
 	console.log(`\n── serial lane ${lane} ${'─'.repeat(60)}`);
 	// A lane that passed is its last lines; one that failed is all of it.
