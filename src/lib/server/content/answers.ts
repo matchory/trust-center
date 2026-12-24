@@ -35,6 +35,7 @@ import { lastPosition, positionAfterMove, writeOrder } from './positions';
 export interface PublicAnswer {
 	id: string;
 	slug: string;
+	tier: AnswerTier;
 	question: string;
 	answer: string;
 	translationLocale: string;
@@ -78,6 +79,7 @@ async function listAnswers(
 		.select({
 			id: answer.id,
 			slug: answer.slug,
+			tier: answer.tier,
 			categoryId: answer.categoryId,
 			categorySlug: answerCategory.slug
 		})
@@ -157,6 +159,7 @@ async function listAnswers(
 			group.answers.push({
 				id: row.id,
 				slug: row.slug,
+				tier: row.tier as AnswerTier,
 				question: question.value,
 				answer: body.value,
 				translationLocale: question.locale,

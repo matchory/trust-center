@@ -23,6 +23,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { outstandingAgreements, recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { defaultTemplateSetting } from '../../src/lib/server/nda/settings';
+import { createVersion, publishVersion, setVersionBody } from '../../src/lib/server/nda/templates';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { useTestConfig } from '../helpers/config';
 import {
@@ -211,5 +212,91 @@ describe('grantedAnswers', () => {
 		await db.delete(setting).where(eq(setting.key, defaultTemplateSetting.key));
 
 		expect(await answerAccess(db, requesterId)).toEqual({ tiers: [], owed: null });
+	});
+
+	it('closes nda answers again when a new version of the agreement is in force', async () => {
+		await grantTiers('nda');
+		await accept();
+		expect(await slugs()).toEqual(['ya-nda']);
+
+		const { versionId } = await createVersion(db, agreement.templateId);
+		for (const locale of LOCALES) await setVersionBody(db, versionId, locale, '# Newer\n\nBody.');
+		await publishVersion(db, versionId, LOCALES);
+		try {
+			expect(await slugs()).toEqual([]);
+			expect(await outstanding()).toEqual([agreement.templateId]);
+		} finally {
+			await db.delete(ndaTemplateVersion).where(eq(ndaTemplateVersion.id, versionId));
+		}
+	});
+
+	it('opens nothing on a waiver whose own grant has ended', async () => {
+		const ended = await grantTiers('nda');
+		await db.insert(accessGrantNda).values({
+			grantId: ended,
+			ndaTemplateId: agreement.templateId,
+			disposition: 'waived',
+			reason: 'x'
+		});
+		await db.update(accessGrant).set({ revokedAt: new Date() }).where(eq(accessGrant.id, ended));
+		await grantTiers('nda');
+
+		expect(await slugs()).toEqual([]);
+	});
+
+	it('follows an answer that is withdrawn or moves to a tier the grant does not cover', async () => {
+		await grantTiers('request');
+		const change = (values: { published?: boolean; tier?: string }) =>
+			db.update(answer).set(values).where(eq(answer.slug, 'ya-request'));
+
+		try {
+			await change({ tier: 'nda' });
+			expect(await slugs()).toEqual([]);
+			await change({ tier: 'request', published: false });
+			expect(await slugs()).toEqual([]);
+		} finally {
+			await change({ tier: 'request', published: true });
+		}
+	});
+
+	it('reports the tiers of the answers shown, not every tier that is open', async () => {
+		await grantTiers('request', 'nda');
+		await accept();
+		const publish = (published: boolean) =>
+			db.update(answer).set({ published }).where(eq(answer.slug, 'ya-nda'));
+
+		await publish(false);
+		try {
+			expect(await grantedAnswers(db, requesterId, { locale: 'en' })).toMatchObject({
+				count: 1,
+				tiers: ['request']
+			});
+		} finally {
+			await publish(true);
+		}
+	});
+
+	it('asks nobody to accept an agreement for an answer no page can show', async () => {
+		await grantTiers('nda');
+		const [row] = await db.select({ id: answer.id }).from(answer).where(eq(answer.slug, 'ya-nda'));
+		const [text] = await db
+			.delete(answerTranslation)
+			.where(eq(answerTranslation.answerId, row!.id))
+			.returning();
+		try {
+			expect(await outstanding()).toEqual([]);
+		} finally {
+			await db.insert(answerTranslation).values(text!);
+		}
+	});
+
+	it('still takes a second submit of the acceptance', async () => {
+		await grantTiers('nda');
+		await accept();
+
+		expect(await agreementOwed(db, requesterId, agreement.templateId, { locales: LOCALES })).toBe(
+			true
+		);
+		expect(await outstanding()).toEqual([]);
 	});
 });

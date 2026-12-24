@@ -121,6 +121,10 @@ export function grantIsLive(now: Date): SQL {
 	)!;
 }
 
+export function grantIsRunning(): SQL {
+	return and(isNull(accessGrant.revokedAt), gt(accessGrant.expiresAt, sql`now()`))!;
+}
+
 export function grantIsWaiting(): SQL {
 	return and(
 		isNull(accessGrant.expiresAt),
@@ -152,8 +156,7 @@ export async function documentGrantCount(
 /** Tier and status are read now, so an unpublished document stops being downloadable at once. */
 function grantConfersDocument() {
 	return and(
-		isNull(accessGrant.revokedAt),
-		gt(accessGrant.expiresAt, sql`now()`),
+		grantIsRunning(),
 		publishedDocument(),
 		inArray(document.tier, [...PHASE_TIERS]),
 		grantCoversDocument()

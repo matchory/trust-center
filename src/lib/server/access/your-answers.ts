@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { GATED_TIERS, type GatedTier } from '../../content-types';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
@@ -7,16 +7,26 @@ import {
 	restrictedAnswer,
 	type PublicAnswerGroup
 } from '../content/answers';
-import { accessGrant, accessGrantNda, accessGrantTier, answer, requester } from '../db/schema';
+import { hasTranslation } from '../content/translated';
+import {
+	accessGrant,
+	accessGrantNda,
+	accessGrantTier,
+	answer,
+	answerCategoryTranslation,
+	answerTranslation,
+	requester
+} from '../db/schema';
 import { validAcceptance } from '../nda/acceptance';
 import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings';
 import { readSettings } from '../settings';
+import { grantIsRunning } from './grants';
 import { showsRestrictedAnswersSetting } from './portal-settings';
 import type { Db } from '../db';
 
 export interface AnswerAccess {
 	tiers: GatedTier[];
-	/** The agreement that would open the `nda` answers a grant already covers. */
+	/** What the covered `nda` answers ask for unless waived, accepted or not, as `owedAgreements` does. */
 	owed: string | null;
 }
 
@@ -24,12 +34,12 @@ const CLOSED: AnswerAccess = { tiers: [], owed: null };
 
 /** Whole tiers only: a grant for single documents or groups says nothing about answers. */
 export async function answerAccess(db: Db, requesterId: string): Promise<AnswerAccess> {
-	const [shown, defaultTemplateId, scope] = await readSettings(db, [
+	const [enabled, defaultTemplateId, scope] = await readSettings(db, [
 		showsRestrictedAnswersSetting,
 		defaultTemplateSetting,
 		acceptanceScopeSetting
 	]);
-	if (!shown) return CLOSED;
+	if (!enabled) return CLOSED;
 
 	const granted = await db
 		.select({
@@ -43,8 +53,7 @@ export async function answerAccess(db: Db, requesterId: string): Promise<AnswerA
 		.where(
 			and(
 				eq(accessGrant.requesterId, requesterId),
-				isNull(accessGrant.revokedAt),
-				gt(accessGrant.expiresAt, sql`now()`),
+				grantIsRunning(),
 				inArray(accessGrantTier.tier, [...GATED_TIERS])
 			)
 		);
@@ -70,19 +79,30 @@ export async function answerAccess(db: Db, requesterId: string): Promise<AnswerA
 		)
 		.limit(1);
 
-	const opened =
-		waived !== undefined ||
-		(await validAcceptance(db, {
+	if (waived) return { tiers: [...tiers, 'nda'], owed: null };
+
+	const { locales } = getConfig();
+	const [accepted, shown] = await Promise.all([
+		validAcceptance(db, {
 			requesterId,
 			companyDomain: first.companyDomain,
 			templateId: defaultTemplateId,
 			scope,
-			locales: getConfig().locales
-		})) !== null;
-	if (opened) return { tiers: [...tiers, 'nda'], owed: null };
-
-	const waiting = await db.$count(answer, restrictedAnswer(['nda']));
-	return { tiers, owed: waiting > 0 ? defaultTemplateId : null };
+			locales
+		}),
+		db.$count(
+			answer,
+			and(
+				restrictedAnswer(['nda']),
+				hasTranslation(answerTranslation.answerId, answer.id, locales),
+				hasTranslation(answerCategoryTranslation.categoryId, answer.categoryId, locales)
+			)
+		)
+	]);
+	return {
+		tiers: accepted ? [...tiers, 'nda'] : tiers,
+		owed: shown > 0 ? defaultTemplateId : null
+	};
 }
 
 export async function grantedAnswers(
@@ -98,7 +118,12 @@ export async function grantedAnswers(
 					locale: options.locale,
 					defaultLocale: getConfig().defaultLocale
 				});
-	return { groups, tiers, count: groups.reduce((sum, group) => sum + group.answers.length, 0) };
+	const answers = groups.flatMap((group) => group.answers);
+	return {
+		groups,
+		tiers: tiers.filter((tier) => answers.some((item) => item.tier === tier)),
+		count: answers.length
+	};
 }
 
 export async function recordAnswersViewed(
