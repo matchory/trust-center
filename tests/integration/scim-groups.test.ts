@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { StaffRole } from '../../src/lib/server/auth/roles';
 import {
 	createStaffSession,
+	recordStaffLogin,
 	upsertStaffUser,
 	validateStaffSession
 } from '../../src/lib/server/auth/session';
@@ -12,11 +13,13 @@ import {
 	auditEvent,
 	oauthClient,
 	oauthGrant,
+	oauthToken,
 	scimGroup,
 	scimSecret,
 	scimUser,
 	staffUser
 } from '../../src/lib/server/db/schema';
+import { approveAuthorization } from '../../src/lib/server/oauth/authorize';
 import { createGrant } from '../../src/lib/server/oauth/grants';
 import {
 	createScimGroup,
@@ -57,6 +60,11 @@ afterEach(async () => {
 
 afterAll(async () => {
 	if (scimIds.length > 0) await db.delete(scimUser).where(inArray(scimUser.id, scimIds));
+	const grants = db
+		.select({ id: oauthGrant.id })
+		.from(oauthGrant)
+		.where(inArray(oauthGrant.staffUserId, staffIds));
+	await db.delete(oauthToken).where(inArray(oauthToken.grantId, grants));
 	await db.delete(oauthGrant).where(inArray(oauthGrant.staffUserId, staffIds));
 	if (clientIds.length > 0) await db.delete(oauthClient).where(inArray(oauthClient.id, clientIds));
 	await db.delete(scimSecret).where(eq(scimSecret.id, actor.secretId));
@@ -216,6 +224,38 @@ describe('a change of groups', () => {
 			actorType: 'scim',
 			meta: { from: 'approver' }
 		});
+	});
+
+	it('lets a consent under way connect no agent after the last group is gone', async () => {
+		const who = await person('approver');
+		const groups = await allGroups({ approver: [who.scimId] });
+		await recordStaffLogin(db, who.id);
+		await connectAgent(who.id);
+		const approve = () =>
+			approveAuthorization(
+				db,
+				{
+					client: {
+						id: clientIds.at(-1)!,
+						clientIdUrl: 'https://agent.example/client.json',
+						host: 'agent.example',
+						name: null,
+						homepage: null,
+						registered: false,
+						redirectUris: ['https://agent.example/callback']
+					},
+					redirectUri: 'https://agent.example/callback',
+					codeChallenge: randomUUID(),
+					state: null,
+					resource: 'https://trust.example.com/mcp'
+				},
+				{ staffId: who.id, role: 'approver' }
+			);
+
+		await db.delete(oauthGrant).where(eq(oauthGrant.staffUserId, who.id));
+		await remove(groups.approver, who.scimId);
+
+		expect(await approve()).toBeNull();
 	});
 
 	it('reaches a staff member who signed in before their SCIM record existed', async () => {
