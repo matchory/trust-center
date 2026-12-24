@@ -217,23 +217,25 @@ export async function exchangeCode(
 	const row = await lookup(db, input.code, 'code');
 	if (!row) throw new OAuthError('invalid_grant', 'unknown code');
 
+	// First, or a spent code would end the grant for someone without the secret.
+	if (row.clientIdUrl !== input.clientIdUrl) {
+		throw new OAuthError('invalid_grant', 'code issued to another client');
+	}
+	if (row.registered && !input.secretChecked) {
+		throw new OAuthError('invalid_client', 'this client authenticates with its secret');
+	}
+
 	if (row.usedAt) {
 		await revokeGrant(db, { grantId: row.grantId, byStaffId: null, reason: 'code_reused', now });
 		throw new OAuthError('invalid_grant', 'code already used');
 	}
 	if (row.revokedAt) throw new OAuthError('invalid_grant', 'grant revoked');
 	if (row.expiresAt <= now) throw new OAuthError('invalid_grant', 'code expired');
-	if (row.clientIdUrl !== input.clientIdUrl) {
-		throw new OAuthError('invalid_grant', 'code issued to another client');
-	}
 	if (row.redirectUri !== input.redirectUri) {
 		throw new OAuthError('invalid_grant', 'redirect_uri differs from the authorization request');
 	}
 	if (input.resource !== undefined && row.resource !== input.resource) {
 		throw new OAuthError('invalid_grant', 'resource differs from the authorization request');
-	}
-	if (row.registered && !input.secretChecked) {
-		throw new OAuthError('invalid_client', 'this client authenticates with its secret');
 	}
 	// Only a registered client's code can lack a challenge, and its secret was checked above.
 	const verified =
@@ -299,6 +301,14 @@ export async function refresh(
 	const row = await lookup(db, input.refreshToken, 'refresh');
 	if (!row) throw new OAuthError('invalid_grant', 'unknown refresh token');
 
+	// First, or a spent token would end the grant for someone without the secret.
+	if (row.clientIdUrl !== input.clientIdUrl) {
+		throw new OAuthError('invalid_grant', 'refresh token issued to another client');
+	}
+	if (row.registered && !input.secretChecked) {
+		throw new OAuthError('invalid_client', 'this client authenticates with its secret');
+	}
+
 	// A rotated token presented again means two parties hold the grant's tokens.
 	const replayed = async () => {
 		await revokeGrant(db, {
@@ -327,12 +337,6 @@ export async function refresh(
 		// party.
 		if (!row.usedAt && (await siblingSpent(db, row))) throw await forked();
 		throw new OAuthError('invalid_grant', 'refresh token expired');
-	}
-	if (row.clientIdUrl !== input.clientIdUrl) {
-		throw new OAuthError('invalid_grant', 'refresh token issued to another client');
-	}
-	if (row.registered && !input.secretChecked) {
-		throw new OAuthError('invalid_client', 'this client authenticates with its secret');
 	}
 	if (input.resource !== undefined && row.resource !== input.resource) {
 		throw new OAuthError('invalid_grant', 'resource differs from the grant');
@@ -481,14 +485,30 @@ export async function verifyAccessToken(
 	};
 }
 
-export async function revokeByToken(db: Db, token: string, caller?: TokenCaller): Promise<void> {
+/** `provenClientId`: the registered client whose secret this request proved. */
+export async function revokeByToken(
+	db: Db,
+	token: string,
+	caller?: TokenCaller,
+	provenClientId: string | null = null
+): Promise<void> {
 	if (isPrincipalToken(token)) return revokePrincipalToken(db, token, caller);
 	const [row] = await db
-		.select({ grantId: oauthToken.grantId, staffId: oauthGrant.staffUserId })
+		.select({
+			grantId: oauthToken.grantId,
+			staffId: oauthGrant.staffUserId,
+			clientIdUrl: oauthClient.clientIdUrl,
+			registered: sql<boolean>`${oauthRegisteredClient.id} is not null`
+		})
 		.from(oauthToken)
 		.innerJoin(oauthGrant, eq(oauthGrant.id, oauthToken.grantId))
+		.innerJoin(oauthClient, eq(oauthClient.id, oauthGrant.clientId))
+		.leftJoin(oauthRegisteredClient, eq(oauthRegisteredClient.clientId, oauthClient.id))
 		.where(eq(oauthToken.tokenHash, tokenDigest(token)));
 	if (row) {
+		if (row.registered && row.clientIdUrl !== provenClientId) {
+			throw new OAuthError('invalid_client', 'this client authenticates with its secret');
+		}
 		await revokeGrant(db, {
 			grantId: row.grantId,
 			byStaffId: row.staffId,

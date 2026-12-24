@@ -110,17 +110,18 @@ async function codeFor(clientId: string, overrides: Record<string, string> = {})
 	return { code: code!, staffId, request };
 }
 
-let address = 0;
-
-async function token(
+async function post(
+	path: 'token' | 'revoke',
 	form: Record<string, string>,
 	headers: Record<string, string> = {},
-	// An address of its own, so the cases do not share a secret-guessing allowance.
-	ip = `198.51.100.${(address = (address % 250) + 1)}`
-) {
-	const { POST } = await import('../../src/routes/auth/oauth/token/+server');
-	const url = new URL(`${BASE}/auth/oauth/token`);
-	const response = await POST({
+	ip = '198.51.100.1'
+): Promise<Response> {
+	const { POST } =
+		path === 'token'
+			? await import('../../src/routes/auth/oauth/token/+server')
+			: await import('../../src/routes/auth/oauth/revoke/+server');
+	const url = new URL(`${BASE}/auth/oauth/${path}`);
+	return POST({
 		url,
 		request: new Request(url, {
 			method: 'POST',
@@ -134,6 +135,14 @@ async function token(
 		setHeaders: () => {},
 		getClientAddress: () => ip
 	} as unknown as RequestEvent as never);
+}
+
+async function token(
+	form: Record<string, string>,
+	headers: Record<string, string> = {},
+	ip?: string
+) {
+	const response = await post('token', form, headers, ip);
 	return {
 		status: response.status,
 		challenge: response.headers.get('www-authenticate'),
@@ -383,6 +392,86 @@ describe('a registered client at the token endpoint', () => {
 			expect(wrong.status).toBe(401);
 		}
 		expect((await token(exchange(code), basic(clientId, secret), shared)).status).toBe(200);
+	});
+
+	it('is not disconnected by a spent code or refresh token sent without its secret', async () => {
+		const { clientId, secret } = await register();
+		const { code } = await codeFor(clientId);
+		const first = await token(exchange(code), basic(clientId, secret));
+		const second = await token(
+			{ grant_type: 'refresh_token', refresh_token: first.body.refresh_token! },
+			basic(clientId, secret)
+		);
+		const { db, schema } = await modules();
+		// Past the grace period, in which a second use is answered.
+		await db
+			.update(schema.oauthToken)
+			.set({ usedAt: new Date(Date.now() - 60_000) })
+			.where(
+				eq(
+					schema.oauthToken.tokenHash,
+					createHash('sha256').update(first.body.refresh_token!).digest('hex')
+				)
+			);
+
+		const other = { client_id: 'https://agent.example/client.json' };
+		expect(
+			await token({ ...exchange(code), ...other, code_verifier: 'x'.repeat(43) })
+		).toMatchObject({ status: 400, body: { error: 'invalid_grant' } });
+		const spent = { grant_type: 'refresh_token', refresh_token: first.body.refresh_token! };
+		expect(await token({ ...spent, ...other })).toMatchObject({
+			status: 400,
+			body: { error: 'invalid_grant' }
+		});
+		expect((await token({ ...spent, client_id: clientId, client_secret: 'wrong' })).status).toBe(
+			401
+		);
+
+		const renewed = await token(
+			{ grant_type: 'refresh_token', refresh_token: second.body.refresh_token! },
+			basic(clientId, secret)
+		);
+		expect(renewed.status).toBe(200);
+
+		expect((await token(spent, basic(clientId, secret))).status).toBe(400);
+		expect(
+			(
+				await token(
+					{ grant_type: 'refresh_token', refresh_token: renewed.body.refresh_token! },
+					basic(clientId, secret)
+				)
+			).status
+		).toBe(400);
+	});
+
+	it('is disconnected at the revoke endpoint only with its own secret', async () => {
+		const { clientId, secret } = await register();
+		const stranger = await register();
+		const { code } = await codeFor(clientId);
+		const { body } = await token(exchange(code), basic(clientId, secret));
+		const renew = (refreshToken: string) =>
+			token({ grant_type: 'refresh_token', refresh_token: refreshToken }, basic(clientId, secret));
+
+		for (const presented of [code, body.refresh_token!, body.access_token!]) {
+			expect((await post('revoke', { token: presented })).status).toBe(401);
+			expect(
+				(await post('revoke', { token: presented }, basic(clientId, `${secret}x`))).status
+			).toBe(401);
+			expect(
+				(await post('revoke', { token: presented }, basic(stranger.clientId, stranger.secret)))
+					.status
+			).toBe(401);
+		}
+		const renewed = await renew(body.refresh_token!);
+		expect(renewed.status).toBe(200);
+
+		const revoked = await post(
+			'revoke',
+			{ token: renewed.body.access_token! },
+			basic(clientId, secret)
+		);
+		expect(revoked.status).toBe(200);
+		expect((await renew(renewed.body.refresh_token!)).status).toBe(400);
 	});
 
 	it('refuses the earlier secret once it is replaced', async () => {

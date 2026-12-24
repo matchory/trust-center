@@ -209,7 +209,12 @@ describe('metadata', () => {
 		});
 		expect(body).toMatchObject({
 			grant_types_supported: ['authorization_code', 'refresh_token'],
-			token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post']
+			token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+			revocation_endpoint_auth_methods_supported: [
+				'none',
+				'client_secret_basic',
+				'client_secret_post'
+			]
 		});
 		expect(body).not.toHaveProperty('scopes_supported');
 		expect(body).not.toHaveProperty('token_endpoint_auth_signing_alg_values_supported');

@@ -11,12 +11,11 @@ import {
 	claimedClientId,
 	isRegisteredClientId
 } from '#lib/server/oauth/registered.ts';
+import { invalidClient, NO_STORE } from '#lib/server/oauth/responses.ts';
 import { exchangeCode, recordTokenRefusal, refresh } from '#lib/server/oauth/tokens.ts';
 import { authenticateClient } from '#lib/server/service-principals/client-auth.ts';
 import { grantedScopes, issuePrincipalToken } from '#lib/server/service-principals/tokens.ts';
 import type { RequestHandler } from './$types';
-
-const NO_STORE = { 'cache-control': 'no-store', pragma: 'no-cache' };
 
 function oauthError(code: string, description: string): Response {
 	return Response.json(
@@ -40,20 +39,6 @@ function unsupportedGrant(offered: { assertion: boolean; clientCredentials: bool
 	return oauthError(
 		'unsupported_grant_type',
 		`grant_type must be ${grants.slice(0, -1).join(', ')} or ${grants.at(-1)}`
-	);
-}
-
-/** RFC 6749 §5.2. No description, so the answer never says which client ids exist. */
-function invalidClient(usedBasic: boolean): Response {
-	return Response.json(
-		{ error: 'invalid_client' },
-		{
-			status: 401,
-			headers: {
-				...NO_STORE,
-				...(usedBasic ? { 'www-authenticate': 'Basic realm="trust-center"' } : {})
-			}
-		}
 	);
 }
 
@@ -221,7 +206,7 @@ export const POST: RequestHandler = async (event) => {
 			cause.code === 'invalid_client' &&
 			(registered || field('grant_type') === CLIENT_CREDENTIALS)
 		) {
-			return invalidClient(authorization !== null && /^basic /i.test(authorization));
+			return invalidClient(authorization);
 		}
 		return oauthError(cause.code, cause.description);
 	}

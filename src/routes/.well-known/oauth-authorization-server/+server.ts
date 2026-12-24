@@ -38,7 +38,9 @@ export const GET: RequestHandler = () => {
 							? ['none', 'client_secret_basic', 'client_secret_post']
 							: ['none']
 					}),
-			revocation_endpoint_auth_methods_supported: ['none'],
+			revocation_endpoint_auth_methods_supported: mcp.enabled
+				? ['none', 'client_secret_basic', 'client_secret_post']
+				: ['none'],
 			client_id_metadata_document_supported: true,
 			authorization_response_iss_parameter_supported: true
 		},
