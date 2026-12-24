@@ -14,9 +14,9 @@ import {
 	answerCategory,
 	answerFrameworkRef,
 	answerOutcome,
-	answerTranslation,
 	answerVariant
 } from '../../src/lib/server/db/schema';
+import { setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 
@@ -52,7 +52,7 @@ async function addAnswer(
 		.returning({ id: answer.id });
 	answers.push(row!.id);
 	for (const [locale, value] of Object.entries(text)) {
-		await db.insert(answerTranslation).values({ answerId: row!.id, locale, ...value });
+		await setAnswerTranslation(db, row!.id, locale, value);
 	}
 	return row!.id;
 }

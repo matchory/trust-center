@@ -289,20 +289,16 @@ describe('answer category operations', () => {
 
 describe('the FAQ heading', () => {
 	it("follows the reader's locale", async () => {
-		const { db, schema } = await opsModules();
+		const { db } = await opsModules();
 		const id = await people.person();
 		const created = await newCategory(inConsole(id), {
 			de: { name: 'Sicherheit' },
 			en: { name: 'Security' }
 		});
 		const answerId = await addAnswer(created.id);
-		await db.insert(schema.answerTranslation).values({
-			answerId,
-			locale: 'de',
-			question: 'Frage?',
-			answer: 'Antwort.'
-		});
-		const { listPublicAnswers } = await import('../../src/lib/server/content/answers');
+		const { listPublicAnswers, setAnswerTranslation } =
+			await import('../../src/lib/server/content/answers');
+		await setAnswerTranslation(db, answerId, 'de', { question: 'Frage?', answer: 'Antwort.' });
 
 		const english = await listPublicAnswers(db, { locale: 'en', defaultLocale: 'de' });
 		expect(english.find((group) => group.slug === created.slug)?.name).toBe('Security');

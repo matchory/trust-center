@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { answer, answerTranslation } from '../../src/lib/server/db/schema';
+import { answer } from '../../src/lib/server/db/schema';
+import { setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { cleanupAccess, seedAccess, signInAs, type AccessSeed } from '../helpers/access';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 
@@ -47,14 +48,12 @@ test.beforeAll(async () => {
 			.values({ slug: `answer-tiers-${key}-${randomUUID().slice(0, 8)}`, categoryId, ...shape })
 			.returning({ id: answer.id, slug: answer.slug });
 		slugs[key] = row!.slug;
-		await db.insert(answerTranslation).values(
-			(['en', 'de'] as const).map((locale) => ({
-				answerId: row!.id,
-				locale,
+		for (const locale of ['en', 'de']) {
+			await setAnswerTranslation(db, row!.id, locale, {
 				question: `Is the ${WORDS[key]} control in place?`,
 				answer: `The ${WORDS[key]} control is in place.`
-			}))
-		);
+			});
+		}
 	}
 
 	access = await seedAccess(db, { ready: 1, waiting: 0 });

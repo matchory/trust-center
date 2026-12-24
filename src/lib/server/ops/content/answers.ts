@@ -832,7 +832,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 			.where(and(eq(answerGap.locale, input.locale), eq(answerGap.normalized, normalized)));
 		if (input.question.length > VARIANT_QUESTION_MAX) return none;
 		const canonical = await ctx.db
-			.select({ question: answerTranslation.question })
+			.select({ normalized: answerTranslation.normalized })
 			.from(answerTranslation)
 			.where(
 				and(
@@ -840,7 +840,7 @@ export const recordAnswerOutcomeOp = defineOperation({
 					eq(answerTranslation.locale, input.locale)
 				)
 			);
-		if (canonical.some((row) => normalizeQuestion(row.question) === normalized)) return none;
+		if (canonical.some((row) => row.normalized === normalized)) return none;
 		// At the cap the outcome still counts; only the phrasing is not kept.
 		if ((await countAnswerVariants(ctx.db, input.answerId)) >= VARIANTS_MAX) return none;
 		const variantAdded = await addAnswerVariant(ctx.db, {
@@ -1076,10 +1076,10 @@ export const importAnswersOp = defineOperation({
 
 		const known = new Map<string, string>();
 		const canonical = await ctx.db
-			.select({ answerId: answerTranslation.answerId, question: answerTranslation.question })
+			.select({ answerId: answerTranslation.answerId, normalized: answerTranslation.normalized })
 			.from(answerTranslation)
 			.where(eq(answerTranslation.locale, input.locale));
-		for (const row of canonical) known.set(normalizeQuestion(row.question), row.answerId);
+		for (const row of canonical) known.set(row.normalized, row.answerId);
 		const variants = await ctx.db
 			.select({ answerId: answerVariant.answerId, normalized: answerVariant.normalized })
 			.from(answerVariant)
