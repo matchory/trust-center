@@ -99,7 +99,7 @@ export const POST: RequestHandler = async (event) => {
 	const registered = claimed !== null && isRegisteredClientId(claimed);
 	// Before the code or token is looked at, so a wrong secret learns nothing about either.
 	const secretChecked = async () => {
-		if (registered) await authenticateRegisteredClient(getDb(), { ...secretClient, ip: caller.ip });
+		if (registered) await authenticateRegisteredClient(getDb(), secretClient);
 		return registered;
 	};
 

@@ -4,8 +4,6 @@ import { recordEvent } from '../audit';
 import { newSecret, safeEqual, tokenDigest } from '../crypto/token';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant, oauthRegisteredClient, staffUser } from '../db/schema';
-import { limiterAddress } from '../http/client-ip';
-import { consumeRateLimit, rateLimitKey, refundRateLimit } from '../ratelimit';
 import { parseBasic } from '../service-principals/client-auth';
 import { OAuthError } from './errors';
 import { revokeGrant } from './grants';
@@ -15,9 +13,6 @@ const SECRET_PREFIX = 'tcs_';
 
 export const REGISTERED_NAME_MAX = 80;
 export const REGISTERED_REDIRECT_MAX = 512;
-
-const AUTH_LIMIT = 10;
-const AUTH_WINDOW_S = 300;
 
 /** A metadata document's client id is an https URL, so the two kinds cannot be confused. */
 export function isRegisteredClientId(clientId: string): boolean {
@@ -280,7 +275,6 @@ export interface PresentedClient {
 	clientId: string | null;
 	authorization: string | null;
 	clientSecret: string | null;
-	ip?: string;
 }
 
 /**
@@ -300,6 +294,8 @@ function refuse(description: string): never {
 	throw new OAuthError('invalid_client', description);
 }
 
+// Not rate-limited: a secret is random and long, and a count would let a stranger behind the same
+// address, such as another customer of the agent's vendor, lock the client out.
 export async function authenticateRegisteredClient(
 	db: Db,
 	input: PresentedClient
@@ -313,16 +309,6 @@ export async function authenticateRegisteredClient(
 	}
 	const clientId = basic ? basic.clientId : input.clientId;
 	const secret = basic ? basic.secret : input.clientSecret;
-
-	// By address only: the client id is in every authorization URL, so a count on it would let
-	// anyone who has seen one lock the client out.
-	const attempts = {
-		key: rateLimitKey('rc-auth:ip', limiterAddress(input.ip ?? null)),
-		windowSeconds: AUTH_WINDOW_S
-	};
-	if (!(await consumeRateLimit(db, { ...attempts, limit: AUTH_LIMIT })).allowed) {
-		refuse('throttled');
-	}
 
 	if (basic === null) refuse('malformed client authentication');
 	if (!clientId || !secret) refuse('no client secret');
@@ -338,6 +324,5 @@ export async function authenticateRegisteredClient(
 	// Compared even for an unknown client, so the answer takes as long either way.
 	const matches = safeEqual(tokenDigest(secret), row?.secretHash ?? tokenDigest(''));
 	if (!row?.secretHash || !matches) refuse('wrong client secret');
-	await refundRateLimit(db, { ...attempts, cost: 1 });
 	return clientId;
 }

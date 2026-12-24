@@ -374,15 +374,15 @@ describe('a registered client at the token endpoint', () => {
 		expect(named(url, basic('tcagent_a', 'x').authorization)).toBe('tcagent_a');
 	});
 
-	it('throttles the address that guesses, and nobody else', async () => {
+	it('is not locked out by wrong secrets, not even from its own address', async () => {
 		const { clientId, secret } = await register();
 		const { code } = await codeFor(clientId);
-		const guesser = '203.0.113.22';
-		for (let guess = 0; guess < 10; guess++) {
-			await token(exchange(code), basic(clientId, `${secret}${guess}`), guesser);
+		const shared = '203.0.113.22';
+		for (let guess = 0; guess < 11; guess++) {
+			const wrong = await token(exchange(code), basic(clientId, `${secret}${guess}`), shared);
+			expect(wrong.status).toBe(401);
 		}
-		expect((await token(exchange(code), basic(clientId, secret), guesser)).status).toBe(401);
-		expect((await token(exchange(code), basic(clientId, secret))).status).toBe(200);
+		expect((await token(exchange(code), basic(clientId, secret), shared)).status).toBe(200);
 	});
 
 	it('refuses the earlier secret once it is replaced', async () => {

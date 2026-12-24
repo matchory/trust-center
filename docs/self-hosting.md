@@ -2526,10 +2526,9 @@ under **Clients with a secret** on the Agents page, which is there while
   the earlier one at once; there is one secret at a time.
 - The agent presents the secret at `/auth/oauth/token` on every exchange and
   refresh, as HTTP Basic or in the form body (`client_secret_basic`,
-  `client_secret_post`). An address that presents ten wrong secrets in five
-  minutes is refused until they have passed; correct ones do not count. PKCE
-  is not required of such a client, but a challenge it sends is held to; it
-  may omit `resource`, and it connects to `<BASE_URL>/mcp` only, never to the
+  `client_secret_post`). Wrong secrets are not counted, so nobody can lock a
+  client out by sending them. PKCE is not required of such a client, but a
+  challenge it sends is held to; it may omit `resource`, and it connects to `<BASE_URL>/mcp` only, never to the
   JSON API.
 - Nothing else changes: each person approves their own connection on the
   consent page, the agent acts as that person, and the connection appears
