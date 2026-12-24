@@ -438,6 +438,83 @@ it.each(['document_categories', 'answer_categories'])(
 	}
 );
 
+it('a control group keeps its default-locale name while it holds a published control', async () => {
+	const mods = await modules();
+	const kind = kindOf('control_groups');
+	const empty = await make('control_groups');
+	await remove(kind, inConsole(), empty.id, empty.updatedAt, 'de');
+	expect((await stateOf(kind, empty.id)).locales).toEqual(['en']);
+
+	const item = await make('control_groups');
+	await kind.publish(mods, item.id);
+	const { version } = await stateOf(kind, item.id);
+	for (const actor of [inConsole(), agent(), principal('content:publish')]) {
+		expect(await caught(remove(kind, actor, item.id, version, 'de'))).toMatchObject({
+			code: 'precondition',
+			field: 'locale'
+		});
+	}
+	expect((await stateOf(kind, item.id)).locales).toEqual(['de', 'en']);
+});
+
+it('a control group shown only under another locale’s name keeps that name', async () => {
+	const mods = await modules();
+	const { listPublicControlGroups } = await import('../../src/lib/server/content/controls');
+	const kind = kindOf('control_groups');
+	const item = await make('control_groups', ['en']);
+	await kind.publish(mods, item.id);
+	const [held] = await mods.db
+		.select({ id: mods.schema.control.id })
+		.from(mods.schema.control)
+		.where(eq(mods.schema.control.groupId, item.id));
+	await mods.db
+		.insert(mods.schema.controlTranslation)
+		.values({ controlId: held!.id, locale: 'en', title: 'MFA' });
+	const listed = async () =>
+		(await listPublicControlGroups(mods.db, { locale: 'en', defaultLocale: 'de' })).some(
+			(group) => group.id === item.id
+		);
+	expect(await listed()).toBe(true);
+
+	const { version } = await stateOf(kind, item.id);
+	for (const actor of [inConsole(), agent(), principal('content:publish')]) {
+		expect(await caught(remove(kind, actor, item.id, version, 'en'))).toMatchObject({
+			code: 'precondition',
+			field: 'locale',
+			locale: 'en'
+		});
+	}
+	expect(await listed()).toBe(true);
+	expect(await caught(remove(kind, inConsole(), item.id, version, 'de'))).toMatchObject({
+		code: 'not_found'
+	});
+
+	const named = await run('control_groups.update', inConsole(), {
+		id: item.id,
+		expectedUpdatedAt: version,
+		translations: { de: kind.required }
+	});
+	await remove(kind, inConsole(), item.id, named.updatedAt, 'en');
+	expect((await stateOf(kind, item.id)).locales).toEqual(['de']);
+});
+
+it.each(['document_categories', 'answer_categories'])(
+	'%s named before the default locale changed keep the name they have',
+	async (plural) => {
+		const { db, schema } = await modules();
+		const kind = kindOf(plural);
+		const item = await make(plural);
+		const texts = schema[kind.texts as 'documentCategoryTranslation'];
+		await db.delete(texts).where(and(eq(texts.categoryId, item.id), eq(texts.locale, 'de')));
+		expect(await caught(remove(kind, inConsole(), item.id, item.updatedAt, 'en'))).toMatchObject({
+			code: 'precondition',
+			field: 'locale',
+			locale: 'en'
+		});
+		expect((await stateOf(kind, item.id)).locales).toEqual(['en']);
+	}
+);
+
 it('removing an answer’s text undoes its review, as changing it does', async () => {
 	const { db, schema } = await modules();
 	const item = await make('answers');

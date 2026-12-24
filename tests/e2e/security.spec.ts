@@ -542,13 +542,14 @@ test('no page reports a CSP violation, in the portal or the console', async ({ p
 	}
 
 	await signInAsAdmin(page);
-	for (const path of [
-		'/de/admin',
-		'/de/admin/controls',
-		'/de/admin/documents',
-		'/de/admin/settings/branding'
-	]) {
+	const charted = ['/de/admin', '/de/admin/audit', '/de/admin/insights'];
+	const plain = ['/de/admin/controls', '/de/admin/documents', '/de/admin/settings/branding'];
+	for (const path of [...charted, ...plain]) {
 		await gotoAdmin(page, path);
+		if (charted.includes(path)) {
+			await page.locator('.lc-tooltip-rect').last().hover();
+			await expect(page.locator('.lc-tooltip-root')).toBeVisible();
+		}
 		expect(await violations(), `${path} must report no CSP violation`).toEqual([]);
 	}
 });

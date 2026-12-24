@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
+
+vi.mock('../../src/lib/server/content/thumbnail', async (original) => {
+	const actual = await original<typeof import('../../src/lib/server/content/thumbnail')>();
+	return { ...actual, renderPdfThumbnail: vi.fn(actual.renderPdfThumbnail) };
+});
 
 let storageDir: string;
 const people = trackPeople();
@@ -153,7 +158,7 @@ describe('document file operations', () => {
 			sizeBytes: bytes.length,
 			pageCount: 2
 		});
-		expect(await storedObjects()).toBe(before + 1);
+		expect(await storedObjects()).toBe(before + 2);
 
 		const { db, schema } = await opsModules();
 		const [row] = await db
@@ -233,7 +238,7 @@ describe('document file operations', () => {
 			via: 'console'
 		});
 		expect(confirmed.outcome).toBe('confirmed');
-		expect(await storedObjects()).toBe(before + 1);
+		expect(await storedObjects()).toBe(before + 2);
 		const [file] = await db
 			.select({ id: schema.documentFile.id })
 			.from(schema.documentFile)
@@ -571,6 +576,111 @@ describe('document file operations', () => {
 		).toHaveLength(0);
 	});
 
+	it('upload_file stores the first page as a thumbnail, and delete_file removes it with the file', async () => {
+		const id = await people.person();
+		const created = await newDocument(inConsole(id));
+		const { fileId } = (await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+
+		const { db, schema } = await opsModules();
+		const [row] = await db
+			.select({ key: schema.documentFile.thumbnailKey })
+			.from(schema.documentFile)
+			.where(eq(schema.documentFile.id, fileId));
+		const image = await readFile(join(storageDir, row!.key!));
+		expect(image.subarray(8, 12).toString()).toBe('WEBP');
+
+		const { getDocumentForAdmin } = await import('../../src/lib/server/content/documents');
+		expect((await getDocumentForAdmin(db, created.id))!.files).toMatchObject([
+			{ id: fileId, hasThumbnail: true }
+		]);
+
+		await run('documents.delete_file', inConsole(id), { documentId: created.id, fileId });
+		expect(await stored(row!.key!)).toBe(false);
+	});
+
+	it('upload_file does not hold the document’s row while it draws', async () => {
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const { db, schema } = await opsModules();
+		const { renderPdfThumbnail } = await import('../../src/lib/server/content/thumbnail');
+		const locked: string[] = [];
+		vi.mocked(renderPdfThumbnail).mockImplementationOnce(async () => {
+			const rows = await db
+				.select({ id: schema.document.id })
+				.from(schema.document)
+				.where(eq(schema.document.id, created.id))
+				.for('update', { noWait: true });
+			locked.push(...rows.map((row) => row.id));
+			return null;
+		});
+
+		await run('documents.upload_file', agent, {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		});
+		expect(locked).toEqual([created.id]);
+	});
+
+	it('upload_file keeps the document when the store refuses its thumbnail', async () => {
+		const id = await people.person();
+		const created = await newDocument(inConsole(id));
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const storage = getStorage();
+		const put = storage.put.bind(storage);
+		const refusing = vi.spyOn(storage, 'put').mockImplementation(async (key, data) => {
+			if (Buffer.from(data.subarray(0, 4)).toString() === 'RIFF') throw new Error('503');
+			return put(key, data);
+		});
+		try {
+			const { fileId } = (await run('documents.upload_file', inConsole(id), {
+				documentId: created.id,
+				locale: 'de',
+				filename: 'a.pdf',
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			})) as { fileId: string };
+			expect(refusing).toHaveBeenCalledTimes(2);
+			expect(await stored(await storageKeyOf(fileId))).toBe(true);
+
+			const { db } = await opsModules();
+			const { getDocumentForAdmin } = await import('../../src/lib/server/content/documents');
+			expect((await getDocumentForAdmin(db, created.id))!.files).toMatchObject([
+				{ id: fileId, hasThumbnail: false }
+			]);
+		} finally {
+			refusing.mockRestore();
+		}
+	});
+
+	it('deleting a document removes its files’ thumbnails', async () => {
+		const id = await people.person();
+		const created = await newDocument(inConsole(id));
+		await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		});
+		const before = await storedObjects();
+		await run('documents.delete', inConsole(id), { id: created.id });
+		expect(await storedObjects()).toBe(before - 2);
+	});
+
 	it('delete_file removes the row and the object; a file of another document is not_found', async () => {
 		const id = await people.person();
 		const agent = await people.agentOf(id);
@@ -596,7 +706,7 @@ describe('document file operations', () => {
 		expect(
 			await run('documents.delete_file', agent, { documentId: created.id, fileId: uploaded.fileId })
 		).toEqual({ deleted: true });
-		expect(await storedObjects()).toBe(before - 1);
+		expect(await storedObjects()).toBe(before - 2);
 		const [event] = await events('document_file.deleted', uploaded.fileId);
 		expect(event).toMatchObject({
 			actorId: id,
@@ -645,7 +755,7 @@ describe('document file operations', () => {
 			via: 'console'
 		});
 		expect(confirmed.outcome).toBe('confirmed');
-		expect(await storedObjects()).toBe(before - 1);
+		expect(await storedObjects()).toBe(before - 2);
 		const [event] = await events('document_file.deleted', uploaded.fileId);
 		expect(event!.meta).toMatchObject({ documentId: created.id, confirmedVia: 'console' });
 	});

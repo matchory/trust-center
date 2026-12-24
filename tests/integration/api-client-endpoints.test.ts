@@ -238,8 +238,7 @@ it('a static secret is no client secret, and a client secret no bearer', async (
 				clientId: principal!.clientId,
 				clientSecret: client.secret,
 				clientAssertionType: null,
-				clientAssertion: null,
-				ip: '203.0.113.9'
+				clientAssertion: null
 			},
 			{ issuer: 'https://trust.example.com' }
 		)

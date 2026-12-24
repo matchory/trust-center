@@ -39,6 +39,44 @@ test('an admin reads the audit log and narrows it by action', async ({ page }) =
 	await expect(page.locator('table')).toHaveCount(0);
 });
 
+test('the chart counts the events over time, and a bar narrows the log to its day', async ({
+	page
+}) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/audit');
+
+	const chart = page.getByTestId('audit-frequency');
+	await expect(chart.locator('.lc-bar')).toHaveCount(30);
+
+	await chart.locator('.lc-tooltip-rect').last().click();
+
+	const today = new Date().toISOString().slice(0, 10);
+	await expect(page).toHaveURL(new RegExp(`[?&]from=${today}&to=${today}`));
+	await expect(chart.locator('.lc-bar')).toHaveCount(24);
+	await expect(page.getByTestId('audit-filter-from')).toHaveValue(today);
+
+	// The filter knows days only: an hour offers nothing to select.
+	await expect(page.getByText('Ereignisse im Zeitverlauf').first()).toBeVisible();
+	await expect(page.getByText('Wählen Sie einen Balken')).toHaveCount(0);
+	const url = page.url();
+	await chart.locator('.lc-tooltip-rect').first().click();
+	await expect(page).toHaveURL(url);
+});
+
+test('a bar at the edge of the range stays inside it', async ({ page }) => {
+	await signInAsAdmin(page);
+	const now = new Date();
+	const day = (back: number) =>
+		new Date(now.getTime() - back * 86_400_000).toISOString().slice(0, 10);
+	await gotoAdmin(page, `/de/admin/audit?from=${day(120)}`);
+
+	const chart = page.getByTestId('audit-frequency');
+	await expect(page.getByText('Wählen Sie einen Balken')).toBeVisible();
+	await chart.locator('.lc-tooltip-rect').last().click();
+
+	await expect(page.getByTestId('audit-filter-to')).toHaveValue(day(0));
+});
+
 test('the log pages forward again, and the newest page offers no Newer', async ({ page }) => {
 	// Under a filter of its own: an event takes its `seq` at insert but shows at commit, so another
 	// worker's could land between two cursors.
@@ -172,7 +210,7 @@ test('the subject column reads as a sentence, in single-line rows', async ({ pag
 	await expect(subject).toContainText('meldete sich an');
 
 	// Between one line (up to 34px, by platform font) and a wrapped one (48px).
-	const row = page.locator('tbody tr').first();
+	const row = page.locator('tbody tr[data-testid^="audit-"]').first();
 	const box = await row.boundingBox();
 	expect(box!.height).toBeLessThan(40);
 });
@@ -199,7 +237,7 @@ test('an event made through an agent names the agent beside the person', async (
 
 	await signInAsAdmin(page);
 	await gotoAdmin(page, `/en/admin/audit?action=${action}`);
-	const row = page.locator('tbody tr').first();
+	const row = page.locator('tbody tr[data-testid^="audit-"]').first();
 	await expect(row).toContainText('through agent claude.ai');
 	await expect(row.getByTestId(/^audit-subject-/)).toContainText('(claude.ai)');
 	await expect(row.getByTestId(/^audit-subject-/)).toContainText('the agent of');

@@ -1,18 +1,20 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const EVENT = 'sveltekit:shutdown';
-const before = process.listenerCount(EVENT);
+const before = process.listeners(EVENT as never);
+
+beforeEach(() => vi.resetModules());
 
 afterEach(() => {
-	const holder = globalThis as Record<symbol, Map<string, () => void> | undefined>;
-	for (const handler of holder[Symbol.for('trust-center.shutdown-handlers')]?.values() ?? []) {
-		process.off(EVENT, handler);
+	for (const listener of process.listeners(EVENT as never)) {
+		if (!before.includes(listener)) process.off(EVENT, listener as () => void);
 	}
-	delete holder[Symbol.for('trust-center.shutdown-handlers')];
+	delete (globalThis as Record<symbol, unknown>)[Symbol.for('trust-center.shutdown-handlers')];
+	vi.restoreAllMocks();
 });
 
 describe('onShutdown', () => {
-	it('keeps one listener per name across fresh evaluations, running the latest', async () => {
+	it('keeps one handler per name across fresh evaluations, running the latest', async () => {
 		const first = vi.fn();
 		const second = vi.fn();
 
@@ -20,17 +22,35 @@ describe('onShutdown', () => {
 		vi.resetModules();
 		(await import('../../src/lib/server/shutdown')).onShutdown('jobs', second);
 
-		expect(process.listenerCount(EVENT)).toBe(before + 1);
+		expect(process.listenerCount(EVENT)).toBe(before.length + 1);
 		process.emit(EVENT as never);
+		await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
 		expect(first).not.toHaveBeenCalled();
-		expect(second).toHaveBeenCalledTimes(1);
 	});
 
-	it('keeps handlers of different names side by side', async () => {
+	it('runs the last registered first, each after the one before has finished', async () => {
 		const { onShutdown } = await import('../../src/lib/server/shutdown');
-		onShutdown('jobs', () => {});
-		onShutdown('telemetry', () => {});
+		const order: string[] = [];
+		onShutdown('database', () => void order.push('database'));
+		onShutdown('jobs', async () => {
+			order.push('jobs begin');
+			await new Promise((resolve) => setTimeout(resolve, 5));
+			order.push('jobs end');
+		});
 
-		expect(process.listenerCount(EVENT)).toBe(before + 2);
+		process.emit(EVENT as never);
+		await vi.waitFor(() => expect(order).toEqual(['jobs begin', 'jobs end', 'database']));
+	});
+
+	it('runs the rest when one fails, and logs it', async () => {
+		const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const { onShutdown } = await import('../../src/lib/server/shutdown');
+		const close = vi.fn();
+		onShutdown('database', close);
+		onShutdown('telemetry', () => Promise.reject(new Error('collector unreachable')));
+
+		process.emit(EVENT as never);
+		await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+		expect(errors).toHaveBeenCalledWith(expect.stringContaining('collector unreachable'));
 	});
 });

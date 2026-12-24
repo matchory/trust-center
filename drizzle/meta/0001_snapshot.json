@@ -1,5 +1,5 @@
 {
-  "id": "0e8b158e-d290-42b9-baa1-68c93bbde2b5",
+  "id": "396c8125-5f4a-44e1-92e3-2eec24ff044f",
   "prevId": "c63c56d9-4640-442b-8604-19175449b90e",
   "version": "7",
   "dialect": "postgresql",
@@ -820,6 +820,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "thumbnail_key": {
+          "name": "thumbnail_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "sha256": {
           "name": "sha256",
@@ -4055,75 +4061,6 @@
           ]
         }
       },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.access_request_question": {
-      "name": "access_request_question",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "request_id": {
-          "name": "request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "asked_at": {
-          "name": "asked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "access_request_question_request_idx": {
-          "name": "access_request_question_request_idx",
-          "columns": [
-            {
-              "expression": "request_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "access_request_question_request_id_access_request_id_fk": {
-          "name": "access_request_question_request_id_access_request_id_fk",
-          "tableFrom": "access_request_question",
-          "tableTo": "access_request",
-          "columnsFrom": [
-            "request_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

@@ -57,8 +57,8 @@ interface Removal<T extends Versioned, O extends z.ZodType> {
 	auditName: (db: Db, id: string) => Promise<string | null | undefined>;
 	touch: (db: Db, id: string) => Promise<unknown>;
 	shape: (ctx: OpContext, id: string) => Promise<z.infer<O>>;
-	/** Throws for a locale whose text the type cannot be without. */
-	refuse?: (locale: string) => void;
+	/** Throws for a locale whose text the row cannot be without. */
+	refuse?: (ctx: OpContext, id: string, locale: string) => void | Promise<void>;
 }
 
 /** `current` runs every check `run` does, so nobody is asked to confirm what would be refused. */
@@ -80,7 +80,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 		output: spec.output,
 		current: async (ctx, input) => {
 			const row = await locked(ctx, input);
-			spec.refuse?.(input.locale);
+			await spec.refuse?.(ctx, input.id, input.locale);
 			await requireStored(ctx.db, spec.owner, input.id, input.locale);
 			return {
 				updatedAt: row.updatedAt,
@@ -100,7 +100,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
 			await locked(ctx, input);
-			spec.refuse?.(input.locale);
+			await spec.refuse?.(ctx, input.id, input.locale);
 			const name = (await spec.auditName(ctx.db, input.id)) ?? undefined;
 			if (!(await deleteTranslation(ctx.db, spec.owner, input.id, input.locale))) {
 				throw new OpError('not_found');

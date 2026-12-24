@@ -98,9 +98,22 @@ export function categoryOperations(kind: CategoryKind) {
 	const readNames = (translations: Record<string, Record<string, string>>) =>
 		readTranslationInput(translations, translated);
 
+	async function holdsPublished(db: Db, id: string): Promise<boolean> {
+		const [held] = await db
+			.select({ id: kind.holds.column })
+			.from(kind.holds.column.table)
+			.where(and(eq(kind.holds.column, id), kind.review.published))
+			.limit(1);
+		return !!held;
+	}
+
 	async function writeNames(db: Db, id: string, values: ReturnType<typeof readNames>) {
 		const { defaultLocale } = getConfig();
-		if (kind.requireDefaultName && !values.has(defaultLocale)) {
+		if (
+			kind.requireDefaultName &&
+			!values.has(defaultLocale) &&
+			!(defaultLocale in (await namesOf(db, store.key, store.translations.name, id)))
+		) {
 			throw new OpError('invalid', {
 				field: 'name',
 				locale: defaultLocale,
@@ -116,7 +129,7 @@ export function categoryOperations(kind: CategoryKind) {
 	}
 
 	const skipped = kind.requireDefaultName
-		? 'A name in the default locale is required; a locale with an empty name is skipped'
+		? 'A name in the default locale is required unless one is stored; a locale with an empty name is skipped'
 		: 'A locale with an empty name is skipped';
 
 	const list = defineOperation({
@@ -181,13 +194,12 @@ export function categoryOperations(kind: CategoryKind) {
 				.where(eq(store.table.id, input.id));
 			if (!row) return null;
 			await readTranslationChange(ctx.db, input, translated);
-			const [held] = await ctx.db
-				.select({ id: kind.holds.column })
-				.from(kind.holds.column.table)
-				.where(and(eq(kind.holds.column, input.id), kind.review.published))
-				.limit(1);
 			const names = await namesOf(ctx.db, store.key, store.translations.name, input.id);
-			return { ...row, published: !!held, label: named(names, ctx.locale, row.slug) };
+			return {
+				...row,
+				published: await holdsPublished(ctx.db, input.id),
+				label: named(names, ctx.locale, row.slug)
+			};
 		},
 		review: {
 			type: kind.review.type,
@@ -332,21 +344,18 @@ export function categoryOperations(kind: CategoryKind) {
 		summary: `${removalSummary(
 			`a ${kind.noun}'s name${kind.description ? ' and description' : ''}`,
 			`On a ${kind.short} that holds published ${kind.holds.word} it`
-		)}${kind.requireDefaultName ? ' The name in the default locale cannot be removed.' : ''}`,
+		)} ${
+			kind.requireDefaultName
+				? 'A removal that leaves no name in the default locale is refused.'
+				: `While the ${kind.short} holds published ${kind.holds.word}, a removal that leaves no name in the default locale is refused: the portal shows a ${kind.short} only under a name in the reader's locale or the default one.`
+		}`,
 		role: 'approver',
 		table: store.table,
 		owner: store.key,
 		action: kind.type,
 		subjectType: kind.type,
 		output: shape,
-		published: async (ctx, row) => {
-			const [held] = await ctx.db
-				.select({ id: kind.holds.column })
-				.from(kind.holds.column.table)
-				.where(and(eq(kind.holds.column, row.id), kind.review.published))
-				.limit(1);
-			return !!held;
-		},
+		published: (ctx, row) => holdsPublished(ctx.db, row.id),
 		label: async (ctx, row) =>
 			named(
 				await namesOf(ctx.db, store.key, store.translations.name, row.id),
@@ -358,15 +367,20 @@ export function categoryOperations(kind: CategoryKind) {
 			auditName(await namesOf(db, store.key, store.translations.name, id)),
 		touch: (db, id) => store.update(db, id, {}),
 		shape: (ctx, id) => adminShape(ctx.db, id),
-		...(kind.requireDefaultName && {
-			refuse: (locale: string) => {
-				if (locale !== getConfig().defaultLocale) return;
-				throw new OpError('precondition', {
-					field: 'locale',
-					detail: 'a name in the default locale is required'
-				});
-			}
-		})
+		refuse: async (ctx, id, locale) => {
+			const { defaultLocale } = getConfig();
+			const names = await namesOf(ctx.db, store.key, store.translations.name, id);
+			if (!(locale in names)) return;
+			if (locale !== defaultLocale && defaultLocale in names) return;
+			if (!kind.requireDefaultName && !(await holdsPublished(ctx.db, id))) return;
+			throw new OpError('precondition', {
+				field: 'locale',
+				locale,
+				detail: kind.requireDefaultName
+					? 'a name in the default locale is required'
+					: `the ${kind.short} holds published ${kind.holds.word} and would have no name in the default locale`
+			});
+		}
 	});
 
 	return { list, create, update, reorder, removeTranslation, delete: remove };

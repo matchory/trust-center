@@ -29,9 +29,10 @@
 
 {#snippet requesterCell(row: Row)}
 	<IdentityCell
-		primary={row.email}
-		secondary={row.name}
+		primary={row.name || row.email}
+		secondary={row.name ? row.email : null}
 		name={row.name}
+		email={row.email}
 		href={localizePath(`/admin/grants/${row.id}`, data.locale)}
 	/>
 {/snippet}
@@ -144,7 +145,7 @@
 			key: 'requester',
 			header: m.admin_requester(),
 			cell: requesterCell,
-			sortValue: (row) => row.email
+			sortValue: (row) => row.name || row.email
 		},
 		{
 			key: 'company',

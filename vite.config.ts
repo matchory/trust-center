@@ -36,10 +36,16 @@ function messagesWithoutSourceMaps(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
-	// Node can import neither when Vite externalizes them: lucide ships raw `.svelte` files, and the
-	// drag-and-drop package's subpaths are directories without an `exports` map.
+	// Node can import none of them when Vite externalizes them: lucide and LayerChart ship raw
+	// `.svelte` files, and the drag-and-drop package's subpaths are directories without an `exports`
+	// map.
 	ssr: {
-		noExternal: ['@lucide/svelte', '@atlaskit/pragmatic-drag-and-drop']
+		noExternal: [
+			'@lucide/svelte',
+			'@atlaskit/pragmatic-drag-and-drop',
+			'layerchart',
+			/^@layerstack\//
+		]
 	},
 	plugins: [
 		announcerWithoutInlineStyle(),
