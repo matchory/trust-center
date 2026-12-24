@@ -346,8 +346,8 @@ export function categoryOperations(kind: CategoryKind) {
 			`On a ${kind.short} that holds published ${kind.holds.word} it`
 		)} ${
 			kind.requireDefaultName
-				? 'The name in the default locale cannot be removed.'
-				: `The name in the default locale cannot be removed while the ${kind.short} holds published ${kind.holds.word}: the portal shows a ${kind.short} only under a name in the reader's locale or the default one.`
+				? 'A removal that leaves no name in the default locale is refused.'
+				: `While the ${kind.short} holds published ${kind.holds.word}, a removal that leaves no name in the default locale is refused: the portal shows a ${kind.short} only under a name in the reader's locale or the default one.`
 		}`,
 		role: 'approver',
 		table: store.table,
@@ -368,13 +368,17 @@ export function categoryOperations(kind: CategoryKind) {
 		touch: (db, id) => store.update(db, id, {}),
 		shape: (ctx, id) => adminShape(ctx.db, id),
 		refuse: async (ctx, id, locale) => {
-			if (locale !== getConfig().defaultLocale) return;
+			const { defaultLocale } = getConfig();
+			const names = await namesOf(ctx.db, store.key, store.translations.name, id);
+			if (!(locale in names)) return;
+			if (locale !== defaultLocale && defaultLocale in names) return;
 			if (!kind.requireDefaultName && !(await holdsPublished(ctx.db, id))) return;
 			throw new OpError('precondition', {
 				field: 'locale',
+				locale,
 				detail: kind.requireDefaultName
 					? 'a name in the default locale is required'
-					: `the ${kind.short} holds published ${kind.holds.word}`
+					: `the ${kind.short} holds published ${kind.holds.word} and would have no name in the default locale`
 			});
 		}
 	});

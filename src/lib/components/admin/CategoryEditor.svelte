@@ -102,7 +102,7 @@
 					<Field
 						label={m.admin_name()}
 						errorTestId="error-{testId}-name"
-						error={form?.field === 'locale' && code === defaultLocale
+						error={form?.field === 'locale' && form.locale === code
 							? keptNameSentence
 							: form?.field === 'name' && (form?.locale ?? defaultLocale) === code
 								? form?.message

@@ -488,7 +488,7 @@
 	"admin_categories": "Categories",
 	"admin_category": "Category",
 	"admin_category_name_required": "Please enter a name in {language}.",
-	"admin_category_default_name_kept": "The name in the default language cannot be removed.",
+	"admin_category_default_name_kept": "This name cannot be removed: a category needs a name in the default language.",
 	"admin_control_group_default_name_kept": "This name stays while the group holds published controls: without a name in the default language, the portal stops showing the group and its controls wherever the group has no name in the reader’s language.",
 	"admin_category_name_latin": "Use at least one Latin letter or digit in the {language} name.",
 	"admin_category_name_retry": "Somebody else has just created something with the same name. Please try again.",
