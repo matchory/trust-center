@@ -92,6 +92,18 @@ describe('llms.txt', () => {
 		expect(render({ branding: parseBranding({}) })).toMatch(/^# Trust Center\n/);
 	});
 
+	it('opens with the operator’s heading and lead, in the language they were written for', () => {
+		const branding = parseBranding({
+			organizationName: 'Nordwind',
+			homeTitle: { en: 'Security at Nordwind' },
+			homeLead: { en: 'How we protect shipments.' }
+		});
+		expect(render({ branding })).toMatch(
+			/^# Security at Nordwind\n\n> How we protect shipments\.\n/
+		);
+		expect(render({ branding, locale: 'de' })).toMatch(/^# Nordwind Trust Center\n/);
+	});
+
 	it('offers a download for a public document and only the request form for a gated one', () => {
 		const body = render(
 			withDocuments(doc({}), doc({ id: 'doc-2', slug: 'pentest', title: 'Pentest', tier: 'nda' }))

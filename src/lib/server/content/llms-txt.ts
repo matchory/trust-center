@@ -109,9 +109,10 @@ export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string
 	const blocks: Root['children'] = [
 		heading(
 			1,
-			branding.organizationName === DEFAULT_ORGANIZATION_NAME
-				? m.portal_home_title_we()
-				: m.portal_home_title({ organisation: branding.organizationName })
+			branding.homeTitle[locale] ??
+				(branding.organizationName === DEFAULT_ORGANIZATION_NAME
+					? m.portal_home_title_we()
+					: m.portal_home_title({ organisation: branding.organizationName }))
 		),
 		{
 			type: 'blockquote',
