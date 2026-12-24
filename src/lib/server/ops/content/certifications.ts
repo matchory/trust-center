@@ -10,6 +10,7 @@ import {
 	listCertificationsForAdmin,
 	reorderCertifications,
 	setCertificationTranslation,
+	touchCertification,
 	updateCertification,
 	type AdminCertification
 } from '../../content/certifications';
@@ -326,7 +327,7 @@ export const setCertificationTranslations = defineOperation({
 	run: async (ctx, input) => {
 		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
 		await writeTranslations(ctx.db, input.id, values);
-		await updateCertification(ctx.db, input.id, {});
+		await touchCertification(ctx.db, input.id);
 		await recordEvent(ctx.db, {
 			action: translationAction('certification'),
 			...audited(ctx, input.id),
@@ -466,7 +467,7 @@ export const deleteCertificationTranslationOp = deleteTranslationOperation({
 	label: (_ctx, row) => quoted(row.framework, row.slug),
 	item: m.pending_item_certification_published,
 	auditName: frameworkOf,
-	touch: (db, id) => updateCertification(db, id, {}),
+	touch: touchCertification,
 	shape: (ctx, id) => adminShape(ctx.db, id)
 });
 

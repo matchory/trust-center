@@ -55,7 +55,7 @@ export async function portalLastUpdated(
 			.innerJoin(document, eq(documentFile.documentId, document.id))
 			.where(and(portalDocument(), eq(documentFile.isCurrent, true))),
 		db
-			.select({ at: max(certification.updatedAt) })
+			.select({ at: max(certification.contentChangedAt) })
 			.from(certification)
 			.where(and(publishedCertification(), readableCertification)),
 		db

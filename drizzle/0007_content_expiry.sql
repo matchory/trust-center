@@ -10,5 +10,7 @@ CREATE TABLE "expiry_reminder" (
 --> statement-breakpoint
 ALTER TABLE "document" ADD COLUMN "owner_staff_id" uuid;--> statement-breakpoint
 ALTER TABLE "certification" ADD COLUMN "owner_staff_id" uuid;--> statement-breakpoint
+ALTER TABLE "certification" ADD COLUMN "content_changed_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
 ALTER TABLE "document" ADD CONSTRAINT "document_owner_staff_id_staff_user_id_fk" FOREIGN KEY ("owner_staff_id") REFERENCES "public"."staff_user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "certification" ADD CONSTRAINT "certification_owner_staff_id_staff_user_id_fk" FOREIGN KEY ("owner_staff_id") REFERENCES "public"."staff_user"("id") ON DELETE set null ON UPDATE no action;
+ALTER TABLE "certification" ADD CONSTRAINT "certification_owner_staff_id_staff_user_id_fk" FOREIGN KEY ("owner_staff_id") REFERENCES "public"."staff_user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+UPDATE "certification" SET "content_changed_at" = "updated_at";

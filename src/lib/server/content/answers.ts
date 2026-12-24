@@ -12,6 +12,7 @@ import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { contentDate } from './content-date';
 import { toLf } from '../http/read-form';
 import {
 	answer,
@@ -559,15 +560,6 @@ export async function updateAnswer(
 	}>
 ): Promise<boolean> {
 	const now = new Date();
-	const visible = (
-		[
-			[answer.published, input.published],
-			[answer.tier, input.tier],
-			[answer.categoryId, input.categoryId]
-		] as const
-	)
-		.filter(([, value]) => value !== undefined)
-		.map(([column, value]) => sql`${column} IS DISTINCT FROM ${sql.param(value, column)}`);
 	const changed = await db
 		.update(answer)
 		.set({
@@ -576,9 +568,11 @@ export async function updateAnswer(
 			...(input.categoryId !== undefined && {
 				position: positionAfterMove(answer.position, answer.categoryId, input.categoryId)
 			}),
-			...(visible.length > 0 && {
-				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, answer.contentChangedAt)} ELSE ${answer.contentChangedAt} END`
-			})
+			contentChangedAt: contentDate(answer.contentChangedAt, now, [
+				[answer.published, input.published],
+				[answer.tier, input.tier],
+				[answer.categoryId, input.categoryId]
+			])
 		})
 		.where(eq(answer.id, id))
 		.returning({ id: answer.id });
