@@ -8,6 +8,8 @@
 	"scripts": {
 		"dev": "node --env-file-if-exists=.env node_modules/vite/bin/vite.js dev",
 		"dev:up": "docker compose -f compose.dev.yaml up -d --wait --build",
+		"dev:seed": "node --env-file-if-exists=.env tools/sample/seed.mjs",
+		"dev:seed:token": "node --env-file-if-exists=.env tools/sample/token.mjs",
 		"dev:down": "docker compose -f compose.dev.yaml down",
 		"build": "vite build",
 		"preview": "node --env-file-if-exists=.env node_modules/vite/bin/vite.js preview",

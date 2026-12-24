@@ -6,14 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Setup: `cp .env.example .env`, then `pnpm dev:up` (Postgres, Mailpit, dev OIDC provider), `pnpm install`, `pnpm db:migrate`, `pnpm dev`.
 
-| Command                                | Notes                                                                             |
-| -------------------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm lint` / `pnpm format`            | prettier + eslint                                                                 |
-| `pnpm check`                           | compiles Paraglide messages, then `svelte-check`                                  |
-| `pnpm test:unit`                       | Node environment, no database, `tests/unit/**`                                    |
-| `pnpm test:integration`                | Testcontainers Postgres, `tests/integration/**`                                   |
-| `pnpm test:e2e`                        | Playwright against the built adapter-node server (`build/index.js`)               |
-| `pnpm db:generate` / `pnpm db:migrate` | drizzle-kit; there is no `push` script, and none should be added (see Migrations) |
+| Command                                | Notes                                                                                                                                                 |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint` / `pnpm format`            | prettier + eslint                                                                                                                                     |
+| `pnpm check`                           | compiles Paraglide messages, then `svelte-check`                                                                                                      |
+| `pnpm test:unit`                       | Node environment, no database, `tests/unit/**`                                                                                                        |
+| `pnpm test:integration`                | Testcontainers Postgres, `tests/integration/**`                                                                                                       |
+| `pnpm test:e2e`                        | Playwright against the built adapter-node server (`build/index.js`)                                                                                   |
+| `pnpm db:generate` / `pnpm db:migrate` | drizzle-kit; there is no `push` script, and none should be added (see Migrations)                                                                     |
+| `pnpm dev:seed`                        | sample content through `/api/v2` on a running instance; needs `SAMPLE_TOKEN` from `pnpm dev:seed:token` (the `phone-preview` skill has the whole run) |
 
 Running one test:
 
