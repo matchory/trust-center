@@ -49,10 +49,7 @@ afterAll(async () => {
 			.where(inArray(servicePrincipalCredential.principalId, principals));
 		await db.delete(servicePrincipal).where(inArray(servicePrincipal.id, principals));
 	}
-	const keys = [
-		...clientIds.map((id) => rateLimitKey('sp-auth:client', id)),
-		...ips.map((ip) => rateLimitKey('sp-auth:ip', ip))
-	];
+	const keys = ips.map((ip) => rateLimitKey('sp-auth:ip', ip));
 	if (keys.length > 0) await db.delete(rateLimit).where(inArray(rateLimit.key, keys));
 	if (clientIds.length > 0) {
 		await db.delete(oauthAssertionJti).where(inArray(oauthAssertionJti.issuer, clientIds));
@@ -419,27 +416,15 @@ describe('private_key_jwt', () => {
 });
 
 describe('throttle', () => {
-	it('lets the right secret through after nine wrong ones', async () => {
+	it('does not lock a client out by wrong secrets sent from other addresses', async () => {
 		const p = await withSecret();
-		for (let i = 0; i < 9; i++) {
+		for (let i = 0; i < 11; i++) {
 			expect(await refusal({ ...none, clientId: p.clientId, clientSecret: 'wrong' })).toBe(
 				'invalid_client'
 			);
 		}
 		const result = await auth({ ...none, clientId: p.clientId, clientSecret: p.secret });
 		expect(result.credentialId).toBe(p.credentialId);
-	});
-
-	it('refuses the right secret after ten wrong ones', async () => {
-		const p = await withSecret();
-		for (let i = 0; i < 10; i++) {
-			expect(await refusal({ ...none, clientId: p.clientId, clientSecret: 'wrong' })).toBe(
-				'invalid_client'
-			);
-		}
-		expect(await refusal({ ...none, clientId: p.clientId, clientSecret: p.secret })).toBe(
-			'invalid_client'
-		);
 	});
 
 	it('refunds a success, so successes alone are never throttled', async () => {

@@ -103,14 +103,6 @@ function methodOf(input: ClientAuthInput): Method {
 	return { kind: 'key', claimedIss, assertion };
 }
 
-/** All are spent even when one refuses, so an address cannot dodge its own count. */
-async function consume(db: Db, keys: string[]): Promise<void> {
-	const results = await Promise.all(
-		keys.map((key) => consumeRateLimit(db, { key, limit: LIMIT, windowSeconds: WINDOW_S }))
-	);
-	if (results.some((result) => !result.allowed)) refuse('throttled');
-}
-
 export async function authenticateClient(
 	db: Db,
 	input: ClientAuthInput,
@@ -120,15 +112,12 @@ export async function authenticateClient(
 	const method = methodOf(input);
 
 	const claimed = method.kind === 'secret' ? method.clientId : method.claimedIss;
-	// Secrets only: signatures cannot be guessed, and anyone could lock out a client whose id they
-	// know.
-	const keys: string[] = [];
-	if (method.kind === 'secret' && claimed !== null && claimed !== '') {
-		keys.push(rateLimitKey('sp-auth:client', claimed));
-	}
-	// Always counted, or an assertion from an unreadable address would be throttled by nothing.
-	keys.push(rateLimitKey('sp-auth:ip', limiterAddress(input.ip ?? null)));
-	await consume(db, keys);
+	// By address only: with a count on the client id, anyone who knows it could lock the client out.
+	const attempts = {
+		key: rateLimitKey('sp-auth:ip', limiterAddress(input.ip ?? null)),
+		windowSeconds: WINDOW_S
+	};
+	if (!(await consumeRateLimit(db, { ...attempts, limit: LIMIT })).allowed) refuse('throttled');
 
 	if (method.kind === 'secret' && method.secret === null) refuse('malformed client secret');
 	if (method.kind === 'key' && method.assertion === null) refuse('malformed client assertion');
@@ -169,9 +158,7 @@ export async function authenticateClient(
 			? matchSecret(method.secret!, credentials)
 			: await verifyAssertion(db, method.assertion!, claimed, credentials, opts.issuer, now);
 
-	await Promise.all(
-		keys.map((key) => refundRateLimit(db, { key, windowSeconds: WINDOW_S, cost: 1 }))
-	);
+	await refundRateLimit(db, { ...attempts, cost: 1 });
 	await db
 		.update(servicePrincipalCredential)
 		.set({ lastUsedAt: sql`now()` })

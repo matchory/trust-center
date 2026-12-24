@@ -541,7 +541,6 @@ describe('/auth/oauth/token: client credentials', () => {
 		}
 		const keys = [
 			rateLimitKey('sp-auth:ip', ADDRESS),
-			...clientIds.map((id) => rateLimitKey('sp-auth:client', id)),
 			...principals.map((id) => rateLimitKey('sp-issue:principal', id))
 		];
 		await db.delete(schema.rateLimit).where(inArray(schema.rateLimit.key, keys));
