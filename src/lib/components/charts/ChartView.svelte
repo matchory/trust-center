@@ -8,7 +8,6 @@
 		figures,
 		csv = null,
 		how = null,
-		described = false,
 		toggle = true,
 		'data-testid': testId,
 		children
@@ -19,8 +18,6 @@
 		csv?: string | null;
 		/** What the chart counts, in a sentence or two. */
 		how?: string | null;
-		/** The chart carries its own table for screen readers. */
-		described?: boolean;
 		/** False where what is drawn is a table already. */
 		toggle?: boolean;
 		'data-testid': string;
@@ -36,7 +33,6 @@
 		<FigureTable {label} {figures} visible data-testid="{testId}-table" />
 	{:else}
 		{@render children()}
-		{#if !described}<FigureTable {label} {figures} />{/if}
 	{/if}
 
 	<div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-ink-muted">

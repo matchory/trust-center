@@ -319,7 +319,7 @@ export const insightsGrants = defineOperation({
 	name: 'insights.grants',
 	title: 'Read grants over time',
 	summary:
-		'Grants that began, and grants that were revoked or lapsed, per day, week or month. By document, every grant that covers it today.' +
+		'Grants whose access began, and those that were revoked or lapsed after it did, per day, week or month. One that waits for an agreement has not begun. By document, every grant that covers it today.' +
 		SPAN,
 	...read,
 	input: scopeInput,

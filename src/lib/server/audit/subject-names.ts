@@ -113,15 +113,21 @@ function empty(ids: Set<string>): boolean {
 	return ids.size === 0;
 }
 
-async function probeStaff(db: Db, ids: Set<string>): Promise<AuditNames> {
-	if (empty(ids)) return {};
+export async function staffNames(db: Db, ids: Iterable<string>): Promise<Map<string, string>> {
+	const wanted = [...new Set(ids)];
+	if (wanted.length === 0) return new Map();
 
 	const rows = await db
-		.select({ id: staffUser.id, email: staffUser.email })
+		.select({ id: staffUser.id, name: staffUser.name })
 		.from(staffUser)
-		.where(inArray(staffUser.id, [...ids]));
+		.where(inArray(staffUser.id, wanted));
 
-	return Object.fromEntries(rows.map((row) => [`staff:${row.id}`, named(row.email)]));
+	return new Map(rows.map((row) => [row.id, row.name]));
+}
+
+async function probeStaff(db: Db, ids: Set<string>): Promise<AuditNames> {
+	const names = await staffNames(db, ids);
+	return Object.fromEntries([...names].map(([id, name]) => [`staff:${id}`, named(name)]));
 }
 
 async function probePrincipals(db: Db, ids: Set<string>): Promise<AuditNames> {

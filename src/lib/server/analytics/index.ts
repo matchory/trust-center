@@ -21,7 +21,7 @@ import {
 	requester
 } from '../db/schema';
 import { closedByErasure } from '../access/erasure';
-import { grantCoversDocument } from '../access/grants';
+import { grantCoversDocument, grantStartedAt } from '../access/grants';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
@@ -530,7 +530,7 @@ export async function arrivals(db: Db, scope: InsightScope): Promise<number[][]>
 	return grid;
 }
 
-/** Grants that began and grants that were revoked or lapsed, per bucket of the scope. */
+/** Grants whose access began, and those of them that were revoked or lapsed, per bucket. */
 export async function grantFlow(db: Db, scope: InsightScope, now = new Date()) {
 	// Revoked wins: a revoked grant's `expires_at` is a day it never reached.
 	const endedAt = sql`coalesce(${accessGrant.revokedAt}, ${accessGrant.expiresAt})`;
@@ -538,15 +538,16 @@ export async function grantFlow(db: Db, scope: InsightScope, now = new Date()) {
 
 	const [started, ended] = await Promise.all([
 		db
-			.select({ bucket: bucketOf(accessGrant.grantedAt, scope), count: sql<number>`count(*)::int` })
+			.select({ bucket: bucketOf(grantStartedAt, scope), count: sql<number>`count(*)::int` })
 			.from(accessGrant)
-			.where(and(within(accessGrant.grantedAt, scope), kept))
+			.where(and(within(grantStartedAt, scope), kept))
 			.groupBy(sql`1`),
 		db
 			.select({ bucket: bucketOf(endedAt, scope), count: sql<number>`count(*)::int` })
 			.from(accessGrant)
 			.where(
 				and(
+					sql`${grantStartedAt} IS NOT NULL`,
 					sql`${endedAt} >= ${instant(scope.since)}`,
 					// An expiry still ahead has not ended anything.
 					sql`${endedAt} < ${instant(scope.bounded && scope.until < now ? scope.until : now)}`,

@@ -157,14 +157,14 @@ beforeAll(async () => {
 	await download(other, 'public', p);
 	await download(doc, 'public', null);
 
-	const grant = async (values: { revokedAt?: Date }) => {
+	const grant = async (values: Partial<typeof schema.accessGrant.$inferInsert>) => {
 		const [row] = await db
 			.insert(schema.accessGrant)
 			.values({
 				requesterId: p,
 				termDays: 3650,
-				grantedAt: at('2021-03-03T08:00:00Z'),
-				expiresAt: at('2031-03-03T08:00:00Z'),
+				grantedAt: at('2021-03-02T08:00:00Z'),
+				expiresAt: at('2031-03-01T08:00:00Z'),
 				...values
 			})
 			.returning({ id: schema.accessGrant.id });
@@ -172,6 +172,12 @@ beforeAll(async () => {
 	};
 	const tiered = await grant({ revokedAt: at('2021-03-04T08:00:00Z') });
 	const named = await grant({});
+	// Its agreement was never accepted: it neither began nor ended.
+	await grant({
+		expiresAt: null,
+		acceptanceDueAt: at('2021-03-10T08:00:00Z'),
+		revokedAt: at('2021-03-04T09:00:00Z')
+	});
 	await db.insert(schema.accessGrantTier).values({ grantId: tiered, tier: 'nda' });
 	await db.insert(schema.accessGrantDocument).values({ grantId: named, documentId: other });
 
@@ -294,9 +300,10 @@ describe('a week of one company, in UTC', () => {
 		});
 	});
 
-	it('counts grants where they began and where they were revoked', async () => {
+	it('counts grants where their access began and where they were revoked, and none that never began', async () => {
 		const { buckets } = await read<{ buckets: Series[] }>('grants', mine);
 		expect(days(buckets)).toMatchObject({
+			'2021-03-02': { started: 0, ended: 0 },
 			'2021-03-03': { started: 2, ended: 0 },
 			'2021-03-04': { started: 0, ended: 1 }
 		});

@@ -14,7 +14,8 @@ export function text(params: URLSearchParams, key: string): string {
 }
 
 function day(value: string, endOfDay: boolean): Date | undefined {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+	// Postgres has no year 0.
+	if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
 	const date = new Date(`${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`);
 	return Number.isNaN(date.getTime()) ? undefined : date;
 }

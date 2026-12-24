@@ -25,7 +25,7 @@ import { slugField } from '../../slug';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -51,6 +51,7 @@ import {
 	withIsoUpdatedAt,
 	listed
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const subprocessorAdmin = z.object({
 	id: z.string(),
@@ -360,7 +361,7 @@ export const updateSubprocessorOp = defineOperation({
 export const setSubprocessorTranslations = defineOperation({
 	name: 'subprocessors.set_translations',
 	title: 'Set subprocessor translations',
-	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${NOT_REMOVABLE} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
+	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${notRemovable('subprocessors')} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -638,6 +639,27 @@ export const reorderSubprocessorsOp = defineOperation({
 	}
 });
 
+export const deleteSubprocessorTranslationOp = deleteTranslationOperation({
+	name: 'subprocessors.delete_translation',
+	title: 'Remove subprocessor translation',
+	summary: removalSummary(
+		"a subprocessor's purpose and data categories",
+		'On a published subprocessor it'
+	),
+	role: 'approver',
+	table: subprocessor,
+	owner: subprocessorTranslation.subprocessorId,
+	action: 'subprocessor',
+	subjectType: 'subprocessor',
+	output: subprocessorAdmin,
+	published: (_ctx, row) => row.published,
+	label: (_ctx, row) => quoted(row.name, row.slug),
+	item: m.pending_item_subprocessor_published,
+	auditName: nameOf,
+	touch: (db, id) => updateSubprocessor(db, id, {}),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
 export const SUBPROCESSOR_OPERATIONS = [
 	listSubprocessors,
 	getSubprocessor,
@@ -645,6 +667,7 @@ export const SUBPROCESSOR_OPERATIONS = [
 	updateSubprocessorOp,
 	reorderSubprocessorsOp,
 	setSubprocessorTranslations,
+	deleteSubprocessorTranslationOp,
 	setSubprocessorLogoOp,
 	deleteSubprocessorOp
 ];

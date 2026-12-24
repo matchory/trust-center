@@ -40,17 +40,27 @@ export function bucketLabel(
 	return format(date);
 }
 
-/** The first and last UTC day of a bucket, as `YYYY-MM-DD`. */
-export function bucketDays(start: string, unit: BucketUnit): { from: string; to: string } {
-	const date = new Date(start);
-	return { from: utcDay(date), to: utcDay(lastInstant(date, unit)) };
+/** The first and last UTC day of a bucket that `range` holds, as `YYYY-MM-DD`. */
+export function bucketDays(
+	start: string,
+	unit: BucketUnit,
+	range: { from: Date; to: Date }
+): { from: string; to: string } {
+	const first = new Date(start);
+	const last = lastInstant(first, unit);
+	return {
+		from: utcDay(first < range.from ? range.from : first),
+		to: utcDay(last > range.to ? range.to : last)
+	};
 }
+
+export const TICK_SPACING = 80;
 
 /** The axes and tooltip every chart over time buckets has; `named` turns a chart's x value into its label. */
 export function timeChartProps<X>(locale: string, named: (x: X, form: 'axis' | 'full') => string) {
 	const count = (value: number) => formatCount(Math.abs(value), locale);
 	return {
-		xAxis: { format: (x: X) => named(x, 'axis'), tickSpacing: 80 },
+		xAxis: { format: (x: X) => named(x, 'axis'), tickSpacing: TICK_SPACING },
 		// A small scale is ticked at halves, which no count is.
 		yAxis: { ticks: 3, format: (value: number) => (Number.isInteger(value) ? count(value) : '') },
 		tooltip: {

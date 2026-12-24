@@ -23,6 +23,7 @@
 	import { formatCount, formatDay, formatDuration, formatShare } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import {
+		dayIn,
 		DEFAULT_TIMEZONE,
 		DEFAULT_WINDOW,
 		drillParams,
@@ -99,15 +100,19 @@
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		goto(`${localizePath('/admin/requests', data.locale)}?${drillParams(narrowed, drill)}`);
 
+	// Calendar days of the timezone, each as its UTC midnight, as the buckets are.
+	let shown = $derived({
+		from: new Date(query.from ?? dayIn(new Date(data.period.from), timezone)),
+		to: new Date(query.to ?? dayIn(new Date(data.period.to), timezone))
+	});
+
 	// The audit log cannot tell a requester's company, so a download leads there only without one.
 	let downloadsListed = $derived(data.auditLog && !query.company && !query.label);
 	function toDownloads(only: { days?: { from: string; to: string }; documentId?: string }) {
 		const params = new URLSearchParams({ action: 'document.downloaded', since: data.period.from });
-		const later = (a: string, b: string | undefined) => (b !== undefined && b > a ? b : a);
-		const earlier = (a: string, b: string | undefined) => (b !== undefined && b < a ? b : a);
 		if (only.days) {
-			params.set('from', later(only.days.from, query.from));
-			params.set('to', earlier(only.days.to, query.to));
+			params.set('from', only.days.from);
+			params.set('to', only.days.to);
 		} else if (query.to) {
 			params.set('to', query.to);
 		}
@@ -412,7 +417,7 @@
 					csv: csv('downloads'),
 					how: m.admin_insights_how_downloads(),
 					onpick: downloadsListed
-						? (row) => toDownloads({ days: bucketDays(row.start, data.activity.unit) })
+						? (row) => toDownloads({ days: bucketDays(row.start, data.activity.unit, shown) })
 						: null
 				},
 				grants: { csv: csv('grants'), how: m.admin_insights_how_grants() }
@@ -587,7 +592,6 @@
 				csv={csv('companies')}
 				how={m.admin_insights_how_companies()}
 				toggle={false}
-				described
 				data-testid="view-companies"
 			>
 				<table class="w-full text-sm" data-testid="insights-companies">

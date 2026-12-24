@@ -85,7 +85,6 @@
 			figures={seriesFigures(rows, series, activity.unit, locale)}
 			csv={views[key].csv}
 			how={views[key].how}
-			described
 			data-testid="view-{key}"
 		>
 			{@render chart()}

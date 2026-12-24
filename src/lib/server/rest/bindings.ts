@@ -22,9 +22,13 @@ function collection(name: string, prefix: string, options: { get: boolean; delet
 	return bindings;
 }
 
+const removal = (name: string, prefix: string) =>
+	bind(`${name}.delete_translation`, 'DELETE', `${prefix}/{id}/translations/{locale}`);
+
 const translatable = (name: string, prefix: string, remove = true) => [
 	...collection(name, prefix, { get: true, delete: remove }),
-	bind(`${name}.set_translations`, 'PUT', `${prefix}/{id}/translations`)
+	bind(`${name}.set_translations`, 'PUT', `${prefix}/{id}/translations`),
+	removal(name, prefix)
 ];
 
 export const REST_BINDINGS: readonly RestBinding[] = [
@@ -42,12 +46,15 @@ export const REST_BINDINGS: readonly RestBinding[] = [
 	...translatable('answers', '/answers'),
 	...translatable('agreements', '/agreements', false),
 	...collection('control_groups', '/control-groups', { get: false, delete: true }),
+	removal('control_groups', '/control-groups'),
 	bind('control_groups.reorder', 'PUT', '/control-groups/order'),
 	bind('controls.reorder', 'PUT', '/control-groups/{groupId}/controls/order'),
 	...collection('document_categories', '/document-categories', { get: false, delete: true }),
+	removal('document_categories', '/document-categories'),
 	bind('document_categories.reorder', 'PUT', '/document-categories/order'),
 	bind('documents.reorder', 'PUT', '/document-categories/{categoryId}/documents/order'),
 	...collection('answer_categories', '/answer-categories', { get: false, delete: true }),
+	removal('answer_categories', '/answer-categories'),
 	bind('answer_categories.reorder', 'PUT', '/answer-categories/order'),
 	bind('answers.reorder', 'PUT', '/answer-categories/{categoryId}/answers/order'),
 
@@ -73,6 +80,7 @@ export const REST_BINDINGS: readonly RestBinding[] = [
 
 	bind('agreements.create_version', 'POST', '/agreements/{templateId}/versions'),
 	bind('agreements.set_body', 'PUT', '/agreement-versions/{versionId}/body'),
+	bind('agreements.delete_body', 'DELETE', '/agreement-versions/{versionId}/body/{locale}'),
 	bind('agreements.publish_version', 'POST', '/agreement-versions/{versionId}/publish'),
 	bind('agreements.retire_version', 'POST', '/agreement-versions/{versionId}/retire'),
 

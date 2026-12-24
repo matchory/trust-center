@@ -13,7 +13,7 @@ const ID = '2f0e7c6a-4b1d-4a53-9a0e-6c1f8d3b9a11';
 describe('REST bindings', () => {
 	it('every operation is bound exactly once or listed as not over HTTP', () => {
 		const operations = listOperations();
-		expect(operations).toHaveLength(99);
+		expect(operations).toHaveLength(111);
 		for (const op of operations) {
 			const bound = REST_BINDINGS.filter((binding) => binding.operation === op.name).length;
 			expect(bound + (NOT_OVER_HTTP.includes(op.name) ? 1 : 0), op.name).toBe(1);
@@ -96,6 +96,14 @@ describe('matchRoute', () => {
 		expect(matchRoute('DELETE', `/documents/${ID}/files/f1`)).toMatchObject({
 			binding: { operation: 'documents.delete_file' },
 			params: { documentId: ID, fileId: 'f1' }
+		});
+		expect(matchRoute('DELETE', `/control-groups/${ID}/translations/en`)).toMatchObject({
+			binding: { operation: 'control_groups.delete_translation' },
+			params: { id: ID, locale: 'en' }
+		});
+		expect(matchRoute('DELETE', `/agreement-versions/${ID}/body/de`)).toMatchObject({
+			binding: { operation: 'agreements.delete_body' },
+			params: { versionId: ID, locale: 'de' }
 		});
 	});
 });

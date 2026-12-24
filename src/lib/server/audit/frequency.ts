@@ -38,8 +38,9 @@ export async function eventFrequency(db: Db, match: AuditMatch, now = new Date()
 	const rows = await db
 		.select({ bucket: bucketOf(auditEvent.at, plan.unit), count: sql<number>`count(*)::int` })
 		.from(auditEvent)
-		.where(and(...matchConditions({ ...match, from: plan.from, to: plan.to })))
+		// Not `plan.to`: `now` is cut to the millisecond, and `at` holds microseconds.
+		.where(and(...matchConditions({ ...match, from: plan.from })))
 		.groupBy(sql`1`);
 
-	return { unit: plan.unit, buckets: fillBuckets(plan.starts, rows) };
+	return { unit: plan.unit, from: plan.from, to: plan.to, buckets: fillBuckets(plan.starts, rows) };
 }

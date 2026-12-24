@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { planFrequency } from '../../src/lib/server/audit/frequency';
 import { bucketDays } from '../../src/lib/components/charts/time';
+import { filterFrom } from '../../src/routes/(admin)/admin/audit/filter';
 import { bucketStart, nextBucket } from '../../src/lib/time-buckets';
 
 const at = (iso: string) => new Date(iso);
@@ -66,18 +67,29 @@ describe('planFrequency', () => {
 });
 
 describe('buckets', () => {
+	const wide = { from: at('2020-01-01T00:00:00.000Z'), to: at('2030-01-01T00:00:00.000Z') };
+
 	it('names the first and last day of a bucket', () => {
-		expect(bucketDays('2026-02-01T00:00:00.000Z', 'month')).toEqual({
+		expect(bucketDays('2026-02-01T00:00:00.000Z', 'month', wide)).toEqual({
 			from: '2026-02-01',
 			to: '2026-02-28'
 		});
-		expect(bucketDays('2026-12-28T00:00:00.000Z', 'week')).toEqual({
+		expect(bucketDays('2026-12-28T00:00:00.000Z', 'week', wide)).toEqual({
 			from: '2026-12-28',
 			to: '2027-01-03'
 		});
-		expect(bucketDays('2026-12-23T09:00:00.000Z', 'hour')).toEqual({
-			from: '2026-12-23',
-			to: '2026-12-23'
+	});
+
+	it('keeps an edge bucket inside the range it was counted in', () => {
+		const range = { from: at('2026-06-04T00:00:00.000Z'), to: at('2026-12-22T23:59:59.999Z') };
+
+		expect(bucketDays('2026-06-01T00:00:00.000Z', 'week', range)).toEqual({
+			from: '2026-06-04',
+			to: '2026-06-07'
+		});
+		expect(bucketDays('2026-12-21T00:00:00.000Z', 'week', range)).toEqual({
+			from: '2026-12-21',
+			to: '2026-12-22'
 		});
 	});
 
@@ -95,5 +107,14 @@ describe('buckets', () => {
 		expect(bucketStart(at('2026-12-27T18:00:00Z'), 'week').toISOString()).toBe(
 			'2026-12-21T00:00:00.000Z'
 		);
+	});
+});
+
+describe('the date fields', () => {
+	it('ignore a year Postgres does not have', () => {
+		const filter = filterFrom(new URLSearchParams({ from: '0000-01-01', to: '0001-01-31' }));
+
+		expect(filter.from).toBeUndefined();
+		expect(filter.to?.toISOString()).toBe('0001-01-31T23:59:59.999Z');
 	});
 });

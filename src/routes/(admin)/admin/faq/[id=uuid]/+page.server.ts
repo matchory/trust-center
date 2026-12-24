@@ -21,6 +21,7 @@ import {
 	changedIn,
 	formAction,
 	landOn,
+	removeTranslationAction,
 	saveAction,
 	textOrNull,
 	translationFailure,
@@ -31,6 +32,7 @@ import {
 import {
 	addAnswerVariantOp,
 	deleteAnswerOp,
+	deleteAnswerTranslationOp,
 	deleteAnswerVariantOp,
 	markAnswerReviewed,
 	setAnswerAutoSend,
@@ -151,6 +153,8 @@ function saveFailure(cause: OpError) {
 }
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteAnswerTranslationOp),
+
 	// Without JavaScript every part is posted, so each is also compared with what is stored: no event
 	// for an untouched part.
 	save: saveAction({

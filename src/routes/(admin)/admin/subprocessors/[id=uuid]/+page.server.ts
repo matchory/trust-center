@@ -11,6 +11,7 @@ import {
 	changedIn,
 	formAction,
 	landOn,
+	removeTranslationAction,
 	saveAction,
 	textOrNull,
 	translationFailure,
@@ -20,6 +21,7 @@ import {
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteSubprocessorOp,
+	deleteSubprocessorTranslationOp,
 	setSubprocessorTranslations,
 	updateSubprocessorOp
 } from '#lib/server/ops/content/subprocessors.ts';
@@ -67,6 +69,8 @@ const isMeta = (name: string) =>
 const isLogo = (name: string) => name === 'logoChange';
 
 export const actions: Actions = {
+	removeTranslation: removeTranslationAction(deleteSubprocessorTranslationOp),
+
 	save: saveAction({
 		steps: async (form, event) => {
 			const id = event.params.id!;

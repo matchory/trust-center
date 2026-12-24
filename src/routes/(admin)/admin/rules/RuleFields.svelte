@@ -60,7 +60,7 @@
 				type="checkbox"
 				name="tiers"
 				value={tier}
-				checked={(rule?.tiers ?? ['request']).includes(tier)}
+				defaultChecked={(rule?.tiers ?? ['request']).includes(tier)}
 			/>
 			{tierLabel(tier, 'list')}
 			{#if tier === 'nda'}

@@ -5,6 +5,7 @@
 	import ChartFrame from './ChartFrame.svelte';
 	import type { Mark } from './MarkKeys.svelte';
 	import { bandPadding, TONES } from './series';
+	import ValueTable from './ValueTable.svelte';
 
 	let {
 		columns,
@@ -78,3 +79,4 @@
 		}}
 	/>
 </ChartFrame>
+<ValueTable rows={columns} {locale} {label} />

@@ -2562,7 +2562,11 @@ library and report gaps, and no other tool is offered to it.
     subscribers to that kind may be emailed;
   - deleting an update that has a publication date, scheduled ones included;
   - publishing or retiring an agreement version, because requesters sign
-    whatever is in force.
+    whatever is in force;
+  - removing the texts of one language (`delete_translation`) from anything
+    published, from an agreement with a published version, or from a category
+    or control group that holds something published: readers of that language
+    then get another language's text, or none.
 
   A request to publish or withdraw, to change a document's tier or groups, or
   to date or re-kind an update, must change nothing else, so what the
@@ -2594,10 +2598,15 @@ library and report gaps, and no other tool is offered to it.
   holds for a change that waits as well: an agent that sends an out-of-date
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
-- **A translation can be changed, not removed.** A language left out of a call
-  is unchanged. One that has a translation and is sent with its required texts
-  empty is refused (reason `not_removable`), for agents, API clients and the
-  console alike.
+- **A translation is removed on purpose, never by emptying it.** A language
+  left out of a call is unchanged. One that has a translation and is sent with
+  its required texts empty is refused (reason `not_removable`), for agents,
+  API clients and the console alike. Removing one is a call of its own,
+  `<type>.delete_translation` with the language, and a button on the language's
+  tab in the console, behind a question; it cannot be undone. A document
+  category and an FAQ category keep their names in the default language. A
+  draft agreement version's text in one language is removed with
+  `agreements.delete_body`; a published version's text stays as it is.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
   through MCP, and `API_RATE_LIMIT_PER_MINUTE` through the JSON API; each message of an MCP batch sent in one
   request counts as one.
@@ -2615,7 +2624,7 @@ definitions:
 | `insights.funnel` | `GET /api/v2/insights/funnel` | Requests submitted, confirmed, approved, and followed by a download |
 | `insights.decisions` | `GET /api/v2/insights/decisions` | How long decisions took, and how many a rule or a person made |
 | `insights.arrivals` | `GET /api/v2/insights/arrivals` | Requests by weekday and hour |
-| `insights.grants` | `GET /api/v2/insights/grants` | Grants that began and that ended, per day, week or month |
+| `insights.grants` | `GET /api/v2/insights/grants` | Grants whose access began, and those that ended after it did, per day, week or month |
 | `insights.downloads` | `GET /api/v2/insights/downloads` | The documents downloaded most |
 | `insights.demand` | `GET /api/v2/insights/demand` | The documents requested most |
 | `insights.companies` | `GET /api/v2/insights/companies` | Requests and downloads per company domain |
@@ -2668,6 +2677,7 @@ itself.
   PUT    /api/v2/controls/{id}          update (every field, not a patch)
   DELETE /api/v2/controls/{id}          delete
   PUT    /api/v2/controls/{id}/translations
+  DELETE /api/v2/controls/{id}/translations/{locale}
   PUT    /api/v2/documents/{id}/status
   POST   /api/v2/answers/search
   GET    /api/v2/pending-actions/{id}

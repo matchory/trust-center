@@ -270,6 +270,31 @@ test('a download bar is no button for an approver, who cannot read the audit log
 	});
 });
 
+test('a chart also gives its figures as text', async ({ page }) => {
+	await signInAsApprover(page);
+	await gotoAdmin(page, '/en/admin/insights');
+
+	const funnel = page.getByRole('table', { name: 'From request to access' });
+	await expect(funnel.getByRole('row')).toHaveCount(4);
+	await expect(funnel.getByRole('row', { name: /^Submitted \d+$/ })).toBeAttached();
+});
+
+test.describe('east of UTC', () => {
+	test.use({ timezoneId: 'Pacific/Auckland' });
+
+	test('both activity charts name the same days', async ({ page }) => {
+		await signInAsApprover(page);
+		await gotoAdmin(page, '/en/admin');
+
+		const days = (chart: string) =>
+			page.getByTestId(chart).locator('.lc-axis-tick-label').filter({ hasText: /[a-z]/i });
+		await expect(days('activity-requests').first()).toBeVisible();
+		const named = await days('activity-requests').allTextContents();
+		expect(named.length).toBeGreaterThan(1);
+		await expect(days('activity-downloads')).toHaveText(named);
+	});
+});
+
 test('an admin sees the report link on a company page', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/companies/acme.example');

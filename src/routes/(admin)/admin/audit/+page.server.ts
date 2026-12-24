@@ -31,6 +31,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		...match,
 		from: match.since && (!match.from || match.since > match.from) ? match.since : match.from
 	});
+	// Until the load returns nothing else listens, and an unhandled rejection ends the process.
+	frequency.catch(() => {});
 	const rows = await queryEvents(db, filter);
 	const forward = filter.afterSeq !== undefined;
 	const page = forward ? rows.slice(-PAGE_SIZE) : rows.slice(0, PAGE_SIZE);

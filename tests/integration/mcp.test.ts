@@ -323,7 +323,8 @@ describe('/mcp', () => {
 		// By name: the server copies the definitions, so a wrong flag there would pass.
 		const isRead = (name: string) =>
 			/\.(list|get|search|list_gaps)$/.test(name) || name.startsWith('insights.');
-		const isDestructive = (name: string) => /\.(delete|delete_file|retire_version)$/.test(name);
+		const isDestructive = (name: string) =>
+			/\.(delete|delete_file|delete_translation|delete_body|retire_version)$/.test(name);
 
 		const { listOperations } = await import('../../src/lib/server/ops/index');
 		const { toolName } = await import('../../src/lib/server/mcp/server');

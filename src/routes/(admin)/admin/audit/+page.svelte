@@ -10,7 +10,6 @@
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import TimeColumns from '#lib/components/charts/TimeColumns.svelte';
 	import { bucketDays, bucketLabel } from '#lib/components/charts/time.ts';
-	import type { BucketUnit } from '#lib/time-buckets.ts';
 	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
 	import { auditSubjectSentence } from '#lib/admin/audit-subject.ts';
 	import { formatDateTime } from '#lib/format.ts';
@@ -45,9 +44,11 @@
 		].filter((note) => typeof note === 'string' && note !== '')
 	);
 
-	function showBucket(bucket: { start: string }, unit: BucketUnit) {
+	type Frequency = NonNullable<Awaited<PageData['frequency']>>;
+
+	function showBucket(bucket: { start: string }, { unit, from, to }: Frequency) {
 		const params = new URLSearchParams(page.url.search);
-		const days = bucketDays(bucket.start, unit);
+		const days = bucketDays(bucket.start, unit, { from, to });
 		params.set('from', days.from);
 		params.set('to', days.to);
 		// The chart's buckets are UTC's.
@@ -143,14 +144,24 @@
 {#await data.frequency then frequency}
 	{@const total = frequency?.buckets.reduce((sum, bucket) => sum + bucket.count, 0) ?? 0}
 	{#if frequency && total > 0}
+		{@const named = (date: Date) =>
+			bucketLabel(
+				date.toISOString(),
+				frequency.unit === 'hour' ? 'hour' : 'day',
+				data.locale,
+				'full'
+			)}
+		{@const range = m.admin_audit_frequency_range({
+			from: named(frequency.from),
+			to: named(frequency.to)
+		})}
+		<!-- The filter knows days only, so an hour has nothing to narrow to. -->
+		{@const picks = frequency.unit !== 'hour'}
 		<div class="mb-4">
 			<Panel
 				title={m.admin_audit_frequency_title()}
 				count={total}
-				description={m.admin_audit_frequency_range({
-					from: bucketLabel(frequency.buckets[0]!.start, frequency.unit, data.locale, 'full'),
-					to: bucketLabel(frequency.buckets.at(-1)!.start, frequency.unit, data.locale, 'full')
-				})}
+				description={picks ? `${range} ${m.admin_audit_frequency_pick()}` : range}
 			>
 				<TimeColumns
 					rows={frequency.buckets}
@@ -158,12 +169,14 @@
 					unit={frequency.unit}
 					locale={data.locale}
 					label={m.admin_audit_frequency_title()}
-					onpick={(bucket) => showBucket(bucket, frequency.unit)}
+					onpick={picks ? (bucket) => showBucket(bucket, frequency) : null}
 					data-testid="audit-frequency"
 				/>
 			</Panel>
 		</div>
 	{/if}
+{:catch}
+	<!-- Logged by the server; the log below stands without its chart. -->
 {/await}
 
 {#snippet atCell(row: Row)}

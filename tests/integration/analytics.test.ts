@@ -531,6 +531,33 @@ describe('grantFlow', () => {
 		expect(flow.buckets).toHaveLength(8);
 		expect(total(flow)).toEqual({ started: before.started + 2, ended: before.ended + 2 });
 	});
+
+	it('leaves out access that never began, and dates a held-up grant by its start', async () => {
+		const person = await seedRequester();
+		const DAY = 24 * 60 * 60 * 1000;
+		const before = await grantFlow(db, await win(30));
+
+		const waiting = await seedGrant(person);
+		const withdrawn = await seedGrant(person);
+		const accepted = await seedGrant(person);
+		const inert = { expiresAt: null, acceptanceDueAt: new Date(Date.now() + DAY) };
+		await db.update(accessGrant).set(inert).where(eq(accessGrant.id, waiting));
+		await db
+			.update(accessGrant)
+			.set({ ...inert, revokedAt: new Date() })
+			.where(eq(accessGrant.id, withdrawn));
+		await db
+			.update(accessGrant)
+			.set({ grantedAt: new Date(Date.now() - 10 * DAY) })
+			.where(eq(accessGrant.id, accepted));
+
+		const flow = await grantFlow(db, await win(30));
+		expect(total(flow)).toEqual({
+			started: total(before).started + 1,
+			ended: total(before).ended
+		});
+		expect(flow.buckets.at(-1)!.started).toBe(before.buckets.at(-1)!.started + 1);
+	});
 });
 
 describe('demand', () => {

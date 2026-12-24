@@ -10,7 +10,7 @@
 	import StatCard from '#lib/components/ui/StatCard.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
 	import { requestRowAction } from '#lib/admin/request-row.ts';
-	import { elapsedParts, formatDate } from '#lib/format.ts';
+	import { elapsedSentence, formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -31,12 +31,12 @@
 	let waitingAge = $derived.by(() => {
 		const oldest = data.tiles.waiting.oldestAt;
 		if (!oldest) return null;
-		const { days, hours, minutes } = elapsedParts(oldest);
-		if (days > 0) return m.admin_overview_waiting_oldest({ days, hours });
-		if (hours > 0) return m.admin_overview_waiting_oldest_hours({ hours });
-		return minutes > 0
-			? m.admin_overview_waiting_oldest_minutes({ minutes })
-			: m.admin_overview_waiting_oldest_moment();
+		return elapsedSentence(oldest, {
+			days: m.admin_overview_waiting_oldest,
+			hours: m.admin_overview_waiting_oldest_hours,
+			minutes: m.admin_overview_waiting_oldest_minutes,
+			moment: m.admin_overview_waiting_oldest_moment
+		});
 	});
 
 	let shown = $derived(data.attention.slice(0, 2));

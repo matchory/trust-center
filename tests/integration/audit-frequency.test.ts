@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { recordEvent } from '../../src/lib/server/audit';
 import { eventFrequency } from '../../src/lib/server/audit/frequency';
 import { createDb, type Db } from '../../src/lib/server/db';
+import { auditEvent } from '../../src/lib/server/db/schema';
 
 const total = (counted: { buckets: { count: number }[] }) =>
 	counted.buckets.reduce((sum, bucket) => sum + bucket.count, 0);
@@ -46,6 +48,24 @@ describe('eventFrequency', () => {
 			action: 'frequency.one'
 		}))!;
 		expect(total(one)).toBe(2);
+	});
+
+	it('counts an event of the current millisecond', async () => {
+		const subjectId = randomUUID();
+		await db.insert(auditEvent).values({
+			action: 'frequency.now',
+			actorType: 'system',
+			subjectType: 'frequency',
+			subjectId,
+			at: sql`'2026-12-20T10:00:00.123456Z'::timestamptz`
+		});
+
+		const counted = (await eventFrequency(
+			db,
+			{ subjectType: 'frequency', subjectId },
+			new Date('2026-12-20T10:00:00.123Z')
+		))!;
+		expect(total(counted)).toBe(1);
 	});
 
 	it('puts an hour of events in its own bucket when one day is asked for', async () => {

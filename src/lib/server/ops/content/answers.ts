@@ -26,6 +26,7 @@ import {
 	getAnswerForAdmin,
 	listAnswersForAdmin,
 	updateAnswer,
+	markAnswerTextChanged,
 	writeAnswerTranslations
 } from '../../content/answers';
 import { dedupeBy } from '../../collections';
@@ -52,7 +53,7 @@ import { getConfig } from '../../config';
 import { lockKey } from '../../jobs/runner';
 import { OpError } from '../errors';
 import {
-	NOT_REMOVABLE,
+	notRemovable,
 	ANSWER_REFERENCES_MAX,
 	auditName,
 	changesOf,
@@ -85,6 +86,7 @@ import {
 	listed,
 	tierChange
 } from './shared';
+import { deleteTranslationOperation, removalSummary } from './translation-removal';
 
 const answerStateShape = z.object({
 	accepted: z.number(),
@@ -939,7 +941,7 @@ export const listAnswerGapsOp = defineOperation({
 export const setAnswerTranslations = defineOperation({
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
-	summary: `Write an FAQ answer's question and answer per locale; both are required in a locale you send. ${NOT_REMOVABLE} When an admin has put answers under review, a change to a published one waits for your person.`,
+	summary: `Write an FAQ answer's question and answer per locale; both are required in a locale you send. ${notRemovable('answers')} When an admin has put answers under review, a change to a published one waits for your person.`,
 	role: 'approver',
 	scope: 'content:write',
 	agent: 'allowed',
@@ -1194,6 +1196,24 @@ export const importAnswersOp = defineOperation({
 	}
 });
 
+export const deleteAnswerTranslationOp = deleteTranslationOperation({
+	name: 'answers.delete_translation',
+	title: 'Remove answer translation',
+	summary: `${removalSummary("an FAQ answer's question and answer", 'On a published answer it')} Like any change to the text it undoes the answer's review; its question variants in that locale stay.`,
+	role: 'approver',
+	table: answer,
+	owner: answerTranslation.answerId,
+	action: 'answer',
+	subjectType: 'answer',
+	output: answerAdmin,
+	published: (_ctx, row) => row.published,
+	label: async (ctx, row) => named(await questionsOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_answer_published,
+	auditName: async (db, id) => auditName(await questionsOf(db, id)),
+	touch: markAnswerTextChanged,
+	shape: adminShape
+});
+
 export const ANSWER_OPERATIONS = [
 	listAnswers,
 	getAnswer,
@@ -1209,6 +1229,7 @@ export const ANSWER_OPERATIONS = [
 	markAnswerReviewed,
 	setAnswerAutoSend,
 	setAnswerTranslations,
+	deleteAnswerTranslationOp,
 	addAnswerVariantOp,
 	deleteAnswerVariantOp,
 	setAnswerReferencesOp,

@@ -7,10 +7,15 @@ import {
 	existingDocumentIds,
 	getGroup,
 	groupGrantCounts,
+	removeGroupTranslation,
 	saveGroup
 } from '#lib/server/access/groups.ts';
 import { ScopeGroupInUse } from '#lib/server/access/scope.ts';
-import { type AdminActionFailure, readTranslations } from '#lib/server/admin/actions.ts';
+import {
+	type AdminActionFailure,
+	invalidFail,
+	readTranslations
+} from '#lib/server/admin/actions.ts';
 import { deletedDocumentNames, subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
@@ -21,6 +26,7 @@ import { readForm } from '#lib/server/http/read-form.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { changedIn } from '#lib/server/ops/adapters/form.ts';
 import { orderListField } from '#lib/server/ops/content/shared.ts';
+import { localeField } from '#lib/server/ops/content/translation-removal.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -52,8 +58,29 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 const agreementInput = z.string().uuid().nullable();
+const removalInput = z.object({ expectedUpdatedAt: z.string(), locale: localeField });
 
 export const actions: Actions = {
+	removeTranslation: async (event) => {
+		const form = await readForm(event.request);
+		const parsed = removalInput.safeParse({
+			expectedUpdatedAt: form.get('expectedUpdatedAt'),
+			locale: form.get('locale')
+		});
+		if (!parsed.success) return invalidFail(parsed.error, 'locale');
+		const outcome = await removeGroupTranslation(
+			getDb(),
+			event.params.id,
+			parsed.data,
+			staffAct(event)
+		);
+		if (outcome === 'missing') error(404, 'Not found');
+		if (outcome === 'stale') {
+			return fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });
+		}
+		return { saved: true };
+	},
+
 	save: async (event) => {
 		const form = await readForm(event.request);
 		const changed = changedIn(form);

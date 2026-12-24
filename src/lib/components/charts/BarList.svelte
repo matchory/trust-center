@@ -5,6 +5,7 @@
 	import ChartFrame from './ChartFrame.svelte';
 	import type { Mark } from './MarkKeys.svelte';
 	import { TONES } from './series';
+	import ValueTable from './ValueTable.svelte';
 
 	type Row = { key: string; label: string; value: number; note?: string | null };
 
@@ -123,3 +124,4 @@
 		{/snippet}
 	</BarChart>
 </ChartFrame>
+<ValueTable {rows} {locale} {label} />

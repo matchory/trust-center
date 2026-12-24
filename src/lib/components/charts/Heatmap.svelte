@@ -146,6 +146,11 @@
 			{/snippet}
 		</Chart>
 	</ChartFrame>
+	<ul class="sr-only">
+		{#each slots.filter((slot) => slot.count > 0) as slot (`${slot.weekday}-${slot.hour}`)}
+			<li>{sentence(slot)}</li>
+		{/each}
+	</ul>
 
 	<div class="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-sm">
 		<p class="text-ink-muted" data-testid={testId ? `${testId}-busiest` : undefined}>
