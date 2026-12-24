@@ -89,6 +89,12 @@ const labelled = (label: string, value: string) => sentence(`${label}: ${value}`
 const onlyIn = (isFallback: boolean, locale: string) =>
 	isFallback && m.content_fallback_notice({ language: endonym(locale) });
 
+/** In the heading, as on the pages: a line below it would speak for the whole group. */
+const groupHeading = (name: string, isFallback: boolean, locale: string) => {
+	const notice = onlyIn(isFallback, locale);
+	return heading(3, notice ? `${name} (${notice})` : name);
+};
+
 export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string {
 	const { baseUrl, locale, branding, shell } = content;
 
@@ -216,14 +222,14 @@ export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string
 
 	section('documents', m.portal_documents_description(), () =>
 		content.documents.flatMap((category) => [
-			heading(3, category.name),
+			groupHeading(category.name, category.isNameFallback, category.nameLocale),
 			list(category.documents.map(documentItem))
 		])
 	);
 
 	section('controls', m.portal_controls_description(), () =>
 		content.controls.flatMap((group) => [
-			heading(3, group.name),
+			groupHeading(group.name, group.isNameFallback, group.nameLocale),
 			...(group.description ? [paragraph(group.description)] : []),
 			list(
 				group.controls.map((row) =>
@@ -252,7 +258,7 @@ export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string
 
 	section('faq', m.portal_questions_description(), () =>
 		content.answers.flatMap((group) => [
-			heading(3, group.name),
+			groupHeading(group.name, group.isFallback, group.nameLocale),
 			list(
 				group.answers.map((row) =>
 					item(

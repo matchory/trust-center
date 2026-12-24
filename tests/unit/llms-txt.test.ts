@@ -110,6 +110,17 @@ describe('llms.txt', () => {
 		).toContain('Only available in Deutsch.');
 	});
 
+	it('says which language the name of a group is in when the asked one is missing', () => {
+		const name = { id: 'g', slug: 'g', name: 'Berichte', nameLocale: 'de' };
+		const body = render({
+			shell: { ...EMPTY.shell, sections: ['documents', 'controls', 'faq'] },
+			documents: [{ ...name, isNameFallback: true, documents: [doc({})] }],
+			controls: [{ ...name, isNameFallback: true, description: null, controls: [], inPlace: 0 }],
+			answers: [{ ...name, isFallback: true, answers: [] }]
+		});
+		expect(body.match(/^### Berichte \(Only available in Deutsch\.\)$/gm)).toHaveLength(3);
+	});
+
 	it('keeps text an operator typed from becoming a heading, a link or HTML', () => {
 		const plain = render(withDocuments(doc({ summary: 'x' })));
 		const hostile = render(
