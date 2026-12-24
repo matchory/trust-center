@@ -189,6 +189,7 @@ test('a status badge stays on one line in German at 900px', async ({ page }) => 
 	await gotoAdmin(page, path);
 	await page.locator('summary[data-testid^="credential-revoke-"]').click();
 	await page.locator('[data-testid^="credential-revoke-"][data-testid$="-confirm"]').click();
+	await page.getByTestId('credentials-past').locator('summary').click();
 
 	const badge = page.locator('[data-testid^="credential-state-"]').first();
 	await expect(badge).toHaveText('Widerrufen');

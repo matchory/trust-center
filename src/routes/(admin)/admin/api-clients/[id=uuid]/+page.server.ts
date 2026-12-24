@@ -1,46 +1,72 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { z } from 'zod';
-import { type AdminActionFailure, invalidFail } from '#lib/server/admin/actions.ts';
+import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { isScope } from '#lib/scopes.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
+import { localizePath } from '#lib/i18n/locale.ts';
+import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
 	addKeyCredential,
 	addSecretCredential,
 	getPrincipal,
+	LIVE_CREDENTIAL_LIMIT,
 	revokeCredential,
-	setPrincipalDisabled,
-	updatePrincipal
+	setPrincipalDisabled
 } from '#lib/server/service-principals/store.ts';
 import { parsePublicJwk } from '#lib/server/service-principals/keys.ts';
 import { requireAdmin } from '../guard';
 import { scopeCoverage } from '../coverage';
-import { addsStrongScope, readExpiry, readPrincipalForm } from '../shared';
+import { readExpiry } from '../shared';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	requireAdmin(locals);
 
-	const principal = await getPrincipal(getDb(), params.id);
+	const db = getDb();
+	const principal = await getPrincipal(db, params.id);
 	if (!principal) error(404);
+
+	const [labels, history] = await Promise.all([
+		listLabels(db),
+		// A client signs in all day, which would push out what people changed.
+		subjectHistory(db, 'service_principal', principal.id, { actorType: 'staff' })
+	]);
+
+	const now = Date.now();
+	const credentials = principal.credentials.map((credential) => ({
+		id: credential.id,
+		kind: credential.kind,
+		createdAt: credential.createdAt,
+		expiresAt: credential.expiresAt,
+		lastUsedAt: credential.lastUsedAt,
+		state: credential.revokedAt
+			? ('revoked' as const)
+			: credential.expiresAt && credential.expiresAt.getTime() <= now
+				? ('expired' as const)
+				: ('active' as const)
+	}));
 
 	return {
 		breadcrumb: principal.name,
 		apiEnabled: getConfig().api.enabled,
 		coverage: scopeCoverage(),
-		labels: await listLabels(getDb()),
+		credentialLimit: LIVE_CREDENTIAL_LIMIT,
+		history,
 		principal: {
 			id: principal.id,
 			name: principal.name,
 			description: principal.description,
 			clientId: principal.clientId,
 			scopes: principal.scopes.filter(isScope),
-			labelIds: principal.labelIds,
+			labels: labels
+				.filter((label) => principal.labelIds.includes(label.id))
+				.map((label) => label.name),
 			disabled: principal.disabledAt !== null,
 			lastCallAt: principal.lastUsedAt,
-			credentials: principal.credentials
+			credentials
 		}
 	};
 };
@@ -48,34 +74,6 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 const credentialId = z.string().uuid();
 
 export const actions: Actions = {
-	update: async ({ request, locals, params }) => {
-		const staff = requireAdmin(locals);
-		const db = getDb();
-
-		const form = await readForm(request);
-		const parsed = readPrincipalForm(form);
-		if (!parsed.success) return invalidFail(parsed.error, 'name');
-
-		const current = await getPrincipal(db, params.id);
-		if (!current) error(404);
-
-		if (
-			addsStrongScope(current.scopes.filter(isScope), parsed.data.scopes) &&
-			form.get('confirmStrong') !== 'on'
-		) {
-			return fail<AdminActionFailure>(400, { field: 'scopes', message: 'strong_unconfirmed' });
-		}
-
-		const updated = await updatePrincipal(db, {
-			id: params.id,
-			...parsed.data,
-			byStaffId: staff.id
-		});
-		if (!updated) error(404);
-
-		return { saved: true };
-	},
-
 	setDisabled: async ({ request, locals, params }) => {
 		const staff = requireAdmin(locals);
 
@@ -96,10 +94,14 @@ export const actions: Actions = {
 		const staff = requireAdmin(locals);
 
 		const form = await readForm(request);
-		const kind = form.get('kind') === 'bearer' ? 'bearer' : 'secret';
-		const expiresAt = readExpiry(form.get('expiresAt'));
+		const kind: 'bearer' | 'secret' = form.get('kind') === 'bearer' ? 'bearer' : 'secret';
+		const expiresAt = readExpiry(form);
 		if (expiresAt === 'invalid') {
-			return fail<AdminActionFailure>(400, { field: 'expiresAt', message: 'secret' });
+			return fail<AdminActionFailure>(400, {
+				field: 'expiresAt',
+				message: 'secret',
+				values: { kind, expiresAt: String(form.get('expiresAt') ?? '') }
+			});
 		}
 
 		const added = await addSecretCredential(getDb(), {
@@ -122,7 +124,7 @@ export const actions: Actions = {
 		const staff = requireAdmin(locals);
 
 		const form = await readForm(request);
-		const expiresAt = readExpiry(form.get('expiresAt'));
+		const expiresAt = readExpiry(form);
 		if (expiresAt === 'invalid') {
 			return fail<AdminActionFailure>(400, { field: 'expiresAt', message: 'key' });
 		}
@@ -143,7 +145,8 @@ export const actions: Actions = {
 		}
 		if (added === 'limit') return fail<AdminActionFailure>(400, { field: 'jwk', message: 'limit' });
 
-		return { keyAdded: true };
+		// The address may hold `?add`, which would leave the form open.
+		redirect(303, localizePath(`/admin/api-clients/${params.id}`, locals.locale));
 	},
 
 	revoke: async ({ request, locals, params }) => {
