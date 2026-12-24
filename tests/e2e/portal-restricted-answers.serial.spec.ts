@@ -133,6 +133,26 @@ test('an answer missing in the visitor’s language is labelled as a fallback', 
 	await expect(page.getByTestId(`answer-${SLUG}`).getByTestId('fallback-notice')).toBeVisible();
 });
 
+test('the page alone, asked for without its layouts, is guarded and never stored', async ({
+	browser,
+	context
+}) => {
+	const { requesterId } = await holder();
+	await signInAs(db, context, requesterId, 'de');
+	const pageOnly = '/de/access/answers/__data.json?x-sveltekit-invalidated=0001';
+
+	const covered = await context.request.get(pageOnly);
+	expect(await covered.text()).toContain(QUESTION);
+	expect(covered.headers()['cache-control']).toContain('no-store');
+	const document = await context.request.get('/de/access/answers');
+	expect(document.headers()['cache-control']).toContain('no-store');
+
+	const stranger = await browser.newContext();
+	const refused = await stranger.request.get(pageOnly);
+	expect(await refused.json()).toMatchObject({ type: 'redirect', location: '/de/request' });
+	await stranger.close();
+});
+
 test('nobody else reads them: ended, waiting, without a session, or with the setting off', async ({
 	browser,
 	page
