@@ -2075,7 +2075,8 @@ Three query parameters, all optional:
   is then rejected with 422 and a message saying so: start again without one,
   and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
-  `access_grant.activated` and `access_grant.revoked`.
+  `access_grant.invited`, `access_grant.activated`,
+  `access_grant.agreement_waived` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
   refused.
 

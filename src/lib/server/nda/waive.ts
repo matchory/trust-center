@@ -1,5 +1,6 @@
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { announceStartedGrant } from '../access/expiry';
+import { grantIsWaiting } from '../access/grants';
 import { recordEvent, type StaffAct } from '../audit';
 import type { Db } from '../db';
 import { accessGrant, accessGrantNda } from '../db/schema';
@@ -7,6 +8,7 @@ import { unlessPurged } from '../identity/requester';
 import { grantAgreements } from './acceptance';
 import { activateGrants } from './activation';
 import { acceptanceScopeSetting } from './settings';
+import { waitingVerdict } from './waiting';
 
 export type WaiverOutcome = 'waived' | 'missing' | 'ended' | 'not_owed';
 
@@ -25,8 +27,21 @@ export async function waiveGrantAgreement(
 	if (!grant) return 'missing';
 
 	const outcome = await unlessPurged(db, grant.requesterId, async (tx): Promise<WaiverOutcome> => {
-		const [live] = await tx
+		// In id order, as every start and ending locks them: this may start the holder's other grants.
+		await tx
 			.select({ id: accessGrant.id })
+			.from(accessGrant)
+			.where(
+				and(
+					eq(accessGrant.requesterId, grant.requesterId),
+					or(eq(accessGrant.id, grantId), grantIsWaiting())
+				)
+			)
+			.orderBy(asc(accessGrant.id))
+			.for('update');
+
+		const [live] = await tx
+			.select({ expiresAt: accessGrant.expiresAt, acceptanceDueAt: accessGrant.acceptanceDueAt })
 			.from(accessGrant)
 			.where(
 				and(
@@ -35,8 +50,7 @@ export async function waiveGrantAgreement(
 					isNull(accessGrant.closedAt),
 					or(isNull(accessGrant.expiresAt), gt(accessGrant.expiresAt, sql`now()`))
 				)
-			)
-			.for('update');
+			);
 		if (!live) return 'ended';
 
 		const scope = await acceptanceScopeSetting.get(tx);
@@ -44,7 +58,13 @@ export async function waiveGrantAgreement(
 			locales: options.locales,
 			scope
 		});
-		const owed = agreements.get(grantId)?.owed.find((row) => row.templateId === input.templateId);
+		const { deliverable, owed: allOwed } = agreements.get(grantId) ?? { deliverable: 0, owed: [] };
+		if (!live.expiresAt) {
+			// `access_grant_inert_check`: a waiting grant has a deadline.
+			const waiting = { acceptanceDueAt: live.acceptanceDueAt!, deliverable, owed: allOwed };
+			if (waitingVerdict(waiting, new Date()) === 'close') return 'ended';
+		}
+		const owed = allOwed.find((row) => row.templateId === input.templateId);
 		if (!owed || owed.acceptedAt) return 'not_owed';
 
 		const waiver = { disposition: 'waived', decidedByStaffId: by.staffId, reason: input.reason };

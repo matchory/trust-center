@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dbModules } from '../helpers/ops';
 import { fakeRequestEvent } from '../helpers/request-event';
 import {
 	gateGrantBehind,
 	seedAgreement,
+	seedDocument,
 	seedGrantRequiringAgreement,
 	SeededRows,
 	seedStaff
@@ -174,6 +175,100 @@ describe('waiving an agreement on a live grant', () => {
 
 		expect(await waive(grantId, templateId)).toBe('waived');
 		expect((await grantRow(grantId)).expiresAt).toBeInstanceOf(Date);
+	});
+
+	describe('once the time to accept has passed', () => {
+		async function lapsed() {
+			const { db, schema } = await dbModules();
+			const seededGrant = await owing();
+			await db
+				.update(schema.accessGrant)
+				.set({ acceptanceDueAt: new Date(Date.now() - 60_000) })
+				.where(eq(schema.accessGrant.id, seededGrant.grantId));
+			return seededGrant;
+		}
+
+		it('is refused before the job has closed the grant, and starts nothing', async () => {
+			const { grantId, templateId } = await lapsed();
+
+			expect(await waive(grantId, templateId)).toBe('ended');
+			const grant = await grantRow(grantId);
+			expect(grant.expiresAt).toBeNull();
+			expect(await events(grantId, 'access_grant.agreement_waived')).toEqual([]);
+			expect(await mails(grant.email)).toEqual([]);
+		});
+
+		it('still frees a grant whose agreement nobody could have signed', async () => {
+			const { db, schema } = await dbModules();
+			const { grantId, templateId } = await lapsed();
+			await db
+				.update(schema.ndaTemplateVersion)
+				.set({ retiredAt: new Date() })
+				.where(eq(schema.ndaTemplateVersion.templateId, templateId));
+
+			expect(await waive(grantId, templateId)).toBe('waived');
+			expect((await grantRow(grantId)).expiresAt).toBeInstanceOf(Date);
+		});
+	});
+
+	it('does not deadlock with an acceptance that starts the holder’s other grant', async () => {
+		const { db, schema } = await dbModules();
+		const { grantId, templateId } = await owing();
+		const [owner] = await db
+			.select({ requesterId: schema.accessGrant.requesterId })
+			.from(schema.accessGrant)
+			.where(eq(schema.accessGrant.id, grantId));
+		const documentId = await seedDocument(db, { slug: `ready-${randomUUID()}`, tier: 'request' });
+		seeded.documents.push(documentId);
+		const [doc] = await db
+			.select({ categoryId: schema.document.categoryId })
+			.from(schema.document)
+			.where(eq(schema.document.id, documentId));
+		seeded.categories.push(doc!.categoryId);
+		const [ready] = await db
+			.insert(schema.accessGrant)
+			.values({
+				id: `00000000-${randomUUID().slice(9)}`,
+				requesterId: owner!.requesterId,
+				termDays: 30,
+				acceptanceDueAt: new Date(Date.now() + 86_400_000)
+			})
+			.returning({ id: schema.accessGrant.id });
+		seeded.grants.push(ready!.id);
+		await db.insert(schema.accessGrantDocument).values({ grantId: ready!.id, documentId });
+
+		let waiver!: ReturnType<typeof waive>;
+		await db.transaction(async (tx) => {
+			const lock = (id: string) =>
+				tx
+					.select({ id: schema.accessGrant.id })
+					.from(schema.accessGrant)
+					.where(eq(schema.accessGrant.id, id))
+					.for('update');
+			await lock(ready!.id);
+			const [backend] = await tx.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`);
+			waiver = waive(grantId, templateId);
+			waiver.catch(() => {});
+			await expect
+				.poll(
+					async () =>
+						(
+							await db.execute(
+								sql`SELECT 1 FROM pg_stat_activity WHERE ${backend!.pid}::int = ANY(pg_blocking_pids(pid))`
+							)
+						).length,
+					{ timeout: 10_000 }
+				)
+				.toBe(1);
+			await lock(grantId);
+		});
+
+		expect(await waiver).toBe('waived');
+		const grants = await db
+			.select({ expiresAt: schema.accessGrant.expiresAt })
+			.from(schema.accessGrant)
+			.where(inArray(schema.accessGrant.id, [ready!.id, grantId]));
+		expect(grants).toEqual([{ expiresAt: expect.any(Date) }, { expiresAt: expect.any(Date) }]);
 	});
 
 	it('refuses an agreement the grant does not ask for', async () => {
