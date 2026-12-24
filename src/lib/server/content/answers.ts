@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { normalizeQuestion } from '../../answers/normalize';
 import { type AnswerState, answerState } from '../../answers/state';
 import { nameOf } from '../../admin/names';
@@ -26,8 +26,7 @@ import {
 	control,
 	controlTranslation,
 	document,
-	documentTranslation,
-	staffUser
+	documentTranslation
 } from '../db/schema';
 import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
@@ -457,21 +456,6 @@ export async function listAnswersNeedingAttention(
 				b.state.attention - a.state.attention || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)
 		)
 		.slice(0, 50);
-}
-
-export async function listAnswerOwners(
-	db: Db,
-	currentOwnerId: string | null
-): Promise<{ id: string; name: string }[]> {
-	return db
-		.select({ id: staffUser.id, name: staffUser.name })
-		.from(staffUser)
-		.where(
-			currentOwnerId
-				? or(isNull(staffUser.disabledAt), eq(staffUser.id, currentOwnerId))
-				: isNull(staffUser.disabledAt)
-		)
-		.orderBy(asc(staffUser.name));
 }
 
 export async function getAnswerForAdmin(

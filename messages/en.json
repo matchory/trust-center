@@ -1187,6 +1187,16 @@
 	"admin_overview_grants_net": "{net} in the last 30 days",
 	"admin_overview_item_agent_pending": "{host} is waiting for you to confirm: {description}.",
 	"admin_overview_item_blocked": "Nobody can agree to “{name}”, because no version of it can be shown.",
+	"admin_overview_item_content": [
+		{
+			"declarations": ["input count", "input days", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} published certificate or document has expired or expires within {days} days.",
+				"countPlural=other": "{count} published certificates or documents have expired or expire within {days} days."
+			}
+		}
+	],
 	"admin_overview_item_expiring": "A grant for {name} expires on {date}.",
 	"admin_overview_item_mail_off": "No email is sent, because SMTP_URL is not set. Requesters cannot confirm a request or open an invitation.",
 	"admin_overview_item_sink": "Audit-log entries since {date} have not reached the archive.",
@@ -1267,8 +1277,9 @@
 	"admin_priority": "Priority",
 	"admin_priority_hint": "Lower numbers are checked first. On a tie, the more specific domain wins.",
 	"admin_publish": "Publish",
-	"admin_answer_owner": "Owner",
-	"admin_answer_no_owner": "Nobody",
+	"admin_owner_expiry_hint": "Is emailed 60, 30 and 7 days before the validity ends. Without an owner, the admins are.",
+	"admin_owner": "Owner",
+	"admin_no_owner": "Nobody",
 	"admin_answer_review_interval": "Review interval (days)",
 	"admin_answer_review_interval_hint": "1 to 1095. Leave empty for {days} days.",
 	"admin_answer_variants": "Other ways of asking",
@@ -1324,6 +1335,12 @@
 	],
 	"admin_answer_state_thin": "short answer",
 	"admin_answer_state_long": "long answer",
+	"admin_attention_expiring_title": "Expired or expiring",
+	"admin_attention_expiring_hint": "Published certificates and current files that have expired or expire within {days} days, the earliest first. Each stays here until it is renewed, replaced or no longer published.",
+	"admin_attention_expiring_empty_title": "Nothing expires soon",
+	"admin_attention_expiring_empty": "No published certificate or document has expired or expires within {days} days.",
+	"admin_attention_certification": "Certificate",
+	"admin_attention_document": "Document, {language}",
 	"admin_attention": "Needs attention",
 	"admin_attention_answers_title": "Answers",
 	"admin_attention_answers_hint": "Up to 50, most urgent first: review missing or due, short answer, no references, often rejected.",
@@ -1814,6 +1831,7 @@
 			}
 		}
 	],
+	"audit_detail_valid_until": "valid until {date}",
 	"audit_detail_version": "version {version}",
 	"audit_reason_code_exchange_failed": "the sign-in could not be completed with the identity provider",
 	"audit_reason_code_expired": "the code had expired",
@@ -1880,6 +1898,7 @@
 	"audit_sentence_disabled": "{actor} disabled {subject}",
 	"audit_sentence_downloaded": "{actor} downloaded {subject}",
 	"audit_sentence_enabled": "{actor} enabled {subject}",
+	"audit_sentence_expiring": "{subject} is about to expire",
 	"audit_sentence_failed": "{actor} confirmed {subject}, and it failed",
 	"audit_sentence_generated": "{actor} generated {subject}",
 	"audit_sentence_info_requested": "{actor} asked for more information on {subject}",
@@ -2151,6 +2170,8 @@
 	"mail_request_question_subject": "A question about your document request",
 	"mail_sign_in_body": "Use this link to open your access page:\n{url}\n\nIt works once and is valid for {lifetime}.",
 	"mail_sign_in_subject": "Your sign-in link",
+	"mail_staff_content_expiring_body": "These entries in the Trust Center expire soon:\n\n{items}\n\nEverything that has expired or expires soon:\n{url}",
+	"mail_staff_content_expiring_subject": "Trust Center: content expires soon",
 	"mail_staff_new_request_body": "A new access request is waiting for your review:\n{url}",
 	"mail_staff_new_request_subject": "New access request",
 	"mail_subscription_already_body": "This address is already subscribed to updates. We changed nothing.\n\nChange topics or unsubscribe:\n{url}",

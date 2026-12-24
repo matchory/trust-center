@@ -47,6 +47,7 @@ export const document = pgTable(
 			.references(() => documentCategory.id, { onDelete: 'cascade' }),
 		tier: text('tier').notNull().default('public'),
 		status: text('status').notNull().default('draft'),
+		ownerStaffId: uuid('owner_staff_id').references(() => staffUser.id, { onDelete: 'set null' }),
 		position: integer('position').notNull().default(0),
 		// Null when not pinned. Every pin counts against the home page's limit, whatever the status.
 		pinPosition: integer('pin_position'),

@@ -250,6 +250,17 @@ const enrichDocumentDownloaded: Enricher = async (db, row, context) => {
 	};
 };
 
+const enrichExpiring =
+	(path: (row: AuditEventRow, meta: Record<string, unknown>) => string): Enricher =>
+	async (_db, row, context) => {
+		const meta = (row.meta as Record<string, unknown> | null) ?? {};
+		return {
+			data: meta,
+			summary: `${String(meta.name)} expires on ${String(meta.validUntil)}`,
+			link: `${context.baseUrl}${localizePath(path(row, meta), context.locale)}`
+		};
+	};
+
 /** `access_request.submitted` is deliberately absent: its data is unverified public-form input. */
 const ENRICHERS: Record<string, Enricher> = {
 	'access_request.pending': enrichAccessRequest,
@@ -269,7 +280,11 @@ const ENRICHERS: Record<string, Enricher> = {
 	),
 	'nda_acceptance.recorded': enrichNdaAcceptance('accepted'),
 	'nda_record.downloaded': enrichNdaAcceptance('downloaded'),
-	'document.downloaded': enrichDocumentDownloaded
+	'document.downloaded': enrichDocumentDownloaded,
+	'document.expiring': enrichExpiring(
+		(_row, meta) => `/admin/documents/${String(meta.documentId)}`
+	),
+	'certification.expiring': enrichExpiring((row) => `/admin/certifications/${row.subjectId}`)
 };
 
 function summaryFor(action: string, company?: string): string {

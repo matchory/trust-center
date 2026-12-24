@@ -1,6 +1,7 @@
 export type FileValidity = 'not-yet-valid' | 'current' | 'expiring' | 'expired';
 
-const EXPIRING_SOON_DAYS = 60;
+export const EXPIRY_REMINDER_DAYS = [60, 30, 7] as const;
+export const EXPIRING_SOON_DAYS = Math.max(...EXPIRY_REMINDER_DAYS);
 
 export function fileValidity(
 	file: { validFrom: Date | null; validUntil: Date | null },

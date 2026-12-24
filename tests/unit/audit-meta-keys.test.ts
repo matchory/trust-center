@@ -190,6 +190,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'issuer',
 			'published',
 			'certificateDocumentId',
+			'ownerStaffId',
 			'validFrom',
 			'validUntil'
 		],

@@ -15,6 +15,7 @@
 	import DeletePanel from '#lib/components/admin/editor/DeletePanel.svelte';
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
+	import OwnerField from '#lib/components/admin/editor/OwnerField.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
 	import SegmentedChoice from '#lib/components/admin/editor/SegmentedChoice.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -120,6 +121,7 @@
 		categoryId: m.admin_category(),
 		tier: m.admin_tier(),
 		groupIds: m.admin_document_groups(),
+		ownerStaffId: m.admin_owner(),
 		...translatedLabels(data.locales, { title: m.admin_title(), summary: m.admin_summary() })
 	});
 
@@ -415,6 +417,15 @@
 						<p class="text-sm text-danger">{m.admin_error_missing_group()}</p>
 					{/if}
 				</fieldset>
+
+				<OwnerField
+					owners={data.owners}
+					value={data.document.ownerStaffId}
+					{formId}
+					testId="document-owner"
+					hint={data.mailOff ? null : m.admin_owner_expiry_hint()}
+					refused={form?.field === 'ownerStaffId'}
+				/>
 			</div>
 		</Panel>
 

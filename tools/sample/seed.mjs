@@ -290,6 +290,7 @@ for (const [slug, framework, issuer, from, until, en, de] of [
 			issuer,
 			published: true,
 			certificateDocumentId: null,
+			ownerStaffId: null,
 			validFrom: from,
 			validUntil: until
 		});

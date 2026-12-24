@@ -138,6 +138,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `*.reordered`: `ids` is the whole list in the order written.
 	'access_group.reordered': ['ids'],
 
+	'document.expiring': [
+		'name',
+		'slug',
+		'validUntil',
+		'daysBefore',
+		'documentId',
+		'locale',
+		'version'
+	],
 	'document.created': ['name', 'slug', 'tier'],
 	'document.updated': [
 		'name',
@@ -145,6 +154,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'categoryId',
 		'tier',
 		'groupIds',
+		'ownerStaffId',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -251,6 +261,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
+	'certification.expiring': ['name', 'slug', 'validUntil', 'daysBefore'],
 	'certification.created': ['name', 'slug', 'framework'],
 	'certification.updated': [
 		'name',
@@ -259,6 +270,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'issuer',
 		'published',
 		'certificateDocumentId',
+		'ownerStaffId',
 		'validFrom',
 		'validUntil',
 		'confirmedVia',
@@ -272,6 +284,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'issuer',
 		'published',
 		'certificateDocumentId',
+		'ownerStaffId',
 		'validFrom',
 		'validUntil',
 		'confirmedVia',

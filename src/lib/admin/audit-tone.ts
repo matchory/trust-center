@@ -23,6 +23,7 @@ export const AUDIT_VERB_TONE = {
 	succeeded: 'ok',
 	uploaded: 'ok',
 
+	expiring: 'warn',
 	redirect_set: 'warn',
 	secret_replaced: 'warn',
 	archived: 'danger',

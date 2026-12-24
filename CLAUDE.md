@@ -97,7 +97,7 @@ The caller-declared tiers are applied as a membership test in the query, and nam
 
 ### Background jobs
 
-`src/lib/server/jobs/index.ts` declares `JOBS` (mail drain, egress delivery, audit sink batches, session and token cleanup, agents' pending-action expiry, unverified-request sweep, expiry reminders, retention sweep, subscriber notifications) as `setInterval` timers started from `init`. Every tick runs under a transaction-scoped Postgres advisory lock (`runJob`), so multiple replicas are safe. `RUN_MIGRATIONS=false` and `RUN_JOBS=false` exist for operators who run migrations and workers separately; both default to on because the shipped deployment is a single container.
+`src/lib/server/jobs/index.ts` declares `JOBS` (mail drain, egress delivery, audit sink batches, session and token cleanup, agents' pending-action expiry, unverified-request sweep, expiry reminders for grants and for content, retention sweep, subscriber notifications) as `setInterval` timers started from `init`. Every tick runs under a transaction-scoped Postgres advisory lock (`runJob`), so multiple replicas are safe. `RUN_MIGRATIONS=false` and `RUN_JOBS=false` exist for operators who run migrations and workers separately; both default to on because the shipped deployment is a single container.
 
 Mail is always queued to a table and drained by the job — nothing sends inline. A deployment with no `SMTP_URL` queues without draining, and that is a supported configuration (`MailNotConfigured` is swallowed by the job).
 

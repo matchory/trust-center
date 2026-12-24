@@ -281,6 +281,7 @@ export interface AdminDocumentFile {
 }
 
 export interface AdminDocument extends AdminDocumentRow {
+	ownerStaffId: string | null;
 	translations: { locale: string; title: string; summary: string | null }[];
 	files: AdminDocumentFile[];
 }
@@ -357,6 +358,7 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 		status: row.status as DocumentStatus,
 		position: row.position,
 		pinPosition: row.pinPosition,
+		ownerStaffId: row.ownerStaffId,
 		updatedAt: row.updatedAt,
 		titles: Object.fromEntries(translations.map((t) => [t.locale, t.title])),
 		translations: translations.map((t) => ({
@@ -395,6 +397,7 @@ export async function updateDocument(
 		categoryId: string;
 		tier: DocumentTier;
 		status: DocumentStatus;
+		ownerStaffId: string | null;
 	}>
 ): Promise<boolean> {
 	const now = new Date();

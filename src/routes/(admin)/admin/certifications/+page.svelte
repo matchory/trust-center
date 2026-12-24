@@ -1,15 +1,13 @@
 <script lang="ts">
-	import CircleAlert from '@lucide/svelte/icons/circle-alert';
-	import Clock from '@lucide/svelte/icons/clock';
 	import { publishedState } from '#lib/admin/publishing.ts';
 	import { CONTENT_SEGMENT_LABEL, matchesContentSegment, segmentLinks } from '#lib/admin-types.ts';
-	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
 	import ListToolbar from '#lib/components/admin/ListToolbar.svelte';
 	import OrderedTable from '#lib/components/admin/OrderedTable.svelte';
+	import ValidityBadge from '#lib/components/admin/ValidityBadge.svelte';
 	import { fileValidity, formatDay } from '#lib/format.ts';
 	import { localizePath, readableIn } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -42,12 +40,6 @@
 
 	const stateOf = (row: Row) =>
 		publishedState(row.published, readableIn(row.scopeLocales, data.locales, data.defaultLocale));
-
-	const VALIDITY = {
-		expired: { tone: 'danger', icon: CircleAlert, label: m.documents_status_expired },
-		expiring: { tone: 'warn', icon: Clock, label: m.documents_status_expiring },
-		'not-yet-valid': { tone: 'neutral', icon: null, label: m.documents_status_not_yet_valid }
-	} as const;
 </script>
 
 {#snippet frameworkCell(row: Row)}
@@ -64,13 +56,9 @@
 {/snippet}
 
 {#snippet validityCell(row: Row)}
-	{@const validity = fileValidity(row)}
 	<span class="flex flex-wrap items-center gap-2">
 		{#if row.validUntil}<span class="tabular">{formatDay(row.validUntil, data.locale)}</span>{/if}
-		{#if validity !== 'current'}
-			{@const pill = VALIDITY[validity]}
-			<Badge tone={pill.tone} icon={pill.icon}>{pill.label()}</Badge>
-		{/if}
+		<ValidityBadge validity={fileValidity(row)} />
 	</span>
 {/snippet}
 

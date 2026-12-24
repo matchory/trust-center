@@ -213,7 +213,8 @@ describe('documents.reorder', () => {
 			slug: other[0]!.slug,
 			categoryId: rows[0]!.categoryId,
 			tier: 'public',
-			groupIds: []
+			groupIds: [],
+			ownerStaffId: null
 		})) as Row;
 		expect(moved).toMatchObject({ categoryId: rows[0]!.categoryId, position: 3 });
 	});
