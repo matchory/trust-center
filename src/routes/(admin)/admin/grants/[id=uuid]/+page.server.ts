@@ -1,6 +1,7 @@
 import { error, fail } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
+import { grantHolder } from '#lib/admin/grant-holder.ts';
 import { grantHasEnded } from '#lib/nda-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
@@ -48,7 +49,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	return {
 		grant,
 		displayState,
-		breadcrumb: grant.name || grant.email,
+		breadcrumb: grantHolder(grant).title,
 		blocked: blocked.get(grant.id) ?? [],
 		groupNames: names,
 		current: !grantHasEnded(displayState)

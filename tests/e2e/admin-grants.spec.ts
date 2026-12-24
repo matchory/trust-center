@@ -9,6 +9,7 @@ import {
 	ndaTemplateVersion
 } from '../../src/lib/server/db/schema';
 import {
+	BY,
 	gateGrantBehind,
 	seedAgreement,
 	seedGrant,
@@ -16,6 +17,8 @@ import {
 	seedRequester
 } from '../setup/fixtures';
 import { gotoAdmin, openConfirm, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { purgeRequester } from '../../src/lib/server/purge';
+import { createLocalStorage } from '../../src/lib/server/storage/local';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -275,4 +278,36 @@ test('a grant that will still start is not listed as ended', async ({ page }) =>
 	await gotoAdmin(page, '/en/admin/grants?segment=ended');
 	await expect(page.getByTestId('grant-segment-ended')).toHaveAttribute('aria-current', 'true');
 	await expect(page.getByTestId(`grant-${grantId}`)).toHaveCount(0);
+});
+
+test('an erased holder is named as one, never by the placeholder address', async ({ page }) => {
+	const { grantId, slug } = await inertGrant();
+	const [grant] = await db
+		.select({ requesterId: accessGrant.requesterId })
+		.from(accessGrant)
+		.where(eq(accessGrant.id, grantId));
+	await purgeRequester(db, {
+		requesterId: grant!.requesterId,
+		staffUserId: BY.staffId,
+		ip: null,
+		storage: createLocalStorage('./data/storage')
+	});
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/grants?segment=all');
+	const row = page.getByTestId(`grant-${grantId}`);
+	await expect(row).toContainText('Erased requester');
+	await page.getByTestId(`grant-actions-${grantId}`).click();
+	await page.getByTestId(`grant-revoke-${grantId}`).click();
+	await expect(page.getByText('This ends the grant of an erased requester.')).toBeVisible();
+	await expect(page.locator('main')).not.toContainText(grant!.requesterId);
+
+	await gotoAdmin(page, `/en/admin/grants/${grantId}`);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Erased requester');
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Erased requester');
+	expect(await openConfirm(page, 'grant-revoke')).toBe(
+		'This ends the grant of an erased requester. This cannot be undone.'
+	);
+	await expect(page.getByTestId(`grant-waive-${slug}`)).toHaveCount(0);
+	await expect(page.locator('body')).not.toContainText(grant!.requesterId);
 });

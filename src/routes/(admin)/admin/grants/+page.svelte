@@ -9,6 +9,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
 	import { EXPIRING_WINDOW_DAYS, GRANT_SEGMENTS } from '#lib/admin-types.ts';
+	import { grantHolder, revokeQuestion } from '#lib/admin/grant-holder.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { grantHasEnded } from '#lib/nda-types.ts';
@@ -28,11 +29,12 @@
 </script>
 
 {#snippet requesterCell(row: Row)}
+	{@const holder = grantHolder(row)}
 	<IdentityCell
-		primary={row.name || row.email}
-		secondary={row.name ? row.email : null}
+		primary={holder.title}
+		secondary={row.name ? holder.address : null}
 		name={row.name}
-		email={row.email}
+		email={holder.address}
 		href={localizePath(`/admin/grants/${row.id}`, data.locale)}
 	/>
 {/snippet}
@@ -107,7 +109,8 @@
 	rows={data.grants}
 	testIdPrefix="grant"
 	empty={data.counts.all === 0 ? emptyState : null}
-	searchText={(row) => [row.email, row.name, row.company, row.displayState].join(' ')}
+	searchText={(row) =>
+		[grantHolder(row).title, grantHolder(row).address, row.company, row.displayState].join(' ')}
 	segments={GRANT_SEGMENTS.map((value) => ({
 		value,
 		label: SEGMENT_LABEL[value](),
@@ -122,7 +125,7 @@
 			label: m.admin_row_open(),
 			href: localizePath(`/admin/grants/${row.id}`, data.locale),
 			testId: `grant-open-${row.id}`,
-			context: row.email
+			context: grantHolder(row).address ?? grantHolder(row).title
 		},
 		...(!grantHasEnded(row.displayState)
 			? [
@@ -131,11 +134,9 @@
 						action: `?/revoke&segment=${data.segment}`,
 						fields: { grantId: row.id },
 						tone: 'danger' as const,
-						confirm: row.expiresAt
-							? m.admin_grant_revoke_confirm({ email: row.email })
-							: m.admin_grant_revoke_waiting_confirm({ email: row.email }),
+						confirm: revokeQuestion(row),
 						testId: `grant-revoke-${row.id}`,
-						context: row.email
+						context: grantHolder(row).address ?? grantHolder(row).title
 					}
 				]
 			: [])
@@ -145,7 +146,7 @@
 			key: 'requester',
 			header: m.admin_requester(),
 			cell: requesterCell,
-			sortValue: (row) => row.name || row.email
+			sortValue: (row) => grantHolder(row).title
 		},
 		{
 			key: 'company',
