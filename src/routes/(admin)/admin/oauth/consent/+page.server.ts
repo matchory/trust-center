@@ -113,6 +113,7 @@ export const actions: Actions = {
 			});
 		} catch (cause) {
 			if (cause instanceof ConnectionBlocked) return { blocked: true };
+			if (cause instanceof AuthorizeError) error(400, `${cause.code}: ${cause.description}`);
 			throw cause;
 		}
 		if (code === null)

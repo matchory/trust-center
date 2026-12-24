@@ -10,7 +10,10 @@
 	import { formatDateTime } from '#lib/format.ts';
 	import { languageName } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import SecretReveal from '#lib/components/admin/SecretReveal.svelte';
+	import { localizePath } from '#lib/i18n/locale.ts';
 	import AgentSetup from './AgentSetup.svelte';
+	import RegisteredClients from './RegisteredClients.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -61,7 +64,16 @@
 	{/if}
 </p>
 
-{#if data.mcpUrl}<AgentSetup mcpUrl={data.mcpUrl} />{/if}
+{#if form?.secret}
+	<SecretReveal
+		title={m.admin_agents_client_secret_title({ name: form.secretFor })}
+		secret={form.secret}
+		doneHref={localizePath('/admin/agents', data.locale)}
+		testId="agent-client-secret"
+	/>
+{/if}
+
+{#if data.mcpUrl}<AgentSetup mcpUrl={data.mcpUrl} oauth={data.oauth} />{/if}
 
 <section class="mb-8">
 	<Panel title={m.admin_agents_pending()}>
@@ -213,6 +225,10 @@
 			</form>
 		</Panel>
 	</section>
+{/if}
+
+{#if data.clients}
+	<RegisteredClients clients={data.clients} {form} locale={data.locale} />
 {/if}
 
 {#if data.blocked.length > 0}

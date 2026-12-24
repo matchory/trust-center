@@ -8,7 +8,7 @@ export default defineConfig({
 	test: {
 		environment: 'node',
 		include: ['tests/bench/**/*.bench.ts'],
-		globalSetup: ['./tests/setup/pg.ts'],
+		globalSetup: ['./tests/setup/pg-bench.ts'],
 		testTimeout: 600_000,
 		hookTimeout: 300_000,
 		pool: 'forks',

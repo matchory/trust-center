@@ -2,6 +2,7 @@ import { expect, test } from './fixtures';
 import { and, desc, eq, gte } from 'drizzle-orm';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent } from '../../src/lib/server/db/schema';
+import { submitLogin } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -22,23 +23,11 @@ test.afterAll(async () => {
 });
 
 async function signIn(page: import('@playwright/test').Page, account: string) {
-	await page.goto('/auth/sso/login');
-
-	// Listening before the form is filled in, so the callback cannot be missed.
-	const callbackResponse = page.waitForResponse((response) =>
-		response.url().includes('/auth/sso/callback')
-	);
-
-	await page.getByPlaceholder('Enter any login').fill(account);
-	await page.getByPlaceholder('and password').fill('any-password');
-	await page.getByRole('button', { name: /sign-?in|continue|login/i }).click();
-
-	const consent = page.getByRole('button', { name: /continue|authorize|allow/i });
-	if (await consent.isVisible().catch(() => false)) {
-		await consent.click();
-	}
-
-	return callbackResponse;
+	const [callback] = await Promise.all([
+		page.waitForResponse((response) => response.url().includes('/auth/sso/callback')),
+		submitLogin(page, '/auth/sso/login', account)
+	]);
+	return callback;
 }
 
 /** Not followed: the IdP still holds a session and would sign the browser back in. */

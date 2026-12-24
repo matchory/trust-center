@@ -272,6 +272,7 @@ export interface AdminDocumentFile {
 	contentType: string;
 	sizeBytes: number;
 	pageCount: number | null;
+	hasThumbnail: boolean;
 	sha256: string;
 	validFrom: Date | null;
 	validUntil: Date | null;
@@ -336,6 +337,7 @@ export async function getDocumentForAdmin(db: Db, id: string): Promise<AdminDocu
 				contentType: documentFile.contentType,
 				sizeBytes: documentFile.sizeBytes,
 				pageCount: documentFile.pageCount,
+				hasThumbnail: sql<boolean>`${documentFile.thumbnailKey} is not null`,
 				sha256: documentFile.sha256,
 				validFrom: documentFile.validFrom,
 				validUntil: documentFile.validUntil,
@@ -525,7 +527,7 @@ export async function deleteDocument(
 	}
 ): Promise<string[]> {
 	const files = await db
-		.select({ storageKey: documentFile.storageKey })
+		.select({ storageKey: documentFile.storageKey, thumbnailKey: documentFile.thumbnailKey })
 		.from(documentFile)
 		.where(eq(documentFile.documentId, input.id));
 
@@ -540,7 +542,7 @@ export async function deleteDocument(
 		ua: input.ua,
 		meta: { name: input.name, files: files.length }
 	});
-	return files.map((file) => file.storageKey);
+	return files.flatMap(storedKeys);
 }
 
 export async function setDocumentTranslation(
@@ -558,10 +560,15 @@ export async function setDocumentTranslation(
 		});
 }
 
+function storedKeys(file: { storageKey: string; thumbnailKey: string | null }): string[] {
+	return file.thumbnailKey === null ? [file.storageKey] : [file.storageKey, file.thumbnailKey];
+}
+
 export interface NewDocumentFile {
 	documentId: string;
 	locale: string;
 	storageKey: string;
+	thumbnailKey?: string | null;
 	sha256: string;
 	sizeBytes: number;
 	filename: string;
@@ -614,7 +621,7 @@ export async function touchDocument(db: Pick<Db, 'update'>, documentId: string):
 		.where(eq(document.id, documentId));
 }
 
-/** Returns the storage key for the caller to delete after its commit. */
+/** Returns the storage keys for the caller to delete after its commit. */
 export async function deleteDocumentFile(
 	db: Db,
 	input: {
@@ -625,12 +632,15 @@ export async function deleteDocumentFile(
 		ua?: string;
 		confirmation?: Confirmation;
 	}
-): Promise<string | null> {
+): Promise<string[] | null> {
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.delete(documentFile)
 			.where(and(eq(documentFile.id, input.fileId), eq(documentFile.documentId, input.documentId)))
-			.returning({ storageKey: documentFile.storageKey });
+			.returning({
+				storageKey: documentFile.storageKey,
+				thumbnailKey: documentFile.thumbnailKey
+			});
 		if (!row) return null;
 
 		await touchDocument(tx, input.documentId);
@@ -646,7 +656,7 @@ export async function deleteDocumentFile(
 				...input.confirmation
 			}
 		});
-		return row.storageKey;
+		return storedKeys(row);
 	});
 }
 

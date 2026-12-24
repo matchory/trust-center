@@ -190,15 +190,16 @@ describe('a requester purge', () => {
 			const [row] = (await db.execute(sql`
 				SELECT
 					(SELECT count(*) FROM outbound_email WHERE payload::text LIKE ${pattern})::int AS mail,
+					(SELECT count(*) FROM access_request_question WHERE text LIKE ${pattern})::int AS question,
 					(SELECT count(*) FROM access_request
 						WHERE reason LIKE ${pattern} OR justification LIKE ${pattern})::int AS request,
 					(SELECT count(*) FROM audit_event WHERE meta::text LIKE ${pattern})::int AS audit
-			`)) as unknown as { mail: number; request: number; audit: number }[];
+			`)) as unknown as { mail: number; question: number; request: number; audit: number }[];
 			return row!;
 		};
 
 		// Precondition: with no copy to remove, the assertion below could never fail.
-		expect(await copies()).toEqual({ mail: 1, request: 0, audit: 0 });
+		expect(await copies()).toEqual({ mail: 1, question: 1, request: 0, audit: 0 });
 
 		const [request] = await db
 			.select({ requesterId: accessRequest.requesterId })
@@ -216,7 +217,7 @@ describe('a requester purge', () => {
 			storage
 		});
 
-		expect(await copies()).toEqual({ mail: 0, request: 0, audit: 0 });
+		expect(await copies()).toEqual({ mail: 0, question: 0, request: 0, audit: 0 });
 
 		// By id: the purge blanked the addresses this file's cleanup looks for.
 		await db.delete(outboundEmail).where(

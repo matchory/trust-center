@@ -1,29 +1,62 @@
 import { getDb } from '#lib/server/db/instance.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
+import { OAuthError } from '#lib/server/oauth/errors.ts';
+import {
+	authenticateRegisteredClient,
+	claimedClientId,
+	isRegisteredClientId
+} from '#lib/server/oauth/registered.ts';
+import { invalidClient, NO_STORE } from '#lib/server/oauth/responses.ts';
 import { revokeByToken } from '#lib/server/oauth/tokens.ts';
 import type { RequestHandler } from './$types';
-
-const NO_STORE = { 'cache-control': 'no-store' };
 
 /** 200 for an unknown token too, so the answer never says which tokens exist (RFC 7009). */
 export const POST: RequestHandler = async (event) => {
 	const { request } = event;
-	let token: FormDataEntryValue | null = null;
+	let form = new FormData();
 	try {
-		token = (await request.formData()).get('token');
+		form = await request.formData();
 	} catch {
 		// A malformed body revokes nothing and is answered like any other.
 	}
-	if (typeof token !== 'string' || token === '') {
+	const field = (name: string) => {
+		const value = form.get(name);
+		return typeof value === 'string' && value !== '' ? value : null;
+	};
+	const token = field('token');
+	if (token === null) {
 		return new Response(null, { status: 200, headers: NO_STORE });
 	}
 
+	const authorization = request.headers.get('authorization');
+	const presented = {
+		clientId: field('client_id'),
+		authorization,
+		clientSecret: field('client_secret')
+	};
+	const claimed = claimedClientId(presented);
 	try {
-		await revokeByToken(getDb(), token, {
-			ip: clientIp(event) ?? undefined,
-			ua: request.headers.get('user-agent') ?? undefined
-		});
+		const proven =
+			claimed !== null && isRegisteredClientId(claimed)
+				? await authenticateRegisteredClient(getDb(), presented)
+				: null;
+		await revokeByToken(
+			getDb(),
+			token,
+			{
+				ip: clientIp(event) ?? undefined,
+				ua: request.headers.get('user-agent') ?? undefined
+			},
+			proven
+		);
 	} catch (cause) {
+		if (cause instanceof OAuthError) {
+			if (cause.code === 'invalid_client') return invalidClient(authorization);
+			return Response.json(
+				{ error: cause.code, error_description: cause.description },
+				{ status: 400, headers: NO_STORE }
+			);
+		}
 		// A 200 would have the client forget a token that still works (RFC 7009 §2.2.1).
 		console.error(
 			JSON.stringify({

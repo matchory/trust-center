@@ -3,6 +3,7 @@ import Provider from 'oidc-provider';
 const ISSUER = process.env.ISSUER ?? 'http://localhost:5556';
 // Any port: each e2e run listens on free ones. A development provider only, never a pattern to copy.
 const LOCAL_CALLBACK = /^http:\/\/localhost:\d+\/auth\/sso\/callback$/;
+const APP_CALLBACK = process.env.APP_ORIGIN && `${process.env.APP_ORIGIN}/auth/sso/callback`;
 
 const USERS = {
 	'admin@example.test': {
@@ -99,7 +100,11 @@ const provider = new Provider(ISSUER, {
 	}
 });
 
-provider.Client.prototype.redirectUriAllowed = (uri) => LOCAL_CALLBACK.test(uri);
+provider.Client.prototype.redirectUriAllowed = (uri) =>
+	LOCAL_CALLBACK.test(uri) || uri === APP_CALLBACK;
+
+// Behind a TLS proxy the provider must read the forwarded scheme, or its cookies are refused.
+provider.proxy = ISSUER.startsWith('https://');
 
 provider.listen(5556, () => {
 	console.log(`dev-idp listening on ${ISSUER}`);

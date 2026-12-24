@@ -3,6 +3,7 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { decideRequest, DecisionRejected } from '../../src/lib/server/access/decide';
 import { submitRequest } from '../../src/lib/server/access/submit';
+import { requestTimeline } from '../../src/lib/server/access/timeline';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { grantGroups, grantTiers } from '../../src/lib/server/access/scope';
 import { verifyRequest } from '../../src/lib/server/access/verify';
@@ -14,6 +15,7 @@ import {
 	accessGrantDocument,
 	accessGroup,
 	accessRequest,
+	auditEvent,
 	documentCategory,
 	document as documentTable,
 	ndaTemplate,
@@ -240,6 +242,41 @@ describe('decideRequest', () => {
 		expect(row?.status).toBe('denied');
 		expect(row?.reason).toBe('Not a customer');
 		expect(await grantsFor(requestId)).toHaveLength(0);
+	});
+
+	it('keeps a question’s text beside the request, and the timeline shows it on its step', async () => {
+		const requestId = await pendingRequest();
+		const ask = (question: string, questionAskedAt: Date | null) =>
+			decideRequest(db, {
+				requestId,
+				staff: { id: staffId },
+				origin: {},
+				decision: 'request_info',
+				documentIds: [],
+				tiers: [],
+				groupIds: [],
+				termDays: null,
+				reason: null,
+				question,
+				questionAskedAt,
+				requirements: []
+			});
+
+		await ask('Which entity signs?', null);
+		const [first] = await db.select().from(accessRequest).where(eq(accessRequest.id, requestId));
+		await ask('And for which product?', first!.questionAskedAt);
+
+		const asked = (await requestTimeline(db, requestId)).filter((entry) => entry.step === 'asked');
+		expect(asked.map((entry) => entry.question)).toEqual([
+			'Which entity signs?',
+			'And for which product?'
+		]);
+
+		const events = await db
+			.select({ meta: auditEvent.meta })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, requestId));
+		expect(JSON.stringify(events)).not.toContain('Which entity');
 	});
 
 	it('leaves an info request undecided and creates no grant', async () => {

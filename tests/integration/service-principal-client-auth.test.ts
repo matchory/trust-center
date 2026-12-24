@@ -5,12 +5,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	oauthAssertionJti,
-	rateLimit,
 	servicePrincipal,
 	servicePrincipalCredential
 } from '../../src/lib/server/db/schema';
 import { OAuthError } from '../../src/lib/server/oauth/errors';
-import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import {
 	authenticateClient,
 	CLIENT_ASSERTION_TYPE,
@@ -33,7 +31,6 @@ let close: () => Promise<void>;
 let staff: string;
 const principals: string[] = [];
 const clientIds: string[] = [];
-const ips: string[] = [];
 
 beforeAll(async () => {
 	const url = process.env.TEST_DATABASE_URL;
@@ -49,11 +46,6 @@ afterAll(async () => {
 			.where(inArray(servicePrincipalCredential.principalId, principals));
 		await db.delete(servicePrincipal).where(inArray(servicePrincipal.id, principals));
 	}
-	const keys = [
-		...clientIds.map((id) => rateLimitKey('sp-auth:client', id)),
-		...ips.map((ip) => rateLimitKey('sp-auth:ip', ip))
-	];
-	if (keys.length > 0) await db.delete(rateLimit).where(inArray(rateLimit.key, keys));
 	if (clientIds.length > 0) {
 		await db.delete(oauthAssertionJti).where(inArray(oauthAssertionJti.issuer, clientIds));
 	}
@@ -149,17 +141,7 @@ const assertionInput = (assertion: string, clientId: string | null = null): Clie
 	clientAssertion: assertion
 });
 
-/** Requests with no address share one bucket, so a case that names none gets its own. */
-function ownAddress(): string {
-	const ip = `192.0.2.1-${randomUUID()}`;
-	ips.push(ip);
-	return ip;
-}
-
-const auth = (input: ClientAuthInput) =>
-	authenticateClient(db, 'ip' in input ? input : { ...input, ip: ownAddress() }, {
-		issuer: ISSUER
-	});
+const auth = (input: ClientAuthInput) => authenticateClient(db, input, { issuer: ISSUER });
 
 async function refusal(input: ClientAuthInput): Promise<string> {
 	try {
@@ -418,10 +400,10 @@ describe('private_key_jwt', () => {
 	});
 });
 
-describe('throttle', () => {
-	it('lets the right secret through after nine wrong ones', async () => {
+describe('wrong credentials', () => {
+	it('do not lock a client with a secret out', async () => {
 		const p = await withSecret();
-		for (let i = 0; i < 9; i++) {
+		for (let i = 0; i < 11; i++) {
 			expect(await refusal({ ...none, clientId: p.clientId, clientSecret: 'wrong' })).toBe(
 				'invalid_client'
 			);
@@ -430,82 +412,14 @@ describe('throttle', () => {
 		expect(result.credentialId).toBe(p.credentialId);
 	});
 
-	it('refuses the right secret after ten wrong ones', async () => {
-		const p = await withSecret();
-		for (let i = 0; i < 10; i++) {
-			expect(await refusal({ ...none, clientId: p.clientId, clientSecret: 'wrong' })).toBe(
-				'invalid_client'
-			);
-		}
-		expect(await refusal({ ...none, clientId: p.clientId, clientSecret: p.secret })).toBe(
-			'invalid_client'
-		);
-	});
-
-	it('refunds a success, so successes alone are never throttled', async () => {
-		const p = await withSecret();
-		for (let i = 0; i < 12; i++) {
-			await auth({ ...none, clientId: p.clientId, clientSecret: p.secret });
-		}
-	});
-
-	it('throttles by address across client ids', async () => {
-		const ip = `198.51.100.${Math.floor(Math.random() * 250) + 1}-${randomUUID()}`;
-		ips.push(ip);
-		for (let i = 0; i < 10; i++) {
-			const unknown = `tcp_${randomUUID()}`;
-			clientIds.push(unknown);
-			await refusal({ ...none, clientId: unknown, clientSecret: 'wrong', ip });
-		}
-		const p = await withSecret();
-		expect(await refusal({ ...none, clientId: p.clientId, clientSecret: p.secret, ip })).toBe(
-			'invalid_client'
-		);
-	});
-
-	it('does not lock a key client out by assertions naming its iss', async () => {
+	it('do not lock a client with a key out', async () => {
 		const p = await withKey();
 		const stranger = await generateKeyPair('ES256');
-		const attacker = `203.0.113.7-${randomUUID()}`;
-		const genuine = `203.0.113.8-${randomUUID()}`;
-		ips.push(attacker, genuine);
-		for (let i = 0; i < 10; i++) {
+		for (let i = 0; i < 11; i++) {
 			const forged = await sign({ alg: 'ES256', privateKey: stranger.privateKey }, p.clientId);
-			expect(await refusal({ ...assertionInput(forged), ip: attacker })).toBe('invalid_client');
+			expect(await refusal(assertionInput(forged))).toBe('invalid_client');
 		}
-		const result = await auth({ ...assertionInput(await sign(p, p.clientId)), ip: genuine });
+		const result = await auth(assertionInput(await sign(p, p.clientId)));
 		expect(result.credentialId).toBe(p.credentialId);
-	});
-
-	it('throttles attempts with no address in one shared bucket', async () => {
-		ips.push('unknown');
-		const p = await withKey();
-		const stranger = await generateKeyPair('ES256');
-		try {
-			for (let i = 0; i < 10; i++) {
-				const forged = await sign({ alg: 'ES256', privateKey: stranger.privateKey }, p.clientId);
-				expect(await refusal({ ...assertionInput(forged), ip: undefined })).toBe('invalid_client');
-			}
-			expect(await refusal({ ...assertionInput(await sign(p, p.clientId)), ip: undefined })).toBe(
-				'invalid_client'
-			);
-		} finally {
-			// Shared by every caller without an address: emptied at once, not at the end.
-			await db.delete(rateLimit).where(eq(rateLimit.key, rateLimitKey('sp-auth:ip', 'unknown')));
-		}
-	});
-
-	it('throttles assertions by address', async () => {
-		const p = await withKey();
-		const stranger = await generateKeyPair('ES256');
-		const ip = `203.0.113.9-${randomUUID()}`;
-		ips.push(ip);
-		for (let i = 0; i < 10; i++) {
-			const forged = await sign({ alg: 'ES256', privateKey: stranger.privateKey }, p.clientId);
-			expect(await refusal({ ...assertionInput(forged), ip })).toBe('invalid_client');
-		}
-		expect(await refusal({ ...assertionInput(await sign(p, p.clientId)), ip })).toBe(
-			'invalid_client'
-		);
 	});
 });

@@ -264,6 +264,9 @@ const ENRICHERS: Record<string, Enricher> = {
 			? `Access for ${company} was revoked`
 			: `The approval of access for ${company} was revoked before it began`
 	),
+	'access_grant.agreement_waived': enrichGrant(
+		(_grant, company) => `An agreement was waived for the access of ${company}`
+	),
 	'nda_acceptance.recorded': enrichNdaAcceptance('accepted'),
 	'nda_record.downloaded': enrichNdaAcceptance('downloaded'),
 	'document.downloaded': enrichDocumentDownloaded

@@ -5,7 +5,10 @@ import type { JobLocks, JobResult } from '../../src/lib/server/jobs/runner';
 const runJob =
 	vi.fn<(locks: JobLocks, name: string, fn: () => Promise<void>) => Promise<JobResult>>();
 
+const closeJobLocks = vi.fn(async () => {});
+
 vi.mock('../../src/lib/server/jobs/runner', () => ({
+	closeJobLocks: () => closeJobLocks(),
 	getJobLocks: () => ({}) as JobLocks,
 	runJob: (locks: JobLocks, name: string, fn: () => Promise<void>) => runJob(locks, name, fn)
 }));
@@ -23,7 +26,8 @@ vi.mock('../../src/lib/server/egress', () => ({
 	runEgressDeliveries: () => runEgressDeliveries()
 }));
 
-const { JOBS, startJobRunner, stopJobRunner } = await import('../../src/lib/server/jobs');
+const { JOBS, shutdownJobRunner, startJobRunner, stopJobRunner } =
+	await import('../../src/lib/server/jobs');
 
 /** Every other timer still fires; reporting its lock as held keeps its body from running. */
 let deliveriesBeforeLockReleased = -1;
@@ -119,6 +123,30 @@ describe('starting again', () => {
 		await vi.advanceTimersByTimeAsync(15_000);
 
 		expect(runEgressClaim).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('shutdownJobRunner', () => {
+	it('waits for a tick under way, then closes the locks and starts no other', async () => {
+		vi.useFakeTimers();
+		let finish = () => {};
+		runJob.mockImplementation(async (_locks, name) => {
+			if (name === 'egress:deliver') await new Promise<void>((resolve) => (finish = resolve));
+			return { ran: false };
+		});
+		startJobRunner();
+		await vi.advanceTimersByTimeAsync(15_000);
+
+		const down = shutdownJobRunner();
+		await vi.advanceTimersByTimeAsync(0);
+		expect(closeJobLocks).not.toHaveBeenCalled();
+
+		finish();
+		await down;
+		expect(closeJobLocks).toHaveBeenCalledTimes(1);
+		const ticks = runJob.mock.calls.length;
+		await vi.advanceTimersByTimeAsync(60 * 60 * 1000);
+		expect(runJob).toHaveBeenCalledTimes(ticks);
 	});
 });
 

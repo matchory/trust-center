@@ -51,7 +51,7 @@ afterAll(async () => {
 async function waitingOnFacts(): Promise<number> {
 	const rows = await db.execute<{ n: string }>(sql`
 		SELECT count(*)::text AS n FROM pg_stat_activity
-		WHERE wait_event_type = 'Lock'
+		WHERE wait_event_type = 'Lock' AND datname = current_database()
 		  AND query ILIKE '%"domain_label"%'`);
 	return Number(rows[0]?.n ?? 0);
 }

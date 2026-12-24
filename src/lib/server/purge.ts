@@ -1,7 +1,14 @@
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { closeErasedRequests } from './access/erasure';
 import { recordEvent } from './audit';
-import { accessRequest, magicLink, ndaAcceptance, outboundEmail, requester } from './db/schema';
+import {
+	accessRequest,
+	accessRequestQuestion,
+	magicLink,
+	ndaAcceptance,
+	outboundEmail,
+	requester
+} from './db/schema';
 import { revokeAllRequesterSessions } from './identity/requester';
 import type { Db } from './db';
 import type { StorageAdapter } from './storage';
@@ -53,6 +60,18 @@ export async function purgeRequester(
 			.update(accessRequest)
 			.set({ justification: null })
 			.where(eq(accessRequest.requesterId, input.requesterId));
+
+		await tx
+			.delete(accessRequestQuestion)
+			.where(
+				inArray(
+					accessRequestQuestion.requestId,
+					tx
+						.select({ id: accessRequest.id })
+						.from(accessRequest)
+						.where(eq(accessRequest.requesterId, input.requesterId))
+				)
+			);
 
 		const [row] = await tx
 			.select({ email: requester.email })
