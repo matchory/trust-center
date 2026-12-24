@@ -80,6 +80,13 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   against an earlier schema and are not in the repository. What is needed is a second seed step
   that drives the access flow the way a requester and a staff member would.
 
+- **`SIGTERM-HANG` — the server does not exit on SIGTERM.** `node build/index.js` closes its port
+  and stops its jobs, then stays: 60 seconds after the signal it was still running, with its
+  Postgres connections idle, and it exited as soon as those were cut. Nothing closes the pool
+  (`getDb()`), so it keeps the event loop alive, and a `docker stop` ends in SIGKILL after its grace
+  period. Closing it in an `onShutdown` handler needs an order: `shutdownTelemetry` and a job still
+  running both query the database.
+
 - **`AGENT-CLIENT-SECRET` — Gemini and Microsoft Copilot cannot connect.** The authorization server
   knows an agent only by its Client ID Metadata Document, as a public client. Gemini Enterprise's
   custom MCP connector takes a client ID and a client secret an administrator pastes in, and says

@@ -1,9 +1,14 @@
 import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { MAX_PUBLIC_POSTURE_STATEMENTS } from '../../src/lib/content-types.ts';
 
 const origin = (process.env.SAMPLE_BASE_URL ?? process.env.BASE_URL ?? '').replace(/\/$/, '');
 const TOKEN = process.env.SAMPLE_TOKEN;
 if (!origin || !TOKEN) {
 	throw new Error('Set SAMPLE_TOKEN, and SAMPLE_BASE_URL or BASE_URL, for a running instance.');
+}
+// The content claims certifications nobody holds, so it must never reach a real portal.
+if (!/^(localhost|127\.0\.0\.1|\[::1\]|.+\.ts\.net)$/.test(new URL(origin).hostname)) {
+	throw new Error(`${origin} is neither this machine nor a tailnet host; refusing to seed it.`);
 }
 const BASE = `${origin}/api/v2`;
 
@@ -233,20 +238,19 @@ for (const [slug, category, tier, en, enS, de, deS] of documents) {
 	});
 	docs[slug] = row;
 	const { data: current } = await call('GET', `/documents/${row.id}`);
-	if (!(current.files ?? []).length) {
-		for (const [locale, title, summary] of [
-			['en', en, enS],
-			['de', de, deS]
-		]) {
-			const form = new FormData();
-			form.append(
-				'file',
-				await pdf(title.replace(/[^\x20-\x7e]/g, '?'), [summary.replace(/[^\x20-\x7e]/g, '?')]),
-				`${slug}-${locale}.pdf`
-			);
-			form.append('locale', locale);
-			await call('POST', `/documents/${row.id}/files`, form);
-		}
+	for (const [locale, title, summary] of [
+		['en', en, enS],
+		['de', de, deS]
+	]) {
+		if (current.files.some((file) => file.locale === locale)) continue;
+		const form = new FormData();
+		form.append(
+			'file',
+			await pdf(title.replace(/[^\x20-\x7e]/g, '?'), [summary.replace(/[^\x20-\x7e]/g, '?')]),
+			`${slug}-${locale}.pdf`
+		);
+		form.append('locale', locale);
+		await call('POST', `/documents/${row.id}/files`, form);
 	}
 	if (current.status !== 'published') {
 		const { etag } = await call('GET', `/documents/${row.id}`);
@@ -391,11 +395,13 @@ const posture = [
 		'Ein Auftragsverarbeitungsvertrag steht allen Kunden zur Verfügung.'
 	]
 ];
+const { data: statements } = await call('GET', '/posture');
+let places = MAX_PUBLIC_POSTURE_STATEMENTS - statements.filter((row) => row.published).length;
 for (const [slug, linkKind, link, en, enS, de, deS] of posture) {
 	const row = await ensure('/posture', slug, {
 		translations: t({ label: en, statement: enS }, { label: de, statement: deS })
 	});
-	if (!row.published)
+	if (!row.published && places-- > 0)
 		await update(`/posture/${row.id}`, {
 			slug,
 			status: 'current',
@@ -525,8 +531,10 @@ for (const [slug, kind, at, enT, enB, deT, deB] of [
 		await update(`/updates/${row.id}`, { slug, kind, publishedAt: at, subprocessors: [] });
 }
 
-await call('PUT', '/documents/pins', {
-	pinned: [docs['security-whitepaper'].id, docs['dpa'].id, docs['soc2-report'].id]
-});
+const { data: listedDocuments } = await call('GET', '/documents');
+if (listedDocuments.every((row) => row.pinPosition === null))
+	await call('PUT', '/documents/pins', {
+		pinned: [docs['security-whitepaper'].id, docs['dpa'].id, docs['soc2-report'].id]
+	});
 
 console.log('done');
