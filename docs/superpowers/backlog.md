@@ -681,10 +681,11 @@ outside the project, closed with its evidence.
 - **`REQUEST-INFO-BRANCH`.** "Send a question" mails the requester the text, with the asking staff
   member as Reply-To (else `STAFF_NOTIFICATION_EMAIL`, else none, and then the mail asks for no
   reply). The first template to show a staff address to a requester, by the owner's decision. The
-  queued mail is the question's only copy, so a purge erases it; without a mail server the rail says
-  the question stays queued until one is configured. The question, its event and its mail are one
-  transaction, guarded against a second send by `access_request.question_asked_at` (migration 0044),
-  and deciding the request withdraws a question still unsent.
+  question's text is kept in `access_request_question` and in the mail, never in the audit log, and a
+  purge erases both; without a mail server the rail says the question stays queued until one is
+  configured. The question, its event and its mail are one transaction, guarded against a second send
+  by `access_request.question_asked_at` (migration 0044), and deciding the request withdraws a
+  question still unsent.
 - **`INVITE-BULK`.** Up to 50 addresses, each invited or refused on its own with one grant, event and
   mail apiece; the recipients' domains are shown before and after. One staff member invites at most
   200 addresses an hour.
