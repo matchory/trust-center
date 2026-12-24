@@ -531,8 +531,9 @@ A certificate and a document's file can carry an end date. The console's
 file of a published document that has expired or expires within 60 days, and the
 overview shows how many there are. An entry leaves the list when the certificate
 gets a later date, the file is replaced, or the item is no longer published.
-Nothing is withdrawn by itself: the portal goes on showing the item, marked as
-expired.
+The end date is the last valid day: an item counts as expired from the next day,
+in UTC. Nothing is withdrawn by itself: the portal goes on showing the item,
+marked as expired.
 
 60, 30 and 7 days before the end, and when the item has expired,
 `content:remind` reminds once: it mails the
