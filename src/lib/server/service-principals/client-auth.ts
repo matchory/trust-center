@@ -2,12 +2,10 @@ import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import { decodeJwt, importJWK, jwtVerify, type JWK, type JWTPayload } from 'jose';
 import { isScope, type Scope } from '../../scopes';
 import type { Db } from '../db';
-import { limiterAddress } from '../http/client-ip';
 import { oauthAssertionJti, servicePrincipal, servicePrincipalCredential } from '../db/schema';
 import { safeEqual, tokenDigest } from '../crypto/token';
 import { MAX_ASSERTION_LENGTH, SKEW_S } from '../oauth/assertion';
 import { OAuthError } from '../oauth/errors';
-import { consumeRateLimit, rateLimitKey, refundRateLimit } from '../ratelimit';
 import { liveCredential } from './store';
 
 export const CLIENT_ASSERTION_TYPE = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
@@ -18,7 +16,6 @@ export interface ClientAuthInput {
 	clientSecret: string | null;
 	clientAssertionType: string | null;
 	clientAssertion: string | null;
-	ip?: string;
 }
 
 export interface AuthenticatedClient {
@@ -29,9 +26,6 @@ export interface AuthenticatedClient {
 }
 
 const MAX_LIFETIME_S = 300;
-
-const LIMIT = 10;
-const WINDOW_S = 300;
 
 // For the log only: every `invalid_client` gets the same body, so nothing tells the cases apart.
 function refuse(description: string): never {
@@ -96,21 +90,15 @@ function methodOf(input: ClientAuthInput): Method {
 			const iss = decodeJwt(assertion).iss;
 			claimedIss = typeof iss === 'string' && iss !== '' ? iss : null;
 		} catch {
-			// Not a JWT: refused below, after the address has been counted.
+			// Not a JWT: refused below.
 		}
 	}
 
 	return { kind: 'key', claimedIss, assertion };
 }
 
-/** All are spent even when one refuses, so an address cannot dodge its own count. */
-async function consume(db: Db, keys: string[]): Promise<void> {
-	const results = await Promise.all(
-		keys.map((key) => consumeRateLimit(db, { key, limit: LIMIT, windowSeconds: WINDOW_S }))
-	);
-	if (results.some((result) => !result.allowed)) refuse('throttled');
-}
-
+// Not rate-limited: a secret is 256 random bits, and a count would let a stranger behind the same
+// address lock the client out.
 export async function authenticateClient(
 	db: Db,
 	input: ClientAuthInput,
@@ -120,16 +108,6 @@ export async function authenticateClient(
 	const method = methodOf(input);
 
 	const claimed = method.kind === 'secret' ? method.clientId : method.claimedIss;
-	// Secrets only: signatures cannot be guessed, and anyone could lock out a client whose id they
-	// know.
-	const keys: string[] = [];
-	if (method.kind === 'secret' && claimed !== null && claimed !== '') {
-		keys.push(rateLimitKey('sp-auth:client', claimed));
-	}
-	// Always counted, or an assertion from an unreadable address would be throttled by nothing.
-	keys.push(rateLimitKey('sp-auth:ip', limiterAddress(input.ip ?? null)));
-	await consume(db, keys);
-
 	if (method.kind === 'secret' && method.secret === null) refuse('malformed client secret');
 	if (method.kind === 'key' && method.assertion === null) refuse('malformed client assertion');
 	if (claimed === null || claimed === '') refuse('no client id');
@@ -169,9 +147,6 @@ export async function authenticateClient(
 			? matchSecret(method.secret!, credentials)
 			: await verifyAssertion(db, method.assertion!, claimed, credentials, opts.issuer, now);
 
-	await Promise.all(
-		keys.map((key) => refundRateLimit(db, { key, windowSeconds: WINDOW_S, cost: 1 }))
-	);
 	await db
 		.update(servicePrincipalCredential)
 		.set({ lastUsedAt: sql`now()` })
