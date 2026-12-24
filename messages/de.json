@@ -508,21 +508,30 @@
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} Maßnahme", "countPlural=other": "{count} Maßnahmen" }
+			"match": {
+				"countPlural=one": "{count} Maßnahme",
+				"countPlural=other": "{count} Maßnahmen"
+			}
 		}
 	],
 	"admin_document_category_held": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} Dokument", "countPlural=other": "{count} Dokumente" }
+			"match": {
+				"countPlural=one": "{count} Dokument",
+				"countPlural=other": "{count} Dokumente"
+			}
 		}
 	],
 	"admin_answer_category_held": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
 			"selectors": ["countPlural"],
-			"match": { "countPlural=one": "{count} Antwort", "countPlural=other": "{count} Antworten" }
+			"match": {
+				"countPlural=one": "{count} Antwort",
+				"countPlural=other": "{count} Antworten"
+			}
 		}
 	],
 	"admin_control_group_delete_sentence": "Gelöscht werden die Gruppe und ihre Namen und Beschreibungen in allen Sprachen.",
@@ -616,7 +625,6 @@
 	"admin_dashboard_funnel_submitted": "Eingereicht",
 	"admin_dashboard_funnel_verified": "E-Mail bestätigt",
 	"admin_dashboard_window": "{days} Tage",
-	"admin_decided_at": "Entschieden am",
 	"admin_decision_approve": "Annehmen",
 	"admin_decision_deny": "Ablehnen",
 	"admin_decision_deny_hint": "Benachrichtigt die anfragende Person per E-Mail, mit Ihrer Begründung",
@@ -700,7 +708,6 @@
 	"admin_document_delete_confirm_pinned": "Dokument „{name}“ mit allen Übersetzungen und Dateien löschen? Sein Platz auf der Startseite wird frei. Die Einträge im Audit-Log bleiben erhalten. Das lässt sich nicht rückgängig machen.",
 	"admin_document_groups_none": "Noch keine Dokumentgruppen. Mit Gruppen geben Sie mehrere Dokumente zusammen frei.",
 	"admin_document_groups_manage": "Dokumentgruppen anlegen",
-	"admin_domain": "Domain",
 	"admin_dpa_url": "AVV-Link",
 	"admin_dpa_url_error": "Geben Sie eine Webadresse ein, die mit https:// oder http:// beginnt.",
 	"admin_egress_reason_destination_denied": "Der Host verweist auf eine lokale oder private Netzwerkadresse, die das Trust Center nicht erreichen darf.",
@@ -1277,14 +1284,9 @@
 	"admin_purge_intro": "Entfernt Name, Unternehmen und E-Mail-Adresse dieser Person. Anfragen, über die noch niemand entschieden hat, werden geschlossen, ohne E-Mail an die Person. Anfragen, Freigaben und Audit-Log-Einträge der Person bleiben erhalten, aber ohne IP-Adresse, Browser und Bezug zu ihr. Dass sie einer Vereinbarung zugestimmt hat, bleibt mit ihrem Namen als Nachweis gespeichert. Ist ein Audit-Log-Archiv eingerichtet, bleiben die dort bereits abgelegten Kopien unverändert.",
 	"admin_question": "Frage",
 	"admin_reorder_moved_into": "{name} ist jetzt in „{section}“ an Position {position} von {count}.",
-	"admin_request_arrival_no_rule": "keine passende Zugangsregel",
-	"admin_request_arrival_rule": "Zugangsregel {pattern} hat gegriffen",
-	"admin_request_arrival_rule_deleted": "eine inzwischen gelöschte Zugangsregel hat gegriffen",
 	"admin_request_decided_by_rule": "Von der Zugangsregel {pattern} entschieden",
 	"admin_request_history": "Frühere Aktivitäten",
 	"admin_request_history_company": "Alle Aktivitäten für {domain} →",
-	"admin_request_question_asked_at": "Letzte Rückfrage am",
-	"admin_request_received_at": "Eingegangen am {at}",
 	"admin_request_rule_gone": "Von einer inzwischen gelöschten Zugangsregel entschieden",
 	"admin_request_state_auto_approved": "Automatisch angenommen",
 	"admin_request_state_pending_aged": "Offen seit {days} Tg.",
@@ -1294,11 +1296,10 @@
 	"admin_request_status_denied": "Abgelehnt",
 	"admin_request_status_info_requested": "Rückfrage gestellt",
 	"admin_request_status_pending": "Offen",
-	"admin_request_verified_at": "E-Mail bestätigt am {at}",
-	"admin_request_waiting_for": "wartet seit {days} Tg. {hours} Std.",
-	"admin_request_waiting_for_hours": "wartet seit {hours} Std.",
-	"admin_request_waiting_for_minutes": "wartet seit {minutes} Min.",
-	"admin_request_waiting_for_moment": "wartet seit weniger als einer Minute",
+	"admin_request_waiting_for": "Offen seit {days} Tg. {hours} Std.",
+	"admin_request_waiting_for_hours": "Offen seit {hours} Std.",
+	"admin_request_waiting_for_minutes": "Offen seit {minutes} Min.",
+	"admin_request_waiting_for_moment": "Offen seit weniger als einer Minute",
 	"admin_requested_at": "Eingegangen am",
 	"admin_requester": "Anfragende Person",
 	"admin_requester_active": "Aktiv",
@@ -2576,5 +2577,69 @@
 	"admin_grant_revoke_confirm": "{email} kann ab sofort keine Dokumente dieser Freigabe mehr herunterladen. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
 	"admin_grant_revoke_waiting_confirm": "Der für {email} genehmigte Zugang beginnt nicht. Das lässt sich nicht rückgängig machen; neuer Zugang braucht eine neue Freigabe.",
 	"admin_integrations_signature_panel": "Signatur",
-	"admin_integrations_test_panel": "Testereignis"
+	"admin_integrations_test_panel": "Testereignis",
+	"admin_timeline_submitted": "Anfrage eingegangen",
+	"admin_timeline_verified": "E-Mail-Adresse bestätigt",
+	"admin_timeline_held": "Einer Person zur Entscheidung vorgelegt",
+	"admin_timeline_auto_approved": "Automatisch angenommen",
+	"admin_timeline_approved": "Angenommen von {name}",
+	"admin_timeline_auto_denied": "Automatisch abgelehnt",
+	"admin_timeline_denied": "Abgelehnt von {name}",
+	"admin_timeline_asked": "Rückfrage gestellt von {name}",
+	"admin_timeline_closed": "Geschlossen von {name}: Die Daten der anfragenden Person wurden gelöscht",
+	"admin_timeline_rule_deleted": "Eine inzwischen gelöschte Zugangsregel hat gegriffen.",
+	"admin_timeline_rule_applied": "Zugangsregel {pattern} hat gegriffen.",
+	"admin_timeline_rule_blocked_tier": "Zugangsregel {pattern} passte, aber die Anfrage nennt ein Dokument, das die Regel nicht abdeckt.",
+	"admin_timeline_rule_blocked_requirement": "Zugangsregel {pattern} passte, aber die Anfrage braucht eine Vereinbarung, und darüber entscheidet keine Regel.",
+	"admin_timeline_no_rule": "Keine Zugangsregel passte.",
+	"admin_timeline_term": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Zugangsdauer: {count} Tag",
+				"countPlural=other": "Zugangsdauer: {count} Tage"
+			}
+		}
+	],
+	"admin_timeline_grant": "Freigabe öffnen",
+	"admin_timeline_staff_unnamed": "einem Teammitglied",
+	"admin_timeline_waiting": "Wartet auf eine Entscheidung",
+	"admin_request_timeline": "Verlauf",
+	"admin_request_erased_title": "Gelöschte Person",
+	"admin_request_panel": "Anfrage",
+	"admin_request_asked_for": "Angefragt",
+	"admin_request_asked_gone": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} weiteres Dokument, das nicht mehr angefragt werden kann",
+				"countPlural=other": "{count} weitere Dokumente, die nicht mehr angefragt werden können"
+			}
+		}
+	],
+	"admin_decision_grant": "Zu gewährender Zugang",
+	"admin_decision_grant_hint": "Vorbelegt mit dem, was angefragt wurde. Passen Sie die Auswahl an, bevor Sie annehmen.",
+	"admin_decision_documents": "Einzelne Dokumente",
+	"admin_decision_covered": "In der Stufe enthalten",
+	"admin_decision_no_documents": "Kein veröffentlichtes Dokument erfordert eine Anfrage.",
+	"admin_decision_tiers": "Ganze Stufen",
+	"admin_decision_tier_hint": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Derzeit {count} Dokument, dazu jedes, das später so markiert wird",
+				"countPlural=other": "Derzeit {count} Dokumente, dazu jedes, das später so markiert wird"
+			}
+		}
+	],
+	"admin_requirement_required_hint": "Der Zugang beginnt, sobald die anfragende Person zugestimmt hat.",
+	"admin_requirement_waived_hint": "Verzichtet: Der Zugang wartet nicht darauf.",
+	"admin_decision_title": "Ihre Entscheidung",
+	"admin_decision_title_hint": "Wählen Sie eine Entscheidung und ergänzen Sie dann die Angaben dazu.",
+	"admin_decision_approve_hint": "Gewährt den oben gewählten Zugang",
+	"admin_decision_deny_card_hint": "Schließt die Anfrage ohne Zugang",
+	"admin_decision_verdict_required": "Wählen Sie zuerst eine Entscheidung."
 }

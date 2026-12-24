@@ -22,7 +22,12 @@
 	);
 </script>
 
-<PageHeader title={data.grant.email} description={`${data.grant.name}, ${data.grant.company}`} />
+<PageHeader
+	title={data.grant.name || data.grant.email}
+	description={[data.grant.company, data.grant.name ? data.grant.email : null]
+		.filter(Boolean)
+		.join(' · ')}
+/>
 
 {#each data.blocked as blocked (blocked.slug)}
 	<div class="mb-6 max-w-prose">

@@ -50,6 +50,34 @@ rests on argument rather than a run, it says so.
 
 The follow-up round's own questions and the review of #112 are under *Closed 2026-12-11*.
 
+- **`AUDIT-SENTENCE-CAPITAL` — an audit sentence that opens with a noun opens in lower case.**
+  Seen on 2026-12-23 on the request review page's "Earlier activity" panel, in German: "die Anfrage
+  von … wurde zur Prüfung vorgelegt". `auditSubjectSentence` (`src/lib/admin/audit-subject.ts`)
+  fills `{actor}` or `{subject}` from catalog nouns written for the middle of a sentence ("ein
+  Teammitglied", "das System", "the request from …"), so every sentence that opens with one starts
+  small, on the audit log, the company page and the review page alike. A sentence that opens with a
+  resolved name must keep it as written (an email address is not capitalised), so the fix belongs
+  where the sentence is assembled, not in CSS; `tests/unit/audit-subject.test.ts` pins about forty
+  sentences in the current form.
+
+- **`GRANT-PAGES-ERASED` — the grants list and a grant's page show an erased person's placeholder
+  address.** `purgeRequester` sets the address to `purged-<id>@invalid` and empties the name and
+  company. The requests list and the request review page say "Erased requester" instead; the grants
+  list (`src/routes/(admin)/admin/grants/+page.svelte`) and the grant page's header print the
+  placeholder. Read from the code on 2026-12-23, not seen on screen: the dev data has no erased
+  requester.
+
+- **`INVITE-SPEC-SHARED-TIER` — `admin-invite.spec.ts:167` fails beside specs that seed agreements.**
+  "the first click after typing the last address counts" invites three addresses to the whole
+  `request` tier and expects all three invited. Run with `admin-requests`, `nda-journey`,
+  `admin-early-typing`, `admin-primitives`, `admin-grants`, `admin-overview`, `admin-narrow`,
+  `admin-access` and `access-journey` (`--project=app --no-deps`) it failed three times of three on
+  2026-12-23, once of them on an unchanged `main` (2fb14c86): every address refused with "One of
+  the agreements has no version that can be shown in every language". Alone the file passes. A
+  whole-tier invitation takes in every published document of the tier, so it meets whatever
+  agreement another file's fixture document or group carries at that moment; which file was not
+  traced. What to do: invite to a document the test seeds itself.
+
 - **`UNIT-LOAD-TIMEOUTS` — a full `pnpm test:unit` times out under the same load.** On 2026-12-23,
   with the load average between 12 and 18, three full runs each ended with 4 to 9 failures, all
   timeouts: the 5-second default in `hooks-cors`, `hooks-form-limit`, `hooks-staff` and `sitemap`,

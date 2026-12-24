@@ -19,7 +19,7 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Three jobs side by side, since none needs another's output: what is wrong
+# Four jobs side by side, since none needs another's output: what is wrong
 # with a change surfaces in the time its slowest job takes, not all of them.
 jobs:
   static:
@@ -74,9 +74,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          # The image this job builds is loaded and smoke-tested, never pushed;
-          # release.yml builds the published one without any cache.
-          cache: pnpm # zizmor: ignore[cache-poisoning]
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       # No .env present: proves `pnpm build` needs neither runtime secrets nor a
       # reachable database. Configuration is read at boot, not at build.
@@ -89,6 +87,21 @@ jobs:
       # The e2e suite creates and migrates its own database per run
       # (tests/setup/e2e-db.ts), so the shared dev database is never migrated.
       - run: pnpm test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Layers come from the cache main's runs write; a pull request reads it
       # and never writes, so no branch can plant a layer another build reuses.

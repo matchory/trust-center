@@ -136,7 +136,7 @@ describe('resolveAuditNames', () => {
 	it('names a staff actor and a grant holder in one resolution', async () => {
 		const names = await resolveAuditNames(db, [row({})]);
 
-		expect(names[`staff:${staffId}`]).toEqual({ label: 'l.reiter@matchory.com', erased: false });
+		expect(names[`staff:${staffId}`]).toEqual({ label: 'L. Reiter', erased: false });
 		expect(names[`access_grant:${grantId}`]).toEqual({
 			label: 'holder@zollern.example',
 			erased: false

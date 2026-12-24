@@ -39,7 +39,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	return {
 		grant,
 		displayState,
-		breadcrumb: grant.email,
+		breadcrumb: grant.name || grant.email,
 		blocked: blocked.get(grant.id) ?? [],
 		groupNames: names,
 		current: !grantHasEnded(displayState)

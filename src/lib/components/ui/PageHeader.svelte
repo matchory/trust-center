@@ -3,16 +3,21 @@
 		title,
 		description = null,
 		size = 'md',
+		lead = null,
+		subtitle = null,
 		actions = null
 	}: {
 		title: string;
 		description?: string | null;
 		size?: 'md' | 'lg';
+		lead?: import('svelte').Snippet | null;
+		subtitle?: import('svelte').Snippet | null;
 		actions?: import('svelte').Snippet | null;
 	} = $props();
 </script>
 
 <header class="mb-8 flex flex-wrap items-start gap-3">
+	{#if lead}{@render lead()}{/if}
 	<!-- No hyphens in an address or a domain, where one would read as part of it. -->
 	<div class="grid min-w-0 grow basis-60 gap-1">
 		<h1
@@ -22,9 +27,9 @@
 		>
 			{title}
 		</h1>
-		{#if description}
+		{#if subtitle || description}
 			<p class="max-w-prose text-base font-light wrap-anywhere text-ink-muted">
-				{description}
+				{#if subtitle}{@render subtitle()}{:else}{description}{/if}
 			</p>
 		{/if}
 	</div>

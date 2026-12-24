@@ -209,7 +209,7 @@
 						type="radio"
 						name={group.name}
 						value={option.value}
-						checked={option.value === group.current}
+						defaultChecked={option.value === group.current}
 						class="sr-only"
 					/>
 					{@render group.sample(option.value)}
