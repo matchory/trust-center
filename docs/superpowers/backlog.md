@@ -258,9 +258,9 @@ next reader does not re-verify what has been verified.
   A copy pass over the console's 81 hints in both catalogs: 23 rewritten, most to one sentence,
   none losing a limit or a warning a person needs before they act (the key formats, the
   private-key warning, the wildcard that leaves out the bare domain). The retire hint on an
-  agreement version went from 362 characters to 263 and still names all three outcomes. The two
-  hints on the grant page are left to the waiver change, which rewrites them. Not touched: the
-  page intros (`admin_*_intro`), which are paragraphs by design and belong to
+  agreement version stays two sentences, because it names who must agree again and who need not.
+  The two hints on the grant page are left to the waiver change, which rewrites them. Not
+  touched: the page intros (`admin_*_intro`), which are paragraphs by design and belong to
   `CONSOLE-GUIDED-FLOWS`.
 
 - **`TRANSLATION-REMOVE` — no surface removed a translation on purpose.** Emptying one is still
