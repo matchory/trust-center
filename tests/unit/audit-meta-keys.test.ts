@@ -72,6 +72,18 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'The shared removal of one locale’s texts, one `action` per content type.'
 	},
 	{
+		file: 'src/lib/server/content/expiry.ts',
+		expr: '`certification.${item.validity}`',
+		actions: ['certification.expiring', 'certification.expired'],
+		note: 'The reminder before a certificate expires, and the one once it has.'
+	},
+	{
+		file: 'src/lib/server/content/expiry.ts',
+		expr: '`document.${item.validity}`',
+		actions: ['document.expiring', 'document.expired'],
+		note: 'The reminder before a document’s file expires, and the one once it has.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: "resolveMetaAction('control', meta, (data) => data.published)",
 		actions: ['control.updated', 'control.published'],

@@ -13,6 +13,7 @@ import {
 	staffUser
 } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
+import type { MailExpiryItem } from '../mail/templates';
 
 const DAY_MS = 86_400_000;
 
@@ -125,7 +126,8 @@ export async function listExpiringContent(
 }
 
 /** The nearest one passed: an item found late is reminded of once, not once per missed threshold. */
-function reminderDue(validUntil: Date, now: Date): number {
+function reminderDue({ validity, validUntil }: ExpiringItem, now: Date): number {
+	if (validity === 'expired') return 0;
 	const remaining = (validUntil.getTime() - now.getTime()) / DAY_MS;
 	return Math.min(...EXPIRY_REMINDER_DAYS.filter((days) => remaining <= days));
 }
@@ -138,12 +140,28 @@ export async function sendContentExpiryReminders(
 	const { defaultLocale } = options;
 
 	return db.transaction(async (tx) => {
-		const due = (await listExpiringContent(tx, { ...options, now }))
-			.filter((item) => item.validity === 'expiring')
-			.map((item) => ({ ...item, daysBefore: reminderDue(item.validUntil, now) }));
+		const due = (await listExpiringContent(tx, { ...options, now })).map((item) => ({
+			...item,
+			daysBefore: reminderDue(item, now)
+		}));
 
-		// Nothing is reminded of past its end, so these rows have no more use.
-		await tx.delete(expiryReminder).where(lt(expiryReminder.validUntil, now));
+		// Kept for an unpublished item, or publishing it again would repeat the reminder. A Date holds
+		// milliseconds, the item's own column microseconds.
+		await tx.delete(expiryReminder).where(
+			and(
+				lt(expiryReminder.validUntil, now),
+				sql`NOT EXISTS (
+					SELECT 1 FROM ${certification}
+					WHERE ${certification.id} = ${expiryReminder.subjectId}
+						AND date_trunc('milliseconds', ${certification.validUntil}) = ${expiryReminder.validUntil}
+				)`,
+				sql`NOT EXISTS (
+					SELECT 1 FROM ${documentFile}
+					WHERE ${documentFile.id} = ${expiryReminder.subjectId}
+						AND date_trunc('milliseconds', ${documentFile.validUntil}) = ${expiryReminder.validUntil}
+				)`
+			)
+		);
 		if (due.length === 0) return { reminded: 0 };
 
 		const claimed = await tx
@@ -168,7 +186,7 @@ export async function sendContentExpiryReminders(
 			.from(staffUser)
 			.where(and(isNull(staffUser.disabledAt), inArray(staffUser.role, ['admin', 'approver'])));
 		const admins = staff.filter((person) => person.role === 'admin');
-		const mails = new Map<string, { title: string; url: string; validUntil: string }[]>();
+		const mails = new Map<string, MailExpiryItem[]>();
 
 		for (const item of items) {
 			const name = nameOf(item.names, defaultLocale, defaultLocale) ?? item.slug;
@@ -177,7 +195,7 @@ export async function sendContentExpiryReminders(
 			const system = { type: 'system', id: null } as const;
 			if (item.file) {
 				await recordEvent(tx, {
-					action: 'document.expiring',
+					action: `document.${item.validity}`,
 					actor: system,
 					subjectType: 'document_file',
 					subjectId: item.subjectId,
@@ -193,7 +211,7 @@ export async function sendContentExpiryReminders(
 				});
 			} else {
 				await recordEvent(tx, {
-					action: 'certification.expiring',
+					action: `certification.${item.validity}`,
 					actor: system,
 					subjectType: 'certification',
 					subjectId: item.subjectId,
@@ -205,7 +223,8 @@ export async function sendContentExpiryReminders(
 			const line = {
 				title: item.file ? `${name} (${languageName(item.file.locale, defaultLocale)})` : name,
 				url: `${options.baseUrl}${localizePath(expiringItemPath(item), defaultLocale)}`,
-				validUntil
+				validUntil,
+				expired: item.validity === 'expired'
 			};
 			for (const { email } of owner ? [owner] : admins) {
 				mails.set(email, [...(mails.get(email) ?? []), line]);

@@ -147,6 +147,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'locale',
 		'version'
 	],
+	'document.expired': [
+		'name',
+		'slug',
+		'validUntil',
+		'daysBefore',
+		'documentId',
+		'locale',
+		'version'
+	],
 	'document.created': ['name', 'slug', 'tier'],
 	'document.updated': [
 		'name',
@@ -262,6 +271,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'certification.expiring': ['name', 'slug', 'validUntil', 'daysBefore'],
+	'certification.expired': ['name', 'slug', 'validUntil', 'daysBefore'],
 	'certification.created': ['name', 'slug', 'framework'],
 	'certification.updated': [
 		'name',

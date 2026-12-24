@@ -173,12 +173,22 @@ describe('the sender and the links a reader acts on', () => {
 
 	it('lists what expires with its day and its editor', () => {
 		const items = [
-			{ title: 'ISO 27001', url: 'https://trust.example/c/1', validUntil: '2027-03-01' },
-			{ title: 'Pentest', url: 'https://trust.example/d/2', validUntil: '2027-04-01' }
+			{
+				title: 'ISO 27001',
+				url: 'https://trust.example/c/1',
+				validUntil: '2027-03-01',
+				expired: false
+			},
+			{
+				title: 'Pentest',
+				url: 'https://trust.example/d/2',
+				validUntil: '2027-04-01',
+				expired: true
+			}
 		];
 		const { text } = render('staff_content_expiring', 'en', { ...SAMPLE, items });
 		expect(text).toContain(
-			'ISO 27001\nValid until Mar 1, 2027\nhttps://trust.example/c/1\n\nPentest\nValid until Apr 1, 2027\nhttps://trust.example/d/2'
+			'ISO 27001\nValid until Mar 1, 2027\nhttps://trust.example/c/1\n\nPentest\nExpired on Apr 1, 2027\nhttps://trust.example/d/2'
 		);
 	});
 

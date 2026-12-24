@@ -43,6 +43,7 @@ export interface MailExpiryItem {
 	url: string;
 	/** A day, `YYYY-MM-DD`. */
 	validUntil: string;
+	expired: boolean;
 }
 
 export type MailPayload = Record<
@@ -211,9 +212,10 @@ function renderBody(
 			};
 		case 'staff_content_expiring': {
 			const items = (payload.items ?? []) as readonly MailExpiryItem[];
-			const lines = items.map(({ title, url, validUntil }) => {
+			const lines = items.map(({ title, url, validUntil, expired }) => {
 				const date = mailDay(validUntil, options.locale);
-				return `${title}\n${m.documents_valid_until({ date }, options)}\n${url}`;
+				const state = (expired ? m.mail_expired_on : m.documents_valid_until)({ date }, options);
+				return `${title}\n${state}\n${url}`;
 			});
 			return {
 				subject: m.mail_staff_content_expiring_subject({}, options),

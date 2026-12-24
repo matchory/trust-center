@@ -8,6 +8,7 @@ export const expiryReminder = pgTable(
 		subjectType: text('subject_type').notNull(),
 		subjectId: uuid('subject_id').notNull(),
 		validUntil: timestamp('valid_until', { withTimezone: true }).notNull(),
+		// 0 once it has expired.
 		daysBefore: integer('days_before').notNull(),
 		at: timestamp('at', { withTimezone: true }).notNull().defaultNow()
 	},

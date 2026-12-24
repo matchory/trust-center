@@ -104,7 +104,12 @@ const eventsOf = (subjectId: string) =>
 		.where(
 			and(
 				eq(auditEvent.subjectId, subjectId),
-				inArray(auditEvent.action, ['certification.expiring', 'document.expiring'])
+				inArray(auditEvent.action, [
+					'certification.expiring',
+					'certification.expired',
+					'document.expiring',
+					'document.expired'
+				])
 			)
 		)
 		.orderBy(auditEvent.seq);
@@ -145,7 +150,7 @@ afterAll(async () => {
 	await close();
 });
 
-describe('reminders before content expires', () => {
+describe('reminders of content that expires', () => {
 	it('go to the owner once for each threshold', async () => {
 		const owner = await person('approver');
 		const admin = await person('admin');
@@ -160,17 +165,19 @@ describe('reminders before content expires', () => {
 			[82, 2],
 			[83, 3],
 			[89.9, 3],
-			[91, 3]
+			[91, 4],
+			[400, 4]
 		] as const) {
 			await remind(at(day));
 			expect(await mailsTo(owner.email), `day ${day}`).toHaveLength(mails);
 		}
 
 		expect(await mailsTo(admin.email)).toEqual([]);
-		expect((await eventsOf(id)).map((row) => row.meta)).toEqual(
-			[60, 30, 7].map((daysBefore) =>
-				expect.objectContaining({ name: 'ISO 27001', validUntil: '2026-08-30', daysBefore })
-			)
+		expect(await eventsOf(id)).toMatchObject(
+			[60, 30, 7, 0].map((daysBefore) => ({
+				action: daysBefore === 0 ? 'certification.expired' : 'certification.expiring',
+				meta: { name: 'ISO 27001', validUntil: '2026-08-30', daysBefore }
+			}))
 		);
 	});
 
@@ -194,6 +201,54 @@ describe('reminders before content expires', () => {
 		await Promise.all([remind(), remind(), remind()]);
 
 		expect(await mailsTo(owner.email)).toHaveLength(1);
+	});
+
+	it('are sent once for what had already expired, also when it is published again', async () => {
+		const owner = await person('approver');
+		const id = await certificate({ validUntil: at(-400), ownerStaffId: owner.id });
+		const documentId = await policy(owner.id);
+		const fileId = await file(documentId, { version: 1, validUntil: at(-1) });
+		const publish = (published: boolean) =>
+			db.update(certification).set({ published }).where(eq(certification.id, id));
+
+		await Promise.all([remind(), remind()]);
+		await publish(false);
+		await remind(at(1));
+		await publish(true);
+		await remind(at(2));
+
+		const mails = await mailsTo(owner.email);
+		expect(mails).toHaveLength(1);
+		expect(mails[0]!.payload).toMatchObject({
+			items: [
+				{ title: 'ISO 27001', validUntil: '2025-04-27', expired: true },
+				{ title: 'Pentest (German)', validUntil: '2026-05-31', expired: true }
+			]
+		});
+		const [event] = await eventsOf(id);
+		expect(await eventsOf(id)).toHaveLength(1);
+		expect(await eventsOf(fileId)).toMatchObject([{ action: 'document.expired' }]);
+		expect(
+			await enrichEvent(db, event!, { baseUrl: 'https://trust.example', locale: 'en' })
+		).toMatchObject({
+			model: {
+				summary: 'ISO 27001 expired on 2025-04-27',
+				link: `https://trust.example/en/admin/certifications/${id}`
+			}
+		});
+	});
+
+	it('leave no row behind for an end date that was changed after it passed', async () => {
+		const id = await certificate({ validUntil: at(-1) });
+		await remind();
+		await db
+			.update(certification)
+			.set({ validUntil: at(365) })
+			.where(eq(certification.id, id));
+		await remind(at(1));
+		expect(await db.select().from(expiryReminder).where(eq(expiryReminder.subjectId, id))).toEqual(
+			[]
+		);
 	});
 
 	it('start over for a renewed certificate and for a replaced file', async () => {
@@ -256,12 +311,14 @@ describe('reminders before content expires', () => {
 				{
 					title: 'ISO 27001',
 					url: `https://trust.example/en/admin/certifications/${id}`,
-					validUntil: '2026-06-06'
+					validUntil: '2026-06-06',
+					expired: false
 				},
 				{
 					title: 'Pentest (German)',
 					url: `https://trust.example/en/admin/documents/${documentId}`,
-					validUntil: '2026-06-21'
+					validUntil: '2026-06-21',
+					expired: false
 				}
 			]
 		});
