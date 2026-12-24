@@ -4,6 +4,7 @@ export type DocumentTier = (typeof DOCUMENT_TIERS)[number];
 export type DocumentStatus = (typeof DOCUMENT_STATUSES)[number];
 /** Named, not "everything but public": a new tier must not widen access by omission. */
 export const GATED_TIERS = ['request', 'nda'] as const satisfies readonly DocumentTier[];
+export type GatedTier = (typeof GATED_TIERS)[number];
 export const CONTROL_STATUSES = [
 	'implemented',
 	'in_progress',

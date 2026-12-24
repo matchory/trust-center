@@ -17,6 +17,7 @@ import { agreementTitles } from './names';
 import { acceptanceScopeSetting } from './settings';
 import type { OwedAgreement } from './waiting';
 import { grantIsLive, owedAgreements } from '../access/grants';
+import { answerAccess } from '../access/your-answers';
 import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -297,10 +298,11 @@ export async function outstandingAgreements(
 			options.grantId ? eq(accessGrant.id, options.grantId) : undefined
 		)
 	);
+	const forAnswers = options.grantId ? null : (await answerAccess(db, requesterId)).owed;
 	const required = [
 		...(await signableAgreements(
 			db,
-			[...owed.values()].flatMap((grant) => grant.owed),
+			[...[...owed.values()].flatMap((grant) => grant.owed), ...(forAnswers ? [forAnswers] : [])],
 			locales
 		))
 	].sort();

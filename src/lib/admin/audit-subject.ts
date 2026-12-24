@@ -47,6 +47,7 @@ export type SubjectKind = (typeof SUBJECT_KINDS)[number];
 export const AUDIT_VERB_SENTENCE = {
 	access_token_refused: m.audit_sentence_access_token_refused,
 	activated: m.audit_sentence_activated,
+	answers_viewed: m.audit_sentence_answers_viewed,
 	approved: m.audit_sentence_approved,
 	archived: m.audit_sentence_archived,
 	asserted: m.audit_sentence_asserted,
@@ -87,6 +88,7 @@ export const AUDIT_VERB_SENTENCE = {
 	rejected: m.audit_sentence_rejected,
 	requested: m.audit_sentence_requested,
 	response_time_set: m.audit_sentence_response_time_set,
+	restricted_answers_set: m.audit_sentence_restricted_answers_set,
 	review_set: m.audit_sentence_review_set,
 	retired: m.audit_sentence_retired,
 	retracted: m.audit_sentence_retracted,
@@ -419,6 +421,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_grant.activated': { kind: 'access_grant', name: lookup, detail: 'termDays' },
 	'requester.sign_in_requested': { kind: 'requester', name: none },
 	'requester.signed_in': { kind: 'requester', name: none },
+	'requester.answers_viewed': { kind: 'requester', name: none, detail: 'tiers' },
 	'requester.signed_out': { kind: 'requester', name: none },
 	'requester.purged': { kind: 'requester', name: none, detail: 'eventsPseudonymized' },
 
@@ -617,6 +620,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'settings.access.updated': { kind: 'setting', name: id },
 	'settings.access.response_time_set': { kind: 'setting', name: id },
 	'settings.access.personal_email_notice_set': { kind: 'setting', name: id },
+	'settings.access.restricted_answers_set': { kind: 'setting', name: id },
 	'settings.agents.review_set': { kind: 'setting', name: id },
 	'settings.branding.updated': { kind: 'setting', name: id, detail: 'changed' },
 

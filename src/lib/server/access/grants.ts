@@ -22,6 +22,7 @@ import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings'
 import { signableAgreements } from '../nda/templates';
 import { getConfig } from '../config';
 import { defineSetting } from '../settings';
+import { answerAccess } from './your-answers';
 import {
 	grantGroups,
 	grantTiers,
@@ -531,6 +532,7 @@ export async function agreementOwed(
 		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
 	);
 	if ([...owed.values()].some((grant) => grant.owed.includes(templateId))) return true;
+	if ((await answerAccess(db, requesterId)).owed === templateId) return true;
 
 	const defaultTemplate = await defaultTemplateSetting.get(db);
 	const open = await db

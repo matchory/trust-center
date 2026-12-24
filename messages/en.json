@@ -13,6 +13,8 @@
 	"admin_acceptance_scope_person": "Each person agrees for themselves",
 	"admin_access_refuses_personal_email": "Say on the request form that personal addresses are not accepted",
 	"admin_access_refuses_personal_email_hint": "Only adds the sentence; declining such addresses takes an access rule.",
+	"admin_access_shows_restricted_answers": "Show restricted answers to people with access",
+	"admin_access_shows_restricted_answers_hint": "Published answers on a restricted tier then appear under “Your documents” for everyone whose access covers that whole tier, for NDA answers once the default agreement is accepted or waived. Check the existing answers first: they appear at once.",
 	"admin_access_response_time": "Typical response time",
 	"admin_access_response_time_hint": "Shown on the request page.",
 	"admin_access_response_time_invalid": "Choose one of the listed response times.",
@@ -1441,7 +1443,8 @@
 	"admin_answer_partly_shown": "Published, but shown on the FAQ page only in {languages}. Written in {language}, it appears in every language.",
 	"admin_answer_not_shown": "Published, but not shown on the FAQ page because it has no question and answer yet. Written in {language}, it appears in every language.",
 	"admin_answer_not_shown_category": "Published, but not shown on the FAQ page because its category has no name.",
-	"admin_answer_restricted": "Published on the tier “{tier}”. The portal shows it nowhere: it is meant for questionnaires to people with access to that tier.",
+	"admin_answer_restricted": "Published on the tier “{tier}”. The portal does not show it, because showing restricted answers is turned off in the access settings.",
+	"admin_answer_restricted_shown": "Published on the tier “{tier}”. It is not on the FAQ page. People whose access covers this whole tier can read it, once they have met any agreement it needs.",
 	"admin_answer_unpublished": "Not published. Once published, it is on the portal’s FAQ page.",
 	"admin_answer_unpublished_partly": "Not published. Once published, the FAQ page shows it only in {languages}; written in {language}, it appears in every language.",
 	"admin_answer_unpublished_untranslated": "Not published. Even once published, the FAQ page shows it only with a question and answer; written in {language}, it appears in every language.",
@@ -1924,6 +1927,8 @@
 	"audit_sentence_service_call_refused": "{actor} was refused a call",
 	"audit_sentence_sign_in_requested": "{actor} asked for a sign-in link",
 	"audit_sentence_signed_in": "{actor} signed in",
+	"audit_sentence_answers_viewed": "{actor} opened the page with restricted answers",
+	"audit_sentence_restricted_answers_set": "{actor} changed whether restricted answers are shown",
 	"audit_sentence_signed_out": "{actor} signed out",
 	"audit_sentence_submitted": "{actor} submitted {subject}",
 	"audit_sentence_succeeded": "{actor} signed in",
@@ -2324,6 +2329,19 @@
 	"pending_update_publish": "Publish the {item} on {date}; from then it can appear on the portal, and subscribers to {kind} updates may be emailed about it",
 	"pending_update_withdraw": "Withdraw the {item} from the portal",
 	"pending_withdraw": "Withdraw the {item}",
+	"portal_access_answers_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "1 answer that is not public",
+				"countPlural=other": "{count} answers that are not public"
+			}
+		}
+	],
+	"portal_access_answers_lead": "These answers are not public. You can read them because your access covers them.",
+	"portal_access_answers_open": "Read the answers",
+	"portal_access_answers_title": "Your answers",
 	"portal_access_col_status": "Status",
 	"portal_access_confirmed": "Your email address is confirmed.",
 	"portal_access_download_all": "Download all",

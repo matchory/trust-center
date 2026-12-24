@@ -912,6 +912,20 @@ no save date to count from, so the file appears only after the first save.
   adds a sentence to the request form's email hint. It declines nothing: to
   actually refuse such addresses, add an access rule for them
   ([§7b](#7b-access-governance)).
+- **Show restricted answers to people with access.** Off by default. An answer
+  published on the `request` or `nda` tier is never on the FAQ page or in the
+  search. With this on, a signed-in requester reads such answers at
+  `/{locale}/access/answers`, linked from their documents. Existing answers
+  appear at once, so read through them before you turn it on.
+  - Only a grant for the **whole tier** opens answers. One that names documents
+    or groups opens none.
+  - An `nda` answer needs the default agreement, accepted or waived, and with no
+    default agreement none is shown. A person whose access has started is asked
+    to accept it for the answers alone; a grant that still waits for an
+    agreement shows no answers until it starts.
+  - Every time somebody opens the page, the audit log gets one
+    `requester.answers_viewed` event with the number of answers, their tiers and
+    the language, not which answers they were.
 
 ### Search
 

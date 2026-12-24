@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
+import { grantedAnswers } from '#lib/server/access/your-answers.ts';
 import { grantedDocumentList, heldBackDocumentList } from '#lib/server/access/your-documents.ts';
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -25,8 +26,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		locales: getConfig().locales
 	});
 
-	const [granted, outstanding, records] = await Promise.all([
+	const [granted, answers, outstanding, records] = await Promise.all([
 		grantedDocumentList(db, requester.id, { locale: locals.locale }),
+		grantedAnswers(db, requester.id, { locale: locals.locale }),
 		outstandingAgreements(db, requester.id, { locale: locals.locale }),
 		db
 			.select({
@@ -69,6 +71,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		outstanding,
 		records: acceptanceRecords,
 		documents: granted.documents,
+		answerCount: answers.count,
 		waiting,
 		unavailable,
 		readyCount: ready.length,

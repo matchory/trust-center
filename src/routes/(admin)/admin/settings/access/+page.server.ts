@@ -71,7 +71,8 @@ export const actions: Actions = {
 				acceptanceScope: parsedScope.data,
 				acceptanceDueDays: parsedDueDays.data,
 				responseTimeDays: parsedResponseTime.data,
-				refusesPersonalEmail: form.has('refusesPersonalEmail')
+				refusesPersonalEmail: form.has('refusesPersonalEmail'),
+				showsRestrictedAnswers: form.has('showsRestrictedAnswers')
 			},
 			staffAct(event)
 		);

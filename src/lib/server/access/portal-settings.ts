@@ -17,3 +17,9 @@ export const refusesPersonalEmailSetting = defineSetting<boolean>(
 	z.boolean(),
 	false
 );
+
+export const showsRestrictedAnswersSetting = defineSetting<boolean>(
+	'access.shows_restricted_answers',
+	z.boolean(),
+	false
+);
