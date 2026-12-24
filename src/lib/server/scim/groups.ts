@@ -204,10 +204,11 @@ async function applyRoles(
 
 	const moved = people.filter((person) => before.get(person.id) !== after.get(person.id));
 	if (moved.length > 0) {
-		// A sign-in whose claims are older than this starts over.
+		// A sign-in whose claims are older than this starts over. Not `now()`: that is when this
+		// transaction began, before it waited for its locks.
 		await tx
 			.update(scimUser)
-			.set({ updatedAt: sql`now()` })
+			.set({ updatedAt: sql`clock_timestamp()` })
 			.where(
 				inArray(
 					scimUser.id,

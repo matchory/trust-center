@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from 'jose';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { dbModules } from '../helpers/ops';
@@ -337,6 +337,40 @@ describe('the sign-in callback and a person’s agents', () => {
 
 		// The claims read since then count again.
 		expect(await signIn(who)).toMatchObject({ location: '/de/admin' });
+	});
+
+	it('a sign-in starts over when the removal began before it and committed after its claims', async () => {
+		const { db, schema } = await dbModules();
+		const { who, leave } = await inAdminsGroup();
+		const held = Promise.withResolvers<void>();
+		const locked = Promise.withResolvers<void>();
+		const holder = db.transaction(async (tx) => {
+			await tx.execute(sql`LOCK TABLE ${schema.scimGroup} IN SHARE ROW EXCLUSIVE MODE`);
+			locked.resolve();
+			await held.promise;
+		});
+		await locked.promise;
+		const leaving = leave();
+		await vi.waitFor(async () => {
+			const waiting = await db.execute(
+				sql`SELECT 1 FROM pg_locks
+					WHERE NOT granted AND relation = 'scim_group'::regclass
+						AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+			);
+			expect(waiting).toHaveLength(1);
+		});
+		afterClaims = async () => {
+			held.resolve();
+			await Promise.all([holder, leaving]);
+		};
+		try {
+			expect(await signIn(who)).toMatchObject({ location: '/auth/sso/login?restarted=1' });
+		} finally {
+			afterClaims = null;
+			held.resolve();
+			await Promise.all([holder, leaving]);
+		}
+		expect(await liveSessions(who.id)).toEqual([]);
 	});
 
 	it('a sign-in refused for want of a role ends the person’s agents', async () => {
