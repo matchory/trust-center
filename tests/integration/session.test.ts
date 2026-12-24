@@ -35,22 +35,11 @@ describe('staff users', () => {
 		expect(user.role).toBe('admin');
 	});
 
-	it('updates the role on subsequent login so IdP changes take effect', async () => {
-		await upsertStaffUser(db, {
-			oidcSub: 'sub-demote',
-			email: 'b@example.test',
-			name: 'B',
-			role: 'admin'
-		});
+	it('leaves a known person’s role to the step that also reads their SCIM groups', async () => {
+		const who = { oidcSub: 'sub-demote', email: 'b@example.test', name: 'B' };
+		await upsertStaffUser(db, { ...who, role: 'approver' });
 
-		const after = await upsertStaffUser(db, {
-			oidcSub: 'sub-demote',
-			email: 'b@example.test',
-			name: 'B',
-			role: 'approver'
-		});
-
-		expect(after.role).toBe('approver');
+		expect((await upsertStaffUser(db, { ...who, role: 'admin' })).role).toBe('approver');
 	});
 });
 

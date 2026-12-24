@@ -1782,6 +1782,7 @@
 	"audit_detail_reason": "{reason}",
 	"audit_detail_reason_code": "{explanation} ({reason})",
 	"audit_detail_role": "{role}",
+	"audit_detail_role_change": "Now: {role}",
 	"audit_detail_row_count": [
 		{
 			"declarations": ["input count", "local countPlural = count: plural"],
@@ -1854,6 +1855,8 @@
 	"audit_sentence_action_answer_category_reordered": "{actor} changed the order of the FAQ categories",
 	"audit_sentence_action_posture_reordered": "{actor} set which statements the home page shows and in which order",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
+	"audit_sentence_role_changed": "{actor} changed the role of {subject}",
+	"audit_sentence_role_removed": "{actor} took {subject} out of the last group that gives a role",
 	"audit_sentence_action_subprocessor_reordered": "{actor} changed the order of the subprocessors",
 	"audit_sentence_activated": "{actor} activated {subject}",
 	"audit_sentence_agent_assertion_exchanged": "{actor} exchanged an identity assertion for an access token",
@@ -2700,7 +2703,9 @@
 	"admin_idp_username_claim": "Username claim",
 	"admin_idp_groups_claim": "Groups claim",
 	"admin_idp_roles": "Roles by group",
-	"admin_idp_roles_hint": "People get a role through the group your identity provider reports for them in the groups claim.",
+	"admin_idp_roles_hint": "People get a role through the groups your identity provider reports for them, at sign-in in the groups claim or through SCIM.",
+	"admin_idp_roles_scim": "A change to these groups in SCIM takes effect at once. At sign-in, the lower role counts if SCIM and the groups claim disagree.",
+	"admin_idp_roles_scim_waiting": "Roles come from the groups claim at sign-in. Changes in SCIM also set roles once every group set here has arrived through SCIM and the administrators’ group has a member.",
 	"admin_idp_group_not_set": "Not set: nobody gets this role through the identity provider.",
 	"admin_scim_off_sentence": "SCIM is off on this installation. It is turned on by setting SCIM_ENABLED=true in the installation’s environment.",
 	"admin_scim_off_secrets": "These secrets are still valid: as soon as SCIM is turned on, they give access to the SCIM address again. Revoke any that are no longer needed.",

@@ -1,5 +1,7 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { bearerToken } from '../http/bearer';
+import type { RoleGroups } from '../auth/roles';
+import { getConfig } from '../config';
 import { getDb } from '../db/instance';
 import { ScimError, scimErrorResponse } from './protocol';
 import { resolveScimSecret } from './secret';
@@ -20,6 +22,11 @@ export async function scim(
 		if (error instanceof ScimError) return scimErrorResponse(error);
 		throw error;
 	}
+}
+
+export function roleGroups(): RoleGroups {
+	const { adminGroup, approverGroup, contributorGroup } = getConfig().oidc;
+	return { admin: adminGroup, approver: approverGroup, contributor: contributorGroup };
 }
 
 export async function readJson(request: Request): Promise<unknown> {

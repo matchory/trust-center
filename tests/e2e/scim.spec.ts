@@ -3,6 +3,7 @@ import { expect, test, type Page } from './fixtures';
 import { gotoAdmin, signInAs, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 const USER_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:User';
+const GROUP_SCHEMA = 'urn:ietf:params:scim:schemas:core:2.0:Group';
 const PATCH_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:PatchOp';
 const ERROR_SCHEMA = 'urn:ietf:params:scim:api:messages:2.0:Error';
 
@@ -116,5 +117,77 @@ test('a SCIM deactivation ends a live staff session on its next request', async 
 	expect((await missing.json()).schemas).toEqual([ERROR_SCHEMA]);
 
 	await leaver.close();
+	await revokeSecretsViaAdmin(page);
+});
+
+test('a change of SCIM groups reaches a live session, and leaving the last one ends it', async ({
+	page,
+	browser,
+	request
+}) => {
+	await signInAsAdmin(page);
+	const headers = {
+		authorization: `Bearer ${await createSecretViaAdmin(page)}`,
+		'content-type': 'application/scim+json'
+	};
+	const post = async (path: string, data: object): Promise<string> => {
+		const response = await request.post(`/auth/scim/${path}`, { headers, data });
+		expect(response.status()).toBe(201);
+		return (await response.json()).id;
+	};
+	const patchGroup = async (id: string, operation: object) => {
+		const response = await request.patch(`/auth/scim/Groups/${id}`, {
+			headers,
+			data: { schemas: [PATCH_SCHEMA], Operations: [operation] }
+		});
+		expect(response.status()).toBe(200);
+	};
+
+	const account = `approver9${randomUUID().replace(/\D/g, '').slice(0, 8)}`;
+	const mover = await browser.newContext();
+	await signInAs(await mover.newPage(), account);
+	const adminPage = () => mover.request.get('/de/admin/settings/sign-in', { maxRedirects: 0 });
+	expect((await adminPage()).status()).toBe(403);
+
+	const member = await post('Users', {
+		schemas: [USER_SCHEMA],
+		userName: `${account}@example.test`
+	});
+	const other = await post('Users', { schemas: [USER_SCHEMA], userName: `${randomUUID()}@x.test` });
+	const groups: string[] = [];
+	for (const [displayName, members] of [
+		['trust-center-contributors', []],
+		['trust-center-approvers', [{ value: member }]],
+		['trust-center-admins', [{ value: other }]]
+	] as const) {
+		groups.push(await post('Groups', { schemas: [GROUP_SCHEMA], displayName, members }));
+	}
+	const [, approvers, admins] = groups as [string, string, string];
+
+	const found = await request.get(
+		`/auth/scim/Groups?excludedAttributes=members&filter=${encodeURIComponent('displayName eq "trust-center-admins"')}`,
+		{ headers }
+	);
+	const list = await found.json();
+	expect(list).toMatchObject({ totalResults: 1, Resources: [{ id: admins }] });
+	expect(list.Resources[0]).not.toHaveProperty('members');
+
+	await patchGroup(admins, { op: 'Add', path: 'members', value: [{ value: member }] });
+	expect((await adminPage()).status()).toBe(200);
+
+	await patchGroup(admins, { op: 'Remove', path: 'members', value: [{ value: member }] });
+	expect((await adminPage()).status()).toBe(403);
+
+	await patchGroup(approvers, { op: 'remove', path: `members[value eq "${member}"]` });
+	expect((await adminPage()).status()).toBe(303);
+
+	const { authorization } = headers;
+	for (const id of groups) {
+		const deleted = await request.delete(`/auth/scim/Groups/${id}`, { headers: { authorization } });
+		expect(deleted.status()).toBe(204);
+	}
+	expect((await request.get(`/auth/scim/Groups/${admins}`, { headers })).status()).toBe(404);
+
+	await mover.close();
 	await revokeSecretsViaAdmin(page);
 });

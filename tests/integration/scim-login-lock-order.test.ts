@@ -60,6 +60,9 @@ async function provision(userName: string): Promise<string> {
 	return row.id;
 }
 
+const signIn = async (staffId: string, name: string) =>
+	(await reconcileLogin(db, staffId, name, { claimed: 'admin', groups: null })).verdict;
+
 const uniqueName = () => `${randomUUID()}@acme.example`;
 
 async function waitingOnRecords(): Promise<number> {
@@ -84,7 +87,7 @@ async function raceWithScimUpdate(recordId: string, staffId: string, login: () =
 	});
 	await isRecordLocked;
 
-	const signIn = login();
+	const attempt = login();
 
 	const deadline = Date.now() + 10_000;
 	while ((await waitingOnRecords()) < 1) {
@@ -93,7 +96,7 @@ async function raceWithScimUpdate(recordId: string, staffId: string, login: () =
 	}
 	proceed();
 
-	return Promise.allSettled([scim, signIn]);
+	return Promise.allSettled([scim, attempt]);
 }
 
 it('a sign-in waits for a SCIM update of its record instead of deadlocking with it', async () => {
@@ -101,29 +104,27 @@ it('a sign-in waits for a SCIM update of its record instead of deadlocking with 
 	const recordId = await provision(name);
 	const staffId = await staff();
 
-	const [scim, signIn] = await raceWithScimUpdate(recordId, staffId, () =>
-		reconcileLogin(db, staffId, name)
-	);
+	const [scim, login] = await raceWithScimUpdate(recordId, staffId, () => signIn(staffId, name));
 
 	expect(scim.status).toBe('fulfilled');
-	expect(signIn).toEqual({ status: 'fulfilled', value: 'allowed' });
+	expect(login).toEqual({ status: 'fulfilled', value: 'allowed' });
 });
 
 it('a sign-in that lets go of an old record waits for a SCIM update of that record', async () => {
 	const oldName = uniqueName();
 	const oldRecordId = await provision(oldName);
 	const staffId = await staff();
-	await reconcileLogin(db, staffId, oldName);
+	await signIn(staffId, oldName);
 
 	const newName = uniqueName();
 	const newRecordId = await provision(newName);
 
-	const [scim, signIn] = await raceWithScimUpdate(oldRecordId, staffId, () =>
-		reconcileLogin(db, staffId, newName)
+	const [scim, login] = await raceWithScimUpdate(oldRecordId, staffId, () =>
+		signIn(staffId, newName)
 	);
 
 	expect(scim.status).toBe('fulfilled');
-	expect(signIn).toEqual({ status: 'fulfilled', value: 'allowed' });
+	expect(login).toEqual({ status: 'fulfilled', value: 'allowed' });
 
 	const links = await db
 		.select({ id: scimUser.id, staffUserId: scimUser.staffUserId })

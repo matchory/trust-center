@@ -97,6 +97,12 @@ describe('isCrossSiteFormRequest', () => {
 		expect(forbidden(bare, '/(admin)/admin/controls/[id=uuid]')).toBe(true);
 	});
 
+	it('a DELETE with no content type and no Origin to a SCIM group is not refused, to a user it is', () => {
+		const bare = { method: 'DELETE' };
+		expect(forbidden(bare, '/auth/scim/Groups/[id=uuid]')).toBe(false);
+		expect(forbidden(bare, '/auth/scim/Users/[id=uuid]')).toBe(true);
+	});
+
 	it('a multipart upload with no Origin to /api/v2/[...path] is not refused', () => {
 		const upload = { contentType: 'multipart/form-data; boundary=x', origin: null };
 		expect(forbidden(upload, '/api/v2/[...path]')).toBe(false);

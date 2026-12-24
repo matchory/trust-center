@@ -10,10 +10,14 @@ export function isStaffRole(value: unknown): value is StaffRole {
 	return typeof value === 'string' && Object.hasOwn(ROLE_RANK, value);
 }
 
-export function mapRole(
-	groups: readonly string[],
-	g: { admin: string; approver?: string; contributor?: string }
-): StaffRole | null {
+/** The `OIDC_*_GROUP` settings. */
+export interface RoleGroups {
+	admin: string;
+	approver?: string;
+	contributor?: string;
+}
+
+export function mapRole(groups: readonly string[], g: RoleGroups): StaffRole | null {
 	if (groups.includes(g.admin)) return 'admin';
 	if (g.approver !== undefined && groups.includes(g.approver)) return 'approver';
 	if (g.contributor !== undefined && groups.includes(g.contributor)) return 'contributor';

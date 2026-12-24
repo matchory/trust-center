@@ -5,11 +5,13 @@ import { revokeStaffGrants } from '../oauth/grants';
 import { applyPatch, ScimError, USER_SCHEMA } from './protocol';
 import type { UserFields, UserFilter } from './protocol';
 import type { Db } from '../db';
+import { lowerRole, type RoleGroups, type StaffRole } from '../auth/roles';
+import { scimRole } from './roles';
 
 // SCIM is the only writer of `disabled_at`, so a reactivation may clear it unasked.
 
 export type ScimUserRow = typeof scimUser.$inferSelect;
-type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export interface ScimActor {
 	secretId: string;
@@ -42,12 +44,12 @@ function conflict(): ScimError {
 }
 
 // Also by sign-in name: somebody who signed in before their SCIM record existed was never linked.
-async function governedStaff(
+export async function governedStaff(
 	tx: Tx,
-	row: ScimUserRow
-): Promise<{ id: string; disabledAt: Date | null }[]> {
-	return tx
-		.select({ id: staffUser.id, disabledAt: staffUser.disabledAt })
+	row: Pick<ScimUserRow, 'id' | 'userName' | 'staffUserId'>
+): Promise<{ id: string; disabledAt: Date | null; role: StaffRole }[]> {
+	const rows = await tx
+		.select({ id: staffUser.id, disabledAt: staffUser.disabledAt, role: staffUser.role })
 		.from(staffUser)
 		.where(
 			sql`${staffUser.id} = ${row.staffUserId}
@@ -57,6 +59,7 @@ async function governedStaff(
 						WHERE other.staff_user_id = ${staffUser.id} AND other.id <> ${row.id}
 					))`
 		);
+	return rows.map((staff) => ({ ...staff, role: staff.role as StaffRole }));
 }
 
 async function enforce(
@@ -210,20 +213,21 @@ export function patchScimUser(
 
 export type LoginVerdict = 'allowed' | 'scim_inactive' | 'missing_username';
 
+/** What the groups claim says, and the settings SCIM groups are matched to, or null with SCIM off. */
+export interface LoginRoles {
+	claimed: StaffRole;
+	groups: RoleGroups | null;
+}
+
 // Once any SCIM record exists, a login without a sign-in name is refused: no deactivation could
 // reach it.
 export async function reconcileLogin(
 	db: Db,
 	staffUserId: string,
-	username: string | null
-): Promise<LoginVerdict> {
+	username: string | null,
+	roles: LoginRoles
+): Promise<{ verdict: LoginVerdict; role: StaffRole }> {
 	return db.transaction(async (tx) => {
-		if (username === null) {
-			await tx.update(staffUser).set({ idpUsername: null }).where(eq(staffUser.id, staffUserId));
-			const [any] = await tx.select({ id: scimUser.id }).from(scimUser).limit(1);
-			return any === undefined ? 'allowed' : 'missing_username';
-		}
-
 		// Records before the staff row, in id order, as a SCIM update locks them; the other order
 		// deadlocks.
 		const records = await tx
@@ -231,7 +235,7 @@ export async function reconcileLogin(
 				id: scimUser.id,
 				active: scimUser.active,
 				staffUserId: scimUser.staffUserId,
-				named: sql<boolean>`lower(${scimUser.userName}) = lower(${username})`
+				named: sql<boolean>`coalesce(lower(${scimUser.userName}) = lower(${username}), false)`
 			})
 			.from(scimUser)
 			.where(
@@ -241,20 +245,33 @@ export async function reconcileLogin(
 			.orderBy(asc(scimUser.id))
 			.for('update');
 
-		await tx.update(staffUser).set({ idpUsername: username }).where(eq(staffUser.id, staffUserId));
+		const named = records.find((record) => record.named);
+		const record = named ?? records[0];
+		// Read under the record's lock, so a group change is either seen here or applied after.
+		const fromGroups = record && roles.groups ? await scimRole(tx, record.id, roles.groups) : null;
+		// The lower, as either may be stale: an IdP can take most of an hour to send a change.
+		const role = fromGroups ? lowerRole(fromGroups, roles.claimed) : roles.claimed;
 
-		const row = records.find((record) => record.named);
-		if (!row) return 'allowed';
+		await tx
+			.update(staffUser)
+			.set({ idpUsername: username, role })
+			.where(eq(staffUser.id, staffUserId));
 
-		if (row.staffUserId !== staffUserId) {
+		if (username === null) {
+			const [any] = await tx.select({ id: scimUser.id }).from(scimUser).limit(1);
+			if (any) return { verdict: 'missing_username', role };
+		}
+
+		if (named && named.staffUserId !== staffUserId) {
 			// One renamed on both sides since its last login is still linked to its old record.
 			await tx
 				.update(scimUser)
 				.set({ staffUserId: null })
-				.where(and(eq(scimUser.staffUserId, staffUserId), ne(scimUser.id, row.id)));
-			await tx.update(scimUser).set({ staffUserId }).where(eq(scimUser.id, row.id));
+				.where(and(eq(scimUser.staffUserId, staffUserId), ne(scimUser.id, named.id)));
+			await tx.update(scimUser).set({ staffUserId }).where(eq(scimUser.id, named.id));
 		}
 
-		return row.active ? 'allowed' : 'scim_inactive';
+		if (named && !named.active) return { verdict: 'scim_inactive', role };
+		return { verdict: 'allowed', role };
 	});
 }
