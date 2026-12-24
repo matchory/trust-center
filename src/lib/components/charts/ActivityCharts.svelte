@@ -3,6 +3,7 @@
 	import type { ChartState } from 'layerchart';
 	import { ChartGroup } from 'layerchart';
 	import type { BucketUnit } from '#lib/time-buckets.ts';
+	import HelpTip from '#lib/components/ui/HelpTip.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import ChartLegend from './ChartLegend.svelte';
 	import ChartView from './ChartView.svelte';
@@ -20,12 +21,19 @@
 		activity: { unit: BucketUnit; requests: readonly SeriesRow[]; downloads: readonly SeriesRow[] };
 		/** With grants the charts are stacked over one time axis; without, they sit side by side. */
 		grants?: readonly { start: string; started: number; ended: number }[] | null;
-		/** Per chart: its file, what it counts, and where a column leads. */
-		views?: Record<'requests' | 'downloads' | 'grants', View> | null;
+		/** Per chart: its file and where a column leads. */
+		views?: Record<Kind, View> | null;
 		locale: string;
 	} = $props();
 
-	type View = { csv: string; how: string; onpick?: ((row: SeriesRow) => void) | null };
+	type Kind = 'requests' | 'downloads' | 'grants';
+	type View = { csv: string; onpick?: ((row: SeriesRow) => void) | null };
+
+	const HOW: Record<Kind, () => string> = {
+		requests: m.admin_insights_how_requests,
+		downloads: m.admin_insights_how_downloads,
+		grants: m.admin_insights_how_grants
+	};
 
 	const REQUESTS: Series[] = [
 		{ key: 'approved', label: m.admin_dashboard_funnel_approved(), tone: 'accent' },
@@ -61,19 +69,23 @@
 </script>
 
 {#snippet heading(
+	key: Kind,
 	label: string,
 	series: Series[],
 	rows: readonly SeriesRow[],
 	context: Context | undefined
 )}
-	<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-		<h3 class="text-sm font-medium text-ink">{label}</h3>
-		<ChartLegend items={legend(series, rows)} {context} />
+	<div class="flex items-start gap-3 [&>button]:-my-0.5">
+		<div class="flex min-w-0 grow flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+			<h3 class="text-sm font-medium text-ink">{label}</h3>
+			<ChartLegend items={legend(series, rows)} {context} />
+		</div>
+		<HelpTip about={label} title={m.admin_chart_how()} body={HOW[key]()} data-testid="{key}-how" />
 	</div>
 {/snippet}
 
 {#snippet viewed(
-	key: 'requests' | 'downloads' | 'grants',
+	key: Kind,
 	label: string,
 	series: Series[],
 	rows: readonly SeriesRow[],
@@ -84,7 +96,6 @@
 			{label}
 			figures={seriesFigures(rows, series, activity.unit, locale)}
 			csv={views[key].csv}
-			how={views[key].how}
 			data-testid="view-{key}"
 		>
 			{@render chart()}
@@ -98,7 +109,13 @@
 <ChartGroup series={false} pointer={{ match: 'index', tooltip: false }}>
 	<div class="grid gap-x-8 gap-y-6 [&>*]:min-w-0 {grantRows ? '' : 'md:grid-cols-2'}">
 		<div class="grid gap-2">
-			{@render heading(m.admin_activity_requests(), REQUESTS, activity.requests, requestChart)}
+			{@render heading(
+				'requests',
+				m.admin_activity_requests(),
+				REQUESTS,
+				activity.requests,
+				requestChart
+			)}
 			{#snippet requests()}
 				<TimeColumns
 					rows={activity.requests}
@@ -121,7 +138,13 @@
 			)}
 		</div>
 		<div class="grid gap-2">
-			{@render heading(m.admin_activity_downloads(), DOWNLOADS, activity.downloads, downloadChart)}
+			{@render heading(
+				'downloads',
+				m.admin_activity_downloads(),
+				DOWNLOADS,
+				activity.downloads,
+				downloadChart
+			)}
 			{#snippet downloads()}
 				<TimeArea
 					rows={activity.downloads}
@@ -145,7 +168,7 @@
 		</div>
 		{#if grantRows}
 			<div class="grid gap-2">
-				{@render heading(m.admin_insights_grants(), GRANTS, grantRows, grantChart)}
+				{@render heading('grants', m.admin_insights_grants(), GRANTS, grantRows, grantChart)}
 				{#snippet granted()}
 					<TimeColumns
 						rows={grantRows}

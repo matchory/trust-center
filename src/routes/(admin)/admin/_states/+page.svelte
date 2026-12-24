@@ -231,7 +231,11 @@
 
 {#snippet statCards()}
 	<div class="grid gap-3 sm:grid-cols-4">
-		<StatCard label="Documents" value={42} tone="neutral" />
+		<StatCard
+			label="Documents"
+			value={42}
+			help={{ title: 'How this is counted', body: 'Published ones only.' }}
+		/>
 		<StatCard label="Active grants" value={18} tone="accent" detail="+3 this week" />
 		<StatCard label="Waiting on you" value={4} tone="warn" detail="oldest: 3 days" />
 		<StatCard label="Blocked" value={1} tone="danger" detail="expired NDA" />

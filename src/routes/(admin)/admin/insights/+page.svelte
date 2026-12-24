@@ -18,6 +18,7 @@
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import StatCard from '#lib/components/ui/StatCard.svelte';
+	import { relativeTrend, shareTrend } from '#lib/admin/trend.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { DOCUMENT_TIERS, type DocumentTier } from '#lib/content-types.ts';
 	import { formatCount, formatDay, formatDuration, formatShare } from '#lib/format.ts';
@@ -124,14 +125,20 @@
 		return goto(`${localizePath('/admin/audit', data.locale)}?${params}`);
 	}
 
-	const before = (value: string | null) =>
-		value === null ? null : m.admin_insights_before({ value, days: data.period.days });
+	const counted = (body: string, testId: string) => ({
+		title: m.admin_chart_how(),
+		body,
+		'data-testid': testId
+	});
+
 	const rate = (period: { decided: number; approved: number }) =>
-		period.decided > 0 ? formatShare(period.approved / period.decided, data.locale) : null;
-	const wait = (period: { medianDecisionSeconds: number | null }) =>
-		period.medianDecisionSeconds === null
-			? null
-			: formatDuration(period.medianDecisionSeconds, data.locale);
+		period.decided > 0 ? period.approved / period.decided : null;
+	const shareText = (share: number | null) =>
+		share === null ? null : formatShare(share, data.locale);
+	const waitText = (seconds: number | null) =>
+		seconds === null ? null : formatDuration(seconds, data.locale);
+	const withBefore = (how: string, value: string | null) =>
+		value === null ? how : `${how}\n${m.admin_insights_before({ value, days: data.period.days })}`;
 	const count = (value: number) => formatCount(value, data.locale);
 
 	let requestTrend = $derived(
@@ -241,7 +248,7 @@
 				href={address(query, !data.compare)}
 				variant={data.compare ? 'secondary' : 'ghost'}
 				size="sm"
-				aria-pressed={data.compare}
+				aria-current={data.compare ? 'true' : undefined}
 				data-testid="insights-compare"
 			>
 				{#if data.compare}<Check class="size-4" aria-hidden="true" />{/if}
@@ -251,8 +258,37 @@
 	{/snippet}
 </PageHeader>
 
+{#snippet filterHelp()}
+	<dl class="grid gap-1.5 text-ink-muted [&_dt]:font-medium [&_dt]:text-ink">
+		<div>
+			<dt>
+				{[
+					m.admin_insights_filter_company(),
+					...(data.labels.length > 0 ? [m.admin_insights_filter_label()] : [])
+				].join(', ')}
+			</dt>
+			<dd>{m.admin_insights_filters_how_requester()}</dd>
+		</div>
+		<div>
+			<dt>{m.admin_insights_filter_document()}</dt>
+			<dd>{m.admin_insights_filters_how_document()}</dd>
+		</div>
+		<div>
+			<dt>{m.admin_tier()}</dt>
+			<dd>{m.admin_insights_filters_how_tier()}</dd>
+		</div>
+	</dl>
+{/snippet}
+
 <form method="GET" action={page()} class="mb-4" onsubmit={apply} data-testid="insights-filters">
-	<Panel title={m.admin_insights_filters()}>
+	<Panel
+		title={m.admin_insights_filters()}
+		help={{
+			title: m.admin_insights_filters_how(),
+			body: filterHelp,
+			'data-testid': 'insights-filters-how'
+		}}
+	>
 		{#if !ranged && query.window !== DEFAULT_WINDOW}
 			<input type="hidden" name={PARAMS.window} value={query.window} />
 		{/if}
@@ -333,8 +369,8 @@
 				</a>
 			{/if}
 		</div>
-		<div class="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-ink-muted">
-			{#if offered}
+		{#if offered}
+			<p class="mt-3 text-sm text-ink-muted">
 				<a
 					href={address({ ...query, timezone: offered })}
 					class="underline underline-offset-4"
@@ -343,12 +379,8 @@
 				>
 					{m.admin_insights_timezone_use({ timezone: offered })}
 				</a>
-			{/if}
-			<details class="grow basis-64">
-				<summary class="cursor-pointer">{m.admin_insights_filters_how()}</summary>
-				<p class="mt-1 max-w-prose text-ink">{m.admin_insights_filters_how_text()}</p>
-			</details>
-		</div>
+			</p>
+		{/if}
 	</Panel>
 </form>
 
@@ -358,7 +390,11 @@
 			data-testid="insights-requests"
 			label={m.admin_activity_requests()}
 			value={count(now.requests)}
-			detail={then && before(count(then.requests))}
+			trend={then && relativeTrend(now.requests, then.requests, 'up', data.locale)}
+			help={counted(
+				withBefore(m.admin_insights_how_total_requests(), then && count(then.requests)),
+				'insights-requests-how'
+			)}
 		>
 			<div class="-mx-5 mt-auto -mb-5">
 				<Sparkline
@@ -372,8 +408,12 @@
 		<StatCard
 			data-testid="insights-approval"
 			label={m.admin_insights_approval_rate()}
-			value={rate(now) ?? '–'}
-			detail={then && before(rate(then))}
+			value={shareText(rate(now)) ?? '–'}
+			trend={then && shareTrend(rate(now), rate(then), null)}
+			help={counted(
+				withBefore(m.admin_insights_how_approval(), then && shareText(rate(then))),
+				'insights-approval-how'
+			)}
 		>
 			<div class="mt-auto grid gap-1.5">
 				<Meter share={now.decided > 0 ? now.approved / now.decided : 0} rest="track" />
@@ -385,14 +425,26 @@
 		<StatCard
 			data-testid="insights-decision-time"
 			label={m.admin_insights_decision_time()}
-			value={wait(now) ?? '–'}
-			detail={then && before(wait(then))}
+			value={waitText(now.medianDecisionSeconds) ?? '–'}
+			trend={then &&
+				relativeTrend(now.medianDecisionSeconds, then.medianDecisionSeconds, 'down', data.locale)}
+			help={counted(
+				withBefore(
+					m.admin_insights_how_decision_time(),
+					then && waitText(then.medianDecisionSeconds)
+				),
+				'insights-decision-time-how'
+			)}
 		/>
 		<StatCard
 			data-testid="insights-downloads"
 			label={m.admin_activity_downloads()}
 			value={count(now.downloads)}
-			detail={then && before(count(then.downloads))}
+			trend={then && relativeTrend(now.downloads, then.downloads, 'up', data.locale)}
+			help={counted(
+				withBefore(m.admin_insights_how_total_downloads(), then && count(then.downloads)),
+				'insights-downloads-how'
+			)}
 		>
 			<div class="-mx-5 mt-auto -mb-5">
 				<Sparkline
@@ -413,23 +465,25 @@
 			views={{
 				requests: {
 					csv: csv('requests'),
-					how: m.admin_insights_how_requests(),
 					onpick: (row) => toRequests({ bucket: row.start })
 				},
 				downloads: {
 					csv: csv('downloads'),
-					how: m.admin_insights_how_downloads(),
 					onpick: downloadsListed
 						? (row) => toDownloads({ days: bucketDays(row.start, data.activity.unit, shown) })
 						: null
 				},
-				grants: { csv: csv('grants'), how: m.admin_insights_how_grants() }
+				grants: { csv: csv('grants') }
 			}}
 		/>
 	</Panel>
 
 	<div class="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-		<Panel title={m.admin_dashboard_funnel()} description={m.admin_insights_funnel_hint()}>
+		<Panel
+			title={m.admin_dashboard_funnel()}
+			help={counted(m.admin_insights_how_funnel(), 'view-funnel-how')}
+			description={m.admin_insights_funnel_hint()}
+		>
 			<ChartView
 				label={m.admin_dashboard_funnel()}
 				figures={{
@@ -445,7 +499,6 @@
 					])
 				}}
 				csv={csv('funnel')}
-				how={m.admin_insights_how_funnel()}
 				data-testid="view-funnel"
 			>
 				<BarList
@@ -466,7 +519,11 @@
 			</ChartView>
 		</Panel>
 
-		<Panel title={m.admin_insights_decisions()} description={m.admin_insights_decisions_hint()}>
+		<Panel
+			title={m.admin_insights_decisions()}
+			help={counted(m.admin_insights_how_decisions(), 'view-decisions-how')}
+			description={m.admin_insights_decisions_hint()}
+		>
 			{#if decided === 0}
 				<EmptyState message={m.admin_dashboard_empty()} />
 			{:else}
@@ -481,7 +538,6 @@
 						]
 					}}
 					csv={csv('decisions')}
-					how={m.admin_insights_how_decisions()}
 					data-testid="view-decisions"
 				>
 					<div class="grid gap-6">
@@ -517,6 +573,7 @@
 
 	<Panel
 		title={m.admin_insights_arrivals()}
+		help={counted(m.admin_insights_how_arrivals({ timezone }), 'view-arrivals-how')}
 		description={m.admin_insights_arrivals_hint({ timezone })}
 	>
 		<ChartView
@@ -526,7 +583,6 @@
 				rows: data.arrivals.map((row, index) => [weekday(index), ...row.map(count)])
 			}}
 			csv={csv('arrivals')}
-			how={m.admin_insights_how_arrivals({ timezone })}
 			data-testid="view-arrivals"
 		>
 			<Heatmap
@@ -540,7 +596,10 @@
 	</Panel>
 
 	<div class="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-		<Panel title={m.admin_insights_top_downloads()}>
+		<Panel
+			title={m.admin_insights_top_downloads()}
+			help={counted(m.admin_insights_how_top_downloads(), 'view-top-downloads-how')}
+		>
 			{#if data.downloads.length === 0}
 				<EmptyState message={m.admin_dashboard_empty()} />
 			{:else}
@@ -548,7 +607,6 @@
 					label={m.admin_insights_top_downloads()}
 					figures={ranking(data.downloads, m.admin_activity_downloads())}
 					csv={csv('top-downloads')}
-					how={m.admin_insights_how_top_downloads()}
 					data-testid="view-top-downloads"
 				>
 					<BarList
@@ -562,7 +620,10 @@
 			{/if}
 		</Panel>
 
-		<Panel title={m.admin_dashboard_demand()}>
+		<Panel
+			title={m.admin_dashboard_demand()}
+			help={counted(m.admin_insights_how_demand(), 'view-demand-how')}
+		>
 			{#if data.demand.length === 0}
 				<EmptyState message={m.admin_dashboard_empty()} />
 			{:else}
@@ -570,7 +631,6 @@
 					label={m.admin_dashboard_demand()}
 					figures={ranking(data.demand, m.admin_activity_requests())}
 					csv={csv('demand')}
-					how={m.admin_insights_how_demand()}
 					data-testid="view-demand"
 				>
 					<BarList
@@ -585,7 +645,10 @@
 		</Panel>
 	</div>
 
-	<Panel title={m.admin_dashboard_companies()}>
+	<Panel
+		title={m.admin_dashboard_companies()}
+		help={counted(m.admin_insights_how_companies(), 'view-companies-how')}
+	>
 		{#if data.companies.length === 0}
 			<EmptyState message={m.admin_dashboard_empty()} />
 		{:else}
@@ -593,7 +656,6 @@
 				label={m.admin_dashboard_companies()}
 				figures={{ head: [], rows: [] }}
 				csv={csv('companies')}
-				how={m.admin_insights_how_companies()}
 				toggle={false}
 				data-testid="view-companies"
 			>
