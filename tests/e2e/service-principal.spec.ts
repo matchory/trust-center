@@ -66,13 +66,13 @@ test('an admin registers a client with a secret and a key', async ({ page }) => 
 		await page.getByTestId(`api-client-scope-${scope}`).check();
 	}
 	await page.getByTestId('api-client-strong-confirm').check();
-	await page.getByTestId('api-client-create').click();
+	await page.getByTestId('save-bar-save').click();
 
-	await expect(page).toHaveURL(/\/admin\/api-clients\/[0-9a-f-]{36}$/);
-	principalId = page.url().split('/').pop()!;
+	await expect(page).toHaveURL(/\/admin\/api-clients\/[0-9a-f-]{36}\?add=credential$/);
+	principalId = new URL(page.url()).pathname.split('/').pop()!;
 	clientId = (await page.getByTestId('api-client-id').textContent())!.trim();
 	expect(clientId).toMatch(/^tcp_/);
-	await expect(page.getByTestId('api-client-last-call')).toHaveText('Last call: No call yet');
+	await expect(page.getByTestId('api-client-last-call')).toHaveText('No call yet');
 
 	await page.getByTestId('credential-secret-add').click();
 	await expect(page.getByTestId('credential-secret-value')).toContainText(/^tcs_/);
@@ -80,7 +80,8 @@ test('an admin registers a client with a secret and a key', async ({ page }) => 
 
 	const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 	privateKey = pair.privateKey;
-	await gotoAdmin(page, `/en/admin/api-clients/${principalId}`);
+	await gotoAdmin(page, `/en/admin/api-clients/${principalId}?add=credential`);
+	await page.getByTestId('credential-kind-key').check();
 	await page
 		.getByTestId('credential-jwk')
 		.fill(JSON.stringify(pair.publicKey.export({ format: 'jwk' })));
@@ -131,7 +132,7 @@ test('a secret client gets a token, creates a control and publishes it', async (
 	await expect(page.getByText(clientName).first()).toBeVisible();
 
 	await gotoAdmin(page, `/en/admin/api-clients/${principalId}`);
-	await expect(page.getByTestId('api-client-last-call')).toHaveText(/^Last call: \S.*\d/);
+	await expect(page.getByTestId('api-client-last-call')).toHaveText(/\d/);
 });
 
 test('a key client gets a token once per assertion', async ({ request }) => {

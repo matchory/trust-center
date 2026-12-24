@@ -24,8 +24,8 @@ try {
 	await page.getByTestId('api-client-name').fill('Sample data seed');
 	for (const scope of SCOPES) await page.getByTestId(`api-client-scope-${scope}`).check();
 	await page.getByTestId('api-client-strong-confirm').check();
-	await page.getByTestId('api-client-create').click();
-	await page.waitForURL(/\/admin\/api-clients\/[0-9a-f-]{36}$/);
+	await page.getByTestId('save-bar-save').click();
+	await page.waitForURL(/\/admin\/api-clients\/[0-9a-f-]{36}\?add=credential$/);
 	await page.waitForLoadState('networkidle');
 	await page.getByTestId('credential-kind-bearer').check();
 	await page.getByTestId('credential-secret-add').click();

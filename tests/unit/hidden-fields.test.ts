@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { postedTiers } from '../../src/lib/server/access/rules';
-import { readPrincipalForm } from '../../src/routes/(admin)/admin/api-clients/shared';
+import { readExpiry, readPrincipalForm } from '../../src/routes/(admin)/admin/api-clients/shared';
 
 describe('fields the form hides are not stored', () => {
 	it('drops the tiers of a rule that does not approve automatically', () => {
@@ -21,5 +21,15 @@ describe('fields the form hides are not stored', () => {
 		};
 		expect(readPrincipalForm(form(['content:read'])).data?.labelIds).toEqual([]);
 		expect(readPrincipalForm(form(['facts:write'])).data?.labelIds).toEqual([label]);
+	});
+
+	it('drops an expiry date whose box is not ticked, and refuses a ticked one without a date', () => {
+		const form = new FormData();
+		form.set('expiresAt', '2999-01-01');
+		expect(readExpiry(form)).toBeNull();
+		form.set('expires', 'on');
+		expect(readExpiry(form)).toEqual(new Date('2999-01-01T23:59:59.999Z'));
+		form.set('expiresAt', '');
+		expect(readExpiry(form)).toBe('invalid');
 	});
 });

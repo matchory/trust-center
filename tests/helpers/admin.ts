@@ -270,13 +270,14 @@ export async function createApiClientViaAdmin(
 	for (const key of options.labelKeys ?? []) {
 		await page.getByTestId(`api-client-label-${key}`).check();
 	}
-	await page.getByTestId('api-client-create').click();
+	await page.getByTestId('save-bar-save').click();
 	await expect(page.getByTestId('api-client-id')).toBeVisible();
 	const path = new URL(page.url()).pathname;
 
-	await gotoAdmin(page, path);
+	await gotoAdmin(page, `${path}?add=credential`);
 	await page.getByTestId('credential-kind-bearer').check();
 	if (options.expiresAt) {
+		await page.getByTestId('credential-secret-expires-on').check();
 		await page.getByTestId('credential-secret-expires').fill(options.expiresAt);
 	}
 	await submitAndWait(page, 'credential-secret-add', path);
