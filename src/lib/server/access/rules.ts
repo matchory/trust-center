@@ -4,6 +4,7 @@ import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '../../access-types';
 import { recordEvent, type StaffAct } from '../audit';
 import { groupByKey } from '../collections';
 import { accessRule, accessRuleTier } from '../db/schema';
+import { coversPublicSuffix } from './public-suffix';
 import { honouredTiers, ruleTiers, setRuleTiers } from './scope';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
 import type { Db } from '../db';
@@ -149,7 +150,12 @@ export interface AdminRuleRow {
 }
 
 export const ruleSchema = z.object({
-	pattern: z.string().trim().toLowerCase().regex(RULE_PATTERN),
+	pattern: z
+		.string()
+		.trim()
+		.toLowerCase()
+		.regex(RULE_PATTERN)
+		.refine((value) => !coversPublicSuffix(value), { params: { reason: 'public-suffix' } }),
 	action: z.enum(ACCESS_RULE_ACTIONS),
 	tiers: z.array(z.enum(SCOPE_TIERS)).default([]),
 	priority: z.coerce.number().int().min(0).max(10_000),

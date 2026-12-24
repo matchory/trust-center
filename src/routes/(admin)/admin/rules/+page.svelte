@@ -47,6 +47,11 @@
 			>
 				{row.pattern}
 			</a>
+			{#if row.coversPublicSuffix}
+				<span class="mt-1 block max-w-prose text-sm text-warn" data-testid="rule-warning-{row.id}">
+					{m.admin_rule_public_suffix_warning({ suffix: row.pattern.slice(2) })}
+				</span>
+			{/if}
 		{:else if key === 'action'}{RULE_ACTION[row.action]()}
 		{:else if key === 'tiers'}
 			{row.action === 'auto_approve' && row.tiers.length > 0

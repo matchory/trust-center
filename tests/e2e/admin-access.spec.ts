@@ -24,6 +24,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
 	await db.delete(accessRule).where(like(accessRule.pattern, '%.e2e-rule.example'));
+	await db.delete(accessRule).where(eq(accessRule.pattern, '*.github.io'));
 	// A global setting: every other spec shares it.
 	await db.delete(setting).where(eq(setting.key, grantDefaultDaysSetting.key));
 	await closeDb();
@@ -121,6 +122,38 @@ test('a pattern that could never match is refused at entry', async ({ page }) =>
 	expect(
 		await db.select().from(accessRule).where(eq(accessRule.pattern, '*.example'))
 	).toHaveLength(0);
+});
+
+test('a wildcard over a public suffix is refused, and one already stored is marked', async ({
+	page
+}) => {
+	const act = { pattern: '*.github.io', action: 'review' as const, tiers: [], priority: 9000 };
+	const flagged = await createRule(db, { ...act, requiredLabelId: null, note: null }, BY);
+	const plain = await createRule(
+		db,
+		{
+			...act,
+			pattern: `*.${randomUUID().slice(0, 8)}.e2e-rule.example`,
+			requiredLabelId: null,
+			note: null
+		},
+		BY
+	);
+
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/rules/new');
+	await page.getByTestId('rule-pattern').fill('*.co.uk');
+	await page.getByTestId('rule-create').click();
+
+	await expect(page.getByTestId('error-pattern')).toContainText('*.acme.co.uk statt *.co.uk');
+	expect(await db.select().from(accessRule).where(eq(accessRule.pattern, '*.co.uk'))).toHaveLength(
+		0
+	);
+
+	await gotoAdmin(page, '/de/admin/rules');
+	await expect(page.getByTestId(`rule-warning-${flagged}`)).toContainText('Unter github.io');
+	await expect(page.getByTestId(`rule-pattern-${plain}`)).toBeVisible();
+	await expect(page.getByTestId(`rule-warning-${plain}`)).toHaveCount(0);
 });
 
 test('revoking a grant shows it as revoked and stamps the row', async ({ page }) => {

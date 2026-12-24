@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { coversPublicSuffix } from '#lib/server/access/public-suffix.ts';
 import { MAX_DOMAIN_LENGTH, RULE_PATTERN } from '#lib/server/access/rules.ts';
 import { assertFacts, LabelNotPermitted, readFacts, UnknownLabel } from '#lib/server/rest/facts.ts';
 import { clientEndpoint } from '#lib/server/rest/client-endpoint.ts';
@@ -22,6 +23,11 @@ export const PUT: RequestHandler = (event) =>
 		if (body === undefined) return problemResponse(routeProblem('malformed-body'));
 		const parsed = assertSchema.safeParse(body);
 		if (!parsed.success) return invalid('invalid body');
+
+		// An empty set still passes: it retracts what was reported before the suffix was listed.
+		if (parsed.data.labels.length > 0 && coversPublicSuffix(parsed.data.pattern)) {
+			return invalid(`pattern covers a public suffix: ${parsed.data.pattern.slice(2)}`);
+		}
 
 		try {
 			return json(

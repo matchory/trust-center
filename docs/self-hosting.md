@@ -603,7 +603,12 @@ copy; it is not tamper-proof. Every one of those steps writes an audit event.
 domain by ascending priority; the first match decides. A pattern is either an
 exact domain (`acme.example`) or a single leading wildcard
 (`*.acme.example`) — deliberately not a general glob, because a pattern nobody
-can reason about at decision time is worse than no rule. The action is
+can reason about at decision time is worse than no rule. A wildcard directly over
+a **public suffix**, under which unrelated organizations have their domains, is
+refused: `*.co.uk` and `*.github.io` are, `*.acme.co.uk` is not. The list of
+suffixes ships with the release, so a newer list arrives with an upgrade; the
+rules page then marks an existing rule that the newer list would refuse, and the
+rule stays in force until somebody changes it. The action is
 `auto_approve`, `review`, or `deny`. A rule also names the **tiers** it may
 approve — whole tiers, ticked individually — which applies to `auto_approve`
 only. The tiers bound the documents a request names as well as any blanket it
@@ -2334,10 +2339,11 @@ caller can see what it did not change. `GET /api/v2/facts?pattern=*.acme.example
 returns the same shape without writing.
 
 Rejections are `400` for a body that is not JSON and `422` for everything else:
-a body that is not shaped right, a pattern that is not a legal rule pattern, and
-a label that does not exist or that this client may not report. `detail` names
-the label, because a caller that cannot tell which one was refused cannot fix its
-configuration.
+a body that is not shaped right, a pattern that is not a legal rule pattern, a
+wildcard over a public suffix (with an empty `labels` it is accepted, so an
+earlier fact can be retracted), and a label that does not exist or that this
+client may not report. `detail` names the suffix or the label, because a caller
+that cannot tell which one was refused cannot fix its configuration.
 
 Each assertion and each retraction writes its own audit event
 (`api.fact.asserted`, `api.fact.retracted`) attributed to the client, so
@@ -2385,17 +2391,21 @@ Less than "any domain", and the bound is structural rather than a setting.
 
 A fact decides nothing unless a rule refers to it, and a rule pattern is either
 an exact domain or one leading `*.` — there is no catch-all. `*` is not a legal
-pattern and neither is `*.com`-style hand-waving over a whole namespace you do
-not control. So a client can only affect domains **you have already written a
-rule for**, and it can only affect them with labels **an administrator ticked
-for it**. A stolen secret cannot label a domain into existence.
+pattern, `*.com` is not either, and a wildcard over a longer public suffix such as
+`*.co.uk` is refused for rules and facts alike. So a client can only affect
+domains **you have already written a rule for**, and it can only affect them with
+labels **an administrator ticked for it**. A stolen secret cannot label a domain into existence.
 
-Two things that bound does not cover, and you should know both:
+Three things that bound does not cover, and you should know them all:
 
-- **There is no public-suffix awareness.** `*.co.uk` is a syntactically valid
-  pattern, and so is `*.com`. Nothing stops an administrator writing a rule
-  against one, and a rule like that turns a per-customer label into a
-  per-country one. Read your rule list, not just your client list.
+- **The public suffix list is as old as your release.** A suffix added since is
+  not recognised until you upgrade, and a rule over it turns a per-customer label
+  into one for everybody under that suffix. Read your rule list, not just your
+  client list.
+- **Only a wildcard directly over a suffix is refused.** `*.amazonaws.com` is
+  accepted although customers of AWS have names further down, under suffixes such
+  as `compute-1.amazonaws.com`: refusing every domain with a suffix somewhere
+  below it would refuse ordinary companies too, `*.salesforce.com` among them.
 - **A fact outlives the client that reported it.** Disabling a client stops it
   writing; it does not retract what it already wrote. That is why
   `/admin/facts` has a delete — after disabling a compromised client, go and look
