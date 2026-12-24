@@ -36,7 +36,7 @@ CI (`.github/workflows/ci.yml`) runs four jobs side by side: lint → check → 
 
 ## Architecture
 
-SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and `docs/superpowers/backlog.md` is the single list of known open work. Older comments cite sections of design documents (`spec §6.5` and the like) that are not in the repository: do not look for them, and do not add new references.
+SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. Ships as one container; `docs/self-hosting.md` is the operator-facing reference and the repository's GitHub issues are the single list of known open work. Older comments cite sections of design documents (`spec §6.5` and the like) that are not in the repository: do not look for them, and do not add new references.
 
 ### Layout
 
@@ -143,7 +143,7 @@ Three properties of the surface are easy to undo by accident:
 ## Conventions
 
 - **Nothing is released, so nothing old is preserved.** No reader for an earlier data shape, no optional field "for older clients", no upgrade note, no check for what an earlier version left behind, no test of a migration's data conversion. Change the schema, the operation and the stored data to the new shape and delete the old path in the same change.
-- **A pre-existing problem you come across is yours to fix.** Fix it in the change you are making, or, when fixing it would derail that change, put it in `docs/superpowers/backlog.md` with what you saw and where. Never accept a constraint or a defect as a given or as "house style", and never build a workaround around it: the aim is the best outcome everywhere, not the smallest diff.
+- **A pre-existing problem you come across is yours to fix.** Fix it in the change you are making, or, when fixing it would derail that change, file it as a GitHub issue with what you saw and where, after checking that none covers it. The repository is public: nothing private, no customer or personal data, and no unfixed vulnerability goes in one; tell the person about that instead. Never accept a constraint or a defect as a given or as "house style", and never build a workaround around it: the aim is the best outcome everywhere, not the smallest diff.
 - Tabs, single quotes, no trailing commas, 100-column print width (`.prettierrc`).
 - **Write almost no comments.** The default is none. One is justified only when the code cannot be understood without it, or when it is written this way instead of a more obvious one and the reason is not visible: a lock order, a security limit, a framework, browser or Postgres trap. Keep it to a line, two at most.
 - Never comment what the code, a name, a type or a test already says. No history, no design or product rationale, no spec or review references, no pointers to sibling files, no section labels. If code needs explaining, first try to make it clearer. That reasoning belongs in the commit message or the pull request.
