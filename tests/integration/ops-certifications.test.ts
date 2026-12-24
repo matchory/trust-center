@@ -276,7 +276,8 @@ describe('certification operations', () => {
 		);
 		for (let tries = 0; ; tries++) {
 			const [row] = (await db.execute(
-				sql`select count(*)::int as waiting from pg_stat_activity where wait_event_type = 'Lock'`
+				sql`select count(*)::int as waiting from pg_stat_activity
+					where wait_event_type = 'Lock' and datname = current_database()`
 			)) as unknown as { waiting: number }[];
 			if (row!.waiting > 0) break;
 			if (tries > 100) throw new Error('the delete never waited on the row');
