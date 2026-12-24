@@ -3,6 +3,7 @@
 	import { formatCount } from '#lib/format.ts';
 	import ChartFrame from './ChartFrame.svelte';
 	import { bandPadding, TONES } from './series';
+	import ValueTable from './ValueTable.svelte';
 
 	let {
 		columns,
@@ -45,3 +46,4 @@
 		}}
 	/>
 </ChartFrame>
+<ValueTable rows={columns} {locale} {label} />

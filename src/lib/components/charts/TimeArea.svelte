@@ -6,7 +6,7 @@
 	import { gentle } from './curve';
 	import ChartTable from './ChartTable.svelte';
 	import { bandPadding, PLOT_PADDING, TONES, type Series, type SeriesRow } from './series';
-	import { bucketLabel, timeChartProps } from './time';
+	import { bucketLabel, TICK_SPACING, timeChartProps } from './time';
 
 	let {
 		rows,
@@ -43,6 +43,15 @@
 			new Date(first.getTime() + (dated.length - 1 + lead) * step)
 		];
 	});
+	// The time scale's own ticks fall on local midnight, not on the points.
+	let ticks = $derived.by(() => {
+		const fit = Math.round((width - PLOT_PADDING.left - PLOT_PADDING.right) / TICK_SPACING);
+		const step = Math.ceil(dated.length / Math.max(1, fit));
+		return dated.filter((_, index) => index % step === 0).map((row) => row.at);
+	});
+	let shared = $derived(
+		timeChartProps(locale, (at: Date, form) => bucketLabel(at.toISOString(), unit, locale, form))
+	);
 </script>
 
 <ChartFrame kind="area" height={timeAxis ? 160 : 112} {label} data-testid={testId} bind:width>
@@ -57,9 +66,8 @@
 		axis={timeAxis ? true : 'y'}
 		props={{
 			area: { curve: gentle, fillOpacity: 0.25, line: { strokeWidth: 2 } },
-			...timeChartProps(locale, (at: Date, form) =>
-				bucketLabel(at.toISOString(), unit, locale, form)
-			)
+			...shared,
+			xAxis: { ...shared.xAxis, ticks }
 		}}
 	/>
 </ChartFrame>

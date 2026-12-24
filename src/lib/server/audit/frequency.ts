@@ -41,5 +41,5 @@ export async function eventFrequency(db: Db, match: AuditMatch, now = new Date()
 		.where(and(...matchConditions({ ...match, from: plan.from, to: plan.to })))
 		.groupBy(sql`1`);
 
-	return { unit: plan.unit, buckets: fillBuckets(plan.starts, rows) };
+	return { unit: plan.unit, from: plan.from, to: plan.to, buckets: fillBuckets(plan.starts, rows) };
 }

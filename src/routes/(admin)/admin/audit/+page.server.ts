@@ -27,6 +27,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = getDb();
 	// Not awaited: it reads every matching row, and the page of a hundred must not wait for it.
 	const frequency = eventFrequency(db, filterFrom(params));
+	// Until the load returns nothing else listens, and an unhandled rejection ends the process.
+	frequency.catch(() => {});
 	const rows = await queryEvents(db, filter);
 	const forward = filter.afterSeq !== undefined;
 	const page = forward ? rows.slice(-PAGE_SIZE) : rows.slice(0, PAGE_SIZE);

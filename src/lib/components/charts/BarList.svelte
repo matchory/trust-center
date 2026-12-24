@@ -3,6 +3,7 @@
 	import { formatCount } from '#lib/format.ts';
 	import ChartFrame from './ChartFrame.svelte';
 	import { TONES } from './series';
+	import ValueTable from './ValueTable.svelte';
 
 	type Row = { key: string; label: string; value: number; note?: string | null };
 
@@ -88,3 +89,4 @@
 		{/snippet}
 	</BarChart>
 </ChartFrame>
+<ValueTable {rows} {locale} {label} />
