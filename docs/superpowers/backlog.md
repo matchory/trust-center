@@ -98,12 +98,6 @@ The follow-up round's own questions and the review of #112 are under *Closed 202
   an agreement has no action to waive it, so the way out is to revoke the grant and decide a new
   request.
 
-- **`THUMBNAIL-ONE-STEP` — one image or one long stream holds the server while a thumbnail is drawn.**
-  Found reviewing #216 on 2026-12-23. `renderPdfThumbnail` (`src/lib/server/content/thumbnail.ts`)
-  gives up after five seconds, but only between pdfjs's messages and drawing slices: decoding one
-  image is a single step (at the 40 megapixels `maxImageSize` allows, over a second of event
-  loop). What would end it: drawing in a worker thread that can be terminated.
-
 - **`HINTS-TRIM` — the muted hints beside inputs and controls sprawl.** Reported by the owner on
   2026-12-23, across the console. A copy pass in both catalogs: one short sentence per hint, and
   none where the label already says it. `CONSOLE-GUIDED-FLOWS` under *Deferred by design* names
@@ -260,7 +254,8 @@ next reader does not re-verify what has been verified.
 
 - **`DOCUMENT-THUMBNAIL` — an uploaded file was shown by its original name only.** Reported by
   the owner from a phone. `documents.upload_file` now draws the PDF's first page
-  (`content/thumbnail.ts`, pdfjs on `@napi-rs/canvas`, 480 pixels wide, five seconds at most),
+  (`content/thumbnail.ts`) in a process of its own that is killed after five seconds
+  (`tools/draw-thumbnail.js`, pdfjs on `@napi-rs/canvas`, 480 pixels wide),
   stores it under a key of its own (`document_file.thumbnail_key`, named to the storage sweep) and
   the document editor shows it beside the file name. Decided by the owner: staff only, for every
   tier. It is served from a console route that checks the staff session, and the portal has no

@@ -36,7 +36,7 @@ import {
 } from '../../db/schema';
 import { slugField } from '../../slug';
 import { renderPdfThumbnail } from '../../content/thumbnail';
-import { getStorage, newStorageKey } from '../../storage';
+import { getStorage, newStorageKey, type StorageAdapter } from '../../storage';
 import { pdfInflatedMax } from '../../pdf/inflation';
 import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
 import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
@@ -523,6 +523,7 @@ type CheckedUpload = {
 	contentType: string;
 	bytes: Uint8Array;
 	pageCount: number;
+	thumbnail: Uint8Array | null;
 };
 
 /**
@@ -549,17 +550,34 @@ async function checkUpload(input: z.infer<typeof uploadInput>): Promise<CheckedU
 			maxBytes: config.maxUploadBytes,
 			allowedTypes: ['application/pdf']
 		});
-		const pageCount = await readPdfPageCount(
-			bytes,
-			config.maxPdfPages,
-			pdfInflatedMax(config.maxUploadBytes)
-		);
-		return { ...file, pageCount };
+		const maxInflated = pdfInflatedMax(config.maxUploadBytes);
+		const pageCount = await readPdfPageCount(bytes, config.maxPdfPages, maxInflated);
+		return { ...file, pageCount, thumbnail: await renderPdfThumbnail(bytes, maxInflated) };
 	} catch (cause) {
 		if (cause instanceof UploadRejected) {
 			throw new OpError('invalid', { field: 'contentBase64', detail: cause.message });
 		}
 		throw cause;
+	}
+}
+
+/** Null when the store refuses it: the document is worth keeping without its thumbnail. */
+async function storeThumbnail(
+	storage: StorageAdapter,
+	thumbnail: Uint8Array
+): Promise<string | null> {
+	try {
+		return (await storage.put(newStorageKey(), thumbnail)).key;
+	} catch (cause) {
+		console.error(
+			JSON.stringify({
+				level: 'warn',
+				scope: 'storage',
+				message: 'could not store a thumbnail',
+				error: cause instanceof Error ? cause.message : String(cause)
+			})
+		);
+		return null;
 	}
 }
 
@@ -572,7 +590,7 @@ export const uploadDocumentFile = defineOperation({
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	current: async (ctx, input) => {
-		// Before the row is locked: reading a PDF is slow.
+		// Before the row is locked: reading and drawing a PDF are slow.
 		await checkedUpload(input);
 		const [row] = await ctx.db
 			.select({ slug: document.slug, status: document.status, updatedAt: document.updatedAt })
@@ -614,17 +632,13 @@ export const uploadDocumentFile = defineOperation({
 		// Before anything is stored, or a missing document would leave an orphaned object.
 		if (!owner) throw new OpError('not_found');
 
-		const { pageCount, ...file } = await checkedUpload(input);
+		const { pageCount, thumbnail, ...file } = await checkedUpload(input);
 
 		const storage = getStorage();
 		const stored = await storage.put(newStorageKey(), file.bytes);
 		let thumbnailKey: string | null = null;
 		try {
-			const thumbnail = await renderPdfThumbnail(
-				file.bytes,
-				pdfInflatedMax(getConfig().maxUploadBytes)
-			);
-			if (thumbnail) thumbnailKey = (await storage.put(newStorageKey(), thumbnail)).key;
+			if (thumbnail) thumbnailKey = await storeThumbnail(storage, thumbnail);
 
 			// Locked only now, so a slow storage write never holds the row.
 			if (input.expectedUpdatedAt) {

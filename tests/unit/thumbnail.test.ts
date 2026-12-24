@@ -1,8 +1,14 @@
+import { execFile } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderPdfThumbnail, THUMBNAIL_WIDTH } from '../../src/lib/server/content/thumbnail';
+import { describe, expect, it, vi } from 'vitest';
+import { renderPdfThumbnail } from '../../src/lib/server/content/thumbnail';
+
+vi.mock('node:child_process', async (original) => {
+	const actual = await original<typeof import('node:child_process')>();
+	return { ...actual, execFile: vi.fn(actual.execFile) };
+});
 
 const MB = 1024 * 1024;
 const BOUND = 64 * MB;
@@ -73,17 +79,13 @@ const text = (image: Uint8Array, from: number, to: number) =>
 	new TextDecoder().decode(image.subarray(from, to));
 
 describe('renderPdfThumbnail', () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
 	it('draws the first page as a WebP of the thumbnail width', async () => {
 		const bytes = await pdf([595, 842], 3);
 		const image = (await renderPdfThumbnail(bytes, BOUND))!;
 
 		expect(text(image, 0, 4)).toBe('RIFF');
 		expect(text(image, 8, 12)).toBe('WEBP');
-		expect(await dimensions(image)).toEqual({ width: THUMBNAIL_WIDTH, height: 679 });
+		expect(await dimensions(image)).toEqual({ width: 480, height: 679 });
 	});
 
 	it('leaves the bytes it was given readable', async () => {
@@ -95,7 +97,7 @@ describe('renderPdfThumbnail', () => {
 
 	it('cuts a page far taller than it is wide', async () => {
 		const image = (await renderPdfThumbnail(await pdf([200, 4000]), BOUND))!;
-		expect(await dimensions(image)).toEqual({ width: THUMBNAIL_WIDTH, height: 960 });
+		expect(await dimensions(image)).toEqual({ width: 480, height: 960 });
 	});
 
 	it('is null for bytes that are no PDF', async () => {
@@ -132,19 +134,44 @@ describe('renderPdfThumbnail', () => {
 		).toBe(false);
 	});
 
-	it('gives up on a page past its deadline, and leaves no rejection behind', async () => {
-		const bytes = onePage('', stream('', Buffer.from('10 10 m 500 700 l S')));
-		const unhandled: unknown[] = [];
-		const note = (reason: unknown) => unhandled.push(reason);
-		process.on('unhandledRejection', note);
-		let now = Date.now();
-		vi.spyOn(Date, 'now').mockImplementation(() => (now += 6_000));
+	it('gives up on a page it cannot draw in time, and never holds the event loop', async () => {
+		const side = 6300;
+		const count = 30;
+		const jpeg = createCanvas(side, side).toBuffer('image/jpeg', 50);
+		const numbers = Array.from({ length: count }, (_, index) => index);
+		const bytes = onePage(
+			`/XObject << ${numbers.map((n) => `/Im${n} ${n + 5} 0 R`).join(' ')} >>`,
+			stream('', Buffer.from(numbers.map((n) => `q 595 0 0 842 0 0 cm /Im${n} Do Q`).join('\n'))),
+			...numbers.map(() =>
+				stream(
+					`/Type /XObject /Subtype /Image /Width ${side} /Height ${side} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,
+					jpeg
+				)
+			)
+		);
+
+		let last = performance.now();
+		let longest = 0;
+		const beat = setInterval(() => {
+			const now = performance.now();
+			longest = Math.max(longest, now - last);
+			last = now;
+		}, 20);
 		try {
 			expect(await renderPdfThumbnail(bytes, BOUND)).toBeNull();
-			await new Promise((resolve) => setTimeout(resolve, 150));
-			expect(unhandled).toEqual([]);
+			await new Promise((resolve) => setTimeout(resolve, 50));
 		} finally {
-			process.off('unhandledRejection', note);
+			clearInterval(beat);
 		}
+		expect(longest).toBeLessThan(2_000);
+	}, 30_000);
+
+	it('draws the next file after a process that could not be started', async () => {
+		const bytes = await pdf([595, 842]);
+		vi.mocked(execFile).mockImplementationOnce(() => {
+			throw new Error('spawn EMFILE');
+		});
+		expect(await renderPdfThumbnail(bytes, BOUND)).toBeNull();
+		expect(await renderPdfThumbnail(bytes, BOUND)).not.toBeNull();
 	});
 });

@@ -4,9 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
+
+vi.mock('../../src/lib/server/content/thumbnail', async (original) => {
+	const actual = await original<typeof import('../../src/lib/server/content/thumbnail')>();
+	return { ...actual, renderPdfThumbnail: vi.fn(actual.renderPdfThumbnail) };
+});
 
 let storageDir: string;
 const people = trackPeople();
@@ -598,6 +603,66 @@ describe('document file operations', () => {
 
 		await run('documents.delete_file', inConsole(id), { documentId: created.id, fileId });
 		expect(await stored(row!.key!)).toBe(false);
+	});
+
+	it('upload_file does not hold the document’s row while it draws', async () => {
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const { db, schema } = await opsModules();
+		const { renderPdfThumbnail } = await import('../../src/lib/server/content/thumbnail');
+		const locked: string[] = [];
+		vi.mocked(renderPdfThumbnail).mockImplementationOnce(async () => {
+			const rows = await db
+				.select({ id: schema.document.id })
+				.from(schema.document)
+				.where(eq(schema.document.id, created.id))
+				.for('update', { noWait: true });
+			locked.push(...rows.map((row) => row.id));
+			return null;
+		});
+
+		await run('documents.upload_file', agent, {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(await pdf()),
+			validFrom: null,
+			validUntil: null
+		});
+		expect(locked).toEqual([created.id]);
+	});
+
+	it('upload_file keeps the document when the store refuses its thumbnail', async () => {
+		const id = await people.person();
+		const created = await newDocument(inConsole(id));
+		const { getStorage } = await import('../../src/lib/server/storage');
+		const storage = getStorage();
+		const put = storage.put.bind(storage);
+		const refusing = vi.spyOn(storage, 'put').mockImplementation(async (key, data) => {
+			if (Buffer.from(data.subarray(0, 4)).toString() === 'RIFF') throw new Error('503');
+			return put(key, data);
+		});
+		try {
+			const { fileId } = (await run('documents.upload_file', inConsole(id), {
+				documentId: created.id,
+				locale: 'de',
+				filename: 'a.pdf',
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			})) as { fileId: string };
+			expect(refusing).toHaveBeenCalledTimes(2);
+			expect(await stored(await storageKeyOf(fileId))).toBe(true);
+
+			const { db } = await opsModules();
+			const { getDocumentForAdmin } = await import('../../src/lib/server/content/documents');
+			expect((await getDocumentForAdmin(db, created.id))!.files).toMatchObject([
+				{ id: fileId, hasThumbnail: false }
+			]);
+		} finally {
+			refusing.mockRestore();
+		}
 	});
 
 	it('deleting a document removes its files’ thumbnails', async () => {

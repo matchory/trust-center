@@ -77,3 +77,35 @@ done
 for tool in tools/migrate.js tools/rebuild-activity-ids.js; do
 	docker run --rm --network "$network" -e DATABASE_URL="$database_url" "$image" "$tool"
 done
+
+# Drawing needs pdfjs's data files and a native canvas build for this platform, and an upload that
+# finds either missing only goes without its thumbnail.
+drawn="$(docker run -i --rm "$image" tools/draw-thumbnail.js <<'PDF' | head -c 12 | tr -d '\0'
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 37 >>
+stream
+BT /F1 40 Tf 56 740 Td (Smoke) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF
+PDF
+)"
+case "$drawn" in
+	RIFF*WEBP) ;;
+	*) echo "the image draws no thumbnail"; exit 1 ;;
+esac
