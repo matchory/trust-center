@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { eq } from 'drizzle-orm';
 import { accessRequest, outboundEmail } from '../../src/lib/server/db/schema';
 import { awaitHydration } from './hydration';
@@ -14,29 +14,55 @@ function slotAccount(role: 'admin' | 'approver' | 'contributor'): string {
 	return `${role}${test.info().parallelIndex}`;
 }
 
-export async function signInAs(page: Page, account: string, landing: RegExp = /\/admin$/) {
-	await page.goto('/auth/sso/login');
+// A sign-in is three navigations and a token exchange before the case begins.
+const SIGNED_IN_TIMEOUT = 60_000;
+
+export async function submitLogin(page: Page, path: string, account: string) {
+	const info = test.info();
+	// 0 is no limit (`--timeout=0`).
+	if (info.timeout > 0) info.setTimeout(Math.max(info.timeout, SIGNED_IN_TIMEOUT));
+	await page.goto(path);
 	await page.getByPlaceholder('Enter any login').fill(account);
 	await page.getByPlaceholder('and password').fill('any-password');
 	await page.getByRole('button', { name: /sign-?in|continue|login/i }).click();
 
 	const consent = page.getByRole('button', { name: /continue|authorize|allow/i });
 	if (await consent.isVisible().catch(() => false)) await consent.click();
+}
 
-	// Three cross-origin navigations and a token exchange, possibly on a cold server.
+export async function signInAs(page: Page, account: string, landing: RegExp = /\/admin$/) {
+	await submitLogin(page, '/auth/sso/login', account);
 	await expect(page).toHaveURL(landing, { timeout: 20_000 });
 }
 
+type Cookies = Awaited<ReturnType<BrowserContext['cookies']>>;
+const sessions = new Map<string, Cookies>();
+
+/**
+ * The slot's session from this worker's last real sign-in, when the server still honours it;
+ * otherwise the OIDC flow. `signInAs` is always the flow.
+ */
+async function signInAsSlot(page: Page, account: string, landing: RegExp = /\/admin$/) {
+	const kept = sessions.get(account);
+	if (kept) {
+		await page.context().addCookies(kept);
+		await page.goto('/admin');
+		if (landing.test(page.url())) return;
+	}
+	await signInAs(page, account, landing);
+	sessions.set(account, await page.context().cookies());
+}
+
 export async function signInAsAdmin(page: Page) {
-	await signInAs(page, slotAccount('admin'));
+	await signInAsSlot(page, slotAccount('admin'));
 }
 
 export async function signInAsApprover(page: Page) {
-	await signInAs(page, slotAccount('approver'));
+	await signInAsSlot(page, slotAccount('approver'));
 }
 
 export async function signInAsContributor(page: Page) {
-	await signInAs(page, slotAccount('contributor'), /\/admin\/library$/);
+	await signInAsSlot(page, slotAccount('contributor'), /\/admin\/library$/);
 }
 
 export async function gotoAdmin(page: Page, path: string) {

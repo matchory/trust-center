@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ActivityCharts from '#lib/components/charts/ActivityCharts.svelte';
 	import { nameOf } from '#lib/admin/names.ts';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
 	import IdentityCell from '#lib/components/admin/IdentityCell.svelte';
@@ -9,7 +10,7 @@
 	import StatCard from '#lib/components/ui/StatCard.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
 	import { requestRowAction } from '#lib/admin/request-row.ts';
-	import { elapsedParts, formatDate } from '#lib/format.ts';
+	import { elapsedSentence, formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -30,12 +31,12 @@
 	let waitingAge = $derived.by(() => {
 		const oldest = data.tiles.waiting.oldestAt;
 		if (!oldest) return null;
-		const { days, hours, minutes } = elapsedParts(oldest);
-		if (days > 0) return m.admin_overview_waiting_oldest({ days, hours });
-		if (hours > 0) return m.admin_overview_waiting_oldest_hours({ hours });
-		return minutes > 0
-			? m.admin_overview_waiting_oldest_minutes({ minutes })
-			: m.admin_overview_waiting_oldest_moment();
+		return elapsedSentence(oldest, {
+			days: m.admin_overview_waiting_oldest,
+			hours: m.admin_overview_waiting_oldest_hours,
+			minutes: m.admin_overview_waiting_oldest_minutes,
+			moment: m.admin_overview_waiting_oldest_moment
+		});
 	});
 
 	let shown = $derived(data.attention.slice(0, 2));
@@ -90,6 +91,20 @@
 		detail={data.tiles.blocked.count > 0 ? m.admin_overview_blocked_detail() : null}
 		href={localizePath('/admin/grants', data.locale)}
 	/>
+</div>
+
+<div class="mt-6" data-testid="overview-activity">
+	<Panel title={m.admin_overview_activity()} description={m.admin_activity_hint()}>
+		{#snippet actions()}
+			<a
+				href={localizePath('/admin/insights', data.locale)}
+				class="text-sm text-ink-muted underline underline-offset-4"
+			>
+				{m.admin_overview_activity_more()}
+			</a>
+		{/snippet}
+		<ActivityCharts activity={data.activity} locale={data.locale} />
+	</Panel>
 </div>
 
 <div class="mt-6 grid gap-4 lg:grid-cols-2">
@@ -230,9 +245,10 @@
 		{#snippet cell(row, key)}
 			{#if key === 'requester'}
 				<IdentityCell
-					primary={row.email}
-					secondary={row.company}
+					primary={row.requesterPurged ? m.admin_request_erased_title() : row.name}
+					secondary={row.requesterPurged ? null : row.company}
 					name={row.name}
+					email={row.requesterPurged ? null : row.email}
 					href={localizePath(`/admin/requests/${row.id}`, data.locale)}
 				/>
 			{:else if key === 'status'}

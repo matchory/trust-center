@@ -201,45 +201,52 @@ for (const kind of KINDS) {
 			}
 		});
 
-		test('a reorder from a tab that missed somebody else’s move is refused, and theirs stays', async ({
-			page
-		}) => {
-			test.skip(
-				kind.name !== 'document categories' && kind.name !== 'document groups',
-				'one category kind and document groups carry this case'
-			);
-			const fx = openDb();
-			try {
-				const { own } = await seedThree(fx, kind);
-				await signInAsAdmin(page);
-				await gotoAdmin(page, kind.path);
+		if (kind.name === 'document categories' || kind.name === 'document groups') {
+			test('a reorder from a tab that missed somebody else’s move is refused, and theirs stays', async ({
+				page
+			}) => {
+				const fx = openDb();
+				try {
+					const { own } = await seedThree(fx, kind);
+					await signInAsAdmin(page);
+					await gotoAdmin(page, kind.path);
 
-				await fx.db.update(kind.table).set({ position: 10_002 }).where(eq(kind.table.id, own[0]!));
-				await fx.db.update(kind.table).set({ position: 10_001 }).where(eq(kind.table.id, own[1]!));
+					await fx.db
+						.update(kind.table)
+						.set({ position: 10_002 })
+						.where(eq(kind.table.id, own[0]!));
+					await fx.db
+						.update(kind.table)
+						.set({ position: 10_001 })
+						.where(eq(kind.table.id, own[1]!));
 
-				await page.getByTestId(`${kind.testId}-menu-${own[2]}`).click();
-				const reload = await holdReload(page);
-				await page.getByTestId(`${kind.testId}-${own[2]}`).getByTestId('move-up').click();
-				await reload.underWay();
-				expect(await submitting(page)).toBe(true);
-				await reload.release();
-				await expect(page.getByTestId('reorder-refused')).toBeVisible();
+					await page.getByTestId(`${kind.testId}-menu-${own[2]}`).click();
+					const reload = await holdReload(page);
+					await page.getByTestId(`${kind.testId}-${own[2]}`).getByTestId('move-up').click();
+					await reload.underWay();
+					expect(await submitting(page)).toBe(true);
+					await reload.release();
+					await expect(page.getByTestId('reorder-refused')).toBeVisible();
 
-				await expect.poll(() => orderOf(page, kind, own)).toEqual([own[1], own[0], own[2]]);
+					await expect.poll(() => orderOf(page, kind, own)).toEqual([own[1], own[0], own[2]]);
 
-				await fx.db.update(kind.table).set({ position: 10_000 }).where(eq(kind.table.id, own[2]!));
-				const reloads = countReloads(page);
-				await page.getByTestId(`${kind.testId}-menu-${own[0]}`).click();
-				await moved(page, () =>
-					page.getByTestId(`${kind.testId}-${own[0]}`).getByTestId('move-up').click()
-				);
-				await expect(page.getByTestId('reorder-refused')).toBeVisible();
-				await expect.poll(() => orderOf(page, kind, own)).toEqual([own[2], own[1], own[0]]);
-				expect(reloads()).toBe(1);
-			} finally {
-				await fx.close();
-			}
-		});
+					await fx.db
+						.update(kind.table)
+						.set({ position: 10_000 })
+						.where(eq(kind.table.id, own[2]!));
+					const reloads = countReloads(page);
+					await page.getByTestId(`${kind.testId}-menu-${own[0]}`).click();
+					await moved(page, () =>
+						page.getByTestId(`${kind.testId}-${own[0]}`).getByTestId('move-up').click()
+					);
+					await expect(page.getByTestId('reorder-refused')).toBeVisible();
+					await expect.poll(() => orderOf(page, kind, own)).toEqual([own[2], own[1], own[0]]);
+					expect(reloads()).toBe(1);
+				} finally {
+					await fx.close();
+				}
+			});
+		}
 
 		test('a reorder from a page that missed a new one is refused', async ({ page }) => {
 			const fx = openDb();

@@ -5,7 +5,7 @@
 		primary,
 		secondary = null,
 		name = null,
-		email = null,
+		email = primary,
 		href = null,
 		avatar = true
 	}: {
@@ -19,7 +19,7 @@
 </script>
 
 <span class="flex min-w-44 lg:min-w-60 items-center gap-3">
-	{#if avatar}<Avatar {name} email={email ?? primary} />{/if}
+	{#if avatar}<Avatar {name} {email} />{/if}
 	<span class="grid min-w-0">
 		{#if href}
 			<a {href} class="truncate font-medium text-ink hover:text-accent hover:underline">

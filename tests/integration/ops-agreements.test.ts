@@ -91,7 +91,8 @@ async function untilBlocked(count: number): Promise<void> {
 	for (;;) {
 		const [row] = await db.execute<{ waiting: number }>(
 			sql`SELECT count(*)::int AS waiting FROM pg_stat_activity
-				WHERE wait_event_type = 'Lock' AND query LIKE '%nda_template_version%'`
+				WHERE wait_event_type = 'Lock' AND datname = current_database()
+					AND query LIKE '%nda_template_version%'`
 		);
 		if (row!.waiting >= count) return;
 		if (Date.now() > deadline) throw new Error(`never saw ${count} statements waiting for a lock`);

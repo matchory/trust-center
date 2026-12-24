@@ -197,7 +197,7 @@
 								type="checkbox"
 								name="review"
 								value={type}
-								checked={data.review.reviewed.includes(type)}
+								defaultChecked={data.review.reviewed.includes(type)}
 								data-testid="agents-review-{type}"
 							/>
 							{REVIEW_LABELS[type]()}

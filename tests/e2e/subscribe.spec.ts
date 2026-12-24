@@ -10,7 +10,7 @@ import {
 } from '../../src/lib/server/subscriptions';
 import { lastMailUrl } from '../helpers/db';
 import { cleanupPortal, seedPortal, type PortalSeed } from '../helpers/portal';
-import { awaitHydration } from '../helpers/hydration';
+import { awaitHydration, gotoBeforeScripts } from '../helpers/hydration';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is not set — see .env.example');
@@ -319,4 +319,13 @@ test('re-subscribing a confirmed address changes nothing and mails a working man
 
 	const [row] = await db.select().from(subscription).where(eq(subscription.email, email));
 	await db.delete(subscription).where(eq(subscription.id, row!.id));
+});
+
+test('a topic unticked before the page has hydrated stays unticked', async ({ page }) => {
+	const hydrate = await gotoBeforeScripts(page, '/de/subscribe');
+	await page.getByTestId('subscribe-topic-document').uncheck();
+	await hydrate();
+
+	await expect(page.getByTestId('subscribe-topic-advisory')).toBeChecked();
+	await expect(page.getByTestId('subscribe-topic-document')).not.toBeChecked();
 });

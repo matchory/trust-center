@@ -14,7 +14,7 @@ import { approverMayReach } from '#lib/server/auth/admin-routes.ts';
 import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
 import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { getDb } from '#lib/server/db/instance.ts';
+import { closeDb, getDb } from '#lib/server/db/instance.ts';
 import { agentRefused } from '#lib/server/http/agent-surface.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
@@ -53,6 +53,8 @@ export const init: ServerInit = async () => {
 		process.exit(1);
 	}
 
+	onShutdown('database', closeDb);
+
 	// First of the network checks: a container's network can come up after the process does.
 	try {
 		await waitForDatabase(() => getDb().execute(sql`select 1`));
@@ -75,18 +77,7 @@ export const init: ServerInit = async () => {
 	const { startTelemetry, shutdownTelemetry } = await import('#lib/server/telemetry/index.ts');
 	await startTelemetry(getConfig().telemetry);
 
-	onShutdown('telemetry', () => {
-		// Unhandled, an unreachable collector could abort the shutdown.
-		void shutdownTelemetry().catch((cause) => {
-			console.error(
-				JSON.stringify({
-					level: 'error',
-					scope: 'telemetry',
-					message: cause instanceof Error ? cause.message : String(cause)
-				})
-			);
-		});
-	});
+	onShutdown('telemetry', shutdownTelemetry);
 
 	// Drizzle's migrator takes no lock, so operators with several replicas set RUN_MIGRATIONS=false.
 	if (process.env.RUN_MIGRATIONS !== 'false') {
@@ -112,11 +103,9 @@ export const init: ServerInit = async () => {
 
 	// Imported dynamically so `pnpm build` needs neither config nor a database.
 	if (process.env.RUN_JOBS !== 'false') {
-		const { startJobRunner, stopJobRunner } = await import('#lib/server/jobs/index.ts');
+		const { shutdownJobRunner, startJobRunner } = await import('#lib/server/jobs/index.ts');
 		startJobRunner();
-
-		// A tick during teardown would start a transaction against a closing pool.
-		onShutdown('jobs', stopJobRunner);
+		onShutdown('jobs', shutdownJobRunner);
 	}
 };
 
