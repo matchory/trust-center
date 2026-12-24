@@ -13,6 +13,7 @@
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
+	import ReviewPanel from '#lib/components/admin/editor/ReviewPanel.svelte';
 	import StatusSegmented from '#lib/components/admin/editor/StatusSegmented.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -78,6 +79,8 @@
 		groupId: m.admin_control_group(),
 		status: m.admin_controls_column_state(),
 		evidence: m.admin_evidence(),
+		ownerStaffId: m.admin_owner(),
+		reviewIntervalDays: m.admin_review_interval(),
 		...translatedLabels(data.locales, {
 			title: m.admin_title(),
 			description: m.admin_description()
@@ -199,6 +202,17 @@
 				/>
 			</div>
 		</Panel>
+
+		<ReviewPanel
+			item={data.control}
+			owners={data.owners}
+			{formId}
+			testId="control"
+			ownerHint={data.mailOff ? null : m.admin_owner_review_hint()}
+			locale={data.locale}
+			{dirty}
+			{form}
+		/>
 
 		<AddressPanel
 			url={data.address}

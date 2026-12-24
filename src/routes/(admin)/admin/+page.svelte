@@ -10,7 +10,7 @@
 	import StatCard from '#lib/components/ui/StatCard.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
 	import { requestRowAction } from '#lib/admin/request-row.ts';
-	import { elapsedSentence, formatDate } from '#lib/format.ts';
+	import { elapsedSentence, EXPIRING_SOON_DAYS, formatDate } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -146,6 +146,8 @@
 										host: item.clientHost,
 										description: item.description
 									})}
+								{:else if item.kind === 'content'}
+									{m.admin_overview_item_content({ count: item.count, days: EXPIRING_SOON_DAYS })}
 								{:else}
 									{m.admin_overview_item_expiring({
 										name: item.name,

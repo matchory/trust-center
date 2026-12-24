@@ -99,6 +99,8 @@ function updateInput(current: AdminControl, overrides: Record<string, unknown> =
 		status: 'implemented',
 		published: false,
 		evidence: [],
+		ownerStaffId: null,
+		reviewIntervalDays: null,
 		...overrides
 	};
 }
@@ -870,7 +872,9 @@ describe('controls.reorder', () => {
 			groupId: group,
 			status: 'implemented',
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		});
 
 		await setReviewedTypes(db, ['controls']);
@@ -904,7 +908,9 @@ describe('controls.reorder', () => {
 			groupId: group,
 			status: 'implemented',
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		});
 		await setReviewedTypes(db, ['controls']);
 		return { group, ids: rows.map((row) => row.id) };

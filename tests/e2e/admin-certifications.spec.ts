@@ -222,6 +222,40 @@ test.describe('certification editor', () => {
 		}
 	});
 
+	test('a published one near its end is listed with its owner until it is renewed', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { id, framework } = await seed(fx);
+			await updateCertification(fx.db, id, {
+				published: true,
+				validUntil: new Date(Date.now() + 20 * 86_400_000)
+			});
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/en/admin/certifications/${id}`);
+			await page.getByTestId('certification-owner').selectOption({ index: 1 });
+			await submitAndWait(page, 'save-bar-save', '?/save');
+			const { ownerStaffId } = await row(fx.db, id);
+			expect(ownerStaffId).not.toBeNull();
+			await expect(page.getByTestId('certification-owner')).toHaveValue(ownerStaffId!);
+
+			await gotoAdmin(page, '/en/admin/attention');
+			const entry = page.getByTestId(`attention-expiring-${id}`);
+			await expect(entry).toContainText('Expiring soon');
+			await expect(entry).not.toContainText('Nobody');
+			await entry.getByRole('link', { name: framework }).click();
+			await page.getByTestId('certification-valid-until').fill('2099-01-01');
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			await gotoAdmin(page, '/en/admin/attention');
+			await expect(page.getByRole('heading', { level: 1 })).toHaveText('Needs attention');
+			await expect(entry).toHaveCount(0);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('the address is folded away and warns once published', async ({ page }) => {
 		const fx = openDb();
 		try {

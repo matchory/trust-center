@@ -80,7 +80,9 @@ it('confirms a real controls.update with only ops/pending loaded', async () => {
 			groupId,
 			status: row!.status,
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		},
 		description: 'Publish it'
 	});

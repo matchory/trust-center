@@ -12,6 +12,7 @@
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
+	import ReviewPanel from '#lib/components/admin/editor/ReviewPanel.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Notice from '#lib/components/ui/Notice.svelte';
@@ -97,6 +98,8 @@
 		dpaUrl: m.admin_dpa_url(),
 		startedAt: m.admin_subprocessor_col_start(),
 		endedAt: m.admin_ended_at(),
+		ownerStaffId: m.admin_owner(),
+		reviewIntervalDays: m.admin_review_interval(),
 		...translatedLabels(data.locales, {
 			purpose: m.subprocessors_purpose(),
 			dataCategories: m.subprocessors_data()
@@ -311,6 +314,17 @@
 				</Field>
 			</div>
 		</Panel>
+
+		<ReviewPanel
+			{item}
+			owners={data.owners}
+			{formId}
+			testId="subprocessor"
+			ownerHint={data.mailOff ? null : m.admin_owner_review_hint()}
+			locale={data.locale}
+			{dirty}
+			{form}
+		/>
 
 		<AddressPanel url={data.address} value={item.slug} {form} published={item.published} {formId} />
 

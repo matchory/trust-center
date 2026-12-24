@@ -462,7 +462,7 @@ test('console page data is never served without a staff session, whatever the in
 });
 
 test('a public page answers a stale session cookie without setting one', async ({ request }) => {
-	for (const path of ['/de', '/de/documents', '/sitemap.xml', '/branding.css']) {
+	for (const path of ['/de', '/de/documents', '/sitemap.xml', '/llms.txt', '/branding.css']) {
 		const response = await request.get(path, {
 			headers: { cookie: `${SESSION_COOKIE}=stale-${crypto.randomUUID()}` },
 			maxRedirects: 0

@@ -23,6 +23,8 @@ describe('attentionItems', () => {
 			blocked: blocked('nda'),
 			expiring: expiring('A Person', 6),
 			backlog: { oldestAt: new Date('2026-09-01T00:00:00Z') },
+			content: [],
+			reviews: [],
 			mailOff: false,
 			pending: []
 		});
@@ -36,6 +38,8 @@ describe('attentionItems', () => {
 			blocked: new Map(),
 			expiring: [],
 			backlog: null,
+			content: [],
+			reviews: [],
 			mailOff: false,
 			pending: []
 		});
@@ -53,6 +57,8 @@ describe('attentionItems', () => {
 			blocked: two,
 			expiring: [],
 			backlog: null,
+			content: [],
+			reviews: [],
 			mailOff: false,
 			pending: []
 		});
@@ -66,6 +72,8 @@ describe('attentionItems', () => {
 			blocked: new Map(),
 			expiring: [],
 			backlog: null,
+			content: [],
+			reviews: [],
 			mailOff: true,
 			pending: []
 		});
@@ -73,11 +81,53 @@ describe('attentionItems', () => {
 		expect(items).toEqual([{ kind: 'mail-off', severity: 'warn', href: null }]);
 	});
 
+	it.each([
+		['warn', ['due', 'never_reviewed']],
+		['danger', ['due', 'stale']]
+	] as const)(
+		'counts due reviews in one %s item with what expires, each entry once',
+		(severity, states) => {
+			const items = attentionItems({
+				blocked: new Map(),
+				expiring: [],
+				content: [{ itemId: 'both', validity: 'expiring' }],
+				reviews: states.map((freshness, index) => ({
+					subjectId: index === 0 ? 'both' : 'other',
+					freshness
+				})),
+				backlog: null,
+				mailOff: false,
+				pending: []
+			});
+
+			expect(items).toEqual([{ kind: 'content', severity, count: 2, href: '/admin/attention' }]);
+		}
+	);
+
+	it.each([
+		['warn', ['expiring', 'expiring']],
+		['danger', ['expiring', 'expired']]
+	] as const)('counts expiring content in one %s item', (severity, validities) => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			content: validities.map((validity, index) => ({ itemId: `item-${index}`, validity })),
+			reviews: [],
+			backlog: null,
+			mailOff: false,
+			pending: []
+		});
+
+		expect(items).toEqual([{ kind: 'content', severity, count: 2, href: '/admin/attention' }]);
+	});
+
 	it("lists each of the person's pending agent actions as a warning", () => {
 		const items = attentionItems({
 			blocked: new Map(),
 			expiring: [],
 			backlog: null,
+			content: [],
+			reviews: [],
 			mailOff: false,
 			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]
 		});

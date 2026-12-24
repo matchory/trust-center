@@ -1,5 +1,5 @@
 {
-  "id": "a9ca501a-47dc-41e9-982c-f18091970662",
+  "id": "657f9d3c-66a5-4111-9a19-19710893071f",
   "prevId": "50c086fa-596d-4746-a99b-899592938bbc",
   "version": "7",
   "dialect": "postgresql",
@@ -599,6 +599,12 @@
           "notNull": true,
           "default": "'draft'"
         },
+        "owner_staff_id": {
+          "name": "owner_staff_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "position": {
           "name": "position",
           "type": "integer",
@@ -669,6 +675,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "document_owner_staff_id_staff_user_id_fk": {
+          "name": "document_owner_staff_id_staff_user_id_fk",
+          "tableFrom": "document",
+          "tableTo": "staff_user",
+          "columnsFrom": [
+            "owner_staff_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -1679,6 +1698,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "owner_staff_id": {
+          "name": "owner_staff_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "published": {
           "name": "published",
           "type": "boolean",
@@ -1692,6 +1717,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "content_changed_at": {
+          "name": "content_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "created_at": {
           "name": "created_at",
@@ -1716,6 +1748,19 @@
           "tableTo": "document",
           "columnsFrom": [
             "certificate_document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "certification_owner_staff_id_staff_user_id_fk": {
+          "name": "certification_owner_staff_id_staff_user_id_fk",
+          "tableFrom": "certification",
+          "tableTo": "staff_user",
+          "columnsFrom": [
+            "owner_staff_id"
           ],
           "columnsTo": [
             "id"
@@ -6213,128 +6258,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.scim_group": {
-      "name": "scim_group",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "display_name": {
-          "name": "display_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "external_id": {
-          "name": "external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.scim_group_member": {
-      "name": "scim_group_member",
-      "schema": "",
-      "columns": {
-        "group_id": {
-          "name": "group_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scim_user_id": {
-          "name": "scim_user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "scim_group_member_user_idx": {
-          "name": "scim_group_member_user_idx",
-          "columns": [
-            {
-              "expression": "scim_user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "scim_group_member_group_id_scim_group_id_fk": {
-          "name": "scim_group_member_group_id_scim_group_id_fk",
-          "tableFrom": "scim_group_member",
-          "tableTo": "scim_group",
-          "columnsFrom": [
-            "group_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "scim_group_member_scim_user_id_scim_user_id_fk": {
-          "name": "scim_group_member_scim_user_id_scim_user_id_fk",
-          "tableFrom": "scim_group_member",
-          "tableTo": "scim_user",
-          "columnsFrom": [
-            "scim_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "scim_group_member_group_id_scim_user_id_pk": {
-          "name": "scim_group_member_group_id_scim_user_id_pk",
-          "columns": [
-            "group_id",
-            "scim_user_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.scim_secret": {
       "name": "scim_secret",
       "schema": "",
@@ -7668,6 +7591,65 @@
       },
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.expiry_reminder": {
+      "name": "expiry_reminder",
+      "schema": "",
+      "columns": {
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "days_before": {
+          "name": "days_before",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "at": {
+          "name": "at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "expiry_reminder_pk": {
+          "name": "expiry_reminder_pk",
+          "columns": [
+            "subject_type",
+            "subject_id",
+            "valid_until",
+            "days_before"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "expiry_reminder_subject_type_check": {
+          "name": "expiry_reminder_subject_type_check",
+          "value": "\"expiry_reminder\".\"subject_type\" IN ('certification', 'document_file')"
+        }
+      },
       "isRLSEnabled": false
     }
   },

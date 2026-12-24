@@ -5,6 +5,7 @@ import { lastPosition, writeOrder } from './positions';
 import { hasTranslation } from './translated';
 import { livePost } from './updates';
 import type { Db } from '../db';
+import { contentDate } from './content-date';
 import {
 	subprocessor,
 	subprocessorTranslation,
@@ -148,6 +149,9 @@ export interface NewSubprocessor {
 
 export interface AdminSubprocessor extends Omit<NewSubprocessor, 'position'> {
 	id: string;
+	ownerStaffId: string | null;
+	reviewIntervalDays: number | null;
+	reviewedAt: Date | null;
 	domain: string | null;
 	logo: SubprocessorLogo | null;
 	published: boolean;
@@ -214,6 +218,9 @@ export async function listSubprocessorsForAdmin(
 		endedAt: row.endedAt,
 		published: row.published,
 		position: row.position,
+		ownerStaffId: row.ownerStaffId,
+		reviewIntervalDays: row.reviewIntervalDays,
+		reviewedAt: row.reviewedAt,
 		updatedAt: row.updatedAt,
 		translations: translations
 			.filter((item) => item.subprocessorId === row.id)
@@ -266,14 +273,47 @@ export async function createSubprocessor(db: Db, input: NewSubprocessor): Promis
 export async function updateSubprocessor(
 	db: Db,
 	id: string,
-	input: Partial<Omit<NewSubprocessor, 'position'> & { published: boolean }>
+	input: Partial<
+		Omit<NewSubprocessor, 'position'> & {
+			published: boolean;
+			ownerStaffId: string | null;
+			reviewIntervalDays: number | null;
+			reviewedAt: Date;
+			reviewedByStaffId: string;
+		}
+	>
 ): Promise<boolean> {
+	const now = new Date();
 	const changed = await db
 		.update(subprocessor)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...input,
+			updatedAt: now,
+			contentChangedAt: contentDate(subprocessor.contentChangedAt, now, [
+				[subprocessor.slug, input.slug],
+				[subprocessor.name, input.name],
+				[subprocessor.legalEntity, input.legalEntity],
+				[subprocessor.country, input.country],
+				[subprocessor.region, input.region],
+				[subprocessor.domain, input.domain],
+				[subprocessor.hostingProvider, input.hostingProvider],
+				[subprocessor.dpaUrl, input.dpaUrl],
+				[subprocessor.startedAt, input.startedAt],
+				[subprocessor.endedAt, input.endedAt],
+				[subprocessor.published, input.published]
+			])
+		})
 		.where(eq(subprocessor.id, id))
 		.returning({ id: subprocessor.id });
 	return changed.length > 0;
+}
+
+export async function touchSubprocessor(db: Db, id: string): Promise<void> {
+	const now = new Date();
+	await db
+		.update(subprocessor)
+		.set({ updatedAt: now, contentChangedAt: now })
+		.where(eq(subprocessor.id, id));
 }
 
 /** The caller holds a lock on every row. */
@@ -328,6 +368,7 @@ export async function setSubprocessorLogo(
 	id: string,
 	logo: StoredLogo | null
 ): Promise<void> {
+	const now = new Date();
 	await db
 		.update(subprocessor)
 		.set({
@@ -335,7 +376,8 @@ export async function setSubprocessorLogo(
 			logoContentType: logo?.contentType ?? null,
 			logoSha256: logo?.sha256 ?? null,
 			logoSource: logo?.source ?? null,
-			updatedAt: new Date()
+			updatedAt: now,
+			contentChangedAt: now
 		})
 		.where(eq(subprocessor.id, id));
 }

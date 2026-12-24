@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import type { DocumentStatus, DocumentTier } from '../../../content-types';
 import { servicePrincipal } from './service-principals';
+import { reviewColumns } from './review';
 import { staffUser } from './staff';
 
 export type { DocumentStatus, DocumentTier };
@@ -47,6 +48,7 @@ export const document = pgTable(
 			.references(() => documentCategory.id, { onDelete: 'cascade' }),
 		tier: text('tier').notNull().default('public'),
 		status: text('status').notNull().default('draft'),
+		...reviewColumns(),
 		position: integer('position').notNull().default(0),
 		// Null when not pinned. Every pin counts against the home page's limit, whatever the status.
 		pinPosition: integer('pin_position'),

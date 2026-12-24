@@ -1,6 +1,7 @@
 export type FileValidity = 'not-yet-valid' | 'current' | 'expiring' | 'expired';
 
-const EXPIRING_SOON_DAYS = 60;
+export const EXPIRY_REMINDER_DAYS = [60, 30, 7] as const;
+export const EXPIRING_SOON_DAYS = Math.max(...EXPIRY_REMINDER_DAYS);
 
 export function fileValidity(
 	file: { validFrom: Date | null; validUntil: Date | null },
@@ -10,7 +11,8 @@ export function fileValidity(
 	if (!file.validUntil) return 'current';
 
 	const remainingDays = (file.validUntil.getTime() - now.getTime()) / 86_400_000;
-	if (remainingDays < 0) return 'expired';
+	// `validUntil` is midnight UTC at the start of the last valid day.
+	if (remainingDays <= -1) return 'expired';
 	if (remainingDays <= EXPIRING_SOON_DAYS) return 'expiring';
 	return 'current';
 }

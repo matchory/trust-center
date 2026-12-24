@@ -65,7 +65,7 @@
 		removeTranslation?: boolean;
 		main: Snippet;
 		below?: Snippet;
-		rail: Snippet;
+		rail?: Snippet;
 	} = $props();
 
 	let generation = $state(0);
@@ -118,7 +118,7 @@
 	{#key generation}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div
-			class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]"
+			class="grid grid-cols-1 items-start gap-6 {rail ? 'lg:grid-cols-[minmax(0,1fr)_20rem]' : ''}"
 			onkeydown={keepOpen}
 		>
 			<div class="grid grid-cols-1 gap-6">
@@ -151,7 +151,7 @@
 				{/if}
 				{@render below?.()}
 			</div>
-			<div class="grid grid-cols-1 gap-4">{@render rail()}</div>
+			{#if rail}<div class="grid grid-cols-1 gap-4">{@render rail()}</div>{/if}
 		</div>
 	{/key}
 

@@ -193,6 +193,8 @@ function updateInput(current: AdminControl, overrides: Record<string, unknown> =
 		status: 'implemented',
 		published: current.published,
 		evidence: [],
+		ownerStaffId: null,
+		reviewIntervalDays: null,
 		...overrides
 	};
 }

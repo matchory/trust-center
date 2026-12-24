@@ -7,14 +7,11 @@ import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { dedupeBy } from '#lib/server/collections.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listAnswerCategories } from '#lib/server/content/answer-categories.ts';
-import {
-	getAnswerForAdmin,
-	listAnswerOwners,
-	type AdminAnswer
-} from '#lib/server/content/answers.ts';
+import { getAnswerForAdmin, type AdminAnswer } from '#lib/server/content/answers.ts';
 import { listCertificationsForAdmin } from '#lib/server/content/certifications.ts';
 import { listControlsForAdmin } from '#lib/server/content/controls.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { listOwners } from '#lib/server/content/owners.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { toLf } from '#lib/server/http/read-form.ts';
 import {
@@ -23,6 +20,7 @@ import {
 	landOn,
 	removeTranslationAction,
 	saveAction,
+	numberOrNull,
 	textOrNull,
 	translationFailure,
 	translationsFromForm,
@@ -60,7 +58,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		listControlsForAdmin(db),
 		listDocumentsForAdmin(db),
 		listCertificationsForAdmin(db),
-		listAnswerOwners(db, item.ownerStaffId),
+		listOwners(db, item.ownerStaffId, { contributors: true }),
 		subjectHistory(db, 'answer', params.id)
 	]);
 	const { baseUrl, defaultLocale } = getConfig();
@@ -170,13 +168,12 @@ export const actions: Actions = {
 					input: (previous) => ({ id, expectedUpdatedAt: versionAfter(previous, form), ...input })
 				});
 
-			const interval = textOrNull(form.get('reviewIntervalDays'));
 			const meta = {
 				slug: form.get('slug'),
 				categoryId: form.get('categoryId'),
 				tier: form.get('tier'),
 				ownerStaffId: textOrNull(form.get('ownerStaffId')),
-				reviewIntervalDays: interval === null ? null : Number(interval)
+				reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays'))
 			};
 			const metaFields = Object.keys(meta) as (keyof typeof meta)[];
 			if (

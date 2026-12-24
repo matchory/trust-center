@@ -249,7 +249,7 @@ test('the editor shows one filled button', async ({ page }) => {
 	await signInAsAdmin(page);
 	await createDocument(page, slug);
 
-	await expect(page.locator('[data-variant="primary"]')).toHaveCount(1);
+	await expect(page.locator('[data-variant="primary"]').filter({ visible: true })).toHaveCount(1);
 });
 
 test('a public-tier document names itself public rather than showing an empty scope', async ({

@@ -1,3 +1,5 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { and, eq } from 'drizzle-orm';
 import { createDb } from '../../src/lib/server/db';
@@ -57,19 +59,27 @@ async function copyVersion(page: Page, expected: number) {
 	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText(`Fassung ${expected}`);
 }
 
+async function editorChunks(): Promise<Set<string>> {
+	const chunks = 'build/client/_app/immutable/chunks';
+	const names = (await readdir(chunks)).filter((name) => name.endsWith('.js'));
+	const sources = await Promise.all(names.map((name) => readFile(join(chunks, name), 'utf8')));
+	return new Set(names.filter((_, index) => sources[index]!.includes('ProseMirror-widget')));
+}
+
 /** Opens a version whose text editor waits until the returned function is called. */
 async function holdEditor(page: Page, url: string): Promise<() => void> {
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
 	let holding = 0;
-	await page.route('**/_app/immutable/**/*.js', async (route) => {
-		const response = await route.fetch();
-		if ((await response.text()).includes('ProseMirror-widget')) {
+	const editor = await editorChunks();
+	await page.route(
+		(requested) => editor.has(basename(requested.pathname)),
+		async (route) => {
 			holding += 1;
 			await held;
+			await route.continue();
 		}
-		await route.fulfill({ response });
-	});
+	);
 	// Not `gotoAdmin`: it waits for the network, which is held here.
 	await page.goto(url);
 	await expect.poll(() => holding).toBeGreaterThan(0);

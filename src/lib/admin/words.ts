@@ -117,3 +117,16 @@ const SCOPE: Record<Scope, () => string> = {
 export function apiScopeLabel(scope: Scope): string {
 	return SCOPE[scope]();
 }
+
+const SCOPE_HINT: Record<Scope, () => string> = {
+	'content:read': m.admin_api_client_scope_hint_content_read,
+	'content:write': m.admin_api_client_scope_hint_content_write,
+	'content:publish': m.admin_api_client_scope_hint_content_publish,
+	'activity:read': m.admin_api_client_scope_hint_activity_read,
+	'facts:write': m.admin_api_client_scope_hint_facts_write,
+	'insights:read': m.admin_api_client_scope_hint_insights_read
+};
+
+export function apiScopeHint(scope: Scope): string {
+	return SCOPE_HINT[scope]();
+}

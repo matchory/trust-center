@@ -1,5 +1,7 @@
 import type { BlockedAgreement } from '../access/blocked';
 import type { ExpiringGrant } from '../access/expiry';
+import type { ExpiringItem } from '../content/expiry';
+import type { DueReview } from '../content/reviews';
 
 export type AttentionSeverity = 'danger' | 'warn';
 
@@ -14,6 +16,7 @@ export type AttentionItem =
 	  }
 	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: string }
 	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string }
+	| { kind: 'content'; severity: AttentionSeverity; count: number; href: string }
 	| { kind: 'mail-off'; severity: 'warn'; href: null }
 	| {
 			kind: 'agent-pending';
@@ -26,6 +29,8 @@ export type AttentionItem =
 export interface AttentionContext {
 	blocked: ReadonlyMap<string, BlockedAgreement[]>;
 	expiring: readonly ExpiringGrant[];
+	content: readonly Pick<ExpiringItem, 'itemId' | 'validity'>[];
+	reviews: readonly Pick<DueReview, 'subjectId' | 'freshness'>[];
 	backlog: { oldestAt: Date } | null;
 	mailOff: boolean;
 	pending: readonly { id: string; clientHost: string; description: string }[];
@@ -60,6 +65,27 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 							severity: 'danger' as const,
 							oldestAt: backlog.oldestAt,
 							href: '/admin/settings/integrations'
+						}
+					]
+				: []
+	},
+	{
+		key: 'content',
+		run: ({ content, reviews }) =>
+			content.length + reviews.length > 0
+				? [
+						{
+							kind: 'content' as const,
+							severity:
+								content.some((item) => item.validity === 'expired') ||
+								reviews.some((item) => item.freshness === 'stale')
+									? 'danger'
+									: 'warn',
+							count: new Set([
+								...content.map((item) => item.itemId),
+								...reviews.map((item) => item.subjectId)
+							]).size,
+							href: '/admin/attention'
 						}
 					]
 				: []
