@@ -52,7 +52,9 @@ test('a grant has a detail view, and it holds what the narrow table sheds', asyn
 	await expect(page.getByTestId('grant-detail-granted')).not.toBeEmpty();
 	await expect(page.getByTestId('grant-detail-company')).not.toBeEmpty();
 	await expect(page.getByTestId(`grant-state-${grantId}`)).toHaveText('Zustimmung ausstehend');
-	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText(email);
+	await expect(page.getByTestId('admin-breadcrumb-record')).toHaveText('Fixture Requester');
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixture Requester');
+	await expect(page.getByText(`Fixture GmbH · ${email}`)).toBeVisible();
 
 	await expect(page.getByTestId('grant-detail-requirements')).toContainText('Erforderlich');
 	await expect(page.getByTestId('grant-detail-current')).toContainText('Noch nicht zugestimmt');
@@ -156,10 +158,9 @@ test('the grants list links each row to its detail view', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/grants');
 
-	await page
-		.getByTestId(`grant-${grantId}`)
-		.getByRole('link', { name: email, exact: true })
-		.click();
+	const row = page.getByTestId(`grant-${grantId}`);
+	await expect(row).toContainText(email);
+	await row.getByRole('link', { name: 'Fixture Requester', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/de/admin/grants/${grantId}$`));
 });
 

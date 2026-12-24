@@ -12,7 +12,7 @@ import { getRequestForAdmin } from '#lib/server/access/queue.ts';
 import { requestableDocuments } from '#lib/server/access/submit.ts';
 import { grantDefaultDaysSetting } from '#lib/server/access/grants.ts';
 import { listGroups } from '#lib/server/access/groups.ts';
-import { PHASE_TIERS } from '#lib/server/access/scope.ts';
+import { PHASE_TIERS, postedScope, type PostedScope } from '#lib/server/access/scope.ts';
 import { requestTimeline } from '#lib/server/access/timeline.ts';
 import { queryEvents } from '#lib/server/audit/index.ts';
 import { auditHistory } from '#lib/server/audit/subject-names.ts';
@@ -29,6 +29,7 @@ import { readSettings } from '#lib/server/settings.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { requestOrigin } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
+import { m } from '#lib/paraglide/messages.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -69,7 +70,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	return {
 		request,
-		breadcrumb: request.name || request.email,
+		breadcrumb: request.requesterPurged
+			? m.admin_request_erased_title()
+			: request.name || request.email,
 		history,
 		timeline,
 		documents,
@@ -85,7 +88,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 const DECISIONS: readonly Decision[] = ['approve', 'request_info', 'deny'];
 
-type DecisionFailure = AdminActionFailure & { question: string; decision: Decision | null };
+type DecisionFailure = AdminActionFailure & {
+	question: string;
+	decision: Decision | null;
+	scope: PostedScope;
+	termDays: number | null;
+};
 
 export const actions: Actions = {
 	decide: async (event) => {
@@ -96,8 +104,19 @@ export const actions: Actions = {
 		const decision = DECISIONS.find((option) => option === form.get('decision')) ?? null;
 		const reason = String(form.get('reason') ?? '').trim() || null;
 		const question = String(form.get('question') ?? '').trim();
+		const scope = postedScope(form);
+		const termRaw = String(form.get('termDays') ?? '').trim();
+		const termDays = termRaw ? Number(termRaw) : null;
+		const termValid =
+			termDays === null || (Number.isInteger(termDays) && termDays >= 1 && termDays <= 3650);
 		const refuse = (status: number, failure: AdminActionFailure) =>
-			fail<DecisionFailure>(status, { ...failure, question, decision });
+			fail<DecisionFailure>(status, {
+				...failure,
+				question,
+				decision,
+				scope,
+				termDays: termValid ? termDays : null
+			});
 
 		if (!decision) return refuse(400, { field: 'decision', message: 'verdict-required' });
 
@@ -115,11 +134,7 @@ export const actions: Actions = {
 			return refuse(400, { field: 'decision' });
 		}
 
-		const termRaw = String(form.get('termDays') ?? '').trim();
-		const termDays = termRaw ? Number(termRaw) : null;
-		if (termDays !== null && (!Number.isInteger(termDays) || termDays < 1 || termDays > 3650)) {
-			return refuse(400, { field: 'termDays' });
-		}
+		if (!termValid) return refuse(400, { field: 'termDays' });
 
 		// `decideRequest` recomputes what the scope requires, so a stale form cannot leave an agreement out.
 		const waived = new Set(form.getAll('waived').map(String));
@@ -137,9 +152,7 @@ export const actions: Actions = {
 				requestId: event.params.id,
 				staff,
 				decision,
-				documentIds: form.getAll('documentIds').map(String).filter(Boolean),
-				tiers: form.getAll('tiers').map(String).filter(Boolean),
-				groupIds: form.getAll('groupIds').map(String).filter(Boolean),
+				...scope,
 				termDays,
 				reason,
 				question,
