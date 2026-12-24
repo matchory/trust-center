@@ -35,7 +35,7 @@ test('with only MCP on, /mcp and the authorization server answer', async ({ requ
 
 test('with only MCP on, the Agents page offers the setup steps', async ({ page, baseURL }) => {
 	await signInAsAdmin(page);
-	await gotoAdmin(page, '/en/admin/agents');
+	await gotoAdmin(page, '/en/admin/agents?connect');
 	await page.getByTestId('agents-setup-other').click();
 	await expect(page.getByTestId('agents-setup-url')).toHaveText(`${baseURL}/mcp`);
 });

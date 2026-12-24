@@ -18,6 +18,7 @@
 		via,
 		accessibleLabel,
 		overlay = false,
+		native = false,
 		fields
 	}: {
 		action: string;
@@ -33,6 +34,8 @@
 		accessibleLabel?: string;
 		/** Laid over the page from the button's right edge, so that what is beside it stays in place. */
 		overlay?: boolean;
+		/** A plain POST, for an answer that holds a one-shot secret. */
+		native?: boolean;
 		fields?: Snippet;
 	} = $props();
 
@@ -75,6 +78,10 @@
 		</summary>
 		{#if via}
 			<div class={box}>{@render question()}</div>
+		{:else if native}
+			<form method="POST" {action} class={box}>
+				{@render question()}
+			</form>
 		{:else}
 			<form method="POST" {action} use:enhance={submit} class={box}>
 				{@render question()}
