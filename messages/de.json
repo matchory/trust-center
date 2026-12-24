@@ -751,6 +751,7 @@
 	"admin_document_upload_note": "Hochladen speichert die Datei sofort, nicht erst mit „Speichern“.",
 	"admin_document_upload_note_live": "Hochladen speichert die Datei sofort, nicht erst mit „Speichern“, und ab dann bietet das Portal diese Datei zum Herunterladen an.",
 	"admin_document_file_title": "Datei auf {language}",
+	"admin_document_file_preview": "Vorschau von {name}",
 	"admin_document_no_file": "Noch keine Datei auf {language}.",
 	"admin_document_file_version": "Version {version}",
 	"admin_document_file_delete_confirm": "Datei „{name}“ (Version {version}) löschen? Das lässt sich nicht rückgängig machen.",

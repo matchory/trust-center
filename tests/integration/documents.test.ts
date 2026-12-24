@@ -408,7 +408,7 @@ describe('deleting documents and their files', () => {
 			ip: undefined
 		};
 
-		expect(await deleteDocumentFile(db, input)).toBe(key);
+		expect(await deleteDocumentFile(db, input)).toEqual([key]);
 		expect(await db.select().from(documentFile).where(eq(documentFile.id, fileId))).toHaveLength(0);
 		expect(await storage.stat(key)).not.toBeNull();
 		expect(await events('document_file.deleted', fileId)).toHaveLength(1);
@@ -424,7 +424,7 @@ describe('deleting documents and their files', () => {
 			ip: undefined
 		};
 
-		expect(await deleteDocumentFile(db, input)).toBe(key);
+		expect(await deleteDocumentFile(db, input)).toEqual([key]);
 		expect(await deleteDocumentFile(db, input)).toBeNull();
 		expect(await events('document_file.deleted', fileId)).toHaveLength(1);
 	});

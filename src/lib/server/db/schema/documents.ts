@@ -90,6 +90,7 @@ export const documentFile = pgTable(
 		locale: text('locale').notNull(),
 		version: integer('version').notNull(),
 		storageKey: text('storage_key').notNull(),
+		thumbnailKey: text('thumbnail_key'),
 		sha256: text('sha256').notNull(),
 		sizeBytes: integer('size_bytes').notNull(),
 		filename: text('filename').notNull(),

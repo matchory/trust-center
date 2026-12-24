@@ -180,6 +180,28 @@
 		<ul class="mb-4 divide-y divide-line text-sm" data-testid="document-files-{locale}">
 			{#each filesFor(locale) as file (file.id)}
 				<li class="flex flex-wrap items-center gap-3 py-2">
+					{#if file.hasThumbnail}
+						{@const preview = localizePath(
+							`/admin/documents/${data.document.id}/files/${file.id}/thumbnail`,
+							data.locale
+						)}
+						<a
+							href={preview}
+							target="_blank"
+							rel="noopener"
+							aria-label={m.admin_document_file_preview({ name: file.filename })}
+							data-testid="file-thumbnail-{file.id}"
+						>
+							<img
+								src={preview}
+								alt=""
+								width="48"
+								height="68"
+								loading="lazy"
+								class="h-17 w-12 rounded-sm border border-line object-cover object-top"
+							/>
+						</a>
+					{/if}
 					<span class="font-mono">{file.filename}</span>
 					<span class="text-ink-muted">{fileMeta(file)}</span>
 					{#if file.validUntil}

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb } from '../../src/lib/server/db';
@@ -316,6 +317,56 @@ async function seededDocument() {
 }
 
 test.describe('document editor on the shell', () => {
+	test('an uploaded file shows its first page, to signed-in staff only', async ({
+		page,
+		request
+	}) => {
+		const fx = await seededDocument();
+		try {
+			const pdf = await PDFDocument.create();
+			const font = await pdf.embedFont(StandardFonts.Helvetica);
+			const sheet = pdf.addPage([595, 842]);
+			sheet.drawText('Informationssicherheit', { x: 56, y: 740, size: 30, font });
+			for (let line = 0; line < 24; line++) {
+				sheet.drawText('Zugriffe werden protokolliert und regelmäßig geprüft.', {
+					x: 56,
+					y: 680 - line * 22,
+					size: 12,
+					font
+				});
+			}
+
+			await page.setViewportSize({ width: 390, height: 844 });
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/documents/${fx.id}`);
+			await uploadFile(page, 'de', {
+				name: 'richtlinie.pdf',
+				buffer: Buffer.from(await pdf.save())
+			});
+
+			const [file] = await fx.db
+				.select({ id: documentFile.id })
+				.from(documentFile)
+				.where(eq(documentFile.documentId, fx.id));
+			const link = page.getByTestId(`file-thumbnail-${file!.id}`);
+			await expect(link).toHaveAccessibleName('Vorschau von richtlinie.pdf');
+			await expect
+				.poll(() => link.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+				.toBe(480);
+			if (process.env.THUMBNAIL_SHOT) {
+				await page.screenshot({ path: process.env.THUMBNAIL_SHOT, fullPage: true });
+			}
+
+			const path = (await link.getAttribute('href'))!;
+			const signedIn = await page.request.get(path);
+			expect(signedIn.headers()['content-type']).toBe('image/webp');
+			expect(signedIn.headers()['cache-control']).toBe('no-store');
+			expect((await request.get(path)).status()).toBe(404);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('one save writes the settings and both languages', async ({ page }) => {
 		const fx = await seededDocument();
 		try {

@@ -7,6 +7,7 @@ const ADMIN_DIR = fileURLToPath(new URL('../../src/routes/(admin)/', import.meta
 const FILL: Record<string, () => string> = {
 	'[id=uuid]': () => randomUUID(),
 	'[versionId=uuid]': () => randomUUID(),
+	'[fileId=uuid]': () => randomUUID(),
 	'[domain]': () => 'example.com'
 };
 
