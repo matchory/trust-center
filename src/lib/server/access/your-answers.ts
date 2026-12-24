@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, exists, inArray, sql } from 'drizzle-orm';
 import { GATED_TIERS, type GatedTier } from '../../content-types';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
@@ -95,7 +95,13 @@ export async function answerAccess(db: Db, requesterId: string): Promise<AnswerA
 			and(
 				restrictedAnswer(['nda']),
 				hasTranslation(answerTranslation.answerId, answer.id, locales),
-				hasTranslation(answerCategoryTranslation.categoryId, answer.categoryId, locales)
+				// In any language: the page falls back to whichever name there is.
+				exists(
+					db
+						.select({ one: sql`1` })
+						.from(answerCategoryTranslation)
+						.where(eq(answerCategoryTranslation.categoryId, answer.categoryId))
+				)
 			)
 		)
 	]);

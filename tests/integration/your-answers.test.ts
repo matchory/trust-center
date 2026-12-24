@@ -12,6 +12,7 @@ import {
 	accessGrantNda,
 	accessGrantTier,
 	answer,
+	answerCategoryTranslation,
 	answerTranslation,
 	document,
 	documentCategory,
@@ -287,6 +288,21 @@ describe('grantedAnswers', () => {
 			expect(await outstanding()).toEqual([]);
 		} finally {
 			await db.insert(answerTranslation).values(text!);
+		}
+	});
+
+	it('asks for the agreement when the category is named only in a language that is switched off', async () => {
+		await grantTiers('nda');
+		const ofCategory = eq(answerCategoryTranslation.categoryId, categoryId);
+		const names = await db.delete(answerCategoryTranslation).where(ofCategory).returning();
+		await db.insert(answerCategoryTranslation).values({ categoryId, locale: 'fr', name: 'Nom' });
+		try {
+			expect(await outstanding()).toEqual([agreement.templateId]);
+			await accept();
+			expect(await slugs()).toEqual(['ya-nda']);
+		} finally {
+			await db.delete(answerCategoryTranslation).where(ofCategory);
+			await db.insert(answerCategoryTranslation).values(names);
 		}
 	});
 
