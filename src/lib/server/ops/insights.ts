@@ -120,7 +120,11 @@ const periodOf = (scope: InsightScope) => ({
 });
 
 function queryOf(input: z.infer<typeof scopeInput>): InsightQuery {
-	return { ...input, company: input.company?.toLowerCase() };
+	return {
+		...input,
+		company: input.company?.toLowerCase(),
+		documentId: input.documentId?.toLowerCase()
+	};
 }
 
 /** Postgres and the runtime each carry a timezone database, and a name may be in one only. */
@@ -152,7 +156,11 @@ const SPAN =
 
 const headlineFigures = z.object({
 	period,
-	requests: z.number().describe('Requests submitted, unverified ones included.'),
+	requests: z
+		.number()
+		.describe(
+			'Requests submitted. One whose address is not confirmed counts until it is deleted, four lifetimes of the confirmation link after it was submitted.'
+		),
 	decided: z.number().describe('Of those, approved or denied by now. An erasure is no decision.'),
 	approved: z.number(),
 	medianDecisionSeconds: z
@@ -221,7 +229,11 @@ export const insightsActivity = defineOperation({
 
 const funnelFigures = z.object({
 	period,
-	submitted: z.number(),
+	submitted: z
+		.number()
+		.describe(
+			'A request that is not confirmed in time is deleted, so in a past period nearly every one counted is confirmed.'
+		),
 	verified: z.number().describe('The requester confirmed the address.'),
 	approved: z.number(),
 	downloaded: z

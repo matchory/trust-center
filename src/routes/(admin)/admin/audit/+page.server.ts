@@ -6,7 +6,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDocumentForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { DEFAULT_TIMEZONE } from '#lib/insights.ts';
-import { text, timezoneOf, zonedFilterFrom } from './filter';
+import { text, zonedFilterFrom } from './filter';
 import type { PageServerLoad } from './$types';
 
 const PAGE_SIZE = 100;
@@ -23,9 +23,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 
 	const params = url.searchParams;
 	const db = getDb();
-	const match = await zonedFilterFrom(db, params);
+	const { filter: match, timezone } = await zonedFilterFrom(db, params);
 	const filter: AuditFilter = { ...match, limit: PAGE_SIZE + 1 };
-	const timezone = timezoneOf(params);
 
 	// Not awaited: it reads every matching row, and the page of a hundred must not wait for it.
 	const frequency = eventFrequency(db, {

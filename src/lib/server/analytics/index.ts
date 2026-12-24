@@ -25,11 +25,14 @@ import { grantCoversDocument } from '../access/grants';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { pgErrorCode } from '../db/errors';
 import { bucketStarts } from '../../time-buckets';
 import {
 	dayIn,
 	daysBetween,
+	DEFAULT_TIMEZONE,
 	DEFAULT_WINDOW,
+	parseInsightParams,
 	type InsightFilters,
 	type InsightQuery
 } from '../../insights';
@@ -88,6 +91,23 @@ export async function spanOf(
 			extract(epoch FROM ((${range.to}::date + 1)::timestamp AT TIME ZONE ${timezone}))::float8 AS until
 	`);
 	return { since: new Date(Number(row!.since) * 1000), until: new Date(Number(row!.until) * 1000) };
+}
+
+/** Postgres has a timezone database of its own: a name that only the runtime knows becomes UTC. */
+export async function knownTimeZone(db: Db, timezone: string): Promise<string> {
+	if (timezone === DEFAULT_TIMEZONE) return timezone;
+	try {
+		await db.execute(sql`SELECT now() AT TIME ZONE ${timezone}`);
+		return timezone;
+	} catch (cause) {
+		if (pgErrorCode(cause) === '22023') return DEFAULT_TIMEZONE;
+		throw cause;
+	}
+}
+
+export async function insightParamsFrom(db: Db, params: URLSearchParams) {
+	const { query, compare } = parseInsightParams(params);
+	return { query: { ...query, timezone: await knownTimeZone(db, query.timezone) }, compare };
 }
 
 export async function resolveScope(
@@ -562,7 +582,12 @@ export async function demand(
 		.from(accessRequestDocument)
 		.innerJoin(accessRequest, eq(accessRequest.id, accessRequestDocument.requestId))
 		.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
-		.where(requestsIn(scope))
+		.where(
+			and(
+				requestsIn(scope),
+				scope.documentId === undefined ? undefined : eq(document.id, scope.documentId)
+			)
+		)
 		.groupBy(document.id)
 		.orderBy(desc(sql`count(*)`), asc(document.id))
 		.limit(options.limit ?? 10);

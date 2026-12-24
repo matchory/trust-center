@@ -1,7 +1,7 @@
 import { SUBJECT_KINDS } from '#lib/admin/audit-subject.ts';
 import { DOCUMENT_TIERS } from '#lib/content-types.ts';
 import { DEFAULT_TIMEZONE, isDay, isTimeZone } from '#lib/insights.ts';
-import { spanOf } from '#lib/server/analytics/index.ts';
+import { knownTimeZone, spanOf } from '#lib/server/analytics/index.ts';
 import { ACTOR_TYPES, type AuditFilter } from '#lib/server/audit/index.ts';
 import type { Db } from '#lib/server/db/index.ts';
 
@@ -54,16 +54,15 @@ export function filterFrom(params: URLSearchParams): AuditFilter {
 	};
 }
 
-export function timezoneOf(params: URLSearchParams): string {
-	const timezone = text(params, 'tz');
-	return isTimeZone(timezone) ? timezone : DEFAULT_TIMEZONE;
-}
-
 /** With `tz`, the days of `from` and `to` are that timezone's. */
-export async function zonedFilterFrom(db: Db, params: URLSearchParams): Promise<AuditFilter> {
+export async function zonedFilterFrom(
+	db: Db,
+	params: URLSearchParams
+): Promise<{ filter: AuditFilter; timezone: string }> {
 	const filter = filterFrom(params);
-	const timezone = timezoneOf(params);
-	if (timezone === DEFAULT_TIMEZONE) return filter;
+	const named = text(params, 'tz');
+	const timezone = isTimeZone(named) ? await knownTimeZone(db, named) : DEFAULT_TIMEZONE;
+	if (timezone === DEFAULT_TIMEZONE) return { filter, timezone };
 
 	const from = text(params, 'from');
 	const to = text(params, 'to');
@@ -71,5 +70,5 @@ export async function zonedFilterFrom(db: Db, params: URLSearchParams): Promise<
 	if (isDay(to)) {
 		filter.to = new Date((await spanOf(db, { from: to, to }, timezone)).until.getTime() - 1);
 	}
-	return filter;
+	return { filter, timezone };
 }

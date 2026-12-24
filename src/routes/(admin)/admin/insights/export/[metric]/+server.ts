@@ -1,7 +1,9 @@
 import { error, type RequestEvent } from '@sveltejs/kit';
-import { parseInsightParams, type InsightQuery } from '#lib/insights.ts';
+import type { InsightQuery } from '#lib/insights.ts';
 import { redirectForeignNavigation } from '#lib/server/admin/guard.ts';
+import { insightParamsFrom } from '#lib/server/analytics/index.ts';
 import { csvRow } from '#lib/server/csv.ts';
+import { getDb } from '#lib/server/db/instance.ts';
 import { runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
 import {
@@ -103,12 +105,11 @@ export const GET: RequestHandler = async (event) => {
 	const sheet = Object.hasOwn(SHEETS, event.params.metric) ? SHEETS[event.params.metric] : null;
 	if (!sheet) error(404, 'Not found');
 
-	const { query } = parseInsightParams(event.url.searchParams);
+	const { query } = await insightParamsFrom(getDb(), event.url.searchParams);
 	const { head, rows } = await sheet(event, query).catch((cause) => {
 		if (cause instanceof OpError && cause.code === 'forbidden') {
 			error(403, 'Insights are restricted to approvers and administrators.');
 		}
-		if (cause instanceof OpError && cause.code === 'invalid') error(400, 'Invalid range.');
 		throw cause;
 	});
 

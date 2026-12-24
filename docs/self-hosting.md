@@ -2631,6 +2631,10 @@ definitions:
 - **Filters.** `company` (a domain), `documentId`, `tier` and `label` (a label's
   key) narrow every figure. A public download has no requester, so `company`
   and `label` leave it out.
+- **Unconfirmed requests.** A request whose email address is not confirmed is
+  deleted four lifetimes of the link after it was submitted
+  (`MAGIC_LINK_TTL_MINUTES`), and is counted only until then. In a past period
+  nearly every request counted is therefore a confirmed one.
 - **Comparison.** `insights.headline` and `insights.funnel` take `compare`, and
   then also answer `previous`: the same figures for the span of the same length
   before.

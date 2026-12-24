@@ -1,11 +1,9 @@
-import { error } from '@sveltejs/kit';
-import { parseInsightParams } from '#lib/insights.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
+import { insightParamsFrom } from '#lib/server/analytics/index.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { runConsoleOperation } from '#lib/server/ops/adapters/form.ts';
-import { OpError } from '#lib/server/ops/errors.ts';
 import {
 	insightsActivity,
 	insightsArrivals,
@@ -22,7 +20,7 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = async (event) => {
 	const { url, locals } = event;
 	const db = getDb();
-	const { query, compare } = parseInsightParams(url.searchParams);
+	const { query, compare } = await insightParamsFrom(db, url.searchParams);
 
 	const [
 		headline,
@@ -48,11 +46,7 @@ export const load: PageServerLoad = async (event) => {
 		runConsoleOperation(event, insightsCompanies, query),
 		listDocumentsForAdmin(db),
 		listLabels(db)
-	]).catch((cause) => {
-		// A timezone the runtime knows and Postgres does not.
-		if (cause instanceof OpError && cause.code === 'invalid') error(400, 'Invalid range.');
-		throw cause;
-	});
+	]);
 
 	const { defaultLocale } = getConfig();
 	return {

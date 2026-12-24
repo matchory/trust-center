@@ -134,6 +134,20 @@ test('the address holds the range, the timezone and the filters', async ({ page 
 	await gotoAdmin(page, '/en/admin/insights');
 	await expect(page).toHaveURL(/tz=Europe%2FBerlin/);
 	await expect(page.getByTestId('insights-timezone')).toHaveValue('Europe/Berlin');
+
+	// A link made in UTC shows what its sender saw. The marks are drawn once the page has mounted.
+	await gotoAdmin(page, '/en/admin/insights?window=7');
+	await expect(page.getByTestId('activity-requests').locator('button[data-mark]')).toHaveCount(8);
+	await expect(page).toHaveURL(/\/insights\?window=7$/);
+	await expect(page.getByTestId('insights-timezone')).toHaveValue('UTC');
+});
+
+test('a mark that counted nothing opens a list that says nothing matches', async ({ page }) => {
+	await signInAsApprover(page);
+	await gotoAdmin(page, '/en/admin/requests?from=2019-03-01&to=2019-03-07&bucket=2019-03-02');
+	await expect(page.getByTestId('requests-narrowed')).toBeVisible();
+	await expect(page.getByTestId('request-none')).toBeVisible();
+	await expect(page.getByTestId('requests-empty')).toHaveCount(0);
 });
 
 test.describe('in a browser set to another timezone', () => {

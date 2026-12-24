@@ -3,6 +3,7 @@ import {
 	dayIn,
 	drillParams,
 	insightParams,
+	isDay,
 	isRange,
 	isTimeZone,
 	MAX_RANGE_DAYS,
@@ -23,6 +24,22 @@ describe('isTimeZone', () => {
 	it('refuses an offset, an abbreviation and a name nobody knows', () => {
 		for (const value of ['+02:00', 'UTC+2', 'EST', 'Europe/Nowhere', '', 'Europe/Berlin; x']) {
 			expect(isTimeZone(value), value).toBe(false);
+		}
+	});
+});
+
+describe('isDay', () => {
+	// Postgres raises on each of these, where the runtime reads another day.
+	it('refuses a day the calendar does not have', () => {
+		expect(isDay('2024-02-29')).toBe(true);
+		for (const value of ['2026-02-29', '2026-02-31', '2026-04-31', '2026-01-32', '2026-13-01']) {
+			expect(isDay(value), value).toBe(false);
+		}
+	});
+
+	it('refuses a year whose neighbours Postgres cannot read', () => {
+		for (const value of ['0000-01-01', '0001-01-01', '9999-12-31']) {
+			expect(isDay(value), value).toBe(false);
 		}
 	});
 });

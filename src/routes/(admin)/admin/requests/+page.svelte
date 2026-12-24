@@ -191,7 +191,7 @@
 <DataTable
 	{rows}
 	testIdPrefix="request"
-	empty={data.counts.all === 0 ? emptyState : null}
+	empty={data.counts.all === 0 && !data.narrowed ? emptyState : null}
 	searchText={(row) => [row.email, row.name, row.company, row.status].join(' ')}
 	segments={REQUEST_SEGMENTS.map((value) => ({
 		value,

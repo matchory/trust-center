@@ -62,16 +62,15 @@
 		...new Set([DEFAULT_TIMEZONE, timezone, ...(yours ? [yours] : []), ...zones])
 	]);
 
-	// The address holds the timezone, so a link shows everybody the same figures; the browser only
-	// remembers the reader's last choice and applies it to an address that names none.
+	// UTC is left out of an address, so only a bare one takes the reader's last choice: any other is a
+	// link, and shows everybody the same figures.
 	onMount(() => {
 		zones = Intl.supportedValuesOf('timeZone');
 		const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
 		const stored = localStorage.getItem(STORED_ZONE);
-		const named = new URLSearchParams(location.search).has(PARAMS.timezone);
 		if (stored === null) {
 			if (isTimeZone(browser) && browser !== DEFAULT_TIMEZONE) yours = browser;
-		} else if (!named && stored !== timezone && isTimeZone(stored)) {
+		} else if (location.search === '' && stored !== timezone && isTimeZone(stored)) {
 			// eslint-disable-next-line svelte/no-navigation-without-resolve
 			void goto(address({ ...query, timezone: stored }), { replaceState: true });
 		}

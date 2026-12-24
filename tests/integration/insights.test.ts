@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InsightQuery } from '../../src/lib/insights';
 import { createApiClient, deleteApiClients } from '../helpers/api-client';
@@ -426,6 +426,44 @@ describe('the filters', () => {
 	});
 });
 
+describe('a document filter', () => {
+	const asked = (search: Record<string, string>) =>
+		read<{ documents: { documentId: string; count: number }[] }>('demand', { ...WEEK, ...search });
+
+	it('ranks only that document, though a request it keeps names another', async () => {
+		const { db, schema } = await dbModules();
+		await db
+			.insert(schema.accessRequestDocument)
+			.values({ requestId: requests.approved!, documentId: other });
+		try {
+			expect((await asked({ company: DOMAIN })).documents).toHaveLength(2);
+			expect((await asked({ documentId: doc })).documents).toMatchObject([
+				{ documentId: doc, count: 2 }
+			]);
+		} finally {
+			await db
+				.delete(schema.accessRequestDocument)
+				.where(eq(schema.accessRequestDocument.documentId, other));
+		}
+	});
+
+	it('takes an id in capitals', async () => {
+		expect(await read('headline', { ...WEEK, documentId: doc.toUpperCase() })).toMatchObject({
+			requests: 2,
+			downloads: 2
+		});
+	});
+});
+
+describe('a timezone Postgres does not know', () => {
+	it('counts as UTC, and one it knows is kept', async () => {
+		const { db } = await dbModules();
+		const { knownTimeZone } = await import('../../src/lib/server/analytics');
+		expect(await knownTimeZone(db, 'Mars/Olympus')).toBe('UTC');
+		expect(await knownTimeZone(db, 'Europe/Berlin')).toBe('Europe/Berlin');
+	});
+});
+
 describe('who may read', () => {
 	it('refuses a contributor, and lets an approver’s agent read what the approver reads', async () => {
 		const contributor = await people.person('contributor');
@@ -468,6 +506,7 @@ describe('who may read', () => {
 			[{ to: '2021-03-01' }, 'from'],
 			[{ ...WEEK, window: 7 }, 'window'],
 			[{ from: '2021-03-07', to: '2021-03-01' }, 'to'],
+			[{ from: '2021-02-01', to: '2021-02-31' }, 'to'],
 			[{ window: 5000 }, 'window'],
 			[{ company: 'acme' }, 'company'],
 			[{ label: 'Not A Key' }, 'label']

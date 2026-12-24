@@ -1,5 +1,5 @@
 import { and, sql, type SQL } from 'drizzle-orm';
-import { hasFilters, parseDrillParams, parseInsightParams, PARAMS } from '../../insights';
+import { parseDrillParams, PARAMS } from '../../insights';
 import type { Db } from '../db';
 import { accessRequest } from '../db/schema';
 import {
@@ -9,6 +9,7 @@ import {
 	DECIDED,
 	DECISION_BIN,
 	DOWNLOADED_AFTER,
+	insightParamsFrom,
 	requestFilters,
 	resolveScope,
 	within
@@ -19,7 +20,7 @@ import {
  * `requester` joined. No span is applied unless the address names one.
  */
 export async function requestDrill(db: Db, params: URLSearchParams, now = new Date()) {
-	const { query } = parseInsightParams(params);
+	const { query } = await insightParamsFrom(db, params);
 	const drill = parseDrillParams(params);
 	const ranged = params.has(PARAMS.window) || params.has(PARAMS.from);
 	const scope = ranged ? await resolveScope(db, query, now) : null;
@@ -38,9 +39,13 @@ export async function requestDrill(db: Db, params: URLSearchParams, now = new Da
 		drill.wait === undefined ? undefined : sql`(${DECIDED} AND ${DECISION_BIN} = ${drill.wait})`
 	];
 
-	const narrowed = Object.values(drill).some((value) => value !== undefined);
+	const { company, documentId, tier, label } = query;
+	const narrowedBy = Object.entries({ company, documentId, tier, label, ...drill })
+		.filter(([, value]) => value !== undefined)
+		.map(([name]) => name);
 	return {
-		active: ranged || narrowed || hasFilters(query),
+		active: ranged || narrowedBy.length > 0,
+		narrowedBy,
 		where: and(...conditions),
 		query,
 		drill,

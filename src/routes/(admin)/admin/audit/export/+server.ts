@@ -32,7 +32,7 @@ export const GET: RequestHandler = async (event) => {
 	const staff = requireAdminRole(locals, 'The audit log is restricted to administrators.');
 
 	const db = getDb();
-	const filter = await zonedFilterFrom(db, url.searchParams);
+	const { filter } = await zonedFilterFrom(db, url.searchParams);
 	const rows = await queryEventsForExport(db, filter);
 
 	// Before the body is returned, so no export goes unrecorded. `meta` must never carry a row's ip, ua
@@ -45,6 +45,9 @@ export const GET: RequestHandler = async (event) => {
 			filterActorType: filter.actorType ?? null,
 			// Without its id, which for a requester is personal data.
 			filterSubjectType: filter.subjectType ?? null,
+			filterDocumentId: filter.documentId ?? null,
+			filterTier: filter.tier ?? null,
+			since: filter.since?.toISOString() ?? null,
 			from: filter.from?.toISOString() ?? null,
 			to: filter.to?.toISOString() ?? null,
 			rowCount: rows.length

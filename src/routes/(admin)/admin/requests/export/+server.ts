@@ -46,7 +46,7 @@ export const GET: RequestHandler = async (event) => {
 
 	const db = getDb();
 	const segment = parseRequestSegment(event.url.searchParams.get('segment'));
-	const { where } = await requestDrill(db, event.url.searchParams);
+	const { where, narrowedBy, period } = await requestDrill(db, event.url.searchParams);
 	const rows = await listRequestsForAdmin(db, { statuses: statusesForSegment(segment), where });
 
 	await recordEvent(db, {
@@ -54,7 +54,14 @@ export const GET: RequestHandler = async (event) => {
 		actor: { type: 'staff', id: staff.id },
 		ip: clientIp(event) ?? undefined,
 		ua: event.request.headers.get('user-agent') ?? undefined,
-		meta: { segment, rowCount: rows.length }
+		meta: {
+			segment,
+			// Names only: a company's domain is personal data.
+			narrowedBy,
+			from: period?.from ?? null,
+			to: period?.to ?? null,
+			rowCount: rows.length
+		}
 	});
 
 	const exported: RequestExportRow[] = rows.map((row) => ({

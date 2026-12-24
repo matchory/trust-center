@@ -9,7 +9,7 @@ export const DEFAULT_TIMEZONE = 'UTC';
 /** Two labels at least: an empty segment would match erased requesters, whose company_domain is ''. */
 export const COMPANY_DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
 export const LABEL_KEY = /^[a-z0-9][a-z0-9_-]*$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const DAY = /^[12]\d{3}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A rolling `window` of days ending now, or the calendar days `from` to `to` in `timezone`. */
@@ -41,7 +41,10 @@ export function isTimeZone(value: string): boolean {
 }
 
 export function isDay(value: string): boolean {
-	return DAY.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+	if (!DAY.test(value)) return false;
+	const date = new Date(`${value}T00:00:00Z`);
+	// The runtime reads 31 February as 3 March, and Postgres refuses it.
+	return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
 }
 
 /** Both days count. */

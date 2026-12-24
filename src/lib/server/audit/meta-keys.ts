@@ -400,11 +400,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'filterAction',
 		'filterActorType',
 		'filterSubjectType',
+		'filterDocumentId',
+		'filterTier',
+		'since',
 		'from',
 		'to',
 		'rowCount'
 	],
-	'request_export.generated': ['segment', 'rowCount'],
+	'request_export.generated': ['segment', 'narrowedBy', 'from', 'to', 'rowCount'],
 
 	'settings.access.updated': [
 		'grantDefaultDays',
