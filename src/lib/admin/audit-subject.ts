@@ -1,3 +1,4 @@
+import { formatDay } from '#lib/format.ts';
 import { languageName } from '#lib/i18n/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -67,6 +68,8 @@ export const AUDIT_VERB_SENTENCE = {
 	disabled: m.audit_sentence_disabled,
 	downloaded: m.audit_sentence_downloaded,
 	enabled: m.audit_sentence_enabled,
+	expiring: m.audit_sentence_expiring,
+	expired: m.audit_sentence_expired,
 	failed: m.audit_sentence_failed,
 	generated: m.audit_sentence_generated,
 	info_requested: m.audit_sentence_info_requested,
@@ -89,6 +92,7 @@ export const AUDIT_VERB_SENTENCE = {
 	requested: m.audit_sentence_requested,
 	response_time_set: m.audit_sentence_response_time_set,
 	restricted_answers_set: m.audit_sentence_restricted_answers_set,
+	review_due: m.audit_sentence_review_due,
 	review_set: m.audit_sentence_review_set,
 	retired: m.audit_sentence_retired,
 	retracted: m.audit_sentence_retracted,
@@ -308,6 +312,14 @@ export const DETAIL = {
 		render: (value: unknown, options?: MessageLocale) =>
 			m.audit_detail_topic_count({ count: countOf(value) }, options)
 	},
+	validUntil: {
+		metaKey: 'validUntil',
+		render: (value: unknown, options?: MessageLocale) =>
+			m.audit_detail_valid_until(
+				{ date: formatDay(new Date(String(value)), options?.locale ?? getLocale()) },
+				options
+			)
+	},
 	version: {
 		metaKey: 'version',
 		render: (value: unknown, options?: MessageLocale) =>
@@ -494,6 +506,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_group.members.updated': { kind: 'access_group', name: named },
 
 	'document.created': { kind: 'document', name: named },
+	'document.review_due': { kind: 'document', name: lookup },
+	'document.reviewed': { kind: 'document', name: lookup },
 	'document.updated': { kind: 'document', name: named },
 	'document.translation.updated': { kind: 'document', name: lookup, detail: 'locales' },
 	'document.translation_removed': { kind: 'document', name: lookup, detail: 'locales' },
@@ -501,6 +515,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'document.archived': { kind: 'document', name: lookup },
 	'document.unpublished': { kind: 'document', name: lookup },
 	'document.deleted': { kind: 'document', name: nameOnly },
+	'document.expiring': { kind: 'document_file', name: lookup, detail: 'validUntil' },
+	'document.expired': { kind: 'document_file', name: lookup, detail: 'validUntil' },
 	'document.downloaded': { kind: 'document_file', name: lookup, detail: 'version' },
 	'document_file.uploaded': { kind: 'document_file', name: lookup, detail: 'filename' },
 	'document_file.deleted': { kind: 'document_file', name: lookup },
@@ -543,7 +559,11 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'answer.deleted': { kind: 'answer', name: nameOnly },
 	'answer.reordered': { kind: 'answer_category', name: nameOnly },
 
+	'certification.expiring': { kind: 'certification', name: named, detail: 'validUntil' },
+	'certification.expired': { kind: 'certification', name: named, detail: 'validUntil' },
 	'certification.created': { kind: 'certification', name: named },
+	'certification.review_due': { kind: 'certification', name: nameOnly },
+	'certification.reviewed': { kind: 'certification', name: nameOnly },
 	'certification.updated': { kind: 'certification', name: named },
 	'certification.published': { kind: 'certification', name: named },
 	'certification.translation.updated': { kind: 'certification', name: nameOnly, detail: 'locales' },
@@ -552,6 +572,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'certification.reordered': { kind: 'certification', name: none },
 
 	'control.created': { kind: 'control', name: named },
+	'control.review_due': { kind: 'control', name: nameOnly },
+	'control.reviewed': { kind: 'control', name: nameOnly },
 	'control.updated': { kind: 'control', name: named },
 	'control.published': { kind: 'control', name: named },
 	'control.translation.updated': { kind: 'control', name: nameOnly, detail: 'locales' },
@@ -573,6 +595,8 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'posture.reordered': { kind: 'posture_statement', name: none },
 
 	'subprocessor.created': { kind: 'subprocessor', name: named },
+	'subprocessor.review_due': { kind: 'subprocessor', name: nameOnly },
+	'subprocessor.reviewed': { kind: 'subprocessor', name: nameOnly },
 	'subprocessor.updated': { kind: 'subprocessor', name: named },
 	'subprocessor.published': { kind: 'subprocessor', name: named },
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },

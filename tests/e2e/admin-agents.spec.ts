@@ -100,7 +100,9 @@ async function pendingPublish(grantId: string) {
 			groupId,
 			status: row!.status,
 			published: true,
-			evidence: []
+			evidence: [],
+			ownerStaffId: null,
+			reviewIntervalDays: null
 		},
 		description: `Publish the control ${row!.slug}`
 	});
@@ -120,7 +122,7 @@ test("the setup banner asks which agent, then shows that agent's steps with the 
 	baseURL
 }) => {
 	await signedIn(page, 'approver');
-	await gotoAdmin(page, '/en/admin/agents');
+	await gotoAdmin(page, '/en/admin/agents?connect');
 
 	const setup = page.getByTestId('agents-setup');
 	await expect(setup.getByTestId('agents-setup-title')).toHaveText('Connect an agent');
@@ -177,6 +179,20 @@ test('a person sees their grants (host, since, last used) and revokes one', asyn
 	await expect(page.getByTestId(`agent-grant-${grant.id}`)).toHaveCount(0);
 	const [after] = await db.select().from(oauthGrant).where(eq(oauthGrant.id, grant.id));
 	expect(after!.revokedAt).not.toBeNull();
+});
+
+test('the setup steps make way for connected agents, and open on request', async ({ page }) => {
+	const me = await signedIn(page, 'approver');
+	await grantFor(me);
+	await gotoAdmin(page, '/en/admin/agents');
+	await expect(page.getByTestId('agents-connect')).toBeVisible();
+	await expect(page.getByTestId('agents-setup')).toHaveCount(0);
+
+	await page.getByTestId('agents-connect').click();
+	await expect(page.getByTestId('agents-setup')).toBeVisible();
+	await page.getByTestId('agents-setup-close').click();
+	await expect(page.getByTestId('agents-connect')).toBeVisible();
+	await expect(page.getByTestId('agents-setup')).toHaveCount(0);
 });
 
 test('a client connected to both resources shows which row is which', async ({ page }) => {
@@ -312,6 +328,8 @@ test('an automatically connected grant says so, and a revoked one can be allowed
 	await expect(page.getByTestId(`agent-grant-${blocked.id}`)).toHaveCount(0);
 
 	const row = page.getByTestId(`agent-blocked-${blocked.id}`);
+	await expect(row).toBeHidden();
+	await page.getByTestId('agents-blocked').locator('summary').click();
 	await expect(row).toContainText(blocked.host);
 	await row.getByTestId(`agent-reallow-${blocked.id}`).click();
 	// Waited for, since the row's absence alone holds before the response has landed.
@@ -355,6 +373,7 @@ test('a block the person did not make says an admin must allow it again', async 
 		const admin = await context.newPage();
 		await signedIn(admin, 'admin');
 		await gotoAdmin(admin, '/en/admin/agents');
+		await admin.getByTestId('agents-blocked').locator('summary').click();
 		await expect(
 			admin.getByTestId(`agent-blocked-${blocked.id}`).getByTestId(`agent-reallow-${blocked.id}`)
 		).toBeVisible();

@@ -72,6 +72,41 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 		note: 'The shared removal of one locale’s texts, one `action` per content type.'
 	},
 	{
+		file: 'src/lib/server/content/reminders.ts',
+		expr: '`certification.${item.validity}`',
+		actions: ['certification.expiring', 'certification.expired'],
+		note: 'The reminder before a certificate expires, and the one once it has.'
+	},
+	{
+		file: 'src/lib/server/content/reminders.ts',
+		expr: '`document.${item.validity}`',
+		actions: ['document.expiring', 'document.expired'],
+		note: 'The reminder before a document’s file expires, and the one once it has.'
+	},
+	{
+		file: 'src/lib/server/ops/content/review-mark.ts',
+		expr: '`${spec.subjectType}.reviewed`',
+		actions: [
+			'answer.reviewed',
+			'certification.reviewed',
+			'control.reviewed',
+			'document.reviewed',
+			'subprocessor.reviewed'
+		],
+		note: 'The content types marked reviewed through markReviewedOperation.'
+	},
+	{
+		file: 'src/lib/server/content/reminders.ts',
+		expr: '`${subjectType}.review_due`',
+		actions: [
+			'certification.review_due',
+			'control.review_due',
+			'document.review_due',
+			'subprocessor.review_due'
+		],
+		note: 'The reminder that a review is due, one action per content type.'
+	},
+	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: "resolveMetaAction('control', meta, (data) => data.published)",
 		actions: ['control.updated', 'control.published'],
@@ -160,7 +195,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/ops/content/controls.ts',
 		expr: 'meta',
-		keys: ['slug', 'groupId', 'status', 'published'],
+		keys: ['slug', 'groupId', 'status', 'published', 'ownerStaffId', 'reviewIntervalDays'],
 		note: 'controls.update spreads its parsed input minus id, expectedUpdatedAt and evidence.'
 	},
 	{
@@ -190,6 +225,8 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'issuer',
 			'published',
 			'certificateDocumentId',
+			'ownerStaffId',
+			'reviewIntervalDays',
 			'validFrom',
 			'validUntil'
 		],
@@ -200,6 +237,12 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		expr: 'ctx.confirmation',
 		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
 		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
+	},
+	{
+		file: 'src/lib/server/ops/content/review-mark.ts',
+		expr: 'ctx.confirmation',
+		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
+		note: 'Set only when a person confirmed an agent’s pending action.'
 	},
 	{
 		file: 'src/lib/server/ops/content/translation-removal.ts',
@@ -227,7 +270,9 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'hostingProvider',
 			'dpaUrl',
 			'startedAt',
-			'endedAt'
+			'endedAt',
+			'ownerStaffId',
+			'reviewIntervalDays'
 		],
 		note: 'subprocessors.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
 	},

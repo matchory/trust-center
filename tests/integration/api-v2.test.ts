@@ -208,6 +208,8 @@ const controlBody = (slug: string, change: Record<string, unknown> = {}) => ({
 	status: 'planned',
 	published: false,
 	evidence: [],
+	ownerStaffId: null,
+	reviewIntervalDays: null,
 	...change
 });
 

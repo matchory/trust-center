@@ -18,6 +18,7 @@ export const MAIL_TEMPLATES = [
 	'grant_expiring',
 	'acceptance_expiring',
 	'staff_new_request',
+	'staff_content_attention',
 	'nda_record',
 	'subscription_confirm',
 	'subscription_notice',
@@ -37,9 +38,21 @@ export interface MailNoticeItem {
 	fallbackLocale?: string;
 }
 
+export interface MailAttentionItem {
+	title: string;
+	url: string;
+	kind: 'expiring' | 'expired' | 'review_due' | 'review_overdue' | 'never_reviewed';
+	/** A day, `YYYY-MM-DD`. */
+	date?: string;
+}
+
 export type MailPayload = Record<
 	string,
-	string | number | readonly MailAttachment[] | readonly MailNoticeItem[]
+	| string
+	| number
+	| readonly MailAttachment[]
+	| readonly MailNoticeItem[]
+	| readonly MailAttentionItem[]
 >;
 
 /** Resolved when a mail is sent, not queued, so a rename reaches mail still waiting. */
@@ -52,7 +65,7 @@ export interface MailContext {
 }
 
 const EXTERNAL: ReadonlySet<MailTemplate> = new Set(
-	MAIL_TEMPLATES.filter((id) => id !== 'staff_new_request')
+	MAIL_TEMPLATES.filter((id) => !id.startsWith('staff_'))
 );
 
 function mailDay(value: unknown, locale: string): string {
@@ -197,6 +210,23 @@ function renderBody(
 				subject: m.mail_staff_new_request_subject({}, options),
 				text: m.mail_staff_new_request_body({ url }, options)
 			};
+		case 'staff_content_attention': {
+			const items = (payload.items ?? []) as readonly MailAttentionItem[];
+			const reason = {
+				expiring: m.documents_valid_until,
+				expired: m.mail_expired_on,
+				review_due: m.mail_review_due,
+				review_overdue: m.mail_review_overdue,
+				never_reviewed: m.mail_never_reviewed
+			};
+			const lines = items.map(({ title, url, kind, date }) =>
+				[title, reason[kind]({ date: mailDay(date, options.locale) }, options), url].join('\n')
+			);
+			return {
+				subject: m.mail_staff_content_attention_subject({}, options),
+				text: m.mail_staff_content_attention_body({ items: lines.join('\n\n'), url }, options)
+			};
+		}
 		case 'nda_record':
 			return {
 				subject: m.mail_nda_record_subject({ agreement }, options),

@@ -8,6 +8,7 @@ import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDocumentForAdmin, listCategories } from '#lib/server/content/documents.ts';
+import { listOwners } from '#lib/server/content/owners.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
 	changedIn,
@@ -21,11 +22,13 @@ import {
 	translationFailure,
 	translationsFromForm,
 	versionAfter,
-	type SaveStep
+	type SaveStep,
+	numberOrNull
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteDocumentFileOp,
 	deleteDocumentOp,
+	markDocumentReviewed,
 	deleteDocumentTranslationOp,
 	setDocumentStatus,
 	setDocumentTranslations,
@@ -50,10 +53,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const doc = await getDocumentForAdmin(db, params.id);
 	if (!doc) error(404, 'Document not found');
 
-	const [categories, groups, groupIds, liveGrantCount, history] = await Promise.all([
+	const [categories, groups, groupIds, owners, liveGrantCount, history] = await Promise.all([
 		listCategories(db),
 		listGroups(db),
 		documentGroupIds(db, params.id),
+		listOwners(db, doc.ownerStaffId, { contributors: false }),
 		// Inert grants count too: their holders were invited to this document and would lose it.
 		documentGrantCount(db, params.id),
 		subjectHistory(db, 'document', params.id)
@@ -78,6 +82,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		categories,
 		groups,
 		groupIds,
+		owners,
 		liveGrantCount,
 		history,
 		shownIn,
@@ -86,7 +91,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-const isMeta = (name: string) => ['slug', 'categoryId', 'tier', 'groupIds'].includes(name);
+const isMeta = (name: string) =>
+	['slug', 'categoryId', 'tier', 'groupIds', 'ownerStaffId', 'reviewIntervalDays'].includes(name);
 
 export const actions: Actions = {
 	removeTranslation: removeTranslationAction(deleteDocumentTranslationOp),
@@ -106,7 +112,9 @@ export const actions: Actions = {
 						slug: form.get('slug'),
 						categoryId: form.get('categoryId'),
 						tier: form.get('tier'),
-						groupIds: form.getAll('groupIds').map(String).filter(Boolean)
+						groupIds: form.getAll('groupIds').map(String).filter(Boolean),
+						ownerStaffId: textOrNull(form.get('ownerStaffId')),
+						reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays'))
 					})
 				});
 			}
@@ -189,6 +197,14 @@ export const actions: Actions = {
 		read: (form, event) => ({ documentId: event.params.id, fileId: form.get('fileId') }),
 		onNotFound: () => {},
 		fallbackField: 'fileId'
+	}),
+
+	markReviewed: formAction(markDocumentReviewed, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt')
+		}),
+		fallbackField: 'reviewed'
 	}),
 
 	remove: formAction(deleteDocumentOp, {

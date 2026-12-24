@@ -5,6 +5,7 @@ import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getCertificationForAdmin } from '#lib/server/content/certifications.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { listOwners } from '#lib/server/content/owners.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
 	changedIn,
@@ -16,10 +17,12 @@ import {
 	translationFailure,
 	translationsFromForm,
 	versionAfter,
-	type SaveStep
+	type SaveStep,
+	numberOrNull
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteCertificationOp,
+	markCertificationReviewed,
 	deleteCertificationTranslationOp,
 	setCertificationTranslations,
 	updateCertificationOp
@@ -31,8 +34,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const item = await getCertificationForAdmin(db, params.id);
 	if (!item) error(404, 'Certification not found');
 
-	const [documents, history] = await Promise.all([
+	const [documents, owners, history] = await Promise.all([
 		listDocumentsForAdmin(db),
+		listOwners(db, item.ownerStaffId, { contributors: false }),
 		subjectHistory(db, 'certification', params.id)
 	]);
 	const { baseUrl, locales, defaultLocale } = getConfig();
@@ -46,6 +50,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		certification: item,
 		breadcrumb: item.framework,
 		documents,
+		owners,
 		history,
 		portalHref: item.published && shownIn.includes(locals.locale) ? portalPath : null,
 		address: new URL(portalPath, baseUrl).href
@@ -53,9 +58,16 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 };
 
 const isMeta = (name: string) =>
-	['slug', 'framework', 'issuer', 'validFrom', 'validUntil', 'certificateDocumentId'].includes(
-		name
-	);
+	[
+		'slug',
+		'framework',
+		'issuer',
+		'validFrom',
+		'validUntil',
+		'certificateDocumentId',
+		'ownerStaffId',
+		'reviewIntervalDays'
+	].includes(name);
 
 export const actions: Actions = {
 	removeTranslation: removeTranslationAction(deleteCertificationTranslationOp),
@@ -78,6 +90,8 @@ export const actions: Actions = {
 						issuer: textOrNull(form.get('issuer')),
 						published: current?.published ?? false,
 						certificateDocumentId: textOrNull(form.get('certificateDocumentId')),
+						ownerStaffId: textOrNull(form.get('ownerStaffId')),
+						reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays')),
 						validFrom: textOrNull(form.get('validFrom')),
 						validUntil: textOrNull(form.get('validUntil'))
 					})
@@ -112,11 +126,21 @@ export const actions: Actions = {
 				issuer: current.issuer,
 				published: form.get('published') === 'true',
 				certificateDocumentId: current.certificateDocumentId,
+				ownerStaffId: current.ownerStaffId,
+				reviewIntervalDays: current.reviewIntervalDays,
 				validFrom: utcDay(current.validFrom),
 				validUntil: utcDay(current.validUntil)
 			};
 		},
 		fallbackField: 'published'
+	}),
+
+	markReviewed: formAction(markCertificationReviewed, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt')
+		}),
+		fallbackField: 'reviewed'
 	}),
 
 	remove: formAction(deleteCertificationOp, {

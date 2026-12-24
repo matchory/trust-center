@@ -391,7 +391,9 @@ describe('/mcp', () => {
 				groupId,
 				status: 'implemented',
 				published: false,
-				evidence: []
+				evidence: [],
+				ownerStaffId: null,
+				reviewIntervalDays: null
 			}
 		});
 		expect(result.isError).toBeFalsy();
@@ -434,7 +436,9 @@ describe('/mcp', () => {
 				groupId,
 				status: 'planned',
 				published: true,
-				evidence: []
+				evidence: [],
+				ownerStaffId: null,
+				reviewIntervalDays: null
 			}
 		});
 
@@ -744,7 +748,9 @@ describe('/mcp', () => {
 						groupId,
 						status: 'planned',
 						published: true,
-						evidence: []
+						evidence: [],
+						ownerStaffId: null,
+						reviewIntervalDays: null
 					}
 				});
 				const { result } = (await response.json()) as { result: { isError?: boolean } };

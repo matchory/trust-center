@@ -338,6 +338,8 @@ it('under review it is refused at once, never put to the person', async () => {
 		groupId: item.groupId,
 		status: item.status,
 		evidence: [],
+		ownerStaffId: null,
+		reviewIntervalDays: null,
 		published: true
 	});
 	await review.setReviewedTypes(db, ['controls']);

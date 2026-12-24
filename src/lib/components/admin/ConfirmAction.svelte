@@ -17,6 +17,8 @@
 		describedBy,
 		via,
 		accessibleLabel,
+		overlay = false,
+		native = false,
 		fields
 	}: {
 		action: string;
@@ -30,6 +32,10 @@
 		describedBy?: string;
 		via?: { form: string; name: string; value: string };
 		accessibleLabel?: string;
+		/** Laid over the page from the button's right edge, so that what is beside it stays in place. */
+		overlay?: boolean;
+		/** A plain POST, for an answer that holds a one-shot secret. */
+		native?: boolean;
 		fields?: Snippet;
 	} = $props();
 
@@ -42,6 +48,8 @@
 	};
 
 	const BOX = 'mt-2 grid max-w-prose gap-2 rounded-lg border border-line bg-panel-muted p-3';
+	const OVERLAY = 'sm:absolute sm:right-0 sm:z-10 sm:w-80 sm:shadow-lg';
+	const box = $derived(overlay ? `${BOX} ${OVERLAY}` : BOX);
 
 	const submit = confirmed();
 </script>
@@ -57,7 +65,7 @@
 		{label}
 	</Button>
 {:else}
-	<details class="grid gap-2">
+	<details class="grid gap-2 {overlay ? 'sm:relative' : ''}">
 		<summary
 			data-testid={testId}
 			data-confirm={action}
@@ -69,9 +77,13 @@
 			{label}
 		</summary>
 		{#if via}
-			<div class={BOX}>{@render question()}</div>
+			<div class={box}>{@render question()}</div>
+		{:else if native}
+			<form method="POST" {action} class={box}>
+				{@render question()}
+			</form>
 		{:else}
-			<form method="POST" {action} use:enhance={submit} class={BOX}>
+			<form method="POST" {action} use:enhance={submit} class={box}>
 				{@render question()}
 			</form>
 		{/if}

@@ -1,6 +1,7 @@
 import BadgeCheck from '@lucide/svelte/icons/badge-check';
 import Bot from '@lucide/svelte/icons/bot';
 import Building2 from '@lucide/svelte/icons/building-2';
+import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import ChartLine from '@lucide/svelte/icons/chart-line';
 import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
 import Contact from '@lucide/svelte/icons/contact';
@@ -49,6 +50,12 @@ export interface AdminSection {
 
 export const ADMIN_SECTIONS: AdminSection[] = [
 	{ path: '/admin', label: () => m.nav_overview(), group: 'work', icon: LayoutDashboard },
+	{
+		path: '/admin/attention',
+		label: () => m.admin_attention(),
+		group: 'work',
+		icon: CalendarClock
+	},
 	{ path: '/admin/requests', label: () => m.nav_requests(), group: 'work', icon: Inbox },
 	{ path: '/admin/grants', label: () => m.nav_grants(), group: 'work', icon: KeyRound },
 	{ path: '/admin/rules', label: () => m.nav_rules(), role: 'admin', group: 'work', icon: Scale },

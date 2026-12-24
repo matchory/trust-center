@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { normalizeQuestion } from '../../answers/normalize';
 import { type AnswerState, answerState } from '../../answers/state';
 import { nameOf } from '../../admin/names';
@@ -13,6 +13,7 @@ import { pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
+import { contentDate } from './content-date';
 import { toLf } from '../http/read-form';
 import {
 	answer,
@@ -27,8 +28,7 @@ import {
 	control,
 	controlTranslation,
 	document,
-	documentTranslation,
-	staffUser
+	documentTranslation
 } from '../db/schema';
 import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
@@ -480,21 +480,6 @@ export async function listAnswersNeedingAttention(
 		.slice(0, 50);
 }
 
-export async function listAnswerOwners(
-	db: Db,
-	currentOwnerId: string | null
-): Promise<{ id: string; name: string }[]> {
-	return db
-		.select({ id: staffUser.id, name: staffUser.name })
-		.from(staffUser)
-		.where(
-			currentOwnerId
-				? or(isNull(staffUser.disabledAt), eq(staffUser.id, currentOwnerId))
-				: isNull(staffUser.disabledAt)
-		)
-		.orderBy(asc(staffUser.name));
-}
-
 export async function getAnswerForAdmin(
 	db: Db,
 	id: string,
@@ -596,15 +581,6 @@ export async function updateAnswer(
 	}>
 ): Promise<boolean> {
 	const now = new Date();
-	const visible = (
-		[
-			[answer.published, input.published],
-			[answer.tier, input.tier],
-			[answer.categoryId, input.categoryId]
-		] as const
-	)
-		.filter(([, value]) => value !== undefined)
-		.map(([column, value]) => sql`${column} IS DISTINCT FROM ${sql.param(value, column)}`);
 	const changed = await db
 		.update(answer)
 		.set({
@@ -613,9 +589,11 @@ export async function updateAnswer(
 			...(input.categoryId !== undefined && {
 				position: positionAfterMove(answer.position, answer.categoryId, input.categoryId)
 			}),
-			...(visible.length > 0 && {
-				contentChangedAt: sql`CASE WHEN ${sql.join(visible, sql` OR `)} THEN ${sql.param(now, answer.contentChangedAt)} ELSE ${answer.contentChangedAt} END`
-			})
+			contentChangedAt: contentDate(answer.contentChangedAt, now, [
+				[answer.published, input.published],
+				[answer.tier, input.tier],
+				[answer.categoryId, input.categoryId]
+			])
 		})
 		.where(eq(answer.id, id))
 		.returning({ id: answer.id });

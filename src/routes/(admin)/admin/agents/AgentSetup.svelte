@@ -5,7 +5,15 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import CopyValue from '#lib/components/admin/CopyValue.svelte';
 
-	let { mcpUrl, oauth }: { mcpUrl: string; oauth: { authorize: string; token: string } } = $props();
+	let {
+		mcpUrl,
+		oauth,
+		closeHref
+	}: {
+		mcpUrl: string;
+		oauth: { authorize: string; token: string };
+		closeHref: string | null;
+	} = $props();
 
 	type Copy = { label?: string; value: () => string; testId: string };
 	type Step = { text: string; copy?: Copy[]; note?: string };
@@ -151,6 +159,17 @@
 			>
 				<ArrowLeft size={14} aria-hidden="true" />
 				{m.admin_agents_setup_back()}
+			</Button>
+		{/if}
+		{#if closeHref}
+			<Button
+				href={closeHref}
+				size="sm"
+				variant="ghost"
+				data-sveltekit-noscroll
+				data-testid="agents-setup-close"
+			>
+				{m.admin_agents_setup_close()}
 			</Button>
 		{/if}
 	</div>

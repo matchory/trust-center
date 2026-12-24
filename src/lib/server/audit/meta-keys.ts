@@ -139,13 +139,35 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	// `*.reordered`: `ids` is the whole list in the order written.
 	'access_group.reordered': ['ids'],
 
+	'document.expiring': [
+		'name',
+		'slug',
+		'validUntil',
+		'daysBefore',
+		'documentId',
+		'locale',
+		'version'
+	],
+	'document.expired': [
+		'name',
+		'slug',
+		'validUntil',
+		'daysBefore',
+		'documentId',
+		'locale',
+		'version'
+	],
 	'document.created': ['name', 'slug', 'tier'],
+	'document.review_due': ['name', 'slug', 'dueOn', 'overdue'],
+	'document.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'document.updated': [
 		'name',
 		'slug',
 		'categoryId',
 		'tier',
 		'groupIds',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -252,7 +274,11 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'answer.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'answer.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
+	'certification.expiring': ['name', 'slug', 'validUntil', 'daysBefore'],
+	'certification.expired': ['name', 'slug', 'validUntil', 'daysBefore'],
 	'certification.created': ['name', 'slug', 'framework'],
+	'certification.review_due': ['name', 'slug', 'dueOn', 'overdue'],
+	'certification.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'certification.updated': [
 		'name',
 		'slug',
@@ -262,6 +288,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'certificateDocumentId',
 		'validFrom',
 		'validUntil',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -275,6 +303,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'certificateDocumentId',
 		'validFrom',
 		'validUntil',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -329,6 +359,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'posture.reordered': ['shown', 'hidden', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'control.created': ['name', 'slug'],
+	'control.review_due': ['name', 'slug', 'dueOn', 'overdue'],
+	'control.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'control.updated': [
 		'name',
 		'slug',
@@ -336,6 +368,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'status',
 		'published',
 		'evidenceIds',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -347,6 +381,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'status',
 		'published',
 		'evidenceIds',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -374,6 +410,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'control_group.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 
 	'subprocessor.created': ['name', 'slug', 'country', 'domain'],
+	'subprocessor.review_due': ['name', 'slug', 'dueOn', 'overdue'],
+	'subprocessor.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
 	'subprocessor.updated': [
 		'slug',
 		'name',
@@ -386,6 +424,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'dpaUrl',
 		'startedAt',
 		'endedAt',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'
@@ -402,6 +442,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'dpaUrl',
 		'startedAt',
 		'endedAt',
+		'ownerStaffId',
+		'reviewIntervalDays',
 		'confirmedVia',
 		'confirmedBy',
 		'pendingActionId'

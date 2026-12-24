@@ -155,6 +155,11 @@ export const removeTranslationAction = (
 export const textOrNull = (value: FormDataEntryValue | null): string | null =>
 	String(value ?? '').trim() || null;
 
+export const numberOrNull = (value: FormDataEntryValue | null): number | null => {
+	const text = textOrNull(value);
+	return text === null ? null : Number(text);
+};
+
 /** `previous` is the last step's output: its `updatedAt` is the version this step sends. */
 export interface SaveStep {
 	op: AnyOperation;

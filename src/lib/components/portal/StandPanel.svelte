@@ -2,10 +2,8 @@
 	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
 	import { fileValidity, formatDay } from '#lib/format.ts';
-	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { documentAction } from '#lib/portal/document-action.ts';
-	import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
+	import { postureLink } from '#lib/portal/posture-link.ts';
 	import { tierLabel, VALIDITY_PILL } from '#lib/portal/words.ts';
 	import type { PublicCertification, PublicPostureStatement } from '#lib/portal/stand.ts';
 
@@ -24,24 +22,6 @@
 	} = $props();
 
 	const id = $props.id();
-
-	type Link = { href: string; text: string; external?: boolean; download?: boolean };
-
-	function postureLink(link: PublicPostureStatement['link']): Link | null {
-		if (!link) return null;
-		if (link.kind === 'document') {
-			const action = documentAction({ id: link.documentId, ...link }, locale);
-			if (!action) return null;
-			return action.kind === 'download'
-				? { href: action.href, text: m.documents_download(), download: true }
-				: { href: action.href, text: m.documents_request_access() };
-		}
-		if (link.kind === 'section') {
-			const section = PORTAL_SECTIONS.find((item) => item.key === link.section);
-			return section ? { href: localizePath(section.path, locale), text: section.label() } : null;
-		}
-		return { href: link.url, text: m.portal_home_stand_learn_more(), external: true };
-	}
 
 	const LINK = 'p-link p-small inline-block leading-6';
 	const ROW =
@@ -94,7 +74,7 @@
 		{/each}
 
 		{#each posture as item (item.id)}
-			{@const link = postureLink(item.link)}
+			{@const link = postureLink(item.link, locale)}
 			<div id="posture-{item.slug}" data-testid="posture-{item.slug}" class={ROW}>
 				<dt class="font-medium">
 					{item.label}

@@ -192,7 +192,11 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 			: resolveLocale(
 					{
 						pathLocale: null,
-						acceptLanguage: event.request.headers.get('accept-language') ?? undefined
+						// Cached for everyone and never redirected, so its language cannot follow the header.
+						acceptLanguage:
+							event.route.id === '/llms.txt'
+								? undefined
+								: (event.request.headers.get('accept-language') ?? undefined)
 					},
 					locales,
 					defaultLocale

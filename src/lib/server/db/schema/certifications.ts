@@ -1,5 +1,6 @@
 import { boolean, integer, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { document } from './documents';
+import { reviewColumns } from './review';
 
 export const certification = pgTable('certification', {
 	id: uuid('id').primaryKey().defaultRandom(),
@@ -11,8 +12,11 @@ export const certification = pgTable('certification', {
 	certificateDocumentId: uuid('certificate_document_id').references(() => document.id, {
 		onDelete: 'set null'
 	}),
+	...reviewColumns(),
 	published: boolean('published').notNull().default(false),
 	position: integer('position').notNull().default(0),
+	// What visitors are told. `updated_at` also moves with the owner and reviews, which they do not see.
+	contentChangedAt: timestamp('content_changed_at', { withTimezone: true }).notNull().defaultNow(),
 	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });

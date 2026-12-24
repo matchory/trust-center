@@ -7,6 +7,7 @@ import { subjectHistory } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getControlForAdmin, listControlGroups } from '#lib/server/content/controls.ts';
 import { listDocumentsForAdmin } from '#lib/server/content/documents.ts';
+import { listOwners } from '#lib/server/content/owners.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
 	changedIn,
@@ -17,10 +18,13 @@ import {
 	translationFailure,
 	translationsFromForm,
 	versionAfter,
-	type SaveStep
+	type SaveStep,
+	numberOrNull,
+	textOrNull
 } from '#lib/server/ops/adapters/form.ts';
 import {
 	deleteControlOp,
+	markControlReviewed,
 	deleteControlTranslationOp,
 	setControlTranslations,
 	updateControlOp
@@ -33,9 +37,10 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!item) error(404, 'Control not found');
 
 	const { baseUrl, defaultLocale, locales } = getConfig();
-	const [groups, documents, history] = await Promise.all([
+	const [groups, documents, owners, history] = await Promise.all([
 		listControlGroups(db),
 		listDocumentsForAdmin(db),
+		listOwners(db, item.ownerStaffId, { contributors: false }),
 		subjectHistory(db, 'control', params.id)
 	]);
 	const group = groups.find(({ id }) => id === item.groupId)!;
@@ -55,6 +60,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		group,
 		groups,
 		documents,
+		owners,
 		history,
 		readableIn,
 		portalHref: linkLocale ? portalPath(linkLocale) : null,
@@ -68,7 +74,8 @@ const evidenceFrom = (form: FormData) =>
 		String
 	);
 
-const isMeta = (name: string) => ['slug', 'groupId', 'status', 'evidence'].includes(name);
+const isMeta = (name: string) =>
+	['slug', 'groupId', 'status', 'evidence', 'ownerStaffId', 'reviewIntervalDays'].includes(name);
 
 export const actions: Actions = {
 	removeTranslation: removeTranslationAction(deleteControlTranslationOp),
@@ -90,7 +97,9 @@ export const actions: Actions = {
 						groupId: form.get('groupId'),
 						status: form.get('status'),
 						published: current?.published ?? false,
-						evidence: evidenceFrom(form)
+						evidence: evidenceFrom(form),
+						ownerStaffId: textOrNull(form.get('ownerStaffId')),
+						reviewIntervalDays: numberOrNull(form.get('reviewIntervalDays'))
 					})
 				});
 			}
@@ -122,10 +131,20 @@ export const actions: Actions = {
 				groupId: current.groupId,
 				status: current.status,
 				published: form.get('published') === 'true',
-				evidence: current.evidenceDocumentIds
+				evidence: current.evidenceDocumentIds,
+				ownerStaffId: current.ownerStaffId,
+				reviewIntervalDays: current.reviewIntervalDays
 			};
 		},
 		fallbackField: 'published'
+	}),
+
+	markReviewed: formAction(markControlReviewed, {
+		read: (form, event) => ({
+			id: event.params.id,
+			expectedUpdatedAt: form.get('expectedUpdatedAt')
+		}),
+		fallbackField: 'reviewed'
 	}),
 
 	remove: formAction(deleteControlOp, {

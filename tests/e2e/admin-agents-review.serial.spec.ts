@@ -57,13 +57,20 @@ test('an admin puts sections under review, and the change is saved and audited',
 	const panel = page.getByTestId('agents-review');
 	await expect(panel.getByTestId('agents-review-controls')).not.toBeChecked();
 
+	await expect(panel.getByTestId('agents-review-controls')).toBeHidden();
+	await panel.getByTestId('agents-review-change').click();
 	await panel.getByTestId('agents-review-controls').check();
 	await panel.getByTestId('agents-review-certifications').check();
 	await panel.getByTestId('agents-review-save').click();
 	await expect(panel.getByTestId('agents-review-saved')).toBeVisible();
 	expect(await reviewedTypes(db)).toEqual(['controls', 'certifications']);
 
-	await page.reload();
+	await gotoAdmin(page, '/en/admin/agents');
+	await expect(panel.getByTestId('agents-reviewed').getByRole('listitem')).toHaveText([
+		'Controls',
+		'Certifications'
+	]);
+	await panel.getByTestId('agents-review-change').click();
 	await expect(panel.getByTestId('agents-review-controls')).toBeChecked();
 	await expect(panel.getByTestId('agents-review-answers')).not.toBeChecked();
 	const [event] = await db

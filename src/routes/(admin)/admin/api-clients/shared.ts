@@ -27,11 +27,11 @@ export function addsStrongScope(previous: readonly Scope[], next: readonly Scope
 	return STRONG_SCOPES.some((scope) => next.includes(scope) && !previous.includes(scope));
 }
 
-export function readExpiry(value: FormDataEntryValue | null): Date | null | 'invalid' {
-	const text = String(value ?? '').trim();
-	if (!text) return null;
+/** A date typed and then hidden with its box is not one the person set. */
+export function readExpiry(form: FormData): Date | null | 'invalid' {
+	if (form.get('expires') !== 'on') return null;
 
-	const date = new Date(`${text}T23:59:59.999Z`);
+	const date = new Date(`${String(form.get('expiresAt') ?? '').trim()}T23:59:59.999Z`);
 	if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) return 'invalid';
 
 	return date;

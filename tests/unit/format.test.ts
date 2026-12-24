@@ -39,6 +39,13 @@ describe('fileValidity', () => {
 		).toBe('expired');
 	});
 
+	it('is not expired until the last valid day is over', () => {
+		const file = { validFrom: null, validUntil: new Date('2026-05-31T00:00:00Z') };
+		expect(fileValidity(file, new Date('2026-05-31T00:00:00Z'))).toBe('expiring');
+		expect(fileValidity(file, new Date('2026-05-31T23:59:59.999Z'))).toBe('expiring');
+		expect(fileValidity(file, new Date('2026-06-01T00:00:00Z'))).toBe('expired');
+	});
+
 	it('is not-yet-valid before validFrom', () => {
 		expect(
 			fileValidity({ validFrom: new Date('2026-09-01T00:00:00Z'), validUntil: null }, now)

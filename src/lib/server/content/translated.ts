@@ -13,3 +13,11 @@ export function hasTranslation(
 		WHERE ${foreignKey} = ${owner} AND ${inArray(locale, [...locales])}
 	)`;
 }
+
+/** The value per locale. `foreignKey` and `owner` as in `hasTranslation`. */
+export function translatedNames(foreignKey: PgColumn, value: PgColumn, owner: PgColumn) {
+	const { locale } = foreignKey.table as PgTable & { locale: PgColumn };
+	return sql<Record<string, string> | null>`(
+		SELECT jsonb_object_agg(${locale}, ${value}) FROM ${foreignKey.table} WHERE ${foreignKey} = ${owner}
+	)`;
+}

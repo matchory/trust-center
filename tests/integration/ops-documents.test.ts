@@ -75,6 +75,8 @@ type AdminDocument = {
 	position: number;
 	updatedAt: string;
 	groupIds: string[];
+	ownerStaffId: string | null;
+	reviewIntervalDays: number | null;
 	files: Record<string, unknown>[];
 	translations: { locale: string; title: string; summary: string | null }[];
 };
@@ -128,6 +130,8 @@ function updateInput(current: AdminDocument, overrides: Record<string, unknown> 
 		categoryId: current.categoryId,
 		tier: current.tier,
 		groupIds: current.groupIds,
+		ownerStaffId: current.ownerStaffId,
+		reviewIntervalDays: current.reviewIntervalDays,
 		...overrides
 	};
 }

@@ -55,15 +55,15 @@ export async function portalLastUpdated(
 			.innerJoin(document, eq(documentFile.documentId, document.id))
 			.where(and(portalDocument(), eq(documentFile.isCurrent, true))),
 		db
-			.select({ at: max(certification.updatedAt) })
+			.select({ at: max(certification.contentChangedAt) })
 			.from(certification)
 			.where(and(publishedCertification(), readableCertification)),
 		db
-			.select({ at: max(control.updatedAt) })
+			.select({ at: max(control.contentChangedAt) })
 			.from(control)
 			.where(shownControl()),
 		db
-			.select({ at: max(subprocessor.updatedAt) })
+			.select({ at: max(subprocessor.contentChangedAt) })
 			.from(subprocessor)
 			.where(shownSubprocessor(opts.locales)),
 		db

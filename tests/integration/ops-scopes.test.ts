@@ -59,7 +59,13 @@ it("a strong scope is never an operation's plain scope", () => {
 });
 
 it('person-only operations declare none', () => {
-	for (const name of ['answers.mark_reviewed', 'answers.set_auto_send', 'pending_actions.get']) {
+	for (const name of [
+		...['answers', 'certifications', 'controls', 'documents', 'subprocessors'].map(
+			(type) => `${type}.mark_reviewed`
+		),
+		'answers.set_auto_send',
+		'pending_actions.get'
+	]) {
 		expect(operations.find((op) => op.name === name)?.scope, name).toBeNull();
 	}
 });

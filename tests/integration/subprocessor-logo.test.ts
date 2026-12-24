@@ -178,6 +178,8 @@ const updateInput = (row: Row, overrides: Record<string, unknown> = {}) => ({
 	dpaUrl: null,
 	startedAt: null,
 	endedAt: null,
+	ownerStaffId: null,
+	reviewIntervalDays: null,
 	...overrides
 });
 

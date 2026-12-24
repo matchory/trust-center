@@ -16,6 +16,7 @@
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import HistoryPanel from '#lib/components/admin/editor/HistoryPanel.svelte';
 	import PublishPanel from '#lib/components/admin/editor/PublishPanel.svelte';
+	import ReviewPanel from '#lib/components/admin/editor/ReviewPanel.svelte';
 	import SegmentedChoice from '#lib/components/admin/editor/SegmentedChoice.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -120,6 +121,8 @@
 		categoryId: m.admin_category(),
 		tier: m.admin_tier(),
 		groupIds: m.admin_document_groups(),
+		ownerStaffId: m.admin_owner(),
+		reviewIntervalDays: m.admin_review_interval(),
 		...translatedLabels(data.locales, { title: m.admin_title(), summary: m.admin_summary() })
 	});
 
@@ -438,6 +441,17 @@
 				{/if}
 			</div>
 		</Panel>
+
+		<ReviewPanel
+			item={data.document}
+			owners={data.owners}
+			{formId}
+			testId="document"
+			ownerHint={data.mailOff ? null : m.admin_owner_expiry_hint()}
+			locale={data.locale}
+			{dirty}
+			{form}
+		/>
 
 		<AddressPanel url={data.address} value={data.document.slug} {form} {published} {formId} />
 

@@ -88,6 +88,8 @@ function updateInput(current: AdminSubprocessor, overrides: Record<string, unkno
 		dpaUrl: null,
 		startedAt: null,
 		endedAt: null,
+		ownerStaffId: null,
+		reviewIntervalDays: null,
 		...overrides
 	};
 }

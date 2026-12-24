@@ -250,6 +250,41 @@ const enrichDocumentDownloaded: Enricher = async (db, row, context) => {
 	};
 };
 
+const enrichExpiry =
+	(
+		verb: 'expires' | 'expired',
+		path: (row: AuditEventRow, meta: Record<string, unknown>) => string
+	): Enricher =>
+	async (_db, row, context) => {
+		const meta = (row.meta as Record<string, unknown> | null) ?? {};
+		return {
+			data: meta,
+			summary: `${String(meta.name)} ${verb} on ${String(meta.validUntil)}`,
+			link: `${context.baseUrl}${localizePath(path(row, meta), context.locale)}`
+		};
+	};
+
+const documentPath = (_row: AuditEventRow, meta: Record<string, unknown>) =>
+	`/admin/documents/${String(meta.documentId)}`;
+const certificationPath = (row: AuditEventRow) => `/admin/certifications/${row.subjectId}`;
+
+const enrichReviewDue =
+	(section: string): Enricher =>
+	async (_db, row, context) => {
+		const meta = (row.meta as Record<string, unknown> | null) ?? {};
+		const name = String(meta.name);
+		return {
+			data: meta,
+			summary:
+				meta.dueOn === null
+					? `${name} has not been reviewed yet`
+					: meta.overdue
+						? `The review of ${name} has been overdue since ${String(meta.dueOn)}`
+						: `The review of ${name} is due by ${String(meta.dueOn)}`,
+			link: `${context.baseUrl}${localizePath(`/admin/${section}/${row.subjectId}`, context.locale)}`
+		};
+	};
+
 /** `access_request.submitted` is deliberately absent: its data is unverified public-form input. */
 const ENRICHERS: Record<string, Enricher> = {
 	'access_request.pending': enrichAccessRequest,
@@ -269,7 +304,15 @@ const ENRICHERS: Record<string, Enricher> = {
 	),
 	'nda_acceptance.recorded': enrichNdaAcceptance('accepted'),
 	'nda_record.downloaded': enrichNdaAcceptance('downloaded'),
-	'document.downloaded': enrichDocumentDownloaded
+	'document.downloaded': enrichDocumentDownloaded,
+	'certification.review_due': enrichReviewDue('certifications'),
+	'document.review_due': enrichReviewDue('documents'),
+	'control.review_due': enrichReviewDue('controls'),
+	'subprocessor.review_due': enrichReviewDue('subprocessors'),
+	'document.expiring': enrichExpiry('expires', documentPath),
+	'document.expired': enrichExpiry('expired', documentPath),
+	'certification.expiring': enrichExpiry('expires', certificationPath),
+	'certification.expired': enrichExpiry('expired', certificationPath)
 };
 
 function summaryFor(action: string, company?: string): string {

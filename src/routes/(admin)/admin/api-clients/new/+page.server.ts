@@ -35,6 +35,6 @@ export const actions: Actions = {
 
 		const { id } = await createPrincipal(getDb(), { ...parsed.data, byStaffId: staff.id });
 
-		redirect(303, localizePath(`/admin/api-clients/${id}`, locals.locale));
+		redirect(303, localizePath(`/admin/api-clients/${id}?add=credential`, locals.locale));
 	}
 };

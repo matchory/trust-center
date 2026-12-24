@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
+import { contentDate } from './content-date';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
 import { publishedDocument } from './documents';
 import { lastPosition, writeOrder } from './positions';
@@ -121,6 +122,9 @@ export interface AdminCertification {
 	validFrom: Date | null;
 	validUntil: Date | null;
 	certificateDocumentId: string | null;
+	ownerStaffId: string | null;
+	reviewIntervalDays: number | null;
+	reviewedAt: Date | null;
 	published: boolean;
 	position: number;
 	updatedAt: Date;
@@ -194,15 +198,40 @@ export async function updateCertification(
 		validFrom: Date | null;
 		validUntil: Date | null;
 		certificateDocumentId: string | null;
+		ownerStaffId: string | null;
+		reviewIntervalDays: number | null;
+		reviewedAt: Date;
+		reviewedByStaffId: string;
 		published: boolean;
 	}>
 ): Promise<boolean> {
+	const now = new Date();
 	const changed = await db
 		.update(certification)
-		.set({ ...input, updatedAt: new Date() })
+		.set({
+			...input,
+			updatedAt: now,
+			contentChangedAt: contentDate(certification.contentChangedAt, now, [
+				[certification.slug, input.slug],
+				[certification.framework, input.framework],
+				[certification.issuer, input.issuer],
+				[certification.validFrom, input.validFrom],
+				[certification.validUntil, input.validUntil],
+				[certification.certificateDocumentId, input.certificateDocumentId],
+				[certification.published, input.published]
+			])
+		})
 		.where(eq(certification.id, id))
 		.returning({ id: certification.id });
 	return changed.length > 0;
+}
+
+export async function touchCertification(db: Db, id: string): Promise<void> {
+	const now = new Date();
+	await db
+		.update(certification)
+		.set({ updatedAt: now, contentChangedAt: now })
+		.where(eq(certification.id, id));
 }
 
 /** The caller holds a lock on every row. */

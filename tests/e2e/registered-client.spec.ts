@@ -62,6 +62,8 @@ test('an admin registers a client with a secret, and an agent connects with it',
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/en/admin/agents');
 
+	await expect(page.getByTestId('agent-client-form')).toHaveCount(0);
+	await page.getByTestId('agent-client-add').click();
 	await page.getByTestId('agent-client-name').fill(name);
 	await page.getByTestId('agent-client-register').click();
 	await expect(page.getByTestId('agent-client-secret')).toContainText(`Client secret for ${name}`);
@@ -97,9 +99,15 @@ test('an admin registers a client with a secret, and an agent connects with it',
 	await expect(page.getByTestId(`error-client-redirect-${row!.id}`)).toBeVisible();
 	await page.getByTestId(`agent-client-redirect-${row!.id}`).fill(redirect);
 	await submitAndWait(page, `agent-client-redirect-save-${row!.id}`, '?/setRedirect');
-	await expect(client).toContainText(
-		'Saving another address ends every connection made through this client.'
-	);
+	await expect(page.getByTestId(`agent-client-address-${row!.id}`)).toHaveText(redirect);
+	await expect(page.getByTestId(`agent-client-redirect-${row!.id}`)).toBeHidden();
+	await page.getByTestId(`agent-client-change-${row!.id}`).click();
+	await expect(
+		client.getByText('Saving another address ends every connection made through this client.')
+	).toBeVisible();
+	await page.getByTestId(`agent-client-redirect-${row!.id}`).fill('http://vendor.example/cb');
+	await submitAndWait(page, `agent-client-redirect-save-${row!.id}`, '?/setRedirect');
+	await expect(page.getByTestId(`error-client-redirect-${row!.id}`)).toBeVisible();
 
 	await page.route(`${new URL(redirect).origin}/**`, (route) => route.fulfill({ body: 'vendor' }));
 	await page.goto(authorize);
@@ -135,8 +143,10 @@ test('an admin registers a client with a secret, and an agent connects with it',
 	expect(call.status()).toBe(200);
 
 	await gotoAdmin(page, '/en/admin/agents');
-	await expect(page.getByTestId(`agent-client-${row!.id}`)).toContainText('Connections: 1.');
+	await expect(page.getByTestId(`agent-client-${row!.id}`)).toContainText('Connections: 1');
 	await page.getByTestId(`agent-client-replace-${row!.id}`).click();
+	await expect(client).toContainText('Replacing the secret stops the current one at once');
+	await page.getByTestId(`agent-client-replace-${row!.id}-confirm`).click();
 	await expect(page.getByTestId('agent-client-secret')).toBeVisible();
 	const replaced = (await page.getByTestId('agent-client-secret-value').innerText()).trim();
 	expect(replaced).not.toBe(secret);
@@ -177,7 +187,7 @@ test('an admin registers a client with a secret, and an agent connects with it',
 test('an approver sees no clients panel, and cannot register one', async ({ page }) => {
 	const account = `approver${test.info().parallelIndex}`;
 	await signInAs(page, account);
-	await gotoAdmin(page, '/en/admin/agents');
+	await gotoAdmin(page, '/en/admin/agents?connect');
 	await expect(page.getByTestId('agents-setup')).toBeVisible();
 	await expect(page.getByTestId('agents-clients')).toHaveCount(0);
 
