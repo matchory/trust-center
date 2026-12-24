@@ -39,7 +39,6 @@ export function getJobLocks(): JobLocks {
 	return (holder[LOCKS] ??= createJobLocks(getConfig().databaseUrl));
 }
 
-/** For a test that ran jobs through `getJobLocks()`; the server never closes it. */
 export async function closeJobLocks(): Promise<void> {
 	await holder[LOCKS]?.sql.end();
 	delete holder[LOCKS];

@@ -1,13 +1,33 @@
-type Handler = () => void;
+type Handler = () => void | Promise<void>;
 
 const HANDLERS = Symbol.for('trust-center.shutdown-handlers');
 const holder = globalThis as typeof globalThis & { [HANDLERS]?: Map<string, Handler> };
 
-/** On `globalThis`: each dev reload runs `init` again and would add another listener. */
+/**
+ * Handlers run one after another, the last registered first: what a handler needs is registered
+ * before it. On `globalThis`: each dev reload runs `init` again and would add another listener.
+ */
 export function onShutdown(name: string, handler: Handler): void {
-	const handlers = (holder[HANDLERS] ??= new Map());
-	const previous = handlers.get(name);
-	if (previous) process.off('sveltekit:shutdown', previous);
-	handlers.set(name, handler);
-	process.on('sveltekit:shutdown', handler);
+	if (!holder[HANDLERS]) {
+		const handlers = (holder[HANDLERS] = new Map());
+		process.on('sveltekit:shutdown', () => void runHandlers(handlers));
+	}
+	holder[HANDLERS].set(name, handler);
+}
+
+async function runHandlers(handlers: Map<string, Handler>): Promise<void> {
+	for (const [name, handler] of [...handlers].reverse()) {
+		try {
+			await handler();
+		} catch (cause) {
+			console.error(
+				JSON.stringify({
+					level: 'error',
+					scope: 'shutdown',
+					handler: name,
+					message: cause instanceof Error ? cause.message : String(cause)
+				})
+			);
+		}
+	}
 }

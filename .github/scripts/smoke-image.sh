@@ -77,3 +77,12 @@ done
 for tool in tools/migrate.js tools/rebuild-activity-ids.js; do
 	docker run --rm --network "$network" -e DATABASE_URL="$database_url" "$image" "$tool"
 done
+
+# SIGTERM ends the server by itself. 137 is Docker's SIGKILL once the grace period is over.
+docker stop -t 20 "$app" >/dev/null
+code="$(docker inspect -f '{{.State.ExitCode}}' "$app")"
+if [ "$code" != 0 ]; then
+	echo "exit code after docker stop: $code"
+	docker logs "$app"
+	exit 1
+fi
