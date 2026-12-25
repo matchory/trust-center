@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import type { AuditReason } from '../../admin/audit-subject';
 import { recordEvent } from '../audit';
 import { CLIENT_SECRET_PREFIX, newSecret, safeEqual, tokenDigest } from '../crypto/token';
 import type { Db } from '../db';
@@ -187,7 +188,7 @@ async function lockPerson(tx: Db, staffId: string): Promise<void> {
 async function revokeClientGrants(
 	tx: Db,
 	clientId: string,
-	input: { staffId: string; reason: string; now: Date }
+	input: { staffId: string; reason: AuditReason; now: Date }
 ): Promise<void> {
 	const grants = await tx
 		.select({ id: oauthGrant.id })
