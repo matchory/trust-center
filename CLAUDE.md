@@ -12,6 +12,7 @@ Setup: `cp .env.example .env`, then `pnpm dev:up` (Postgres, Mailpit, dev OIDC p
 | `pnpm check`                           | compiles Paraglide messages, then `svelte-check`                                                                                                      |
 | `pnpm test:unit`                       | Node environment, no database, `tests/unit/**`                                                                                                        |
 | `pnpm test:integration`                | Testcontainers Postgres, `tests/integration/**`                                                                                                       |
+| `pnpm test:components`                 | Vitest browser mode in headless Chromium, no database and no build, `tests/components/**`                                                             |
 | `pnpm test:e2e`                        | Playwright against the built adapter-node server (`build/index.js`)                                                                                   |
 | `pnpm db:generate` / `pnpm db:migrate` | drizzle-kit; there is no `push` script, and none should be added (see Migrations)                                                                     |
 | `pnpm dev:seed`                        | sample content through `/api/v2` on a running instance; needs `SAMPLE_TOKEN` from `pnpm dev:seed:token` (the `phone-preview` skill has the whole run) |
@@ -33,7 +34,7 @@ Locally `pnpm test:e2e` builds first unless `build/` was made from the same file
 
 **The e2e servers run `build/index.js`, the same entry the Dockerfile's CMD names — not `vite preview`.** Parity was always the intent, but the forcing reason is that `vite preview` reads the socket address and ignores `ADDRESS_HEADER` entirely, so a per-worker client address is unreachable under it. Two settings follow from running the real adapter and are easy to mistake for unrelated breakage: `ORIGIN`, without which adapter-node assumes `https` and refuses every form POST as a CSRF mismatch; and `BODY_SIZE_LIMIT`, without which the adapter's 512K default preempts the upload route's own refusal.
 
-CI (`.github/workflows/ci.yml`) runs four jobs side by side: lint → check → unit; integration; build → e2e; and the Docker image build and its smoke test (`.github/scripts/smoke-image.sh`, which each release leg also runs on the image it publishes). `pnpm check` and `pnpm build` deliberately run with **no `.env`**, proving the build needs neither secrets nor a database. A screenshot capture or other on-demand case is tagged (`@shots`, `@states`) and left out of the default projects, not skipped inside them, so a skip in the report is a case that should have run.
+CI (`.github/workflows/ci.yml`) runs four jobs side by side: lint → check → unit; integration; component tests → build → e2e; and the Docker image build and its smoke test (`.github/scripts/smoke-image.sh`, which each release leg also runs on the image it publishes). `pnpm check` and `pnpm build` deliberately run with **no `.env`**, proving the build needs neither secrets nor a database. A screenshot capture or other on-demand case is tagged (`@shots`, `@states`) and left out of the default projects, not skipped inside them, so a skip in the report is a case that should have run.
 
 ## Architecture
 
@@ -146,6 +147,8 @@ Three properties of the surface are easy to undo by accident:
 ### Admin content editors
 
 `EditorShell` draws an editor's form and owns its save: the page writes no `<form>` and no `use:enhance` for it. A save takes what was posted as saved, field by field, and puts back what was typed since. A component that draws hidden inputs from its own state must hold that state in `kept()` (`src/lib/admin/kept.svelte.ts`), or a reload drops an edit made during a save. `tests/helpers/editor.ts` proves both for a new editor.
+
+What the shell, the save bar, `OrderedTable`, `AddressChips` and `DataTable` do by themselves is tested in `tests/components/`; an editor's own fields, and that a save reaches the database, are tested in e2e. `tests/components/kit/site.ts` starts SvelteKit's own client on the real `+page.svelte` files and makes up only the server's answers, so it cannot show the server's HTML, a page before it has started, the hook or the CSP. Test there what a person sees and what is posted, never how a component holds its state.
 
 ## Migrations
 
