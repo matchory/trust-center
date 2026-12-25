@@ -1,5 +1,6 @@
 import { m } from '#lib/paraglide/messages.js';
 import { z } from 'zod';
+import type { SubjectKind } from '../../../admin/audit-subject';
 import { recordEvent } from '../../audit';
 import type { Db } from '../../db';
 import { actorToAudit, defineOperation, requireStaffId, type OpContext } from '../define';
@@ -13,7 +14,7 @@ interface Review<T extends Versioned, O extends z.ZodType> {
 	noun: string;
 	table: T;
 	/** Permanent: the audit action is `<subjectType>.reviewed`. */
-	subjectType: string;
+	subjectType: SubjectKind;
 	output: O;
 	label: (ctx: OpContext, row: T['$inferSelect']) => string | Promise<string>;
 	item: (inputs: { label: string }, options: { locale: Locale }) => string;

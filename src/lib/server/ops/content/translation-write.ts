@@ -4,6 +4,7 @@ import { translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import type { Db } from '../../db';
 import { actorToAudit, defineOperation, type OpContext, type Role } from '../define';
+import type { SubjectKind } from '../../../admin/audit-subject';
 import type { ReviewType } from '../review';
 import type { Locale } from '../sentences';
 import {
@@ -25,7 +26,7 @@ export interface Translated<T extends Versioned, O extends z.ZodType> extends Tr
 	role: Role;
 	/** Permanent: the audit actions are `<action>.translation.updated` and `.translation_removed`. */
 	action: string;
-	subjectType: string;
+	subjectType: SubjectKind;
 	output: O;
 	published: (ctx: OpContext, row: T['$inferSelect']) => boolean | Promise<boolean>;
 	label: (ctx: OpContext, row: T['$inferSelect']) => string | Promise<string>;
