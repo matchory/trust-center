@@ -1227,6 +1227,7 @@
 		}
 	],
 	"admin_overview_item_expiring": "A grant for {name} expires on {date}.",
+	"admin_overview_item_job": "The background job {job} has been failing since {date}. The server log says why.",
 	"admin_overview_item_mail_off": "No email is sent, because SMTP_URL is not set. Requesters cannot confirm a request or open an invitation.",
 	"admin_overview_item_sink": "Audit-log entries since {date} have not reached the archive.",
 	"admin_overview_portal": "Portal status",

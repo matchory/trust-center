@@ -26,6 +26,7 @@ describe('attentionItems', () => {
 			content: [],
 			reviews: [],
 			mailOff: false,
+			jobs: [],
 			pending: []
 		});
 
@@ -41,6 +42,7 @@ describe('attentionItems', () => {
 			content: [],
 			reviews: [],
 			mailOff: false,
+			jobs: [],
 			pending: []
 		});
 
@@ -60,6 +62,7 @@ describe('attentionItems', () => {
 			content: [],
 			reviews: [],
 			mailOff: false,
+			jobs: [],
 			pending: []
 		});
 
@@ -75,10 +78,29 @@ describe('attentionItems', () => {
 			content: [],
 			reviews: [],
 			mailOff: true,
+			jobs: [],
 			pending: []
 		});
 
 		expect(items).toEqual([{ kind: 'mail-off', severity: 'warn', href: null }]);
+	});
+
+	it('names each background job whose last run failed', () => {
+		const since = new Date('2026-09-01T00:00:00Z');
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			content: [],
+			reviews: [],
+			mailOff: false,
+			jobs: [{ name: 'mail:drain', since }],
+			pending: []
+		});
+
+		expect(items).toEqual([
+			{ kind: 'job-failing', severity: 'danger', job: 'mail:drain', since, href: null }
+		]);
 	});
 
 	it.each([
@@ -97,6 +119,7 @@ describe('attentionItems', () => {
 				})),
 				backlog: null,
 				mailOff: false,
+				jobs: [],
 				pending: []
 			});
 
@@ -115,6 +138,7 @@ describe('attentionItems', () => {
 			reviews: [],
 			backlog: null,
 			mailOff: false,
+			jobs: [],
 			pending: []
 		});
 
@@ -129,6 +153,7 @@ describe('attentionItems', () => {
 			content: [],
 			reviews: [],
 			mailOff: false,
+			jobs: [],
 			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]
 		});
 
