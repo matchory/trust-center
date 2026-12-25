@@ -476,6 +476,10 @@ function syslogSettings(
 	};
 }
 
+export function settingNames(): string[] {
+	return Object.keys(buildSchema([]).shape);
+}
+
 export function parseConfig(
 	env: Record<string, string | undefined>,
 	compiledLocales: readonly string[],
