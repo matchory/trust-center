@@ -450,8 +450,8 @@ has seen. After a move that the command reports as needing no rebuild, nothing
 was lost and cursors stay valid.
 
 The audit log is append-only at the database level: `DELETE`, `TRUNCATE`, and
-any `UPDATE` other than clearing `ip`, `ua`, and `actor_id` are refused by
-triggers. A restore that expects to prune it will fail.
+any `UPDATE` other than clearing `ip`, `ua`, `actor_id` and the subject of an
+event about a requester or their acceptance are refused by triggers. A restore that expects to prune it will fail.
 
 ## 7. Upgrading
 
@@ -1228,8 +1228,8 @@ address — can be erased from `/admin/requesters/{id}`. Purging is immediate an
 **If you have enabled the audit log sink (`AUDIT_SINK_ENABLED`), read this
 before you tell anyone their data is gone.** Audit events shipped to the sink
 before the purge are already in your object storage, carrying the IP address,
-user agent and actor id this clears. The purge does reach the sink: each
-pseudonymized row ships again with those columns nulled, so the sink ends up
+user agent, actor id and subject id this clears. The purge does reach the sink:
+each pseudonymized row ships again with those columns nulled, so the sink ends up
 holding both the original and the corrected copy. Removing the original is a
 deletion in your bucket, and whether you can perform it depends on the lock mode
 you chose — under the recommended governance mode you can, under compliance mode
@@ -1245,6 +1245,9 @@ nobody can until the retention period expires. See
   to them, and the payload of every one of those notifications. A notification
   still waiting to go out is stopped.
 - Their actor id, IP address, and user agent from every audit event they caused.
+- Their id, and the id of every agreement acceptance of theirs, from every audit
+  event about them, whoever caused it. The acceptance record itself is kept (see
+  below) and names them, so its id would lead back to them.
 - The purpose they wrote on each of their requests, and the text of every
   question staff asked about one.
 - Their place in the queue: a request nobody has decided is closed. No mail is
@@ -1256,9 +1259,14 @@ nobody can until the retention period expires. See
 
 - **The audit events themselves.** They are pseudonymized, not deleted: the
   record that a document was downloaded at a particular moment survives, without
-  the record of who downloaded it. This is the only operation anywhere in this
-  product that modifies `audit_event`, and it is column-scoped to those three
-  identifiers — a database trigger refuses every DELETE regardless.
+  the record of who downloaded it. Only an erasure modifies `audit_event`: this
+  purge, and the sweep of requests nobody confirmed. Both are column-scoped to
+  the identifiers above — a database trigger refuses every other change, and
+  every DELETE.
+- **The company's domain on the events of their requests and invitations.** The
+  audit log treats it as company data: it says which company asked, not who. If
+  you give access to people whose domain is their own name, weigh that before you
+  promise them otherwise.
 - **The `requester` row itself**, blanked. Their grants and requests reference
   it, and dropping the row would take that history with it.
 - **Their grants and requests**, which continue to show what was asked for and
@@ -1280,8 +1288,26 @@ sign in, so the grants are unreachable, but revoke them explicitly from
 `/admin/grants` if your retention policy calls for it.
 
 The purge writes its own audit event, `requester.purged`, naming the staff
-member who performed it and how many events were pseudonymized. That event is
-about the operator, not the erased person, and it survives.
+member who performed it and how many events were pseudonymized. It does not say
+who was erased; the blanked `requester` row holds the time of its erasure.
+
+**What can still be connected afterwards**
+
+- **The events of one access request, or of one grant.** They keep that
+  request's or grant's id, so that the log still shows who approved what. The
+  log alone does not say whose request it was, and the request's row no longer
+  does either.
+- **Through the database, a request or grant to the person's other requests, and
+  to an agreement they accepted.** Those rows still reference the same blanked
+  `requester` row. Somebody with access to the database can go from a request to
+  the acceptance record, which keeps the name; where the person accepted no
+  agreement, the path ends at the blanked row.
+- **Events written in the same moment.** Events of one HTTP request share a time
+  and, with telemetry on, a `request_id`. The requests a purge closes are
+  recorded together with it.
+- **A watermarked copy to its download.** A `document.downloaded` event keeps the
+  random id stamped into the file, so a copy that turns up can be traced to its
+  download. The copy itself names its recipient.
 
 ## 11. Telemetry
 
@@ -1421,6 +1447,9 @@ format. A real `access_request.pending` body:
 `seq` is a **string**, not a number. It is a 64-bit integer and a consumer
 parsing it as a JSON number loses precision above 2^53 — which matters,
 because `seq` is what lets you detect that you missed something.
+
+`subject` is `null` for an event that has none, and for an event about a person
+whose data was erased before the event was sent.
 
 **`teams`** — an Adaptive Card in the envelope the Teams **Workflows** (Power
 Automate) trigger expects. Office 365 Connectors are retired, so this is not a
@@ -1607,7 +1636,7 @@ record of record either way — nothing is lost, only un-notified.
 ### The boundary this stops at
 
 An event that leaves this application has left the reach of its erasure
-mechanism. `purgeRequester` clears personal data from this database and from
+mechanism, the ids in `subject` and `actor` included. `purgeRequester` clears personal data from this database and from
 mail queued but not yet sent; it cannot reach an n8n execution history, a Teams
 channel, or a CRM record that an earlier delivery caused to be written. Those
 are your systems, on your subprocessor list, and your Art. 17 obligation
@@ -1704,7 +1733,7 @@ because you cannot undo the choice for objects already written.
 enabled, that is a statement about this database and not about your bucket.
 
 Audit events shipped **before** a purge are in the bucket carrying the IP
-address, user agent and actor id the purge cleared. The purge does reach the
+address, user agent, actor id and subject id the purge cleared. The purge does reach the
 sink: in the same transaction, each row it clears is placed at the end of what
 the sink reads, and is shipped again with those columns nulled, so the bucket ends up holding both the original and
 the corrected copy, the corrected one under the later cursor. Removing the
@@ -2248,6 +2277,12 @@ identity provider's SCIM client (§15). A `service` event was caused by a servic
 principal, an integration registered in the console and calling `/api/v2`. The
 actor's id is not served, as no actor's is; in the ledger it is that principal's
 `service_principal.id`, and the credential it signed in with is kept beside it.
+`subjectId` can be `null` although `subjectType` is set: an erasure clears it on
+the events about a requester and their acceptances (§10). An event you fetched
+before the erasure still carries the id. A requester's id is a random value, but
+as long as they are not erased it stands for one person, so treat it, and what
+you store under it, as personal data. Company domains in `meta` are company data.
+
 The principal's id does appear as `subjectId` on the events whose subject it
 is: the `service_principal.*` events and a principal's `api_v2.call_refused`.
 It is an integration's id, not a person's, so it is not personal data.

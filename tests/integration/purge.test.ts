@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { recordEvent } from '../../src/lib/server/audit';
+import { recordEvent, recordEvents } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
 import {
 	accessRequest,
@@ -167,10 +167,14 @@ describe('purgeRequester', () => {
 		await recordEvent(db, {
 			action: 'access_grant.revoked',
 			actor: { type: 'staff', id: staffUserId },
-			subjectType: 'requester',
-			subjectId: id,
+			subjectType: 'access_request',
+			subjectId: request!.id,
 			ip: '198.51.100.7'
 		});
+		const [signIn] = await db
+			.select({ id: auditEvent.id })
+			.from(auditEvent)
+			.where(eq(auditEvent.subjectId, id));
 
 		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
 
@@ -180,12 +184,17 @@ describe('purgeRequester', () => {
 				.from(auditEvent)
 				.where(eq(auditEvent.subjectId, subjectId));
 
-		const mine = [...(await about(id)), ...(await about(request!.id))];
+		const mine = [
+			...(await about(request!.id)),
+			...(await db
+				.select({ action: auditEvent.action, ip: auditEvent.ip, ua: auditEvent.ua })
+				.from(auditEvent)
+				.where(eq(auditEvent.id, signIn!.id)))
+		];
 		const cleared = mine.filter((row) => row.action !== 'access_grant.revoked');
 		expect(cleared.map((row) => row.action).sort()).toEqual([
 			'access_request.closed',
 			'access_request.submitted',
-			'requester.purged',
 			'requester.sign_in_requested'
 		]);
 		for (const row of cleared) {
@@ -271,7 +280,7 @@ describe('purgeRequester', () => {
 		expect(await db.$count(outboundEmail)).toBe(mails);
 	});
 
-	it('writes its own audit event, as spec §10 requires', async () => {
+	it('records who erased and how much, and not whom', async () => {
 		const { id } = await person();
 
 		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
@@ -279,10 +288,18 @@ describe('purgeRequester', () => {
 		const events = await db
 			.select()
 			.from(auditEvent)
-			.where(and(eq(auditEvent.action, 'requester.purged'), eq(auditEvent.subjectId, id)));
+			.where(eq(auditEvent.action, 'requester.purged'))
+			.orderBy(desc(auditEvent.seq))
+			.limit(1);
 
-		expect(events).toHaveLength(1);
-		expect(events[0]!.actorId).toBe(staffUserId);
+		expect(events).toMatchObject([
+			{
+				actorId: staffUserId,
+				subjectType: 'requester',
+				subjectId: null,
+				meta: { eventsPseudonymized: 0 }
+			}
+		]);
 	});
 
 	it('revokes every session and clears queued mail', async () => {
@@ -466,6 +483,7 @@ describe('purging a signatory', () => {
 			...storage,
 			delete: () => Promise.reject(new Error('store unavailable'))
 		};
+		const purges = await db.$count(auditEvent, eq(auditEvent.action, 'requester.purged'));
 		await expect(
 			purgeRequester(db, { requesterId, staffUserId, ip: null, storage: failing })
 		).rejects.toThrow('store unavailable');
@@ -474,14 +492,72 @@ describe('purging a signatory', () => {
 		expect(kept?.recordPdfKey).toBe(recordKey);
 		const [person] = await db.select().from(requester).where(eq(requester.id, requesterId));
 		expect(person?.purgedAt).toBeNull();
-		const purged = await db
-			.select()
-			.from(auditEvent)
-			.where(and(eq(auditEvent.action, 'requester.purged'), eq(auditEvent.subjectId, requesterId)));
-		expect(purged).toHaveLength(0);
+		expect(await db.$count(auditEvent, eq(auditEvent.action, 'requester.purged'))).toBe(purges);
 
 		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
 		expect(await storage.stat(recordKey)).toBeNull();
+	});
+
+	it('leaves nothing in the log that leads to the person, and keeps what staff did', async () => {
+		const own = { type: 'requester', id: requesterId } as const;
+		const staff = { type: 'staff', id: staffUserId } as const;
+		const client = { type: 'service', id: randomUUID() } as const;
+		const aboutThem = { subjectType: 'requester', subjectId: requesterId };
+		const acceptance = { subjectType: 'nda_acceptance', subjectId: acceptanceId };
+		const file = { subjectType: 'document_file', subjectId: randomUUID() };
+		const grant = { subjectType: 'access_grant', subjectId: randomUUID() };
+		const theirs = { type: 'requester', id: colleagueId } as const;
+
+		await recordEvents(db, [
+			{ action: 'requester.sign_in_requested', actor: { type: 'system', id: null }, ...aboutThem },
+			{ action: 'requester.signed_in', actor: own, ...aboutThem },
+			{ action: 'requester.signed_out', actor: own, ...aboutThem },
+			{ action: 'nda_acceptance.recorded', actor: own, ...acceptance },
+			{ action: 'nda_record.downloaded', actor: own, ...acceptance },
+			{ action: 'document.downloaded', actor: own, ...file },
+			{ action: 'access_grant.revoked', actor: staff, ip: '198.51.100.7', ...grant },
+			{ action: 'test.staff_about_requester', actor: staff, ip: '198.51.100.7', ...aboutThem },
+			{ action: 'test.client_about_requester', actor: client, ip: '198.51.100.8', ...aboutThem },
+			{
+				action: 'requester.signed_in',
+				actor: theirs,
+				subjectType: 'requester',
+				subjectId: colleagueId
+			}
+		]);
+
+		const { eventsPseudonymized } = await purgeRequester(db, {
+			requesterId,
+			staffUserId,
+			ip: null,
+			storage
+		});
+		expect(eventsPseudonymized).toBe(8);
+
+		for (const id of [requesterId, acceptanceId]) {
+			const naming = await db.execute(
+				sql`SELECT action FROM audit_event WHERE audit_event::text LIKE ${`%${id}%`}`
+			);
+			expect([...naming]).toEqual([]);
+		}
+		expect(
+			await db
+				.select({ actorId: auditEvent.actorId, ip: auditEvent.ip, subject: auditEvent.subjectType })
+				.from(auditEvent)
+				.where(like(auditEvent.action, 'test.%_about_requester'))
+				.orderBy(auditEvent.seq)
+		).toEqual([
+			{ actorId: staffUserId, ip: '198.51.100.7', subject: 'requester' },
+			{ actorId: client.id, ip: '198.51.100.8', subject: 'requester' }
+		]);
+		expect(await db.$count(auditEvent, eq(auditEvent.subjectId, file.subjectId))).toBe(1);
+		expect(await db.$count(auditEvent, eq(auditEvent.subjectId, grant.subjectId))).toBe(1);
+		expect(
+			await db.$count(
+				auditEvent,
+				and(eq(auditEvent.actorId, colleagueId), eq(auditEvent.subjectId, colleagueId))
+			)
+		).toBe(1);
 	});
 
 	it('leaves the acceptance identity fields intact', async () => {

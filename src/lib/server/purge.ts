@@ -32,20 +32,27 @@ export async function purgeRequester(
 			.where(eq(requester.id, input.requesterId))
 			.for('update');
 
-		// The `system` rows are what this person did unverified. A staff row's address is the
-		// operator's.
+		// The `system` rows are what this person did unverified. Any other actor is not them, and keeps
+		// its id and address. An acceptance keeps the person's name, so its id leads to them.
 		const pseudonymized = await tx.execute<{ id: string }>(sql`
 			UPDATE audit_event
-			SET actor_id = NULL, ip = NULL, ua = NULL
+			SET actor_id = CASE WHEN actor_type NOT IN ('requester', 'system') THEN actor_id END,
+				ip = CASE WHEN actor_type NOT IN ('requester', 'system') THEN ip END,
+				ua = CASE WHEN actor_type NOT IN ('requester', 'system') THEN ua END,
+				subject_id = CASE
+					WHEN subject_type IN ('requester', 'nda_acceptance') THEN NULL
+					ELSE subject_id
+				END
 			WHERE (actor_type = 'requester' AND actor_id = ${input.requesterId})
+				OR (subject_type = 'requester' AND subject_id = ${input.requesterId})
 				OR (
-					actor_type = 'system' AND (
-						(subject_type = 'requester' AND subject_id = ${input.requesterId})
-						OR (
-							subject_type = 'access_request' AND subject_id IN (
-								SELECT id::text FROM access_request WHERE requester_id = ${input.requesterId}
-							)
-						)
+					subject_type = 'nda_acceptance' AND subject_id IN (
+						SELECT id::text FROM nda_acceptance WHERE requester_id = ${input.requesterId}
+					)
+				)
+				OR (
+					actor_type = 'system' AND subject_type = 'access_request' AND subject_id IN (
+						SELECT id::text FROM access_request WHERE requester_id = ${input.requesterId}
 					)
 				)
 			RETURNING id
@@ -128,8 +135,8 @@ export async function purgeRequester(
 		await recordEvent(tx, {
 			action: 'requester.purged',
 			actor: { type: 'staff', id: input.staffUserId },
+			// Without the id, which would lead back to the person.
 			subjectType: 'requester',
-			subjectId: input.requesterId,
 			ip: input.ip ?? undefined,
 			meta: { eventsPseudonymized: pseudonymized.length }
 		});

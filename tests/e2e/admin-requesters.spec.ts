@@ -63,6 +63,6 @@ test('an operator purges a requester and the record shows it', async ({ page }) 
 	expect(await db.select().from(auditEvent).where(eq(auditEvent.actorId, person.id))).toHaveLength(
 		0
 	);
-	const purgeEvents = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, person.id));
-	expect(purgeEvents.map((row) => row.action)).toContain('requester.purged');
+	expect(await db.$count(auditEvent, eq(auditEvent.subjectId, person.id))).toBe(0);
+	expect(await db.$count(auditEvent, eq(auditEvent.action, 'requester.purged'))).toBeGreaterThan(0);
 });
