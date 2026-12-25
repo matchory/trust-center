@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { m } from '#lib/paraglide/messages.js';
+import type { Word } from '../sentences';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction } from '../../admin/actions';
@@ -28,6 +29,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	notRemovable,
+	changedAmong,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -58,6 +60,7 @@ import {
 	reviewOutput,
 	reviewWords,
 	withIsoDates,
+	type SettingOf,
 	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
@@ -225,20 +228,23 @@ export const createSubprocessorOp = defineOperation({
 
 const toDate = (value: string | null) => (value ? new Date(value) : null);
 
-const UPDATE_COMPARED = [
-	'slug',
-	'name',
-	'legalEntity',
-	'country',
-	'region',
-	'domain',
-	'hostingProvider',
-	'dpaUrl',
-	'startedAt',
-	'endedAt',
-	'ownerStaffId',
-	'reviewIntervalDays'
-] as const;
+const updateInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt,
+	slug: slugField,
+	name: textField(SHORT_TEXT_MAX).trim().min(1),
+	legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
+	country,
+	region: textField(SHORT_TEXT_MAX).trim().min(1),
+	domain: domainField,
+	published: z.boolean(),
+	hostingProvider: optionalText(SHORT_TEXT_MAX),
+	dpaUrl: webAddress,
+	startedAt: optionalDate,
+	endedAt: optionalDate,
+	...reviewInput
+});
+type Update = z.infer<typeof updateInput>;
 
 const REVIEWED = {
 	slug: m.pending_field_slug,
@@ -252,7 +258,10 @@ const REVIEWED = {
 	startedAt: m.pending_field_start_date,
 	endedAt: m.pending_field_end_date
 } as const;
-const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } satisfies Record<
+	SettingOf<Update, 'published'>,
+	Word
+>;
 
 export const updateSubprocessorOp = defineOperation({
 	name: 'subprocessors.update',
@@ -264,22 +273,7 @@ export const updateSubprocessorOp = defineOperation({
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: { subprocessor_owner_staff_id_staff_user_id_fk: 'ownerStaffId' },
-	input: z.object({
-		id: z.string().uuid(),
-		expectedUpdatedAt,
-		slug: slugField,
-		name: textField(SHORT_TEXT_MAX).trim().min(1),
-		legalEntity: textField(SHORT_TEXT_MAX).trim().min(1),
-		country,
-		region: textField(SHORT_TEXT_MAX).trim().min(1),
-		domain: domainField,
-		published: z.boolean(),
-		hostingProvider: optionalText(SHORT_TEXT_MAX),
-		dpaUrl: webAddress,
-		startedAt: optionalDate,
-		endedAt: optionalDate,
-		...reviewInput
-	}),
+	input: updateInput,
 	output: subprocessorAdmin,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
@@ -324,10 +318,10 @@ export const updateSubprocessorOp = defineOperation({
 		const publishing = input.published !== current.published;
 		const ending = current.published && input.endedAt !== current.endedAt;
 		if (!publishing && !ending) return 'allowed';
-		const others = UPDATE_COMPARED.filter((key) => publishing || key !== 'endedAt');
-		if (others.some((key) => input[key] !== current[key])) {
+		const field = publishing ? 'published' : 'endedAt';
+		if (changedAmong(DESCRIBED, input, current).some((key) => key !== field)) {
 			throw new OpError('invalid', {
-				field: publishing ? 'published' : 'endedAt',
+				field,
 				detail: publishing
 					? 'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
 					: 'an end date on a published subprocessor must change nothing else; save the other changes first, then ask for the end date alone'
@@ -380,7 +374,7 @@ export const updateSubprocessorOp = defineOperation({
 			endedAt: toDate(input.endedAt),
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
-		};
+		} satisfies Record<SettingOf<Update>, unknown>;
 		if (keepsAll(meta, row)) return adminShape(ctx.db, input.id);
 		await updateSubprocessor(ctx.db, input.id, meta);
 		await recordEvent(ctx.db, {

@@ -440,11 +440,14 @@ export type SettingOf<I, Apart extends keyof I = never> = Exclude<
 	'id' | 'expectedUpdatedAt' | Apart
 >;
 
+export const keysOf = <K extends PropertyKey>(fields: Record<K, unknown>) =>
+	Object.keys(fields) as K[];
+
 export const changedAmong = <I extends object, C extends object, K extends keyof I & keyof C>(
 	fields: Record<K, unknown>,
 	input: I,
 	current: C
-): K[] => (Object.keys(fields) as K[]).filter((key) => !sameValue(input[key], current[key]));
+): K[] => keysOf(fields).filter((key) => !sameValue(input[key], current[key]));
 
 /** Whether a save would leave every one of these settings as the row has it. */
 export const keepsAll = <C extends object>(values: { [K in keyof C]?: C[K] }, row: C): boolean =>
