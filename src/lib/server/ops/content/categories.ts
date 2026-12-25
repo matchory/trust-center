@@ -176,7 +176,7 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. ${notRemovable(kind.plural)} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
+		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged${kind.description ? ', and so is a description; one sent empty is removed' : ''}. ${notRemovable(kind.plural)} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',

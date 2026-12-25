@@ -353,7 +353,7 @@ export const setControlTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'controls.set_translations',
 	title: 'Set control translations',
-	summary: `Write a control's title (required) and description per locale. A locale left out is unchanged. ${notRemovable('controls')} When an admin has put controls under review, a change to a published one waits for your person.`,
+	summary: `Write a control's title (required) and description (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('controls')} When an admin has put controls under review, a change to a published one waits for your person.`,
 	review: 'controls',
 	write: writeTranslations
 });

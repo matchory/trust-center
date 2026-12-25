@@ -422,7 +422,7 @@ export const setDocumentTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'documents.set_translations',
 	title: 'Set document translations',
-	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. ${notRemovable('documents')} When an admin has put documents under review, a change to a published one waits for your person.`,
+	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('documents')} When an admin has put documents under review, a change to a published one waits for your person.`,
 	review: 'documents',
 	write: writeTranslations
 });

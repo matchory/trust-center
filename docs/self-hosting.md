@@ -2803,7 +2803,8 @@ library and report gaps, and no other tool is offered to it.
   before asking.
 - **A translation is removed on purpose, never by emptying it.** A language
   left out of a call is unchanged. So is one sent with the text it already has:
-  nothing is recorded, no date moves, and under review nothing waits. One that has a translation and is sent with
+  nothing is recorded, no date moves, and under review nothing waits. An
+  optional text left out keeps its value, and one sent empty is removed. One that has a translation and is sent with
   its required texts empty is refused (reason `not_removable`), for agents,
   API clients and the console alike. Removing one is a call of its own,
   `<type>.delete_translation` with the language, and a button on the language's

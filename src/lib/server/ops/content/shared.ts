@@ -134,6 +134,17 @@ export function readTranslationInput(
 	if (unknown) {
 		throw new OpError('invalid', { locale: unknown, detail: `locale ${unknown} is not enabled` });
 	}
+	const fields = [...opts.required, ...(opts.optional ?? [])];
+	for (const [locale, texts] of Object.entries(translations)) {
+		const field = Object.keys(texts).find((key) => !fields.includes(key));
+		if (field) {
+			throw new OpError('invalid', {
+				field,
+				locale,
+				detail: `no such text; the texts are ${fields.join(', ')}`
+			});
+		}
+	}
 
 	const result = pickTranslations(
 		(locale, field) => translations[locale]?.[field] ?? null,
@@ -186,6 +197,9 @@ export async function readTranslationChange<T extends Versioned>(
 	const values = readTranslationInput(input.translations, fields, [...stored.keys()]);
 	const changed = [...values].filter(([locale, entry]) => {
 		const was = stored.get(locale);
+		for (const field of fields.optional ?? []) {
+			if (input.translations[locale]![field] === undefined) entry[field] = was?.[field] ?? null;
+		}
 		return !was || Object.entries(entry).some(([field, text]) => !sameText(was[field], text));
 	});
 	return { row, changed: new Map(changed) };

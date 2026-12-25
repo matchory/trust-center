@@ -567,3 +567,68 @@ it('an agreement text sent again moves no date and records nothing', async () =>
 		{ meta: { locales: ['en'] } }
 	]);
 });
+
+describe.each(KINDS.filter((kind) => kind.optional))('$plural $write field by field', (kind) => {
+	const optional = kind.optional!;
+	const written = async (id: string) =>
+		JSON.stringify(
+			kind.write === 'update'
+				? ((await run(`${kind.plural}.list`, inConsole(), {})) as unknown as Row[]).find(
+						(row) => row.id === id
+					)
+				: await run(`${kind.plural}.get`, inConsole(), { id })
+		);
+	const write = (item: Row, texts: Texts) =>
+		run(`${kind.plural}.${kind.write}`, agent(), {
+			id: item.id,
+			expectedUpdatedAt: item.updatedAt,
+			translations: { de: texts }
+		});
+
+	it('leaves an optional text it does not send, and removes one sent empty', async () => {
+		const item = await make(kind.plural);
+		const filled = await write(item, { ...kind.required, [optional]: 'Optional text' });
+		const [first] = Object.keys(kind.required);
+		const renamed = await write(filled, { ...kind.required, [first!]: 'Renamed' });
+		expect(await written(item.id)).toContain('Renamed');
+		expect(await written(item.id)).toContain('Optional text');
+
+		await write(renamed, { ...kind.required, [first!]: 'Renamed', [optional]: '' });
+		expect(await written(item.id)).toContain('Renamed');
+		expect(await written(item.id)).not.toContain('Optional text');
+	});
+
+	it('is cleared by the console’s editor, which posts it empty', async () => {
+		const editors: Record<string, () => Promise<{ actions: object }>> = {
+			controls: () => import('../../src/routes/(admin)/admin/controls/[id=uuid]/+page.server'),
+			documents: () => import('../../src/routes/(admin)/admin/documents/[id=uuid]/+page.server'),
+			agreements: () => import('../../src/routes/(admin)/admin/agreements/[id=uuid]/+page.server'),
+			control_groups: () =>
+				import('../../src/routes/(admin)/admin/controls/groups/[id=uuid]/+page.server')
+		};
+		const item = await make(kind.plural);
+		const filled = await write(item, { ...kind.required, [optional]: 'Optional text' });
+		const { actions } = (await editors[kind.plural]!()) as {
+			actions: { save: (event: unknown) => Promise<unknown> };
+		};
+		const form = new FormData();
+		form.set('expectedUpdatedAt', filled.updatedAt);
+		form.append('_changed', `${optional}.de`);
+		for (const [field, text] of Object.entries(kind.required)) form.set(`${field}.de`, text);
+		form.set(`${optional}.de`, '');
+		const event = fakeRequestEvent({
+			params: { id: item.id },
+			locals: { staff: { id: staffId }, locale: 'de' } as never
+		});
+		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+		await actions.save({ ...event, request });
+		expect(await written(item.id)).not.toContain('Optional text');
+	});
+
+	it('refuses a field the type does not have', async () => {
+		const item = await make(kind.plural);
+		expect(
+			await refusal(kind, item, agent(), { de: { ...kind.required, unheardOf: 'Text' } })
+		).toMatchObject({ code: 'invalid', field: 'unheardOf', locale: 'de' });
+	});
+});
