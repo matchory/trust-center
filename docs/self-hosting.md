@@ -2470,6 +2470,23 @@ new sign-in. See *Groups and roles* below.
 - **It is optional.** A deployment that never sets it up signs in exactly as it
   did before.
 
+### Ending a colleague's access without SCIM
+
+Without SCIM, the console learns that somebody left only when they next sign in,
+and a session lasts up to `SESSION_TTL_HOURS`. **Settings → Sign-in** lists
+everyone with an open session or a connected agent, and an administrator can end
+that access there:
+
+1. Remove the person at your identity provider first. The console cannot stop
+   them from signing in again; only the provider can.
+2. Choose **End access** beside their name. Every session they hold is revoked and
+   their agents are disconnected, at once. An agent can connect for them again
+   only after an administrator allows it on the Agents page.
+
+The audit log records `staff.access_ended` with the administrator who did it. API
+clients and SCIM secrets belong to the installation and not to a person: if they
+had seen a secret, replace it.
+
 ### How a SCIM user is matched to a staff member
 
 By SCIM's `userName`, against the `OIDC_USERNAME_CLAIM` claim

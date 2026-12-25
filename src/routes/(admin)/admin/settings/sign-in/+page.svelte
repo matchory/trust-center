@@ -7,6 +7,7 @@
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
+	import { staffRoleLabel } from '#lib/admin/words.ts';
 	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -115,6 +116,48 @@
 				{data.scimDecides ? m.admin_idp_roles_scim() : m.admin_idp_roles_scim_waiting()}
 			</p>
 		{/if}
+	</Panel>
+
+	<Panel title={m.admin_signed_in_title()} description={m.admin_signed_in_hint()}>
+		<ul class="grid gap-3">
+			{#each data.people as person (person.id)}
+				<li
+					data-testid="signed-in-{person.id}"
+					class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
+				>
+					<div class="grid min-w-0">
+						<span class="font-medium">{person.name}</span>
+						<span class="wrap-anywhere text-ink-muted">{person.email}</span>
+					</div>
+					<span class="text-ink-muted">{staffRoleLabel(person.role)}</span>
+					<span class="text-ink-muted">
+						{person.hasSession
+							? m.admin_signed_in_session()
+							: m.admin_signed_in_no_session()}{person.agents > 0
+							? ` · ${m.admin_signed_in_agents({ count: person.agents })}`
+							: ''}
+					</span>
+					<div class="ml-auto">
+						{#if person.id === data.ownId}
+							<span class="text-ink-muted">{m.admin_signed_in_you()}</span>
+						{:else}
+							<ConfirmAction
+								action="?/endAccess"
+								size="sm"
+								testId="signed-in-end-{person.id}"
+								label={m.admin_signed_in_end()}
+								accessibleLabel={m.admin_signed_in_end_label({ name: person.name })}
+								sentence={m.admin_signed_in_end_confirm()}
+							>
+								{#snippet fields()}
+									<input type="hidden" name="id" value={person.id} />
+								{/snippet}
+							</ConfirmAction>
+						{/if}
+					</div>
+				</li>
+			{/each}
+		</ul>
 	</Panel>
 
 	{#if !data.scimEnabled}

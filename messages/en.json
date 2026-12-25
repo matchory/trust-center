@@ -1922,6 +1922,7 @@
 	"audit_sentence_action_posture_reordered": "{actor} set which statements the home page shows and in which order",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
 	"audit_sentence_role_changed": "{actor} changed the role of {subject}",
+	"audit_sentence_access_ended": "{actor} signed {subject} out everywhere",
 	"audit_sentence_role_removed": "{actor} took {subject} out of the last group that gives a role",
 	"audit_sentence_action_subprocessor_reordered": "{actor} changed the order of the subprocessors",
 	"audit_sentence_activated": "{actor} activated {subject}",
@@ -2921,5 +2922,23 @@
 	"admin_decision_title_hint": "Choose one, then fill in what it needs.",
 	"admin_decision_approve_hint": "Grants the access chosen above",
 	"admin_decision_deny_card_hint": "Closes the request without access",
-	"admin_decision_verdict_required": "Choose a decision first."
+	"admin_decision_verdict_required": "Choose a decision first.",
+	"admin_signed_in_title": "Signed in now",
+	"admin_signed_in_hint": "Everyone with an open session or a connected agent. Without SCIM, access that ends at the identity provider reaches the console only at the next sign-in: end it there first, then here.",
+	"admin_signed_in_session": "Session open",
+	"admin_signed_in_no_session": "No open session",
+	"admin_signed_in_you": "You",
+	"admin_signed_in_end": "End access",
+	"admin_signed_in_end_label": "End access for {name}",
+	"admin_signed_in_end_confirm": "Every open session of this person ends and their agents are disconnected at once. An agent cannot connect for them again until that is allowed again. The person can sign in again as long as the identity provider lets them.",
+	"admin_signed_in_agents": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} agent connected",
+				"countPlural=other": "{count} agents connected"
+			}
+		}
+	]
 }
