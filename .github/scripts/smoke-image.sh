@@ -110,6 +110,23 @@ case "$drawn" in
 	*) echo "the image draws no thumbnail"; exit 1 ;;
 esac
 
+# The thread that stamps downloads is a file of its own in the build, with the image's own packages.
+docker run -i --rm "$image" --input-type=module - <<'JS'
+import { Worker } from 'node:worker_threads';
+const worker = new Worker('./build/server/chunks/pdf-worker.js', { execArgv: [] });
+worker.on('message', ({ ok, message }) => {
+	if (!ok) console.error(message);
+	process.exit(ok ? 0 : 1);
+});
+worker.postMessage({
+	kind: 'draw',
+	fontDir: './assets/fonts',
+	documentTitle: 'Smoke',
+	bodyMd: 'Smoke',
+	layout: { title: 'Smoke' }
+});
+JS
+
 # SIGTERM ends the server by itself. 137 is Docker's SIGKILL once the grace period is over.
 docker stop -t 20 "$app" >/dev/null
 code="$(docker inspect -f '{{.State.ExitCode}}' "$app")"

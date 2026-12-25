@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderRecord, type RecordInput } from '../../src/lib/server/nda/record';
+import { busyShare } from '../helpers/event-loop';
 import { drawnText } from '../helpers/pdf';
 
 const FONT_DIR = './assets/fonts';
@@ -83,6 +84,15 @@ describe('renderRecord', () => {
 		expect(original.typedName).toBe('田中太郎');
 		expect(original.sha256).toBe(SHA256);
 		expect(drawn).toContain(SHA256);
+	});
+
+	it('leaves the event loop free while it draws a long agreement', async () => {
+		const clause = '## Clause\n\nThe receiving party keeps **all** of it *confidential*.\n\n';
+		await renderRecord(input());
+
+		const share = await busyShare(() => renderRecord(input({ bodyMd: clause.repeat(150) })));
+
+		expect(share).toBeLessThan(0.5);
 	});
 
 	it('renders identical bytes for identical input', async () => {

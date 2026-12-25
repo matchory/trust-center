@@ -1,5 +1,5 @@
 import { PDFDocument, type PDFFont } from 'pdf-lib';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseAgreementBody } from '../../src/lib/markdown/subset';
 import { drawnText } from '../helpers/pdf';
 import { embedFace, embedFaces } from '../../src/lib/server/pdf/fonts';
@@ -30,6 +30,18 @@ describe('the agreement layout engine', () => {
 		const { bytes } = await render('word '.repeat(400).trim());
 		const drawn = await drawnText(bytes);
 		expect(drawn.split('\n').every((line) => line.length < 200)).toBe(true);
+	});
+
+	it('measures a word once however often the agreement repeats it', async () => {
+		const pdf = await PDFDocument.create();
+		const faces = await embedFaces(pdf, FONT_DIR);
+		const measured = vi.spyOn(faces.regular, 'widthOfTextAtSize');
+
+		layoutAgreement(pdf, parseAgreementBody('confidential '.repeat(400).trim()), faces, {
+			title: 'Agreement'
+		});
+
+		expect(measured.mock.calls.filter(([text]) => text === 'confidential')).toHaveLength(1);
 	});
 
 	it('draws bold and italic runs mid-paragraph', async () => {

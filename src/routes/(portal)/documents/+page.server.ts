@@ -46,7 +46,6 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 		categories,
 		tiers,
 		active,
-		publicPack: packFiles.length > 0 && packBytes <= BUNDLE_MAX_BYTES,
-		packBusy: url.searchParams.get('pack') === 'busy'
+		publicPack: packFiles.length > 0 && packBytes <= BUNDLE_MAX_BYTES
 	};
 };

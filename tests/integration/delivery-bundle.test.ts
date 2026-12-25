@@ -43,6 +43,19 @@ vi.mock('../../src/lib/server/delivery/serve', async (importOriginal) => {
 	};
 });
 
+const stampFault = vi.hoisted(() => ({ current: null as (() => void) | null }));
+
+vi.mock('../../src/lib/server/pdf/pool', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../src/lib/server/pdf/pool')>();
+	return {
+		...actual,
+		runPdfJob: async (...args: Parameters<typeof actual.runPdfJob>) => {
+			stampFault.current?.();
+			return actual.runPdfJob(...args);
+		}
+	};
+});
+
 let storageDir: string;
 
 beforeAll(async () => {
@@ -448,6 +461,30 @@ describe('bundleReadyDocuments', () => {
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
 	});
 
+	it('fails whole and records nothing when a later file cannot be stamped', async () => {
+		const { PdfWorkerFailed } = await import('../../src/lib/server/pdf/pool');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		let calls = 0;
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		stampFault.current = () => {
+			if (++calls === 2) throw new PdfWorkerFailed('The PDF took over 60000 ms.');
+		};
+		try {
+			await expect(bundle(holder, [first.fileId, second.fileId])).rejects.toBeInstanceOf(
+				PdfWorkerFailed
+			);
+		} finally {
+			stampFault.current = null;
+			logged.mockRestore();
+		}
+		expect(calls).toBe(2);
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
 	it('keeps no event when recording one of them fails', async () => {
 		const { recordDownload } = await vi.importActual<
 			typeof import('../../src/lib/server/delivery/serve')
@@ -559,6 +596,30 @@ describe('heldBody', () => {
 		await expect(reader.read()).rejects.toThrow('not read in time');
 		await reader.cancel().catch(() => {});
 		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('closes what it was reading when the reader gives up, and when the source fails', async () => {
+		const { timedBody } = await import('../../src/lib/server/delivery/slots');
+		const closed = vi.fn();
+		async function* source(fails: boolean) {
+			try {
+				yield Uint8Array.of(1);
+				if (fails) throw new Error('the storage went away');
+				yield Uint8Array.of(2);
+			} finally {
+				closed();
+			}
+		}
+
+		const abandoned = timedBody(source(false), 2).getReader();
+		await abandoned.read();
+		await abandoned.cancel();
+		await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+
+		const broken = timedBody(source(true), 2).getReader();
+		await broken.read();
+		await expect(broken.read()).rejects.toThrow('went away');
+		expect(closed).toHaveBeenCalledTimes(2);
 	});
 
 	it('allows a slow line the time the ceiling needs, and a small archive far less', async () => {
@@ -986,15 +1047,19 @@ describe('GET /access/documents/all', () => {
 	});
 });
 
-describe('bundlePublicDocuments', () => {
+describe('packPublicDocuments', () => {
 	async function pack(fileIds: string[], maxBytes?: number) {
-		const { bundlePublicDocuments } = await import('../../src/lib/server/delivery/bundle');
-		return bundlePublicDocuments(await db(), {
+		const { packPublicDocuments } = await import('../../src/lib/server/delivery/bundle');
+		const result = await packPublicDocuments(await db(), {
 			fileIds,
 			ip: '203.0.113.9',
 			ua: 'pack-test',
 			maxBytes
 		});
+		if (!result) return null;
+		const bytes = new Uint8Array(await new Response(result.body).arrayBuffer());
+		expect(bytes.byteLength).toBe(result.size);
+		return { bytes };
 	}
 
 	it('zips every public file untouched, with one unwatermarked event each', async () => {
@@ -1244,71 +1309,23 @@ describe('POST /documents/pack', () => {
 		expect(await statusOf(get(`${neighbour}::1`))).not.toBe(429);
 	});
 
-	it('holds its slot while the archive is unread, and answers busy meanwhile', async () => {
-		const { claimPublicPackSlot } = await import('../../src/lib/server/delivery/bundle');
+	it('serves everyone else while any number of readers hold theirs unread', async () => {
 		const file = await listedFile(`pack-${randomUUID()}.pdf`);
 
-		const unread = await get();
-		expect(unread.status).toBe(200);
-		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
-		expect(await downloadEvents([file.fileId])).toHaveLength(1);
-
-		await unread.arrayBuffer();
-		const release = claimPublicPackSlot();
-		expect(release).not.toBeNull();
-		release?.();
-	});
-
-	it('frees its slot when the download is abandoned', async () => {
-		await listedFile(`pack-${randomUUID()}.pdf`);
-
-		const abandoned = await get();
-		expect(abandoned.status).toBe(200);
-		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
-
-		await abandoned.body!.cancel();
-		const next = await get();
-		expect(next.status).toBe(200);
-		await next.body!.cancel();
-	});
-
-	it('sends the visitor back to the home page while its own pool is full', async () => {
-		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
-			await import('../../src/lib/server/delivery/bundle');
-		const file = await listedFile(`pack-${randomUUID()}.pdf`);
-
-		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
-		try {
-			await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
-			expect(await downloadEvents([file.fileId])).toHaveLength(0);
-		} finally {
-			for (const release of held) release?.();
-		}
-	});
-	it('leaves the gated bundle its slots while the public pool is full', async () => {
-		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
-			await import('../../src/lib/server/delivery/bundle');
-		const { GET: all } = await import('../../src/routes/(portal)/access/documents/all/+server');
-		const holder = await seedHolder();
-		const first = await seedFile();
-		const second = await seedFile();
-		await grant(holder, [first.documentId, second.documentId]);
-
-		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
-		try {
-			expect(held.every(Boolean)).toBe(true);
-			const response = await all(
-				fakeRequestEvent({
-					params: {},
-					locals: { locale: 'de', requester: holder },
-					clientAddress: await address('download-all:ip')
-				}) as Parameters<typeof all>[0]
-			);
+		const unread = [];
+		for (let reader = 0; reader < 5; reader++) {
+			const response = await get();
 			expect(response.status).toBe(200);
-			await response.body!.cancel();
-		} finally {
-			for (const release of held) release?.();
+			unread.push(response);
 		}
+
+		const response = await get();
+		expect(response.status).toBe(200);
+		const body = new Uint8Array(await response.arrayBuffer());
+		expect(Object.keys(await unzip(body)).length).toBeGreaterThan(0);
+		expect(await downloadEvents([file.fileId])).toHaveLength(6);
+
+		for (const stalled of unread) await stalled.body!.cancel();
 	});
 
 	it('answers 404 without a locale in the path', async () => {

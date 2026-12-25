@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { reportBody } from '../../src/lib/server/analytics/report';
+import { renderReport, reportBody } from '../../src/lib/server/analytics/report';
+import { drawnText } from '../helpers/pdf';
 import type { CompanyDetail } from '../../src/lib/server/analytics';
 import type { Root, RootContent } from 'mdast';
 
@@ -258,5 +259,24 @@ describe('reportBody', () => {
 		const root = parseAgreementBody(render(hostile));
 		const text = flatten(root, []).join('');
 		expect(text).toContain(hostileName);
+	});
+});
+
+describe('renderReport', () => {
+	it('draws the report as a PDF', async () => {
+		const drawn = await drawnText(
+			await renderReport({
+				detail,
+				organization: 'Example Trust GmbH',
+				generatedAt: new Date('2026-02-01T00:00:00Z'),
+				baseUrl: 'https://trust.example.com',
+				fontDir: './assets/fonts',
+				displayStates: new Map()
+			})
+		);
+
+		expect(drawn).toContain('Access report: acme.example');
+		expect(drawn).toContain('Prepared by Example Trust GmbH');
+		expect(drawn).toContain('a@acme.example');
 	});
 });

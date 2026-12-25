@@ -737,6 +737,17 @@ memory to serve once, while 100 pages of the same 25 MB take 0.4 seconds and
 uploaded, so a document already in storage from before you lowered it keeps
 working — re-upload it if you need the new limit applied.
 
+**Two PDFs are worked on at a time.** Each container stamps watermarks and draws
+acceptance records and company reports in two threads beside the one that answers
+requests, so a long document slows no page down. Leave memory for two of the
+largest files at once: two of 19 MB and 1,000 pages took about 700 MB,
+which the process may keep afterwards. They start with the first
+PDF and end after half a minute without one. What asks while both are busy waits
+its turn, acceptance records first. A PDF that takes longer than a minute is
+given up: the download fails and is not recorded as one, and a line with
+`"scope":"delivery"` in the container's log names the file. An acceptance whose
+record cannot be drawn is not recorded either, and can be made again.
+
 **To erase a requester,** see [§10](#10-erasure-requests).
 
 ## 7c. Agreements and the NDA tier
@@ -1078,8 +1089,8 @@ from the documents page; `robots.txt` asks crawlers not to.
 ### Watermarked downloads
 
 A signed-in visitor's single download is read into memory and watermarked for
-them before it is sent. Each container reads and watermarks at most four at a
-time; a fifth request in that moment is answered `503 Service Unavailable` with
+them before it is sent. Each container takes at most four at a time, of which two
+are being stamped and the others wait (§7b); a fifth request in that moment is answered `503 Service Unavailable` with
 `Retry-After: 10`. A place is freed as soon as the watermarked copy exists, so a
 download that is not read never keeps anyone else waiting. It is cut off after
 the time a 1 Mbit/s line needs for it plus half a minute, as an archive is
@@ -1122,13 +1133,11 @@ language or, where there is none, the one in the default language, or else in
 another enabled one. The documents page offers the same file and says when it is
 in another language. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
-person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
-container holds one public archive at a time, in a slot of its own, from the
-moment it is built until its download has finished or run out of the same time
-limit; a visitor who asks meanwhile is sent back to the home page and asked to
-try again shortly. Visitors without an account can therefore never keep a
-signed-in person's "Download all" waiting, and with both kinds at their limit a
-container holds about 1.2 GB for archives. Each address may build ten an hour;
+person attached. The same all-or-nothing rule and 200 MB ceiling apply: every
+file is read through once before the first byte is sent. The archive is then sent
+straight from storage and never held in memory, so any number of visitors can
+download it at a time, and a slow one keeps nobody waiting. A download is cut off
+after the same time limit. Each address may build ten an hour;
 an IPv6 address is counted by its /64 network. The response is `no-store` and
 sets no cookie: every download is recorded, so no cache may answer in its
 place. Only a `POST` builds the archive, so a crawler, a link preview or a
@@ -1349,7 +1358,8 @@ never anywhere you have not configured.
 **What it sends.** One span per HTTP request, named for the matched route; one
 per background job tick and per mail send; two per document download — the
 mediated read out of storage, with the watermarking nested inside it, so a slow
-download tells you whether the time went to storage or to stamping; and one
+download tells you whether the time went to storage or to stamping, and its
+`document.queued_ms` how much of that was waiting for a free thread; and one
 around the migration step at boot, so a deploy that is slow to come up tells you
 whether the migration is the reason. The
 metrics are request duration, job tick duration and outcome, the depth of the
