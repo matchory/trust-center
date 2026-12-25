@@ -27,6 +27,7 @@ describe('attentionItems', () => {
 			reviews: [],
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -43,6 +44,7 @@ describe('attentionItems', () => {
 			reviews: [],
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -63,6 +65,7 @@ describe('attentionItems', () => {
 			reviews: [],
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -79,10 +82,29 @@ describe('attentionItems', () => {
 			reviews: [],
 			mailOff: true,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
 		expect(items).toEqual([{ kind: 'mail-off', severity: 'warn', href: null }]);
+	});
+
+	it('counts mail that was given up on or keeps failing', () => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			content: [],
+			reviews: [],
+			mailOff: false,
+			jobs: [],
+			mail: { failed: 2, retrying: 1 },
+			pending: []
+		});
+
+		expect(items).toEqual([
+			{ kind: 'mail-undelivered', severity: 'danger', count: 3, href: '/admin/attention' }
+		]);
 	});
 
 	it('names each background job whose last run failed', () => {
@@ -95,6 +117,7 @@ describe('attentionItems', () => {
 			reviews: [],
 			mailOff: false,
 			jobs: [{ name: 'mail:drain', since }],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -120,6 +143,7 @@ describe('attentionItems', () => {
 				backlog: null,
 				mailOff: false,
 				jobs: [],
+				mail: { failed: 0, retrying: 0 },
 				pending: []
 			});
 
@@ -139,6 +163,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -154,6 +179,7 @@ describe('attentionItems', () => {
 			reviews: [],
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]
 		});
 
