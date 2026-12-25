@@ -54,6 +54,10 @@ SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. S
 - `src/lib/server/content/answer-library.ts` — library search (`searchLibrary`, behind `answers.search`): which answers fit a questionnaire question, matched by framework mapping, exact question, variant, then full-text, with the answer's state shown and never used to decide.
 - `src/lib/answers/` — answer state (`state.ts`, `state-parts.ts`: review, auto-send approval and the rest, shown as its parts) and `normalizeQuestion`, shared by server and console. `src/lib/server/answers/sheet.ts` reads an uploaded xlsx or csv for `answers.import` and refuses a workbook that inflates past its bounds.
 
+### Module boundaries
+
+The lint rule `local/module-boundaries` (`tools/eslint/module-boundaries.js`) holds which layer may import which at run time: `content`, `access`, `audit`, `db` and `delivery` know nothing of `ops`, `mcp`, `rest`, `admin`, `scim` or `jobs`; nothing in `src/lib` imports a route; browser code takes only types from the server. `tests/unit/module-cycles.test.ts` fails on an import cycle, and counts dynamic imports: break one by moving the shared code to a module below both sides.
+
 ### Lazy singletons
 
 `getConfig()`, `getDb()`, and `getStorage()` are memoised and instantiated on first call. Importing any of these modules must never open a connection or require a configured environment — `vite build` must work with an empty environment. Config is validated once in `hooks.server.ts`'s `init`, which exits the process on failure rather than 500ing every request.
