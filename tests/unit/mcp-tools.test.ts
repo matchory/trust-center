@@ -6,6 +6,15 @@ import { listOperations } from '../../src/lib/server/ops/index';
 describe('MCP_TOOLS', () => {
 	it("the tool names are today's, exactly", () => {
 		expect(Object.values(MCP_TOOLS).sort()).toEqual([
+			'access_groups_change_documents',
+			'access_groups_create',
+			'access_groups_delete',
+			'access_groups_delete_translation',
+			'access_groups_get',
+			'access_groups_list',
+			'access_groups_reorder',
+			'access_groups_set_translations',
+			'access_groups_update',
 			'agreements_create',
 			'agreements_create_version',
 			'agreements_delete_body',

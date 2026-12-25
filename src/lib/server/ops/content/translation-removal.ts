@@ -4,6 +4,7 @@ import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { languageName } from '../../../i18n/locale';
 import { recordEvent } from '../../audit';
+import { deleteTranslation } from '../../content/translated';
 import type { Db } from '../../db';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
@@ -12,20 +13,6 @@ import type { Translated } from './translation-write';
 
 /** Not only the enabled locales: a text can outlive the language it was written in. */
 export const localeField = z.string().regex(/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/);
-
-export async function deleteTranslation(
-	db: Db,
-	owner: PgColumn,
-	id: string,
-	locale: string
-): Promise<boolean> {
-	const table = owner.table as PgTable & { locale: PgColumn };
-	const gone = await db
-		.delete(table)
-		.where(and(eq(owner, id), eq(table.locale, locale)))
-		.returning({ locale: table.locale });
-	return gone.length > 0;
-}
 
 async function requireStored(db: Db, owner: PgColumn, id: string, locale: string) {
 	const table = owner.table as PgTable & { locale: PgColumn };
@@ -56,7 +43,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 	spec: Removal<T, O>
 ) {
 	const locked = async (ctx: OpContext, input: { id: string; expectedUpdatedAt: string }) =>
-		lockCurrent(ctx.db, spec.table, input.id, input.expectedUpdatedAt);
+		lockCurrent(ctx.db, spec.table, input.id, input.expectedUpdatedAt, spec.lock);
 
 	return defineOperation({
 		name: spec.name,

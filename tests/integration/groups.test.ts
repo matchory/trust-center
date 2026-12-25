@@ -17,7 +17,6 @@ import {
 	listGroups,
 	setDocumentGroups,
 	changeGroupMembers,
-	lockGroupVersion,
 	setGroupAgreement,
 	setGroupTranslation
 } from '../../src/lib/server/access/groups';
@@ -192,14 +191,6 @@ describe('access groups', () => {
 			.where(eq(document.id, joins));
 		expect(after!.updatedAt.getTime()).toBeGreaterThan(past.getTime());
 		expect(after!.contentChangedAt).toEqual(past);
-	});
-
-	it('checks the version its editor loaded', async () => {
-		const id = await createGroup(db, { slug: 'versioned', position: 0 }, BY);
-		const loaded = (await getGroup(db, id))!.updatedAt.toISOString();
-		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('ok');
-		await setGroupAgreement(db, id, null);
-		expect(await db.transaction((tx) => lockGroupVersion(tx, id, loaded))).toBe('stale');
 	});
 
 	it('refuses to delete a template a group still names', async () => {

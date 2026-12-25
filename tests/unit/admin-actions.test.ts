@@ -1,26 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TRANSLATION_MAX } from '../../src/lib/bounds';
-import {
-	readTranslations,
-	resolveMetaAction,
-	translationAction,
-	uniqueViolationField
-} from '../../src/lib/server/admin/actions';
-
-describe('resolveMetaAction', () => {
-	it.each([
-		[false, true, 'answer.published'],
-		[true, false, 'answer.withdrawn'],
-		[true, true, 'answer.updated'],
-		[false, false, 'answer.updated']
-	])('live before %s, after %s: %s', (was, is, action) => {
-		expect(resolveMetaAction('answer', was, is)).toBe(action);
-	});
-
-	it('names translation edits distinctly from meta edits', () => {
-		expect(translationAction('document')).toBe('document.translation.updated');
-	});
-});
+import { readTranslations, uniqueViolationField } from '../../src/lib/server/admin/actions';
 
 describe('uniqueViolationField', () => {
 	it('reports a duplicate for the shape Drizzle actually throws', () => {

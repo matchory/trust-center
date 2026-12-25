@@ -64,6 +64,12 @@ export interface StaffAct extends Origin {
 	staffId: string;
 }
 
+/** For what an operation does too, whose actor may be an agent or a client. */
+export type Act = StaffAct | (Origin & { actor: AuditActor });
+
+export const actorOf = (by: Act): AuditActor =>
+	'actor' in by ? by.actor : { type: 'staff', id: by.staffId };
+
 export type AuditEventRow = typeof auditEvent.$inferSelect;
 
 /** The header is the caller's to write, at any length, and a row is never deleted. */

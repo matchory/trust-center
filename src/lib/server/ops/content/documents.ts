@@ -4,7 +4,9 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS, type DocumentTier } from '../../../content-types';
 import { documentGroupIds, setDocumentGroups } from '../../access/groups';
+import { groupList, groupWords, lockGroupsRead, type GroupWords } from '../access/group-words';
 import { recordEvent } from '../../audit';
+import { auditName } from '../../audit/naming';
 import { documentShownIn } from '../../../admin/documents';
 import { getConfig } from '../../config';
 import {
@@ -15,6 +17,7 @@ import {
 	deleteDocumentFile,
 	getDocumentForAdmin,
 	HOME_DOCUMENTS,
+	isGated,
 	listDocumentsForAdmin,
 	reorderDocuments,
 	setDocumentPins,
@@ -22,11 +25,8 @@ import {
 	setDocumentTranslation,
 	updateDocument
 } from '../../content/documents';
-import { groupByKey } from '../../collections';
 import type { Db } from '../../db';
 import {
-	accessGroup,
-	accessGroupTranslation,
 	document,
 	documentCategory,
 	documentCategoryTranslation,
@@ -42,7 +42,6 @@ import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../
 import { OpError } from '../errors';
 import {
 	notRemovable,
-	auditName,
 	changedAmong,
 	changesOf,
 	createSlug,
@@ -51,6 +50,7 @@ import {
 	isReadable,
 	keepsAll,
 	orNoText,
+	ID_LIST_MAX,
 	idListField,
 	lockCurrent,
 	named,
@@ -176,6 +176,8 @@ const TRANSLATED = {
 	optional: ['summary']
 } as const;
 
+const expectedGroups = versionsField(2 * ID_LIST_MAX);
+
 const updateInput = z.object({
 	id: z.string().uuid(),
 	expectedUpdatedAt,
@@ -183,7 +185,8 @@ const updateInput = z.object({
 	categoryId: z.string().uuid(),
 	tier: z.enum(DOCUMENT_TIERS),
 	groupIds: idListField,
-	...reviewInput
+	...reviewInput,
+	expectedGroups
 });
 type Update = z.infer<typeof updateInput>;
 
@@ -192,7 +195,10 @@ const REVIEWED = {
 	categoryId: m.pending_field_category,
 	groupIds: m.pending_field_access_groups
 } as const;
-const DESCRIBED = { ...REVIEWED, ...reviewWords } satisfies Record<SettingOf<Update, 'tier'>, Word>;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } satisfies Record<
+	SettingOf<Update, 'tier' | 'expectedGroups'>,
+	Word
+>;
 
 async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
@@ -228,7 +234,7 @@ export const getDocument = defineOperation({
 	name: 'documents.get',
 	title: 'Get document',
 	summary:
-		'Read one document with its translations, access groups and files (no storage keys), including the updatedAt an update must send back.',
+		'Read one document with its translations, document groups and files (no storage keys), including the updatedAt an update must send back.',
 	role: 'approver',
 	scope: 'content:read',
 	readOnly: true,
@@ -275,42 +281,18 @@ export const createDocumentOp = defineOperation({
 	}
 });
 
-type NamedGroup = { slug: string; names: Record<string, string> };
+const distinctGroups = (groups: readonly GroupWords[]) => [
+	...new Map(groups.map((group) => [group.id, group])).values()
+];
 
-async function groupsNamed(db: Db, ids: readonly string[]): Promise<NamedGroup[]> {
-	if (ids.length === 0) return [];
-	const rows = await db
-		.select({
-			id: accessGroup.id,
-			slug: accessGroup.slug,
-			locale: accessGroupTranslation.locale,
-			name: accessGroupTranslation.name
-		})
-		.from(accessGroup)
-		.leftJoin(accessGroupTranslation, eq(accessGroupTranslation.groupId, accessGroup.id))
-		.where(inArray(accessGroup.id, [...ids]));
-	return [...groupByKey(rows, (row) => row.id).values()].map((texts) => ({
-		slug: texts[0]!.slug,
-		names: Object.fromEntries(
-			texts.flatMap((text) => (text.locale && text.name ? [[text.locale, text.name]] : []))
-		)
-	}));
-}
-
-const groupList = (groups: readonly NamedGroup[], locale: Locale) =>
-	groups
-		.map((group) => named(group.names, locale, group.slug))
-		.sort((a, b) => a.localeCompare(b, locale))
-		.join(', ') || m.pending_groups_none({}, { locale });
-
-const withGroups = (change: string, groups: readonly NamedGroup[], locale: Locale) =>
+const withGroups = (change: string, groups: readonly GroupWords[], locale: Locale) =>
 	m.pending_document_with_groups({ change, groups: groupList(groups, locale) }, { locale });
 
 export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier, access groups (the full list; one left out is removed), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else; so does a move between categories whose names are readable in different languages. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
+		"Change a document's slug, category, tier, document groups (the full list; one left out is removed; expectedGroups, if sent, is the updatedAt of the groups the change names, which access_groups.get gives an admin, and a call made after one changed is a conflict), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the document groups of one that is not public, waits for your person to confirm it and must change nothing else; so does a move between categories whose names are readable in different languages. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -324,6 +306,7 @@ export const updateDocumentOp = defineOperation({
 	output: documentAdmin,
 	// On a published document, tier and groups decide who may read it and under which agreement.
 	current: async (ctx, input) => {
+		await lockGroupsRead(ctx.db, input.expectedGroups);
 		const [row] = await ctx.db
 			.select({
 				slug: document.slug,
@@ -338,6 +321,10 @@ export const updateDocumentOp = defineOperation({
 			.where(eq(document.id, input.id));
 		if (row?.status !== 'published') return null;
 		const groupIds = await documentGroupIds(ctx.db, input.id);
+		const askedGroups = await groupWords(ctx.db, input.groupIds);
+		if (askedGroups.length < new Set(input.groupIds).size) {
+			throw new OpError('invalid', { field: 'groupIds', detail: 'no such document group' });
+		}
 		const titles = await titlesOf(ctx.db, input.id);
 		const target = await categoryOf(ctx.db, input.categoryId);
 		return {
@@ -347,18 +334,19 @@ export const updateDocumentOp = defineOperation({
 			moved: movedReaders(titles, (await categoryOf(ctx.db, row.categoryId))!.names, target?.names),
 			categoryId: row.categoryId,
 			tier: row.tier,
+			status: row.status,
 			ownerStaffId: row.ownerStaffId,
 			reviewIntervalDays: row.reviewIntervalDays,
 			updatedAt: row.updatedAt,
 			groupIds,
-			groups: await groupsNamed(ctx.db, groupIds),
-			askedGroups: await groupsNamed(ctx.db, input.groupIds)
+			groups: await groupWords(ctx.db, groupIds),
+			askedGroups
 		};
 	},
 	agent: (input, current) => {
 		if (!current) return 'allowed';
 		const tierChanges = input.tier !== current.tier;
-		const groupsChange = current.tier !== 'public' && !sameSet(input.groupIds, current.groupIds);
+		const groupsChange = isGated(current) && !sameSet(input.groupIds, current.groupIds);
 		const moves = changesReaders(current.moved);
 		if (!tierChanges && !groupsChange && !moves) return 'allowed';
 		const field = tierChanges ? 'tier' : groupsChange ? 'groupIds' : 'categoryId';
@@ -368,7 +356,7 @@ export const updateDocumentOp = defineOperation({
 				detail:
 					field === 'categoryId'
 						? MOVE_ALONE
-						: 'a change of tier or access groups on a published document must change nothing else; save the other changes first, then ask for this one alone'
+						: 'a change of tier or document groups on a published document must change nothing else; save the other changes first, then ask for this one alone'
 			});
 		}
 		return 'confirm';
@@ -388,24 +376,38 @@ export const updateDocumentOp = defineOperation({
 			const { names, slug } = current.target!;
 			return moveSentence(item, named(names, locale, slug), current.moved, locale);
 		}
+		const from = groupList(current?.groups ?? [], locale);
+		const to = groupList(current?.askedGroups ?? [], locale);
 		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
+			const { groupIds: groups, ...others } = DESCRIBED;
+			const field = groups({}, { locale });
 			return reviewedChange(
 				item,
-				changesOf(input, current, DESCRIBED, ['categoryId', 'groupIds', 'ownerStaffId'], locale),
+				[
+					...changesOf(input, current, others, ['categoryId', 'ownerStaffId'], locale),
+					...(sameSet(input.groupIds, current.groupIds)
+						? []
+						: [m.pending_change_value({ field, from, to }, { locale })])
+				],
 				locale
 			);
 		}
-		return m.pending_document_groups(
-			{
-				item,
-				from: groupList(current?.groups ?? [], locale),
-				to: groupList(current?.askedGroups ?? [], locale)
-			},
-			{ locale }
-		);
+		return m.pending_document_groups({ item, from, to }, { locale });
 	},
-	pin: pinUpdatedAt,
+	pin: (input, current) => ({
+		...pinUpdatedAt(input, current),
+		expectedGroups: versionsOf(
+			!current
+				? []
+				: !sameSet(input.groupIds, current.groupIds)
+					? distinctGroups([...current.groups, ...current.askedGroups])
+					: input.tier !== current.tier && input.tier !== 'public'
+						? current.groups
+						: []
+		)
+	}),
 	run: async (ctx, input) => {
+		await lockGroupsRead(ctx.db, input.expectedGroups);
 		const row = await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const { slug, categoryId, tier, groupIds, ownerStaffId, reviewIntervalDays } = input;
 		const settings = {
@@ -414,7 +416,7 @@ export const updateDocumentOp = defineOperation({
 			tier,
 			ownerStaffId,
 			reviewIntervalDays
-		} satisfies Record<SettingOf<Update, 'groupIds'>, unknown>;
+		} satisfies Record<SettingOf<Update, 'groupIds' | 'expectedGroups'>, unknown>;
 		if (keepsAll(settings, row) && sameSet(groupIds, await documentGroupIds(ctx.db, input.id))) {
 			return adminShape(ctx.db, input.id);
 		}
@@ -466,11 +468,12 @@ export const setDocumentStatus = defineOperation({
 	name: 'documents.set_status',
 	title: 'Set document status',
 	summary:
-		'Publish a document, archive it, or return it to draft. It waits for your person to confirm it, unless the document already has that status, which changes nothing.',
+		'Publish a document, archive it, or return it to draft. It waits for your person to confirm it, unless the document already has that status, which changes nothing. expectedGroups, if sent, is the updatedAt of the groups that hold it, which access_groups.get gives an admin, and a call made after one changed is a conflict.',
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
 	current: async (ctx, input) => {
+		await lockGroupsRead(ctx.db, input.expectedGroups);
 		const [row] = await ctx.db
 			.select({
 				slug: document.slug,
@@ -489,7 +492,7 @@ export const setDocumentStatus = defineOperation({
 			...row,
 			readable: isReadable(titles),
 			label: named(titles, ctx.locale, row.slug),
-			groups: await groupsNamed(ctx.db, await documentGroupIds(ctx.db, input.id))
+			groups: await groupWords(ctx.db, await documentGroupIds(ctx.db, input.id))
 		};
 	},
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
@@ -514,11 +517,18 @@ export const setDocumentStatus = defineOperation({
 	input: z.object({
 		id: z.string().uuid(),
 		expectedUpdatedAt,
-		status: z.enum(DOCUMENT_STATUSES)
+		status: z.enum(DOCUMENT_STATUSES),
+		expectedGroups
 	}),
 	output: documentAdmin,
-	pin: pinUpdatedAt,
+	pin: (input, current) => ({
+		...pinUpdatedAt(input, current),
+		expectedGroups: versionsOf(
+			current && input.status === 'published' && current.tier !== 'public' ? current.groups : []
+		)
+	}),
 	run: async (ctx, input) => {
+		await lockGroupsRead(ctx.db, input.expectedGroups);
 		const row = await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		if (row.status === input.status) return adminShape(ctx.db, input.id);
 		await updateDocument(ctx.db, input.id, { status: input.status });

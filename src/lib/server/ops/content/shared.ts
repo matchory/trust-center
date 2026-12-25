@@ -12,6 +12,7 @@ import { getConfig } from '../../config';
 import type { Db } from '../../db';
 import { toLf } from '../../http/read-form';
 import {
+	accessGroup,
 	answer,
 	answerCategory,
 	certification,
@@ -41,7 +42,11 @@ export type Versioned =
 	| typeof document
 	| typeof updatePost
 	| typeof ndaTemplate
-	| typeof ndaTemplateVersion;
+	| typeof ndaTemplateVersion
+	| typeof accessGroup;
+
+/** `no key update` for a row others refer to while they hold a row the same call locks next. */
+export type LockStrength = 'update' | 'no key update';
 
 export const expectedUpdatedAt = z.iso.datetime({ offset: true });
 
@@ -50,13 +55,14 @@ export async function lockCurrent<T extends Versioned>(
 	db: Db,
 	table: T,
 	id: string,
-	expected: string
+	expected: string,
+	strength: LockStrength = 'update'
 ): Promise<T['$inferSelect']> {
 	const [row] = (await db
 		.select()
 		.from(table as Versioned)
 		.where(eq(table.id, id))
-		.for('update')) as T['$inferSelect'][];
+		.for(strength)) as T['$inferSelect'][];
 	if (!row) throw new OpError('not_found');
 	if (row.updatedAt.getTime() !== Date.parse(expected)) {
 		throw new OpError('conflict', { field: 'expectedUpdatedAt', reason: 'stale' });
@@ -168,6 +174,7 @@ export type TranslationValues = Map<string, Record<string, string | null>>;
 
 export interface TranslatedFields<T extends Versioned = Versioned> {
 	table: T;
+	lock?: LockStrength;
 	owner: PgColumn;
 	required: readonly string[];
 	optional?: readonly string[];
@@ -190,7 +197,7 @@ export async function readTranslationChange<T extends Versioned>(
 	},
 	fields: TranslatedFields<T>
 ): Promise<{ row: T['$inferSelect']; stored: string[]; changed: TranslationValues }> {
-	const row = await lockCurrent(db, fields.table, input.id, input.expectedUpdatedAt);
+	const row = await lockCurrent(db, fields.table, input.id, input.expectedUpdatedAt, fields.lock);
 	const texts = (await db.select().from(fields.owner.table).where(eq(fields.owner, input.id))) as ({
 		locale: string;
 	} & Record<string, string | null>)[];
@@ -409,11 +416,12 @@ export const versionsField = (max: number) =>
 
 export function requireVersions(
 	expected: readonly { id: string; updatedAt: string }[] | undefined,
-	rows: readonly { id: string; updatedAt: Date }[]
+	rows: readonly { id: string; updatedAt: Date }[],
+	field = 'expectedVersions'
 ): void {
 	const versions = new Map(rows.map((row) => [row.id, row.updatedAt.getTime()]));
 	if (expected?.some((row) => versions.get(row.id) !== Date.parse(row.updatedAt))) {
-		throw new OpError('conflict', { field: 'expectedVersions', reason: 'stale' });
+		throw new OpError('conflict', { field, reason: 'stale' });
 	}
 }
 
@@ -559,14 +567,15 @@ export async function namesOf(
 	return Object.fromEntries(rows.map((row) => [row.locale as string, row.name as string]));
 }
 
-/** Every row's name as a pending sentence quotes it, by id. */
-export async function namedRows(
+type Names = Record<string, string>;
+
+/** Every row's name per language, by id. */
+export async function rowNames(
 	db: Db,
 	owner: PgColumn,
 	field: PgColumn,
-	rows: readonly { id: string; slug: string }[],
-	locale: string
-): Promise<Map<string, string>> {
+	rows: readonly { id: string }[]
+): Promise<Map<string, Names>> {
 	if (rows.length === 0) return new Map();
 	const table = owner.table as PgTable & { locale: PgColumn };
 	const texts = await db
@@ -580,11 +589,23 @@ export async function namedRows(
 		);
 	const byRow = groupByKey(texts, (text) => text.id as string);
 	return new Map(
-		rows.map(({ id, slug }) => {
-			const names = (byRow.get(id) ?? []).map((text) => [text.locale, text.name]);
-			return [id, named(Object.fromEntries(names), locale, slug)];
-		})
+		rows.map(({ id }): [string, Names] => [
+			id,
+			Object.fromEntries((byRow.get(id) ?? []).map((text) => [text.locale, text.name]))
+		])
 	);
+}
+
+/** Every row's name as a pending sentence quotes it, by id. */
+export async function namedRows(
+	db: Db,
+	owner: PgColumn,
+	field: PgColumn,
+	rows: readonly { id: string; slug: string }[],
+	locale: string
+): Promise<Map<string, string>> {
+	const names = await rowNames(db, owner, field, rows);
+	return new Map(rows.map(({ id, slug }) => [id, named(names.get(id) ?? {}, locale, slug)]));
 }
 
 export function namesFromInput(
@@ -619,12 +640,6 @@ export function quoted(name: string | null, slug: string): string {
 	const shown =
 		chars.length > QUOTED_MAX ? `${chars.slice(0, QUOTED_MAX).join('').trimEnd()}\u2026` : line;
 	return shown ? `\u201c${shown}\u201d` : slug;
-}
-
-/** Never half a surrogate pair, which jsonb refuses. */
-export function auditName(names: Record<string, string>): string | undefined {
-	const name = nameFor(names, getConfig().defaultLocale);
-	return name === null ? undefined : name.slice(0, SHORT_TEXT_MAX).replace(/[\ud800-\udbff]$/, '');
 }
 
 export async function createSlug(

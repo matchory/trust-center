@@ -1,9 +1,9 @@
 import { and, asc, count, eq, gt, inArray, isNull, notInArray, sql } from 'drizzle-orm';
-import { nameOf } from '../../admin/names';
-import { translationAction } from '../admin/actions';
+import { namesApart } from '../../admin/names';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
-import { recordEvent, type StaffAct } from '../audit';
+import { actorOf, recordEvent, type Act } from '../audit';
+import { auditName } from '../audit/naming';
 import { lastPosition, writeOrder } from '../content/positions';
 import {
 	accessGrant,
@@ -13,8 +13,6 @@ import {
 	document,
 	documentGroup
 } from '../db/schema';
-import { auditName, sameText } from '../ops/content/shared';
-import { deleteTranslation } from '../ops/content/translation-removal';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';
@@ -26,12 +24,12 @@ export interface AdminGroupRow {
 	names: Record<string, string>;
 	documentCount: number;
 	ndaTemplateId: string | null;
+	updatedAt: Date;
 }
 
 export interface AdminGroupDetail extends AdminGroupRow {
 	descriptions: Record<string, string>;
 	documentIds: string[];
-	updatedAt: Date;
 }
 
 export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
@@ -67,16 +65,13 @@ export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
 			(namesByGroup.get(row.id) ?? []).map((name) => [name.locale, name.name])
 		),
 		documentCount: countByGroup.get(row.id) ?? 0,
-		ndaTemplateId: row.ndaTemplateId
+		ndaTemplateId: row.ndaTemplateId,
+		updatedAt: row.updatedAt
 	}));
 }
 
 export async function groupNames(db: Db, locale: string): Promise<Record<string, string>> {
-	const groups = await listGroups(db);
-	const { defaultLocale } = getConfig();
-	return Object.fromEntries(
-		groups.map((group) => [group.id, nameOf(group.names, locale, defaultLocale) ?? group.slug])
-	);
+	return namesApart(await listGroups(db), locale, getConfig().defaultLocale);
 }
 
 export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | null> {
@@ -116,7 +111,7 @@ export async function createGroup(
 		ndaTemplateId?: string | null;
 		texts?: ReadonlyMap<string, GroupText>;
 	},
-	by: StaffAct
+	by: Act
 ): Promise<string> {
 	const { texts = new Map<string, GroupText>(), ...values } = input;
 	return db.transaction(async (tx) => {
@@ -132,7 +127,7 @@ export async function createGroup(
 
 		await recordEvent(tx, {
 			action: 'access_group.created',
-			actor: { type: 'staff', id: by.staffId },
+			actor: actorOf(by),
 			subjectType: 'access_group',
 			subjectId: row.id,
 			ip: by.ip,
@@ -141,21 +136,6 @@ export async function createGroup(
 		});
 		return row.id;
 	});
-}
-
-/** `no key update` leaves free the key-share lock a joining document or grant takes on the group. */
-export async function lockGroupVersion(
-	db: Db,
-	id: string,
-	expected: string
-): Promise<'ok' | 'missing' | 'stale'> {
-	const [row] = await db
-		.select({ updatedAt: accessGroup.updatedAt })
-		.from(accessGroup)
-		.where(eq(accessGroup.id, id))
-		.for('no key update');
-	if (!row) return 'missing';
-	return row.updatedAt.toISOString() === expected ? 'ok' : 'stale';
 }
 
 export async function touchGroup(db: Db, id: string): Promise<void> {
@@ -177,105 +157,6 @@ export async function setGroupAgreement(
 
 const namesOf = (texts: ReadonlyMap<string, GroupText>) =>
 	Object.fromEntries([...texts].map(([locale, text]) => [locale, text.name]));
-
-export async function saveGroup(
-	db: Db,
-	id: string,
-	input: {
-		expectedUpdatedAt: string;
-		/** Left out where the form did not change it. */
-		ndaTemplateId?: string | null;
-		texts: ReadonlyMap<string, GroupText>;
-		members: { add: readonly string[]; remove: readonly string[] };
-	},
-	by: StaffAct
-): Promise<'ok' | 'missing' | 'stale'> {
-	return db.transaction(async (tx) => {
-		const version = await lockGroupVersion(tx, id, input.expectedUpdatedAt);
-		if (version !== 'ok') return version;
-		const group = (await getGroup(tx, id))!;
-		const name = auditName({ ...group.names, ...namesOf(input.texts) });
-		const audited = {
-			actor: { type: 'staff', id: by.staffId },
-			subjectType: 'access_group',
-			subjectId: id,
-			ip: by.ip,
-			ua: by.ua
-		} as const;
-
-		if (input.ndaTemplateId !== undefined && input.ndaTemplateId !== group.ndaTemplateId) {
-			await setGroupAgreement(tx, id, input.ndaTemplateId);
-			await recordEvent(tx, {
-				action: 'access_group.updated',
-				...audited,
-				meta: {
-					name,
-					slug: group.slug,
-					position: group.position,
-					ndaTemplateId: input.ndaTemplateId
-				}
-			});
-		}
-
-		const texts = [...input.texts].filter(
-			([locale, text]) =>
-				!sameText(group.names[locale], text.name) ||
-				!sameText(group.descriptions[locale], text.description)
-		);
-		if (texts.length > 0) {
-			for (const [locale, text] of texts) await setGroupTranslation(tx, id, locale, text);
-			await touchGroup(tx, id);
-			await recordEvent(tx, {
-				action: translationAction('access_group'),
-				...audited,
-				meta: { name, locales: texts.map(([locale]) => locale) }
-			});
-		}
-
-		const { added, removed } = await changeGroupMembers(
-			tx,
-			id,
-			input.members.add,
-			input.members.remove
-		);
-		if (added.length + removed.length > 0) {
-			await touchGroup(tx, id);
-			await recordEvent(tx, {
-				action: 'access_group.members.updated',
-				...audited,
-				meta: { name, slug: group.slug, added, removed }
-			});
-		}
-		return 'ok';
-	});
-}
-
-export async function removeGroupTranslation(
-	db: Db,
-	id: string,
-	input: { expectedUpdatedAt: string; locale: string },
-	by: StaffAct
-): Promise<'ok' | 'missing' | 'stale'> {
-	return db.transaction(async (tx) => {
-		const version = await lockGroupVersion(tx, id, input.expectedUpdatedAt);
-		if (version !== 'ok') return version;
-		const group = (await getGroup(tx, id))!;
-		if (!(await deleteTranslation(tx, accessGroupTranslation.groupId, id, input.locale))) {
-			return 'missing';
-		}
-		await touchGroup(tx, id);
-		await recordEvent(tx, {
-			action: 'access_group.translation_removed',
-			actor: { type: 'staff', id: by.staffId },
-			subjectType: 'access_group',
-			subjectId: id,
-			ip: by.ip,
-			ua: by.ua,
-			meta: { name: auditName(group.names), locales: [input.locale] }
-		});
-		return 'ok';
-	});
-}
 
 /**
  * Locked in id order, and not `for update`: an access request takes key shares of its documents in
@@ -337,12 +218,13 @@ export async function existingDocumentIds(db: Db, ids: readonly string[]): Promi
 	return rows.map((row) => row.id);
 }
 
-/** Locks every row in id order, so two reorders queue; `no key update` as in `lockGroupVersion`. */
+/** Locks every row in id order, so two reorders queue. `no key update` leaves free the key share
+ * a joining document or grant takes. */
 export async function reorderGroups(
 	db: Db,
 	ids: readonly string[],
 	expected: readonly string[] | undefined,
-	by: StaffAct
+	by: Act
 ): Promise<'done' | 'unchanged' | 'stale' | 'mismatch'> {
 	return db.transaction(async (tx) => {
 		await tx
@@ -369,7 +251,7 @@ export async function reorderGroups(
 		await writeOrder(tx, accessGroup, ids);
 		await recordEvent(tx, {
 			action: 'access_group.reordered',
-			actor: { type: 'staff', id: by.staffId },
+			actor: actorOf(by),
 			subjectType: 'access_group',
 			ip: by.ip,
 			ua: by.ua,
@@ -394,34 +276,62 @@ export async function groupGrantCounts(
 	return row!;
 }
 
+class JoinedMeanwhile extends Error {}
+
+/**
+ * The group, then its documents in id order, then the group again: a document joins holding its own
+ * row. One that joined in between would be locked out of order, so the savepoint gives all back.
+ */
+export async function lockGroupForDelete(db: Db, id: string): Promise<AdminGroupDetail | null> {
+	for (;;) {
+		try {
+			return await db.transaction(async (tx) => {
+				const row = tx
+					.select({ id: accessGroup.id })
+					.from(accessGroup)
+					.where(eq(accessGroup.id, id));
+				const [found] = await row.for('no key update');
+				if (!found) return null;
+				const locked = await tx
+					.select({ id: document.id })
+					.from(document)
+					.where(inArray(document.id, membersOf(tx, id)))
+					.orderBy(asc(document.id))
+					.for('no key update');
+				await row.for('update');
+				const group = (await getGroup(tx, id))!;
+				const held = new Set(locked.map((member) => member.id));
+				if (group.documentIds.some((member) => !held.has(member))) throw new JoinedMeanwhile();
+				return group;
+			});
+		} catch (cause) {
+			if (!(cause instanceof JoinedMeanwhile)) throw cause;
+		}
+	}
+}
+
+const membersOf = (db: Db, id: string) =>
+	db
+		.select({ id: documentGroup.documentId })
+		.from(documentGroup)
+		.where(eq(documentGroup.groupId, id));
+
 /** Postgres reports an explicit ON DELETE RESTRICT as 23001 and NO ACTION as 23503. */
-export async function deleteGroup(db: Db, id: string, by: StaffAct): Promise<boolean> {
+export async function deleteGroup(db: Db, id: string, by: Act): Promise<boolean> {
 	try {
 		return await db.transaction(async (tx) => {
-			const row = tx.select({ id: accessGroup.id }).from(accessGroup).where(eq(accessGroup.id, id));
-			const [locked] = await row.for('no key update');
-			if (!locked) return false;
-			const members = tx
-				.select({ id: documentGroup.documentId })
-				.from(documentGroup)
-				.where(eq(documentGroup.groupId, id));
-			await tx
-				.select({ id: document.id })
-				.from(document)
-				.where(inArray(document.id, members))
-				.orderBy(asc(document.id))
-				.for('no key update');
-			// Waits for a document that is just joining, so that the read below sees it.
-			await row.for('update');
-			const group = await getGroup(tx, id);
+			const group = await lockGroupForDelete(tx, id);
 			if (!group) return false;
 
-			await tx.update(document).set({ updatedAt: new Date() }).where(inArray(document.id, members));
+			await tx
+				.update(document)
+				.set({ updatedAt: new Date() })
+				.where(inArray(document.id, membersOf(tx, id)));
 			await tx.delete(accessGroup).where(eq(accessGroup.id, id));
 
 			await recordEvent(tx, {
 				action: 'access_group.deleted',
-				actor: { type: 'staff', id: by.staffId },
+				actor: actorOf(by),
 				subjectType: 'access_group',
 				subjectId: id,
 				ip: by.ip,

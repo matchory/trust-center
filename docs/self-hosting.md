@@ -700,25 +700,25 @@ an agreement, whether named or reached through a tier: that request goes to the
 queue for a person to decide.
 
 **What a grant covers** is three independent sets: the documents named on it,
-whole tiers, and whole **access groups**. None of the three implies the others.
+whole tiers, and whole **document groups**. None of the three implies the others.
 A tier or a group means "including documents that join later", so a document
 published at a granted tier, or added to a granted group, becomes downloadable
 to everyone holding that grant without anybody revisiting it. That is the point
 of them, and it is the thing to weigh before granting one.
 
-**Access groups** live at `/admin/groups`. A group is a named, reusable bundle
+**Document groups** live at `/admin/groups`. A group is a named, reusable bundle
 of documents — a saved scope — not a group of people: an approver grants
 "Customer pack" by name instead of ticking eleven boxes. Each group carries a
-name and description per locale. **Membership is edited on the document**, in
-its editor beside the tier and category, not on the group page; the group page
-shows its members read-only with a count. A group cannot be deleted while a
+name and description per locale, which only staff read. **Membership is edited
+from either side**: in the document's editor, beside the tier and category, or
+on the group's own page. A group cannot be deleted while a
 grant still includes it — the admin page says so and refuses — because deleting
 it would silently narrow live access with nothing recording why. Revoke or
 re-scope those grants first. Groups are invisible to the public portal: the
 request form offers documents and per-tier blankets, never your internal
 bundling.
 
-**No new environment variables ship with access groups.** Everything about them
+**No new environment variables ship with document groups.** Everything about them
 is content, edited in the admin surface.
 
 **How long access lasts** comes from `ACCESS_GRANT_DEFAULT_DAYS`, overridden by
@@ -757,7 +757,7 @@ record cannot be drawn is not recorded either, and can be made again.
 ## 7c. Agreements and the NDA tier
 
 A document at the **`nda` tier** is one nobody sees until they have accepted an
-agreement. The tier alone is not the whole rule: an access group can carry an
+agreement. The tier alone is not the whole rule: a document group can carry an
 agreement too, and then every document in that group requires it whatever tier
 it sits at.
 
@@ -2925,11 +2925,15 @@ application.
 List, read, create, edit and translate every content type the console
 maintains, and delete most of them, with the same checks the console applies:
 **controls and FAQ answers, control groups, certifications, subprocessors,
-posture statements, document categories, documents, updates and agreements**.
+posture statements, document categories, document groups, documents, updates and
+agreements**.
 For a document that includes setting its status and uploading and deleting its
 files. For an agreement it includes creating a version and writing its text;
 importing a text from a file is a console action only, and an agent cannot
-delete an agreement.
+delete an agreement. Of access, an agent reaches only the document groups: no
+rule, request, grant, fact, setting or requester, beyond the counts of the
+insights. An admin's agent reads and changes the groups; an approver's reads
+their names and how many documents each holds.
 
 A contributor's agent is the exception: it can only read and search the answer
 library and report gaps, and no other tool is offered to it.
@@ -2942,8 +2946,14 @@ library and report gaps, and no other tool is offered to it.
     statement, and making an FAQ answer public or internal;
   - deleting a published control, certification, subprocessor or posture
     statement, or a public answer;
-  - changing a published document's tier, or the access groups of a published
+  - changing a published document's tier, or the document groups of a published
+    document that is not public, from the document's side or the group's
+    (`access_groups.change_documents`);
+  - setting, changing or removing the agreement of a document group, even of an
+    empty one, and deleting a group that has an agreement or holds a published
     document that is not public;
+  - changing, adding or removing a name of a document group, because staff
+    choose what a grant covers by it. A description does not wait;
   - changing a document's status (publishing, archiving, returning it to draft),
     always;
   - uploading or deleting a file of a published document;
@@ -2976,22 +2986,26 @@ library and report gaps, and no other tool is offered to it.
     or control group that holds something published: readers of that language
     then get another language's text, or none.
 
-  A request to publish or withdraw, to change a document's tier or groups, or
-  to date or re-kind an update, must change nothing else, and a text that makes
+  A request to publish or withdraw, to change a document's tier or groups, to
+  rename a document group, or to date or re-kind an update, must change
+  nothing else, and a text that makes
   something appear must be the only text its call changes. A request to show
   something that has no text yet says that nothing appears until it has one.
   A request to publish
   a document or an answer names its tier, and one that publishes a document in
-  a restricted tier, or moves it there, names its access groups too: an agent
-  may have set them before, without confirmation. Publishing or retiring an agreement
+  a restricted tier, or moves it there, names its document groups too, each with
+  its agreement: an agent may have set them before, without confirmation. Where
+  two groups or two agreements have the same name, the slug stands beside it.
+  Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
   refused or change nothing (a version already published, already retired, a
   draft being retired, or one that does not exist) is answered at once. The
   text of a draft is the agent's to write; a published version's text cannot
   change at all. A request is confirmed against the record
   as it was when the agent asked: if the record changed since, or a file was
-  added to or deleted from the document, or one of its access groups was
-  deleted, confirming it fails and nothing is
+  added to or deleted from the document, or one of its document groups was
+  deleted, or a group the request names was renamed or given another agreement,
+  confirming it fails and nothing is
   done. One connection may leave 50 requests waiting; a further one
   is refused until some are decided.
 - **An admin can make more wait.** Under **Review agent changes** on the Agents
@@ -3179,7 +3193,8 @@ feed and facts and need no switch (§14).
   files, apart from what `content:publish` covers. An operation an agent may
   never do, a client may not either.
 - `content:publish` does what an agent's person would otherwise have to confirm
-  (publishing and withdrawing, a document's tier and status, an update's date,
+  (publishing and withdrawing, a document's tier and status, what a document
+  group holds, what it is called and which agreement it asks for, an update's date,
   publishing or retiring an agreement version, and the rest of the list under
   "What an agent can do"). **A client with this scope acts without
   confirmation:** there is no Waiting for you step for it, and its call is done

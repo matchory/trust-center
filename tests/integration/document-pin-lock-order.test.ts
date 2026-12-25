@@ -46,7 +46,7 @@ beforeAll(async () => {
 	({ db: two, close: closeTwo } = createDb(url.href));
 	({ db: three, close: closeThree } = createDb(url.href));
 	({ db: holder, close: closeHolder } = createDb(url.href));
-	staffId = await seedStaff(one);
+	staffId = await seedStaff(one, 'admin');
 	cleanUpMail = await queuedMailCleanup(one);
 });
 
@@ -362,3 +362,72 @@ it('deleting a group moves the version of a document that joined it meanwhile', 
 	expect(await deleting).toBe(true);
 	expect(await version()).toBeGreaterThan(before);
 });
+
+it('deleting a group that a document has just joined never deadlocks with a write of its documents', async () => {
+	const { createGroup, deleteGroup, setDocumentGroups } =
+		await import('../../src/lib/server/access/groups');
+	const { document } = await import('../../src/lib/server/db/schema');
+	const { ids } = await threeDocuments();
+	const [joins, , member] = [...ids].sort() as [string, string, string];
+	const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 }, BY);
+	await setDocumentGroups(one, member, [groupId]);
+	const lock = (db: Db, id: string) =>
+		db.select({ id: document.id }).from(document).where(eq(document.id, id)).for('no key update');
+
+	let deleting: Promise<boolean> | undefined;
+	let writing: Promise<unknown> | undefined;
+	await holder.transaction(async (tx) => {
+		await setDocumentGroups(tx, joins, [groupId]);
+		deleting = deleteGroup(one, groupId, BY);
+		deleting.catch(noop);
+		await until(1);
+		writing = two.transaction(async (other) => {
+			await lock(other, joins);
+			await lock(other, member);
+		});
+		writing.catch(noop);
+		await until(2);
+	});
+	const results = await Promise.allSettled([deleting!, writing!]);
+	expectNoDeadlock(results);
+	expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+});
+
+it.each(['the document first', 'the group first'])(
+	"a document's confirmed save and its group's never deadlock, %s",
+	async (first) => {
+		const run = await ops();
+		const { createGroup, getGroup } = await import('../../src/lib/server/access/groups');
+		const { getDocumentForAdmin } = await import('../../src/lib/server/content/documents');
+		const { ids } = await threeDocuments();
+		const id = ids[0]!;
+		const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}` }, BY);
+		const updatedAt = (await getGroup(one, groupId))!.updatedAt.toISOString();
+		const row = (await getDocumentForAdmin(one, id))!;
+		const document = () =>
+			run(one, 'documents.update', {
+				id,
+				expectedUpdatedAt: row.updatedAt.toISOString(),
+				slug: row.slug,
+				categoryId: row.categoryId,
+				tier: row.tier,
+				groupIds: [groupId],
+				ownerStaffId: null,
+				reviewIntervalDays: null,
+				expectedGroups: [{ id: groupId, updatedAt }]
+			});
+		const group = () =>
+			run(two, 'access_groups.change_documents', {
+				id: groupId,
+				expectedUpdatedAt: updatedAt,
+				add: [id],
+				remove: []
+			});
+		const results = await interleaved(
+			id,
+			...(first === 'the document first' ? [document, group] : [group, document])
+		);
+		expectNoDeadlock(results);
+		expect(results.map((result) => result.status)).toContain('fulfilled');
+	}
+);

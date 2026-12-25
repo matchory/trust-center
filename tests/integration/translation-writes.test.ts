@@ -392,7 +392,7 @@ it("the control editor's save names the field, its language and the reason", asy
 	});
 });
 
-it("a document group's save, which is no operation, refuses it the same way", async () => {
+it("a document group's save refuses it the same way", async () => {
 	const { db, schema, groups } = await modules();
 	const { actions } = await import('../../src/routes/(admin)/admin/groups/[id=uuid]/+page.server');
 	const id = await groups.createGroup(db, { slug: `emptied-${randomUUID()}` }, BY);

@@ -1,7 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
 import { z } from 'zod';
-import { translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { translationAction } from '../../audit/naming';
 import type { Db } from '../../db';
 import { actorToAudit, defineOperation, type OpContext, type Role } from '../define';
 import type { SubjectKind } from '../../../admin/audit-subject';
@@ -49,7 +49,7 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 		name: string;
 		title: string;
 		summary: string;
-		review: ReviewType;
+		review: ReviewType | null;
 		/** `null` where readers see the item without a text too. */
 		firstText: {
 			shows: (row: T['$inferSelect']) => boolean;
@@ -86,10 +86,13 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 		agent: spec.firstText
 			? (_input, { texts }) => (texts ? firstTextMode(texts) : 'allowed')
 			: 'allowed',
-		review: {
-			type: spec.review,
-			when: (_input, current) => current.published && current.locales.length > 0
-		},
+		...(spec.review && {
+			review: {
+				type: spec.review,
+				when: (_input: unknown, current: { published: boolean; locales: string[] }) =>
+					current.published && current.locales.length > 0
+			}
+		}),
 		describe: (_input, current, locale) => {
 			const item = spec.item({ label: current.label }, { locale });
 			if (!current.texts?.readers.length) return reviewedText(item, current.locales, locale);

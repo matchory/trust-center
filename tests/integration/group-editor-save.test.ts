@@ -36,7 +36,7 @@ let categoryId: string;
 
 beforeAll(async () => {
 	const { db, documents } = await modules();
-	staffId = await seedStaff(db);
+	staffId = await seedStaff(db, 'admin');
 	categoryId = await documents.createCategory(db, { slug: `group-save-${randomUUID()}` });
 	seeded.categories.push(categoryId);
 });
@@ -154,7 +154,7 @@ it('a member deleted meanwhile is named too, though the members were not touched
 		ip: undefined
 	});
 
-	expect(await save(groupId, version, [kept, member], 'ndaTemplateId')).toEqual({
+	expect(await save(groupId, version, [kept, member], 'agreementId')).toEqual({
 		saved: true,
 		gone: [null]
 	});
@@ -238,7 +238,7 @@ it('a group without a name in the reader’s language is listed by another one',
 it('a name without a Latin letter or digit is refused on the address', async () => {
 	expect(await create({ de: '§' })).toMatchObject({
 		status: 400,
-		data: { field: 'slug', locale: 'de', values: { 'name.de': '§' } }
+		data: { field: 'slug', values: { 'name.de': '§' } }
 	});
 });
 
@@ -270,4 +270,19 @@ it('records only the languages whose text differs, and nothing where none does',
 	expect(
 		(await textEvents()).map((event) => (event.meta as { locales: string[] }).locales)
 	).toEqual(expect.arrayContaining([['de', 'en'], ['en']]));
+});
+
+it('a name no address can be made from is refused beside the names, with what was typed', async () => {
+	expect(await create({ de: '!!!' })).toMatchObject({
+		status: 400,
+		data: { field: 'slug', values: { 'name.de': '!!!' } }
+	});
+});
+
+it('a save that names no field of the page still answers for the version it was made from', async () => {
+	const { groupId } = await loadedPage();
+	expect(await save(groupId, new Date(0).toISOString(), [], 'other')).toMatchObject({
+		status: 409,
+		data: { message: 'stale' }
+	});
 });

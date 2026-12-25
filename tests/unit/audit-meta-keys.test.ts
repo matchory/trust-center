@@ -37,7 +37,8 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 			'subprocessor.translation.updated',
 			'posture.translation.updated',
 			'update.translation.updated',
-			'nda_template.translation.updated'
+			'nda_template.translation.updated',
+			'access_group.translation.updated'
 		],
 		note: 'The shared write of texts, one `action` per content type.'
 	},
@@ -83,7 +84,8 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 			'nda_template.translation_removed',
 			'control_group.translation_removed',
 			'document_category.translation_removed',
-			'answer_category.translation_removed'
+			'answer_category.translation_removed',
+			'access_group.translation_removed'
 		],
 		note: 'The shared removal of one locale’s texts, one `action` per content type.'
 	},

@@ -112,14 +112,14 @@ export async function seedGrant(
 	return row!.id;
 }
 
-export async function seedStaff(db: Db): Promise<string> {
+export async function seedStaff(db: Db, role: 'admin' | 'approver' = 'approver'): Promise<string> {
 	const [row] = await db
 		.insert(staffUser)
 		.values({
 			oidcSub: `sub-${randomUUID()}`,
 			email: `approver-${randomUUID()}@matchory.example`,
 			name: 'An Approver',
-			role: 'approver'
+			role
 		})
 		.returning({ id: staffUser.id });
 

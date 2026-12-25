@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { nameOf } from '#lib/admin/names.ts';
+	import { nameOf, namesApart } from '#lib/admin/names.ts';
 	import CategoryEditor from '#lib/components/admin/CategoryEditor.svelte';
 	import DocumentPicker from '#lib/components/admin/editor/DocumentPicker.svelte';
 	import { tierLabel } from '#lib/portal/words.ts';
@@ -21,21 +21,23 @@
 			tier: tierLabel(doc.tier, 'list')
 		}))
 	);
+
+	let agreementNames = $derived(namesApart(data.templates, data.locale, data.defaultLocale));
 </script>
 
 {#snippet extra()}
 	<Panel>
 		<Field
 			label={m.admin_group_agreement()}
-			error={form?.field === 'ndaTemplateId' ? m.admin_group_agreement_gone() : null}
+			error={form?.field === 'agreementId' ? m.admin_group_agreement_gone() : null}
 		>
-			<Select name="ndaTemplateId" data-testid="group-agreement">
+			<Select name="agreementId" data-testid="group-agreement">
 				<option value="" selected={data.group.ndaTemplateId === null}>
 					{m.admin_agreement_default_template_none()}
 				</option>
 				{#each data.templates as template (template.id)}
 					<option value={template.id} selected={template.id === data.group.ndaTemplateId}>
-						{nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
+						{agreementNames[template.id]}
 					</option>
 				{/each}
 			</Select>
@@ -85,6 +87,7 @@
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
+	keepLocale={data.defaultLocale}
 	{form}
 	testId="group"
 	description
@@ -97,5 +100,5 @@
 	blockedSentence={m.admin_group_delete_blocked({ count: data.grants.all })}
 	refusedSentence={m.admin_group_in_use()}
 	{extra}
-	fieldLabels={{ ndaTemplateId: m.admin_group_agreement(), members: m.admin_group_members() }}
+	fieldLabels={{ agreementId: m.admin_group_agreement(), members: m.admin_group_members() }}
 />

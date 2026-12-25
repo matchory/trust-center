@@ -8,8 +8,8 @@ import {
 	type AnnouncedChange,
 	type UpdateKind
 } from '../../../content-types';
-import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { auditName, resolveMetaAction } from '../../audit/naming';
 import {
 	createUpdate,
 	deleteUpdate,
@@ -33,7 +33,6 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	notRemovable,
-	auditName,
 	changesOf,
 	createSlug,
 	deleteInput,

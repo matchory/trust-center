@@ -20,14 +20,15 @@ import {
 	accessGrantGroup,
 	document as documentTable,
 	documentCategory,
+	accessRequest,
 	ndaTemplate,
 	requester
 } from '../../src/lib/server/db/schema';
-import { createTemplate } from '../../src/lib/server/nda/templates';
+import { createTemplate, setTemplateTranslation } from '../../src/lib/server/nda/templates';
 import { gotoAdmin, signInAsAdmin, submitAndWait, openConfirm } from '../helpers/admin';
 import { editDuringSave, saveKeepingForm } from '../helpers/editor';
 import { awaitHydration } from '../helpers/hydration';
-import { BY, seedGrant, seedRequester } from '../setup/fixtures';
+import { BY, seedGrant, seedRequest, seedRequester } from '../setup/fixtures';
 
 test.describe('admin document groups', () => {
 	test('a group is created by its name behind "New", renamed, and deleted', async ({ page }) => {
@@ -90,6 +91,78 @@ test.describe('admin document groups', () => {
 				'Verwenden Sie im Namen auf Deutsch mindestens einen lateinischen Buchstaben oder eine Ziffer.'
 			);
 			await expect(page.getByTestId(`${testId}-name-de`)).toHaveValue('§');
+		}
+	});
+
+	test('groups and agreements that read the same show their slugs wherever one is chosen or judged', async ({
+		page
+	}) => {
+		const { db, close } = createDb(process.env.DATABASE_URL!);
+		const suffix = randomUUID().slice(0, 8);
+		const name = `Zwilling ${suffix}`;
+		const slugs = ['eins', 'zwei', 'allein'].map((slug) => `${slug}-${suffix}`);
+		const names = [name, `${name.toUpperCase()}\u200b`, `Allein ${suffix}`];
+		const shown = [`${names[0]} [${slugs[0]}]`, `${names[1]} [${slugs[1]}]`, names[2]!];
+		const [groups, agreements] = [[] as string[], [] as string[]];
+		for (const [index, slug] of slugs.entries()) {
+			const group = await createGroup(db, { slug }, BY);
+			await setGroupTranslation(db, group, 'de', { name: names[index]!, description: null });
+			groups.push(group);
+			const agreement = await createTemplate(db, { slug });
+			await setTemplateTranslation(db, agreement, 'de', {
+				name: names[index]!,
+				description: null
+			});
+			agreements.push(agreement);
+		}
+		const categoryId = await createCategory(db, { slug: `zwilling-${suffix}` });
+		const documentId = await createDocument(db, { slug: `zwilling-${suffix}`, categoryId });
+		const requesterId = await seedRequester(db);
+		const requestId = await seedRequest(db, { requesterId });
+		const grantId = await seedGrant(db, { requesterId });
+		for (const groupId of groups) await db.insert(accessGrantGroup).values({ grantId, groupId });
+		try {
+			await signInAsAdmin(page);
+			for (const [path, prefix] of [
+				['grants/new', 'invite-group'],
+				[`requests/${requestId}`, 'decision-group'],
+				[`documents/${documentId}`, 'document-group'],
+				['groups', 'group-row']
+			]) {
+				await gotoAdmin(page, `/de/admin/${path}`);
+				for (const [index, slug] of slugs.entries()) {
+					const choice = page.getByTestId(`${prefix}-${slug}`);
+					await expect(
+						prefix === 'group-row' ? choice : page.locator('label', { has: choice })
+					).toContainText(shown[index]!);
+				}
+				await expect(page.getByText(`[${slugs[2]}]`)).toHaveCount(0);
+			}
+			await gotoAdmin(page, `/de/admin/grants/${grantId}`);
+			for (const text of shown) {
+				await expect(page.getByTestId('scope-summary')).toContainText(text);
+			}
+			await expect(page.getByTestId('scope-summary')).not.toContainText(`[${slugs[2]}]`);
+			for (const [path, select] of [
+				[`groups/${groups[0]}`, 'group-agreement'],
+				['settings/access', 'nda-default-template']
+			]) {
+				await gotoAdmin(page, `/de/admin/${path}`);
+				for (const [index, id] of agreements.entries()) {
+					await expect(page.getByTestId(select!).locator(`option[value="${id}"]`)).toHaveText(
+						shown[index]!
+					);
+				}
+			}
+		} finally {
+			await db.delete(accessGrant).where(eq(accessGrant.id, grantId));
+			await db.delete(accessRequest).where(eq(accessRequest.id, requestId));
+			await db.delete(requester).where(eq(requester.id, requesterId));
+			for (const id of groups) await deleteGroup(db, id, BY);
+			for (const id of agreements) await db.delete(ndaTemplate).where(eq(ndaTemplate.id, id));
+			await db.delete(documentTable).where(eq(documentTable.id, documentId));
+			await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+			await close();
 		}
 	});
 

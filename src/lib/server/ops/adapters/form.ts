@@ -205,14 +205,16 @@ export async function runConsoleOperations(
 	return results;
 }
 
-interface SaveActionOptions {
+interface SaveActionOptions<R extends object> {
 	steps: (form: FormData, event: AdminEvent) => SaveStep[] | Promise<SaveStep[]>;
 	onSuccess?: (results: unknown[], event: AdminEvent) => void;
+	/** What the page is told beside that it is saved. */
+	answer?: (form: FormData) => Promise<R>;
 	onFailure?: (cause: OpError, event: AdminEvent) => ActionFailure<AdminActionFailure> | void;
 	fallbackField: string;
 }
 
-export function saveAction(opts: SaveActionOptions) {
+export function saveAction<R extends object = object>(opts: SaveActionOptions<R>) {
 	return async (event: AdminEvent) => {
 		const form = await readForm(event.request);
 		const steps = await opts.steps(form, event);
@@ -227,7 +229,7 @@ export function saveAction(opts: SaveActionOptions) {
 			return formFailure(cause, opts.fallbackField);
 		}
 		opts.onSuccess?.(results, event);
-		return { saved: true as const };
+		return { saved: true as const, ...((await opts.answer?.(form)) as R) };
 	};
 }
 

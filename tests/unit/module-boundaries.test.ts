@@ -1,9 +1,7 @@
-import { fileURLToPath } from 'node:url';
 import { Linter } from 'eslint';
 import ts from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
-import { BOUNDARIES, moduleBoundaries } from '../../tools/eslint/module-boundaries.js';
-import { readModuleGraph } from '../helpers/module-graph';
+import { moduleBoundaries } from '../../tools/eslint/module-boundaries.js';
 
 function reports(filename: string, code: string): number {
 	const messages = new Linter({ cwd: '/repo' }).verify(
@@ -47,14 +45,5 @@ describe('module boundaries', () => {
 		['src/routes/a.ts', "import { x } from '#lib/server/scim/groups.ts';"]
 	])('allows in %s: %s', (file, code) => {
 		expect(reports(file, code)).toBe(0);
-	});
-
-	it('every exception is still needed', () => {
-		const graph = readModuleGraph(fileURLToPath(new URL('../..', import.meta.url)));
-		const unneeded = BOUNDARIES.flatMap(({ to, except }) =>
-			(except ?? []).filter((file) => !graph.get(file)?.some((target) => to.test(target)))
-		);
-
-		expect(unneeded).toEqual([]);
 	});
 });

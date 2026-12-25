@@ -9,7 +9,8 @@ import { PROBLEM_BASE, PROBLEM_STATUS, type ProblemKind } from './problem';
 const SCOPE_DESCRIPTION: Record<Scope, string> = {
 	'content:read': "Read the trust center's content.",
 	'content:write': 'Create, change and delete content, without publishing or withdrawing it.',
-	'content:publish': 'Publish and withdraw content, and the other changes that wait for a person.',
+	'content:publish':
+		'Publish and withdraw content, change what people with access can open, and make the other changes that wait for a person.',
 	'activity:read': 'Read the activity feed.',
 	'facts:write': 'Report and read facts: which labels apply to a domain.',
 	'insights:read':

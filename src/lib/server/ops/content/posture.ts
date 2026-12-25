@@ -8,8 +8,8 @@ import {
 	POSTURE_LINK_KINDS,
 	POSTURE_STATUSES
 } from '../../../content-types';
-import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { auditName, resolveMetaAction } from '../../audit/naming';
 import {
 	createPosture,
 	deletePosture,
@@ -28,7 +28,6 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	notRemovable,
-	auditName,
 	changesOf,
 	createSlug,
 	deleteInput,

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { nameOf } from '#lib/admin/names.ts';
+	import { namesApart } from '#lib/admin/names.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
@@ -76,7 +76,8 @@
 	let refused = $derived(form?.field === 'ids' && form?.message === 'precondition');
 	let sections = $derived([{ id: testId, title: '', rows }]);
 
-	const nameOfRow = (row: Row) => nameOf(row.names, locale, defaultLocale) ?? row.slug;
+	let shownNames = $derived(namesApart(rows, locale, defaultLocale));
+	const nameOfRow = (row: Row) => shownNames[row.id]!;
 </script>
 
 {#snippet nameCell(row: Row)}

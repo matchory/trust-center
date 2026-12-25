@@ -5,6 +5,7 @@ import { grantHasEnded } from '#lib/nda-types.ts';
 import { blockedGrants } from '#lib/server/access/blocked.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
 import { getGrantForAdmin, revokeGrant } from '#lib/server/access/grants.ts';
+import { namesApart } from '#lib/admin/names.ts';
 import { groupNames } from '#lib/server/access/groups.ts';
 import { invalidFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { getConfig } from '#lib/server/config/index.ts';
@@ -37,6 +38,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		resolveGrant(db, grant.id, { locales: config.locales })
 	]);
 
+	const agreementNames = namesApart(templates, locals.locale, config.defaultLocale);
 	const byId = new Map(templates.map((template) => [template.id, template]));
 	const { deliverable, unresolvable, owed } = resolved ?? {
 		deliverable: 0,
@@ -63,7 +65,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 						return {
 							...agreement,
 							slug: template?.slug ?? agreement.templateId,
-							names: template?.names ?? {}
+							name: agreementNames[agreement.templateId] ?? agreement.templateId
 						};
 					})
 				}
@@ -75,7 +77,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 				disposition: row.disposition,
 				reason: row.reason,
 				slug: template?.slug ?? row.templateId,
-				names: template?.names ?? {},
+				name: agreementNames[row.templateId] ?? row.templateId,
 				effectiveVersionNumber: template?.effectiveVersionNumber ?? null
 			};
 		})

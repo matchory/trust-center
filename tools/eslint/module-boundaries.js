@@ -7,7 +7,6 @@ export const BOUNDARIES = [
 	{
 		from: server('content', 'access', 'audit', 'db', 'delivery'),
 		to: server('ops', 'mcp', 'rest', 'admin', 'scim', 'jobs'),
-		except: ['src/lib/server/access/groups.ts'],
 		message: 'Operations, transports and jobs call this layer, never the reverse.'
 	},
 	{
@@ -59,9 +58,7 @@ export const moduleBoundaries = {
 	},
 	create(context) {
 		const file = posix.relative(context.cwd, context.filename);
-		const rules = BOUNDARIES.filter(
-			({ from, except }) => from.test(file) && !except?.includes(file)
-		);
+		const rules = BOUNDARIES.filter(({ from }) => from.test(file));
 		if (rules.length === 0) return {};
 
 		const check = (/** @type {any} */ node) => {

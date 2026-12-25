@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { nameOf } from '#lib/admin/names.ts';
+	import { namesApart } from '#lib/admin/names.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import OptionCard from '#lib/components/admin/OptionCard.svelte';
@@ -46,6 +46,8 @@
 		blockedBy?: string;
 		tiersNote?: Snippet;
 	} = $props();
+
+	let groupNames = $derived(namesApart(groups, locale, defaultLocale));
 
 	const LEGEND = 'mb-2 text-sm font-medium text-ink-muted';
 
@@ -115,7 +117,7 @@
 						value={group.id}
 						checked={picked?.groupIds.includes(group.id)}
 						data-testid="{prefix}-group-{group.slug}"
-						title={nameOf(group.names, locale, defaultLocale) ?? group.slug}
+						title={groupNames[group.id]!}
 						hint={m.admin_scope_document_count({ count: group.documentCount })}
 					/>
 				{/each}

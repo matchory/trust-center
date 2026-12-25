@@ -2,8 +2,8 @@ import { m } from '#lib/paraglide/messages.js';
 import type { Word } from '../sentences';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { resolveMetaAction } from '../../audit/naming';
 import {
 	createCertification,
 	deleteCertification,

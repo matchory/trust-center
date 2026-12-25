@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { deleteApiClients } from '../helpers/api-client';
-import { BY, seedStaff } from '../setup/fixtures';
+import { seedStaff } from '../setup/fixtures';
 
 beforeAll(async () => {
 	Object.assign(process.env, {
@@ -29,9 +29,8 @@ async function modules() {
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const review = await import('../../src/lib/server/ops/review');
-	const groups = await import('../../src/lib/server/access/groups');
 	const pending = await import('../../src/lib/server/ops/pending');
-	return { db: getDb(), schema, getOperation, runOperation, review, groups, pending };
+	return { db: getDb(), schema, getOperation, runOperation, review, pending };
 }
 
 let staffId: string;
@@ -592,49 +591,5 @@ describe('agreements.delete_body', () => {
 		expect(
 			await caught(removeBody(inConsole(), versionId, published.updatedAt, 'en'))
 		).toMatchObject({ code: 'precondition', field: 'body', detail: 'published' });
-	});
-});
-
-describe('a document group, which is no operation', () => {
-	it('removes one locale, and answers a stale version and a missing text', async () => {
-		const { db, schema, groups } = await modules();
-		const id = await groups.createGroup(db, { slug: `removal-${randomUUID()}` }, BY);
-		created.push({ table: schema.accessGroup, id });
-		await groups.setGroupTranslation(db, id, 'de', { name: 'Kunden', description: null });
-		await groups.setGroupTranslation(db, id, 'en', { name: 'Customers', description: null });
-		const version = (await groups.getGroup(db, id))!.updatedAt.toISOString();
-		const by = { staffId, ip: undefined, ua: undefined };
-
-		expect(
-			await groups.removeGroupTranslation(
-				db,
-				id,
-				{ expectedUpdatedAt: new Date(0).toISOString(), locale: 'en' },
-				by
-			)
-		).toBe('stale');
-		expect(
-			await groups.removeGroupTranslation(db, id, { expectedUpdatedAt: version, locale: 'en' }, by)
-		).toBe('ok');
-		const after = (await groups.getGroup(db, id))!;
-		expect(after.names).toEqual({ de: 'Kunden' });
-		expect(
-			await groups.removeGroupTranslation(
-				db,
-				id,
-				{ expectedUpdatedAt: after.updatedAt.toISOString(), locale: 'en' },
-				by
-			)
-		).toBe('missing');
-		const events = await db
-			.select({ meta: schema.auditEvent.meta })
-			.from(schema.auditEvent)
-			.where(
-				and(
-					eq(schema.auditEvent.subjectId, id),
-					eq(schema.auditEvent.action, 'access_group.translation_removed')
-				)
-			);
-		expect(events).toEqual([{ meta: { name: 'Kunden', locales: ['en'] } }]);
 	});
 });
