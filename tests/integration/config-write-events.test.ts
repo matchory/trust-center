@@ -129,6 +129,10 @@ const newRule = async () => {
 	const { db, rules } = await modules();
 	return rules.createRule(db, rules.ruleSchema.parse({ ...ruleFields(domain()), tiers: [] }), BY);
 };
+const loadedRule = async (id: string) => {
+	const { db, rules } = await modules();
+	return { expectedVersion: (await rules.getRule(db, id))!.version };
+};
 const domain = () => `${randomUUID().slice(0, 6)}-${mark}.example`;
 
 interface Write {
@@ -240,8 +244,9 @@ const WRITES: Write[] = [
 			const { actions } =
 				await import('../../src/routes/(admin)/admin/rules/[id=uuid]/+page.server');
 			const id = await newRule();
+			const loaded = await loadedRule(id);
 			return {
-				act: () => post(actions, 'saveMeta', ruleFields(domain()), id),
+				act: () => post(actions, 'saveMeta', { ...ruleFields(domain()), ...loaded }, id),
 				state: () => row('accessRule', id)
 			};
 		}
@@ -252,18 +257,23 @@ const WRITES: Write[] = [
 			const { actions } =
 				await import('../../src/routes/(admin)/admin/rules/[id=uuid]/+page.server');
 			const id = await newRule();
-			return { act: () => post(actions, 'remove', {}, id), state: () => row('accessRule', id) };
+			const loaded = await loadedRule(id);
+			return { act: () => post(actions, 'remove', loaded, id), state: () => row('accessRule', id) };
 		}
 	},
 	{
 		name: 'saving the access settings',
 		make: async () => {
 			const { db, schema } = await modules();
-			const { actions } =
+			const { actions, load } =
 				await import('../../src/routes/(admin)/admin/settings/access/+page.server');
+			const { version } = (await load(fakeRequestEvent({ params: {} }) as never)) as {
+				version: string;
+			};
 			return {
 				act: () =>
 					post(actions, 'default', {
+						expectedVersion: version,
 						grantDefaultDays: '77',
 						defaultTemplateId: '',
 						acceptanceScope: 'person',
@@ -460,6 +470,7 @@ it('two deletes of one group at once are one deletion in the log', async () => {
 it('two deletes of one rule at once are one deletion in the log', async () => {
 	const { actions } = await import('../../src/routes/(admin)/admin/rules/[id=uuid]/+page.server');
 	const id = await newRule();
-	await together('accessRule', id, () => post(actions, 'remove', {}, id));
+	const loaded = await loadedRule(id);
+	await together('accessRule', id, () => post(actions, 'remove', loaded, id));
 	expect(await eventsOf('access_rule.deleted', id)).toBe(1);
 });
