@@ -1,17 +1,17 @@
 import { count, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { recordEvent } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { auditEvent, eventEndpoint, setting } from '../../src/lib/server/db/schema';
+import { auditEvent, eventDelivery, eventEndpoint, setting } from '../../src/lib/server/db/schema';
 import { checkSigningKeyCanary } from '../../src/lib/server/egress/canary';
-import {
-	claimDeliveries,
-	deliverClaimed,
-	disableStaleEndpoints
-} from '../../src/lib/server/egress/deliver';
+import { updateEndpoint } from '../../src/lib/server/egress/endpoints';
 import { CANARY_SETTING_KEY } from '../../src/lib/server/egress/secret';
-import { fanOut } from '../../src/lib/server/egress/fanout';
-import { createEndpoint, deliverOptions, webhookFixture } from '../helpers/egress';
+import {
+	createEndpoint,
+	deliverOptions,
+	emitFallbackEvent,
+	tick,
+	webhookFixture
+} from '../helpers/egress';
 import { awaitHorizon } from '../helpers/horizon';
 
 let db: Db;
@@ -40,29 +40,6 @@ afterEach(async () => {
 	await webhooks.closeAll();
 });
 
-// (endpoint_id, audit_seq) is unique, so a random seq could collide.
-let syntheticSeq = 0;
-
-async function addFailedAttempt(endpointId: string, hoursAgo: number) {
-	syntheticSeq++;
-	await db.execute(sql`
-		INSERT INTO event_delivery
-			(endpoint_id, audit_seq, audit_id, status, attempts, last_error, created_at, next_attempt_at)
-		VALUES (${endpointId}::uuid, ${syntheticSeq}, gen_random_uuid(),
-		        'failed', 5, 'http_status',
-		        now() - make_interval(hours => ${hoursAgo}),
-		        now() - make_interval(hours => ${hoursAgo}))
-	`);
-}
-
-async function auditCount(action: string): Promise<number> {
-	const [row] = await db
-		.select({ n: count() })
-		.from(auditEvent)
-		.where(eq(auditEvent.action, action));
-	return Number(row?.n ?? 0);
-}
-
 async function subjectCount(endpointId: string): Promise<number> {
 	const [row] = await db
 		.select({ n: count() })
@@ -71,91 +48,170 @@ async function subjectCount(endpointId: string): Promise<number> {
 	return Number(row?.n ?? 0);
 }
 
-describe('disableStaleEndpoints', () => {
-	it('disables an endpoint with no success in 24 hours and an attempt in that window', async () => {
-		const endpointId = await createEndpoint(db, [], {
-			lastSuccessAt: sql`now() - interval '30 hours'`
+async function emitAndDeliver(port: number, events = 1) {
+	for (let i = 0; i < events; i++) await emitFallbackEvent(db);
+	return tick(db, deliverOptions(port));
+}
+
+async function endpointRow(id: string) {
+	const [row] = await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, id));
+	return row!;
+}
+
+const ACTOR = { staffUserId: crypto.randomUUID(), ip: null };
+const SIGNED = { signingKey: 'k'.repeat(32) };
+const NEW_ADDRESS = {
+	name: 'n8n',
+	url: 'https://new.example.test/hook',
+	patterns: ['certification.*']
+};
+
+describe('switching a failing endpoint off', () => {
+	const failing = () => webhooks.serve((_request, response) => response.writeHead(500).end());
+
+	it('happens at a failure five days after the first, once, and keeps the URL out of the log', async () => {
+		const server = await failing();
+		const id = await createEndpoint(db, ['certification.*'], {
+			url: `${server.url}?secret=abc123`,
+			failingSince: sql`now() - interval '121 hours'`,
+			lastFailureAt: sql`now() - interval '24 hours'`
 		});
-		await addFailedAttempt(endpointId, 2);
+		await emitAndDeliver(server.port, 3);
 
-		const before = await auditCount('event_endpoint.disabled');
-		const result = await disableStaleEndpoints(db);
+		// The first failure switched it off, so the rest of the batch is not sent.
+		expect(server.requests).toHaveLength(1);
+		expect(await endpointRow(id)).toMatchObject({
+			enabled: false,
+			disabledReason: 'no delivery succeeded in 120 hours'
+		});
 
-		expect(result.disabled).toEqual([endpointId]);
-
-		const [row] = await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, endpointId));
-		expect(row?.enabled).toBe(false);
-		expect(row?.disabledAt).toBeInstanceOf(Date);
-		expect(row?.disabledReason).toBeTruthy();
-
-		expect(await auditCount('event_endpoint.disabled')).toBe(before + 1);
+		const events = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, id));
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({
+			action: 'event_endpoint.disabled',
+			subjectType: 'event_endpoint',
+			actorType: 'system',
+			meta: { name: 'n8n', kind: 'webhook', lastStatusCode: 500 }
+		});
+		expect(JSON.stringify(events[0]!.meta)).not.toContain('abc123');
 	});
 
-	it('disables an endpoint that has never succeeded, measured from created_at', async () => {
-		const endpointId = await createEndpoint(db, [], {
-			createdAt: sql`now() - interval '30 hours'`
+	it('does not follow from one failure after a long quiet spell', async () => {
+		const server = await failing();
+		const id = await createEndpoint(db, ['certification.*'], {
+			url: server.url,
+			createdAt: sql`now() - interval '60 days'`
 		});
-		await addFailedAttempt(endpointId, 1);
+		await emitAndDeliver(server.port);
 
-		expect((await disableStaleEndpoints(db)).disabled).toEqual([endpointId]);
+		const row = await endpointRow(id);
+		expect(row.enabled).toBe(true);
+		expect(row.failingSince).toBeInstanceOf(Date);
 	});
 
-	it('leaves an endpoint alone while it is still succeeding', async () => {
-		const endpointId = await createEndpoint(db, [], {
-			lastSuccessAt: sql`now() - interval '1 hour'`
+	it('does not follow from two failures with a quiet spell between them', async () => {
+		const server = await failing();
+		const id = await createEndpoint(db, ['certification.*'], {
+			url: server.url,
+			failingSince: sql`now() - interval '144 hours'`,
+			lastFailureAt: sql`now() - interval '72 hours'`
 		});
-		await addFailedAttempt(endpointId, 0);
+		await emitAndDeliver(server.port);
 
-		expect((await disableStaleEndpoints(db)).disabled).toEqual([]);
-		const [row] = await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, endpointId));
-		expect(row?.enabled).toBe(true);
+		const row = await endpointRow(id);
+		expect(row.enabled).toBe(true);
+		expect(Date.now() - row.failingSince!.getTime()).toBeLessThan(60_000);
 	});
 
-	it('leaves a quiet endpoint alone when nothing was attempted', async () => {
-		await createEndpoint(db, [], {
-			createdAt: sql`now() - interval '40 hours'`,
-			lastSuccessAt: sql`now() - interval '30 hours'`
+	it('does not follow from a message the service refuses', async () => {
+		const slack = await webhooks.serve((_request, response) =>
+			response.writeHead(200).end('{"ok":false,"error":"invalid_blocks"}')
+		);
+		const id = await createEndpoint(db, ['certification.*'], {
+			kind: 'slack',
+			url: null,
+			channelId: 'C0123456789'
+		});
+		await emitFallbackEvent(db);
+		const result = await tick(db, {
+			...deliverOptions(slack.port),
+			channels: { slack: { botToken: 'xoxb-test' } },
+			origins: { slack: slack.url }
 		});
 
-		expect((await disableStaleEndpoints(db)).disabled).toEqual([]);
+		expect(result.failed).toBe(1);
+		expect((await endpointRow(id)).failingSince).toBeNull();
 	});
 
-	it('is idempotent — a disabled endpoint is not disabled twice', async () => {
-		const endpointId = await createEndpoint(db, [], {
-			lastSuccessAt: sql`now() - interval '30 hours'`
+	it('does not happen to a new address because the old one is gone', async () => {
+		let id = '';
+		const server = await webhooks.serve((_request, response) => {
+			void updateEndpoint(db, id, NEW_ADDRESS, ACTOR, SIGNED).then(() =>
+				response.writeHead(410).end()
+			);
 		});
-		await addFailedAttempt(endpointId, 2);
+		id = await createEndpoint(db, ['certification.*'], { url: server.url });
+		await emitAndDeliver(server.port, 2);
 
-		await disableStaleEndpoints(db);
-		const after = await auditCount('event_endpoint.disabled');
-		await disableStaleEndpoints(db);
-
-		expect(await auditCount('event_endpoint.disabled')).toBe(after);
+		expect(server.requests).toHaveLength(1);
+		expect(await endpointRow(id)).toMatchObject({ enabled: true, failingSince: null });
+		const deliveries = await db
+			.select()
+			.from(eventDelivery)
+			.where(eq(eventDelivery.endpointId, id));
+		expect(deliveries.map((row) => [row.status, row.attempts])).toEqual([
+			['pending', 0],
+			['pending', 0]
+		]);
 	});
 
-	it('names the endpoint as the subject and keeps the URL out of meta', async () => {
-		const endpointId = await createEndpoint(db, [], {
-			url: 'https://hooks.example.test/a?secret=abc123',
-			lastSuccessAt: sql`now() - interval '30 hours'`
+	it('leaves a delivery alone that was skipped while it was sent', async () => {
+		let id = '';
+		const server = await webhooks.serve((_request, response) => {
+			void db
+				.update(eventDelivery)
+				.set({ status: 'skipped' })
+				.where(eq(eventDelivery.endpointId, id))
+				.then(() => response.writeHead(500).end());
 		});
-		await addFailedAttempt(endpointId, 1);
-		await disableStaleEndpoints(db);
+		id = await createEndpoint(db, ['certification.*'], { url: server.url });
+		await emitAndDeliver(server.port);
 
-		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, endpointId));
+		expect(server.requests).toHaveLength(1);
+		const [row] = await db
+			.select({ status: eventDelivery.status })
+			.from(eventDelivery)
+			.where(eq(eventDelivery.endpointId, id));
+		expect(row?.status).toBe('skipped');
+	});
 
-		expect(event?.subjectType).toBe('event_endpoint');
-		expect(event?.actorType).toBe('system');
-		// A Teams Workflows URL carries its secret in the query string, and this row cannot be deleted.
-		expect(JSON.stringify(event?.meta)).not.toContain('secret=abc123');
-		expect(JSON.stringify(event?.meta)).not.toContain('hooks.example.test');
-		expect(event?.meta).toMatchObject({ name: 'n8n', format: 'generic' });
+	it('starts over at a success', async () => {
+		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
+		const id = await createEndpoint(db, ['certification.*'], {
+			url: server.url,
+			failingSince: sql`now() - interval '119 hours'`
+		});
+		await emitAndDeliver(server.port);
+
+		expect((await endpointRow(id)).failingSince).toBeNull();
+	});
+
+	it('happens at once when the receiver answers 410', async () => {
+		const server = await webhooks.serve((_request, response) => response.writeHead(410).end());
+		const id = await createEndpoint(db, ['certification.*'], { url: server.url });
+		await emitAndDeliver(server.port, 2);
+
+		expect(server.requests).toHaveLength(1);
+		expect(await endpointRow(id)).toMatchObject({
+			enabled: false,
+			disabledReason: 'the receiver answered 410 Gone'
+		});
 	});
 });
 
 describe('the loop-prevention rule', () => {
 	// An event written on delivery would match its own endpoint's filter and loop without end.
-	// Both delivery branches run before the disable, so either one writing an event fails the count.
-	it('writes no audit event for a delivery, and exactly one for the disable', async () => {
+	it('writes no audit event for a delivery, whether it succeeds or fails', async () => {
 		let calls = 0;
 		const server = await webhooks.serve((_request, response) => {
 			calls++;
@@ -163,39 +219,8 @@ describe('the loop-prevention rule', () => {
 		});
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
 
-		for (let i = 0; i < 5; i++) {
-			await recordEvent(db, {
-				action: 'certification.created',
-				actor: { type: 'staff', id: crypto.randomUUID() },
-				subjectType: 'certification',
-				subjectId: crypto.randomUUID(),
-				meta: { slug: 'iso-27001' }
-			});
-		}
-
-		await awaitHorizon(db);
-		const claimed = await db.transaction(async (tx) => {
-			await fanOut(tx);
-			return claimDeliveries(tx);
-		});
-		const result = await deliverClaimed(db, claimed, deliverOptions(server.port));
-		expect(result).toEqual({ delivered: 1, failed: 4, skipped: 0 });
-
+		expect(await emitAndDeliver(server.port, 5)).toEqual({ delivered: 1, failed: 4, skipped: 0 });
 		expect(await subjectCount(endpointId)).toBe(0);
-
-		await db
-			.update(eventEndpoint)
-			.set({ lastSuccessAt: new Date(Date.now() - 30 * 60 * 60 * 1000) })
-			.where(eq(eventEndpoint.id, endpointId));
-
-		await disableStaleEndpoints(db);
-		await disableStaleEndpoints(db);
-		await disableStaleEndpoints(db);
-
-		expect(await subjectCount(endpointId)).toBe(1);
-		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, endpointId));
-		expect(event?.action).toBe('event_endpoint.disabled');
-		expect(event?.meta).toMatchObject({ lastStatusCode: 500 });
 	});
 });
 

@@ -107,6 +107,11 @@ const EMPTY_LISTS = [
 		title: 'Noch keine Endpunkte'
 	},
 	{
+		path: '/de/admin/settings/channels',
+		testId: 'channels-empty',
+		title: 'Noch keine Kanäle'
+	},
+	{
 		path: '/de/admin/audit?action=nothing.matches.this',
 		testId: 'audit-no-matches',
 		title: 'Keine passenden Ereignisse'
@@ -180,7 +185,8 @@ test('an empty category or group list carries the first action, which opens the 
 
 	for (const [path, empty, field] of [
 		['/de/admin/labels', 'labels-empty', 'label-key'],
-		['/de/admin/settings/integrations', 'integrations-empty', 'endpoint-url']
+		['/de/admin/settings/integrations', 'integrations-empty', 'endpoint-url'],
+		['/de/admin/settings/channels', 'channels-empty', 'channel-link']
 	] as const) {
 		await gotoAdmin(page, path);
 		await expect(page.getByTestId(field), path).toHaveCount(0);

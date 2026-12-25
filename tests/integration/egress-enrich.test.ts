@@ -500,7 +500,7 @@ describe('enrichEvent', () => {
 		expect(await enrichEvent(db, event, CONTEXT)).toMatchObject({
 			kind: 'model',
 			model: {
-				verified: true,
+				verified: false,
 				summary: 'Access for Acme GmbH began',
 				link: 'https://trust.example.com/en/admin/grants',
 				data: {
@@ -518,6 +518,37 @@ describe('enrichEvent', () => {
 			kind: 'skip',
 			reason: 'subject_purged'
 		});
+	});
+
+	it('calls an invited person verified only once they have confirmed the address', async () => {
+		const requesterId = await insertRequester();
+		const [grant] = await db
+			.insert(accessGrant)
+			.values({ requesterId, termDays: 30, expiresAt: new Date('2027-01-01T00:00:00Z') })
+			.returning({ id: accessGrant.id });
+		const event = (action: string) => ({
+			action,
+			actor: { type: 'staff' as const, id: crypto.randomUUID() },
+			subjectType: 'access_grant',
+			subjectId: grant!.id
+		});
+		const verified = async (action: string) => {
+			await recordEvent(db, event(action));
+			const outcome = await enrichEvent(db, await newestEvent(action), CONTEXT);
+			return outcome.kind === 'model' && outcome.model.verified;
+		};
+
+		expect(await verified('access_grant.invited')).toBe(false);
+		expect(await verified('access_grant.revoked')).toBe(false);
+
+		await recordEvent(db, {
+			action: 'requester.signed_in',
+			actor: { type: 'requester', id: requesterId },
+			subjectType: 'requester',
+			subjectId: requesterId
+		});
+		expect(await verified('access_grant.invited')).toBe(true);
+		expect(await verified('access_grant.revoked')).toBe(true);
 	});
 
 	it('says that an approval lapsed when nobody accepted its agreement', async () => {

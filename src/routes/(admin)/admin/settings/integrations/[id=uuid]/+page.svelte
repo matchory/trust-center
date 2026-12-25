@@ -3,18 +3,17 @@
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
-	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
-	import Badge from '#lib/components/ui/Badge.svelte';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
-	import { testSendFailure } from '#lib/admin/failure-reasons.ts';
-	import { endpointDisabledReason, endpointFormatLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import EgressOffNotice from '../EgressOffNotice.svelte';
-	import EndpointFormError from '../EndpointFormError.svelte';
+	import EgressOffNotice from '#lib/components/admin/egress/EgressOffNotice.svelte';
+	import EndpointDelivery from '#lib/components/admin/egress/EndpointDelivery.svelte';
+	import TestResult from '#lib/components/admin/egress/TestResult.svelte';
+	import EndpointFormError from '#lib/components/admin/egress/EndpointFormError.svelte';
+	import { FORM_ERRORS } from '../form-errors';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -57,16 +56,6 @@
 				/>
 			</Field>
 
-			<Field label={m.admin_integrations_format()}>
-				<Select data-testid="endpoint-format" name="format">
-					{#each data.formats as format (format)}
-						<option value={format} selected={format === data.endpoint.format}>
-							{endpointFormatLabel(format)}
-						</option>
-					{/each}
-				</Select>
-			</Field>
-
 			<Field label={m.admin_integrations_patterns()}>
 				<Textarea
 					data-testid="endpoint-patterns"
@@ -79,7 +68,7 @@
 				<span class="text-sm text-ink-muted">{m.admin_integrations_patterns_hint()}</span>
 			</Field>
 
-			<EndpointFormError field={form?.field} />
+			<EndpointFormError field={form?.field} messages={FORM_ERRORS} testId="endpoint-error" />
 
 			{#if form?.saved}
 				<p data-testid="endpoint-saved" class="text-sm text-ok">{m.admin_saved()}</p>
@@ -92,45 +81,7 @@
 	</Panel>
 </form>
 
-<div class="mb-8 grid max-w-2xl gap-3">
-	<Panel title={m.admin_integrations_delivery()}>
-		<div class="grid gap-3">
-			{#if data.endpoint.enabled}
-				<form method="POST" action="?/disable" use:enhance={guardSubmit} class="grid gap-2">
-					<Field label={m.admin_integrations_disable_reason()}>
-						<Input data-testid="endpoint-disable-reason" name="reason" />
-					</Field>
-					<Button data-testid="endpoint-disable" class="justify-self-start">
-						{m.admin_integrations_disable()}
-					</Button>
-				</form>
-			{:else}
-				{#if data.endpoint.disabledReason}
-					<p data-testid="endpoint-disabled-reason" class="text-sm text-danger">
-						{endpointDisabledReason(data.endpoint.disabledReason)}
-					</p>
-				{/if}
-
-				<form
-					method="POST"
-					action="?/enable"
-					use:enhance={guardSubmit}
-					class="flex flex-wrap gap-3"
-				>
-					<input type="hidden" name="skipBacklog" value="true" />
-					<Button variant="primary" data-testid="endpoint-enable-skip">
-						{m.admin_integrations_enable_skip()}
-					</Button>
-				</form>
-				<form method="POST" action="?/enable" use:enhance={guardSubmit}>
-					<Button data-testid="endpoint-enable-catch-up">
-						{m.admin_integrations_enable_catch_up()}
-					</Button>
-				</form>
-			{/if}
-		</div>
-	</Panel>
-</div>
+<EndpointDelivery endpoint={data.endpoint} />
 
 {#if data.signingKeyConfigured || data.egressEnabled}
 	<div class="mb-8 grid max-w-2xl gap-3">
@@ -178,14 +129,7 @@
 				{/if}
 
 				{#if form?.test}
-					<Badge
-						tone={form.test.reason === null ? 'ok' : 'danger'}
-						data-testid="endpoint-test-result"
-					>
-						{form.test.reason === null
-							? m.admin_integrations_test_ok({ status: form.test.statusCode ?? 0 })
-							: testSendFailure(form.test.reason, form.test.statusCode)}
-					</Badge>
+					<TestResult result={form.test} />
 				{/if}
 			</div>
 		</Panel>

@@ -4,12 +4,17 @@ import type { ControlStatus } from '#lib/content-types.ts';
 import type { AuditActor } from '#lib/server/audit/index.ts';
 import type { StaffRole } from '#lib/server/auth/roles.ts';
 import type { DeliveryStatus } from '#lib/server/egress/endpoints.ts';
-import type { EgressFormat, SinkName } from '#lib/server/db/schema/index.ts';
+import type { ChannelKind, SinkName } from '#lib/server/db/schema/index.ts';
 import {
 	CONTROL_STATUS_TONE as PORTAL_CONTROL_TONE,
 	controlStatusLabel as portalControlStatusLabel
 } from '#lib/portal/words.ts';
-import { OPERATOR_DISABLE_REASON, STALE_DISABLE_REASON } from '#lib/egress-reasons.ts';
+import {
+	GONE_DISABLE_REASON,
+	OPERATOR_DISABLE_REASON,
+	STALE_DISABLE_REASON
+} from '#lib/egress-reasons.ts';
+import type { NotificationTopic } from '#lib/notification-topics.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 type MessageLocale = { locale?: 'de' | 'en' };
@@ -69,6 +74,7 @@ export function endpointDisabledReason(reason: string, options?: MessageLocale):
 	if (reason === OPERATOR_DISABLE_REASON) {
 		return m.admin_integrations_disabled_by_operator(undefined, options);
 	}
+	if (reason === GONE_DISABLE_REASON) return m.admin_integrations_disabled_gone(undefined, options);
 	const hours = STALE_DISABLE_REASON.exec(reason)?.[1];
 
 	return hours === undefined
@@ -87,13 +93,27 @@ export function deliveryStatusLabel(status: DeliveryStatus): string {
 	return DELIVERY[status]();
 }
 
-const FORMAT: Record<EgressFormat, () => string> = {
-	generic: m.admin_integrations_format_generic,
-	teams: m.admin_integrations_format_teams
+const CHANNEL: Record<ChannelKind, () => string> = {
+	slack: m.admin_channels_kind_slack,
+	teams: m.admin_channels_kind_teams
 };
 
-export function endpointFormatLabel(format: EgressFormat): string {
-	return FORMAT[format]();
+export function channelKindLabel(kind: ChannelKind): string {
+	return CHANNEL[kind]();
+}
+
+const TOPIC: Record<NotificationTopic, () => string> = {
+	requests_waiting: m.admin_channels_topic_requests_waiting,
+	requests_decided: m.admin_channels_topic_requests_decided,
+	access: m.admin_channels_topic_access,
+	agreements: m.admin_channels_topic_agreements,
+	downloads: m.admin_channels_topic_downloads,
+	expiry: m.admin_channels_topic_expiry,
+	reviews: m.admin_channels_topic_reviews
+};
+
+export function notificationTopicLabel(topic: NotificationTopic): string {
+	return TOPIC[topic]();
 }
 
 const SINK: Record<SinkName, () => string> = {

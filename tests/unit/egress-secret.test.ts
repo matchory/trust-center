@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
 	canaryValue,
+	displaySecret,
 	endpointSecret,
-	eventHeaders,
-	signBody,
-	signatureHeader
+	signMessage,
+	webhookHeaders
 } from '../../src/lib/server/egress/secret';
 
 const ROOT = 'x'.repeat(32);
@@ -37,84 +37,46 @@ describe('endpointSecret', () => {
 	});
 });
 
-describe('signBody', () => {
-	// Without the timestamp signed, a captured body replays forever.
-	it('covers the timestamp as well as the body', () => {
-		const secret = endpointSecret(ROOT, ID, 1);
-		expect(signBody(secret, 1756900000, '{"a":1}')).not.toBe(
-			signBody(secret, 1756900001, '{"a":1}')
-		);
-	});
+describe('signMessage', () => {
+	it('matches the example of the Standard Webhooks specification', () => {
+		const secret = Buffer.from('MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw', 'base64');
 
-	it('is lowercase hex of a SHA-256 HMAC', () => {
-		const signature = signBody(endpointSecret(ROOT, ID, 1), 1756900000, '{}');
-		expect(signature).toMatch(/^[0-9a-f]{64}$/);
+		expect(
+			signMessage(secret, 'msg_p5jXN8AQM9LWM0D4loKWxJek', 1614265330, '{"test": 2432232314}')
+		).toBe('v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=');
 	});
 });
 
-describe('signatureHeader', () => {
-	it('emits one v1 signature for a single secret', () => {
+describe('displaySecret', () => {
+	it('is the base64 of the key behind the whsec_ prefix', () => {
 		const secret = endpointSecret(ROOT, ID, 1);
-		expect(signatureHeader([secret], 1756900000, '{}')).toBe(
-			`t=1756900000,v1=${signBody(secret, 1756900000, '{}')}`
-		);
-	});
-
-	/**
-	 * A consumer's 401 is terminal, so a rotation without overlap would fail every queued delivery.
-	 */
-	it('emits both signatures during a rotation overlap', () => {
-		const current = endpointSecret(ROOT, ID, 2);
-		const previous = endpointSecret(ROOT, ID, 1);
-		const header = signatureHeader([current, previous], 1756900000, '{}');
-
-		expect(header).toBe(
-			`t=1756900000,v1=${signBody(current, 1756900000, '{}')},v1=${signBody(previous, 1756900000, '{}')}`
-		);
+		expect(displaySecret(secret)).toBe(`whsec_${secret.toString('base64')}`);
 	});
 });
 
-describe('eventHeaders', () => {
+describe('webhookHeaders', () => {
 	const base = {
-		action: 'access_request.approved',
-		deliveryId: '3f4a9c2e-0000-4000-8000-0000000000aa',
+		messageId: '3f4a9c2e-0000-4000-8000-0000000000aa',
 		endpointId: ID,
+		signingKey: ROOT,
 		body: '{"a":1}'
 	};
 
-	it('names the event and the delivery, signed or not', () => {
-		const headers = eventHeaders({ ...base, secretVersion: 1, signingKey: undefined });
-
-		expect(headers['x-trust-center-event']).toBe(base.action);
-		expect(headers['x-trust-center-delivery']).toBe(base.deliveryId);
-	});
-
-	it('omits the signature entirely when no key is configured', () => {
-		const headers = eventHeaders({ ...base, secretVersion: 1, signingKey: undefined });
-
-		expect(headers['x-trust-center-signature']).toBeUndefined();
-		expect(Object.keys(headers)).toHaveLength(2);
-	});
+	const signed = (version: number, timestamp: string) =>
+		signMessage(endpointSecret(ROOT, ID, version), base.messageId, Number(timestamp), base.body);
 
 	it('signs with the current secret alone at version 1', () => {
-		const headers = eventHeaders({ ...base, secretVersion: 1, signingKey: ROOT });
+		const headers = webhookHeaders({ ...base, secretVersion: 1 });
 
-		expect(headers['x-trust-center-signature']).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
+		expect(headers['webhook-id']).toBe(base.messageId);
+		expect(headers['webhook-signature']).toBe(signed(1, headers['webhook-timestamp']!));
 	});
 
 	it('carries the previous secret alongside the current one after a bump', () => {
-		const headers = eventHeaders({ ...base, secretVersion: 2, signingKey: ROOT });
-		const signature = headers['x-trust-center-signature'];
-		if (signature === undefined) throw new Error('no signature header was emitted');
+		const headers = webhookHeaders({ ...base, secretVersion: 2 });
+		const timestamp = headers['webhook-timestamp']!;
 
-		const [stamp = '', ...signatures] = signature.split(',');
-		const timestamp = Number(stamp.slice('t='.length));
-
-		// The two derived secrets: two `v1` parts could also be one secret twice.
-		expect(signatures).toEqual([
-			`v1=${signBody(endpointSecret(ROOT, ID, 2), timestamp, base.body)}`,
-			`v1=${signBody(endpointSecret(ROOT, ID, 1), timestamp, base.body)}`
-		]);
+		expect(headers['webhook-signature']).toBe(`${signed(2, timestamp)} ${signed(1, timestamp)}`);
 	});
 });
 

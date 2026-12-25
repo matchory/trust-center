@@ -73,6 +73,8 @@ export const CONSOLE_ROUTES: Readonly<Record<ConsoleRoute, StaffRole>> = {
 	'/(admin)/admin/rules/new': 'admin',
 	'/(admin)/admin/settings/access': 'admin',
 	'/(admin)/admin/settings/branding': 'admin',
+	'/(admin)/admin/settings/channels': 'admin',
+	'/(admin)/admin/settings/channels/[id=uuid]': 'admin',
 	'/(admin)/admin/settings/integrations': 'admin',
 	'/(admin)/admin/settings/integrations/[id=uuid]': 'admin',
 	'/(admin)/admin/settings/sign-in': 'admin',

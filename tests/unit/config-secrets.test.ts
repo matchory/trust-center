@@ -21,6 +21,8 @@ describe('a refused configuration', () => {
 		const env = {
 			...valid,
 			EVENT_SIGNING_KEY: SECRET.slice(0, 20),
+			SLACK_BOT_TOKEN: `${SECRET}-slack`,
+			TEAMS_APP_SECRET: `${SECRET}-teams`,
 			SMTP_URL: `smtp//mailer:${SECRET}-smtp@mail.example`,
 			STORAGE_S3_SECRET_ACCESS_KEY: `${SECRET}-s3`,
 			AUDIT_SINK_S3_SECRET_ACCESS_KEY: `${SECRET}-sink`
@@ -35,6 +37,8 @@ describe('a refused configuration', () => {
 
 		for (const name of [
 			'EVENT_SIGNING_KEY',
+			'SLACK_BOT_TOKEN',
+			'TEAMS_APP_ID',
 			'SMTP_URL',
 			'STORAGE_S3_BUCKET',
 			'AUDIT_SINK_S3_SECRET_ACCESS_KEY'

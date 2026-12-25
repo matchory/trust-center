@@ -1,7 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessRequest,
+	auditEvent,
 	document,
 	documentFile,
 	documentTranslation,
@@ -68,6 +69,16 @@ async function loadRequester(db: Db, id: string | null) {
 	if (id === null) return undefined;
 	const [row] = await db.select().from(requester).where(eq(requester.id, id)).limit(1);
 	return row;
+}
+
+/** An invited person exists before they do anything; whatever they do takes a confirmed address. */
+async function hasConfirmedAddress(db: Db, requesterId: string): Promise<boolean> {
+	const [event] = await db
+		.select({ seq: auditEvent.seq })
+		.from(auditEvent)
+		.where(and(eq(auditEvent.actorType, 'requester'), eq(auditEvent.actorId, requesterId)))
+		.limit(1);
+	return event !== undefined;
 }
 
 const enrichAccessRequest: Enricher = async (db, row, context) => {
@@ -146,7 +157,8 @@ const enrichGrant =
 				revokedAt: grant.revokedAt?.toISOString() ?? null
 			},
 			summary: summary(grant, person.person.company),
-			link: `${context.baseUrl}${localizePath('/admin/grants', context.locale)}`
+			link: `${context.baseUrl}${localizePath('/admin/grants', context.locale)}`,
+			verified: await hasConfirmedAddress(db, grant.requesterId)
 		};
 	};
 
@@ -295,6 +307,7 @@ const ENRICHERS: Record<string, Enricher> = {
 	'access_request.denied': enrichAccessRequest,
 	'access_request.info_requested': enrichAccessRequest,
 	'access_request.closed': enrichAccessRequest,
+	'access_grant.invited': enrichGrant((_grant, company) => `${company} was invited`),
 	'access_grant.activated': enrichGrant((_grant, company) => `Access for ${company} began`),
 	// No expiry means the term never began.
 	'access_grant.revoked': enrichGrant((grant, company) =>

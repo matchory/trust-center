@@ -16,6 +16,7 @@ import LibraryBig from '@lucide/svelte/icons/library-big';
 import ListChecks from '@lucide/svelte/icons/list-checks';
 import LockKeyhole from '@lucide/svelte/icons/lock-keyhole';
 import LogIn from '@lucide/svelte/icons/log-in';
+import MessageSquare from '@lucide/svelte/icons/message-square';
 import Megaphone from '@lucide/svelte/icons/megaphone';
 import Palette from '@lucide/svelte/icons/palette';
 import Plug from '@lucide/svelte/icons/plug';
@@ -112,6 +113,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		role: 'admin',
 		group: 'data',
 		icon: Plug
+	},
+	{
+		path: '/admin/settings/channels',
+		label: () => m.admin_channels(),
+		role: 'admin',
+		group: 'data',
+		icon: MessageSquare
 	},
 	{
 		path: '/admin/labels',

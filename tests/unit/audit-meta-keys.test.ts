@@ -187,9 +187,22 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	},
 	{
 		file: 'src/lib/server/egress/endpoints.ts',
-		expr: 'action',
-		actions: ['event_endpoint.created', 'event_endpoint.updated', 'event_endpoint.deleted'],
-		note: 'recordEndpointEvent’s `action` parameter, whose type annotation is these three.'
+		expr: 'endpointAction(kind, verb)',
+		actions: [
+			'event_endpoint.created',
+			'event_endpoint.updated',
+			'event_endpoint.deleted',
+			'notification_channel.created',
+			'notification_channel.updated',
+			'notification_channel.deleted'
+		],
+		note: 'recordEndpointEvent’s `verb` parameter, for a webhook or a notification channel.'
+	},
+	{
+		file: 'src/lib/server/egress/deliver.ts',
+		expr: "endpointAction(kind, 'disabled')",
+		actions: ['event_endpoint.disabled', 'notification_channel.disabled'],
+		note: 'A webhook or a notification channel switched off because it keeps failing.'
 	}
 ];
 
@@ -274,7 +287,7 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/egress/endpoints.ts',
 		expr: 'meta',
-		keys: ['name', 'format', 'patterns', 'enabled', 'reason', 'skippedBacklog', 'secretVersion'],
+		keys: ['name', 'kind', 'patterns', 'enabled', 'reason', 'skippedBacklog', 'secretVersion'],
 		note:
 			'recordEndpointEvent’s `meta` parameter, from its five call sites: endpoint ' +
 			'configuration, no personal data. The URL is deliberately absent — it carries a shared ' +
