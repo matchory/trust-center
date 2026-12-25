@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { groupByKey } from '../collections';
 import { closedByErasure } from '../access/erasure';
-import { grantState } from '../access/grants';
+import { grantState } from '../access/grant-state';
 import {
 	accessGrant,
 	accessGrantDocument,

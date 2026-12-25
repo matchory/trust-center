@@ -1,5 +1,4 @@
 import { error, fail } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { grantHolder } from '#lib/admin/grant-holder.ts';
 import { grantHasEnded } from '#lib/nda-types.ts';
@@ -12,8 +11,7 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
-import { accessGrant } from '#lib/server/db/schema/index.ts';
-import { grantAgreements } from '#lib/server/nda/acceptance.ts';
+import { resolveGrant } from '#lib/server/access/resolve.ts';
 import { grantRequirements } from '#lib/server/nda/requirements.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { waiveGrantAgreement } from '#lib/server/nda/waive.ts';
@@ -31,16 +29,20 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	const grant = await getGrantForAdmin(db, params.id);
 	if (!grant) error(404, 'Not found');
 
-	const [names, requirements, templates, blocked, agreements] = await Promise.all([
+	const [names, requirements, templates, blocked, resolved] = await Promise.all([
 		groupNames(db, locals.locale),
 		grantRequirements(db, grant.id),
 		listTemplates(db, config.locales),
 		blockedGrants(db, config.locales),
-		grantAgreements(db, eq(accessGrant.id, grant.id), { locales: config.locales })
+		resolveGrant(db, grant.id, { locales: config.locales })
 	]);
 
 	const byId = new Map(templates.map((template) => [template.id, template]));
-	const now = agreements.get(grant.id) ?? { deliverable: 0, unresolvable: 0, owed: [] };
+	const { deliverable, unresolvable, owed } = resolved ?? {
+		deliverable: 0,
+		unresolvable: 0,
+		owed: []
+	};
 
 	const displayState = (await grantDisplayStates(db, [grant], config.locales, blocked)).get(
 		grant.id
@@ -54,8 +56,9 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		groupNames: names,
 		current: !grantHasEnded(displayState)
 			? {
-					...now,
-					owed: now.owed.map((agreement) => {
+					deliverable,
+					unresolvable,
+					owed: owed.map((agreement) => {
 						const template = byId.get(agreement.templateId);
 						return {
 							...agreement,

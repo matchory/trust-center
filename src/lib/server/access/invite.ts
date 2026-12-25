@@ -23,14 +23,10 @@ import {
 } from '../nda/settings';
 import { readSettings } from '../settings';
 import { announceStartedGrant } from './expiry';
-import {
-	countGrantAnswerScope,
-	countGrantDocuments,
-	countGrantScope,
-	createGrant,
-	grantIsLive
-} from './grants';
+import { createGrant } from './grants';
+import { grantIsLive } from './grant-state';
 import { labelIdsForDomain } from './labels';
+import { countItems, resolveGrant } from './resolve';
 import { decideFromRules, listRules } from './rules';
 import { allInScope, honouredTiers } from './scope';
 import type { Db } from '../db';
@@ -256,10 +252,7 @@ export async function inviteRequester(
 			});
 		}
 
-		// An inert grant confers nothing yet, so its scope is counted instead.
-		const documentCount = inert
-			? await countGrantScope(tx, grantId)
-			: await countGrantDocuments(tx, grantId, { locales: config.locales });
+		const counts = countItems(await resolveGrant(tx, grantId, { locales: config.locales, scope }));
 
 		await enqueueEmail(tx, {
 			to: input.email.trim().toLowerCase(),
@@ -268,8 +261,8 @@ export async function inviteRequester(
 			payload: {
 				url: magicLinkUrl(config.baseUrl, input.locale, { token, purpose: 'sign_in' }),
 				organization: (await getBranding(tx)).organizationName,
-				documentCount,
-				answerCount: await countGrantAnswerScope(tx, grantId),
+				// An inert grant opens nothing yet, so what it covers is counted instead.
+				...(inert ? counts.covered : counts.open),
 				linkTtlMinutes: config.magicLinkTtlMinutes
 			}
 		});
