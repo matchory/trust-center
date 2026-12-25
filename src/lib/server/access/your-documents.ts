@@ -4,8 +4,8 @@ import { groupByKey } from '../collections';
 import { documentUpdatedAt } from '../content/documents';
 import { document, documentFile, documentTranslation } from '../db/schema';
 import { getConfig } from '../config';
-import { grantedDocuments, heldBackDocuments } from './grants';
 import type { Db } from '../db';
+import type { ResolvedAccess } from './resolve';
 
 export interface HeldBackDocument {
 	documentId: string;
@@ -60,11 +60,10 @@ async function listedDocuments(
 
 export async function grantedDocumentList(
 	db: Db,
-	requesterId: string,
+	access: ResolvedAccess,
 	options: { locale: string }
 ): Promise<{ documents: GrantedDocument[]; expiresAt: Date | null; endsTogether: boolean }> {
-	const { locales, defaultLocale } = getConfig();
-	const granted = await grantedDocuments(db, requesterId, { locales });
+	const granted = access.documents.open;
 	if (granted.length === 0) return { documents: [], expiresAt: null, endsTogether: true };
 
 	const ids = granted.map((row) => row.documentId);
@@ -94,7 +93,7 @@ export async function grantedDocumentList(
 			const file = pickInAnyLanguage(
 				filesByDocument.get(row.documentId) ?? [],
 				options.locale,
-				defaultLocale
+				getConfig().defaultLocale
 			);
 			return {
 				...row,
@@ -112,14 +111,11 @@ export function readyFileIds(documents: readonly GrantedDocument[]): string[] {
 
 export async function heldBackDocumentList(
 	db: Db,
-	requesterId: string,
-	options: { locale: string; granted: readonly GrantedDocument[] }
+	access: ResolvedAccess,
+	options: { locale: string }
 ): Promise<{ waiting: HeldBackDocument[]; unavailable: HeldBackDocument[] }> {
-	const held = await heldBackDocuments(db, requesterId, {
-		locales: getConfig().locales
-	});
-	const downloadable = new Set(options.granted.map((row) => row.documentId));
-	const ids = [...held.waiting, ...held.unavailable].filter((id) => !downloadable.has(id));
+	const held = access.documents;
+	const ids = [...held.waiting, ...held.unavailable];
 	if (ids.length === 0) return { waiting: [], unavailable: [] };
 
 	const listed = await listedDocuments(db, ids, options.locale);

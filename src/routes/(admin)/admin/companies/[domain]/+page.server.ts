@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
-import { grantState } from '#lib/server/access/grants.ts';
+import { grantState } from '#lib/server/access/grant-state.ts';
 import { documentTitles } from '#lib/server/audit/subject-names.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';

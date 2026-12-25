@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { mayDownload, resolveAccess } from '../../src/lib/server/access/resolve';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	createGroup,
 	setDocumentGroups,
 	setGroupAgreement
 } from '../../src/lib/server/access/groups';
-import { grantedDocuments, mayDownload } from '../../src/lib/server/access/grants';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
 import {
 	accessGrant,
@@ -283,10 +283,14 @@ describe('live delivery', () => {
 
 	it('never adds a document the grant did not already cover', async () => {
 		const unrelated = await newDocument(`unrelated-${randomUUID().slice(0, 8)}`, 'nda');
-		const before = (await grantedDocuments(db, requesterId, options)).map((row) => row.documentId);
+		const before = (await resolveAccess(db, requesterId, options)).documents.open.map(
+			(row) => row.documentId
+		);
 
 		await recordRequirements(db, grantId, [], staffId, { locales: LOCALES });
-		const after = (await grantedDocuments(db, requesterId, options)).map((row) => row.documentId);
+		const after = (await resolveAccess(db, requesterId, options)).documents.open.map(
+			(row) => row.documentId
+		);
 
 		expect(after.every((id) => before.includes(id))).toBe(true);
 		expect(after).not.toContain(unrelated);
