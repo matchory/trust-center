@@ -11,7 +11,7 @@ export type LookupAll = (host: string) => Promise<{ address: string; family: num
 export class EgressDestinationRejected extends Error {
 	constructor(
 		message: string,
-		readonly reason: 'url' | 'destination_denied'
+		readonly reason: 'url' | 'destination_denied' | 'network'
 	) {
 		super(message);
 		this.name = 'EgressDestinationRejected';
@@ -141,14 +141,11 @@ export async function resolveDestination(
 	try {
 		resolved = await lookup(url.hostname);
 	} catch {
-		throw new EgressDestinationRejected(`${url.hostname} did not resolve`, 'destination_denied');
+		throw new EgressDestinationRejected(`${url.hostname} did not resolve`, 'network');
 	}
 
 	if (resolved.length === 0) {
-		throw new EgressDestinationRejected(
-			`${url.hostname} resolved to nothing`,
-			'destination_denied'
-		);
+		throw new EgressDestinationRejected(`${url.hostname} resolved to nothing`, 'network');
 	}
 
 	const permitsHost = allow.some(

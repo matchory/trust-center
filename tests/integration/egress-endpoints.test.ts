@@ -220,6 +220,62 @@ describe('setEndpointEnabled', () => {
 	});
 });
 
+describe('what is waiting', () => {
+	const NEXT = sql`now() + interval '20 hours'`;
+
+	async function waiting(id: string) {
+		await db.insert(eventDelivery).values({
+			endpointId: id,
+			auditSeq: 1n,
+			auditId: crypto.randomUUID(),
+			attempts: 9,
+			nextAttemptAt: NEXT,
+			lastError: 'network'
+		});
+	}
+	async function delivery(id: string) {
+		const [row] = await db
+			.select({
+				attempts: eventDelivery.attempts,
+				due: sql<boolean>`${eventDelivery.nextAttemptAt} <= now()`
+			})
+			.from(eventDelivery)
+			.where(eq(eventDelivery.endpointId, id));
+		return row;
+	}
+
+	it('is sent at once when the endpoint is enabled with its backlog', async () => {
+		const id = await createEndpoint(db, VALID, actor);
+		await waiting(id);
+		await setEndpointEnabled(db, 'webhook', id, { enabled: false }, actor);
+		expect(await delivery(id)).toEqual({ attempts: 9, due: false });
+
+		await setEndpointEnabled(db, 'webhook', id, { enabled: true }, actor);
+		expect(await delivery(id)).toEqual({ attempts: 0, due: true });
+	});
+
+	it('is sent at once when the address changes, and not when only the name does', async () => {
+		const id = await createEndpoint(db, VALID, actor);
+		await waiting(id);
+
+		await updateEndpoint(db, id, { ...VALID, name: 'Renamed' }, actor);
+		expect(await delivery(id)).toEqual({ attempts: 9, due: false });
+
+		await updateEndpoint(db, id, { ...VALID, url: 'https://new.example.test/hook' }, actor);
+		expect(await delivery(id)).toEqual({ attempts: 0, due: true });
+	});
+
+	it('says why it has not arrived', async () => {
+		const id = await createEndpoint(db, VALID, actor);
+		await waiting(id);
+		expect((await getEndpoint(db, id))?.lastOutcome).toEqual({
+			status: 'pending',
+			statusCode: null,
+			reason: 'network'
+		});
+	});
+});
+
 describe('bumpSecretVersion', () => {
 	it('increments the version so the previous secret stays valid for the overlap', async () => {
 		const id = await createEndpoint(db, VALID, actor);
@@ -281,8 +337,16 @@ describe('listEndpoints', () => {
 		`);
 
 		const byName = new Map((await listEndpoints(db)).map((summary) => [summary.name, summary]));
-		expect(byName.get('busy')?.lastOutcome).toEqual({ status: 'failed', statusCode: 503 });
-		expect(byName.get('quiet')?.lastOutcome).toEqual({ status: 'delivered', statusCode: 204 });
+		expect(byName.get('busy')?.lastOutcome).toEqual({
+			status: 'failed',
+			statusCode: 503,
+			reason: null
+		});
+		expect(byName.get('quiet')?.lastOutcome).toEqual({
+			status: 'delivered',
+			statusCode: 204,
+			reason: null
+		});
 	});
 });
 

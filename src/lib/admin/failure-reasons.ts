@@ -29,6 +29,10 @@ const SHIPMENT: Record<ShipmentErrorReason, () => string> = {
 	http_status: m.admin_auditsink_reason_http_status
 };
 
+export function deliveryFailure(reason: DeliveryErrorReason): string {
+	return DELIVERY[reason]();
+}
+
 export function testSendFailure(reason: DeliveryErrorReason, statusCode: number | null): string {
 	const explanation = DELIVERY[reason]();
 

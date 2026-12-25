@@ -54,7 +54,7 @@
 	</div>
 {/if}
 
-<EndpointDelivery enabled={data.channel.enabled} disabledReason={data.channel.disabledReason} />
+<EndpointDelivery endpoint={data.channel} />
 
 <ConfirmAction
 	action="?/delete"

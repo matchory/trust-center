@@ -6132,6 +6132,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "last_failure_at": {
+          "name": "last_failure_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "disabled_at": {
           "name": "disabled_at",
           "type": "timestamp with time zone",

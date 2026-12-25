@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { deliveryFailure } from '#lib/admin/failure-reasons.ts';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import { endpointDisabledReason } from '#lib/admin/words.ts';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -7,14 +8,20 @@
 	import Input from '#lib/components/ui/Input.svelte';
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { EndpointState } from '#lib/server/egress/endpoints.ts';
 
-	let { enabled, disabledReason }: { enabled: boolean; disabledReason: string | null } = $props();
+	let { endpoint }: { endpoint: EndpointState } = $props();
 </script>
 
 <div class="mb-8 grid max-w-2xl gap-3">
 	<Panel title={m.admin_integrations_delivery()}>
 		<div class="grid gap-3">
-			{#if enabled}
+			{#if endpoint.enabled}
+				{#if endpoint.lastOutcome?.reason}
+					<p data-testid="endpoint-last-error" class="text-sm text-danger">
+						{m.admin_integrations_last_outcome()}: {deliveryFailure(endpoint.lastOutcome.reason)}
+					</p>
+				{/if}
 				<form method="POST" action="?/disable" use:enhance={guardSubmit} class="grid gap-2">
 					<Field label={m.admin_integrations_disable_reason()}>
 						<Input data-testid="endpoint-disable-reason" name="reason" />
@@ -24,9 +31,9 @@
 					</Button>
 				</form>
 			{:else}
-				{#if disabledReason}
+				{#if endpoint.disabledReason}
 					<p data-testid="endpoint-disabled-reason" class="text-sm text-danger">
-						{endpointDisabledReason(disabledReason)}
+						{endpointDisabledReason(endpoint.disabledReason)}
 					</p>
 				{/if}
 

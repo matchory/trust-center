@@ -300,7 +300,12 @@ function buildSchema(compiledLocales: readonly string[]) {
 			EVENT_SIGNING_KEY: blankAsUndefined(z.string().min(32)),
 			EVENT_EGRESS_ALLOW: blankAsUndefined(z.string().min(1).transform(parseAllowListOrIssue)),
 			SLACK_BOT_TOKEN: blankAsUndefined(
-				z.string().startsWith('xoxb-', 'expected a bot token, which starts with xoxb-')
+				z
+					.string()
+					.regex(
+						/^xoxb-[A-Za-z0-9-]+$/,
+						'expected a bot token: xoxb- and then letters, digits and hyphens only'
+					)
 			),
 			TEAMS_APP_ID: blankAsUndefined(z.string().uuid()),
 			TEAMS_APP_SECRET: blankAsUndefined(z.string().min(1)),

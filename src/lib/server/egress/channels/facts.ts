@@ -25,7 +25,16 @@ export function messageFacts(model: EventModel): { title: string; value: string 
 		if (value === null || value === undefined || value === '') return [];
 		if (typeof value === 'object') return [];
 
-		const text = String(value);
-		return [{ title, value: text.length > MAX_VALUE ? `${text.slice(0, MAX_VALUE)}…` : text }];
+		// By character: cut by length, half an emoji could remain.
+		const characters = Array.from(String(value));
+		return [
+			{
+				title,
+				value:
+					characters.length > MAX_VALUE
+						? `${characters.slice(0, MAX_VALUE).join('')}…`
+						: characters.join('')
+			}
+		];
 	});
 }

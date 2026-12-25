@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { deliveryFailure } from '#lib/admin/failure-reasons.ts';
 	import { deliveryStatusLabel, endpointDisabledReason } from '#lib/admin/words.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -50,6 +51,11 @@
 		{@render children()}
 	</div>
 
+	{#if endpoint.enabled && endpoint.lastOutcome?.reason}
+		<p data-testid="endpoint-last-error" class="text-sm text-danger">
+			{deliveryFailure(endpoint.lastOutcome.reason)}
+		</p>
+	{/if}
 	{#if !endpoint.enabled && endpoint.disabledReason}
 		<p data-testid="endpoint-disabled-reason" class="text-sm text-danger">
 			{endpointDisabledReason(endpoint.disabledReason)}

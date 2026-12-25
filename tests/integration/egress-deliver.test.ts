@@ -127,6 +127,45 @@ describe('deliverClaimed', () => {
 		expect(server.requests).toHaveLength(1);
 	});
 
+	it('retries when the name does not resolve for a moment', async () => {
+		const endpointId = await createEndpoint(db, ['certification.*']);
+		await emitFallbackEvent(db);
+
+		await tick(db, {
+			...deliverOptions(),
+			lookup: () => Promise.reject(Object.assign(new Error('again'), { code: 'EAI_AGAIN' }))
+		});
+
+		expect(await deliveryRow(endpointId)).toMatchObject({
+			status: 'pending',
+			attempts: 1,
+			lastError: 'network'
+		});
+	});
+
+	it('goes on with the batch when one delivery throws', async () => {
+		const server = await webhooks.serve((_request, response) =>
+			response.writeHead(200).end('{"ok":true}')
+		);
+		const broken = await createEndpoint(db, ['certification.*'], {
+			kind: 'slack',
+			url: null,
+			channelId: 'C0123456789'
+		});
+		const healthy = await createEndpoint(db, ['certification.*'], { url: server.url });
+		await emitFallbackEvent(db);
+
+		const result = await tick(db, {
+			...deliverOptions(server.port),
+			channels: { slack: { botToken: 'xoxb-line\nbreak' } },
+			origins: { slack: server.url }
+		});
+
+		expect(result).toEqual({ delivered: 1, failed: 1, skipped: 0 });
+		expect((await deliveryRow(broken))?.attempts).toBe(1);
+		expect((await deliveryRow(healthy))?.status).toBe('delivered');
+	});
+
 	it('never stores a response body', async () => {
 		const server = await webhooks.serve((_request, response) =>
 			response.writeHead(500).end('requester dana@acme.example could not be created')

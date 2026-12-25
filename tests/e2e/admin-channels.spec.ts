@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
+import { eventDelivery } from '../../src/lib/server/db/schema';
+import { createDb } from '../../src/lib/server/db';
 import { gotoAdmin, signInAsAdmin, signInAsApprover, submitAndWait } from '../helpers/admin';
 
 const LIST = '/de/admin/settings/channels';
@@ -40,6 +42,27 @@ test('an admin adds, edits, switches off and removes a channel', async ({ page }
 	await page.reload();
 	await expect(page.getByTestId('channel-topic-downloads')).toBeChecked();
 	await expect(page.getByTestId('channel-topic-requests_waiting')).not.toBeChecked();
+
+	const { db, close } = createDb(process.env.DATABASE_URL!);
+	try {
+		await db.insert(eventDelivery).values({
+			endpointId: id,
+			auditSeq: 0n,
+			auditId: randomUUID(),
+			attempts: 1,
+			lastError: 'channel_unreachable',
+			nextAttemptAt: new Date(Date.now() + 3_600_000)
+		});
+	} finally {
+		await close();
+	}
+	await page.reload();
+	await expect(page.getByTestId('endpoint-last-error')).toContainText('Der Kanal wurde nicht');
+	await gotoAdmin(page, LIST);
+	await expect(
+		page.getByTestId(`channel-row-${id}`).getByTestId('endpoint-last-error')
+	).toBeVisible();
+	await gotoAdmin(page, `${LIST}/${id}`);
 
 	await submitAndWait(page, 'endpoint-disable', '?/disable');
 	await expect(page.getByTestId('endpoint-enable-skip')).toBeVisible();

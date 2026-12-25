@@ -1,7 +1,7 @@
 import { count, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
-import { auditEvent, eventEndpoint, setting } from '../../src/lib/server/db/schema';
+import { auditEvent, eventDelivery, eventEndpoint, setting } from '../../src/lib/server/db/schema';
 import { checkSigningKeyCanary } from '../../src/lib/server/egress/canary';
 import { CANARY_SETTING_KEY } from '../../src/lib/server/egress/secret';
 import {
@@ -64,7 +64,8 @@ describe('switching a failing endpoint off', () => {
 		const server = await failing();
 		const id = await createEndpoint(db, ['certification.*'], {
 			url: `${server.url}?secret=abc123`,
-			failingSince: sql`now() - interval '121 hours'`
+			failingSince: sql`now() - interval '121 hours'`,
+			lastFailureAt: sql`now() - interval '24 hours'`
 		});
 		await emitAndDeliver(server.port, 3);
 
@@ -97,6 +98,64 @@ describe('switching a failing endpoint off', () => {
 		const row = await endpointRow(id);
 		expect(row.enabled).toBe(true);
 		expect(row.failingSince).toBeInstanceOf(Date);
+	});
+
+	it('does not follow from two failures with a quiet spell between them', async () => {
+		const server = await failing();
+		const id = await createEndpoint(db, ['certification.*'], {
+			url: server.url,
+			failingSince: sql`now() - interval '144 hours'`,
+			lastFailureAt: sql`now() - interval '72 hours'`
+		});
+		await emitAndDeliver(server.port);
+
+		const row = await endpointRow(id);
+		expect(row.enabled).toBe(true);
+		expect(Date.now() - row.failingSince!.getTime()).toBeLessThan(60_000);
+	});
+
+	it('does not follow from a message the service refuses', async () => {
+		const slack = await webhooks.serve((_request, response) =>
+			response.writeHead(200).end('{"ok":false,"error":"invalid_blocks"}')
+		);
+		const id = await createEndpoint(db, ['certification.*'], {
+			kind: 'slack',
+			url: null,
+			channelId: 'C0123456789'
+		});
+		await emitFallbackEvent(db);
+		const result = await tick(db, {
+			...deliverOptions(slack.port),
+			channels: { slack: { botToken: 'xoxb-test' } },
+			origins: { slack: slack.url }
+		});
+
+		expect(result.failed).toBe(1);
+		expect((await endpointRow(id)).failingSince).toBeNull();
+	});
+
+	it('does not happen to a new address because the old one is gone', async () => {
+		let id = '';
+		const server = await webhooks.serve((_request, response) => {
+			void db
+				.update(eventEndpoint)
+				.set({ url: 'https://new.example.test/hook' })
+				.where(eq(eventEndpoint.id, id))
+				.then(() => response.writeHead(410).end());
+		});
+		id = await createEndpoint(db, ['certification.*'], { url: server.url });
+		await emitAndDeliver(server.port, 2);
+
+		expect(server.requests).toHaveLength(1);
+		expect(await endpointRow(id)).toMatchObject({ enabled: true, failingSince: null });
+		const deliveries = await db
+			.select()
+			.from(eventDelivery)
+			.where(eq(eventDelivery.endpointId, id));
+		expect(deliveries.map((row) => [row.status, row.attempts])).toEqual([
+			['pending', 0],
+			['pending', 0]
+		]);
 	});
 
 	it('starts over at a success', async () => {

@@ -29,7 +29,11 @@ export interface EndpointState {
 	name: string;
 	enabled: boolean;
 	disabledReason: string | null;
-	lastOutcome: { status: DeliveryStatus; statusCode: number | null } | null;
+	lastOutcome: {
+		status: DeliveryStatus;
+		statusCode: number | null;
+		reason: DeliveryErrorReason | null;
+	} | null;
 	pendingDepth: number;
 }
 
@@ -192,18 +196,23 @@ async function withStates<T>(
 		filtersByEndpoint(db, ids),
 		pendingDepthByEndpoint(db, ids),
 		db.execute(sql`
-			SELECT DISTINCT ON (endpoint_id) endpoint_id, status, last_status_code
+			SELECT DISTINCT ON (endpoint_id) endpoint_id, status, last_status_code, last_error
 			FROM event_delivery
 			WHERE ${inArray(eventDelivery.endpointId, ids)}
 			ORDER BY endpoint_id, created_at DESC, id DESC
 		`) as unknown as Promise<
-			{ endpoint_id: string; status: DeliveryStatus; last_status_code: number | null }[]
+			{
+				endpoint_id: string;
+				status: DeliveryStatus;
+				last_status_code: number | null;
+				last_error: DeliveryErrorReason | null;
+			}[]
 		>
 	]);
 	const outcomeByEndpoint = new Map(
 		outcomes.map((row) => [
 			row.endpoint_id,
-			{ status: row.status, statusCode: row.last_status_code }
+			{ status: row.status, statusCode: row.last_status_code, reason: row.last_error }
 		])
 	);
 
@@ -303,6 +312,14 @@ async function insert(db: Db, valid: ValidEndpoint, actor: EndpointActor): Promi
 	});
 }
 
+/** The wait and the attempts used up belong to what was wrong before. */
+async function sendPendingNow(tx: Db, id: string): Promise<void> {
+	await tx
+		.update(eventDelivery)
+		.set({ attempts: 0, nextAttemptAt: sql`now()` })
+		.where(and(eq(eventDelivery.endpointId, id), eq(eventDelivery.status, 'pending')));
+}
+
 async function replace(
 	db: Db,
 	family: EndpointFamily,
@@ -313,12 +330,16 @@ async function replace(
 	const { patterns, ...values } = valid;
 
 	await db.transaction(async (tx) => {
-		const updated = await tx
+		const [before] = await memberRow(tx, family, id).for('update');
+		if (!before) throw new EndpointInvalid('no such endpoint', 'id');
+
+		await tx
 			.update(eventEndpoint)
 			.set({ ...values, failingSince: null })
-			.where(member(family, id))
-			.returning({ id: eventEndpoint.id });
-		if (updated.length === 0) throw new EndpointInvalid('no such endpoint', 'id');
+			.where(eq(eventEndpoint.id, id));
+		if (before.url !== values.url || before.channelId !== values.channelId) {
+			await sendPendingNow(tx, id);
+		}
 
 		await tx.delete(eventEndpointFilter).where(eq(eventEndpointFilter.endpointId, id));
 		await tx
@@ -418,6 +439,8 @@ export async function setEndpointEnabled(
 				.update(eventDelivery)
 				.set({ status: 'skipped', lastStatusCode: null, lastError: null })
 				.where(and(eq(eventDelivery.endpointId, id), eq(eventDelivery.status, 'pending')));
+		} else if (input.enabled) {
+			await sendPendingNow(tx, id);
 		}
 
 		await recordEndpointEvent(tx, actor, { id, kind: updated.kind }, 'updated', {

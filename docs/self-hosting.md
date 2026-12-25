@@ -1574,8 +1574,8 @@ The failure it reports is one of a fixed set:
 | `credentials_missing` | A channel whose service has no credentials in the environment. |
 | `credentials_refused` | Slack or Microsoft refused the credentials, or the app lacks a permission. |
 | `channel_unreachable` | The channel does not exist or is archived, or the app was not added to it (Slack) or to its team (Teams). |
-| `message_refused` | The service did not accept the message itself. It is not retried. |
-| `service_error` | The service reported a fault of its own. |
+| `message_refused` | The service did not accept the message itself. It is not retried, and does not count towards disabling the channel. |
+| `service_error` | The service reported a fault of its own, or an error this version does not know. |
 
 A response body is never stored, only the status code and one of these fixed
 phrases. A receiver that echoes its input — n8n's "respond with incoming items"
@@ -1584,11 +1584,16 @@ database in a column the erasure path does not know about.
 
 ### When an endpoint goes quiet
 
-A webhook or channel that fails and has had no success for five days since its
-first failure is disabled at the next failure, and the reason is recorded and
-shown on its page. A webhook whose receiver answers `410 Gone` is disabled at once.
-Re-enabling offers two choices, and it offers **"enable, skipping the backlog" first**: a channel flooded with
-a day of stale notices is worse than a gap, and the audit log remains the
+A webhook or channel that has kept failing for five days, without a success in
+between, is disabled, and the reason is recorded and shown on its page. Two days
+with nothing to send start the count again, so failures far apart do not add up.
+Until then the list and the page show why the last delivery failed. A webhook
+whose receiver answers `410 Gone` is disabled at once.
+
+Enabling it with its backlog, or correcting its address, sends what is waiting
+at once, with all ten tries ahead of it.
+Re-enabling offers two choices, and it offers **"enable, skipping the backlog"
+first**: a channel flooded with a day of stale notices is worse than a gap, and the audit log remains the
 record of record either way — nothing is lost, only un-notified.
 
 ### The boundary this stops at

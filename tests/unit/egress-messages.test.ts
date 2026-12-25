@@ -77,6 +77,21 @@ describe('slackMessage', () => {
 	});
 });
 
+describe('a long text', () => {
+	const long = (value: string) => ({ ...MODEL, link: null, data: { name: value, company: value } });
+
+	it('is cut between characters, never inside an emoji', () => {
+		const text = JSON.stringify(slackMessage('C1', long(`${'a'.repeat(499)}😀😀`)));
+		expect(text).toContain('a😀…');
+		expect(text).not.toMatch(/\\ud[89ab]/i);
+	});
+
+	it('leaves out a whole fact rather than half an escape', () => {
+		const facts = slackMessage('C1', long('&'.repeat(500))).blocks[1]!.text.text;
+		expect(facts).toBe(`Name: ${'&amp;'.repeat(500)}`);
+	});
+});
+
 describe('teamsCard', () => {
 	it('is a 1.4 card with facts and a link, and refers to nothing external', () => {
 		const card = teamsCard(MODEL);
@@ -108,6 +123,9 @@ describe('postSlack', () => {
 		['invalid_auth', 'credentials_refused', true],
 		['channel_not_found', 'channel_unreachable', true],
 		['internal_error', 'service_error', true],
+		['rate_limited', 'service_error', true],
+		['a_code_slack_adds_later', 'service_error', true],
+		['restricted_action_read_only_channel', 'channel_unreachable', true],
 		['invalid_blocks', 'message_refused', false]
 	])('reads %s from a 200 as %s', async (error, reason, retryable) => {
 		const slack = await server.serve((_request, response) =>

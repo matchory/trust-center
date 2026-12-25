@@ -127,7 +127,9 @@ export async function request(input: PostInput): Promise<Answer | Failure> {
 		pinned = input.pinnedAddress ?? (await resolveDestination(url, input.allow, input.lookup));
 	} catch (cause) {
 		if (cause instanceof EgressDestinationRejected)
-			return failure('destination_denied', { retryable: false });
+			return cause.reason === 'network'
+				? failure('network')
+				: failure('destination_denied', { retryable: false });
 		throw cause;
 	}
 

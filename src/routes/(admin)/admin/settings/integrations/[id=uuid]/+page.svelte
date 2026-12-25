@@ -81,7 +81,7 @@
 	</Panel>
 </form>
 
-<EndpointDelivery enabled={data.endpoint.enabled} disabledReason={data.endpoint.disabledReason} />
+<EndpointDelivery endpoint={data.endpoint} />
 
 {#if data.signingKeyConfigured || data.egressEnabled}
 	<div class="mb-8 grid max-w-2xl gap-3">

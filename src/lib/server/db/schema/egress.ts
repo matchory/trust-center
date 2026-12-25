@@ -54,8 +54,9 @@ export const eventEndpoint = pgTable(
 		cursorSeq: bigint('cursor_seq', { mode: 'bigint' })
 			.notNull()
 			.default(sql`0`),
-		/** The first failure since the last success. */
+		/** Where the current run of failures began; a success or a quiet spell ends it. */
 		failingSince: timestamp('failing_since', { withTimezone: true }),
+		lastFailureAt: timestamp('last_failure_at', { withTimezone: true }),
 		disabledAt: timestamp('disabled_at', { withTimezone: true }),
 		disabledReason: text('disabled_reason'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()

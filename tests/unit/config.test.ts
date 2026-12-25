@@ -297,9 +297,11 @@ describe('egress configuration', () => {
 		expect(() => parseConfig({ ...valid, TEAMS_APP_SECRET: 'shh' }, COMPILED)).toThrowError(
 			/TEAMS_APP_ID/
 		);
-		expect(() => parseConfig({ ...valid, SLACK_BOT_TOKEN: 'xoxp-1' }, COMPILED)).toThrowError(
-			/SLACK_BOT_TOKEN/
-		);
+		for (const token of ['xoxp-1', 'xoxb-1\n', 'xoxb-1 2']) {
+			expect(() => parseConfig({ ...valid, SLACK_BOT_TOKEN: token }, COMPILED)).toThrowError(
+				/SLACK_BOT_TOKEN/
+			);
+		}
 	});
 
 	it('reads the three variables', () => {
