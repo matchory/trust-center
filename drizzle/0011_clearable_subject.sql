@@ -55,13 +55,24 @@ BEGIN
 END;
 $$;
 --> statement-breakpoint
--- Through the triggers: they allow exactly this, and have the sink ship each row again.
-UPDATE "audit_event" SET "subject_id" = NULL
-WHERE ("subject_type" = 'requester' AND "subject_id" IN (
-		SELECT r."id"::text FROM "requester" r WHERE r."purged_at" IS NOT NULL
-	))
+-- What a purge clears, for everyone erased before. Through the triggers: they allow exactly this,
+-- and have the sink ship each row again.
+WITH "purged" AS (
+	SELECT "id", "id"::text AS "key" FROM "requester" WHERE "purged_at" IS NOT NULL
+)
+UPDATE "audit_event" SET
+	"actor_id" = CASE WHEN "actor_type" NOT IN ('requester', 'system') THEN "actor_id" END,
+	"ip" = CASE WHEN "actor_type" NOT IN ('requester', 'system') THEN "ip" END,
+	"ua" = CASE WHEN "actor_type" NOT IN ('requester', 'system') THEN "ua" END,
+	"subject_id" = CASE
+		WHEN "subject_type" IN ('requester', 'nda_acceptance') THEN NULL
+		ELSE "subject_id"
+	END
+WHERE ("actor_type" = 'requester' AND "actor_id" IN (SELECT "key" FROM "purged"))
+	OR ("subject_type" = 'requester' AND "subject_id" IN (SELECT "key" FROM "purged"))
 	OR ("subject_type" = 'nda_acceptance' AND "subject_id" IN (
-		SELECT a."id"::text FROM "nda_acceptance" a
-		JOIN "requester" r ON r."id" = a."requester_id"
-		WHERE r."purged_at" IS NOT NULL
+		SELECT a."id"::text FROM "nda_acceptance" a JOIN "purged" p ON p."id" = a."requester_id"
+	))
+	OR ("actor_type" = 'system' AND "subject_type" = 'access_request' AND "subject_id" IN (
+		SELECT r."id"::text FROM "access_request" r JOIN "purged" p ON p."id" = r."requester_id"
 	));
