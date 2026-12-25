@@ -8,10 +8,11 @@ import { setResponse } from '@sveltejs/kit/node';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { nullStorage } from '../helpers/auditsink';
 import { blankPdf, drawnText } from '../helpers/pdf';
 import { trailerId } from '../helpers/pdf-runs';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { inDays, SeededRows, seedAgreement, seedInertGrant } from '../setup/fixtures';
+import { inDays, SeededRows, seedAgreement, seedInertGrant, seedStaff } from '../setup/fixtures';
 import type { Db } from '../../src/lib/server/db';
 import type { recordDownload as RecordDownload } from '../../src/lib/server/delivery/serve';
 import { unzip } from '../helpers/zip';
@@ -87,7 +88,6 @@ async function address(scope: string): Promise<string> {
 
 async function revoke(grantId: string): Promise<void> {
 	const { revokeGrant } = await import('../../src/lib/server/access/grants');
-	const { seedStaff } = await import('../setup/fixtures');
 	const handle = await db();
 	const staffId = await seedStaff(handle);
 	staff.push(staffId);
@@ -498,7 +498,7 @@ describe('bundleReadyDocuments', () => {
 		let calls = 0;
 		recordFault.current = async (handle, file, ctx) => {
 			if (++calls === 2) throw new Error('audit write failed');
-			await recordDownload(handle, file, ctx);
+			return recordDownload(handle, file, ctx);
 		};
 
 		try {
@@ -517,6 +517,34 @@ describe('bundleReadyDocuments', () => {
 		}
 		expect(calls).toBe(2);
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('hands out nothing to a person erased while the archive was built', async () => {
+		const { recordDownload } = await vi.importActual<
+			typeof import('../../src/lib/server/delivery/serve')
+		>('../../src/lib/server/delivery/serve');
+		const holder = await seedHolder();
+		const file = await seedFile();
+		await grant(holder, [file.documentId]);
+		const staffUserId = await seedStaff(await db());
+		staff.push(staffUserId);
+
+		recordFault.current = async (handle, delivered, ctx) => {
+			const { purgeRequester } = await import('../../src/lib/server/purge');
+			await purgeRequester(await db(), {
+				requesterId: holder.id,
+				staffUserId,
+				ip: null,
+				storage: nullStorage
+			});
+			return recordDownload(handle, delivered, ctx);
+		};
+		try {
+			expect(await bundle(holder, [file.fileId])).toBeNull();
+		} finally {
+			recordFault.current = null;
+		}
+		expect(await downloadEvents([file.fileId])).toHaveLength(0);
 	});
 
 	it('gives each copy its own delivery id, the one its event records', async () => {
@@ -1164,7 +1192,7 @@ describe('packPublicDocuments', () => {
 		let calls = 0;
 		recordFault.current = async (handle, file, ctx) => {
 			if (++calls === 2) throw new Error('audit write failed');
-			await recordDownload(handle, file, ctx);
+			return recordDownload(handle, file, ctx);
 		};
 		try {
 			await expect(pack([first.fileId, second.fileId])).rejects.toThrow('audit write failed');

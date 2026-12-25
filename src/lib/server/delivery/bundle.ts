@@ -60,13 +60,13 @@ export async function bundleReadyDocuments(
 	const bytes = await zip.generateAsync({ type: 'uint8array' });
 	const filename = archiveName((await getBranding(db)).organizationName, at);
 
-	await recordAll(db, files, {
+	const recorded = await recordAll(db, files, {
 		requesterId: input.requester.id,
 		ip: input.ip,
 		ua: input.ua,
 		watermarked: true
 	});
-	return { filename, bytes };
+	return recorded ? { filename, bytes } : null;
 }
 
 /** Sent from storage as it is read, so a slow reader holds no copy of the archive. */
@@ -89,13 +89,13 @@ export async function packPublicDocuments(
 	);
 	const filename = archiveName((await getBranding(db)).organizationName, at);
 
-	await recordAll(db, files, {
+	const recorded = await recordAll(db, files, {
 		requesterId: null,
 		ip: input.ip,
 		ua: input.ua,
 		watermarked: false
 	});
-	return { filename, size: zip.size, body: timedBody(zip.chunks(), zip.size) };
+	return recorded ? { filename, size: zip.size, body: timedBody(zip.chunks(), zip.size) } : null;
 }
 
 /** All of them within the ceiling, or null. */
@@ -125,9 +125,12 @@ async function recordAll(
 	db: Db,
 	files: readonly Pick<DeliveredFile, 'fileId' | 'documentId' | 'audit'>[],
 	context: Parameters<typeof recordDownload>[2]
-): Promise<void> {
-	await db.transaction(async (tx) => {
-		for (const file of files) await recordDownload(tx, file, context);
+): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		for (const file of files) {
+			if (!(await recordDownload(tx, file, context))) return false;
+		}
+		return true;
 	});
 }
 

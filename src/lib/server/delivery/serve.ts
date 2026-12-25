@@ -4,6 +4,7 @@ import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { mayDownload } from '../access/resolve';
 import { recordEvent } from '../audit';
+import { unlessPurged } from '../identity/requester';
 import { getDb } from '../db/instance';
 import { document, documentFile } from '../db/schema';
 import { getConfig } from '../config';
@@ -79,12 +80,13 @@ export async function serveDocumentFile(
 		}
 		if (!file) error(404, 'Not found');
 
-		await recordDownload(db, file, {
+		const recorded = await recordDownload(db, file, {
 			requesterId: requester.id,
 			ip,
 			ua: request.headers.get('user-agent'),
 			watermarked: true
 		});
+		if (!recorded) error(404, 'Not found');
 
 		return fileResponse(file, {
 			// For its send deadline: the slot is already free.
@@ -127,7 +129,7 @@ export async function serveDocumentFile(
 			}
 		},
 		{
-			requesterId: requester?.id ?? null,
+			requesterId: null,
 			ip,
 			ua: request.headers.get('user-agent'),
 			watermarked: false
@@ -369,27 +371,33 @@ export async function checkPublicFile(db: Db, fileId: string): Promise<PublicFil
 	};
 }
 
-/** Call before returning the body, so no download goes unrecorded. */
+/** Call before returning the body, so no download goes unrecorded; on `false`, return none. */
 export async function recordDownload(
 	db: Db,
 	file: Pick<DeliveredFile, 'fileId' | 'documentId' | 'audit'>,
 	ctx: { requesterId: string | null; ip: string | null; ua: string | null; watermarked: boolean }
-): Promise<void> {
-	await recordEvent(db, {
-		action: 'document.downloaded',
-		actor: { type: 'requester', id: ctx.requesterId },
-		subjectType: 'document_file',
-		subjectId: file.fileId,
-		ip: ctx.ip ?? undefined,
-		ua: ctx.ua ?? undefined,
-		meta: {
-			documentId: file.documentId,
-			locale: file.audit.locale,
-			version: file.audit.version,
-			sha256: file.audit.sha256,
-			tier: file.audit.tier,
-			watermarked: ctx.watermarked,
-			...(file.audit.deliveryId ? { deliveryId: file.audit.deliveryId } : {})
-		}
-	});
+): Promise<boolean> {
+	const record = async (tx: Db): Promise<boolean> => {
+		await recordEvent(tx, {
+			action: 'document.downloaded',
+			actor: { type: 'requester', id: ctx.requesterId },
+			subjectType: 'document_file',
+			subjectId: file.fileId,
+			ip: ctx.ip ?? undefined,
+			ua: ctx.ua ?? undefined,
+			meta: {
+				documentId: file.documentId,
+				locale: file.audit.locale,
+				version: file.audit.version,
+				sha256: file.audit.sha256,
+				tier: file.audit.tier,
+				watermarked: ctx.watermarked,
+				...(file.audit.deliveryId ? { deliveryId: file.audit.deliveryId } : {})
+			}
+		});
+		return true;
+	};
+	if (!ctx.requesterId) return record(db);
+
+	return (await unlessPurged(db, ctx.requesterId, record)) ?? false;
 }

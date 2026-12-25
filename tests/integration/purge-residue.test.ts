@@ -117,14 +117,9 @@ describe('erasing a requester', () => {
 			});
 		}
 
-		const { eventsPseudonymized } = await purgeRequester(db, {
-			requesterId: id,
-			staffUserId,
-			ip: null,
-			storage: noStorage
-		});
-
-		expect(eventsPseudonymized).toBe(1);
+		expect(
+			await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage })
+		).toEqual({ eventsPseudonymized: 1 });
 		const left = await db
 			.select({ id: subscription.id })
 			.from(subscription)
