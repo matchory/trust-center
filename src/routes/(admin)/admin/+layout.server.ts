@@ -1,5 +1,6 @@
 import { DEFAULT_ORGANIZATION_NAME } from '#lib/content-types.ts';
 import { cachedOpenRequestCount } from '#lib/server/access/queue.ts';
+import { activityIdsFit } from '#lib/server/audit/stream.ts';
 import { auditSinkBacklog } from '#lib/server/auditsink/status.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -25,6 +26,7 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent, url }
 		mailOff: !getConfig().mail.smtpUrl,
 		agentsEnabled: surfaceOpen('either', getConfig()),
 		auditSinkBacklog: contributor ? null : await auditSinkBacklog(getDb()),
+		eventsStopped: !contributor && !(await activityIdsFit(getDb())),
 		openRequests: contributor ? null : await cachedOpenRequestCount(getDb()),
 		hasOrganizationName: (await parent()).branding.organizationName !== DEFAULT_ORGANIZATION_NAME
 	};

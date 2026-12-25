@@ -25,6 +25,7 @@ describe('attentionItems', () => {
 			backlog: { oldestAt: new Date('2026-09-01T00:00:00Z') },
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
 			pending: []
@@ -34,6 +35,22 @@ describe('attentionItems', () => {
 		expect(items.map((item) => item.kind)).toContain('audit-sink-backlog');
 	});
 
+	it('reports that no new events are read', () => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			content: [],
+			reviews: [],
+			eventsStopped: true,
+			mailOff: false,
+			jobs: [],
+			pending: []
+		});
+
+		expect(items).toMatchObject([{ kind: 'events-stopped', severity: 'danger' }]);
+	});
+
 	it('says nothing when every check is satisfied', () => {
 		const items = attentionItems({
 			blocked: new Map(),
@@ -41,6 +58,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
 			pending: []
@@ -61,6 +79,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
 			pending: []
@@ -77,6 +96,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: true,
 			jobs: [],
 			pending: []
@@ -93,6 +113,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [{ name: 'mail:drain', since }],
 			pending: []
@@ -118,6 +139,7 @@ describe('attentionItems', () => {
 					freshness
 				})),
 				backlog: null,
+				eventsStopped: false,
 				mailOff: false,
 				jobs: [],
 				pending: []
@@ -137,6 +159,7 @@ describe('attentionItems', () => {
 			content: validities.map((validity, index) => ({ itemId: `item-${index}`, validity })),
 			reviews: [],
 			backlog: null,
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
 			pending: []
@@ -152,6 +175,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
 			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]

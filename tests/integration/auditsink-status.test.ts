@@ -92,7 +92,7 @@ describe('auditSinkStatus', () => {
 		const [row] = await db
 			.insert(auditBatch)
 			.values({
-				...batchRow({ prev: [cursor.xmin, cursor.seq], cursor: [cursor.xmin, cursor.seq + 1n] }),
+				...batchRow({ prev: [cursor.xid, cursor.seq], cursor: [cursor.xid, cursor.seq + 1n] }),
 				minSeq: head,
 				maxSeq: head
 			})
@@ -222,16 +222,16 @@ describe('auditSinkStatus', () => {
 				.values([
 					{
 						...batchRow({
-							prev: [cursor.xmin, cursor.seq],
-							cursor: [cursor.xmin, cursor.seq + 1n]
+							prev: [cursor.xid, cursor.seq],
+							cursor: [cursor.xid, cursor.seq + 1n]
 						}),
 						minSeq: head,
 						maxSeq: head
 					},
 					{
 						...batchRow({
-							prev: [cursor.xmin, cursor.seq + 1n],
-							cursor: [cursor.xmin, cursor.seq + 2n]
+							prev: [cursor.xid, cursor.seq + 1n],
+							cursor: [cursor.xid, cursor.seq + 2n]
 						}),
 						minSeq: head,
 						maxSeq: head
@@ -331,7 +331,7 @@ describe('auditSinkBacklog', () => {
 		const createdAt = new Date(Date.now() - ageMs);
 
 		await db.insert(auditBatch).values({
-			...batchRow({ prev: [head.xmin, head.seq], cursor: [head.xmin, head.seq + 1n] }),
+			...batchRow({ prev: [head.xid, head.seq], cursor: [head.xid, head.seq + 1n] }),
 			createdAt
 		});
 
@@ -384,7 +384,7 @@ describe('auditSinkBacklog', () => {
 		const [batch] = await db
 			.insert(auditBatch)
 			.values({
-				...batchRow({ prev: [head.xmin, head.seq], cursor: [head.xmin, head.seq + 1n] }),
+				...batchRow({ prev: [head.xid, head.seq], cursor: [head.xid, head.seq + 1n] }),
 				createdAt
 			})
 			.returning({ id: auditBatch.id });

@@ -18,6 +18,7 @@ export interface SinkStatus {
 	shippedThroughAt: Date | null;
 	lastError: { reason: ShipmentErrorReason; statusCode: number | null } | null;
 	digestMismatches: number;
+	lastAttestedAt: Date | null;
 	objectLock: ObjectLockStatus | null;
 }
 
@@ -25,7 +26,6 @@ export interface SinkStatus {
 export interface SinkCoverage {
 	unshippedTail: number | null;
 	lastBatchAt: Date | null;
-	lastAttestedAt: Date | null;
 }
 
 export const BACKLOG_THRESHOLD_MS = 6 * 60 * 60 * 1000;
@@ -131,19 +131,15 @@ async function unshippedTail(db: Db, batchedMaxSeq: string): Promise<number | nu
 }
 
 async function coverage(db: Db): Promise<SinkCoverage> {
-	const [batches, attested] = await Promise.all([
-		db.execute(sql`
-			SELECT coalesce(max(max_seq), 0)::text AS max_seq,
-			       max(created_at) AS last_at
-			FROM audit_batch
-		`) as unknown as Promise<{ max_seq: string; last_at: Date | string | null }[]>,
-		lastAttestedAt(db)
-	]);
+	const batches = (await db.execute(sql`
+		SELECT coalesce(max(max_seq), 0)::text AS max_seq,
+		       max(created_at) AS last_at
+		FROM audit_batch
+	`)) as unknown as { max_seq: string; last_at: Date | string | null }[];
 
 	return {
 		unshippedTail: await unshippedTail(db, batches[0]?.max_seq ?? '0'),
-		lastBatchAt: batches[0]?.last_at ? new Date(batches[0].last_at) : null,
-		lastAttestedAt: attested
+		lastBatchAt: batches[0]?.last_at ? new Date(batches[0].last_at) : null
 	};
 }
 
@@ -194,11 +190,12 @@ export async function auditSinkStatus(db: Db): Promise<AuditSinkStatus> {
 	const { auditSink } = getConfig();
 	const adapters = new Map(SINK_NAMES.map((sink) => [sink, adapterFor(sink)]));
 
-	const [pending, facts, errors, cover, locks] = await Promise.all([
+	const [pending, facts, errors, cover, attested, locks] = await Promise.all([
 		Promise.all(SINK_NAMES.map((sink) => pendingShipments(db, sink))),
 		shipmentFacts(db),
 		lastErrors(db),
 		coverage(db),
+		Promise.all(SINK_NAMES.map((sink) => lastAttestedAt(db, sink))),
 		Promise.all(
 			SINK_NAMES.map(async (sink) => {
 				const adapter = adapters.get(sink);
@@ -220,6 +217,7 @@ export async function auditSinkStatus(db: Db): Promise<AuditSinkStatus> {
 			shippedThroughAt: facts.get(sink)?.shippedThroughAt ?? null,
 			lastError: errors.get(sink) ?? null,
 			digestMismatches: facts.get(sink)?.digestMismatches ?? 0,
+			lastAttestedAt: attested[index] ?? null,
 			objectLock: locks[index] ?? null
 		}))
 	};

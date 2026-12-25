@@ -18,8 +18,13 @@ const disableStaleEndpoints = vi.fn(async () => ({ disabled: [] as string[] }));
 const checkSigningKeyCanary = vi.fn(async () => 'ok' as const);
 
 vi.mock('../../src/lib/server/egress/fanout', () => ({
-	fanOut: () => fanOut(),
-	currentHorizon: async () => 0n
+	fanOut: () => fanOut()
+}));
+
+const activityIdsFit = vi.fn(async () => true);
+vi.mock('../../src/lib/server/audit/stream', async (original) => ({
+	...(await original<typeof import('../../src/lib/server/audit/stream')>()),
+	activityIdsFit: () => activityIdsFit()
 }));
 
 vi.mock('../../src/lib/server/egress/deliver', () => ({
@@ -64,5 +69,18 @@ describe('the egress kill switch', () => {
 		expect(claimDeliveries).toHaveBeenCalled();
 		expect(checkSigningKeyCanary).toHaveBeenCalled();
 		expect(disableStaleEndpoints).toHaveBeenCalled();
+	});
+
+	it('queues nothing new but still claims what is queued while the ids do not fit', async () => {
+		egressEnabled.mockReturnValue(true);
+		activityIdsFit.mockResolvedValueOnce(false);
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		await runEgressClaim(db);
+
+		expect(fanOut).not.toHaveBeenCalled();
+		expect(claimDeliveries).toHaveBeenCalled();
+		expect(logged.mock.calls[0]![0]).toContain('tools/rebuild-activity-ids.js');
+		logged.mockRestore();
 	});
 });

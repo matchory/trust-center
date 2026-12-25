@@ -47,8 +47,8 @@ function batch(rows: readonly AuditRowText[] = [row(), row()]): SinkBatch {
 		manifest: buildManifest({
 			id,
 			createdAt: '2026-09-04T12:00:00.000000Z',
-			prevCursor: { xmin: 1n, seq: 1n },
-			cursor: { xmin: 2n, seq: 42n },
+			prevCursor: { xid: 1n, seq: 1n },
+			cursor: { xid: 2n, seq: 42n },
 			rowCount: rows.length,
 			minSeq: 42n,
 			maxSeq: 42n,
@@ -198,7 +198,7 @@ describe('the syslog adapter', () => {
 			at: '2026-09-04T12:00:00.000Z',
 			event_count: '10',
 			max_seq: '10',
-			cursor: { xmin: '5', seq: '10' },
+			cursor: { xid: '5', seq: '10' },
 			last_batch_id: null,
 			batches_since: 2
 		});

@@ -22,7 +22,7 @@ try {
 		);
 	} else {
 		console.log(
-			`rebuilt the activity ids of ${result.events} events; cursors issued before this are refused, and API consumers must start again without one`
+			`rebuilt the activity ids: new events follow the ${result.events} in the log, webhooks and the audit sink go on where they stopped, and API consumers must start again without a cursor`
 		);
 	}
 } catch (cause) {

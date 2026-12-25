@@ -15,6 +15,7 @@ export type AttentionItem =
 			slug: string;
 			href: string;
 	  }
+	| { kind: 'events-stopped'; severity: 'danger'; href: string }
 	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: string }
 	| { kind: 'job-failing'; severity: 'danger'; job: string; since: Date; href: null }
 	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string }
@@ -33,6 +34,7 @@ export interface AttentionContext {
 	expiring: readonly ExpiringGrant[];
 	content: readonly Pick<ExpiringItem, 'itemId' | 'validity'>[];
 	reviews: readonly Pick<DueReview, 'subjectId' | 'freshness'>[];
+	eventsStopped: boolean;
 	backlog: { oldestAt: Date } | null;
 	mailOff: boolean;
 	jobs: readonly FailingJob[];
@@ -57,6 +59,19 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 					href: '/admin/grants'
 				}))
 			)
+	},
+	{
+		key: 'events-stopped',
+		run: ({ eventsStopped }) =>
+			eventsStopped
+				? [
+						{
+							kind: 'events-stopped' as const,
+							severity: 'danger' as const,
+							href: '/admin/settings/integrations'
+						}
+					]
+				: []
 	},
 	{
 		key: 'audit-sink-backlog',

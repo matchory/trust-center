@@ -54,15 +54,6 @@ export interface StaffAct extends Origin {
 
 export type AuditEventRow = typeof auditEvent.$inferSelect;
 
-/** Every row below it is final, within one xid epoch: a row's `xmin` is a bare 32-bit xid. */
-export async function currentHorizon(db: Db): Promise<bigint> {
-	const rows = (await db.execute(
-		sql`SELECT pg_snapshot_xmin(pg_current_snapshot())::text::bigint AS horizon`
-	)) as unknown as { horizon: string }[];
-
-	return BigInt(rows[0]!.horizon);
-}
-
 /** The header is the caller's to write, at any length, and a row is never deleted. */
 export const MAX_UA_LENGTH = 512;
 

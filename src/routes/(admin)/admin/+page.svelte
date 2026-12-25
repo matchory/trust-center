@@ -135,6 +135,8 @@
 									{m.admin_overview_item_blocked({
 										name: nameOf(item.names, data.locale, data.defaultLocale) ?? item.slug
 									})}
+								{:else if item.kind === 'events-stopped'}
+									{m.admin_events_stopped()}
 								{:else if item.kind === 'audit-sink-backlog'}
 									{m.admin_overview_item_sink({
 										date: formatDate(item.oldestAt, data.locale)
@@ -195,13 +197,18 @@
 				<div class="flex justify-between gap-4">
 					<dt class="text-ink-muted">{m.admin_overview_delivery()}</dt>
 					<dd
-						class={data.portal.sinkBehindSince ? 'text-danger' : ''}
+						class={data.portal.sinkBehindSince ||
+						(data.portal.eventsStopped && data.portal.sinkMode === 'on')
+							? 'text-danger'
+							: ''}
 						data-testid="overview-archive"
 					>
 						{#if data.portal.sinkMode === 'off'}
 							{m.admin_overview_delivery_off()}
 						{:else if data.portal.sinkMode === 'unconfigured'}
 							{m.admin_overview_delivery_unconfigured()}
+						{:else if data.portal.eventsStopped}
+							{m.admin_overview_delivery_stopped()}
 						{:else if data.portal.sinkBehindSince}
 							{m.admin_overview_delivery_behind({
 								date: formatDate(data.portal.sinkBehindSince, data.locale)
