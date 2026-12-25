@@ -5,9 +5,9 @@ import { expect, test } from './fixtures';
 import { createControlGroup } from '../../src/lib/server/content/controls';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { control, controlGroup, servicePrincipal } from '../../src/lib/server/db/schema';
-import { gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
+import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
-/** Principals are never deleted, so the one registered here is disabled afterwards. */
+/** Principals are never deleted, so the ones registered here are disabled afterwards. */
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set — see package.json's test:e2e script.");
 
@@ -17,6 +17,7 @@ let db: Db;
 let closeDb: () => Promise<void>;
 let groupId: string;
 let principalId: string;
+let staticPrincipalId: string;
 let clientId: string;
 let clientSecret: string;
 let clientName: string;
@@ -31,11 +32,12 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-	if (principalId) {
+	const registered = [principalId, staticPrincipalId].filter(Boolean);
+	if (registered.length > 0) {
 		await db
 			.update(servicePrincipal)
 			.set({ disabledAt: new Date() })
-			.where(inArray(servicePrincipal.id, [principalId]));
+			.where(inArray(servicePrincipal.id, registered));
 	}
 	await db.delete(control).where(eq(control.groupId, groupId));
 	await db.delete(controlGroup).where(eq(controlGroup.id, groupId));
@@ -220,4 +222,28 @@ test('the revocation endpoint ends a token at once', async ({ request }) => {
 	const revoked = await request.post('/auth/oauth/revoke', { form: { token } });
 	expect(revoked.status()).toBe(200);
 	expect((await request.get('/api/v2/controls', { headers })).status()).toBe(401);
+});
+
+test('the revocation endpoint ends a static secret, and refuses a client secret', async ({
+	page,
+	request
+}) => {
+	await signInAsAdmin(page);
+	const { token, path } = await createApiClientViaAdmin(page, ['content:read']);
+	staticPrincipalId = path.split('/').pop()!;
+	const headers = { authorization: `Bearer ${token}` };
+	expect((await request.get('/api/v2/controls', { headers })).status()).toBe(200);
+
+	const revoked = await request.post('/auth/oauth/revoke', { form: { token } });
+	expect(revoked.status()).toBe(200);
+	expect((await request.get('/api/v2/controls', { headers })).status()).toBe(401);
+
+	const refused = await request.post('/auth/oauth/revoke', { form: { token: clientSecret } });
+	expect(refused.status()).toBe(400);
+	expect((await refused.json()).error).toBe('unsupported_token_type');
+	const issued = await request.post('/auth/oauth/token', {
+		headers: { authorization: basic() },
+		form: { grant_type: 'client_credentials', resource: resource() }
+	});
+	expect(issued.status()).toBe(200);
 });

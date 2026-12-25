@@ -2990,7 +2990,7 @@ longer accepted.
   token request, and carries every scope the client holds. Like the client
   secret it is shown once. Prefer one of the other two where the system supports
   them: this one travels with every call and does not lapse unless you give it an
-  expiry.
+  expiry. Whoever holds it can end it for good at `/auth/oauth/revoke` (below).
 - **A public key** is pasted as a JWK (an RSA, EC or Ed25519 public key; no
   private key is ever sent here). The client signs a short assertion with the
   private key it keeps.
@@ -3042,7 +3042,13 @@ client out by sending wrong secrets for it. Then call `/api/v2` with
 needs `content:publish` and is then done, never answered 202. A call outside the
 client's scopes is 403, with `error="insufficient_scope"` and the scope it
 needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/auth/oauth/revoke` with
-`token=<tct_…>` ends a token at once.
+`token=<tct_…>` ends a token at once, and with `token=<tcb_…>` it revokes that static
+secret, as **Revoke** on the client's page does. Presenting the value is all it takes, so
+a leaked one can be ended by whoever finds it; the audit log records it as the client's
+own act. A client secret (`tcs_…`) and a SCIM secret are refused there with
+`unsupported_token_type`: revoke those in the console. The address answers 404 while
+`MCP_ENABLED` and `API_ENABLED` are both off, and a static secret used for the activity
+feed or facts is then revoked in the console too.
 
 **In the audit log.** An event made by a client names it ("API client" in the
 **By** filter, and its name beside the event). The archive carries the

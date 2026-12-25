@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { recordEvent } from '../audit';
-import { newSecret, safeEqual, tokenDigest } from '../crypto/token';
+import { CLIENT_SECRET_PREFIX, newSecret, safeEqual, tokenDigest } from '../crypto/token';
 import type { Db } from '../db';
 import { oauthClient, oauthGrant, oauthRegisteredClient, staffUser } from '../db/schema';
 import { parseBasic } from '../service-principals/client-auth';
@@ -9,7 +9,6 @@ import { OAuthError } from './errors';
 import { revokeGrant } from './grants';
 
 const ID_PREFIX = 'tcagent_';
-const SECRET_PREFIX = 'tcs_';
 
 export const REGISTERED_NAME_MAX = 80;
 export const REGISTERED_REDIRECT_MAX = 512;
@@ -75,7 +74,7 @@ export async function registerClient(
 ): Promise<RegisteredSecret> {
 	const now = input.now ?? new Date();
 	const clientId = ID_PREFIX + randomBytes(16).toString('base64url');
-	const secret = newSecret(SECRET_PREFIX);
+	const secret = newSecret(CLIENT_SECRET_PREFIX);
 	const host = hostOf(input.redirectUri);
 	return db.transaction(async (tx) => {
 		const [client] = await tx
@@ -210,7 +209,7 @@ export async function replaceClientSecret(
 	db: Db,
 	input: { id: string; staffId: string; ip?: string; now?: Date }
 ): Promise<RegisteredSecret | null> {
-	const secret = newSecret(SECRET_PREFIX);
+	const secret = newSecret(CLIENT_SECRET_PREFIX);
 	return db.transaction(async (tx) => {
 		const [row] = await tx
 			.update(oauthRegisteredClient)
