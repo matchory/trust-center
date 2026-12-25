@@ -119,6 +119,50 @@ const change = (actor: unknown, group: Group, lists: { add?: string[]; remove?: 
 		...lists
 	});
 
+const setAgreement = (actor: unknown, group: Group, agreementId: string | null) =>
+	run('access_groups.update', actor, {
+		id: group.id,
+		expectedUpdatedAt: group.updatedAt,
+		agreementId
+	});
+
+const write = (
+	actor: unknown,
+	group: Group,
+	translations: Record<string, { name?: string; description?: string }>
+) =>
+	run('access_groups.set_translations', actor, {
+		id: group.id,
+		expectedUpdatedAt: group.updatedAt,
+		translations
+	});
+
+type Doc = Record<string, unknown> & { id: string; updatedAt: string; groupIds: string[] };
+
+async function saveDocument(actor: unknown, id: string, changes: Record<string, unknown>) {
+	const row = await run<Doc>('documents.get', inConsole(admin), { id });
+	return run<Doc>('documents.update', actor, {
+		id,
+		expectedUpdatedAt: row.updatedAt,
+		slug: row.slug,
+		categoryId: row.categoryId,
+		tier: row.tier,
+		groupIds: row.groupIds,
+		ownerStaffId: row.ownerStaffId,
+		reviewIntervalDays: row.reviewIntervalDays,
+		...changes
+	});
+}
+
+async function publish(actor: unknown, id: string) {
+	const { updatedAt } = await run<Doc>('documents.get', inConsole(admin), { id });
+	return run<Doc>('documents.set_status', actor, {
+		id,
+		expectedUpdatedAt: updatedAt,
+		status: 'published'
+	});
+}
+
 const events = async (id: string) => {
 	const { db, schema } = await opsModules();
 	return db
@@ -216,27 +260,20 @@ describe('reading and creating', () => {
 		await db.insert(schema.accessGrantGroup).values({ grantId, groupId: group.id });
 
 		expect(await get(group.id)).toEqual(before);
-		const [listed] = (await run<Group[]>('access_groups.list', agent, {})).filter(
-			({ id }) => id === group.id
-		);
-		expect(Object.keys(listed!).sort()).toEqual([
-			'agreementId',
-			'documentCount',
-			'id',
-			'names',
-			'position',
-			'slug',
-			'updatedAt'
-		]);
 	});
 
-	it('an approver reads the groups and changes none', async () => {
+	it('an approver reads what a document or a grant is saved with, and nothing else', async () => {
 		const approver = inConsole(await people.person());
 		const group = await newGroup();
-		expect(await run('access_groups.get', approver, { id: group.id })).toMatchObject({
-			id: group.id
+		const list = await run<Group[]>('access_groups.list', approver, {});
+		expect(list.find(({ id }) => id === group.id)).toEqual({
+			id: group.id,
+			slug: group.slug,
+			names: group.names,
+			documentCount: 0
 		});
 		for (const [name, input] of [
+			['get', { id: group.id }],
 			['create', { translations: { de: { name: 'Nein' } } }],
 			['update', { id: group.id, expectedUpdatedAt: group.updatedAt, agreementId: null }],
 			[
@@ -259,27 +296,62 @@ describe('reading and creating', () => {
 });
 
 describe('texts', () => {
-	it("are the agent's to write and remove, whatever the group holds", async () => {
+	it("a description is the agent's to write, whatever the group holds", async () => {
 		const group = await newGroup();
 		await change(inConsole(admin), group, { add: [await newDocument()] });
-		const written = await run('access_groups.set_translations', agent, {
-			id: group.id,
-			expectedUpdatedAt: (await get(group.id)).updatedAt,
-			translations: { en: { name: 'Customers' } }
+		const written = await write(agent, await get(group.id), {
+			de: { name: group.names.de!, description: 'Für Kunden' }
 		});
-		expect(written.names).toEqual({ ...group.names, en: 'Customers' });
-		const removed = await run('access_groups.delete_translation', agent, {
-			id: group.id,
-			expectedUpdatedAt: written.updatedAt,
-			locale: 'en'
-		});
-		expect(removed.names).toEqual(group.names);
+		expect(written.descriptions).toEqual({ de: 'Für Kunden' });
 		expect((await events(group.id)).map(({ action }) => action)).toEqual([
 			'access_group.created',
 			'access_group.members.updated',
-			'access_group.translation.updated',
-			'access_group.translation_removed'
+			'access_group.translation.updated'
 		]);
+	});
+
+	it('a name waits, on an empty group too, and its sentence has the old and the new one', async () => {
+		const group = await newGroup('Alle Kunden');
+		const { sentences, confirm } = await waiting(
+			write(agent, group, { de: { name: 'Prüfer' }, en: { name: 'Auditors' } })
+		);
+		expect(sentences).toEqual([
+			'Rename the document group “Alle Kunden”: in German from “Alle Kunden” to “Prüfer”; in English from none to “Auditors”',
+			'Dokumentgruppe „Alle Kunden“ umbenennen: auf Deutsch von „Alle Kunden“ zu „Prüfer“; auf Englisch von keine Angabe zu „Auditors“'
+		]);
+		expect((await get(group.id)).names).toEqual(group.names);
+		expect(await confirm()).toMatchObject({ outcome: 'confirmed' });
+		const renamed = await get(group.id);
+		expect(renamed.names).toEqual({ de: 'Prüfer', en: 'Auditors' });
+
+		const removal = await waiting(
+			run('access_groups.delete_translation', agent, {
+				id: group.id,
+				expectedUpdatedAt: renamed.updatedAt,
+				locale: 'en'
+			})
+		);
+		expect(removal.sentences).toEqual([
+			'Remove the English name “Auditors” of the document group “Auditors”, and its description; it is called “Prüfer” there from then on',
+			'Dokumentgruppe „Prüfer“: Namen „Auditors“ samt Beschreibung entfernen (Sprache: Englisch); sie heißt dort danach „Prüfer“'
+		]);
+		expect(await removal.confirm()).toMatchObject({ outcome: 'confirmed' });
+		expect((await get(group.id)).names).toEqual({ de: 'Prüfer' });
+	});
+
+	it('a name must be the only text a call changes', async () => {
+		const group = await newGroup();
+		const calls: Parameters<typeof write>[2][] = [
+			{ de: { name: 'Anders', description: 'Neu' } },
+			{ de: { name: group.names.de!, description: 'Neu' }, en: { name: 'Other' } }
+		];
+		for (const translations of calls) {
+			expect(await caught(write(agent, group, translations))).toMatchObject({
+				code: 'invalid',
+				field: 'translations'
+			});
+		}
+		expect(await get(group.id)).toEqual(group);
 	});
 
 	it('the name in the default language cannot be removed', async () => {
@@ -297,17 +369,10 @@ describe('texts', () => {
 });
 
 describe('the agreement of a group', () => {
-	const update = (actor: unknown, group: Group, agreementId: string | null) =>
-		run('access_groups.update', actor, {
-			id: group.id,
-			expectedUpdatedAt: group.updatedAt,
-			agreementId
-		});
-
 	it('waits for the person when an agent changes it, on an empty group too', async () => {
 		const group = await newGroup('Vertrieb');
 		const agreementId = await newAgreement('NDA Partner');
-		const { sentences, confirm } = await waiting(update(agent, group, agreementId));
+		const { sentences, confirm } = await waiting(setAgreement(agent, group, agreementId));
 		expect(sentences).toEqual([
 			'Change the agreement of the document group “Vertrieb” from none to “NDA Partner”',
 			'Vereinbarung der Dokumentgruppe „Vertrieb“ von keine auf „NDA Partner“ ändern'
@@ -325,7 +390,7 @@ describe('the agreement of a group', () => {
 
 	it('the one it has already changes nothing and does not wait', async () => {
 		const group = await newGroup();
-		expect(await update(agent, group, null)).toEqual(await get(group.id));
+		expect(await setAgreement(agent, group, null)).toEqual(await get(group.id));
 		expect(await events(group.id)).toHaveLength(1);
 	});
 
@@ -333,7 +398,7 @@ describe('the agreement of a group', () => {
 		const group = await newGroup();
 		const before = await pendingCount();
 		for (const actor of [agent, inConsole(admin)]) {
-			expect(await caught(update(actor, group, randomUUID()))).toMatchObject({
+			expect(await caught(setAgreement(actor, group, randomUUID()))).toMatchObject({
 				code: 'invalid',
 				field: 'agreementId'
 			});
@@ -343,12 +408,8 @@ describe('the agreement of a group', () => {
 
 	it('a group renamed meanwhile makes the request stale', async () => {
 		const group = await newGroup();
-		const { confirm } = await waiting(update(agent, group, await newAgreement('NDA')));
-		await run('access_groups.set_translations', agent, {
-			id: group.id,
-			expectedUpdatedAt: group.updatedAt,
-			translations: { de: { name: 'Anders' } }
-		});
+		const { confirm } = await waiting(setAgreement(agent, group, await newAgreement('NDA')));
+		await write(inConsole(admin), group, { de: { name: 'Anders' } });
 		expect(await confirm()).toMatchObject({ outcome: 'failed' });
 		expect((await get(group.id)).agreementId).toBeNull();
 	});
@@ -363,19 +424,8 @@ describe('the documents of a group', () => {
 		'a %s document in tier %s joins and leaves on the same terms from either side',
 		async (status, tier) => {
 			const expected = status === 'published' && tier !== 'public' ? 'waits' : 'done';
-			const setGroups = async (documentId: string, ids: string[]) => {
-				const row = await run<Record<string, unknown>>('documents.get', agent, { id: documentId });
-				return run('documents.update', agent, {
-					id: documentId,
-					expectedUpdatedAt: row.updatedAt,
-					slug: row.slug,
-					categoryId: row.categoryId,
-					tier: row.tier,
-					groupIds: ids,
-					ownerStaffId: row.ownerStaffId,
-					reviewIntervalDays: row.reviewIntervalDays
-				});
-			};
+			const setGroups = (documentId: string, ids: string[]) =>
+				saveDocument(agent, documentId, { groupIds: ids });
 			const group = await newGroup();
 			const joins = await newDocument(status, tier);
 			expect(await outcome(setGroups(joins, [group.id]))).toBe(expected);
@@ -455,7 +505,7 @@ describe('the documents of a group', () => {
 			change(agent, held, { add: [member, joins], remove: [stranger] })
 		);
 		expect(sentences[0]).toBe(
-			'Change the documents of the document group “Genau”: add “Neu dabei”'
+			'Change the documents of the document group “Genau”: add “Neu dabei”; its agreement: none'
 		);
 		await setDocumentGroups(db, member, []);
 		await setDocumentGroups(db, stranger, [group.id]);
@@ -488,8 +538,182 @@ describe('the documents of a group', () => {
 	});
 });
 
+describe('what a sentence calls a group', () => {
+	const EN = 'Pentest';
+
+	it('is its name in the language of the sentence, with the agreement, from both sides', async () => {
+		const named = async (de: string, en: string, agreement?: [string, string]) => {
+			const { db, schema } = await opsModules();
+			const group = await write(inConsole(admin), await newGroup(de), { en: { name: en } });
+			if (!agreement) return group;
+			const id = await newAgreement(agreement[0]);
+			await db
+				.insert(schema.ndaTemplateTranslation)
+				.values({ templateId: id, locale: 'en', name: agreement[1] });
+			return setAgreement(inConsole(admin), group, id);
+		};
+		const strict = await named('Kunden', 'Customers', ['NDA Stammkunden', 'Customer NDA']);
+		const open = await named('Presse', 'Press');
+		const id = await newDocument('published', 'request', EN);
+
+		expect((await waiting(change(agent, strict, { add: [id] }))).sentences).toEqual([
+			'Change the documents of the document group “Customers”: add “Pentest”; its agreement: “Customer NDA”',
+			'Dokumente der Dokumentgruppe „Kunden“ ändern: „Pentest“ aufnehmen; Vereinbarung der Gruppe: „NDA Stammkunden“'
+		]);
+		await saveDocument(inConsole(admin), id, { groupIds: [open.id] });
+		const swap = await waiting(saveDocument(agent, id, { groupIds: [strict.id] }));
+		expect(swap.sentences).toEqual([
+			'Change the document groups of the published document “Pentest” from “Press” (agreement: none) to “Customers” (agreement: “Customer NDA”)',
+			'Veröffentlichtes Dokument „Pentest“: Dokumentgruppen von „Presse“ (Vereinbarung: keine) auf „Kunden“ (Vereinbarung: „NDA Stammkunden“) ändern'
+		]);
+
+		const draft = await newDocument('draft', 'nda', EN);
+		await saveDocument(agent, draft, { groupIds: [open.id] });
+		expect((await waiting(publish(agent, draft))).sentences[0]).toBe(
+			'Publish the document “Pentest” in the nda tier; its document groups: “Press” (agreement: none)'
+		);
+	});
+
+	it('has the slug too where another group is called the same', async () => {
+		const name = `Doppelt ${randomUUID().slice(0, 8)}`;
+		const [first, second] = [await newGroup(name), await newGroup(`${name.toUpperCase()}\u200b`)];
+		const id = await newDocument('published', 'request', EN);
+		expect((await waiting(change(agent, first, { add: [id] }))).sentences[0]).toBe(
+			`Change the documents of the document group “${name}” [${first.slug}]: add “Pentest”; its agreement: none`
+		);
+		expect(
+			(await waiting(saveDocument(agent, id, { groupIds: [first.id] }))).sentences[0]
+		).toContain(`to “${name}” [${first.slug}] (agreement: none)`);
+		expect(
+			(await waiting(run('access_groups.delete', agent, { id: await withMember(second) })))
+				.sentences[0]
+		).toContain(`[${second.slug}]`);
+		const third = await newGroup();
+		expect((await waiting(write(agent, third, { de: { name } }))).sentences[0]).toBe(
+			`Rename the document group “${third.names.de}”: in German from “${third.names.de}” to “${name}” [${third.slug}]`
+		);
+	});
+
+	it('and so has its agreement', async () => {
+		const name = `Doppelt ${randomUUID().slice(0, 8)}`;
+		const [first] = [await newAgreement(name), await newAgreement(name)];
+		const { db, schema } = await opsModules();
+		const [{ slug } = { slug: '' }] = await db
+			.select({ slug: schema.ndaTemplate.slug })
+			.from(schema.ndaTemplate)
+			.where(eq(schema.ndaTemplate.id, first!));
+		const { sentences } = await waiting(setAgreement(agent, await newGroup('Vertrag'), first!));
+		expect(sentences[0]).toBe(
+			`Change the agreement of the document group “Vertrag” from none to “${name}” [${slug}]`
+		);
+	});
+
+	async function withMember(group: Group) {
+		await change(inConsole(admin), group, { add: [await newDocument()] });
+		return group.id;
+	}
+
+	it('is one a request from the document side was described with, or the request is stale', async () => {
+		const requests = {
+			groups: async (group: Group) => {
+				const id = await newDocument();
+				return { id, asked: await waiting(saveDocument(agent, id, { groupIds: [group.id] })) };
+			},
+			tier: async (group: Group) => {
+				const id = await newDocument('published', 'public');
+				await saveDocument(inConsole(admin), id, { groupIds: [group.id] });
+				return { id, asked: await waiting(saveDocument(agent, id, { tier: 'request' })) };
+			},
+			status: async (group: Group) => {
+				const id = await newDocument('draft');
+				await saveDocument(inConsole(admin), id, { groupIds: [group.id] });
+				return { id, asked: await waiting(publish(agent, id)) };
+			}
+		};
+		const edits = {
+			rename: (group: Group) => write(inConsole(admin), group, { de: { name: 'Anders' } }),
+			agreement: async (group: Group) =>
+				setAgreement(inConsole(admin), group, await newAgreement('NDA'))
+		};
+		for (const [asking, ask] of Object.entries(requests)) {
+			for (const [editing, edit] of Object.entries(edits)) {
+				const group = await newGroup();
+				const { id, asked } = await ask(group);
+				const before = await run<Doc>('documents.get', agent, { id });
+				await edit(group);
+				expect(await asked.confirm(), `${asking}, ${editing}`).toMatchObject({
+					outcome: 'failed',
+					error: { code: 'conflict', reason: 'stale' }
+				});
+				expect(await run('documents.get', agent, { id })).toEqual(before);
+			}
+			const { asked } = await ask(await newGroup());
+			expect(await asked.confirm(), asking).toMatchObject({ outcome: 'confirmed' });
+		}
+	});
+
+	it('is never of a group that does not exist: that is refused at once', async () => {
+		const before = await pendingCount();
+		const id = await newDocument();
+		expect(await caught(saveDocument(agent, id, { groupIds: [randomUUID()] }))).toMatchObject({
+			code: 'invalid',
+			field: 'groupIds'
+		});
+		expect(await pendingCount()).toBe(before);
+	});
+});
+
+describe('with documents under review', () => {
+	it("a published public document's groups wait from every side, a draft's from none", async () => {
+		const { db } = await opsModules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await newDocument('published', 'public', 'Whitepaper');
+		const draft = await newDocument('draft', 'public');
+		const group = await newGroup('Medien');
+		const held = await change(inConsole(admin), await newGroup('Alt'), { add: [id] });
+		const drafts = await change(inConsole(admin), await newGroup(), { add: [draft] });
+		await setReviewedTypes(db, ['documents']);
+		try {
+			const sentence = async (promise: Promise<unknown>) => (await waiting(promise)).sentences[0];
+			expect(await sentence(change(agent, group, { add: [id] }))).toBe(
+				'Change the documents of the document group “Medien”: add “Whitepaper”; its agreement: none'
+			);
+			expect(await sentence(change(agent, held, { remove: [id] }))).toContain(
+				'remove “Whitepaper”'
+			);
+			expect(await sentence(run('access_groups.delete', agent, { id: held.id }))).toBe(
+				'Delete the document group “Alt”, which holds “Whitepaper”'
+			);
+			expect(
+				await sentence(saveDocument(agent, id, { groupIds: [held.id, group.id], slug: `s-${id}` }))
+			).toMatch(
+				/; document groups from “Alt” \(agreement: none\) to “Alt” \(agreement: none\), “Medien” \(agreement: none\)$/
+			);
+			expect(await outcome(change(agent, group, { add: [draft] }))).toBe('done');
+			expect(await outcome(run('access_groups.delete', agent, { id: drafts.id }))).toBe('done');
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+		expect(await outcome(run('access_groups.delete', agent, { id: held.id }))).toBe('done');
+	});
+});
+
 describe('deleting a group', () => {
 	const remove = (actor: unknown, id: string) => run('access_groups.delete', actor, { id });
+
+	it('waits while it has an agreement, whatever it holds', async () => {
+		const empty = await setAgreement(
+			inConsole(admin),
+			await newGroup('Leer'),
+			await newAgreement('NDA Leer')
+		);
+		const { sentences, confirm } = await waiting(remove(agent, empty.id));
+		expect(sentences).toEqual([
+			'Delete the document group “Leer”, which holds no documents; its agreement: “NDA Leer”',
+			'Dokumentgruppe „Leer“ löschen, die keine Dokumente enthält; Vereinbarung der Gruppe: „NDA Leer“'
+		]);
+		expect(await confirm()).toMatchObject({ outcome: 'confirmed' });
+	});
 
 	it('waits while it holds a published document that is not public', async () => {
 		const empty = await newGroup();
@@ -568,23 +792,36 @@ describe('an API client', () => {
 		const agreementId = await newAgreement('NDA');
 		const strong = { code: 'forbidden', scope: 'content:publish' };
 		expect(await caught(change(editor, drafted, { add: [live] }))).toMatchObject(strong);
-		const setAgreement = (actor: unknown, updatedAt: string) =>
-			run('access_groups.update', actor, {
-				id: group.id,
-				expectedUpdatedAt: updatedAt,
-				agreementId
-			});
-		expect(await caught(setAgreement(editor, drafted.updatedAt))).toMatchObject(strong);
+		expect(await caught(setAgreement(editor, drafted, agreementId))).toMatchObject(strong);
+		expect(await caught(write(editor, drafted, { de: { name: 'Neu' } }))).toMatchObject(strong);
 
 		const full = await change(publisher, drafted, { add: [live] });
 		expect(await caught(run('access_groups.delete', editor, { id: group.id }))).toMatchObject(
 			strong
 		);
-		expect(await setAgreement(publisher, full.updatedAt)).toMatchObject({ agreementId });
+		expect(await setAgreement(publisher, full, agreementId)).toMatchObject({ agreementId });
 		expect(await run('access_groups.delete', publisher, { id: group.id })).toEqual({
 			deleted: true
 		});
 	});
+});
+
+it('a client that may not delete a group is not told whether a grant includes it', async () => {
+	const { db, schema } = await opsModules();
+	const editor = await client('content:read', 'content:write');
+	const publisher = await client('content:read', 'content:write', 'content:publish');
+	const group = await newGroup();
+	await change(inConsole(admin), group, { add: [await newDocument()] });
+	const remove = (actor: unknown) =>
+		caught<{ toJSON: () => unknown }>(run('access_groups.delete', actor, { id: group.id }));
+	const before = (await remove(editor)).toJSON();
+	expect(before).toEqual({ code: 'forbidden', scope: 'content:publish' });
+	const grantId = await seedGrant(db);
+	grantIds.push(grantId);
+	await db.insert(schema.accessGrantGroup).values({ grantId, groupId: group.id });
+
+	expect((await remove(editor)).toJSON()).toEqual(before);
+	expect(await remove(publisher)).toMatchObject({ code: 'precondition', field: 'id' });
 });
 
 describe('the order', () => {

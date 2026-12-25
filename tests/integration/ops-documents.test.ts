@@ -319,7 +319,7 @@ describe('document operations', () => {
 		expect((await get(agent, created.id)).tier).toBe('nda');
 	});
 
-	it('changing the access groups of a published gated document through an agent needs confirmation', async () => {
+	it('changing the document groups of a published gated document through an agent needs confirmation', async () => {
 		const { db, schema } = await modules();
 		const id = await people.person();
 		const agent = await people.agentOf(id);
@@ -348,9 +348,9 @@ describe('document operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending).toEqual({
-			description: `Change the document groups of the published document ${live.slug} from “Customers” to “Anwälte”, “Customers”`,
+			description: `Change the document groups of the published document ${live.slug} from “Customers” (agreement: none) to “Anwälte” (agreement: none), “Customers” (agreement: none)`,
 			descriptions: {
-				de: `Veröffentlichtes Dokument ${live.slug}: Dokumentgruppen von „Kunden“ auf „Anwälte“, „Kunden“ ändern`
+				de: `Veröffentlichtes Dokument ${live.slug}: Dokumentgruppen von „Kunden“ (Vereinbarung: keine) auf „Anwälte“ (Vereinbarung: keine), „Kunden“ (Vereinbarung: keine) ändern`
 			}
 		});
 		expect(
@@ -390,20 +390,20 @@ describe('document operations', () => {
 		expect((await get(agent, created.id)).groupIds.sort()).toEqual([a, b].sort());
 	});
 
-	it('the publish description names the tier and the access groups, or every visitor', async () => {
+	it('the publish description names the tier and the document groups, or every visitor', async () => {
 		const id = await people.person();
 		const agent = await people.agentOf(id);
 		const [a, b] = [
-			await newGroup({ de: 'Kunden', en: 'Customers' }),
-			await newGroup({ de: 'Anwälte' })
+			await newGroup({ de: 'Bestandskunden', en: 'Clients' }),
+			await newGroup({ de: 'Kanzleien' })
 		];
 		const cases = [
 			['public', [a], '%s to every visitor', '%s für alle öffentlich zugänglich veröffentlichen'],
 			[
 				'request',
 				[a, b],
-				'%s in the request tier; its document groups: “Anwälte”, “Customers”',
-				'%s in der Zugangsstufe „Auf Anfrage“ veröffentlichen; Dokumentgruppen: „Anwälte“, „Kunden“'
+				'%s in the request tier; its document groups: “Clients” (agreement: none), “Kanzleien” (agreement: none)',
+				'%s in der Zugangsstufe „Auf Anfrage“ veröffentlichen; Dokumentgruppen: „Bestandskunden“ (Vereinbarung: keine), „Kanzleien“ (Vereinbarung: keine)'
 			],
 			[
 				'nda',
@@ -428,10 +428,10 @@ describe('document operations', () => {
 		}
 	});
 
-	it('leaving the public tier names the access groups, which an agent may have set before', async () => {
+	it('leaving the public tier names the document groups, which an agent may have set before', async () => {
 		const id = await people.person();
 		const agent = await people.agentOf(id);
-		const group = await newGroup({ de: 'Kunden', en: 'Customers' });
+		const group = await newGroup({ de: 'Partner', en: 'Partners' });
 		const live = (await publish(
 			inConsole(id),
 			await newDocument(inConsole(id), 'public')
@@ -446,12 +446,12 @@ describe('document operations', () => {
 		expect(
 			await pendingOf(run('documents.update', agent, updateInput(grouped, { tier: 'request' })))
 		).toMatchObject({
-			description: `Take the published document ${live.slug} out of the public tier, to request; its document groups: “Customers”`
+			description: `Take the published document ${live.slug} out of the public tier, to request; its document groups: “Partners” (agreement: none)`
 		});
 	});
 
 	it.each(['documents.update', 'the group editor', 'deleting the group'])(
-		'a publish asked for before %s changed the access groups fails as stale',
+		'a publish asked for before %s changed the document groups fails as stale',
 		async (writer) => {
 			const { db, confirmPendingAction } = await modules();
 			const access = await import('../../src/lib/server/access/groups');

@@ -215,10 +215,22 @@ settingsRules<typeof updateSubprocessorOp.input>('subprocessors', {
 		'Change the published subprocessor “Item”: web address from “item” to “other”; name from “Acme” to “Example”; legal entity from “Acme GmbH” to “Example Ltd”; country from “DE” to “FR”; region from “EU” to “Paris”; website from none to “acme.example”; hosting provider from none to “Somebody”; DPA address from none to “https://acme.example/dpa”; start date from none to “2031-01-01”; owner changed; review interval in days from none to 90'
 });
 
+const group = (name: string) => ({
+	id: name,
+	updatedAt: new Date(0),
+	label: () => `“${name}”`,
+	agreement: () => 'none'
+});
+
 settingsRules<typeof updateDocumentOp.input>('documents', {
 	op: updateDocumentOp,
 	settings: { slug: 'item', categoryId: 'here', tier: 'public', groupIds: ['x', 'y'], ...review },
-	stored: { ...unmoved, status: 'published', groups: [], askedGroups: [] },
+	stored: {
+		...unmoved,
+		status: 'published',
+		groups: [group('X'), group('Y')],
+		askedGroups: [group('X')]
+	},
 	changes: {
 		slug: 'other',
 		categoryId: 'there',
@@ -238,7 +250,7 @@ settingsRules<typeof updateDocumentOp.input>('documents', {
 	},
 	reviewed: ['slug', 'categoryId', 'groupIds'],
 	sentence:
-		'Change the published document “Item”: web address from “item” to “other”; category changed; document groups changed; owner changed; review interval in days from none to 90'
+		'Change the published document “Item”: web address from “item” to “other”; category changed; owner changed; review interval in days from none to 90; document groups from “X” (agreement: none), “Y” (agreement: none) to “X” (agreement: none)'
 });
 
 settingsRules<typeof updateAnswerOp.input>('answers', {

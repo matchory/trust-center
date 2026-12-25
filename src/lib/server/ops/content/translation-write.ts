@@ -27,8 +27,7 @@ export interface Translated<T extends Versioned, O extends z.ZodType> extends Tr
 	action: string;
 	subjectType: string;
 	output: O;
-	/** `null` where only the console shows the texts: nothing then waits. */
-	published: ((ctx: OpContext, row: T['$inferSelect']) => boolean | Promise<boolean>) | null;
+	published: (ctx: OpContext, row: T['$inferSelect']) => boolean | Promise<boolean>;
 	label: (ctx: OpContext, row: T['$inferSelect']) => string | Promise<string>;
 	item: (inputs: { label: string }, options: { locale: Locale }) => string;
 	auditName: (db: Db, id: string) => Promise<string | null | undefined>;
@@ -79,7 +78,7 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 				updatedAt: row.updatedAt,
 				texts: spec.firstText?.shows(row) ? newTexts(stored, changed) : null,
 				locales: [...changed.keys()],
-				published: (await spec.published?.(ctx, row)) ?? false,
+				published: await spec.published(ctx, row),
 				label: await spec.label(ctx, row)
 			};
 		},

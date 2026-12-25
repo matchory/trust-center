@@ -416,11 +416,12 @@ export const versionsField = (max: number) =>
 
 export function requireVersions(
 	expected: readonly { id: string; updatedAt: string }[] | undefined,
-	rows: readonly { id: string; updatedAt: Date }[]
+	rows: readonly { id: string; updatedAt: Date }[],
+	field = 'expectedVersions'
 ): void {
 	const versions = new Map(rows.map((row) => [row.id, row.updatedAt.getTime()]));
 	if (expected?.some((row) => versions.get(row.id) !== Date.parse(row.updatedAt))) {
-		throw new OpError('conflict', { field: 'expectedVersions', reason: 'stale' });
+		throw new OpError('conflict', { field, reason: 'stale' });
 	}
 }
 

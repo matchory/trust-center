@@ -51,7 +51,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 		summary: spec.summary,
 		role: spec.role,
 		scope: 'content:write',
-		...(spec.published && { strongScope: 'content:publish' as const }),
+		strongScope: 'content:publish',
 		destructive: true,
 		input: z.object({ id: z.string().uuid(), expectedUpdatedAt, locale: localeField }),
 		output: spec.output,
@@ -61,13 +61,11 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 			await requireStored(ctx.db, spec.owner, input.id, input.locale);
 			return {
 				updatedAt: row.updatedAt,
-				published: (await spec.published?.(ctx, row)) ?? false,
+				published: await spec.published(ctx, row),
 				label: await spec.label(ctx, row)
 			};
 		},
-		agent: spec.published
-			? (_input, current) => (current.published ? 'confirm' : 'allowed')
-			: 'allowed',
+		agent: (_input, current) => (current.published ? 'confirm' : 'allowed'),
 		describe: (input, current, locale) =>
 			m.pending_translation_remove(
 				{
