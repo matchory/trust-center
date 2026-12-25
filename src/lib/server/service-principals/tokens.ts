@@ -1,5 +1,6 @@
 import { and, eq, isNull, lt, lte, or } from 'drizzle-orm';
 import { isScope, SCOPES, type Scope } from '../../scopes';
+import type { AuditReason } from '../../admin/audit-subject';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { servicePrincipal, servicePrincipalCredential, servicePrincipalToken } from '../db/schema';
@@ -293,7 +294,7 @@ export async function revokePrincipalToken(
 	});
 }
 
-const REFUSAL_REASONS: Record<string, string> = {
+const REFUSAL_REASONS: Record<string, AuditReason> = {
 	'resource differs from the token': 'wrong_resource',
 	'credential revoked': 'credential_revoked',
 	'credential expired': 'credential_expired',

@@ -384,6 +384,9 @@ const REASON = {
 	wrong_resource: m.audit_reason_wrong_resource,
 	wrong_verifier: m.audit_reason_wrong_verifier,
 	person_disabled: m.audit_reason_person_disabled,
+	principal_disabled: m.audit_reason_principal_disabled,
+	credential_revoked: m.audit_reason_credential_revoked,
+	credential_expired: m.audit_reason_credential_expired,
 	sign_in_lapsed: m.audit_reason_sign_in_lapsed
 } as const satisfies Record<string, SubjectNoun['bare']>;
 

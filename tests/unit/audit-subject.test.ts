@@ -287,6 +287,25 @@ describe('the audit sentence', () => {
 		).toContain('— the account is deactivated in the identity provider (scim_inactive)');
 	});
 
+	it('says why an API client was turned away', () => {
+		const refused = (reason: string) =>
+			auditSubjectSentence(
+				row({
+					action: 'service_principal.access_token_refused',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'service_principal',
+					meta: { reason }
+				}),
+				{},
+				EN
+			);
+
+		expect(refused('credential_expired')).toContain('— the credential had expired (');
+		expect(refused('credential_revoked')).toContain('— the credential had been revoked (');
+		expect(refused('principal_disabled')).toContain('— the API client is disabled (');
+	});
+
 	it('says why the token endpoint turned a code away', () => {
 		expect(
 			auditSubjectSentence(
