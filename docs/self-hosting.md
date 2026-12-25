@@ -1065,6 +1065,15 @@ one by one. A download that is not read gives its place up after the time a
 1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
 is cut off.
 
+**One person has at most one of these places at a time.** Whoever starts a second
+archive while their first is being built or sent is sent back to the page, which
+says so; that start does not count towards the ten an hour. The place is free
+again as soon as the download has finished, failed or been cancelled. When a
+connection breaks off without the server noticing, it is free after the time
+limit above. An archive given up while it is being built keeps its place until
+it is built. The places are counted per container, so with several replicas a
+person can have one on each.
+
 ### "Download all public documents"
 
 The home page offers the public documents as one ZIP file, with a button that

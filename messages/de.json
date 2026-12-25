@@ -2439,6 +2439,7 @@
 	"portal_access_confirmed": "Ihre E-Mail-Adresse ist bestätigt.",
 	"portal_access_download_all": "Alle herunterladen",
 	"portal_access_download_all_busy": "Das Archiv konnte nicht erstellt werden. Versuchen Sie es gleich noch einmal oder laden Sie die Dokumente unten einzeln herunter.",
+	"portal_access_download_all_running": "Dieser Download wurde nicht gestartet, weil ein früheres Archiv von Ihnen noch nicht fertig war. Lassen Sie jenen Download zu Ende laufen oder brechen Sie ihn ab und starten Sie dann erneut. Falls die Verbindung abgebrochen ist, versuchen Sie es später noch einmal. Sie können die Dokumente unten auch einzeln herunterladen.",
 	"portal_access_download_all_note": "{count} Dokumente, eine ZIP-Datei",
 	"portal_access_ends": "Ihr Zugang endet am {date}.",
 	"portal_access_ends_some": "Ihr Zugang zu einigen dieser Dokumente endet am {date}.",

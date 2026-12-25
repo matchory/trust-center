@@ -2439,6 +2439,7 @@
 	"portal_access_confirmed": "Your email address is confirmed.",
 	"portal_access_download_all": "Download all",
 	"portal_access_download_all_busy": "The archive could not be prepared. Try again shortly, or download the documents individually below.",
+	"portal_access_download_all_running": "This download did not start, because an earlier archive of yours had not finished. Let that download finish or cancel it, then start again. If the connection broke off, try again later. You can also download the documents individually below.",
 	"portal_access_download_all_note": "{count} documents, one ZIP file",
 	"portal_access_ends": "Your access ends on {date}.",
 	"portal_access_ends_some": "Your access to some of these documents ends on {date}.",
