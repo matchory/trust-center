@@ -174,7 +174,7 @@ describe('the delivery span', () => {
 
 describe('a superseded file', () => {
 	it('is not delivered by its old id, public or gated', async () => {
-		const { serveDocumentFile, deliverPublicFile, deliverGatedFile } =
+		const { serveDocumentFile, checkPublicFile, deliverGatedFile } =
 			await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');
 		const { documentFile } = await import('../../src/lib/server/db/schema');
@@ -184,7 +184,7 @@ describe('a superseded file', () => {
 			db.update(documentFile).set({ isCurrent: false }).where(eq(documentFile.id, fileId));
 
 		const pub = await seedFile('public');
-		expect(await deliverPublicFile(db, pub.fileId)).not.toBeNull();
+		expect(await checkPublicFile(db, pub.fileId)).not.toBeNull();
 		await supersede(pub.fileId);
 
 		await expect(
@@ -193,7 +193,7 @@ describe('a superseded file', () => {
 				{ tiers: ['public'], gated: false }
 			)
 		).rejects.toMatchObject({ status: 404 });
-		expect(await deliverPublicFile(db, pub.fileId)).toBeNull();
+		expect(await checkPublicFile(db, pub.fileId)).toBeNull();
 
 		const gated = await seedFile('request');
 		const requesterId = await seedRequester(db, { email: `stale-${randomUUID()}@acme.example` });

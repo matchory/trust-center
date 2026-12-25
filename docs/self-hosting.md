@@ -1051,13 +1051,11 @@ language or, where there is none, the one in the default language. A document
 with a file in neither is left out, as it has no download on the documents page
 either. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
-person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
-container holds one public archive at a time, in a slot of its own, from the
-moment it is built until its download has finished or run out of the same time
-limit; a visitor who asks meanwhile is sent back to the home page and asked to
-try again shortly. Visitors without an account can therefore never keep a
-signed-in person's "Download all" waiting, and with both kinds at their limit a
-container holds about 1.2 GB for archives. Each address may build ten an hour;
+person attached. The same all-or-nothing rule and 200 MB ceiling apply: every
+file is read through once before the first byte is sent. The archive is then sent
+straight from storage and never held in memory, so any number of visitors can
+download it at a time, and a slow one keeps nobody waiting. A download is cut off
+after the same time limit. Each address may build ten an hour;
 an IPv6 address is counted by its /64 network. The response is `no-store` and
 sets no cookie: every download is recorded, so no cache may answer in its
 place. Only a `POST` builds the archive, so a crawler, a link preview or a

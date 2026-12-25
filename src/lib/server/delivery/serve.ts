@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { crc32 } from 'node:zlib';
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
 import { mayDownload } from '../access/grants';
@@ -87,7 +88,7 @@ export async function serveDocumentFile(
 
 		return fileResponse(file, {
 			// For its send deadline: the slot is already free.
-			body: heldBody(file.bytes, () => {}),
+			body: heldBody(file.bytes),
 			// The stamped length: the stored one would truncate the download.
 			contentLength: file.bytes.byteLength
 		});
@@ -314,24 +315,37 @@ export async function deliverGatedFile(
 	};
 }
 
-export async function deliverPublicFile(db: Db, fileId: string): Promise<DeliveredFile | null> {
+export interface PublicFile extends Omit<DeliveredFile, 'bytes'> {
+	size: number;
+	crc32: number;
+	open(): Promise<ReadableStream<Uint8Array>>;
+}
+
+/** Read through once, so a file that cannot be sent is known before anything is recorded or sent. */
+export async function checkPublicFile(db: Db, fileId: string): Promise<PublicFile | null> {
 	if (!isUuid(fileId)) return null;
 
 	const row = await findFile(db, fileId, ['public']);
 	if (!row) return null;
 
-	let bytes: Uint8Array;
+	const open = () => getStorage().stream(row.storageKey);
+	let size = 0;
+	let checksum = 0;
 
 	try {
-		bytes = await withSpan(
+		await withSpan(
 			'document deliver',
 			{
 				'document.tier': row.tier,
 				'document.watermarked': false,
 				'document.size_bytes': row.sizeBytes
 			},
-			async (): Promise<Uint8Array> =>
-				new Uint8Array(await new Response(await getStorage().stream(row.storageKey)).arrayBuffer())
+			async () => {
+				for await (const chunk of await open()) {
+					size += chunk.byteLength;
+					checksum = crc32(chunk, checksum);
+				}
+			}
 		);
 	} catch (cause) {
 		if (cause instanceof StorageObjectNotFound) return null;
@@ -343,7 +357,9 @@ export async function deliverPublicFile(db: Db, fileId: string): Promise<Deliver
 		documentId: row.documentId,
 		filename: row.filename,
 		contentType: row.contentType,
-		bytes,
+		size,
+		crc32: checksum,
+		open,
 		audit: {
 			locale: row.locale,
 			version: row.version,
