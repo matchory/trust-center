@@ -1,4 +1,4 @@
-import { faultFields } from './fault';
+import { faultFields } from './fault.ts';
 
 type Handler = () => void | Promise<void>;
 
