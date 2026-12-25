@@ -292,7 +292,7 @@ export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier, document groups (the full list; one left out is removed; expectedGroups, if sent, is the updatedAt you last read of the groups the change names, and a call made after one changed is a conflict), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the document groups of one that is not public, waits for your person to confirm it and must change nothing else; so does a move between categories whose names are readable in different languages. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
+		"Change a document's slug, category, tier, document groups (the full list; one left out is removed; expectedGroups, if sent, is the updatedAt of the groups the change names, which access_groups.get gives an admin, and a call made after one changed is a conflict), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the document groups of one that is not public, waits for your person to confirm it and must change nothing else; so does a move between categories whose names are readable in different languages. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -468,7 +468,7 @@ export const setDocumentStatus = defineOperation({
 	name: 'documents.set_status',
 	title: 'Set document status',
 	summary:
-		'Publish a document, archive it, or return it to draft. It waits for your person to confirm it, unless the document already has that status, which changes nothing. expectedGroups, if sent, is the updatedAt you last read of the groups that hold it, and a call made after one changed is a conflict.',
+		'Publish a document, archive it, or return it to draft. It waits for your person to confirm it, unless the document already has that status, which changes nothing. expectedGroups, if sent, is the updatedAt of the groups that hold it, which access_groups.get gives an admin, and a call made after one changed is a conflict.',
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',

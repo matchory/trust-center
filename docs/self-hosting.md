@@ -3180,7 +3180,7 @@ feed and facts and need no switch (§14).
   never do, a client may not either.
 - `content:publish` does what an agent's person would otherwise have to confirm
   (publishing and withdrawing, a document's tier and status, what a document
-  group holds and which agreement it asks for, an update's date,
+  group holds, what it is called and which agreement it asks for, an update's date,
   publishing or retiring an agreement version, and the rest of the list under
   "What an agent can do"). **A client with this scope acts without
   confirmation:** there is no Waiting for you step for it, and its call is done

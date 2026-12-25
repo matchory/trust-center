@@ -46,7 +46,7 @@ beforeAll(async () => {
 	({ db: two, close: closeTwo } = createDb(url.href));
 	({ db: three, close: closeThree } = createDb(url.href));
 	({ db: holder, close: closeHolder } = createDb(url.href));
-	staffId = await seedStaff(one);
+	staffId = await seedStaff(one, 'admin');
 	cleanUpMail = await queuedMailCleanup(one);
 });
 
@@ -392,3 +392,42 @@ it('deleting a group that a document has just joined never deadlocks with a writ
 	expectNoDeadlock(results);
 	expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
 });
+
+it.each(['the document first', 'the group first'])(
+	"a document's confirmed save and its group's never deadlock, %s",
+	async (first) => {
+		const run = await ops();
+		const { createGroup, getGroup } = await import('../../src/lib/server/access/groups');
+		const { getDocumentForAdmin } = await import('../../src/lib/server/content/documents');
+		const { ids } = await threeDocuments();
+		const id = ids[0]!;
+		const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}` }, BY);
+		const updatedAt = (await getGroup(one, groupId))!.updatedAt.toISOString();
+		const row = (await getDocumentForAdmin(one, id))!;
+		const document = () =>
+			run(one, 'documents.update', {
+				id,
+				expectedUpdatedAt: row.updatedAt.toISOString(),
+				slug: row.slug,
+				categoryId: row.categoryId,
+				tier: row.tier,
+				groupIds: [groupId],
+				ownerStaffId: null,
+				reviewIntervalDays: null,
+				expectedGroups: [{ id: groupId, updatedAt }]
+			});
+		const group = () =>
+			run(two, 'access_groups.change_documents', {
+				id: groupId,
+				expectedUpdatedAt: updatedAt,
+				add: [id],
+				remove: []
+			});
+		const results = await interleaved(
+			id,
+			...(first === 'the document first' ? [document, group] : [group, document])
+		);
+		expectNoDeadlock(results);
+		expect(results.map((result) => result.status)).toContain('fulfilled');
+	}
+);

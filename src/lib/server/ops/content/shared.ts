@@ -567,14 +567,15 @@ export async function namesOf(
 	return Object.fromEntries(rows.map((row) => [row.locale as string, row.name as string]));
 }
 
-/** Every row's name as a pending sentence quotes it, by id. */
-export async function namedRows(
+type Names = Record<string, string>;
+
+/** Every row's name per language, by id. */
+export async function rowNames(
 	db: Db,
 	owner: PgColumn,
 	field: PgColumn,
-	rows: readonly { id: string; slug: string }[],
-	locale: string
-): Promise<Map<string, string>> {
+	rows: readonly { id: string }[]
+): Promise<Map<string, Names>> {
 	if (rows.length === 0) return new Map();
 	const table = owner.table as PgTable & { locale: PgColumn };
 	const texts = await db
@@ -588,11 +589,23 @@ export async function namedRows(
 		);
 	const byRow = groupByKey(texts, (text) => text.id as string);
 	return new Map(
-		rows.map(({ id, slug }) => {
-			const names = (byRow.get(id) ?? []).map((text) => [text.locale, text.name]);
-			return [id, named(Object.fromEntries(names), locale, slug)];
-		})
+		rows.map(({ id }): [string, Names] => [
+			id,
+			Object.fromEntries((byRow.get(id) ?? []).map((text) => [text.locale, text.name]))
+		])
 	);
+}
+
+/** Every row's name as a pending sentence quotes it, by id. */
+export async function namedRows(
+	db: Db,
+	owner: PgColumn,
+	field: PgColumn,
+	rows: readonly { id: string; slug: string }[],
+	locale: string
+): Promise<Map<string, string>> {
+	const names = await rowNames(db, owner, field, rows);
+	return new Map(rows.map(({ id, slug }) => [id, named(names.get(id) ?? {}, locale, slug)]));
 }
 
 export function namesFromInput(

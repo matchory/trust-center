@@ -332,11 +332,26 @@ describe('texts', () => {
 			})
 		);
 		expect(removal.sentences).toEqual([
-			'Remove the English name “Auditors” of the document group “Auditors”, and its description; it is called “Prüfer” there from then on',
-			'Dokumentgruppe „Prüfer“: Namen „Auditors“ samt Beschreibung entfernen (Sprache: Englisch); sie heißt dort danach „Prüfer“'
+			'Remove the English name “Auditors” of the document group “Auditors”; it is called “Prüfer” there from then on',
+			'Dokumentgruppe „Prüfer“: Namen „Auditors“ entfernen (Sprache: Englisch); sie heißt dort danach „Prüfer“'
 		]);
 		expect(await removal.confirm()).toMatchObject({ outcome: 'confirmed' });
-		expect((await get(group.id)).names).toEqual({ de: 'Prüfer' });
+		const described = await write(inConsole(admin), await get(group.id), {
+			en: { name: 'Auditors', description: 'For audits' }
+		});
+		expect(
+			(
+				await waiting(
+					run('access_groups.delete_translation', agent, {
+						id: group.id,
+						expectedUpdatedAt: described.updatedAt,
+						locale: 'en'
+					})
+				)
+			).sentences[0]
+		).toBe(
+			'Remove the English name “Auditors” of the document group “Auditors”, and its description; it is called “Prüfer” there from then on'
+		);
 	});
 
 	it('a name must be the only text a call changes', async () => {
@@ -661,6 +676,23 @@ describe('what a sentence calls a group', () => {
 		});
 		expect(await pendingCount()).toBe(before);
 	});
+});
+
+it("a document's title is in the language of the sentence from the group's side", async () => {
+	const { db, schema } = await opsModules();
+	const id = await newDocument('published', 'request');
+	await db.insert(schema.documentTranslation).values([
+		{ documentId: id, locale: 'de', title: 'Prüfbericht' },
+		{ documentId: id, locale: 'en', title: 'Audit report' }
+	]);
+	const group = await newGroup();
+	const { sentences } = await waiting(change(agent, group, { add: [id] }));
+	expect(sentences[0]).toContain('add “Audit report”');
+	expect(sentences[1]).toContain('„Prüfbericht“ aufnehmen');
+	await change(inConsole(admin), group, { add: [id] });
+	const removal = await waiting(run('access_groups.delete', agent, { id: group.id }));
+	expect(removal.sentences[0]).toContain('holds “Audit report”');
+	expect(removal.sentences[1]).toContain('die „Prüfbericht“ enthält');
 });
 
 describe('with documents under review', () => {

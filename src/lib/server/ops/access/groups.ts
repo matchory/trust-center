@@ -33,9 +33,8 @@ import { slugField } from '../../slug';
 import {
 	createSlug,
 	expectedUpdatedAt,
-	listed,
 	lockCurrent,
-	namedRows,
+	named,
 	namesFromInput,
 	notRemovable,
 	ORDER_LIST_MAX,
@@ -46,6 +45,7 @@ import {
 	readTranslationChange,
 	readTranslationInput,
 	requireVersions,
+	rowNames,
 	sameText,
 	translationsInput,
 	versionsField,
@@ -55,6 +55,7 @@ import { deleteTranslationOperation } from '../content/translation-removal';
 import { setTranslationsOperation, translated } from '../content/translation-write';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
+import type { Locale } from '../sentences';
 import { agreementWords, groupWords, withAgreement } from './group-words';
 
 const groupRow = z.object({
@@ -333,12 +334,15 @@ export const deleteAccessGroupTranslation = defineOperation({
 	current: async (ctx, input) => ({
 		...(await removeTexts.current!(ctx, input)),
 		group: await wordsOf(ctx.db, input.id),
-		names: (await getGroup(ctx.db, input.id))!.names
+		detail: (await getGroup(ctx.db, input.id))!
 	}),
 	agent: 'confirm',
-	describe: ({ locale: language }, { group, names }, locale) => {
-		const { [language]: name, ...others } = names;
-		return m.pending_access_group_name_remove(
+	describe: ({ locale: language }, { group, detail }, locale) => {
+		const { [language]: name, ...others } = detail.names;
+		const sentence = detail.descriptions[language]
+			? m.pending_access_group_text_remove
+			: m.pending_access_group_name_remove;
+		return sentence(
 			{
 				label: group.label(locale),
 				language: languageName(language, locale),
@@ -366,8 +370,12 @@ const versionedDocument = {
 
 const isPublished = (row: { status: string }) => row.status === 'published';
 
-const titled = (ctx: OpContext, rows: readonly { id: string; slug: string }[]) =>
-	namedRows(ctx.db, documentTranslation.documentId, documentTranslation.title, rows, ctx.locale);
+async function titled(ctx: OpContext, rows: readonly { id: string; slug: string }[]) {
+	const { documentId, title } = documentTranslation;
+	const titles = await rowNames(ctx.db, documentId, title, rows);
+	return (some: typeof rows, locale: Locale) =>
+		some.map(({ id, slug }) => named(titles.get(id) ?? {}, locale, slug)).join(', ');
+}
 
 async function lockChange(ctx: OpContext, input: z.infer<typeof changeInput>) {
 	const group = await lockGroup(ctx.db, input);
@@ -412,7 +420,7 @@ export const changeAccessGroupDocuments = defineOperation({
 			added,
 			removed,
 			words: await wordsOf(ctx.db, group.id),
-			labels: await titled(ctx, [...added, ...removed])
+			titles: await titled(ctx, [...added, ...removed])
 		};
 	},
 	agent: (_input, { added, removed }) =>
@@ -421,16 +429,11 @@ export const changeAccessGroupDocuments = defineOperation({
 		type: 'documents',
 		when: (_input, { added, removed }) => [...added, ...removed].some(isPublished)
 	},
-	describe: (_input, { words, labels, added, removed }, locale) => {
-		const list = (rows: readonly { id: string }[]) =>
-			listed(
-				rows.map((row) => row.id),
-				labels,
-				locale
-			);
+	describe: (_input, { words, titles, added, removed }, locale) => {
 		const changes = [
-			added.length > 0 && m.pending_access_group_adds({ list: list(added) }, { locale }),
-			removed.length > 0 && m.pending_access_group_removes({ list: list(removed) }, { locale })
+			added.length > 0 && m.pending_access_group_adds({ list: titles(added, locale) }, { locale }),
+			removed.length > 0 &&
+				m.pending_access_group_removes({ list: titles(removed, locale) }, { locale })
 		].filter(Boolean);
 		return withAgreement(
 			m.pending_access_group_documents(
@@ -544,18 +547,14 @@ export const deleteAccessGroup = defineOperation({
 			words: await wordsOf(ctx.db, group.id),
 			hasAgreement: group.ndaTemplateId !== null,
 			granted: (await groupGrantCounts(ctx.db, group.id)).all > 0,
-			labels: await titled(ctx, documents)
+			titles: await titled(ctx, documents)
 		};
 	},
 	agent: (_input, { documents, hasAgreement }) =>
 		hasAgreement || documents.some(isGated) ? 'confirm' : 'allowed',
 	review: { type: 'documents', when: (_input, { documents }) => documents.some(isPublished) },
-	describe: (_input, { words, hasAgreement, labels, documents }, locale) => {
-		const list = listed(
-			documents.map((row) => row.id),
-			labels,
-			locale
-		);
+	describe: (_input, { words, hasAgreement, titles, documents }, locale) => {
+		const list = titles(documents, locale);
 		const change = m.pending_access_group_delete(
 			{ label: words.label(locale), list: list || m.pending_documents_none({}, { locale }) },
 			{ locale }
