@@ -4,6 +4,7 @@ import { ACCESS_RULE_ACTIONS, SCOPE_TIERS } from '../../access-types';
 import { recordEvent, type StaffAct } from '../audit';
 import { groupByKey } from '../collections';
 import { accessRule, accessRuleTier } from '../db/schema';
+import { valueVersion } from '../value-version';
 import { coversPublicSuffix } from './public-suffix';
 import { honouredTiers, ruleTiers, setRuleTiers } from './scope';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
@@ -147,6 +148,7 @@ export interface AdminRuleRow {
 	requiredLabelId: string | null;
 	note: string | null;
 	createdAt: Date;
+	version: string;
 }
 
 export const ruleSchema = z.object({
@@ -230,8 +232,32 @@ function toAdminRow(row: typeof accessRule.$inferSelect, tiers: ScopeTier[]): Ad
 	return {
 		...row,
 		action: row.action as AccessRuleAction,
-		tiers
+		tiers,
+		version: valueVersion([
+			row.pattern,
+			row.action,
+			[...tiers].sort(),
+			row.priority,
+			row.requiredLabelId,
+			row.note
+		])
 	};
+}
+
+/** The row lock comes first: `setRuleTiers` writes only under it. */
+async function lockRule(
+	db: Db,
+	id: string,
+	expectedVersion: string
+): Promise<AdminRuleRow | 'missing' | 'stale'> {
+	await db
+		.select({ id: accessRule.id })
+		.from(accessRule)
+		.where(eq(accessRule.id, id))
+		.for('update');
+	const rule = await getRule(db, id);
+	if (!rule) return 'missing';
+	return rule.version === expectedVersion ? rule : 'stale';
 }
 
 // Named fields, and the note only by its length: `meta` is published verbatim and can never be
@@ -279,11 +305,15 @@ export async function createRule(db: Db, input: RuleInput, by: StaffAct): Promis
 export async function updateRule(
 	db: Db,
 	id: string,
+	expectedVersion: string,
 	input: RuleInput,
 	by: StaffAct
-): Promise<boolean> {
+): Promise<'saved' | 'missing' | 'stale'> {
 	return db.transaction(async (tx) => {
-		const changed = await tx
+		const rule = await lockRule(tx, id, expectedVersion);
+		if (typeof rule === 'string') return rule;
+
+		await tx
 			.update(accessRule)
 			.set({
 				pattern: input.pattern,
@@ -292,10 +322,7 @@ export async function updateRule(
 				requiredLabelId: input.requiredLabelId,
 				note: input.note
 			})
-			.where(eq(accessRule.id, id))
-			.returning({ id: accessRule.id });
-		if (changed.length === 0) return false;
-
+			.where(eq(accessRule.id, id));
 		await setRuleTiers(tx, id, input.tiers);
 		await recordEvent(tx, {
 			action: 'access_rule.updated',
@@ -306,22 +333,21 @@ export async function updateRule(
 			ua: by.ua,
 			meta: ruleAuditMeta(input)
 		});
-		return true;
+		return 'saved';
 	});
 }
 
-export async function deleteRule(db: Db, id: string, by: StaffAct): Promise<boolean> {
+export async function deleteRule(
+	db: Db,
+	id: string,
+	expectedVersion: string,
+	by: StaffAct
+): Promise<'deleted' | 'missing' | 'stale'> {
 	return db.transaction(async (tx) => {
-		const rule = await getRule(tx, id);
-		if (!rule) return false;
+		const rule = await lockRule(tx, id, expectedVersion);
+		if (typeof rule === 'string') return rule;
 
-		// Decided by the delete: two concurrent ones both read the rule.
-		const deleted = await tx
-			.delete(accessRule)
-			.where(eq(accessRule.id, id))
-			.returning({ id: accessRule.id });
-		if (deleted.length === 0) return false;
-
+		await tx.delete(accessRule).where(eq(accessRule.id, id));
 		await recordEvent(tx, {
 			action: 'access_rule.deleted',
 			actor: { type: 'staff', id: by.staffId },
@@ -331,6 +357,6 @@ export async function deleteRule(db: Db, id: string, by: StaffAct): Promise<bool
 			ua: by.ua,
 			meta: ruleAuditMeta(rule)
 		});
-		return true;
+		return 'deleted';
 	});
 }

@@ -6,7 +6,7 @@ import { revokeGrant } from '../../src/lib/server/access/grants';
 import { createGroup, deleteGroup } from '../../src/lib/server/access/groups';
 import { inviteRequester } from '../../src/lib/server/access/invite';
 import { createLabel, deleteLabel } from '../../src/lib/server/access/labels';
-import { createRule, deleteRule } from '../../src/lib/server/access/rules';
+import { createRule, deleteRule, getRule } from '../../src/lib/server/access/rules';
 import { saveAccessSettings, getAccessSettings } from '../../src/lib/server/access/settings';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
@@ -236,8 +236,9 @@ describe('a console write whose event cannot be recorded', () => {
 		const id = await createRule(db, rule, by());
 		expect(await events(id, 'access_rule.created')).toHaveLength(1);
 
-		expect(await deleteRule(db, id, by())).toBe(true);
-		expect(await deleteRule(db, id, by())).toBe(false);
+		const { version } = (await getRule(db, id))!;
+		expect(await deleteRule(db, id, version, by())).toBe('deleted');
+		expect(await deleteRule(db, id, version, by())).toBe('missing');
 		expect(await events(id, 'access_rule.deleted')).toHaveLength(1);
 	});
 
@@ -315,13 +316,14 @@ describe('two of the same write at once', () => {
 			},
 			by()
 		);
+		const { version } = (await getRule(db, id))!;
 
 		const results = await racing(
 			(tx) => tx.select().from(accessRule).where(eq(accessRule.id, id)).for('update'),
-			() => [deleteRule(db, id, by()), deleteRule(db, id, by())]
+			() => [deleteRule(db, id, version, by()), deleteRule(db, id, version, by())]
 		);
 
-		expect(results.filter(Boolean)).toHaveLength(1);
+		expect(results.toSorted()).toEqual(['deleted', 'missing']);
 		expect(await events(id, 'access_rule.deleted')).toHaveLength(1);
 	});
 

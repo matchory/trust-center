@@ -10,6 +10,7 @@ import {
 import { createUpdate } from '../../src/lib/server/content/updates';
 import { createDb } from '../../src/lib/server/db';
 import {
+	accessRule,
 	control,
 	controlGroup,
 	document,
@@ -141,6 +142,47 @@ test('a publish clicked while a save is still in flight waits for it, then publi
 	} finally {
 		await db.delete(document).where(eq(document.id, documentId));
 		await db.delete(documentCategory).where(eq(documentCategory.id, categoryId));
+		await close();
+	}
+});
+
+test('a rule that changed since the page loaded is neither saved nor deleted', async ({ page }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const [rule] = await db
+		.insert(accessRule)
+		.values({ pattern: `stale-${randomUUID().slice(0, 8)}.example`, action: 'review' })
+		.returning({ id: accessRule.id });
+	const stored = async () =>
+		(await db.select().from(accessRule).where(eq(accessRule.id, rule!.id)))[0];
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/en/admin/rules/${rule!.id}`);
+		await db.update(accessRule).set({ action: 'deny' }).where(eq(accessRule.id, rule!.id));
+
+		await page.getByTestId('rule-priority').fill('5');
+		await page.getByTestId('rule-save').click();
+		await expect(page.getByTestId('stale-edit')).toBeVisible();
+		await expect(page.getByTestId('rule-priority')).toHaveValue('5');
+		expect(await stored()).toMatchObject({ action: 'deny', priority: 100 });
+
+		await page.reload();
+		await db.update(accessRule).set({ priority: 7 }).where(eq(accessRule.id, rule!.id));
+		await page.getByTestId('rule-delete').click();
+		await page.getByTestId('rule-delete-confirm').click();
+		await expect(page.getByTestId('stale-edit')).toBeVisible();
+		expect(await stored()).toMatchObject({ action: 'deny', priority: 7 });
+
+		await page.reload();
+		await page.getByTestId('rule-priority').fill('8');
+		await page.getByTestId('rule-save').click();
+		await expect(page.getByTestId('rule-saved')).toBeVisible();
+		await page.getByTestId('rule-priority').fill('9');
+		await page.getByTestId('rule-save').click();
+		await expect.poll(async () => (await stored())?.priority).toBe(9);
+	} finally {
+		await db.delete(accessRule).where(eq(accessRule.id, rule!.id));
 		await close();
 	}
 });
