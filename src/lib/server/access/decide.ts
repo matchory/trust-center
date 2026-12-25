@@ -6,7 +6,7 @@ import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
 import { replyToAddress } from '../mail/address';
 import { enqueueEmail } from '../mail/queue';
-import { outstandingAgreements } from '../nda/acceptance';
+import { outstandingAgreements } from './agreements';
 import { activateGrants } from '../nda/activation';
 import {
 	DefaultTemplateMissing,

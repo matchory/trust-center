@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { blockedGrants } from '../access/blocked';
 import { EXPIRING_WINDOW_DAYS } from '#lib/admin-types.ts';
 import { expiringSoon } from '../access/expiry';
-import { grantStartedAt } from '../access/grants';
+import { grantStartedAt } from '../access/grant-state';
 import { openRequestSummary } from '../access/queue';
 import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';

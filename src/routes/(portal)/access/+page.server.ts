@@ -5,7 +5,7 @@ import { grantedAnswers } from '#lib/server/access/your-answers.ts';
 import { grantedDocumentList, heldBackDocumentList } from '#lib/server/access/your-documents.ts';
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
+import { outstandingAgreements } from '#lib/server/access/agreements.ts';
 import { activateGrants } from '#lib/server/nda/activation.ts';
 import { agreementTitles } from '#lib/server/nda/names.ts';
 import { acceptanceScopeSetting } from '#lib/server/nda/settings.ts';

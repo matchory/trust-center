@@ -5,7 +5,8 @@ import { listRestrictedAnswers, type PublicAnswerGroup } from '../content/answer
 import { accessGrant, accessGrantTier, requester } from '../db/schema';
 import { validAcceptance } from '../nda/acceptance';
 import { acceptanceScopeSetting } from '../nda/settings';
-import { grantIsRunning, waivedAgreements } from './grants';
+import { grantIsRunning } from './grant-state';
+import { waivedAgreements } from './coverage';
 import { restrictedAnswers } from './restricted-answers';
 import type { GatedTier } from '../../content-types';
 import type { Db } from '../db';

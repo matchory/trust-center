@@ -1,9 +1,9 @@
 import { and, asc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
 import { accessGrant, accessGrantAcceptance, requester } from '../db/schema';
-import { grantIsWaiting } from '../access/grants';
+import { grantIsWaiting } from '../access/grant-state';
 import { recordEvent } from '../audit';
 import { unlessPurged } from '../identity/requester';
-import { grantAgreements } from './acceptance';
+import { grantAgreements } from '../access/agreements';
 import { acceptanceScopeSetting } from './settings';
 import { waitingVerdict } from './waiting';
 import type { AcceptanceScope } from '../../nda-types';

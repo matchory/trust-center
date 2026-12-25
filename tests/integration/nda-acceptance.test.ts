@@ -16,8 +16,8 @@ import {
 	ndaTemplateVersion,
 	requester
 } from '../../src/lib/server/db/schema';
+import { outstandingAgreements } from '../../src/lib/server/access/agreements';
 import {
-	outstandingAgreements,
 	recordAcceptance,
 	validAcceptance,
 	VersionMoved

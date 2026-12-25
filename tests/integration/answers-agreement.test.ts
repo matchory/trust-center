@@ -36,7 +36,8 @@ import {
 	setting,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { outstandingAgreements, recordAcceptance } from '../../src/lib/server/nda/acceptance';
+import { outstandingAgreements } from '../../src/lib/server/access/agreements';
+import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { grantRequirements, proposeRequirements } from '../../src/lib/server/nda/requirements';
 import { defaultTemplateSetting } from '../../src/lib/server/nda/settings';

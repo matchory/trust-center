@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { outstandingAgreements } from '#lib/server/nda/acceptance.ts';
+import { outstandingAgreements } from '#lib/server/access/agreements.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {

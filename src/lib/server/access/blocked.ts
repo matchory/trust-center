@@ -1,5 +1,6 @@
 import { groupByKey } from '../collections';
-import { grantIsLive, owedAgreements } from './grants';
+import { grantIsLive } from './grant-state';
+import { owedAgreements } from './coverage';
 import { listTemplates } from '../nda/templates';
 import type { Db } from '../db';
 

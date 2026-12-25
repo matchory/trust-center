@@ -23,13 +23,9 @@ import {
 } from '../nda/settings';
 import { readSettings } from '../settings';
 import { announceStartedGrant } from './expiry';
-import {
-	countGrantAnswerScope,
-	countGrantDocuments,
-	countGrantScope,
-	createGrant,
-	grantIsLive
-} from './grants';
+import { countGrantAnswerScope, countGrantScope } from './coverage';
+import { countGrantDocuments, createGrant } from './grants';
+import { grantIsLive } from './grant-state';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { allInScope, honouredTiers } from './scope';

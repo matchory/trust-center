@@ -1,7 +1,7 @@
 import type { GrantDisplayState } from '../../nda-types';
 import { PDFDocument } from 'pdf-lib';
 import { parseAgreementBody } from '../../markdown/subset';
-import { grantState } from '../access/grants';
+import { grantState } from '../access/grant-state';
 import { embedFaces } from '../pdf/fonts';
 import { layoutAgreement } from '../pdf/layout';
 import type { CompanyDetail } from './index';

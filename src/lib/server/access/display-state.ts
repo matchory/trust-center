@@ -1,8 +1,8 @@
 import { and, inArray } from 'drizzle-orm';
 import { blockedGrants } from './blocked';
-import { grantIsWaiting } from './grants';
+import { grantIsWaiting } from './grant-state';
 import { accessGrant } from '../db/schema';
-import { grantAgreements, type GrantAgreements } from '../nda/acceptance';
+import { grantAgreements, type GrantAgreements } from './agreements';
 import { waitingVerdict } from '../nda/waiting';
 import type { GrantDisplayState, GrantState } from '../../nda-types';
 import type { Db } from '../db';

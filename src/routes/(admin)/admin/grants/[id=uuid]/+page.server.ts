@@ -13,7 +13,7 @@ import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import { accessGrant } from '#lib/server/db/schema/index.ts';
-import { grantAgreements } from '#lib/server/nda/acceptance.ts';
+import { grantAgreements } from '#lib/server/access/agreements.ts';
 import { grantRequirements } from '#lib/server/nda/requirements.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
 import { waiveGrantAgreement } from '#lib/server/nda/waive.ts';

@@ -1,7 +1,7 @@
 import { eq, inArray, TransactionRollbackError } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
-import { agreementOwed } from '../../src/lib/server/access/grants';
+import { agreementOwed } from '../../src/lib/server/access/agreements';
 import { showsRestrictedAnswersSetting } from '../../src/lib/server/access/portal-settings';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
 import { answerAccess, grantedAnswers } from '../../src/lib/server/access/your-answers';
@@ -22,7 +22,8 @@ import {
 	requester,
 	setting
 } from '../../src/lib/server/db/schema';
-import { outstandingAgreements, recordAcceptance } from '../../src/lib/server/nda/acceptance';
+import { outstandingAgreements } from '../../src/lib/server/access/agreements';
+import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import { createVersion, publishVersion, setVersionBody } from '../../src/lib/server/nda/templates';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';

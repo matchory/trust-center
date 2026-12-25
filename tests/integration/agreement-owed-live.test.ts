@@ -4,14 +4,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { grantDisplayStates } from '../../src/lib/server/access/display-state';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
+import { agreementOwed } from '../../src/lib/server/access/agreements';
 import {
-	agreementOwed,
 	countGrantDocuments,
-	countGrantScope,
-	grantState,
 	heldBackDocuments,
 	mayDownload
 } from '../../src/lib/server/access/grants';
+import { countGrantScope } from '../../src/lib/server/access/coverage';
+import { grantState } from '../../src/lib/server/access/grant-state';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -30,7 +30,8 @@ import {
 	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { outstandingAgreements, recordAcceptance } from '../../src/lib/server/nda/acceptance';
+import { outstandingAgreements } from '../../src/lib/server/access/agreements';
+import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { grantRequirements, recordRequirements } from '../../src/lib/server/nda/requirements';
 import { settleWaitingGrants } from '../../src/lib/server/jobs';

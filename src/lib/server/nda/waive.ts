@@ -1,11 +1,11 @@
 import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { announceStartedGrant } from '../access/expiry';
-import { grantIsWaiting } from '../access/grants';
+import { grantIsWaiting } from '../access/grant-state';
 import { recordEvent, type StaffAct } from '../audit';
 import type { Db } from '../db';
 import { accessGrant, accessGrantNda } from '../db/schema';
 import { unlessPurged } from '../identity/requester';
-import { grantAgreements } from './acceptance';
+import { grantAgreements } from '../access/agreements';
 import { activateGrants } from './activation';
 import { acceptanceScopeSetting } from './settings';
 import { waitingVerdict } from './waiting';

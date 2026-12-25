@@ -1,9 +1,10 @@
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { countGrantDocuments, grantIsWaiting } from './grants';
+import { countGrantDocuments } from './grants';
+import { grantIsWaiting } from './grant-state';
 import { countGrantAnswers } from './your-answers';
 import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
-import { grantAgreements } from '../nda/acceptance';
+import { grantAgreements } from './agreements';
 import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
