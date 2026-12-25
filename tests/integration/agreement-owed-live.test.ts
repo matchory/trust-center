@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+	countItems,
+	mayDownload,
+	resolveAccess,
+	resolveGrant
+} from '../../src/lib/server/access/resolve';
 import { grantDisplayStates } from '../../src/lib/server/access/display-state';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
-import {
-	agreementOwed,
-	countGrantDocuments,
-	countGrantScope,
-	grantState,
-	heldBackDocuments,
-	mayDownload
-} from '../../src/lib/server/access/grants';
+import { agreementOwed } from '../../src/lib/server/access/agreements';
+import { grantState } from '../../src/lib/server/access/grant-state';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -30,7 +30,8 @@ import {
 	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { outstandingAgreements, recordAcceptance } from '../../src/lib/server/nda/acceptance';
+import { outstandingAgreements } from '../../src/lib/server/access/agreements';
+import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { grantRequirements, recordRequirements } from '../../src/lib/server/nda/requirements';
 import { settleWaitingGrants } from '../../src/lib/server/jobs';
@@ -195,7 +196,9 @@ async function accept(requesterId: string, seeded: { versionId: string; sha256: 
 }
 
 const owed = async (requesterId: string) =>
-	(await outstandingAgreements(db, requesterId, owedOptions)).map((row) => row.templateId);
+	(await outstandingAgreements(db, await resolveAccess(db, requesterId, options), owedOptions)).map(
+		(row) => row.templateId
+	);
 
 describe('a group’s agreement changes after the grant was decided', () => {
 	it('the list, the accept check and the gate all ask for the new one', async () => {
@@ -425,7 +428,7 @@ describe('a term starts only when something can be downloaded', () => {
 		await withDefaultAgreement(null, async () => {
 			expect((await activate(requesterId)).activated).toEqual([]);
 			expect(await owed(requesterId)).toEqual([]);
-			expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([]);
+			expect((await resolveAccess(db, requesterId, options)).documents.waiting).toEqual([]);
 
 			const free = await seedDocument(db, { slug: `live-free-${short()}`, tier: 'request' });
 			created.documents.push(free);
@@ -442,16 +445,28 @@ describe('a term starts only when something can be downloaded', () => {
 });
 
 describe('what the portal lists as waiting', () => {
+	it('lists nothing of a closed grant, and asks for nothing, whatever its deadline says', async () => {
+		const seeded = await agreement();
+		const { requesterId, grantId } = await world(seeded.templateId, { inert: true });
+		await db.update(accessGrant).set({ closedAt: new Date() }).where(eq(accessGrant.id, grantId));
+
+		expect(await resolveAccess(db, requesterId, options)).toMatchObject({
+			documents: { open: [], waiting: [], unavailable: [] },
+			owed: []
+		});
+		expect(await agreementOwed(db, requesterId, seeded.templateId, options)).toBe(false);
+	});
+
 	it('lists a document that only lacks its file as unavailable, not as nothing', async () => {
 		const { requesterId, documentId } = await fileless();
-		expect(await heldBackDocuments(db, requesterId, options)).toEqual({
+		expect((await resolveAccess(db, requesterId, options)).documents).toMatchObject({
 			waiting: [],
 			unavailable: [documentId]
 		});
 
 		await seedDocumentFile(db, documentId);
 		await activate(requesterId);
-		expect(await heldBackDocuments(db, requesterId, options)).toEqual({
+		expect((await resolveAccess(db, requesterId, options)).documents).toMatchObject({
 			waiting: [],
 			unavailable: []
 		});
@@ -465,15 +480,15 @@ describe('what the portal lists as waiting', () => {
 		const open = await seedDocument(db, { slug: `live-open-${short()}`, tier: 'request' });
 		created.documents.push(open);
 		await db.insert(accessGrantDocument).values({ grantId, documentId: open });
-		expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([]);
+		expect((await resolveAccess(db, requesterId, options)).documents.waiting).toEqual([]);
 
 		const newer = await agreement();
 		await moveGroup(groupId, newer.templateId);
-		expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([documentId]);
+		expect((await resolveAccess(db, requesterId, options)).documents.waiting).toEqual([documentId]);
 		expect(await mayDownload(db, requesterId, open, options)).toBe(true);
 
 		await accept(requesterId, newer);
-		expect((await heldBackDocuments(db, requesterId, options)).waiting).toEqual([]);
+		expect((await resolveAccess(db, requesterId, options)).documents.waiting).toEqual([]);
 	});
 
 	it('lists every document of a grant whose term has not started', async () => {
@@ -483,7 +498,7 @@ describe('what the portal lists as waiting', () => {
 		created.documents.push(free);
 		await db.insert(accessGrantDocument).values({ grantId, documentId: free });
 
-		expect((await heldBackDocuments(db, requesterId, options)).waiting.sort()).toEqual(
+		expect((await resolveAccess(db, requesterId, options)).documents.waiting.sort()).toEqual(
 			[documentId, free].sort()
 		);
 	});
@@ -657,8 +672,8 @@ describe('the job, around the acceptance deadline', () => {
 		created.documents.push(missing);
 		await db.insert(accessGrantDocument).values({ grantId, documentId: missing });
 
-		expect(await countGrantDocuments(db, grantId, options)).toBe(1);
-		expect(await countGrantScope(db, grantId)).toBe(1);
+		expect(countItems(await resolveGrant(db, grantId, options)).open.documentCount).toBe(1);
+		expect(countItems(await resolveGrant(db, grantId, options)).covered.documentCount).toBe(1);
 
 		await db
 			.delete(accessGrantDocument)
@@ -668,7 +683,7 @@ describe('the job, around the acceptance deadline', () => {
 		const ungated = await seedGrant(db, { requesterId });
 		created.grants.push(ungated);
 		await db.insert(accessGrantDocument).values({ grantId: ungated, documentId: missing });
-		expect(await countGrantDocuments(db, ungated, options)).toBe(0);
+		expect(countItems(await resolveGrant(db, ungated, options)).open.documentCount).toBe(0);
 	});
 
 	it('neither keeps nor starts access for somebody who was erased', async () => {
@@ -1022,7 +1037,7 @@ describe('an agreement with no version in force', () => {
 
 			expect(await owed(requesterId)).toEqual([]);
 			expect(await agreementOwed(db, requesterId, broken.templateId, options)).toBe(false);
-			const held = await heldBackDocuments(db, requesterId, options);
+			const held = (await resolveAccess(db, requesterId, options)).documents;
 			expect(held.waiting).toEqual([]);
 			expect(held.unavailable.sort()).toEqual((inert ? [documentId, free] : [documentId]).sort());
 			expect(await mayDownload(db, requesterId, free, options)).toBe(!inert);
@@ -1047,7 +1062,7 @@ describe('an agreement with no version in force', () => {
 		await retireVersion(db, broken.templateId, broken.versionId);
 
 		expect(await owed(requesterId)).toEqual([good.templateId]);
-		expect(await heldBackDocuments(db, requesterId, options)).toEqual({
+		expect((await resolveAccess(db, requesterId, options)).documents).toMatchObject({
 			waiting: [],
 			unavailable: [documentId]
 		});

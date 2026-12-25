@@ -1,5 +1,5 @@
 import type { GrantDisplayState } from '../../nda-types';
-import { grantState } from '../access/grants';
+import { grantState } from '../access/grant-state';
 import { runPdfJob } from '../pdf/pool';
 import type { CompanyDetail } from './index';
 

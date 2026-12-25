@@ -19,10 +19,7 @@ const body = z.union([
 /** Per staff member; far below what would read the requester table out a letter pair at a time. */
 const LOOKUPS_PER_MINUTE = 120;
 
-/**
- * POST, so addresses and name fragments stay out of access logs. The console layout's guard does
- * not run for an endpoint, so it checks session and role itself.
- */
+/** POST, so addresses and name fragments stay out of access logs. */
 export const POST: RequestHandler = async ({ locals, request }) => {
 	const staff = locals.staff;
 	if (!staff) error(403, 'Not signed in.');

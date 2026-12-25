@@ -1,8 +1,8 @@
 import { and, inArray } from 'drizzle-orm';
 import { blockedGrants } from './blocked';
-import { grantIsWaiting } from './grants';
+import { grantIsWaiting } from './grant-state';
+import { resolveGrants, type ResolvedGrant } from './resolve';
 import { accessGrant } from '../db/schema';
-import { grantAgreements, type GrantAgreements } from '../nda/acceptance';
 import { waitingVerdict } from '../nda/waiting';
 import type { GrantDisplayState, GrantState } from '../../nda-types';
 import type { Db } from '../db';
@@ -45,8 +45,8 @@ export async function grantDisplayStates(
 	];
 	const agreements =
 		asked.length === 0
-			? new Map<string, GrantAgreements>()
-			: await grantAgreements(db, inArray(accessGrant.id, asked), { locales });
+			? new Map<string, ResolvedGrant>()
+			: await resolveGrants(db, inArray(accessGrant.id, asked), { locales });
 	const deadlines = new Map(open.map((grant) => [grant.id, grant.acceptanceDueAt!]));
 	const now = new Date();
 

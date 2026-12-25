@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
-import { mayDownload } from '../access/grants';
+import { mayDownload } from '../access/resolve';
 import { recordEvent } from '../audit';
 import { getDb } from '../db/instance';
 import { document, documentFile } from '../db/schema';

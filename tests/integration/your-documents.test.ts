@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { countGrantDocuments, mayDownload } from '../../src/lib/server/access/grants';
+import {
+	countItems,
+	mayDownload,
+	resolveAccess,
+	resolveGrant
+} from '../../src/lib/server/access/resolve';
 import {
 	grantedDocumentList,
 	heldBackDocumentList,
@@ -41,6 +46,8 @@ afterAll(async () => {
 	await seeded.cleanUp(db);
 	await close();
 });
+
+const accessNow = () => resolveAccess(db, requesterId, { locales });
 
 /** The default locale is German. */
 async function newDocument(input: { files: string[]; titles: Record<string, string> }) {
@@ -84,7 +91,7 @@ async function granted(input: Parameters<typeof newDocument>[0]) {
 	await db.insert(accessGrantDocument).values({ grantId, documentId: created.documentId });
 
 	const listed = async (locale: string) => {
-		const { documents } = await grantedDocumentList(db, requesterId, { locale });
+		const { documents } = await grantedDocumentList(db, await accessNow(), { locale });
 		return documents.filter((row) => row.documentId === created.documentId);
 	};
 	return { ...created, grantId, listed };
@@ -102,7 +109,7 @@ describe('the documents a requester may download', () => {
 				titles: { de: 'Bericht', en: 'Report' }
 			});
 			expect(await mayDownload(db, requesterId, documentId, { locales })).toBe(true);
-			expect(await countGrantDocuments(db, grantId, { locales })).toBe(1);
+			expect(countItems(await resolveGrant(db, grantId, { locales })).open.documentCount).toBe(1);
 
 			const documents = await listed(reader);
 			expect(documents).toMatchObject([{ fileId: files[only], fileFallbackLocale: only }]);
@@ -145,9 +152,6 @@ it('names a document that is held back by its title in another language', async 
 	seeded.grants.push(grantId);
 	await db.insert(accessGrantDocument).values({ grantId, documentId });
 
-	const { unavailable } = await heldBackDocumentList(db, requesterId, {
-		locale: 'de',
-		granted: []
-	});
+	const { unavailable } = await heldBackDocumentList(db, await accessNow(), { locale: 'de' });
 	expect(unavailable).toMatchObject([{ documentId, title: 'Report', titleFallbackLocale: 'en' }]);
 });

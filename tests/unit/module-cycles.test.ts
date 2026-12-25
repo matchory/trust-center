@@ -4,15 +4,12 @@ import { importCycles, readModuleGraph, runtimeImports } from '../helpers/module
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-// Take an entry out once its cycle is gone; never add one.
-const REMAINING = [['src/lib/server/access/grants.ts', 'src/lib/server/nda/acceptance.ts']];
-
 describe('import cycles', () => {
-	it('src has none at run time but the ones that remain to be broken', () => {
+	it('src has none at run time', () => {
 		const graph = readModuleGraph(root);
 
 		expect(graph.get('src/lib/server/ops/run.ts')).toContain('src/lib/server/ops/errors.ts');
-		expect(importCycles(graph)).toEqual(REMAINING);
+		expect(importCycles(graph)).toEqual([]);
 	});
 
 	it('finds a cycle through several modules and a module that imports itself', () => {

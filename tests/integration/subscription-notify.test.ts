@@ -1,5 +1,5 @@
 import { desc, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	outboundEmail,
@@ -196,6 +196,31 @@ describe('notifySubscribers', () => {
 		expect(
 			(await mailsFor(id)).filter((mail) => mail.template === 'subscription_notice')
 		).toHaveLength(0);
+	});
+
+	it('goes by the clock the portal shows updates by, and mails a post once whichever way it moves', async () => {
+		const now = Date.now();
+		const publishedAt = new Date(now + 3_600_000);
+		await makePost('advisory', publishedAt);
+		const id = await makeSubscriber(['advisory'], new Date(now - 3_600_000));
+		const notices = async () =>
+			(await mailsFor(id)).filter((mail) => mail.template === 'subscription_notice');
+
+		vi.useFakeTimers({ toFake: ['Date'] });
+		try {
+			vi.setSystemTime(now + 7_200_000);
+			await notifySubscribers(db, OPTIONS);
+			expect(await notices()).toHaveLength(1);
+			expect(await cursorOf(id)).toEqual(publishedAt);
+
+			vi.setSystemTime(now);
+			await notifySubscribers(db, OPTIONS);
+			vi.setSystemTime(now + 7_200_000);
+			await notifySubscribers(db, OPTIONS);
+			expect(await notices()).toHaveLength(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('advances the cursor but queues nothing when every post is unsendable', async () => {

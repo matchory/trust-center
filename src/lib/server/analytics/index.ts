@@ -21,7 +21,8 @@ import {
 	requester
 } from '../db/schema';
 import { closedByErasure } from '../access/erasure';
-import { grantCoversDocument, grantStartedAt } from '../access/grants';
+import { grantCoversDocument } from '../access/coverage';
+import { grantStartedAt } from '../access/grant-state';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';

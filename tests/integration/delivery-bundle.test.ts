@@ -137,6 +137,11 @@ async function seedHolder(): Promise<Holder> {
 	return { id: row!.id, email, name: 'Bundle Holder', company: 'Acme Bundles' };
 }
 
+async function accessOf(requesterId: string) {
+	const { resolveAccess } = await import('../../src/lib/server/access/resolve');
+	return resolveAccess(await db(), requesterId, { locales: ['de', 'en'] });
+}
+
 async function seedFile(
 	input: {
 		filename?: string;
@@ -333,7 +338,9 @@ describe('bundleReadyDocuments', () => {
 		await grant(holder, [first.documentId]);
 		const lapsing = await grant(holder, [second.documentId]);
 
-		const { documents } = await grantedDocumentList(handle, holder.id, { locale: 'de' });
+		const { documents } = await grantedDocumentList(handle, await accessOf(holder.id), {
+			locale: 'de'
+		});
 		const ready = readyFileIds(documents);
 		expect(ready).toEqual([first.fileId, second.fileId]);
 
@@ -697,15 +704,12 @@ describe('the ready set', () => {
 			.insert(documentGroup)
 			.values({ documentId: waiting.documentId, groupId: group!.id });
 
-		const granted = await grantedDocumentList(handle, holder.id, { locale: 'de' });
+		const granted = await grantedDocumentList(handle, await accessOf(holder.id), { locale: 'de' });
 		expect(readyFileIds(granted.documents)).toEqual([ready.fileId]);
 		expect(
-			(
-				await heldBackDocumentList(handle, holder.id, {
-					locale: 'de',
-					granted: granted.documents
-				})
-			).waiting.map((row) => row.documentId)
+			(await heldBackDocumentList(handle, await accessOf(holder.id), { locale: 'de' })).waiting.map(
+				(row) => row.documentId
+			)
 		).toEqual([waiting.documentId]);
 	});
 });
@@ -722,7 +726,7 @@ describe('the end date the page states', () => {
 		const noon = new Date(Date.UTC(2031, 0, 15, 12, 0));
 		await grant(together, [a.documentId], noon);
 		await grant(together, [b.documentId], new Date(noon.getTime() + 5 * 60_000));
-		expect(await grantedDocumentList(handle, together.id, options)).toMatchObject({
+		expect(await grantedDocumentList(handle, await accessOf(together.id), options)).toMatchObject({
 			expiresAt: noon,
 			endsTogether: true
 		});
@@ -732,7 +736,7 @@ describe('the end date the page states', () => {
 		const d = await seedFile();
 		await grant(apart, [c.documentId], noon);
 		await grant(apart, [d.documentId], new Date(noon.getTime() + 2 * 86_400_000));
-		expect(await grantedDocumentList(handle, apart.id, options)).toMatchObject({
+		expect(await grantedDocumentList(handle, await accessOf(apart.id), options)).toMatchObject({
 			expiresAt: noon,
 			endsTogether: false
 		});

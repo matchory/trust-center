@@ -1,9 +1,9 @@
 import { and, asc, eq, gt, gte, inArray, isNull, or } from 'drizzle-orm';
 import { accessGrant, accessGrantAcceptance, requester } from '../db/schema';
-import { grantIsWaiting } from '../access/grants';
+import { grantIsWaiting } from '../access/grant-state';
+import { resolveGrants } from '../access/resolve';
 import { recordEvent } from '../audit';
 import { unlessPurged } from '../identity/requester';
-import { grantAgreements } from './acceptance';
 import { acceptanceScopeSetting } from './settings';
 import { waitingVerdict } from './waiting';
 import type { AcceptanceScope } from '../../nda-types';
@@ -30,7 +30,7 @@ export async function activateGrants(
 
 	if (grants.length === 0) return { activated: [] };
 
-	const agreements = await grantAgreements(
+	const agreements = await resolveGrants(
 		db,
 		inArray(
 			accessGrant.id,

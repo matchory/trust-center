@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { agreementOwed } from '../../src/lib/server/access/grants';
+import { agreementOwed } from '../../src/lib/server/access/agreements';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
