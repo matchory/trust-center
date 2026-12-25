@@ -1,4 +1,4 @@
-import { error, isHttpError, isRedirect, redirect } from '@sveltejs/kit';
+import { error, isHttpError, isRedirect, redirect, type RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import type { RouteId } from '$app/types';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -28,7 +28,7 @@ import {
 	validateRequesterSession
 } from '#lib/server/identity/requester.ts';
 import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
-import { classifyPath, localizePath, resolveLocale } from '#lib/i18n/locale.ts';
+import { classifyPath, localizePath, resolveLocale, type LocaleRoute } from '#lib/i18n/locale.ts';
 import { assertIsLocale, overwriteServerAsyncLocalStorage } from '#lib/paraglide/runtime.js';
 import type { RoutePrefix } from '#lib/route-prefix.ts';
 import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '#lib/theme.ts';
@@ -116,7 +116,7 @@ function isStaffRoute(routeId: RouteId | null): boolean {
 	);
 }
 
-function signInPath({ url, locals }: Parameters<Handle>[0]['event']): string {
+function signInPath({ url, locals }: RequestEvent): string {
 	// Sign-in returns only to a path with a locale.
 	const path =
 		locals.pathLocale === null ? localizePath(url.pathname, locals.locale) : url.pathname;
@@ -124,10 +124,9 @@ function signInPath({ url, locals }: Parameters<Handle>[0]['event']): string {
 }
 
 /** Redirects a page: an error thrown in `handle` renders only the bare `src/error.html`. */
-function refuseRole(event: Parameters<Handle>[0]['event'], message: string): never {
-	const method = event.request.method;
+function refuseRole(event: RequestEvent, message: string): never {
 	if (
-		(method === 'GET' || method === 'HEAD') &&
+		isRead(event.request) &&
 		!event.isDataRequest &&
 		(event.request.headers.get('accept') ?? '').includes('text/html')
 	) {
@@ -158,177 +157,184 @@ function isAccessRoute(routeId: RouteId | null): boolean {
 	);
 }
 
-async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise<Response> {
-	// Replaces the framework's check, off in vite.config.ts. First, so no route answers a forged
-	// form.
-	if (
-		isCrossSiteFormRequest({
-			method: event.request.method,
-			headers: event.request.headers,
-			selfOrigin: event.url.origin,
-			routeId: event.route.id
-		})
-	) {
-		const message = `Cross-site ${event.request.method} form submissions are forbidden`;
-		return acceptsJson(event.request)
-			? Response.json({ message }, { status: 403 })
-			: new Response(message, { status: 403 });
-	}
+type Answer = Response | undefined;
 
+function refuseForgedForm({ request, url, route }: RequestEvent): Answer {
+	// Replaces the framework's check, off in vite.config.ts.
+	const forged = isCrossSiteFormRequest({
+		method: request.method,
+		headers: request.headers,
+		selfOrigin: url.origin,
+		routeId: route.id
+	});
+	if (!forged) return;
+	const message = `Cross-site ${request.method} form submissions are forbidden`;
+	return acceptsJson(request)
+		? Response.json({ message }, { status: 403 })
+		: new Response(message, { status: 403 });
+}
+
+/** Otherwise `/en/avv` would become a lookup for a document slugged "en". */
+function refuseUnknownLocale(event: RequestEvent, path: LocaleRoute): Answer {
+	if (path.kind !== 'unknown-locale') return;
+	return staticErrorResponse(
+		404,
+		`Locale "${path.locale}" is not enabled on this deployment.`,
+		event.isDataRequest || acceptsJson(event.request)
+	);
+}
+
+function refuseAgentPaths(event: RequestEvent, path: LocaleRoute): Answer {
+	// Left to `refuseAgentsPage`, which needs the staff session.
+	const readsAgentsPage = event.route.id === '/(admin)/admin/agents' && isRead(event.request);
+	if (!readsAgentsPage && agentPathOff(event, path)) return agentSurfaceNotFound();
+}
+
+function answerPreflight({ request, route }: RequestEvent): Answer {
+	const methods = agentCorsMethods(route.id);
+	if (methods && request.method === 'OPTIONS') return agentPreflight(methods);
+}
+
+function setLocaleAndTheme(
+	{ locals, request, route, cookies }: RequestEvent,
+	path: LocaleRoute
+): undefined {
 	const { locales, defaultLocale } = getConfig();
-	const route = classifyPath(event.url.pathname, COMPILED_LOCALES, locales);
-
-	// Otherwise `/en/avv` would become a lookup for a document slugged "en". Returned, not thrown: a
-	// thrown error skips the `no-store` set after `resolve` below.
-	if (route.kind === 'unknown-locale') {
-		return staticErrorResponse(
-			404,
-			`Locale "${route.locale}" is not enabled on this deployment.`,
-			event.isDataRequest || acceptsJson(event.request)
-		);
-	}
-
-	// A signed-in person's read of the Agents page gets the page's own 404 instead.
-	const agentsOff = agentRefused(route.path, event.route.id, getConfig());
-	const consoleAgentsRead =
-		event.route.id === '/(admin)/admin/agents' &&
-		(event.request.method === 'GET' || event.request.method === 'HEAD');
-	if (agentsOff && !consoleAgentsRead) return agentSurfaceNotFound();
-
-	const corsMethods = agentCorsMethods(event.route.id);
-	if (corsMethods && event.request.method === 'OPTIONS') return agentPreflight(corsMethods);
-
-	event.locals.pathLocale = route.kind === 'localized' ? route.locale : null;
-	event.locals.locale =
-		route.kind === 'localized'
-			? route.locale
+	locals.pathLocale = path.kind === 'localized' ? path.locale : null;
+	locals.locale =
+		path.kind === 'localized'
+			? path.locale
 			: resolveLocale(
 					{
 						pathLocale: null,
 						// Cached for everyone and never redirected, so its language cannot follow the header.
 						acceptLanguage:
-							event.route.id === '/llms.txt'
+							route.id === '/llms.txt'
 								? undefined
-								: (event.request.headers.get('accept-language') ?? undefined)
+								: (request.headers.get('accept-language') ?? undefined)
 					},
 					locales,
 					defaultLocale
 				);
+	locals.theme = parseTheme(cookies.get(THEME_COOKIE));
+}
 
-	event.locals.theme = parseTheme(event.cookies.get(THEME_COOKIE));
+async function readStaffSession({ locals, cookies, route }: RequestEvent): Promise<undefined> {
+	locals.staff = null;
+	const token = cookies.get(SESSION_COOKIE);
+	if (!token) return;
 
-	event.locals.staff = null;
-	const token = event.cookies.get(SESSION_COOKIE);
-
-	if (token) {
-		const session = await validateStaffSession(getDb(), token);
-		const role = session?.user.role;
-
-		if (session && isStaffRole(role)) {
-			event.locals.staff = {
-				id: session.user.id,
-				email: session.user.email,
-				name: session.user.name,
-				role
-			};
-		} else if (isStaffRoute(event.route.id)) {
-			// Only on staff routes: a Set-Cookie on a cacheable portal page would be replayed to every
-			// visitor.
-			event.cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
-		}
+	const session = await validateStaffSession(getDb(), token);
+	const role = session?.user.role;
+	if (session && isStaffRole(role)) {
+		const { id, email, name } = session.user;
+		locals.staff = { id, email, name, role };
+	} else if (isStaffRoute(route.id)) {
+		// Only on staff routes: a Set-Cookie on a cacheable portal page would be replayed to every
+		// visitor.
+		cookies.delete(SESSION_COOKIE, STAFF_COOKIE_OPTIONS);
 	}
+}
 
-	if (agentsOff && !event.locals.staff) return agentSurfaceNotFound();
+/** A signed-in person gets the page's own 404 instead. */
+function refuseAgentsPage(event: RequestEvent, path: LocaleRoute): Answer {
+	if (!event.locals.staff && agentPathOff(event, path)) return agentSurfaceNotFound();
+}
 
-	// Form actions and `+server.ts` run without the layout's load. By route, as an escaped path slips
-	// past.
-	if (
-		!event.locals.staff &&
-		event.route.id?.startsWith('/(admin)/' satisfies RoutePrefix) &&
-		event.request.method !== 'GET' &&
-		event.request.method !== 'HEAD'
-	) {
+/** Form actions and `+server.ts` run without the layout's load. */
+function redirectConsoleWrite({ locals, request, route }: RequestEvent): undefined {
+	if (!locals.staff && consoleRouteOf(route.id) && !isRead(request)) {
 		redirect(303, '/auth/sso/login');
 	}
+}
 
-	// One anonymous form body must not hold the event loop.
-	if (
-		!event.locals.staff &&
-		!event.route.id?.startsWith('/api/v2/' satisfies RoutePrefix) &&
-		(await formBodyTooLarge(event.request))
-	) {
-		return new Response('Payload too large', {
-			status: 413,
-			headers: { 'cache-control': 'no-store' }
-		});
-	}
+/** One anonymous form body must not hold the event loop. */
+async function refuseLargeForm({ locals, request, route }: RequestEvent): Promise<Answer> {
+	if (locals.staff || route.id?.startsWith('/api/v2/' satisfies RoutePrefix)) return;
+	if (!(await formBodyTooLarge(request))) return;
+	return new Response('Payload too large', {
+		status: 413,
+		headers: { 'cache-control': 'no-store' }
+	});
+}
 
-	// By route: the router decodes `/en/admin/%72equests` before it matches.
-	const consoleRoute = event.route.id?.startsWith('/(admin)/' satisfies RoutePrefix)
-		? event.route.id
-		: null;
+function guardConsole(event: RequestEvent): Answer {
+	const consoleRoute = consoleRouteOf(event.route.id);
+	if (!consoleRoute) return;
+	const { staff, locale } = event.locals;
 
 	// `__data.json` runs only the loads its mask names, so a request could skip the layout and its
 	// redirect.
-	if (!event.locals.staff && consoleRoute && event.isDataRequest) {
+	if (!staff && event.isDataRequest) {
 		return Response.json(
 			{ type: 'redirect', location: signInPath(event) },
 			{ headers: { 'cache-control': 'no-store' } }
 		);
 	}
 
-	if (consoleRoute) {
-		const asJson = event.isDataRequest || acceptsJson(event.request);
-		if (!isConsoleRoute(consoleRoute)) {
-			console.error(
-				JSON.stringify({
-					level: 'error',
-					scope: 'console',
-					route: consoleRoute,
-					message: 'refused: this route has no entry in CONSOLE_ROUTES'
-				})
-			);
-			return staticErrorResponse(403, 'This address is not open to any role.', asJson);
-		}
-
-		const { staff } = event.locals;
-		if (!staff) {
-			// Returning from sign-in to an endpoint would start a download nobody asked for.
-			if (CONSOLE_ENDPOINTS.has(consoleRoute)) {
-				return staticErrorResponse(403, 'Sign in to the console to open this address.', asJson);
-			}
-			redirect(303, signInPath(event));
-		}
-
-		const method = event.request.method;
-		if (
-			staff.role === 'contributor' &&
-			consoleRoute === '/(admin)/admin' &&
-			(method === 'GET' || method === 'HEAD')
-		) {
-			redirect(303, localizePath('/admin/library', event.locals.locale));
-		}
-		if (!roleReaches(staff.role, consoleRoute)) {
-			refuseRole(event, 'Your role does not include this page.');
-		}
+	const asJson = event.isDataRequest || acceptsJson(event.request);
+	if (!isConsoleRoute(consoleRoute)) {
+		console.error(
+			JSON.stringify({
+				level: 'error',
+				scope: 'console',
+				route: consoleRoute,
+				message: 'refused: this route has no entry in CONSOLE_ROUTES'
+			})
+		);
+		return staticErrorResponse(403, 'This address is not open to any role.', asJson);
 	}
 
-	event.locals.requester = null;
-	const requesterToken = event.cookies.get(REQUESTER_SESSION_COOKIE);
-
-	if (requesterToken) {
-		const session = await validateRequesterSession(getDb(), requesterToken);
-
-		if (session) {
-			event.locals.requester = {
-				id: session.requester.id,
-				email: session.requester.email,
-				name: session.requester.name,
-				company: session.requester.company
-			};
-		} else if (isAccessRoute(event.route.id)) {
-			event.cookies.delete(REQUESTER_SESSION_COOKIE, requesterCookieOptions(event.locals.locale));
+	if (!staff) {
+		// Returning from sign-in to an endpoint would start a download nobody asked for.
+		if (CONSOLE_ENDPOINTS.has(consoleRoute)) {
+			return staticErrorResponse(403, 'Sign in to the console to open this address.', asJson);
 		}
+		redirect(303, signInPath(event));
+	}
+
+	if (staff.role === 'contributor' && consoleRoute === '/(admin)/admin' && isRead(event.request)) {
+		redirect(303, localizePath('/admin/library', locale));
+	}
+	if (!roleReaches(staff.role, consoleRoute)) {
+		refuseRole(event, 'Your role does not include this page.');
+	}
+}
+
+async function readRequesterSession({ locals, cookies, route }: RequestEvent): Promise<undefined> {
+	locals.requester = null;
+	const token = cookies.get(REQUESTER_SESSION_COOKIE);
+	if (!token) return;
+
+	const session = await validateRequesterSession(getDb(), token);
+	if (session) {
+		const { id, email, name, company } = session.requester;
+		locals.requester = { id, email, name, company };
+	} else if (isAccessRoute(route.id)) {
+		cookies.delete(REQUESTER_SESSION_COOKIE, requesterCookieOptions(locals.locale));
+	}
+}
+
+/** Run in this order before the route. The first that answers ends the request. */
+const STEPS = [
+	refuseForgedForm,
+	refuseUnknownLocale,
+	refuseAgentPaths,
+	answerPreflight,
+	setLocaleAndTheme,
+	readStaffSession,
+	refuseAgentsPage,
+	redirectConsoleWrite,
+	refuseLargeForm,
+	guardConsole,
+	readRequesterSession
+];
+
+async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise<Response> {
+	const path = classifyPath(event.url.pathname, COMPILED_LOCALES, getConfig().locales);
+	for (const step of STEPS) {
+		const answer = await step(event, path);
+		if (answer) return answer;
 	}
 
 	// Must stay outermost around resolve, or SSR translations silently fall back to the base locale.
@@ -343,53 +349,64 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 						isAdminRoute(event.route.id) ? themeAttribute(event.locals.theme) : ''
 					)
 		});
-
-		// Only the locale redirect reads the header; on a cacheable page it would fragment shared
-		// caches.
-		if (route.kind === 'unprefixed' && response.status >= 300 && response.status < 400) {
-			response.headers.append('Vary', 'Accept-Language');
-		}
-
-		// For answers the framework writes itself: a 405, a body over the limit, a fault.
-		if (
-			(event.route.id?.startsWith('/api/v2/' satisfies RoutePrefix) || event.route.id === '/mcp') &&
-			!response.headers.has('cache-control')
-		) {
-			response.headers.set('cache-control', 'no-store');
-		}
-
-		// A 200 with no directive may be cached by heuristic (RFC 9111 §4.2.2).
-		if (isStaffRoute(event.route.id) && !response.headers.has('cache-control')) {
-			response.headers.set('cache-control', 'private, no-store');
-		}
-
-		if (corsMethods) applyAgentCors(response.headers);
-
-		// The page carries the signed-in person's address, so no shared cache may keep it.
-		const rendered =
-			event.isDataRequest ||
-			(response.headers.get('content-type')?.startsWith('text/html') ?? false);
-		if (rendered && event.locals.staff && !isStaffRoute(event.route.id)) {
-			response.headers.set('cache-control', 'private, no-store');
-		}
-
-		// SvelteKit applies a load's `setHeaders`, a shared-cache directive included, to the error too.
-		if (
-			rendered &&
-			response.status >= 400 &&
-			!response.headers.get('cache-control')?.includes('no-store')
-		) {
-			response.headers.set('cache-control', 'no-store');
-		}
-
-		// Without a directive a shared cache may keep a 404 by heuristic (RFC 9111 §4.2.2).
-		if (response.status === 404 && !response.headers.has('cache-control')) {
-			response.headers.set('cache-control', 'no-store');
-		}
-
+		setAnswerHeaders(event, path, response);
 		return response;
 	});
 }
+
+function setAnswerHeaders(event: RequestEvent, path: LocaleRoute, response: Response): void {
+	// Only the locale redirect reads the header; on a cacheable page it would fragment shared
+	// caches.
+	if (path.kind === 'unprefixed' && response.status >= 300 && response.status < 400) {
+		response.headers.append('Vary', 'Accept-Language');
+	}
+
+	// For answers the framework writes itself: a 405, a body over the limit, a fault.
+	if (
+		(event.route.id?.startsWith('/api/v2/' satisfies RoutePrefix) || event.route.id === '/mcp') &&
+		!response.headers.has('cache-control')
+	) {
+		response.headers.set('cache-control', 'no-store');
+	}
+
+	// A 200 with no directive may be cached by heuristic (RFC 9111 §4.2.2).
+	if (isStaffRoute(event.route.id) && !response.headers.has('cache-control')) {
+		response.headers.set('cache-control', 'private, no-store');
+	}
+
+	if (agentCorsMethods(event.route.id)) applyAgentCors(response.headers);
+
+	// The page carries the signed-in person's address, so no shared cache may keep it.
+	const rendered =
+		event.isDataRequest || (response.headers.get('content-type')?.startsWith('text/html') ?? false);
+	if (rendered && event.locals.staff && !isStaffRoute(event.route.id)) {
+		response.headers.set('cache-control', 'private, no-store');
+	}
+
+	// SvelteKit applies a load's `setHeaders`, a shared-cache directive included, to the error too.
+	if (
+		rendered &&
+		response.status >= 400 &&
+		!response.headers.get('cache-control')?.includes('no-store')
+	) {
+		response.headers.set('cache-control', 'no-store');
+	}
+
+	// Without a directive a shared cache may keep a 404 by heuristic (RFC 9111 §4.2.2).
+	if (response.status === 404 && !response.headers.has('cache-control')) {
+		response.headers.set('cache-control', 'no-store');
+	}
+}
+
+const isRead = ({ method }: Request) => method === 'GET' || method === 'HEAD';
+
+/** By route: the router decodes `/en/admin/%72equests` before it matches. */
+function consoleRouteOf(routeId: RouteId | null) {
+	return routeId?.startsWith('/(admin)/' satisfies RoutePrefix) ? routeId : null;
+}
+
+const agentPathOff = (event: RequestEvent, path: LocaleRoute) =>
+	path.kind !== 'unknown-locale' && agentRefused(path.path, event.route.id, getConfig());
 
 function agentSurfaceNotFound(): Response {
 	return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
