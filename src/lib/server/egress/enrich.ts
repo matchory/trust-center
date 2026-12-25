@@ -14,6 +14,7 @@ import {
 import { withholdMeta, type AuditAction } from '../audit/meta-keys';
 import type { AuditEventRow } from '../audit';
 import { localizePath, pickTranslation } from '../../i18n/locale';
+import type { AppPath } from '../../page-path';
 import type { Db } from '../db';
 import type { EventModel } from './model';
 
@@ -268,7 +269,7 @@ const enrichDocumentDownloaded: Enricher = async (db, row, context) => {
 const enrichExpiry =
 	(
 		verb: 'expires' | 'expired',
-		path: (row: AuditEventRow, meta: Record<string, unknown>) => string
+		path: (row: AuditEventRow, meta: Record<string, unknown>) => AppPath
 	): Enricher =>
 	async (_db, row, context) => {
 		const meta = (row.meta as Record<string, unknown> | null) ?? {};
@@ -279,12 +280,12 @@ const enrichExpiry =
 		};
 	};
 
-const documentPath = (_row: AuditEventRow, meta: Record<string, unknown>) =>
+const documentPath = (_row: AuditEventRow, meta: Record<string, unknown>): AppPath =>
 	`/admin/documents/${String(meta.documentId)}`;
-const certificationPath = (row: AuditEventRow) => `/admin/certifications/${row.subjectId}`;
+const certificationPath = (row: AuditEventRow): AppPath => `/admin/certifications/${row.subjectId}`;
 
 const enrichReviewDue =
-	(section: string): Enricher =>
+	(section: 'certifications' | 'controls' | 'documents' | 'subprocessors'): Enricher =>
 	async (_db, row, context) => {
 		const meta = (row.meta as Record<string, unknown> | null) ?? {};
 		const name = String(meta.name);

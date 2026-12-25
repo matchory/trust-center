@@ -1,3 +1,4 @@
+import type { PagePath } from '#lib/page-path.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { PortalSectionKey } from '#lib/server/content/presence.ts';
 
@@ -5,7 +6,7 @@ export type { PortalSectionKey };
 
 export interface PortalSection {
 	key: PortalSectionKey;
-	path: string;
+	path: PagePath;
 	label: () => string;
 }
 

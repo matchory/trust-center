@@ -13,6 +13,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import { languageList, languageName, localizePath } from '#lib/i18n/locale.ts';
+	import type { ListPath } from '#lib/page-path.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	type Row = { id: string; slug: string; names: Record<string, string>; held: number };
@@ -35,7 +36,7 @@
 		unnamed = null
 	}: {
 		title: string;
-		path: string;
+		path: ListPath;
 		rows: readonly Row[];
 		locale: string;
 		locales: readonly string[];

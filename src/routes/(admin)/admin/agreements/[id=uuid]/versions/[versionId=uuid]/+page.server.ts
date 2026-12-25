@@ -43,7 +43,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			path: `/admin/agreements/${template.id}`
 		},
 		{ label: m.admin_agreement_version_heading({ version: version.version }) }
-	];
+	] satisfies App.PageData['breadcrumb'];
 
 	return {
 		template,

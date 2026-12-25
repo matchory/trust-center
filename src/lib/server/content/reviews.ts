@@ -1,6 +1,7 @@
 import { and, eq, gt, isNotNull, isNull, or, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import { reviewFreshness, type Freshness } from '../../answers/state';
+import type { AppPath } from '../../page-path';
 import type { Db } from '../db';
 import {
 	certification,
@@ -38,7 +39,7 @@ const EDITOR = {
 	subprocessor: 'subprocessors'
 } as const;
 
-export const dueReviewPath = (item: Pick<DueReview, 'subjectType' | 'subjectId'>) =>
+export const dueReviewPath = (item: Pick<DueReview, 'subjectType' | 'subjectId'>): AppPath =>
 	`/admin/${EDITOR[item.subjectType]}/${item.subjectId}`;
 
 /** Published items whose review is due or overdue, the longest due first. */

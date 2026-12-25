@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	classifyPath,
 	languageList,
+	localizeAnyPath,
 	localizePath,
 	pickTranslation,
 	readableIn,
@@ -90,11 +91,26 @@ describe('localizePath', () => {
 	});
 
 	it('prefixes a nested path', () => {
-		expect(localizePath('/documents/avv', 'en')).toBe('/en/documents/avv');
+		expect(localizePath('/admin/faq', 'en')).toBe('/en/admin/faq');
+	});
+
+	it('takes only paths that lead somewhere', () => {
+		const id: string = 'a1';
+		localizePath(`/admin/faq/${id}?tab=history#top`, 'en');
+		// @ts-expect-error no such page
+		localizePath('/admin/faqs', 'en');
+		// @ts-expect-error no such page, though an id could stand there
+		localizePath('/admin/faq/nwe', 'en');
+		// @ts-expect-error no such page below an item
+		localizePath(`/admin/faq/${id}/edit`, 'en');
+		// @ts-expect-error could be anything
+		localizePath(id, 'en');
 	});
 
 	it('is idempotent in composition with stripLocale', () => {
-		expect(localizePath(stripLocale('/en/documents', COMPILED).path, 'de')).toBe('/de/documents');
+		expect(localizeAnyPath(stripLocale('/en/documents', COMPILED).path, 'de')).toBe(
+			'/de/documents'
+		);
 	});
 });
 
