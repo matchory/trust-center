@@ -132,7 +132,7 @@ test('a secret client gets a token, creates a control and publishes it', async (
 	expect(after!.published).toBe(true);
 
 	await signInAsAdmin(page);
-	await gotoAdmin(page, '/en/admin/audit?action=control.published');
+	await gotoAdmin(page, '/en/admin/audit?action=control.updated');
 	await expect(page.getByText(clientName).first()).toBeVisible();
 
 	await gotoAdmin(page, `/en/admin/api-clients/${principalId}`);

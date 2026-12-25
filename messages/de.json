@@ -2013,6 +2013,7 @@
 	"audit_sentence_unsubscribed": "{actor} bestellte {subject} ab",
 	"audit_sentence_updated": "{actor} änderte {subject}",
 	"audit_sentence_uploaded": "{actor} lud {subject} hoch",
+	"audit_sentence_withdrawn": "{actor} zog {subject} zurück",
 	"audit_subject_access_grant": "eine Freigabe",
 	"audit_subject_access_grant_erased": "die Freigabe für eine gelöschte Person",
 	"audit_subject_access_grant_named": "die Freigabe für {name}",

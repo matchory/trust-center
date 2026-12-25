@@ -242,7 +242,8 @@ export const updateAgreement = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
+		if (input.slug === row.slug) return adminShape(ctx.db, input.id);
 		await updateTemplate(ctx.db, input.id, { slug: input.slug });
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {

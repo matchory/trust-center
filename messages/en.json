@@ -2013,6 +2013,7 @@
 	"audit_sentence_unsubscribed": "{actor} cancelled {subject}",
 	"audit_sentence_updated": "{actor} updated {subject}",
 	"audit_sentence_uploaded": "{actor} uploaded {subject}",
+	"audit_sentence_withdrawn": "{actor} withdrew {subject}",
 	"audit_subject_access_grant": "a grant",
 	"audit_subject_access_grant_erased": "the grant for an erased requester",
 	"audit_subject_access_grant_named": "the grant for {name}",

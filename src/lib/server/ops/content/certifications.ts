@@ -28,6 +28,7 @@ import {
 	expectedUpdatedAt,
 	FIRST_TEXT_WAITS,
 	isReadable,
+	keepsAll,
 	namesOf,
 	orNoText,
 	movesPublished,
@@ -282,7 +283,7 @@ export const updateCertificationOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
 		const meta = {
 			slug: input.slug,
 			framework: input.framework,
@@ -294,9 +295,10 @@ export const updateCertificationOp = defineOperation({
 			validFrom: toDate(input.validFrom),
 			validUntil: toDate(input.validUntil)
 		};
+		if (keepsAll(meta, row)) return adminShape(ctx.db, input.id);
 		await updateCertification(ctx.db, input.id, meta);
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction('certification', meta, (data) => data.published),
+			action: resolveMetaAction('certification', row.published, input.published),
 			...audited(ctx, input.id),
 			meta: {
 				...meta,

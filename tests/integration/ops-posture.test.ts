@@ -617,7 +617,7 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 
 		const [publishedEvent] = await events('posture.published', c.id);
 		expect(publishedEvent?.meta).toMatchObject({ slug: c.slug, published: true });
-		const withdrawn = await events('posture.updated', a!.id);
+		const withdrawn = await events('posture.withdrawn', a!.id);
 		expect(withdrawn.at(-1)?.meta).toMatchObject({ slug: a!.slug, published: false });
 
 		const { db, schema } = await opsModules();
