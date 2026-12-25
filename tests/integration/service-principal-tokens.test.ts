@@ -9,6 +9,7 @@ import {
 	oauthGrant,
 	oauthToken,
 	rateLimit,
+	scimSecret,
 	servicePrincipal,
 	servicePrincipalCredential,
 	servicePrincipalToken
@@ -22,6 +23,7 @@ import {
 } from '../../src/lib/server/oauth/tokens';
 import { recordAgentTokenRefusal, verifyAgentToken } from '../../src/lib/server/http/agent-auth';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
+import { createScimSecret, resolveScimSecret } from '../../src/lib/server/scim/secret';
 import {
 	addSecretCredential,
 	createPrincipal,
@@ -84,10 +86,19 @@ async function principal(scopes: Scope[] = ['content:read', 'content:write']) {
 	return id;
 }
 
+async function added(principalId: string, kind: 'secret' | 'bearer') {
+	const result = await addSecretCredential(db, {
+		principalId,
+		kind,
+		expiresAt: null,
+		byStaffId: staff
+	});
+	if (typeof result !== 'object' || result === null) throw new Error('secret not added');
+	return result;
+}
+
 async function credential(principalId: string) {
-	const added = await addSecretCredential(db, { principalId, expiresAt: null, byStaffId: staff });
-	if (typeof added !== 'object' || added === null) throw new Error('secret not added');
-	return added.credentialId;
+	return (await added(principalId, 'secret')).credentialId;
 }
 
 async function issue(
@@ -365,6 +376,74 @@ describe('revokeByToken', () => {
 				and(eq(auditEvent.subjectId, p), eq(auditEvent.action, 'service_principal.token_revoked'))
 			);
 		expect(again).toHaveLength(1);
+	});
+
+	const credentialRevocations = (principalId: string) =>
+		db
+			.select()
+			.from(auditEvent)
+			.where(
+				and(
+					eq(auditEvent.subjectId, principalId),
+					eq(auditEvent.action, 'service_principal.credential_revoked')
+				)
+			);
+
+	it('ends a static secret itself, and records it once', async () => {
+		const p = await principal();
+		const revoked = await added(p, 'bearer');
+		const kept = await added(p, 'bearer');
+		expect(await verifyAgentToken(db, revoked.secret, API)).toMatchObject({ principalId: p });
+
+		await revokeByToken(db, revoked.secret, { ip: '203.0.113.23', ua: 'test' });
+
+		expect(await refusal(verifyAgentToken(db, revoked.secret, API))).toBe(
+			'invalid_token: credential revoked'
+		);
+		expect(await verifyAgentToken(db, kept.secret, API)).toMatchObject({
+			credentialId: kept.credentialId
+		});
+
+		await revokeByToken(db, revoked.secret);
+		expect(await credentialRevocations(p)).toMatchObject([
+			{
+				actorType: 'service',
+				actorId: p,
+				actorCredentialId: revoked.credentialId,
+				subjectType: 'service_principal',
+				ip: '203.0.113.23',
+				ua: 'test',
+				meta: { credentialId: revoked.credentialId }
+			}
+		]);
+	});
+
+	it('ends the static secret of a disabled client, which enabling it would revive', async () => {
+		const p = await principal();
+		const { secret } = await added(p, 'bearer');
+		await setPrincipalDisabled(db, { id: p, disabled: true, byStaffId: staff });
+		await revokeByToken(db, secret);
+		await setPrincipalDisabled(db, { id: p, disabled: false, byStaffId: staff });
+
+		expect(await refusal(verifyAgentToken(db, secret, API))).toBe(
+			'invalid_token: credential revoked'
+		);
+	});
+
+	it('refuses a client secret and a SCIM secret, and leaves both working', async () => {
+		const p = await principal();
+		const client = await added(p, 'secret');
+		expect(await refusal(revokeByToken(db, client.secret))).toMatch(/^unsupported_token_type/);
+		expect(await credentialRevocations(p)).toEqual([]);
+
+		const scim = await createScimSecret(db, { staffId: staff });
+		if (scim === 'limit') throw new Error('another file left two live SCIM secrets');
+		try {
+			expect(await refusal(revokeByToken(db, scim.secret))).toMatch(/^unsupported_token_type/);
+			expect(await resolveScimSecret(db, scim.secret)).toEqual({ id: scim.id });
+		} finally {
+			await db.delete(scimSecret).where(eq(scimSecret.id, scim.id));
+		}
 	});
 });
 

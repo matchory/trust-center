@@ -8,7 +8,8 @@ export type OAuthErrorCode =
 	| 'invalid_scope'
 	| 'invalid_target'
 	| 'access_denied'
-	| 'invalid_token';
+	| 'invalid_token'
+	| 'unsupported_token_type';
 
 export class OAuthError extends Error {
 	readonly code: OAuthErrorCode;

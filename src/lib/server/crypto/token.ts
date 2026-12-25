@@ -12,6 +12,10 @@ export function safeEqual(a: string, b: string): boolean {
 	return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** An API client's and a registered agent client's alike. */
+export const CLIENT_SECRET_PREFIX = 'tcs_';
+export const SCIM_SECRET_PREFIX = 'tcsc_';
+
 export function newSecret(prefix = ''): string {
 	return prefix + randomBytes(32).toString('base64url');
 }

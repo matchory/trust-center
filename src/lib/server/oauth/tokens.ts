@@ -16,7 +16,13 @@ import {
 import { alias } from 'drizzle-orm/pg-core';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
-import { newSecret, safeEqual, tokenDigest } from '../crypto/token';
+import {
+	CLIENT_SECRET_PREFIX,
+	newSecret,
+	safeEqual,
+	SCIM_SECRET_PREFIX,
+	tokenDigest
+} from '../crypto/token';
 import type { Db } from '../db';
 import {
 	oauthAssertionJti,
@@ -493,6 +499,13 @@ export async function revokeByToken(
 	provenClientId: string | null = null
 ): Promise<void> {
 	if (isPrincipalToken(token)) return revokePrincipalToken(db, token, caller);
+	// By prefix alone, so the answer does not say whether the secret exists.
+	if (token.startsWith(CLIENT_SECRET_PREFIX) || token.startsWith(SCIM_SECRET_PREFIX)) {
+		throw new OAuthError(
+			'unsupported_token_type',
+			'this secret is no token; an administrator revokes it in the console'
+		);
+	}
 	const [row] = await db
 		.select({
 			grantId: oauthToken.grantId,
