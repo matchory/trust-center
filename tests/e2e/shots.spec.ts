@@ -20,7 +20,7 @@ import {
 	uploadFile
 } from '../helpers/admin';
 import { blankPdf } from '../helpers/pdf';
-import { awaitHydration } from '../helpers/hydration';
+import { awaitCharts, awaitHydration } from '../helpers/hydration';
 
 const PASSES = [
 	{ label: '1440x900-en', width: 1440, height: 900, locale: 'en' },
@@ -250,6 +250,7 @@ test('photograph the console', { tag: '@shots' }, async ({ page }) => {
 
 		for (const [slug, path] of [...ROUTES, ...seeded]) {
 			await gotoAdmin(page, `/${pass.locale}${path}`);
+			await awaitCharts(page);
 			await page.screenshot({ path: `screenshots/${pass.label}/${slug}.png` });
 
 			const overflow = await page.evaluate(

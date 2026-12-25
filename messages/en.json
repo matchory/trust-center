@@ -470,6 +470,8 @@
 	"admin_chart_show_table": "Show as table",
 	"admin_chart_show_chart": "Show as chart",
 	"admin_chart_csv": "Download CSV",
+	"admin_chart_failed": "The chart could not be loaded.",
+	"admin_chart_reload": "Reload page",
 	"admin_chart_how": "How this is counted",
 	"admin_overview_activity": "Last 30 days",
 	"admin_overview_activity_more": "More in Insights",

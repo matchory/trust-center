@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 const scriptless = new WeakSet<Page>();
 
@@ -18,6 +18,11 @@ export async function awaitHydration(page: Page) {
 		return;
 	}
 	await page.locator('html[data-hydrated]').waitFor({ state: 'attached' });
+}
+
+/** Charts are drawn some time after hydration, once their library has arrived. */
+export async function awaitCharts(page: Page) {
+	await expect(page.getByTestId('chart-placeholder')).toHaveCount(0);
 }
 
 /** Opens a page whose scripts wait until the returned function is called. */
