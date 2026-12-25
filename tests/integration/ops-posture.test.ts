@@ -50,6 +50,7 @@ async function run(name: string, actor: Actor, input: unknown) {
 }
 
 type AdminPosture = {
+	translations: { locale: string }[];
 	id: string;
 	slug: string;
 	status: string;
@@ -749,7 +750,11 @@ describe('the home page shows six statements, and posture.reorder arranges them'
 		const shownSlugs = (await arrangement(agent)).all
 			.filter((row) => shown.includes(row.id))
 			.sort((a, b) => shown.indexOf(a.id) - shown.indexOf(b.id))
-			.map((row) => row.slug);
+			.map((row) =>
+				row.translations.length > 0
+					? row.slug
+					: `${row.slug} (readable in no language yet, and not shown until it is)`
+			);
 		expect(waiting!.description).toBe(
 			`Show on the home page, in this order: ${shownSlugs.join(', ')}; this publishes ${x.slug}; this withdraws ${shownOne!.slug}; not shown, in this order: ${shownOne!.slug}, ` +
 				waiting!.description.split(`not shown, in this order: ${shownOne!.slug}, `)[1]

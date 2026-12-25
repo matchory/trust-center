@@ -15,7 +15,8 @@ const ops = categoryOperations({
 	holds: { column: answer.categoryId, word: 'answers' },
 	description: false,
 	review: { type: 'answers', published: publishedAnswer() },
-	requireDefaultName: true
+	requireDefaultName: true,
+	hidesUnnamed: false
 });
 
 export const listAnswerCategoriesOp = ops.list;

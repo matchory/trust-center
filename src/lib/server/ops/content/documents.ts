@@ -46,6 +46,9 @@ import {
 	changesOf,
 	createSlug,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	orNoText,
 	idListField,
 	lockCurrent,
 	named,
@@ -422,8 +425,9 @@ export const setDocumentTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'documents.set_translations',
 	title: 'Set document translations',
-	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('documents')} When an admin has put documents under review, a change to a published one waits for your person.`,
+	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('documents')} ${FIRST_TEXT_WAITS} When an admin has put documents under review, a change to a published one waits for your person.`,
 	review: 'documents',
+	firstText: { shows: (row) => row.status === 'published' },
 	write: writeTranslations
 });
 
@@ -449,9 +453,11 @@ export const setDocumentStatus = defineOperation({
 			// Locked, so "nothing changes" still holds when `run` reads the status.
 			.for('update');
 		if (!row) return null;
+		const titles = await titlesOf(ctx.db, input.id);
 		return {
 			...row,
-			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
+			readable: isReadable(titles),
+			label: named(titles, ctx.locale, row.slug),
 			groups: await groupsNamed(ctx.db, await documentGroupIds(ctx.db, input.id))
 		};
 	},
@@ -465,9 +471,14 @@ export const setDocumentStatus = defineOperation({
 		const publishing = publishInTier(item, current.tier as DocumentTier, locale);
 		const change =
 			current.tier === 'public' ? publishing : withGroups(publishing, current.groups, locale);
-		return current.pinPosition !== null
-			? m.pending_document_publish_pinned({ change }, { locale })
-			: change;
+		return orNoText(
+			current.pinPosition !== null
+				? m.pending_document_publish_pinned({ change }, { locale })
+				: change,
+			current.readable,
+			locale,
+			m.pending_document_no_text
+		);
 	},
 	input: z.object({
 		id: z.string().uuid(),

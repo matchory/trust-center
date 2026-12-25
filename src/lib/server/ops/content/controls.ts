@@ -35,6 +35,9 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	orNoText,
 	idListField,
 	orderInput,
 	lockCurrent,
@@ -255,6 +258,7 @@ export const updateControlOp = defineOperation({
 		return {
 			...row,
 			evidence: evidence.map((item) => item.documentId),
+			readable: isReadable(titles),
 			label: named(titles, ctx.locale, row.slug)
 		};
 	},
@@ -289,10 +293,10 @@ export const updateControlOp = defineOperation({
 	describe: (input, current, locale) => {
 		const { label } = current;
 		if (input.published !== current.published) {
-			return (input.published ? m.pending_publish : m.pending_withdraw)(
-				{ item: m.pending_item_control({ label }, { locale }) },
-				{ locale }
-			);
+			const item = m.pending_item_control({ label }, { locale });
+			return input.published
+				? orNoText(m.pending_publish({ item }, { locale }), current.readable, locale)
+				: m.pending_withdraw({ item }, { locale });
 		}
 		const item = m.pending_item_control_published({ label }, { locale });
 		if (isShownControlStatus(input.status) === isShownControlStatus(current.status)) {
@@ -302,10 +306,10 @@ export const updateControlOp = defineOperation({
 				locale
 			);
 		}
-		return (isShownControlStatus(input.status) ? m.pending_control_show : m.pending_control_hide)(
-			{ item, status: STATUS_WORD[input.status]({}, { locale }) },
-			{ locale }
-		);
+		const status = STATUS_WORD[input.status]({}, { locale });
+		return isShownControlStatus(input.status)
+			? orNoText(m.pending_control_show({ item, status }, { locale }), current.readable, locale)
+			: m.pending_control_hide({ item, status }, { locale });
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -353,8 +357,9 @@ export const setControlTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'controls.set_translations',
 	title: 'Set control translations',
-	summary: `Write a control's title (required) and description (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('controls')} When an admin has put controls under review, a change to a published one waits for your person.`,
+	summary: `Write a control's title (required) and description (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('controls')} ${FIRST_TEXT_WAITS} When an admin has put controls under review, a change to a published one waits for your person.`,
 	review: 'controls',
+	firstText: { shows: (row) => row.published && isShownControlStatus(row.status) },
 	write: writeTranslations
 });
 
