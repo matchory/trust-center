@@ -26,6 +26,10 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	namesOf,
+	orNoText,
 	movesPublished,
 	orderInput,
 	pinOrder,
@@ -232,6 +236,14 @@ export const updateCertificationOp = defineOperation({
 					...row,
 					validFrom: utcDay(row.validFrom),
 					validUntil: utcDay(row.validUntil),
+					readable: isReadable(
+						await namesOf(
+							ctx.db,
+							certificationTranslation.certificationId,
+							certificationTranslation.scope,
+							input.id
+						)
+					),
 					label: quoted(row.framework, row.slug)
 				}
 			: null;
@@ -255,19 +267,19 @@ export const updateCertificationOp = defineOperation({
 		type: 'certifications',
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
-	describe: (input, current, locale) =>
-		current && input.published === current.published
-			? reviewedChange(
-					m.pending_item_certification_published({ label: current.label }, { locale }),
-					changesOf(input, current, DESCRIBED, ['certificateDocumentId', 'ownerStaffId'], locale),
-					locale
-				)
-			: (input.published ? m.pending_publish : m.pending_withdraw)(
-					{
-						item: m.pending_item_certification({ label: current?.label ?? input.slug }, { locale })
-					},
-					{ locale }
-				),
+	describe: (input, current, locale) => {
+		if (current && input.published === current.published) {
+			return reviewedChange(
+				m.pending_item_certification_published({ label: current.label }, { locale }),
+				changesOf(input, current, DESCRIBED, ['certificateDocumentId', 'ownerStaffId'], locale),
+				locale
+			);
+		}
+		const item = m.pending_item_certification({ label: current?.label ?? input.slug }, { locale });
+		return input.published
+			? orNoText(m.pending_publish({ item }, { locale }), current?.readable ?? true, locale)
+			: m.pending_withdraw({ item }, { locale });
+	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, certification, input.id, input.expectedUpdatedAt);
@@ -313,8 +325,9 @@ export const setCertificationTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'certifications.set_translations',
 	title: 'Set certification translations',
-	summary: `Write a certification's scope (required) per locale. A locale left out is unchanged. ${notRemovable('certifications')} When an admin has put certifications under review, a change to a published one waits for your person.`,
+	summary: `Write a certification's scope (required) per locale. A locale left out is unchanged. ${notRemovable('certifications')} ${FIRST_TEXT_WAITS} When an admin has put certifications under review, a change to a published one waits for your person.`,
 	review: 'certifications',
+	firstText: { shows: (row) => row.published },
 	write: writeTranslations
 });
 

@@ -20,6 +20,7 @@ import {
 	stampHome,
 	updatePosture
 } from '../../content/posture';
+import { groupByKey } from '../../collections';
 import type { Db } from '../../db';
 import { postureStatement, postureStatementTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
@@ -32,6 +33,9 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	orNoText,
 	lockCurrent,
 	named,
 	namedRows,
@@ -45,6 +49,7 @@ import {
 	reviewedChange,
 	requireEvery,
 	sameOrder,
+	shownIn,
 	translationsInput,
 	URL_MAX,
 	withIsoUpdatedAt,
@@ -302,9 +307,11 @@ export const updatePostureOp = defineOperation({
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
+		const labels = await labelsOf(ctx.db, input.id);
 		return {
 			...row,
-			label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug),
+			readable: isReadable(labels),
+			label: named(labels, ctx.locale, row.slug),
 			publishedOthers: shownOf(order).filter((id) => id !== input.id).length
 		};
 	},
@@ -326,7 +333,11 @@ export const updatePostureOp = defineOperation({
 		if (!current || input.published !== current.published) {
 			const item = m.pending_item_posture({ label }, { locale });
 			return input.published
-				? m.pending_posture_publish({ item }, { locale })
+				? orNoText(
+						m.pending_posture_publish({ item }, { locale }),
+						current?.readable ?? true,
+						locale
+					)
 				: m.pending_posture_withdraw({ item }, { locale });
 		}
 		return reviewedChange(
@@ -389,8 +400,9 @@ export const setPostureTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'posture.set_translations',
 	title: 'Set posture statement translations',
-	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${notRemovable('posture')} When an admin has put posture statements under review, a change to a published one waits for your person.`,
+	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${notRemovable('posture')} ${FIRST_TEXT_WAITS} When an admin has put posture statements under review, a change to a published one waits for your person.`,
 	review: 'posture',
+	firstText: { shows: (row) => row.published },
 	write: writeTranslations
 });
 
@@ -468,6 +480,21 @@ const sectionsOf = (rows: { id: string; published: boolean }[]) => ({
 	hidden: rows.filter((row) => !row.published).map((row) => row.id)
 });
 
+async function readableStatements(db: Db): Promise<Set<string>> {
+	const rows = await db
+		.select({
+			id: postureStatementTranslation.statementId,
+			locale: postureStatementTranslation.locale
+		})
+		.from(postureStatementTranslation);
+	const texts = groupByKey(rows, (row) => row.id);
+	return new Set(
+		[...texts]
+			.filter(([, own]) => shownIn(own.map((row) => row.locale)).length > 0)
+			.map(([id]) => id)
+	);
+}
+
 const sameSections = (a: Sections, b: Sections) =>
 	sameOrder(a.shown, b.shown) && sameOrder(a.hidden, b.hidden);
 
@@ -514,7 +541,8 @@ export const reorderPostureOp = defineOperation({
 				postureStatementTranslation.label,
 				rows,
 				ctx.locale
-			)
+			),
+			readable: await readableStatements(ctx.db)
 		};
 	},
 	agent: (input, current) =>
@@ -522,9 +550,14 @@ export const reorderPostureOp = defineOperation({
 	describe: (input, current, locale) => {
 		const list = (ids: readonly string[]) => listed(ids, current?.labels, locale);
 		const { published, withdrawn } = flips(input, current ? shownOf(current.rows) : []);
+		const shown = input.shown.map((id) =>
+			!current || current.readable.has(id)
+				? list([id])
+				: m.pending_posture_unreadable({ name: list([id]) }, { locale })
+		);
 		return [
-			input.shown.length > 0
-				? m.pending_posture_order({ list: list(input.shown) }, { locale })
+			shown.length > 0
+				? m.pending_posture_order({ list: shown.join(', ') }, { locale })
 				: m.pending_posture_nothing({}, { locale }),
 			published.length > 0
 				? m.pending_posture_publishes({ list: list(published) }, { locale })

@@ -66,3 +66,24 @@ test('an operator purges a requester and the record shows it', async ({ page }) 
 	const purgeEvents = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, person.id));
 	expect(purgeEvents.map((row) => row.action)).toContain('requester.purged');
 });
+
+test('the days on a requester’s page name the month in English', async ({ page }) => {
+	const person = await upsertRequester(db, {
+		email: `days-${randomUUID()}@days.example`,
+		name: 'E2E Person',
+		company: 'Acme',
+		locale: 'en'
+	});
+	await db
+		.update(requester)
+		.set({ firstSeenAt: new Date('2026-04-03T12:00:00Z') })
+		.where(eq(requester.id, person.id));
+
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/en/admin/requesters/${person.id}`);
+		await expect(page.locator('main')).toContainText('Apr 3, 2026');
+	} finally {
+		await db.delete(requester).where(eq(requester.id, person.id));
+	}
+});

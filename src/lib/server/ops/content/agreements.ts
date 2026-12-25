@@ -279,6 +279,7 @@ export const setAgreementTranslations = setTranslationsOperation({
 	title: 'Set agreement translations',
 	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('agreements')} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
 	review: 'agreements',
+	firstText: null,
 	write: writeTranslations
 });
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
+import { opsModules, caught, inConsole, trackPeople, NO_TEXT, type Actor } from '../helpers/ops';
 
 const people = trackPeople();
 beforeAll(async () => {
@@ -512,7 +512,7 @@ describe('a certification is named by its framework', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending?.description).toBe(`Publish the certification “${name}”`);
+		expect(pending?.description).toBe(`Publish the certification “${name}”${NO_TEXT}`);
 	});
 
 	it('the delete event names the certification as it read', async () => {

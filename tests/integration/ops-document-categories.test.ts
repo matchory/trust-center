@@ -307,11 +307,12 @@ describe('document category operations', () => {
 		expect(await events('document_category.deleted', created.id)).toHaveLength(1);
 	});
 
-	it('an agent may run every category operation without confirmation', async () => {
+	it('an agent asks for no category operation but a name that makes documents appear', async () => {
 		const { getOperation } = await opsModules();
-		for (const name of ['list', 'create', 'update', 'reorder', 'delete']) {
+		for (const name of ['list', 'create', 'reorder', 'delete']) {
 			expect(getOperation(`document_categories.${name}`)?.agent).toBe('allowed');
 		}
+		expect(getOperation('document_categories.update')?.strongScope).toBe('content:publish');
 	});
 });
 
