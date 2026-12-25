@@ -767,19 +767,34 @@ describe('/auth/oauth/revoke', () => {
 		expect((await call()).status).toBe(200);
 	});
 
-	it('a body that is not a form revokes nothing and is still a 200', async () => {
+	it.each([
+		['a body that is not a form', 'application/json', '{"token":"tcr_nothing"}'],
+		['a form without a token', 'application/x-www-form-urlencoded', 'token_type_hint=x'],
+		['an empty token', 'application/x-www-form-urlencoded', 'token=']
+	])('%s is refused, as it names nothing to revoke', async (_name, type, body) => {
 		const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
-		const { status } = await outcome(
-			POST(
+		const result = await outcome(
+			POST(event('/auth/oauth/revoke', { method: 'POST', headers: { 'content-type': type }, body }))
+		);
+		expect(result).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
+	});
+
+	it.each(['tcs_nothing', 'tcsc_nothing'])(
+		'%s, a secret of a kind it does not revoke, is refused',
+		async (token) => {
+			const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
+			const response = (await POST(
 				event('/auth/oauth/revoke', {
 					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: '{"token":"tcr_nothing"}'
+					headers: { 'content-type': 'application/x-www-form-urlencoded' },
+					body: new URLSearchParams({ token }).toString()
 				})
-			)
-		);
-		expect(status).toBe(200);
-	});
+			)) as Response;
+			expect(response.status).toBe(400);
+			expect(response.headers.get('cache-control')).toBe('no-store');
+			expect(await response.json()).toMatchObject({ error: 'unsupported_token_type' });
+		}
+	);
 
 	it('a fault is a 503, not a 200 that says the token is revoked', async () => {
 		const { db } = await dbModules();
@@ -999,6 +1014,20 @@ describe('the audit trail of the token endpoints', () => {
 		]);
 		expect(await events(grantId, 'oauth_grant.revoked')).toHaveLength(0);
 	});
+
+	it.each(['code', 'access_token', 'refresh_token'] as const)(
+		'revoking a grant’s %s ends the grant',
+		async (kind) => {
+			const { staffId, grantId, code } = await grantWithCode();
+			const token =
+				kind === 'code' ? code : ((await exchange(code)).body as Record<typeof kind, string>)[kind];
+
+			expect((await post('/auth/oauth/revoke', { token })).status).toBe(200);
+			expect(await events(grantId, 'oauth_grant.revoked')).toMatchObject([
+				{ actorType: 'staff', actorId: staffId }
+			]);
+		}
+	);
 
 	it('stops recording a grant’s refusals past five in an hour', async () => {
 		const { grantId, code } = await grantWithCode();

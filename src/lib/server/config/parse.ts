@@ -54,10 +54,12 @@ function parseAllowListOrIssue(raw: string, ctx: z.RefinementCtx): AllowEntry[] 
 }
 
 /** An enum, so `EVENT_EGRESS_ENABLED=1` refuses to boot instead of reading as off. */
-const booleanFlag = z.preprocess(
-	(value) => (value === '' || value === undefined ? 'false' : value),
-	z.enum(['true', 'false']).transform((value) => value === 'true')
-);
+const flag = (unset: 'true' | 'false') =>
+	z.preprocess(
+		(value) => (value === '' || value === undefined ? unset : value),
+		z.enum(['true', 'false']).transform((value) => value === 'true')
+	);
+const booleanFlag = flag('false');
 
 /** Split on the first `=` only: a bearer token can contain more. */
 function otlpHeaderEntries(raw: string): [string, string][] {
@@ -96,6 +98,8 @@ export interface AppConfig {
 	databaseUrl: string;
 	/** Connections in the request and job pool; the job locks hold one more of their own. */
 	databasePoolMax: number;
+	runMigrations: boolean;
+	runJobs: boolean;
 	baseUrl: string;
 	locales: readonly string[];
 	defaultLocale: string;
@@ -182,6 +186,19 @@ export interface AppConfig {
 			| undefined;
 	};
 }
+
+/** Only checked here: adapter-node reads them from the environment itself, and never from a `_FILE`. */
+const ADAPTER_SETTINGS: ReadonlySet<string> = new Set([
+	'ADDRESS_HEADER',
+	'XFF_DEPTH',
+	'PROTOCOL_HEADER'
+]);
+
+const headerName = (example: string) =>
+	z
+		.string()
+		.regex(/^[\w!#$%&'*+.^`|~-]*$/, `must be the name of one header, such as ${example}`)
+		.optional();
 
 /** A parameter, so this module does not import Paraglide's generated runtime. */
 function buildSchema(compiledLocales: readonly string[]) {
@@ -320,10 +337,9 @@ function buildSchema(compiledLocales: readonly string[]) {
 			API_ENABLED: booleanFlag,
 			SCIM_ENABLED: booleanFlag,
 			// On by default, unlike the switches above: it opens no path.
-			GOOGLE_FONTS_ENABLED: z.preprocess(
-				(value) => (value === '' || value === undefined ? 'true' : value),
-				z.enum(['true', 'false']).transform((value) => value === 'true')
-			),
+			GOOGLE_FONTS_ENABLED: flag('true'),
+			RUN_MIGRATIONS: flag('true'),
+			RUN_JOBS: flag('true'),
 			AGENT_SIGNIN_MAX_AGE_DAYS: blankAsUndefined(z.coerce.number().int().min(1).max(90)).default(
 				7
 			),
@@ -337,9 +353,27 @@ function buildSchema(compiledLocales: readonly string[]) {
 				listOf(EMAIL_DOMAIN_PATTERN, 'not a bare domain').transform((domains) =>
 					domains.map((domain) => domain.toLowerCase())
 				)
-			).default([])
+			).default([]),
+			ADDRESS_HEADER: headerName('X-Forwarded-For'),
+			PROTOCOL_HEADER: headerName('X-Forwarded-Proto'),
+			XFF_DEPTH: z.string().optional()
 		})
 		.superRefine((value, ctx) => {
+			// A blank one is refused too: adapter-node takes it as a number, not as unset.
+			if (
+				value.ADDRESS_HEADER?.toLowerCase() === 'x-forwarded-for' &&
+				value.XFF_DEPTH !== undefined &&
+				!/^\s*0*[1-9]\d*\s*$/.test(value.XFF_DEPTH)
+			) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['XFF_DEPTH'],
+					message:
+						`must be a whole number of proxies, 1 or more, not "${value.XFF_DEPTH}". ` +
+						'Remove the variable for the default of 1'
+				});
+			}
+
 			const unsupported = value.LOCALES.filter((locale) => !compiledLocales.includes(locale));
 
 			if (unsupported.length > 0) {
@@ -476,13 +510,18 @@ function syslogSettings(
 	};
 }
 
+export function settingNames(): string[] {
+	return Object.keys(buildSchema([]).shape);
+}
+
 export function parseConfig(
 	env: Record<string, string | undefined>,
 	compiledLocales: readonly string[],
 	read?: (path: string) => string
 ): AppConfig {
 	const schema = buildSchema(compiledLocales);
-	const result = schema.safeParse(resolveFileVariables(env, Object.keys(schema.shape), read));
+	const fromFiles = Object.keys(schema.shape).filter((name) => !ADAPTER_SETTINGS.has(name));
+	const result = schema.safeParse(resolveFileVariables(env, fromFiles, read));
 
 	if (!result.success) {
 		const problems = result.error.issues
@@ -499,6 +538,8 @@ export function parseConfig(
 	return {
 		databaseUrl: parsed.DATABASE_URL,
 		databasePoolMax: parsed.DATABASE_POOL_MAX,
+		runMigrations: parsed.RUN_MIGRATIONS,
+		runJobs: parsed.RUN_JOBS,
 		baseUrl,
 		locales: parsed.LOCALES,
 		defaultLocale: parsed.DEFAULT_LOCALE,

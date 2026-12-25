@@ -237,11 +237,42 @@ async function verifyBearerSecret(
 	};
 }
 
+async function revokeBearerSecret(db: Db, secret: string, caller: TokenCaller): Promise<void> {
+	await db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(servicePrincipalCredential)
+			.set({ revokedAt: new Date() })
+			.where(
+				and(
+					eq(servicePrincipalCredential.secretHash, tokenDigest(secret)),
+					eq(servicePrincipalCredential.kind, 'bearer'),
+					isNull(servicePrincipalCredential.revokedAt)
+				)
+			)
+			.returning({
+				id: servicePrincipalCredential.id,
+				principalId: servicePrincipalCredential.principalId
+			});
+		if (!row) return;
+		await recordEvent(tx, {
+			action: 'service_principal.credential_revoked',
+			actor: { type: 'service', id: row.principalId, credentialId: row.id },
+			subjectType: 'service_principal',
+			subjectId: row.principalId,
+			ip: caller.ip,
+			ua: caller.ua,
+			meta: { credentialId: row.id }
+		});
+	});
+}
+
 export async function revokePrincipalToken(
 	db: Db,
 	token: string,
 	caller: TokenCaller = {}
 ): Promise<void> {
+	if (token.startsWith(BEARER_SECRET_PREFIX)) return revokeBearerSecret(db, token, caller);
+
 	await db.transaction(async (tx) => {
 		const [row] = await tx
 			.delete(servicePrincipalToken)

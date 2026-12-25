@@ -82,8 +82,8 @@ refusal is recorded in the audit log.
 | `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |
 | `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
 | `SESSION_TTL_HOURS` | no | `12` | Hours a staff session stays valid before requiring a fresh login. |
-| `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. |
-| `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. |
+| `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. Anything but `true` or `false` refuses to boot. |
+| `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. Anything but `true` or `false` refuses to boot. |
 | `SMTP_URL` | for mail | — | e.g. `smtp://user:pass@host:587`. Unset means queued mail is never sent. |
 | `MAIL_FROM` | for mail | `trust-center@localhost` | Envelope sender for every message. |
 | `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is deleted, with its address and payload. |
@@ -125,12 +125,14 @@ refusal is recorded in the audit log.
 | `GOOGLE_FONTS_ENABLED` | no | `true` | Offers the Google Fonts picker on the branding page, for which this server fetches Google's family list and a chosen family's files. Off, the server never contacts Google and typefaces are uploaded only. Visitors' browsers never contact Google either way. See "Typeface". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
 | `MCP_RATE_LIMIT_PER_MINUTE` | no | `120` | Calls one connected agent may make per minute through MCP. Between 1 and 60,000. |
+| `AGENT_TRUSTED_ISSUERS` | no | — | Claude issuers trusted to connect your people's agents without a consent page, separated by whitespace or commas. Read only while `MCP_ENABLED` or `API_ENABLED` is on. See "Connecting Claude automatically". |
+| `AGENT_EMAIL_DOMAINS` | with `AGENT_TRUSTED_ISSUERS` | — | Email domains a trusted issuer may vouch for, e.g. `example.com`. Issuers without a domain refuse to boot. See "Connecting Claude automatically". |
 | `PORT` | no | `3000` | Port the server listens on. |
 | `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. The branding page sends up to 30 MB of font files in one save, beside its logos; under a lower limit, a save past it is refused with a bare error. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
-| `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
-| `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
+| `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. A value that cannot be a header's name refuses to boot. |
+| `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. Read only with `ADDRESS_HEADER=X-Forwarded-For`; there, anything but a whole number from 1 refuses to boot, an empty value included. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
-| `PROTOCOL_HEADER` | alternative to `ORIGIN` | — | Header carrying the original scheme. Set to `X-Forwarded-Proto`. See §8. |
+| `PROTOCOL_HEADER` | alternative to `ORIGIN` | — | Header carrying the original scheme. Set to `X-Forwarded-Proto`. A value that cannot be a header's name refuses to boot. See §8. |
 
 `POSTGRES_PASSWORD` is read by `compose.yaml` only, to build
 `DATABASE_URL` and to initialise the bundled Postgres.
@@ -141,8 +143,8 @@ reads the secret from that file, so its value never appears in the
 environment. One trailing newline is dropped. Setting both `NAME` and
 `NAME_FILE` refuses to boot, and so does a file that cannot be read. The
 exceptions are the settings `adapter-node` reads itself (`PORT`,
-`BODY_SIZE_LIMIT`, `ADDRESS_HEADER`, `XFF_DEPTH`, `ORIGIN`, `PROTOCOL_HEADER`)
-and `RUN_MIGRATIONS` and `RUN_JOBS` (§7, §7a). None of those is a secret.
+`BODY_SIZE_LIMIT`, `ADDRESS_HEADER`, `XFF_DEPTH`, `ORIGIN`,
+`PROTOCOL_HEADER`). None of those is a secret.
 
 **HTTPS is required.** Session cookies use the `__Host-` and `__Secure-`
 prefixes, which browsers only accept over HTTPS. Reaching the application over
@@ -2996,7 +2998,7 @@ longer accepted.
   token request, and carries every scope the client holds. Like the client
   secret it is shown once. Prefer one of the other two where the system supports
   them: this one travels with every call and does not lapse unless you give it an
-  expiry.
+  expiry. Whoever holds it can end it for good at `/auth/oauth/revoke` (below).
 - **A public key** is pasted as a JWK (an RSA, EC or Ed25519 public key; no
   private key is ever sent here). The client signs a short assertion with the
   private key it keeps.
@@ -3048,7 +3050,14 @@ client out by sending wrong secrets for it. Then call `/api/v2` with
 needs `content:publish` and is then done, never answered 202. A call outside the
 client's scopes is 403, with `error="insufficient_scope"` and the scope it
 needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/auth/oauth/revoke` with
-`token=<tct_…>` ends a token at once.
+`token=<tct_…>` ends a token at once, and with `token=<tcb_…>` it revokes that static
+secret, as **Revoke** on the client's page does. Presenting the value is all it takes, so
+a leaked one can be ended by whoever finds it; the audit log records it as the client's
+own act. A client secret (`tcs_…`) and a SCIM secret are refused there with
+`unsupported_token_type`: revoke those in the console. A request that names no
+`token` in a form body is refused with `invalid_request`. The address answers 404 while
+`MCP_ENABLED` and `API_ENABLED` are both off, and a static secret used for the activity
+feed or facts is then revoked in the console too.
 
 **In the audit log.** An event made by a client names it ("API client" in the
 **By** filter, and its name beside the event). The archive carries the

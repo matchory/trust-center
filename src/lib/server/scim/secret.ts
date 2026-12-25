@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
-import { newSecret, tokenDigest } from '../crypto/token';
+import { newSecret, SCIM_SECRET_PREFIX, tokenDigest } from '../crypto/token';
 import { recordEvent } from '../audit';
 import { scimSecret } from '../db/schema';
 import type { Db } from '../db';
@@ -10,7 +10,7 @@ export async function createScimSecret(
 	db: Db,
 	input: { staffId: string }
 ): Promise<{ id: string; secret: string } | 'limit'> {
-	const secret = newSecret('tcsc_');
+	const secret = newSecret(SCIM_SECRET_PREFIX);
 
 	return db.transaction(async (tx) => {
 		// No parent row to lock, and two concurrent creations could both pass the limit.
