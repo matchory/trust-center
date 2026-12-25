@@ -692,4 +692,15 @@ describe('enrichEvent', () => {
 		const outcome = await enrichEvent(db, await newestEvent('nda_acceptance.recorded'), CONTEXT);
 		expect(outcome).toEqual({ kind: 'skip', reason: 'subject_purged' });
 	});
+
+	it('skips an acceptance whose subject an erasure has cleared', async () => {
+		await recordEvent(db, {
+			action: 'nda_acceptance.recorded',
+			actor: { type: 'requester', id: null },
+			subjectType: 'nda_acceptance'
+		});
+
+		const outcome = await enrichEvent(db, await newestEvent('nda_acceptance.recorded'), CONTEXT);
+		expect(outcome).toEqual({ kind: 'skip', reason: 'subject_purged' });
+	});
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { mayDownload } from '../../src/lib/server/access/grants';
+import { mayDownload } from '../../src/lib/server/access/resolve';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createDb, type Db } from '../../src/lib/server/db';

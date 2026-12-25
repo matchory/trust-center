@@ -1,7 +1,7 @@
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib';
-import { coverageOf, degradeToCoverage } from './text';
+import { coverageOf, degradeToCoverage } from './text.ts';
 import type { Root, RootContent } from 'mdast';
-import type { Faces } from './fonts';
+import type { Faces } from './fonts.ts';
 
 const PAGE: [number, number] = [595, 842];
 const MARGIN = { top: 64, bottom: 64, side: 56 };
@@ -71,10 +71,15 @@ class Cursor {
 	/** Per face: an operator's four files need not cover the same characters. */
 	private readonly coverages = new Map<PDFFont, ReadonlySet<number>>();
 
-	constructor(
-		private readonly pdf: PDFDocument,
-		readonly faces: Faces
-	) {
+	private readonly pdf: PDFDocument;
+	readonly faces: Faces;
+
+	/** Shaping a word is nearly all of the work, and a contract repeats its words. */
+	private readonly widths = new Map<PDFFont, Map<string, number>>();
+
+	constructor(pdf: PDFDocument, faces: Faces) {
+		this.pdf = pdf;
+		this.faces = faces;
 		this.page = pdf.addPage(PAGE);
 		this.y = PAGE[1] - MARGIN.top;
 	}
@@ -87,6 +92,15 @@ class Cursor {
 		let set = this.coverages.get(font);
 		if (!set) this.coverages.set(font, (set = coverageOf(font)));
 		return set;
+	}
+
+	measure(text: string, font: PDFFont, size: number): number {
+		let widths = this.widths.get(font);
+		if (!widths) this.widths.set(font, (widths = new Map()));
+		const key = `${size} ${text}`;
+		let width = widths.get(key);
+		if (width === undefined) widths.set(key, (width = font.widthOfTextAtSize(text, size)));
+		return width;
 	}
 
 	space(amount: number): void {
@@ -118,10 +132,11 @@ class Cursor {
 		}
 
 		// One text operator per run, so a reader of the PDF can join the words.
-		for (const run of merge(pieces)) {
+		const runs = merge(pieces);
+		runs.forEach((run, index) => {
 			this.page.drawText(run.text, { x, y: this.y - size, size, font: run.font });
-			x += run.font.widthOfTextAtSize(run.text, size);
-		}
+			if (index < runs.length - 1) x += run.font.widthOfTextAtSize(run.text, size);
+		});
 
 		this.y -= leading;
 	}
@@ -201,8 +216,8 @@ function wrap(
 			// Before the measurement, because degrading makes the text longer.
 			const degraded = blank ? ' ' : degradeToCoverage(token, coverage);
 
-			for (const text of atMostOneColumn(degraded, piece.font, size, available)) {
-				const advance = piece.font.widthOfTextAtSize(text, size);
+			for (const text of atMostOneColumn(degraded, piece.font, size, available, cursor)) {
+				const advance = cursor.measure(text, piece.font, size);
 				if (!blank && width + advance > available && line.length > 0) flush();
 
 				line.push({ text, font: piece.font });
@@ -215,8 +230,14 @@ function wrap(
 }
 
 /** Only a degraded escape holds a space; it is split when no line could hold it whole. */
-function atMostOneColumn(token: string, font: PDFFont, size: number, available: number): string[] {
-	if (font.widthOfTextAtSize(token, size) <= available) return [token];
+function atMostOneColumn(
+	token: string,
+	font: PDFFont,
+	size: number,
+	available: number,
+	cursor: Cursor
+): string[] {
+	if (cursor.measure(token, font, size) <= available) return [token];
 	return token.split(/(?<= )/);
 }
 

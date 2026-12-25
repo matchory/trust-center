@@ -454,8 +454,8 @@ has seen. After a move that the command reports as needing no rebuild, nothing
 was lost and cursors stay valid.
 
 The audit log is append-only at the database level: `DELETE`, `TRUNCATE`, and
-any `UPDATE` other than clearing `ip`, `ua`, and `actor_id` are refused by
-triggers. A restore that expects to prune it will fail.
+any `UPDATE` other than clearing `ip`, `ua`, `actor_id` and the subject of an
+event about a requester or their acceptance are refused by triggers. A restore that expects to prune it will fail.
 
 ## 7. Upgrading
 
@@ -740,6 +740,17 @@ memory to serve once, while 100 pages of the same 25 MB take 0.4 seconds and
 77 MB. `MAX_PDF_PAGES` is what bounds that. It is enforced when a file is
 uploaded, so a document already in storage from before you lowered it keeps
 working — re-upload it if you need the new limit applied.
+
+**Two PDFs are worked on at a time.** Each container stamps watermarks and draws
+acceptance records and company reports in two threads beside the one that answers
+requests, so a long document slows no page down. Leave memory for two of the
+largest files at once: two of 19 MB and 1,000 pages took about 700 MB,
+which the process may keep afterwards. They start with the first
+PDF and end after half a minute without one. What asks while both are busy waits
+its turn, acceptance records first. A PDF that takes longer than a minute is
+given up: the download fails and is not recorded as one, and a line with
+`"scope":"delivery"` in the container's log names the file. An acceptance whose
+record cannot be drawn is not recorded either, and can be made again.
 
 **To erase a requester,** see [§10](#10-erasure-requests).
 
@@ -1082,8 +1093,8 @@ from the documents page; `robots.txt` asks crawlers not to.
 ### Watermarked downloads
 
 A signed-in visitor's single download is read into memory and watermarked for
-them before it is sent. Each container reads and watermarks at most four at a
-time; a fifth request in that moment is answered `503 Service Unavailable` with
+them before it is sent. Each container takes at most four at a time, of which two
+are being stamped and the others wait (§7b); a fifth request in that moment is answered `503 Service Unavailable` with
 `Retry-After: 10`. A place is freed as soon as the watermarked copy exists, so a
 download that is not read never keeps anyone else waiting. It is cut off after
 the time a 1 Mbit/s line needs for it plus half a minute, as an archive is
@@ -1126,13 +1137,11 @@ language or, where there is none, the one in the default language, or else in
 another enabled one. The documents page offers the same file and says when it is
 in another language. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
-person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
-container holds one public archive at a time, in a slot of its own, from the
-moment it is built until its download has finished or run out of the same time
-limit; a visitor who asks meanwhile is sent back to the home page and asked to
-try again shortly. Visitors without an account can therefore never keep a
-signed-in person's "Download all" waiting, and with both kinds at their limit a
-container holds about 1.2 GB for archives. Each address may build ten an hour;
+person attached. The same all-or-nothing rule and 200 MB ceiling apply: every
+file is read through once before the first byte is sent. The archive is then sent
+straight from storage and never held in memory, so any number of visitors can
+download it at a time, and a slow one keeps nobody waiting. A download is cut off
+after the same time limit. Each address may build ten an hour;
 an IPv6 address is counted by its /64 network. The response is `no-store` and
 sets no cookie: every download is recorded, so no cache may answer in its
 place. Only a `POST` builds the archive, so a crawler, a link preview or a
@@ -1289,8 +1298,8 @@ address — can be erased from `/admin/requesters/{id}`. Purging is immediate an
 **If you have enabled the audit log sink (`AUDIT_SINK_ENABLED`), read this
 before you tell anyone their data is gone.** Audit events shipped to the sink
 before the purge are already in your object storage, carrying the IP address,
-user agent and actor id this clears. The purge does reach the sink: each
-pseudonymized row ships again with those columns nulled, so the sink ends up
+user agent, actor id and subject id this clears. The purge does reach the sink:
+each pseudonymized row ships again with those columns nulled, so the sink ends up
 holding both the original and the corrected copy. Removing the original is a
 deletion in your bucket, and whether you can perform it depends on the lock mode
 you chose — under the recommended governance mode you can, under compliance mode
@@ -1306,6 +1315,9 @@ nobody can until the retention period expires. See
   to them, and the payload of every one of those notifications. A notification
   still waiting to go out is stopped.
 - Their actor id, IP address, and user agent from every audit event they caused.
+- Their id, and the id of every agreement acceptance of theirs, from every audit
+  event about them, whoever caused it. The acceptance record itself is kept (see
+  below) and names them, so its id would lead back to them.
 - The purpose they wrote on each of their requests, and the text of every
   question staff asked about one.
 - Their place in the queue: a request nobody has decided is closed. No mail is
@@ -1313,7 +1325,8 @@ nobody can until the retention period expires. See
   neither approved nor denied.
 - Their subscription to update notifications, if that address has one, and the IP
   address and user agent on its audit events.
-- Every active session they hold, and every sign-in link not yet used.
+- Every session of theirs, with the IP address and user agent it was opened from,
+  and every sign-in link sent to them.
 
 **What it deliberately keeps**
 
@@ -1321,8 +1334,12 @@ nobody can until the retention period expires. See
   record that a document was downloaded at a particular moment survives, without
   the record of who downloaded it. Only an erasure modifies `audit_event`: this
   purge, the end of a subscription, and the sweep of requests nobody confirmed.
-  All are column-scoped to those three identifiers — a database trigger refuses
+  All are column-scoped to the identifiers above — a database trigger refuses
   every other change, and every DELETE.
+- **The company's domain on the events of their requests and invitations.** The
+  audit log treats it as company data: it says which company asked, not who. If
+  you give access to people whose domain is their own name, weigh that before you
+  promise them otherwise.
 - **The `requester` row itself**, blanked. Their grants and requests reference
   it, and dropping the row would take that history with it.
 - **Their grants and requests**, which continue to show what was asked for and
@@ -1344,8 +1361,26 @@ sign in, so the grants are unreachable, but revoke them explicitly from
 `/admin/grants` if your retention policy calls for it.
 
 The purge writes its own audit event, `requester.purged`, naming the staff
-member who performed it and how many events were pseudonymized. That event is
-about the operator, not the erased person, and it survives.
+member who performed it and how many events were pseudonymized. It does not say
+who was erased; the blanked `requester` row holds the time of its erasure.
+
+**What can still be connected afterwards**
+
+- **The events of one access request, or of one grant.** They keep that
+  request's or grant's id, so that the log still shows who approved what. The
+  log alone does not say whose request it was, and the request's row no longer
+  does either.
+- **Through the database, a request or grant to the person's other requests, and
+  to an agreement they accepted.** Those rows still reference the same blanked
+  `requester` row. Somebody with access to the database can go from a request to
+  the acceptance record, which keeps the name; where the person accepted no
+  agreement, the path ends at the blanked row.
+- **Events written in the same moment.** Events of one HTTP request share a time
+  and, with telemetry on, a `request_id`. The requests a purge closes are
+  recorded together with it.
+- **A watermarked copy to its download.** A `document.downloaded` event keeps the
+  random id stamped into the file, so a copy that turns up can be traced to its
+  download. The copy itself names its recipient.
 
 ## 11. Telemetry
 
@@ -1356,7 +1391,8 @@ never anywhere you have not configured.
 **What it sends.** One span per HTTP request, named for the matched route; one
 per background job tick and per mail send; two per document download — the
 mediated read out of storage, with the watermarking nested inside it, so a slow
-download tells you whether the time went to storage or to stamping; and one
+download tells you whether the time went to storage or to stamping, and its
+`document.queued_ms` how much of that was waiting for a free thread; and one
 around the migration step at boot, so a deploy that is slow to come up tells you
 whether the migration is the reason. The
 metrics are request duration, job tick duration and outcome, the depth of the
@@ -1488,6 +1524,9 @@ Envelope keys are `snake_case`; keys inside `data` are `camelCase`, because
 is a 64-bit integer and a consumer parsing it as a JSON number loses precision
 above 2^53 — which matters, because `seq` is what lets you detect that you
 missed something.
+
+`subject` is `null` for an event that has none, and for an event about a person
+whose data was erased before the event was sent.
 
 ### Verifying the signature
 
@@ -1633,14 +1672,22 @@ for an invitation, your staff typed them.
 
 ### What a purge does to a delivery
 
-When you erase a requester (§10), any queued delivery about them is marked
-`skipped` and **nothing is sent** — not a payload with the name blanked out.
+When you erase a requester (§10), a queued delivery whose payload would name them
+is marked `skipped` and **nothing is sent** — not a payload with the name blanked
+out. Those are the events of their requests, grants, agreement acceptances and
+downloads that this subsystem looks the person up for.
 Blanks are the one shape a consumer cannot branch on: "a person with no name"
 and "a person who was erased" would be indistinguishable, and a CRM upserting
 on email would happily write the blank over the real record.
 
 `skipped` is a status rather than a deleted row, so the gap stays visible
 afterwards.
+
+An event without an enricher never carries a requester's name or address, and is still
+sent: `requester.signed_in`, for example, goes out with `"verified": false`, a
+`null` actor id and a `null` `subject`. An event about their request or grant
+keeps that id as its `subject`, and what `meta` says of it, the company's domain
+included (§10).
 
 ### The test send, and what its failures mean
 
@@ -1694,9 +1741,10 @@ record of record either way — nothing is lost, only un-notified.
 ### The boundary this stops at
 
 An event that leaves this application has left the reach of its erasure
-mechanism. `purgeRequester` clears personal data from this database and from
-mail queued but not yet sent; it cannot reach an n8n execution history, a message in
-Slack or Teams, or a CRM record that an earlier delivery caused to be written. Those
+mechanism, the ids in `subject` and `actor` included. `purgeRequester` clears
+personal data from this database and from mail queued but not yet sent; it cannot
+reach an n8n execution history, a message in Slack or Teams, or a CRM record that
+an earlier delivery caused to be written. Those
 are your systems, on your subprocessor list, and your Art. 17 obligation
 reaches them exactly as it reaches the HubSpot record your automation wrote.
 
@@ -1791,7 +1839,7 @@ because you cannot undo the choice for objects already written.
 enabled, that is a statement about this database and not about your bucket.
 
 Audit events shipped **before** a purge are in the bucket carrying the IP
-address, user agent and actor id the purge cleared. The purge does reach the
+address, user agent, actor id and subject id the purge cleared. The purge does reach the
 sink: in the same transaction, each row it clears is placed at the end of what
 the sink reads, and is shipped again with those columns nulled, so the bucket ends up holding both the original and
 the corrected copy, the corrected one under the later cursor. Removing the
@@ -2336,6 +2384,12 @@ identity provider's SCIM client (§15). A `service` event was caused by a servic
 principal, an integration registered in the console and calling `/api/v2`. The
 actor's id is not served, as no actor's is; in the ledger it is that principal's
 `service_principal.id`, and the credential it signed in with is kept beside it.
+`subjectId` can be `null` although `subjectType` is set: an erasure clears it on
+the events about a requester and their acceptances (§10). An event you fetched
+before the erasure still carries the id. A requester's id is a random value, but
+as long as they are not erased it stands for one person, so treat it, and what
+you store under it, as personal data. Company domains in `meta` are company data.
+
 The principal's id does appear as `subjectId` on the events whose subject it
 is: the `service_principal.*` events and a principal's `api_v2.call_refused`.
 It is an integration's id, not a person's, so it is not personal data.
@@ -2394,10 +2448,11 @@ validation schemas — and fails if a declaration and a call site disagree in
 either direction; the other fails if a withheld key is not also a declared one.
 Adding a field to a content editor's form does not publish it silently.
 
-Requesters were never nameable through the API and still are not: requester
-personal data appears in the audit log only in the three columns above, which are
-the ones the API does not select, and that is an invariant the schema is built
-around rather than a habit.
+No response names a requester, or gives an address of theirs. The audit log holds
+a requester's personal data in four columns only: the three above, which the API
+does not select, and `subject_id`, which it serves as `subjectId`. On an event
+about a requester or their agreement acceptance that is a random id standing for
+the person, until an erasure clears it.
 
 ### What read evidence lets you claim, and what it does not
 

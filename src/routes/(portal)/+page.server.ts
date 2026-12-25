@@ -14,7 +14,7 @@ import type { PageServerLoad } from './$types';
 
 const HOME_UPDATES = 3;
 
-export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) => {
+export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 	const db = getDb();
 	const opts = { locale: locals.locale, defaultLocale: getConfig().defaultLocale };
 
@@ -62,7 +62,6 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders, url }) 
 		documents: home,
 		documentCount: documents.length,
 		publicPack: packFiles.length > 0 && packBytes <= BUNDLE_MAX_BYTES,
-		packBusy: url.searchParams.get('pack') === 'busy',
 		controlGroups,
 		updates: updates.map(({ body, ...update }) => ({
 			...update,

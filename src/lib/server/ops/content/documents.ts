@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { Locale } from '../sentences';
+import type { Locale, Word } from '../sentences';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS, type DocumentTier } from '../../../content-types';
@@ -43,6 +43,7 @@ import { OpError } from '../errors';
 import {
 	notRemovable,
 	auditName,
+	changedAmong,
 	changesOf,
 	createSlug,
 	expectedUpdatedAt,
@@ -83,6 +84,7 @@ import {
 	reviewOutput,
 	reviewWords,
 	withIsoDates,
+	type SettingOf,
 	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
@@ -174,12 +176,23 @@ const TRANSLATED = {
 	optional: ['summary']
 } as const;
 
+const updateInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt,
+	slug: slugField,
+	categoryId: z.string().uuid(),
+	tier: z.enum(DOCUMENT_TIERS),
+	groupIds: idListField,
+	...reviewInput
+});
+type Update = z.infer<typeof updateInput>;
+
 const REVIEWED = {
 	slug: m.pending_field_slug,
 	categoryId: m.pending_field_category,
 	groupIds: m.pending_field_access_groups
 } as const;
-const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } satisfies Record<SettingOf<Update, 'tier'>, Word>;
 
 async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
@@ -260,16 +273,6 @@ export const createDocumentOp = defineOperation({
 		});
 		return adminShape(ctx.db, id);
 	}
-});
-
-const updateInput = z.object({
-	id: z.string().uuid(),
-	expectedUpdatedAt,
-	slug: slugField,
-	categoryId: z.string().uuid(),
-	tier: z.enum(DOCUMENT_TIERS),
-	groupIds: idListField,
-	...reviewInput
 });
 
 type NamedGroup = { slug: string; names: Record<string, string> };
@@ -359,13 +362,7 @@ export const updateDocumentOp = defineOperation({
 		const moves = changesReaders(current.moved);
 		if (!tierChanges && !groupsChange && !moves) return 'allowed';
 		const field = tierChanges ? 'tier' : groupsChange ? 'groupIds' : 'categoryId';
-		const unchanged =
-			input.slug === current.slug &&
-			(field === 'categoryId' || input.categoryId === current.categoryId) &&
-			input.ownerStaffId === current.ownerStaffId &&
-			input.reviewIntervalDays === current.reviewIntervalDays &&
-			(field === 'groupIds' || sameSet(input.groupIds, current.groupIds));
-		if (!unchanged) {
+		if (changedAmong(DESCRIBED, input, current).some((key) => key !== field)) {
 			throw new OpError('invalid', {
 				field,
 				detail:
@@ -411,7 +408,13 @@ export const updateDocumentOp = defineOperation({
 	run: async (ctx, input) => {
 		const row = await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const { slug, categoryId, tier, groupIds, ownerStaffId, reviewIntervalDays } = input;
-		const settings = { slug, categoryId, tier, ownerStaffId, reviewIntervalDays };
+		const settings = {
+			slug,
+			categoryId,
+			tier,
+			ownerStaffId,
+			reviewIntervalDays
+		} satisfies Record<SettingOf<Update, 'groupIds'>, unknown>;
 		if (keepsAll(settings, row) && sameSet(groupIds, await documentGroupIds(ctx.db, input.id))) {
 			return adminShape(ctx.db, input.id);
 		}

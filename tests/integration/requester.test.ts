@@ -210,7 +210,7 @@ describe('signing in again', () => {
 		const fresh = await signInRequester(db, { requesterId: person.id, ttlHours: 24 });
 
 		expect(await validateRequesterSession(db, earlier.token)).toBeNull();
-		expect((await validateRequesterSession(db, fresh.token))?.requester.id).toBe(person.id);
+		expect((await validateRequesterSession(db, fresh!.token))?.requester.id).toBe(person.id);
 		expect((await validateRequesterSession(db, unrelated.token))?.requester.id).toBe(other.id);
 	});
 });

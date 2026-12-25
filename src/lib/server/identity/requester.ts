@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { groupByKey } from '../collections';
 import { closedByErasure } from '../access/erasure';
-import { grantState } from '../access/grants';
+import { grantState } from '../access/grant-state';
 import {
 	accessGrant,
 	accessGrantDocument,
@@ -71,32 +71,41 @@ export async function upsertRequester(
 	return row;
 }
 
-/** An existing row is returned untouched: an operator's guess must not replace what the person typed. */
+/**
+ * An existing row is returned untouched: an operator's guess must not replace what the person typed.
+ * It comes locked, so a concurrent second invitation sees the first one's grant.
+ */
 export async function findOrCreateInvitedRequester(
 	db: Db,
 	input: { email: string; name: string; company: string; locale: string }
 ): Promise<Requester> {
 	const email = input.email.trim().toLowerCase();
 
-	// Insert first: two concurrent invitations would otherwise collide on the unique address.
-	const [inserted] = await db
-		.insert(requester)
-		.values({
-			email,
-			name: input.name.trim(),
-			company: input.company.trim(),
-			companyDomain: domainOf(email),
-			locale: input.locale
-		})
-		.onConflictDoNothing({ target: requester.email })
-		.returning();
+	// A second round only when an erasure freed the address between the two statements.
+	for (let round = 0; round < 2; round++) {
+		// Insert first: two concurrent invitations would otherwise collide on the unique address.
+		const [inserted] = await db
+			.insert(requester)
+			.values({
+				email,
+				name: input.name.trim(),
+				company: input.company.trim(),
+				companyDomain: domainOf(email),
+				locale: input.locale
+			})
+			.onConflictDoNothing({ target: requester.email })
+			.returning();
+		if (inserted) return inserted;
 
-	if (inserted) return inserted;
+		const [existing] = await db
+			.select()
+			.from(requester)
+			.where(eq(requester.email, email))
+			.for('update');
+		if (existing) return existing;
+	}
 
-	const [existing] = await db.select().from(requester).where(eq(requester.email, email)).limit(1);
-	if (!existing) throw new Error('failed to resolve invited requester');
-
-	return existing;
+	throw new Error('failed to resolve invited requester');
 }
 
 /** The caller must answer `null` the same way, or it reveals which addresses are known. */
@@ -112,7 +121,8 @@ export async function requestSignInLink(
 			.select({ id: requester.id, locale: requester.locale })
 			.from(requester)
 			.where(eq(requester.email, email))
-			.limit(1);
+			// A purge that holds the row blanks the address, and this then finds nobody.
+			.for('share');
 
 		if (!row) return null;
 
@@ -163,12 +173,12 @@ export async function createRequesterSession(
 	return { token, expiresAt };
 }
 
+/** `null` for a person erased since they proved who they are. */
 export async function signInRequester(
 	db: Db,
 	input: { requesterId: string; ttlHours: number; ip?: string | null; ua?: string | null }
-): Promise<{ token: string; expiresAt: Date }> {
-	return db.transaction(async (raw) => {
-		const tx = raw as unknown as Db;
+): Promise<{ token: string; expiresAt: Date } | null> {
+	return unlessPurged(db, input.requesterId, async (tx) => {
 		await revokeAllRequesterSessions(tx, input.requesterId);
 		return createRequesterSession(tx, input);
 	});
@@ -189,7 +199,7 @@ export async function validateRequesterSession(
 
 	if (!row) return null;
 	if (row.session.expiresAt.getTime() <= Date.now()) return null;
-	// Checked here too, so this does not depend on the purge having revoked the sessions.
+	// Checked here too, so this does not depend on the purge having deleted the sessions.
 	if (row.requester.purgedAt !== null) return null;
 
 	return { requester: row.requester, expiresAt: row.session.expiresAt };
@@ -199,7 +209,7 @@ export async function signOutRequester(
 	db: Db,
 	input: { token: string; requesterId: string | null; origin: Origin }
 ): Promise<void> {
-	await db.transaction(async (tx) => {
+	const signOut = async (tx: Db): Promise<void> => {
 		const revoked = await tx
 			.update(requesterSession)
 			.set({ revokedAt: new Date() })
@@ -219,7 +229,11 @@ export async function signOutRequester(
 			subjectId: input.requesterId,
 			...input.origin
 		});
-	});
+	};
+
+	// The person's row before the session's, in the order a purge locks them.
+	if (input.requesterId) await unlessPurged(db, input.requesterId, signOut);
+	else await signOut(db);
 }
 
 export async function revokeAllRequesterSessions(db: Db, requesterId: string): Promise<void> {
@@ -376,7 +390,10 @@ export async function getRequesterForAdmin(
 	return { ...row, grantCount: grants.length, requests, grants };
 }
 
-/** Holds the person's row `FOR SHARE`; a purge takes it `FOR UPDATE`, so the two never overlap. */
+/**
+ * Holds the person's row `FOR SHARE`; a purge takes it `FOR UPDATE`, so the two never overlap. An
+ * event naming a requester needs that lock: a purge running beside it would miss the event.
+ */
 export async function unlessPurged<T>(
 	db: Db,
 	requesterId: string,

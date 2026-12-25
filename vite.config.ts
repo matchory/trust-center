@@ -35,6 +35,34 @@ function messagesWithoutSourceMaps(): Plugin {
 	};
 }
 
+// Vite bundles a worker for the browser only, so the server's PDF worker is emitted as an entry here.
+function pdfWorkerEntry(): Plugin {
+	const WORKER_URL = "new URL('./worker.ts', import.meta.url)";
+	let entry: string | undefined;
+	return {
+		name: 'pdf-worker-entry',
+		apply: 'build',
+		enforce: 'pre',
+		transform(code, id) {
+			if (!id.endsWith('/src/lib/server/pdf/pool.ts')) return null;
+			if (!code.includes(WORKER_URL)) {
+				throw new Error(`pdf/pool.ts no longer starts its worker from ${WORKER_URL}.`);
+			}
+			entry = this.emitFile({
+				type: 'chunk',
+				id: id.replace(/pool\.ts$/, 'worker.ts'),
+				name: 'pdf-worker'
+			});
+			return code.replace(WORKER_URL, `new URL(import.meta.ROLLUP_FILE_URL_${entry})`);
+		},
+		// Vite's own answer is an address below the site's base, not a file beside the chunk.
+		resolveFileUrl({ referenceId, relativePath }) {
+			if (referenceId !== entry) return null;
+			return `new URL(${JSON.stringify(relativePath)}, import.meta.url).href`;
+		}
+	};
+}
+
 export default defineConfig(({ command }) => ({
 	// Node can import none of them when Vite externalizes them: lucide and LayerChart ship raw
 	// `.svelte` files, and the drag-and-drop package's subpaths are directories without an `exports`
@@ -50,6 +78,7 @@ export default defineConfig(({ command }) => ({
 	plugins: [
 		announcerWithoutInlineStyle(),
 		messagesWithoutSourceMaps(),
+		pdfWorkerEntry(),
 		paraglideVitePlugin({
 			project: './project.inlang',
 			outdir: './src/lib/paraglide',

@@ -34,7 +34,12 @@ describe('what counts as published', () => {
 			'lib/server/content/documents.ts'
 		],
 		['document.tier', /eq\(\s*document\.tier,\s*'public'\s*\)/g, 'lib/server/content/documents.ts'],
-		['answer.tier', /eq\(\s*answer\.tier,\s*'public'\s*\)/g, 'lib/server/content/answers.ts']
+		['answer.tier', /eq\(\s*answer\.tier,\s*'public'\s*\)/g, 'lib/server/content/answers.ts'],
+		[
+			'updatePost.publishedAt',
+			/lte?\(\s*updatePost\.publishedAt|(?:published_at|\$\{updatePost\.publishedAt\})\s*<=?/g,
+			'lib/server/content/updates.ts'
+		]
 	])('%s is compared in one place', (_name, pattern, owner) => {
 		const found = sources.flatMap(({ file, text }) => [...text.matchAll(pattern)].map(() => file));
 		expect(found).toEqual([owner]);

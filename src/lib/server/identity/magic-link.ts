@@ -40,6 +40,16 @@ export function magicLinkUrl(
 	)}`;
 }
 
+/** Reads without spending or locking, so that the person's row can be locked before the link's. */
+export async function signInLinkOwner(db: Db, token: string): Promise<string | null> {
+	const [row] = await db
+		.select({ requesterId: magicLink.requesterId })
+		.from(magicLink)
+		.where(and(eq(magicLink.tokenHash, tokenDigest(token)), eq(magicLink.purpose, 'sign_in')));
+
+	return row?.requesterId ?? null;
+}
+
 /** One conditional UPDATE: SELECT-then-UPDATE would let two requests consume the same token. */
 export async function consumeMagicLink(
 	db: Db,

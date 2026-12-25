@@ -1,9 +1,8 @@
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { countGrantDocuments, grantIsWaiting } from './grants';
-import { countGrantAnswers } from './your-answers';
+import { grantIsWaiting } from './grant-state';
 import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
-import { grantAgreements } from '../nda/acceptance';
+import { countItems, resolveGrant, resolveGrants } from './resolve';
 import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
@@ -58,9 +57,7 @@ export async function sendExpiryReminders(
 	let queued = 0;
 	for (const row of due) {
 		const sent = await unlessPurged(db, row.requesterId, async (tx) => {
-			const documentCount = await countGrantDocuments(tx, row.grantId, {
-				locales: options.locales
-			});
+			const { documentCount } = countItems(await resolveGrant(tx, row.grantId, options)).open;
 			// Not stamped: a document published before the expiry is still worth a reminder.
 			if (documentCount === 0) return false;
 
@@ -95,7 +92,7 @@ async function verdicts(
 	if (grants.length === 0) return new Map();
 
 	const now = new Date();
-	const agreements = await grantAgreements(
+	const agreements = await resolveGrants(
 		db,
 		inArray(
 			accessGrant.id,
@@ -306,8 +303,7 @@ export async function announceStartedGrant(
 		locale: grant.locale,
 		payload: {
 			url: magicLinkUrl(options.baseUrl, grant.locale, { token, purpose: 'sign_in' }),
-			documentCount: await countGrantDocuments(db, grantId, { locales: options.locales }),
-			answerCount: await countGrantAnswers(db, grantId),
+			...countItems(await resolveGrant(db, grantId, options)).open,
 			expiresAt: grant.expiresAt.toISOString().slice(0, 10),
 			linkTtlMinutes: options.linkTtlMinutes
 		}

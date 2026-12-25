@@ -166,7 +166,7 @@ const enrichGrant =
 const enrichNdaAcceptance =
 	(verb: 'accepted' | 'downloaded'): Enricher =>
 	async (db, row, context) => {
-		if (row.subjectId === null) return { skip: 'missing' };
+		if (row.subjectId === null) return { skip: 'purged' };
 
 		const [acceptance] = await db
 			.select({

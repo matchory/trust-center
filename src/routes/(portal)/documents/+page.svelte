@@ -74,20 +74,10 @@
 			action={localizePath('/documents/pack', data.locale)}
 			class="p-noprint mt-6"
 		>
-			<input type="hidden" name="from" value="documents" />
 			<Button type="submit" variant="secondary" data-testid="documents-public-pack">
 				<Download size={16} aria-hidden="true" />{m.portal_home_public_pack()}
 			</Button>
 		</form>
-		{#if data.packBusy}
-			<p
-				role="status"
-				class="p-noprint mt-3 max-w-[46ch] p-small"
-				data-testid="documents-public-pack-busy"
-			>
-				{m.portal_home_public_pack_busy()}
-			</p>
-		{/if}
 	{/if}
 </header>
 

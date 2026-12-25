@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import { crc32 } from 'node:zlib';
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
-import { mayDownload } from '../access/grants';
+import { mayDownload } from '../access/resolve';
 import { recordEvent } from '../audit';
+import { unlessPurged } from '../identity/requester';
 import { getDb } from '../db/instance';
 import { document, documentFile } from '../db/schema';
 import { getConfig } from '../config';
@@ -11,9 +13,9 @@ import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
-import { loadPdfWithinBounds, pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
+import { pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
+import { runPdfJob } from '../pdf/pool';
 import { heldBody, slotPool } from './slots';
-import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { localizePath } from '../../i18n/locale';
@@ -78,16 +80,17 @@ export async function serveDocumentFile(
 		}
 		if (!file) error(404, 'Not found');
 
-		await recordDownload(db, file, {
+		const recorded = await recordDownload(db, file, {
 			requesterId: requester.id,
 			ip,
 			ua: request.headers.get('user-agent'),
 			watermarked: true
 		});
+		if (!recorded) error(404, 'Not found');
 
 		return fileResponse(file, {
 			// For its send deadline: the slot is already free.
-			body: heldBody(file.bytes, () => {}),
+			body: heldBody(file.bytes),
 			// The stamped length: the stored one would truncate the download.
 			contentLength: file.bytes.byteLength
 		});
@@ -126,7 +129,7 @@ export async function serveDocumentFile(
 			}
 		},
 		{
-			requesterId: requester?.id ?? null,
+			requesterId: null,
 			ip,
 			ua: request.headers.get('user-agent'),
 			watermarked: false
@@ -245,25 +248,47 @@ export async function deliverGatedFile(
 				const stream = await getStorage().stream(row.storageKey);
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
 				try {
-					const document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
-					return await stampPdf(
-						document,
-						config.ndaFontDir,
-						{
-							name: requester.name,
-							company: requester.company,
-							email: requester.email,
-							at: input.at ?? new Date(),
-							notice: m.download_confidentiality_notice(
-								{},
-								{ locale: assertIsLocale(input.locale) }
-							)
-						},
-						deliveryId,
-						pdfInflatedMax(config.maxUploadBytes)
-					);
+					return await withSpan('document watermark', {}, async (span) => {
+						const stamped = await runPdfJob(
+							{
+								kind: 'stamp',
+								source,
+								fontDir: config.ndaFontDir,
+								recipient: {
+									name: requester.name,
+									company: requester.company,
+									email: requester.email,
+									at: input.at ?? new Date(),
+									notice: m.download_confidentiality_notice(
+										{},
+										{ locale: assertIsLocale(input.locale) }
+									)
+								},
+								deliveryId,
+								maxInflatedBytes: pdfInflatedMax(config.maxUploadBytes)
+							},
+							{ transfer: [source.buffer] }
+						);
+						// Nothing of the recipient: erasure cannot reach telemetry.
+						span.setAttributes({
+							'document.pages': stamped.pages,
+							'document.queued_ms': Math.round(stamped.queuedMs)
+						});
+						return stamped.bytes;
+					});
 				} catch (cause) {
-					if (!(cause instanceof PdfInflationRefused)) throw cause;
+					const refused = cause instanceof PdfInflationRefused;
+					// The request's own log line carries no message, so it cannot name the file.
+					console.error(
+						JSON.stringify({
+							level: 'error',
+							scope: 'delivery',
+							message: 'a stored file could not be watermarked',
+							fileId: row.fileId,
+							reason: cause instanceof Error ? cause.message : String(cause)
+						})
+					);
+					if (!refused) throw cause;
 					throw new Error(
 						`Stored file ${row.fileId} is refused for watermarking (${cause.message}); upload it again.`,
 						{ cause }
@@ -292,24 +317,37 @@ export async function deliverGatedFile(
 	};
 }
 
-export async function deliverPublicFile(db: Db, fileId: string): Promise<DeliveredFile | null> {
+export interface PublicFile extends Omit<DeliveredFile, 'bytes'> {
+	size: number;
+	crc32: number;
+	open(): Promise<ReadableStream<Uint8Array>>;
+}
+
+/** Read through once, so a file that cannot be sent is known before anything is recorded or sent. */
+export async function checkPublicFile(db: Db, fileId: string): Promise<PublicFile | null> {
 	if (!isUuid(fileId)) return null;
 
 	const row = await findFile(db, fileId, ['public']);
 	if (!row) return null;
 
-	let bytes: Uint8Array;
+	const open = () => getStorage().stream(row.storageKey);
+	let size = 0;
+	let checksum = 0;
 
 	try {
-		bytes = await withSpan(
+		await withSpan(
 			'document deliver',
 			{
 				'document.tier': row.tier,
 				'document.watermarked': false,
 				'document.size_bytes': row.sizeBytes
 			},
-			async (): Promise<Uint8Array> =>
-				new Uint8Array(await new Response(await getStorage().stream(row.storageKey)).arrayBuffer())
+			async () => {
+				for await (const chunk of await open()) {
+					size += chunk.byteLength;
+					checksum = crc32(chunk, checksum);
+				}
+			}
 		);
 	} catch (cause) {
 		if (cause instanceof StorageObjectNotFound) return null;
@@ -321,7 +359,9 @@ export async function deliverPublicFile(db: Db, fileId: string): Promise<Deliver
 		documentId: row.documentId,
 		filename: row.filename,
 		contentType: row.contentType,
-		bytes,
+		size,
+		crc32: checksum,
+		open,
 		audit: {
 			locale: row.locale,
 			version: row.version,
@@ -331,27 +371,33 @@ export async function deliverPublicFile(db: Db, fileId: string): Promise<Deliver
 	};
 }
 
-/** Call before returning the body, so no download goes unrecorded. */
+/** Call before returning the body, so no download goes unrecorded; on `false`, return none. */
 export async function recordDownload(
 	db: Db,
 	file: Pick<DeliveredFile, 'fileId' | 'documentId' | 'audit'>,
 	ctx: { requesterId: string | null; ip: string | null; ua: string | null; watermarked: boolean }
-): Promise<void> {
-	await recordEvent(db, {
-		action: 'document.downloaded',
-		actor: { type: 'requester', id: ctx.requesterId },
-		subjectType: 'document_file',
-		subjectId: file.fileId,
-		ip: ctx.ip ?? undefined,
-		ua: ctx.ua ?? undefined,
-		meta: {
-			documentId: file.documentId,
-			locale: file.audit.locale,
-			version: file.audit.version,
-			sha256: file.audit.sha256,
-			tier: file.audit.tier,
-			watermarked: ctx.watermarked,
-			...(file.audit.deliveryId ? { deliveryId: file.audit.deliveryId } : {})
-		}
-	});
+): Promise<boolean> {
+	const record = async (tx: Db): Promise<boolean> => {
+		await recordEvent(tx, {
+			action: 'document.downloaded',
+			actor: { type: 'requester', id: ctx.requesterId },
+			subjectType: 'document_file',
+			subjectId: file.fileId,
+			ip: ctx.ip ?? undefined,
+			ua: ctx.ua ?? undefined,
+			meta: {
+				documentId: file.documentId,
+				locale: file.audit.locale,
+				version: file.audit.version,
+				sha256: file.audit.sha256,
+				tier: file.audit.tier,
+				watermarked: ctx.watermarked,
+				...(file.audit.deliveryId ? { deliveryId: file.audit.deliveryId } : {})
+			}
+		});
+		return true;
+	};
+	if (!ctx.requesterId) return record(db);
+
+	return (await unlessPurged(db, ctx.requesterId, record)) ?? false;
 }

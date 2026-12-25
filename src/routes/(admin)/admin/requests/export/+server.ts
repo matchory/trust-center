@@ -56,7 +56,6 @@ export const GET: RequestHandler = async (event) => {
 		ua: event.request.headers.get('user-agent') ?? undefined,
 		meta: {
 			segment,
-			// Names only: a company's domain is personal data.
 			narrowedBy,
 			from: period?.from ?? null,
 			to: period?.to ?? null,

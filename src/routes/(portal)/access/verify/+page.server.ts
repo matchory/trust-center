@@ -52,16 +52,17 @@ export const actions: Actions = {
 
 		if (!requesterId) return { failed: true };
 
-		const { token: sessionToken, expiresAt } = await signInRequester(db, {
+		const session = await signInRequester(db, {
 			requesterId,
 			ttlHours: config.requesterSessionTtlHours,
 			ip,
 			ua: event.request.headers.get('user-agent')
 		});
+		if (!session) return { failed: true };
 
-		event.cookies.set(REQUESTER_SESSION_COOKIE, sessionToken, {
+		event.cookies.set(REQUESTER_SESSION_COOKIE, session.token, {
 			...requesterCookieOptions(event.locals.locale),
-			expires: expiresAt
+			expires: session.expiresAt
 		});
 
 		redirect(

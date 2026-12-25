@@ -3,12 +3,12 @@ import { eq } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { parseAgreementBody } from '#lib/markdown/subset.ts';
 import { getConfig } from '#lib/server/config/index.ts';
-import { agreementOwed } from '#lib/server/access/grants.ts';
+import { agreementOwed } from '#lib/server/access/agreements.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { ndaTemplate } from '#lib/server/db/schema/index.ts';
 import { clientIp, limiterAddress, requestOrigin } from '#lib/server/http/client-ip.ts';
 import { acceptAgreement, VersionNotOfAgreement } from '#lib/server/nda/accept.ts';
-import { VersionMoved } from '#lib/server/nda/acceptance.ts';
+import { RequesterErased, VersionMoved } from '#lib/server/nda/acceptance.ts';
 import { agreementTitles } from '#lib/server/nda/names.ts';
 import { effectiveVersion } from '#lib/server/nda/templates.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
@@ -99,7 +99,9 @@ export const actions: Actions = {
 			if (cause instanceof VersionMoved) {
 				return fail<AcceptFailure>(409, { failed: true, moved: true });
 			}
-			if (cause instanceof VersionNotOfAgreement) return fail<AcceptFailure>(403, { failed: true });
+			if (cause instanceof VersionNotOfAgreement || cause instanceof RequesterErased) {
+				return fail<AcceptFailure>(403, { failed: true });
+			}
 			throw cause;
 		}
 

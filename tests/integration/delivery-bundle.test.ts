@@ -8,10 +8,11 @@ import { setResponse } from '@sveltejs/kit/node';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { nullStorage } from '../helpers/auditsink';
 import { blankPdf, drawnText } from '../helpers/pdf';
 import { trailerId } from '../helpers/pdf-runs';
 import { fakeRequestEvent } from '../helpers/request-event';
-import { inDays, SeededRows, seedAgreement, seedInertGrant } from '../setup/fixtures';
+import { inDays, SeededRows, seedAgreement, seedInertGrant, seedStaff } from '../setup/fixtures';
 import type { Db } from '../../src/lib/server/db';
 import type { recordDownload as RecordDownload } from '../../src/lib/server/delivery/serve';
 import { unzip } from '../helpers/zip';
@@ -40,6 +41,19 @@ vi.mock('../../src/lib/server/delivery/serve', async (importOriginal) => {
 		...actual,
 		recordDownload: (...args: Parameters<typeof actual.recordDownload>) =>
 			(recordFault.current ?? actual.recordDownload)(...args)
+	};
+});
+
+const stampFault = vi.hoisted(() => ({ current: null as (() => void) | null }));
+
+vi.mock('../../src/lib/server/pdf/pool', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../src/lib/server/pdf/pool')>();
+	return {
+		...actual,
+		runPdfJob: async (...args: Parameters<typeof actual.runPdfJob>) => {
+			stampFault.current?.();
+			return actual.runPdfJob(...args);
+		}
 	};
 });
 
@@ -74,7 +88,6 @@ async function address(scope: string): Promise<string> {
 
 async function revoke(grantId: string): Promise<void> {
 	const { revokeGrant } = await import('../../src/lib/server/access/grants');
-	const { seedStaff } = await import('../setup/fixtures');
 	const handle = await db();
 	const staffId = await seedStaff(handle);
 	staff.push(staffId);
@@ -122,6 +135,11 @@ async function seedHolder(): Promise<Holder> {
 		.returning({ id: requester.id });
 	seeded.requesters.push(row!.id);
 	return { id: row!.id, email, name: 'Bundle Holder', company: 'Acme Bundles' };
+}
+
+async function accessOf(requesterId: string) {
+	const { resolveAccess } = await import('../../src/lib/server/access/resolve');
+	return resolveAccess(await db(), requesterId, { locales: ['de', 'en'] });
 }
 
 async function seedFile(
@@ -320,7 +338,9 @@ describe('bundleReadyDocuments', () => {
 		await grant(holder, [first.documentId]);
 		const lapsing = await grant(holder, [second.documentId]);
 
-		const { documents } = await grantedDocumentList(handle, holder.id, { locale: 'de' });
+		const { documents } = await grantedDocumentList(handle, await accessOf(holder.id), {
+			locale: 'de'
+		});
 		const ready = readyFileIds(documents);
 		expect(ready).toEqual([first.fileId, second.fileId]);
 
@@ -441,6 +461,30 @@ describe('bundleReadyDocuments', () => {
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
 	});
 
+	it('fails whole and records nothing when a later file cannot be stamped', async () => {
+		const { PdfWorkerFailed } = await import('../../src/lib/server/pdf/pool');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		let calls = 0;
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		stampFault.current = () => {
+			if (++calls === 2) throw new PdfWorkerFailed('The PDF took over 60000 ms.');
+		};
+		try {
+			await expect(bundle(holder, [first.fileId, second.fileId])).rejects.toBeInstanceOf(
+				PdfWorkerFailed
+			);
+		} finally {
+			stampFault.current = null;
+			logged.mockRestore();
+		}
+		expect(calls).toBe(2);
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
 	it('keeps no event when recording one of them fails', async () => {
 		const { recordDownload } = await vi.importActual<
 			typeof import('../../src/lib/server/delivery/serve')
@@ -454,7 +498,7 @@ describe('bundleReadyDocuments', () => {
 		let calls = 0;
 		recordFault.current = async (handle, file, ctx) => {
 			if (++calls === 2) throw new Error('audit write failed');
-			await recordDownload(handle, file, ctx);
+			return recordDownload(handle, file, ctx);
 		};
 
 		try {
@@ -473,6 +517,34 @@ describe('bundleReadyDocuments', () => {
 		}
 		expect(calls).toBe(2);
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('hands out nothing to a person erased while the archive was built', async () => {
+		const { recordDownload } = await vi.importActual<
+			typeof import('../../src/lib/server/delivery/serve')
+		>('../../src/lib/server/delivery/serve');
+		const holder = await seedHolder();
+		const file = await seedFile();
+		await grant(holder, [file.documentId]);
+		const staffUserId = await seedStaff(await db());
+		staff.push(staffUserId);
+
+		recordFault.current = async (handle, delivered, ctx) => {
+			const { purgeRequester } = await import('../../src/lib/server/purge');
+			await purgeRequester(await db(), {
+				requesterId: holder.id,
+				staffUserId,
+				ip: null,
+				storage: nullStorage
+			});
+			return recordDownload(handle, delivered, ctx);
+		};
+		try {
+			expect(await bundle(holder, [file.fileId])).toBeNull();
+		} finally {
+			recordFault.current = null;
+		}
+		expect(await downloadEvents([file.fileId])).toHaveLength(0);
 	});
 
 	it('gives each copy its own delivery id, the one its event records', async () => {
@@ -552,6 +624,30 @@ describe('heldBody', () => {
 		await expect(reader.read()).rejects.toThrow('not read in time');
 		await reader.cancel().catch(() => {});
 		expect(release).toHaveBeenCalledTimes(1);
+	});
+
+	it('closes what it was reading when the reader gives up, and when the source fails', async () => {
+		const { timedBody } = await import('../../src/lib/server/delivery/slots');
+		const closed = vi.fn();
+		async function* source(fails: boolean) {
+			try {
+				yield Uint8Array.of(1);
+				if (fails) throw new Error('the storage went away');
+				yield Uint8Array.of(2);
+			} finally {
+				closed();
+			}
+		}
+
+		const abandoned = timedBody(source(false), 2).getReader();
+		await abandoned.read();
+		await abandoned.cancel();
+		await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+
+		const broken = timedBody(source(true), 2).getReader();
+		await broken.read();
+		await expect(broken.read()).rejects.toThrow('went away');
+		expect(closed).toHaveBeenCalledTimes(2);
 	});
 
 	it('allows a slow line the time the ceiling needs, and a small archive far less', async () => {
@@ -636,15 +732,12 @@ describe('the ready set', () => {
 			.insert(documentGroup)
 			.values({ documentId: waiting.documentId, groupId: group!.id });
 
-		const granted = await grantedDocumentList(handle, holder.id, { locale: 'de' });
+		const granted = await grantedDocumentList(handle, await accessOf(holder.id), { locale: 'de' });
 		expect(readyFileIds(granted.documents)).toEqual([ready.fileId]);
 		expect(
-			(
-				await heldBackDocumentList(handle, holder.id, {
-					locale: 'de',
-					granted: granted.documents
-				})
-			).waiting.map((row) => row.documentId)
+			(await heldBackDocumentList(handle, await accessOf(holder.id), { locale: 'de' })).waiting.map(
+				(row) => row.documentId
+			)
 		).toEqual([waiting.documentId]);
 	});
 });
@@ -661,7 +754,7 @@ describe('the end date the page states', () => {
 		const noon = new Date(Date.UTC(2031, 0, 15, 12, 0));
 		await grant(together, [a.documentId], noon);
 		await grant(together, [b.documentId], new Date(noon.getTime() + 5 * 60_000));
-		expect(await grantedDocumentList(handle, together.id, options)).toMatchObject({
+		expect(await grantedDocumentList(handle, await accessOf(together.id), options)).toMatchObject({
 			expiresAt: noon,
 			endsTogether: true
 		});
@@ -671,7 +764,7 @@ describe('the end date the page states', () => {
 		const d = await seedFile();
 		await grant(apart, [c.documentId], noon);
 		await grant(apart, [d.documentId], new Date(noon.getTime() + 2 * 86_400_000));
-		expect(await grantedDocumentList(handle, apart.id, options)).toMatchObject({
+		expect(await grantedDocumentList(handle, await accessOf(apart.id), options)).toMatchObject({
 			expiresAt: noon,
 			endsTogether: false
 		});
@@ -982,15 +1075,19 @@ describe('GET /access/documents/all', () => {
 	});
 });
 
-describe('bundlePublicDocuments', () => {
+describe('packPublicDocuments', () => {
 	async function pack(fileIds: string[], maxBytes?: number) {
-		const { bundlePublicDocuments } = await import('../../src/lib/server/delivery/bundle');
-		return bundlePublicDocuments(await db(), {
+		const { packPublicDocuments } = await import('../../src/lib/server/delivery/bundle');
+		const result = await packPublicDocuments(await db(), {
 			fileIds,
 			ip: '203.0.113.9',
 			ua: 'pack-test',
 			maxBytes
 		});
+		if (!result) return null;
+		const bytes = new Uint8Array(await new Response(result.body).arrayBuffer());
+		expect(bytes.byteLength).toBe(result.size);
+		return { bytes };
 	}
 
 	it('zips every public file untouched, with one unwatermarked event each', async () => {
@@ -1095,7 +1192,7 @@ describe('bundlePublicDocuments', () => {
 		let calls = 0;
 		recordFault.current = async (handle, file, ctx) => {
 			if (++calls === 2) throw new Error('audit write failed');
-			await recordDownload(handle, file, ctx);
+			return recordDownload(handle, file, ctx);
 		};
 		try {
 			await expect(pack([first.fileId, second.fileId])).rejects.toThrow('audit write failed');
@@ -1240,71 +1337,23 @@ describe('POST /documents/pack', () => {
 		expect(await statusOf(get(`${neighbour}::1`))).not.toBe(429);
 	});
 
-	it('holds its slot while the archive is unread, and answers busy meanwhile', async () => {
-		const { claimPublicPackSlot } = await import('../../src/lib/server/delivery/bundle');
+	it('serves everyone else while any number of readers hold theirs unread', async () => {
 		const file = await listedFile(`pack-${randomUUID()}.pdf`);
 
-		const unread = await get();
-		expect(unread.status).toBe(200);
-		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
-		expect(await downloadEvents([file.fileId])).toHaveLength(1);
-
-		await unread.arrayBuffer();
-		const release = claimPublicPackSlot();
-		expect(release).not.toBeNull();
-		release?.();
-	});
-
-	it('frees its slot when the download is abandoned', async () => {
-		await listedFile(`pack-${randomUUID()}.pdf`);
-
-		const abandoned = await get();
-		expect(abandoned.status).toBe(200);
-		await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
-
-		await abandoned.body!.cancel();
-		const next = await get();
-		expect(next.status).toBe(200);
-		await next.body!.cancel();
-	});
-
-	it('sends the visitor back to the home page while its own pool is full', async () => {
-		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
-			await import('../../src/lib/server/delivery/bundle');
-		const file = await listedFile(`pack-${randomUUID()}.pdf`);
-
-		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
-		try {
-			await expect(get()).rejects.toMatchObject({ status: 303, location: '/de?pack=busy' });
-			expect(await downloadEvents([file.fileId])).toHaveLength(0);
-		} finally {
-			for (const release of held) release?.();
-		}
-	});
-	it('leaves the gated bundle its slots while the public pool is full', async () => {
-		const { PUBLIC_PACK_CONCURRENCY, claimPublicPackSlot } =
-			await import('../../src/lib/server/delivery/bundle');
-		const { GET: all } = await import('../../src/routes/(portal)/access/documents/all/+server');
-		const holder = await seedHolder();
-		const first = await seedFile();
-		const second = await seedFile();
-		await grant(holder, [first.documentId, second.documentId]);
-
-		const held = Array.from({ length: PUBLIC_PACK_CONCURRENCY }, () => claimPublicPackSlot());
-		try {
-			expect(held.every(Boolean)).toBe(true);
-			const response = await all(
-				fakeRequestEvent({
-					params: {},
-					locals: { locale: 'de', requester: holder },
-					clientAddress: await address('download-all:ip')
-				}) as Parameters<typeof all>[0]
-			);
+		const unread = [];
+		for (let reader = 0; reader < 5; reader++) {
+			const response = await get();
 			expect(response.status).toBe(200);
-			await response.body!.cancel();
-		} finally {
-			for (const release of held) release?.();
+			unread.push(response);
 		}
+
+		const response = await get();
+		expect(response.status).toBe(200);
+		const body = new Uint8Array(await response.arrayBuffer());
+		expect(Object.keys(await unzip(body)).length).toBeGreaterThan(0);
+		expect(await downloadEvents([file.fileId])).toHaveLength(6);
+
+		for (const stalled of unread) await stalled.body!.cancel();
 	});
 
 	it('answers 404 without a locale in the path', async () => {

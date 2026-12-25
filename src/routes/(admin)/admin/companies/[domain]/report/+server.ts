@@ -2,7 +2,7 @@ import { error } from '@sveltejs/kit';
 import { companyDetail, COMPANY_DOMAIN } from '#lib/server/analytics/index.ts';
 import { renderReport } from '#lib/server/analytics/report.ts';
 import { grantDisplayStates } from '#lib/server/access/display-state.ts';
-import { grantState } from '#lib/server/access/grants.ts';
+import { grantState } from '#lib/server/access/grant-state.ts';
 import { redirectForeignNavigation, requireAdminRole } from '#lib/server/admin/guard.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getBranding } from '#lib/server/content/branding.ts';

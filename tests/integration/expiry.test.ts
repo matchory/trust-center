@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createGrant, grantState } from '../../src/lib/server/access/grants';
+import { createGrant } from '../../src/lib/server/access/grants';
+import { grantState } from '../../src/lib/server/access/grant-state';
 import {
 	closeUnacceptedGrants,
 	expiringSoon,
