@@ -1816,8 +1816,9 @@ The manifest's `version` is the format of the lines and of the manifest. Its
 Every `AUDIT_SINK_ATTEST_INTERVAL` hours each sink is sent an attestation: the
 total number of audit events, the highest sequence number, the reader's cursor,
 and how many batches have been cut since the last one that sink took. One that
-does not arrive is tried again a minute later, and **Settings → Integrations**
-shows, per sink, when the last one arrived.
+does not arrive is tried again a minute later, then at growing intervals of up
+to an hour, and **Settings → Integrations** shows, per sink, when the last one
+arrived.
 
 It exists because the sink writes no audit events of its own — recording a
 shipment would create an event that needs shipping, which would create an event.

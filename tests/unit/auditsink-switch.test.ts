@@ -42,6 +42,7 @@ const shipClaimed = vi.fn<(...args: unknown[]) => Promise<void>>(async () => {})
 const attestationDue = vi.fn(async () => false);
 const buildAttestation = vi.fn(async () => ({ at: '2026-09-04T12:00:00.000Z' }));
 const markAttested = vi.fn(async () => {});
+const postponeAttestation = vi.fn(async () => {});
 const attest = vi.fn(async () => {});
 
 const assertActivityIdsFit = vi.fn(async () => {});
@@ -62,7 +63,8 @@ vi.mock('../../src/lib/server/auditsink/ship', () => ({
 vi.mock('../../src/lib/server/auditsink/attest', () => ({
 	attestationDue: () => attestationDue(),
 	buildAttestation: () => buildAttestation(),
-	markAttested: () => markAttested()
+	markAttested: () => markAttested(),
+	postponeAttestation: () => postponeAttestation()
 }));
 
 vi.mock('../../src/lib/server/auditsink/s3', () => ({
@@ -158,7 +160,7 @@ describe('the audit sink kill switch', () => {
 		expect(markAttested).toHaveBeenCalledTimes(1);
 	});
 
-	it('leaves an attestation due when the sink rejected it', async () => {
+	it('postpones an attestation the sink rejected, and does not mark it', async () => {
 		sinkEnabled.mockReturnValue(true);
 		attestationDue.mockResolvedValueOnce(true);
 		attest.mockRejectedValueOnce(new Error('down'));
@@ -168,6 +170,7 @@ describe('the audit sink kill switch', () => {
 
 		expect(attest).toHaveBeenCalledTimes(1);
 		expect(markAttested).not.toHaveBeenCalled();
+		expect(postponeAttestation).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not re-ship the same claim on a later tick', async () => {

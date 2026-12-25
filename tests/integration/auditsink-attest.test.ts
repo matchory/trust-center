@@ -29,7 +29,7 @@ beforeAll(() => {
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
 });
 
-const forget = () => db.execute(sql`DELETE FROM setting WHERE key LIKE 'auditsink.attested_at.%'`);
+const forget = () => db.execute(sql`DELETE FROM setting WHERE key LIKE 'auditsink.attest%'`);
 
 beforeEach(async () => {
 	await forget();
@@ -52,12 +52,23 @@ function sink(name: 's3' | 'syslog', reachable: () => boolean) {
 	return { adapter, received };
 }
 
+/** Past the first wait after a failure, and well inside the interval. */
+async function untilRetry(run: () => Promise<void>): Promise<void> {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	try {
+		vi.setSystemTime(Date.now() + 90_000);
+		await run();
+	} finally {
+		vi.useRealTimers();
+	}
+}
+
 async function tick(): Promise<void> {
 	await runAuditSinkBatch(db);
 	await runAuditSinkShip(db);
 }
 
-it('marks an attestation only for the sink that took it, and tries the other again on the next tick', async () => {
+it('marks an attestation only for the sink that took it, and tries the other again a minute later', async () => {
 	let up = false;
 	const s3 = sink('s3', () => up);
 	const syslog = sink('syslog', () => true);
@@ -68,9 +79,43 @@ it('marks an attestation only for the sink that took it, and tries the other aga
 	expect(await lastAttestedAt(db, 'syslog')).toEqual(new Date(syslog.received[0]!.at));
 
 	up = true;
-	await tick();
+	await untilRetry(tick);
 	expect(await lastAttestedAt(db, 's3')).toEqual(new Date(s3.received[0]!.at));
 	expect(syslog.received).toHaveLength(1);
+});
+
+it('waits longer after each attempt that fails, and starts over once one arrives', async () => {
+	let up = false;
+	let attempts = 0;
+	const { adapter, received } = sink('s3', () => (attempts++, up));
+	adapters = [adapter];
+	const MINUTE = 60_000;
+	let now = Date.now();
+
+	vi.useFakeTimers({ toFake: ['Date'] });
+	try {
+		for (let minute = 0; minute < 60; minute++) {
+			vi.setSystemTime((now += MINUTE));
+			await tick();
+		}
+		expect(attempts).toBe(6);
+		expect(await lastAttestedAt(db, 's3')).toBeNull();
+
+		up = true;
+		vi.setSystemTime((now += 60 * MINUTE));
+		await tick();
+		expect(received).toHaveLength(1);
+
+		up = false;
+		attempts = 0;
+		for (let minute = 0; minute < 3; minute++) {
+			vi.setSystemTime((now += minute === 0 ? 24 * 60 * MINUTE : MINUTE));
+			await tick();
+		}
+		expect(attempts).toBe(2);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it('marks nothing when no sink can be reached', async () => {

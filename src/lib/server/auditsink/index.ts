@@ -2,7 +2,7 @@ import { getConfig } from '../config';
 import { ActivityIdsUnfit, assertActivityIdsFit } from '../audit/stream';
 import { withSpan } from '../telemetry';
 import { activeAdapters } from './adapters';
-import { attestationDue, buildAttestation, markAttested } from './attest';
+import { attestationDue, buildAttestation, markAttested, postponeAttestation } from './attest';
 import { buildBatch } from './reader';
 import { claimShipments, shipClaimed } from './ship';
 import type { Attestation, SinkBatch } from './port';
@@ -73,13 +73,12 @@ export async function runAuditSinkShip(db: Db): Promise<void> {
 			const attestation = pendingAttestations.get(adapter.name);
 			if (!attestation) return;
 
-			// Unmarked it stays due, so the next tick tries again and the console shows the last one
-			// that arrived.
 			const arrived = await adapter.attest(attestation).then(
 				() => true,
 				() => false
 			);
 			if (arrived) await markAttested(db, adapter.name, new Date(attestation.at));
+			else await postponeAttestation(db, adapter.name);
 		})
 	);
 
