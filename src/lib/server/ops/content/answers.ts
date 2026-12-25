@@ -69,7 +69,7 @@ import {
 	orNoText,
 	FRAMEWORK_REFS_MAX,
 	lockCurrent,
-	named,
+	labelled,
 	namesFromInput,
 	namesOf,
 	namedRows,
@@ -313,7 +313,7 @@ export const updateAnswerOp = defineOperation({
 		return {
 			...row,
 			readable: isReadable(questions),
-			label: named(questions, ctx.locale, row.slug)
+			label: labelled(questions, row.slug)
 		};
 	},
 	agent: (input, current) => {
@@ -350,7 +350,7 @@ export const updateAnswerOp = defineOperation({
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
-		const label = current?.label ?? input.slug;
+		const label = current?.label(locale) ?? input.slug;
 		if (
 			current &&
 			current.autoSendApprovedAt !== null &&
@@ -461,21 +461,15 @@ export const reorderAnswersOp = defineOperation({
 		return {
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
-			label: named(await categoryNames(ctx.db, input.categoryId), ctx.locale, category.slug),
-			labels: await namedRows(
-				ctx.db,
-				answerTranslation.answerId,
-				answerTranslation.question,
-				rows,
-				ctx.locale
-			)
+			label: labelled(await categoryNames(ctx.db, input.categoryId), category.slug),
+			labels: await namedRows(ctx.db, answerTranslation.answerId, answerTranslation.question, rows)
 		};
 	},
 	review: { type: 'answers', when: movesPublished },
 	describe: (input, current, locale) =>
 		m.pending_reorder_answers(
 			{
-				label: current?.label ?? m.pending_unknown({}, { locale }),
+				label: current?.label(locale) ?? m.pending_unknown({}, { locale }),
 				list: listed(input.ids, current?.labels, locale)
 			},
 			{ locale }
@@ -516,7 +510,7 @@ async function stateCurrent(ctx: OpContext, id: string) {
 		.where(eq(answer.id, id))
 		.for('update');
 	if (!row) return null;
-	return { ...row, label: named(await questionsOf(ctx.db, id), ctx.locale, row.slug) };
+	return { ...row, label: labelled(await questionsOf(ctx.db, id), row.slug) };
 }
 
 export const markAnswerReviewed = markReviewedOperation({
@@ -525,7 +519,7 @@ export const markAnswerReviewed = markReviewedOperation({
 	table: answer,
 	subjectType: 'answer',
 	output: answerAdmin,
-	label: async (ctx, row) => named(await questionsOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await questionsOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_answer,
 	auditName: async (db, id) => auditName(await questionsOf(db, id)),
 	mark: updateAnswer,
@@ -551,7 +545,7 @@ export const setAnswerAutoSend = defineOperation({
 		return input.approved === (current.autoSendApprovedAt !== null) ? 'allowed' : 'confirm';
 	},
 	describe: (input, current, locale) => {
-		const item = m.pending_item_answer({ label: current?.label ?? input.id }, { locale });
+		const item = m.pending_item_answer({ label: current?.label(locale) ?? input.id }, { locale });
 		return input.approved
 			? m.pending_answer_auto_send({ item }, { locale })
 			: m.pending_answer_auto_send_withdraw({ item }, { locale });
@@ -954,7 +948,7 @@ const TEXTS = translated({
 	subjectType: 'answer',
 	output: answerAdmin,
 	published: (_ctx, row) => row.published,
-	label: async (ctx, row) => named(await questionsOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await questionsOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_answer_published,
 	auditName: async (db, id) => auditName(await questionsOf(db, id)),
 	touch: markAnswerTextChanged,
@@ -987,12 +981,17 @@ export const deleteAnswerOp = defineOperation({
 			.where(eq(answer.id, input.id))
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
+		return { ...row, label: labelled(await questionsOf(ctx.db, input.id), row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current, locale) =>
 		m.pending_delete(
-			{ item: m.pending_item_answer_published({ label: current?.label ?? input.id }, { locale }) },
+			{
+				item: m.pending_item_answer_published(
+					{ label: current?.label(locale) ?? input.id },
+					{ locale }
+				)
+			},
 			{ locale }
 		),
 	pin: pinUpdatedAt,

@@ -5,7 +5,7 @@ import { recordEvent } from '../../audit';
 import type { Db } from '../../db';
 import { actorToAudit, defineOperation, requireStaffId, type OpContext } from '../define';
 import type { Locale } from '../sentences';
-import { expectedUpdatedAt, lockCurrent, pinUpdatedAt, type Versioned } from './shared';
+import { expectedUpdatedAt, lockCurrent, pinUpdatedAt, type Label, type Versioned } from './shared';
 
 interface Review<T extends Versioned, O extends z.ZodType> {
 	/** Permanent. */
@@ -16,7 +16,7 @@ interface Review<T extends Versioned, O extends z.ZodType> {
 	/** Permanent: the audit action is `<subjectType>.reviewed`. */
 	subjectType: SubjectKind;
 	output: O;
-	label: (ctx: OpContext, row: T['$inferSelect']) => string | Promise<string>;
+	label: (ctx: OpContext, row: T['$inferSelect']) => Label | Promise<Label>;
 	item: (inputs: { label: string }, options: { locale: Locale }) => string;
 	auditName: (db: Db, id: string) => Promise<string | null | undefined>;
 	mark: (
@@ -44,7 +44,10 @@ export function markReviewedOperation<T extends Versioned, O extends z.ZodType>(
 		},
 		agent: 'confirm',
 		describe: (_input, current, locale) =>
-			m.pending_reviewed({ item: spec.item({ label: current.label }, { locale }) }, { locale }),
+			m.pending_reviewed(
+				{ item: spec.item({ label: current.label(locale) }, { locale }) },
+				{ locale }
+			),
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
 			await lockCurrent(ctx.db, spec.table, input.id, input.expectedUpdatedAt);
