@@ -10,8 +10,7 @@ import {
 	STAFF_COOKIE_OPTIONS,
 	validateStaffSession
 } from '#lib/server/auth/session.ts';
-import { approverMayReach } from '#lib/server/auth/admin-routes.ts';
-import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
+import { CONSOLE_ENDPOINTS, CONSOLE_ROUTES, roleReaches } from '#lib/server/auth/console-routes.ts';
 import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { closeDb, getDb } from '#lib/server/db/instance.ts';
@@ -111,6 +110,13 @@ export const init: ServerInit = async () => {
 
 function isStaffRoute(routeId: string | null): boolean {
 	return routeId !== null && (routeId.startsWith('/(admin)/') || routeId.startsWith('/auth/'));
+}
+
+function signInPath({ url, locals }: Parameters<Handle>[0]['event']): string {
+	// Sign-in returns only to a path with a locale.
+	const path =
+		locals.pathLocale === null ? localizePath(url.pathname, locals.locale) : url.pathname;
+	return `/auth/sso/login?returnTo=${encodeURIComponent(path + url.search)}`;
 }
 
 /** Redirects a page: an error thrown in `handle` renders only the bare `src/error.html`. */
@@ -250,30 +256,52 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 		});
 	}
 
+	// By route: the router decodes `/en/admin/%72equests` before it matches.
+	const consoleRoute = event.route.id?.startsWith('/(admin)/') ? event.route.id : null;
+
 	// `__data.json` runs only the loads its mask names, so a request could skip the layout and its
 	// redirect.
-	if (!event.locals.staff && event.route.id?.startsWith('/(admin)/') && event.isDataRequest) {
-		const returnTo = encodeURIComponent(event.url.pathname + event.url.search);
+	if (!event.locals.staff && consoleRoute && event.isDataRequest) {
 		return Response.json(
-			{ type: 'redirect', location: `/auth/sso/login?returnTo=${returnTo}` },
+			{ type: 'redirect', location: signInPath(event) },
 			{ headers: { 'cache-control': 'no-store' } }
 		);
 	}
 
-	// By route: the router decodes `/en/admin/%72equests` before it matches. Sign-in returns to
-	// `/admin`.
-	if (event.locals.staff?.role === 'contributor' && event.route.id?.startsWith('/(admin)/')) {
+	if (consoleRoute) {
+		const asJson = event.isDataRequest || acceptsJson(event.request);
+		if (!Object.hasOwn(CONSOLE_ROUTES, consoleRoute)) {
+			console.error(
+				JSON.stringify({
+					level: 'error',
+					scope: 'console',
+					route: consoleRoute,
+					message: 'refused: this route has no entry in CONSOLE_ROUTES'
+				})
+			);
+			return staticErrorResponse(403, 'This address is not open to any role.', asJson);
+		}
+
+		const { staff } = event.locals;
+		if (!staff) {
+			// Returning from sign-in to an endpoint would start a download nobody asked for.
+			if (CONSOLE_ENDPOINTS.has(consoleRoute)) {
+				return staticErrorResponse(403, 'Sign in to the console to open this address.', asJson);
+			}
+			redirect(303, signInPath(event));
+		}
+
 		const method = event.request.method;
-		if (event.route.id === '/(admin)/admin' && (method === 'GET' || method === 'HEAD')) {
+		if (
+			staff.role === 'contributor' &&
+			consoleRoute === '/(admin)/admin' &&
+			(method === 'GET' || method === 'HEAD')
+		) {
 			redirect(303, localizePath('/admin/library', event.locals.locale));
 		}
-		if (!contributorMayReach(event.route.id)) {
-			refuseRole(event, 'This page is not open to contributors.');
+		if (!roleReaches(staff.role, consoleRoute)) {
+			refuseRole(event, 'Your role does not include this page.');
 		}
-	}
-
-	if (event.locals.staff?.role === 'approver' && !approverMayReach(event.route.id)) {
-		refuseRole(event, 'This page is restricted to administrators.');
 	}
 
 	event.locals.requester = null;
