@@ -1376,7 +1376,7 @@
 	"admin_answer_state_thin": "kurze Antwort",
 	"admin_answer_state_long": "lange Antwort",
 	"admin_attention_mail_title": "Nicht zugestellte E-Mails",
-	"admin_attention_mail_hint": "E-Mails, die der Server nicht angenommen hat, die neuesten zuerst. Bei einer vorübergehenden Störung wird der Versand bis zu sieben Tage lang wiederholt. Eine aufgegebene E-Mail steht sieben Tage hier oder bis sie erneut verschickt wird. Ein Bestätigungs- oder Anmeldelink lässt sich nicht erneut verschicken: Die Person fordert einen neuen an.",
+	"admin_attention_mail_hint": "E-Mails, die nicht verschickt werden konnten, die neuesten zuerst. Kann ein neuer Versuch helfen, wird der Versand bis zu sieben Tage lang wiederholt. Eine aufgegebene E-Mail steht sieben Tage hier oder bis Sie sie erneut senden. Das geht nicht bei einem Bestätigungs- oder Anmeldelink, den die Person neu anfordert, bei einer Rückfrage, die Sie in der Anfrage neu stellen, und wenn die Adresse gelöscht ist oder der Inhalt nicht mehr zutrifft.",
 	"admin_attention_mail_column": "E-Mail",
 	"admin_attention_mail_state": "Status",
 	"admin_attention_mail_queued": "Eingereiht",

@@ -35,6 +35,4 @@ const REASONS: Record<MailErrorReason, () => string> = {
 
 export const mailName = (template: MailTemplate): string => NAMES[template]();
 
-export function mailFailure(reason: MailErrorReason, codes: string | null): string {
-	return codes === null ? REASONS[reason]() : `${REASONS[reason]()} (${codes})`;
-}
+export const mailFailure = (reason: MailErrorReason): string => REASONS[reason]();

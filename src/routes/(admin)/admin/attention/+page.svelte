@@ -108,7 +108,7 @@
 			{#snippet cell(row, key)}
 				{#if key === 'mail'}
 					<span class="font-medium">{mailName(row.template)}</span>
-					<span class="block text-sm break-all text-ink-muted">
+					<span class="block text-sm wrap-anywhere text-ink-muted">
 						{row.to || m.admin_attention_mail_erased()}
 					</span>
 				{:else if key === 'state'}
@@ -117,9 +117,12 @@
 							? m.admin_attention_mail_failed()
 							: m.admin_attention_mail_retrying()}
 					</Badge>
-					<span class="block text-sm text-ink-muted">{mailFailure(row.reason, row.codes)}</span>
+					<span class="block text-sm text-ink-muted">
+						{mailFailure(row.reason)}
+						{#if row.codes}<span class="whitespace-nowrap">({row.codes})</span>{/if}
+					</span>
 				{:else if key === 'queued'}
-					<span class="tabular">{formatDay(row.queuedAt, data.locale)}</span>
+					<span class="tabular whitespace-nowrap">{formatDay(row.queuedAt, data.locale)}</span>
 				{/if}
 			{/snippet}
 		</DataTable>
