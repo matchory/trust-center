@@ -18,7 +18,7 @@ import {
 	documentTranslation
 } from '../db/schema';
 import { controlGroups } from './categories';
-import { publishedDocument } from './documents';
+import { publicDocument } from './documents';
 import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
 export interface PublicControlEvidence {
@@ -102,13 +102,7 @@ export async function listPublicControlGroups(
 			.from(controlEvidence)
 			.innerJoin(document, eq(controlEvidence.documentId, document.id))
 			.innerJoin(documentTranslation, eq(documentTranslation.documentId, document.id))
-			.where(
-				and(
-					inArray(controlEvidence.controlId, controlIds),
-					eq(document.tier, 'public'),
-					publishedDocument()
-				)
-			)
+			.where(and(inArray(controlEvidence.controlId, controlIds), publicDocument()))
 	]);
 
 	const rowsByGroup = groupByKey(rows, (row) => row.groupId);

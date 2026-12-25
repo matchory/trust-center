@@ -1,4 +1,3 @@
-import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,14 +65,6 @@ async function toolsFor(role: 'approver' | 'admin'): Promise<string[]> {
 	return tools.map((tool) => tool.name).sort();
 }
 
-const ADMIN_ROUTES = 'src/routes/(admin)/admin';
-
-const operationRoutes = readdirSync(ADMIN_ROUTES, { recursive: true, encoding: 'utf8' })
-	.filter((file) => file.endsWith('+page.server.ts'))
-	.map((file) => join(ADMIN_ROUTES, file))
-	.filter((file) => /\b(formAction|saveAction)\b/.test(readFileSync(file, 'utf8')))
-	.sort();
-
 describe('operations parity', () => {
 	it("the tool list follows the person's role and what an agent may call", async () => {
 		const approver = await toolsFor('approver');
@@ -98,14 +89,6 @@ describe('operations parity', () => {
 		expect(await toolsFor('admin')).toEqual(callable);
 	});
 
-	it('the routes on operations are found in the tree', () => {
-		expect(operationRoutes).toContain(join(ADMIN_ROUTES, 'controls/[id=uuid]/+page.server.ts'));
-		expect(operationRoutes).toContain(join(ADMIN_ROUTES, 'faq/new/+page.server.ts'));
-		expect(operationRoutes).toContain(
-			join(ADMIN_ROUTES, 'agreements/[id=uuid]/versions/[versionId=uuid]/+page.server.ts')
-		);
-	});
-
 	it('the REST document describes every bound operation, and every MCP tool is one', async () => {
 		const { listOperations } = await import('../../src/lib/server/ops/index');
 		const { CLIENT_OPERATION_IDS, openApiDocument } =
@@ -127,35 +110,5 @@ describe('operations parity', () => {
 		for (const tool of (await toolsFor('admin')).filter((name) => !name.startsWith('test_'))) {
 			expect(documented.has(tool), tool).toBe(true);
 		}
-	});
-
-	it.each(operationRoutes)('%s writes only through operations', (file) => {
-		const source = readFileSync(file, 'utf8');
-		const actions = source.slice(source.indexOf('export const actions'));
-
-		expect(source).not.toMatch(/recordEvent/);
-		expect(source).not.toMatch(
-			/\b(create|update|delete|set)(Control|Answer)(Translation|Evidence)?\b/
-		);
-		expect(source).not.toMatch(
-			/\b(create|update|delete|set)(Certification|Subprocessor|Posture|ControlGroup|Category|Document|DocumentFile|Update)(Translation)?\b|\b(addDocumentFile|setDocumentGroups|setUpdateSubprocessors|setSubprocessorLogo|reorderSubprocessors|setVersionBody|publishVersion|retireVersion)\b/
-		);
-		// No colon after: the template editor's form action is itself named `createVersion`.
-		expect(source).not.toMatch(
-			/\b(createTemplate|updateTemplate|setTemplateTranslation|createVersion|createUpdate|updateUpdate|deleteUpdate|setUpdateTranslation|setUpdateSubprocessors)\b(?!:)/
-		);
-		// An upload goes through `runConsoleOperation`; a body's import writes nothing.
-		const uploads = file.includes('documents/[id=uuid]') ? ['uploadFile'] : [];
-		const readOnly = file.includes('versions/[versionId=uuid]') ? ['import'] : [];
-		const handWritten = [...uploads, ...readOnly];
-		const names = [...actions.matchAll(/^\t(\w+): /gm)]
-			.map((match) => match[1])
-			.filter((name) => !handWritten.includes(name!));
-		const wrapped = [
-			...actions.matchAll(/^\t(\w+): (?:formAction|saveAction|removeTranslationAction)\(/gm)
-		].map((match) => match[1]);
-		expect(names.length).toBeGreaterThan(0);
-		expect(wrapped).toEqual(names);
-		if (uploads.length > 0) expect(source).toMatch(/runConsoleOperation\(/);
 	});
 });

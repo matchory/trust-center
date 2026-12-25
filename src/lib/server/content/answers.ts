@@ -50,13 +50,17 @@ export interface PublicAnswerGroup {
 	answers: PublicAnswer[];
 }
 
+export function publishedAnswer() {
+	return eq(answer.published, true);
+}
+
 export function publicAnswer() {
-	return and(eq(answer.published, true), eq(answer.tier, 'public'));
+	return and(publishedAnswer(), eq(answer.tier, 'public'));
 }
 
 /** `tiers` are the ones a grant opened: nothing else may decide them. */
 export function restrictedAnswer(tiers: readonly GatedTier[]) {
-	return and(eq(answer.published, true), inArray(answer.tier, [...tiers]));
+	return and(publishedAnswer(), inArray(answer.tier, [...tiers]));
 }
 
 interface AnswerLocales {
