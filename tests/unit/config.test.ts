@@ -552,3 +552,21 @@ describe('PROTOCOL_HEADER', () => {
 		);
 	});
 });
+
+describe.each([
+	['RUN_MIGRATIONS', 'runMigrations'],
+	['RUN_JOBS', 'runJobs']
+] as const)('%s', (name, key) => {
+	it('is on unless it is false', () => {
+		expect(parseConfig(valid, COMPILED)[key]).toBe(true);
+		expect(parseConfig({ ...valid, [name]: '' }, COMPILED)[key]).toBe(true);
+		expect(parseConfig({ ...valid, [name]: 'true' }, COMPILED)[key]).toBe(true);
+		expect(parseConfig({ ...valid, [name]: 'false' }, COMPILED)[key]).toBe(false);
+	});
+
+	it.each(['False', '0', 'no'])('refuses %j, which would leave it on', (value) => {
+		expect(() => parseConfig({ ...valid, [name]: value }, COMPILED)).toThrowError(
+			new RegExp(`${name}: `)
+		);
+	});
+});

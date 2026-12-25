@@ -82,8 +82,8 @@ refusal is recorded in the audit log.
 | `OIDC_USERNAME_CLAIM` | no | `preferred_username` | Claim holding the sign-in name that SCIM's `userName` is matched against. Stored at every sign-in, so SCIM can reach someone who signed in before it was set up, though not a session from before the upgrade that added SCIM — see §15. |
 | `OIDC_SCOPES` | no | `openid email profile` | Scopes requested at sign-in, space-separated. Must include `openid`. Add `groups` for issuers that release group memberships only under that scope, such as Authentik and Dex; Entra ID refuses it. |
 | `SESSION_TTL_HOURS` | no | `12` | Hours a staff session stays valid before requiring a fresh login. |
-| `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. |
-| `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. |
+| `RUN_MIGRATIONS` | no | `true` | Whether the server applies migrations at start. Set to `false` when running more than one replica — see §7. Anything but `true` or `false` refuses to boot. |
+| `RUN_JOBS` | no | `true` | Whether the server runs background jobs — see §7a. Anything but `true` or `false` refuses to boot. |
 | `SMTP_URL` | for mail | — | e.g. `smtp://user:pass@host:587`. Unset means queued mail is never sent. |
 | `MAIL_FROM` | for mail | `trust-center@localhost` | Envelope sender for every message. |
 | `MAIL_RETENTION_DAYS` | no | `90` | After this many days a delivered or failed notification is deleted, with its address and payload. |
@@ -143,8 +143,8 @@ reads the secret from that file, so its value never appears in the
 environment. One trailing newline is dropped. Setting both `NAME` and
 `NAME_FILE` refuses to boot, and so does a file that cannot be read. The
 exceptions are the settings `adapter-node` reads itself (`PORT`,
-`BODY_SIZE_LIMIT`, `ADDRESS_HEADER`, `XFF_DEPTH`, `ORIGIN`, `PROTOCOL_HEADER`)
-and `RUN_MIGRATIONS` and `RUN_JOBS` (§7, §7a). None of those is a secret.
+`BODY_SIZE_LIMIT`, `ADDRESS_HEADER`, `XFF_DEPTH`, `ORIGIN`,
+`PROTOCOL_HEADER`). None of those is a secret.
 
 **HTTPS is required.** Session cookies use the `__Host-` and `__Secure-`
 prefixes, which browsers only accept over HTTPS. Reaching the application over

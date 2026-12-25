@@ -54,10 +54,12 @@ function parseAllowListOrIssue(raw: string, ctx: z.RefinementCtx): AllowEntry[] 
 }
 
 /** An enum, so `EVENT_EGRESS_ENABLED=1` refuses to boot instead of reading as off. */
-const booleanFlag = z.preprocess(
-	(value) => (value === '' || value === undefined ? 'false' : value),
-	z.enum(['true', 'false']).transform((value) => value === 'true')
-);
+const flag = (unset: 'true' | 'false') =>
+	z.preprocess(
+		(value) => (value === '' || value === undefined ? unset : value),
+		z.enum(['true', 'false']).transform((value) => value === 'true')
+	);
+const booleanFlag = flag('false');
 
 /** Split on the first `=` only: a bearer token can contain more. */
 function otlpHeaderEntries(raw: string): [string, string][] {
@@ -96,6 +98,8 @@ export interface AppConfig {
 	databaseUrl: string;
 	/** Connections in the request and job pool; the job locks hold one more of their own. */
 	databasePoolMax: number;
+	runMigrations: boolean;
+	runJobs: boolean;
 	baseUrl: string;
 	locales: readonly string[];
 	defaultLocale: string;
@@ -333,10 +337,9 @@ function buildSchema(compiledLocales: readonly string[]) {
 			API_ENABLED: booleanFlag,
 			SCIM_ENABLED: booleanFlag,
 			// On by default, unlike the switches above: it opens no path.
-			GOOGLE_FONTS_ENABLED: z.preprocess(
-				(value) => (value === '' || value === undefined ? 'true' : value),
-				z.enum(['true', 'false']).transform((value) => value === 'true')
-			),
+			GOOGLE_FONTS_ENABLED: flag('true'),
+			RUN_MIGRATIONS: flag('true'),
+			RUN_JOBS: flag('true'),
 			AGENT_SIGNIN_MAX_AGE_DAYS: blankAsUndefined(z.coerce.number().int().min(1).max(90)).default(
 				7
 			),
@@ -535,6 +538,8 @@ export function parseConfig(
 	return {
 		databaseUrl: parsed.DATABASE_URL,
 		databasePoolMax: parsed.DATABASE_POOL_MAX,
+		runMigrations: parsed.RUN_MIGRATIONS,
+		runJobs: parsed.RUN_JOBS,
 		baseUrl,
 		locales: parsed.LOCALES,
 		defaultLocale: parsed.DEFAULT_LOCALE,
