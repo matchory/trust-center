@@ -57,7 +57,7 @@ describe('JOBS', () => {
 
 		expect(job).toBeDefined();
 		expect(job?.everyMs).toBe(15_000);
-		// A hook of its own, so the HTTP phase is not inside runJob's transaction.
+		// A hook of its own, so the HTTP phase does not run under runJob's lock.
 		expect(job?.afterLock).toBeTypeOf('function');
 	});
 
