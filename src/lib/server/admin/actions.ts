@@ -40,6 +40,9 @@ export function invalidFail(
 	});
 }
 
+export const staleVersionFail = () =>
+	fail<AdminActionFailure>(409, { field: 'expectedVersion', message: 'stale' });
+
 /** Action names are permanent: the audit log is append-only. */
 export function translationAction(type: string): string {
 	return `${type}.translation.updated`;

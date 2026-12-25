@@ -623,7 +623,7 @@ describe('an answer is named by its question', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending?.description).toBe(`Publish the FAQ answer “${name}”`);
+		expect(pending?.description).toBe(`Publish the FAQ answer “${name}” in the request tier`);
 	});
 
 	it('publishing a public-tier answer says it opens it to every visitor', async () => {

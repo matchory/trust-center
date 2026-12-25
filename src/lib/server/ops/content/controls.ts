@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { CONTROL_STATUSES, isShownControlStatus, type ControlStatus } from '../../../content-types';
 import { resolveMetaAction, translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { getConfig } from '../../config';
 import {
 	createControl,
 	deleteControl,
@@ -194,11 +195,39 @@ export const createControlOp = defineOperation({
 	}
 });
 
+const groupNames = (db: Db, groupId: string) =>
+	namesOf(db, controlGroupTranslation.groupId, controlGroupTranslation.name, groupId);
+
+/**
+ * The group before the control, as `controls.reorder` locks them. The key share holds off a removal
+ * of the group's name, and is taken here because a publish without a move takes none of its own.
+ */
+async function lockForUpdate(
+	db: Db,
+	input: { id: string; expectedUpdatedAt: string; groupId: string; published: boolean }
+) {
+	const [group] = await db
+		.select({ id: controlGroup.id })
+		.from(controlGroup)
+		.where(eq(controlGroup.id, input.groupId))
+		.for('key share');
+	const row = await lockCurrent(db, control, input.id, input.expectedUpdatedAt);
+	const arriving = input.published && !(row.published && row.groupId === input.groupId);
+	const { defaultLocale } = getConfig();
+	if (group && arriving && !(defaultLocale in (await groupNames(db, group.id)))) {
+		throw new OpError('precondition', {
+			field: 'groupId',
+			detail: `the group has no name in the default locale (${defaultLocale}), without which the portal cannot show its controls; give it one with control_groups.update first`
+		});
+	}
+	return row;
+}
+
 export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	title: 'Update control',
 	summary:
-		"Change a control's slug, group, status, published flag, evidence (the complete set of document ids), owner (the staff member reminded when its review is due, null for nobody) and review interval in days (null for no regular review). One moved to another group goes last there; the order is controls.reorder's. Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one but its owner and review interval waits.",
+		"Change a control's slug, group, status, published flag, evidence (the complete set of document ids), owner (the staff member reminded when its review is due, null for nobody) and review interval in days (null for no regular review). One moved to another group goes last there; the order is controls.reorder's. A published control needs a group with a name in the default locale: publishing one in a group without it, or moving a published one there, is refused. Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -221,19 +250,7 @@ export const updateControlOp = defineOperation({
 	output: controlAdmin,
 	// A status crossing `shownControl`'s line shows or withdraws the control as the flag does.
 	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({
-				slug: control.slug,
-				groupId: control.groupId,
-				status: control.status,
-				published: control.published,
-				ownerStaffId: control.ownerStaffId,
-				reviewIntervalDays: control.reviewIntervalDays,
-				updatedAt: control.updatedAt
-			})
-			.from(control)
-			.where(eq(control.id, input.id));
-		if (!row) return null;
+		const row = await lockForUpdate(ctx.db, input);
 		const evidence = await ctx.db
 			.select({ documentId: controlEvidence.documentId })
 			.from(controlEvidence)
@@ -246,7 +263,6 @@ export const updateControlOp = defineOperation({
 		};
 	},
 	agent: (input, current) => {
-		if (!current) return 'allowed';
 		const publishing = input.published !== current.published;
 		const crossing =
 			current.published &&
@@ -272,11 +288,11 @@ export const updateControlOp = defineOperation({
 	},
 	review: {
 		type: 'controls',
-		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
+		when: (input, current) => current.published && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
-		const label = current?.label ?? input.slug;
-		if (!current || input.published !== current.published) {
+		const { label } = current;
+		if (input.published !== current.published) {
 			return (input.published ? m.pending_publish : m.pending_withdraw)(
 				{ item: m.pending_item_control({ label }, { locale }) },
 				{ locale }
@@ -297,7 +313,7 @@ export const updateControlOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, control, input.id, input.expectedUpdatedAt);
+		await lockForUpdate(ctx.db, input);
 		const { id, evidence } = input;
 		const meta = {
 			slug: input.slug,
@@ -445,12 +461,7 @@ export const reorderControlsOp = defineOperation({
 		const group = await lockGroup(ctx.db, input.groupId);
 		if (!group) return null;
 		const rows = await members(ctx.db, input.groupId);
-		const names = await namesOf(
-			ctx.db,
-			controlGroupTranslation.groupId,
-			controlGroupTranslation.name,
-			input.groupId
-		);
+		const names = await groupNames(ctx.db, input.groupId);
 		return {
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
@@ -480,12 +491,7 @@ export const reorderControlsOp = defineOperation({
 		requireOrder(input, order, EVERY_CONTROL);
 		if (!sameOrder(input.ids, order)) {
 			await reorderControls(ctx.db, input.groupId, input.ids);
-			const names = await namesOf(
-				ctx.db,
-				controlGroupTranslation.groupId,
-				controlGroupTranslation.name,
-				input.groupId
-			);
+			const names = await groupNames(ctx.db, input.groupId);
 			await recordEvent(ctx.db, {
 				action: 'control.reordered',
 				actor: actorToAudit(ctx.actor),

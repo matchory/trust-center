@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { deleteRule } from '../../src/lib/server/access/rules';
+import { deleteRule, getRule } from '../../src/lib/server/access/rules';
 import { requestTimeline } from '../../src/lib/server/access/timeline';
 import { recordEvent } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -106,7 +106,7 @@ it('names the rule that decided, and says why one that matched still left it to 
 		blockedBy: 'tier'
 	});
 
-	await deleteRule(db, ruleId, BY);
+	await deleteRule(db, ruleId, (await getRule(db, ruleId))!.version, BY);
 	rules.splice(rules.indexOf(ruleId), 1);
 
 	expect((await requestTimeline(db, approved.requestId)).at(-1)?.rule).toEqual({ pattern: null });

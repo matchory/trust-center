@@ -2781,15 +2781,18 @@ library and report gaps, and no other tool is offered to it.
     then get another language's text, or none.
 
   A request to publish or withdraw, to change a document's tier or groups, or
-  to date or re-kind an update, must change nothing else, so what the
-  person confirms is exactly what it says. Publishing or retiring an agreement
+  to date or re-kind an update, must change nothing else. A request to publish
+  a document or an answer names its tier, and one that publishes a document in
+  a restricted tier, or moves it there, names its access groups too: an agent
+  may have set them before, without confirmation. Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
   refused or change nothing (a version already published, already retired, a
   draft being retired, or one that does not exist) is answered at once. The
   text of a draft is the agent's to write; a published version's text cannot
   change at all. A request is confirmed against the record
   as it was when the agent asked: if the record changed since, or a file was
-  added to or deleted from the document, confirming it fails and nothing is
+  added to or deleted from the document, or one of its access groups was
+  deleted, confirming it fails and nothing is
   done. One connection may leave 50 requests waiting; a further one
   is refused until some are decided.
 - **An admin can make more wait.** Under **Review agent changes** on the Agents
@@ -2820,7 +2823,8 @@ library and report gaps, and no other tool is offered to it.
   so does a control group while it holds published controls: the portal shows
   a group only under a name in the reader's language or the default one. Where
   no name in the default language is stored, the others stay until there is
-  one. A
+  one. For the same reason a control is refused when it would be published in a
+  group with no name in the default language, or moved there while published. A
   draft agreement version's text in one language is removed with
   `agreements.delete_body`; a published version's text stays as it is.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute

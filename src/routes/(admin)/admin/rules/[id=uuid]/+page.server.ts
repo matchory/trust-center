@@ -8,7 +8,7 @@ import {
 	updateRule
 } from '#lib/server/access/rules.ts';
 import { listLabels } from '#lib/server/access/labels.ts';
-import { invalidFail } from '#lib/server/admin/actions.ts';
+import { invalidFail, staleVersionFail } from '#lib/server/admin/actions.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
@@ -21,21 +21,26 @@ export const load: PageServerLoad = async ({ params }) => {
 	return { rule, breadcrumb: rule.pattern, labels: await listLabels(db) };
 };
 
+const versionIn = (form: FormData) => String(form.get('expectedVersion') ?? '');
+
 export const actions: Actions = {
 	saveMeta: async (event) => {
-		const parsed = ruleSchema.safeParse(ruleFromForm(await readForm(event.request)));
+		const form = await readForm(event.request);
+		const parsed = ruleSchema.safeParse(ruleFromForm(form));
 		if (!parsed.success) return invalidFail(parsed.error, 'pattern');
 
-		if (!(await updateRule(getDb(), event.params.id, parsed.data, staffAct(event)))) {
-			error(404, 'Rule not found');
-		}
+		const { id } = event.params;
+		const outcome = await updateRule(getDb(), id, versionIn(form), parsed.data, staffAct(event));
+		if (outcome === 'missing') error(404, 'Rule not found');
+		if (outcome === 'stale') return staleVersionFail();
 		return { saved: true };
 	},
 
 	remove: async (event) => {
-		if (!(await deleteRule(getDb(), event.params.id, staffAct(event)))) {
-			error(404, 'Rule not found');
-		}
+		const version = versionIn(await readForm(event.request));
+		const outcome = await deleteRule(getDb(), event.params.id, version, staffAct(event));
+		if (outcome === 'missing') error(404, 'Rule not found');
+		if (outcome === 'stale') return staleVersionFail();
 		redirect(303, localizePath('/admin/rules', event.locals.locale));
 	}
 };

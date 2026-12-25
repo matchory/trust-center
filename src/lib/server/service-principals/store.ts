@@ -69,24 +69,27 @@ export async function updatePrincipal(
 	db: Db,
 	input: {
 		id: string;
+		expectedUpdatedAt: string;
 		name: string;
 		description: string;
 		scopes: Scope[];
 		labelIds: string[];
 		byStaffId: string;
 	}
-): Promise<boolean> {
+): Promise<'saved' | 'missing' | 'stale'> {
 	return db.transaction(async (tx) => {
 		const [current] = await tx
 			.select({
 				name: servicePrincipal.name,
 				description: servicePrincipal.description,
-				scopes: servicePrincipal.scopes
+				scopes: servicePrincipal.scopes,
+				updatedAt: servicePrincipal.updatedAt
 			})
 			.from(servicePrincipal)
 			.where(eq(servicePrincipal.id, input.id))
 			.for('update');
-		if (!current) return false;
+		if (!current) return 'missing';
+		if (current.updatedAt.toISOString() !== input.expectedUpdatedAt) return 'stale';
 
 		// The log is append-only, so a save that changes nothing writes no event.
 		const sameScopes =
@@ -102,7 +105,7 @@ export async function updatePrincipal(
 			sameScopes &&
 			sameLabels
 		) {
-			return true;
+			return 'saved';
 		}
 
 		await tx
@@ -132,7 +135,7 @@ export async function updatePrincipal(
 			}
 		});
 
-		return true;
+		return 'saved';
 	});
 }
 

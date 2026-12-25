@@ -1,8 +1,12 @@
-import { type AdminActionFailure } from '#lib/server/admin/actions.ts';
+import { staleVersionFail, type AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { fail } from '@sveltejs/kit';
 import { z } from 'zod';
 import { RESPONSE_TIME_DAYS, responseTimeSchema } from '#lib/server/access/portal-settings.ts';
-import { getAccessSettings, saveAccessSettings } from '#lib/server/access/settings.ts';
+import {
+	accessSettingsVersion,
+	getAccessSettings,
+	saveAccessSettings
+} from '#lib/server/access/settings.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { staffAct } from '#lib/server/http/client-ip.ts';
@@ -22,6 +26,7 @@ export const load: PageServerLoad = async () => {
 
 	return {
 		...settings,
+		version: accessSettingsVersion(settings),
 		envDefault: config.accessGrantDefaultDays,
 		acceptanceDueDaysEnvDefault: config.ndaAcceptanceDueDays,
 		templates,
@@ -63,8 +68,9 @@ export const actions: Actions = {
 		if (!parsedResponseTime.success)
 			return fail<AdminActionFailure>(400, { field: 'responseTimeDays' });
 
-		await saveAccessSettings(
+		const outcome = await saveAccessSettings(
 			getDb(),
+			String(form.get('expectedVersion') ?? ''),
 			{
 				grantDefaultDays: grantDefaultDays.data,
 				defaultTemplateId: parsedTemplateId.data,
@@ -77,6 +83,7 @@ export const actions: Actions = {
 			staffAct(event)
 		);
 
+		if (outcome === 'stale') return staleVersionFail();
 		return { saved: true };
 	}
 };
