@@ -2229,7 +2229,8 @@ deliberately, because "who tried to get in, and what did your directory say abou
 them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
-attempted.
+attempted, and `scim_user.deactivation_unmatched` the `userName` your identity
+provider sent.
 
 The callback is a URL anyone can call, so `staff.login_failed` is recorded only
 so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
@@ -2497,6 +2498,11 @@ To send one straight away, change an attribute the IdP maps for them.
 - The audit log records `staff.disabled`, with actor type `scim` (the secret your IdP presented) and
   `scim_deactivated` as the reason. A refused sign-in is a `staff.login.denied`
   with reason `scim_inactive`.
+- When it matches nobody, your IdP gets the same answer, and the log records
+  `scim_user.deactivation_unmatched` with the `userName` it sent. That is
+  expected for someone who never signed in here. For someone who has, their
+  access did not end: compare `userName` with what your IdP releases in
+  `OIDC_USERNAME_CLAIM`, as in *How a SCIM user is matched* above.
 
 A reactivation records `staff.enabled` and lets the person sign in again, with
 a fresh sign-in: no session from before the reactivation validates again,

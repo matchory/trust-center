@@ -68,6 +68,21 @@ describe('event egress', () => {
 		expect(outcome.model.data.reason).toBe('no_role');
 	});
 
+	it('withholds the sign-in name of an unmatched SCIM deactivation from an endpoint', async () => {
+		const marker = `egress-unmatched-${crypto.randomUUID()}`;
+		await recordEvent(db, {
+			action: 'scim_user.deactivation_unmatched',
+			actor: { type: 'system', id: null },
+			subjectId: marker,
+			meta: { userName: `${marker}@partner.example` }
+		});
+		const [row] = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, marker));
+
+		const outcome = await enrichEvent(db, row!, CONTEXT);
+		expect(outcome).toMatchObject({ kind: 'model', model: { data: {} } });
+		expect(JSON.stringify(outcome)).not.toContain('@partner.example');
+	});
+
 	it('withholds nothing from an action that declares no withheld key', async () => {
 		const marker = `egress-plain-${crypto.randomUUID()}`;
 		await recordEvent(db, {
