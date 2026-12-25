@@ -1618,14 +1618,22 @@ the appearance of verified fact.
 
 ### What a purge does to a delivery
 
-When you erase a requester (§10), any queued delivery about them is marked
-`skipped` and **nothing is sent** — not a payload with the name blanked out.
+When you erase a requester (§10), a queued delivery whose payload would name them
+is marked `skipped` and **nothing is sent** — not a payload with the name blanked
+out. Those are the events of their requests, grants, agreement acceptances and
+downloads that this subsystem looks the person up for.
 Blanks are the one shape a consumer cannot branch on: "a person with no name"
 and "a person who was erased" would be indistinguishable, and a CRM upserting
 on email would happily write the blank over the real record.
 
 `skipped` is a status rather than a deleted row, so the gap stays visible
 afterwards.
+
+An event without an enricher never carries a requester's name or address, and is still
+sent: `requester.signed_in`, for example, goes out with `"verified": false`, a
+`null` actor id and a `null` `subject`. An event about their request or grant
+keeps that id as its `subject`, and what `meta` says of it, the company's domain
+included (§10).
 
 ### The test send, and what its failures mean
 
@@ -2371,10 +2379,11 @@ validation schemas — and fails if a declaration and a call site disagree in
 either direction; the other fails if a withheld key is not also a declared one.
 Adding a field to a content editor's form does not publish it silently.
 
-Requesters were never nameable through the API and still are not: requester
-personal data appears in the audit log only in the three columns above, which are
-the ones the API does not select, and that is an invariant the schema is built
-around rather than a habit.
+No response names a requester, or gives an address of theirs. The audit log holds
+a requester's personal data in four columns only: the three above, which the API
+does not select, and `subject_id`, which it serves as `subjectId`. On an event
+about a requester or their agreement acceptance that is a random id standing for
+the person, until an erasure clears it.
 
 ### What read evidence lets you claim, and what it does not
 

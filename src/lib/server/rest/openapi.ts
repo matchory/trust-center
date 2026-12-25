@@ -194,7 +194,8 @@ const CLIENT_PATHS: Record<string, Record<string, unknown>> = {
 		get: {
 			operationId: 'activity.read',
 			summary: 'Read the activity feed',
-			description: 'Audit events, oldest first, without personal data. API clients only.',
+			description:
+				'Audit events, oldest first, without names, addresses or who caused them. API clients only.',
 			security: [{ oauth: ['activity:read'] }, { bearer: [] }],
 			parameters: [
 				query('cursor', 'string', 'Where the last page ended, as that page gave it.'),
