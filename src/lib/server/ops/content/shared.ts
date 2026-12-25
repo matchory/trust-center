@@ -434,6 +434,18 @@ function sameValue(a: unknown, b: unknown): boolean {
 	return a === b;
 }
 
+/** `Apart` names what the caller handles on its own. */
+export type SettingOf<I, Apart extends keyof I = never> = Exclude<
+	keyof I,
+	'id' | 'expectedUpdatedAt' | Apart
+>;
+
+export const changedAmong = <I extends object, C extends object, K extends keyof I & keyof C>(
+	fields: Record<K, unknown>,
+	input: I,
+	current: C
+): K[] => (Object.keys(fields) as K[]).filter((key) => !sameValue(input[key], current[key]));
+
 /** Whether a save would leave every one of these settings as the row has it. */
 export const keepsAll = <C extends object>(values: { [K in keyof C]?: C[K] }, row: C): boolean =>
 	(Object.keys(values) as (keyof C)[]).every((key) => sameValue(values[key], row[key]));
