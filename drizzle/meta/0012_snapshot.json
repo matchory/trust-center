@@ -1,5 +1,5 @@
 {
-  "id": "d45816f3-3597-4698-9d4d-7b868c3355db",
+  "id": "50e0c0a6-d652-4ef5-8fc5-b9690178ee08",
   "prevId": "64461d54-5b7f-406a-aa1c-4e3e172ad47c",
   "version": "7",
   "dialect": "postgresql",
@@ -5113,6 +5113,22 @@
           "method": "btree",
           "with": {}
         },
+        "outbound_email_failed_idx": {
+          "name": "outbound_email_failed_idx",
+          "columns": [
+            {
+              "expression": "next_attempt_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"outbound_email\".\"status\" = 'failed'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "outbound_email_to_idx": {
           "name": "outbound_email_to_idx",
           "columns": [
@@ -6095,23 +6111,17 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "url": {
           "name": "url",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "channel_id": {
-          "name": "channel_id",
+        "format": {
+          "name": "format",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "secret_version": {
           "name": "secret_version",
@@ -6140,14 +6150,8 @@
           "notNull": true,
           "default": "0"
         },
-        "failing_since": {
-          "name": "failing_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_failure_at": {
-          "name": "last_failure_at",
+        "last_success_at": {
+          "name": "last_success_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -6178,13 +6182,9 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "event_endpoint_kind_check": {
-          "name": "event_endpoint_kind_check",
-          "value": "\"event_endpoint\".\"kind\" IN ('webhook', 'slack', 'teams')"
-        },
-        "event_endpoint_address_check": {
-          "name": "event_endpoint_address_check",
-          "value": "(\"event_endpoint\".\"kind\" = 'webhook') = (\"event_endpoint\".\"url\" IS NOT NULL)\n\t\t\tAND (\"event_endpoint\".\"kind\" = 'webhook') = (\"event_endpoint\".\"channel_id\" IS NULL)"
+        "event_endpoint_format_check": {
+          "name": "event_endpoint_format_check",
+          "value": "\"event_endpoint\".\"format\" IN ('generic', 'teams')"
         },
         "event_endpoint_disabled_check": {
           "name": "event_endpoint_disabled_check",

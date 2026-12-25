@@ -1,21 +1,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-	CONSOLE_ENDPOINTS,
-	CONSOLE_ROUTES,
-	roleReaches
-} from '../../src/lib/server/auth/console-routes';
+import { CONSOLE_ROUTES, roleReaches } from '../../src/lib/server/auth/console-routes';
 import { ROLE_RANK, type StaffRole } from '../../src/lib/server/auth/roles';
 
 const ROUTES = 'src/routes/(admin)';
 
 const files = readdirSync(ROUTES, { recursive: true, encoding: 'utf8' });
 const routeIdOf = (file: string) => ['/(admin)', ...file.split(/[\\/]/).slice(0, -1)].join('/');
-const idsOf = (name: RegExp) =>
-	[...new Set(files.filter((file) => name.test(file)).map(routeIdOf))].sort();
-
-const pages = idsOf(/(^|[\\/])\+page(@[^\\/]*)?\.(svelte|ts|js|server\.ts|server\.js)$/);
-const endpoints = idsOf(/(^|[\\/])\+server\.(ts|js)$/);
 
 interface Operation {
 	name: string;
@@ -46,17 +37,6 @@ async function operationsOf(file: string): Promise<Operation[]> {
 }
 
 describe('CONSOLE_ROUTES', () => {
-	it('names every console route, and none that does not exist', () => {
-		expect(pages.length).toBeGreaterThan(50);
-		expect(Object.keys(CONSOLE_ROUTES).sort()).toEqual(
-			[...new Set([...pages, ...endpoints])].sort()
-		);
-	});
-
-	it('knows which of them are endpoints and not pages', () => {
-		expect([...CONSOLE_ENDPOINTS].sort()).toEqual(endpoints.filter((id) => !pages.includes(id)));
-	});
-
 	it('opens exactly these to a contributor', () => {
 		const open = Object.keys(CONSOLE_ROUTES).filter((id) => roleReaches('contributor', id));
 		expect(open.sort()).toEqual([
@@ -81,7 +61,8 @@ describe('CONSOLE_ROUTES', () => {
 		expect(strictest.get('/(admin)/admin/controls/[id=uuid]')).toBe('approver');
 		expect(strictest.get('/(admin)/admin/agreements/[id=uuid]')).toBe('admin');
 		expect(strictest.get('/(admin)/admin/insights/export/[metric]')).toBe('approver');
-		for (const [id, role] of strictest) expect.soft(CONSOLE_ROUTES[id], id).toBe(role);
+		const lowest = new Map<string, StaffRole>(Object.entries(CONSOLE_ROUTES));
+		for (const [id, role] of strictest) expect.soft(lowest.get(id), id).toBe(role);
 	});
 });
 

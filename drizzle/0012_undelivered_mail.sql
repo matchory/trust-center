@@ -1,0 +1,1 @@
+CREATE INDEX "outbound_email_failed_idx" ON "outbound_email" USING btree ("next_attempt_at") WHERE "outbound_email"."status" = 'failed';

@@ -28,6 +28,7 @@ const lost = sql`(
 const retrying = sql`(
 	${outboundEmail.status} = 'pending' AND ${outboundEmail.attempts} >= ${RETRYING_FROM}
 )`;
+const undelivered = sql`${lost} OR ${retrying}`;
 
 export async function countUndelivered(db: Db): Promise<{ failed: number; retrying: number }> {
 	const [row] = await db
@@ -35,7 +36,8 @@ export async function countUndelivered(db: Db): Promise<{ failed: number; retryi
 			failed: sql<number>`count(*) FILTER (WHERE ${lost})::int`,
 			retrying: sql<number>`count(*) FILTER (WHERE ${retrying})::int`
 		})
-		.from(outboundEmail);
+		.from(outboundEmail)
+		.where(undelivered);
 	return row!;
 }
 
@@ -92,7 +94,7 @@ export async function listUndelivered(db: Db): Promise<UndeliveredMail[]> {
 	const rows = await db
 		.select(columns)
 		.from(outboundEmail)
-		.where(sql`${lost} OR ${retrying}`)
+		.where(undelivered)
 		.orderBy(desc(outboundEmail.createdAt), outboundEmail.id)
 		.limit(LIST_LIMIT);
 

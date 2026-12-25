@@ -1,10 +1,14 @@
+import type { EndpointRouteId, PageRouteId, RouteId } from '$app/types';
 import { ROLE_RANK, type StaffRole } from './roles';
+
+type ConsoleRoute = Extract<RouteId, `/(admin)/${string}`>;
+type ConsoleEndpoint = Exclude<ConsoleRoute & EndpointRouteId, PageRouteId>;
 
 /**
  * The lowest role that reaches each console route, by exact route id. The hook refuses a route with
  * no entry to everyone.
  */
-export const CONSOLE_ROUTES: Readonly<Record<string, StaffRole>> = {
+export const CONSOLE_ROUTES: Readonly<Record<ConsoleRoute, StaffRole>> = {
 	'/(admin)/admin': 'approver',
 	'/(admin)/admin/_states': 'admin',
 	'/(admin)/admin/agents': 'contributor',
@@ -85,18 +89,24 @@ export const CONSOLE_ROUTES: Readonly<Record<string, StaffRole>> = {
 };
 
 /** The routes with a `+server.ts` and no page: without a session they are refused, not redirected. */
-export const CONSOLE_ENDPOINTS: ReadonlySet<string> = new Set([
-	'/(admin)/admin/audit/export',
-	'/(admin)/admin/companies/[domain]/report',
-	'/(admin)/admin/documents/[id=uuid]/files/[fileId=uuid]/thumbnail',
-	'/(admin)/admin/grants/new/invitees',
-	'/(admin)/admin/insights/export/[metric]',
-	'/(admin)/admin/requests/export',
-	'/(admin)/admin/subprocessors/logo',
-	'/(admin)/admin/theme'
-]);
+export const CONSOLE_ENDPOINTS: ReadonlySet<string> = new Set(
+	Object.keys({
+		'/(admin)/admin/audit/export': true,
+		'/(admin)/admin/companies/[domain]/report': true,
+		'/(admin)/admin/documents/[id=uuid]/files/[fileId=uuid]/thumbnail': true,
+		'/(admin)/admin/grants/new/invitees': true,
+		'/(admin)/admin/insights/export/[metric]': true,
+		'/(admin)/admin/requests/export': true,
+		'/(admin)/admin/subprocessors/logo': true,
+		'/(admin)/admin/theme': true
+	} satisfies Record<ConsoleEndpoint, true>)
+);
+
+/** Asked at run time too: the compiler has not seen what is deployed. */
+export function isConsoleRoute(routeId: string): routeId is ConsoleRoute {
+	return Object.hasOwn(CONSOLE_ROUTES, routeId);
+}
 
 export function roleReaches(role: StaffRole, routeId: string): boolean {
-	const lowest = CONSOLE_ROUTES[routeId];
-	return lowest !== undefined && ROLE_RANK[role] >= ROLE_RANK[lowest];
+	return isConsoleRoute(routeId) && ROLE_RANK[role] >= ROLE_RANK[CONSOLE_ROUTES[routeId]];
 }

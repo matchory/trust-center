@@ -86,6 +86,6 @@ describe('agentRefused', () => {
 	});
 
 	it('leaves other paths alone', () => {
-		expect(agentRefused('/api/v1/activity', '/api/v1/activity', neither)).toBe(false);
+		expect(agentRefused('/api/v1/activity', null, neither)).toBe(false);
 	});
 });

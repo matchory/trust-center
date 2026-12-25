@@ -196,7 +196,7 @@ Each of these was found the expensive way. They are here rather than in a phase 
 - An id that arrives in a form field rather than the path (`categories`, `controls/groups`) is still parsed with `z.string().uuid()` before it reaches a query.
 - **`DataTable` composes its test ids as `{testIdPrefix}-{row.id}` with no `-row-` segment.** For a `label-row-<key>` contract the prop is `testIdPrefix="label-row"`. Check what a shared component _emits_, not what the call site intends — an attribute assembled from props is the one nobody verifies.
 - A `DataTable` row's `id` is a display key, not necessarily a uuid. The labels page maps `id` to the label key for the test-id contract and carries the real uuid as `recordId` for the delete form, which is what the route's `z.string().uuid()` needs. Both halves move together.
-- **A form whose result is a one-shot secret is a plain native POST, never `use:enhance`** (an API client's `?/addSecret`, the SCIM `?/createSecret`). Landing on `…?/addSecret` is load-bearing: the link to the clean path is then a **real navigation**, and is what dismisses the reveal. Enhanced, the page's URL is already the clean one, so that link points at the page already showing and cannot be relied on to dismiss it.
+- **A form whose result is a one-shot secret is a plain native POST, never `use:enhance`** (an API client's `?/addSecret`, the SCIM `?/createSecret`). It works without JavaScript, and the answer has an address of its own (`…?/addSecret`), so the link to the clean path is an ordinary navigation that drops the secret from the page.
 
 **Access rules and facts**
 
