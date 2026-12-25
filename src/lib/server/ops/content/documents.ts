@@ -2,7 +2,7 @@ import { m } from '#lib/paraglide/messages.js';
 import type { Locale } from '../sentences';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { DOCUMENT_STATUSES, DOCUMENT_TIERS } from '../../../content-types';
+import { DOCUMENT_STATUSES, DOCUMENT_TIERS, type DocumentTier } from '../../../content-types';
 import { translationAction } from '../../admin/actions';
 import { documentGroupIds, setDocumentGroups } from '../../access/groups';
 import { recordEvent } from '../../audit';
@@ -73,6 +73,7 @@ import {
 	withIsoUpdatedAt,
 	listed,
 	tierChange,
+	publishInTier,
 	reviewInput,
 	reviewOutput,
 	reviewWords,
@@ -254,6 +255,37 @@ const updateInput = z.object({
 	...reviewInput
 });
 
+type NamedGroup = { slug: string; names: Record<string, string> };
+
+async function groupsNamed(db: Db, ids: readonly string[]): Promise<NamedGroup[]> {
+	if (ids.length === 0) return [];
+	const rows = await db
+		.select({
+			id: accessGroup.id,
+			slug: accessGroup.slug,
+			locale: accessGroupTranslation.locale,
+			name: accessGroupTranslation.name
+		})
+		.from(accessGroup)
+		.leftJoin(accessGroupTranslation, eq(accessGroupTranslation.groupId, accessGroup.id))
+		.where(inArray(accessGroup.id, [...ids]));
+	return [...groupByKey(rows, (row) => row.id).values()].map((texts) => ({
+		slug: texts[0]!.slug,
+		names: Object.fromEntries(
+			texts.flatMap((text) => (text.locale && text.name ? [[text.locale, text.name]] : []))
+		)
+	}));
+}
+
+const groupList = (groups: readonly NamedGroup[], locale: Locale) =>
+	groups
+		.map((group) => named(group.names, locale, group.slug))
+		.sort((a, b) => a.localeCompare(b, locale))
+		.join(', ') || m.pending_groups_none({}, { locale });
+
+const withGroups = (change: string, groups: readonly NamedGroup[], locale: Locale) =>
+	m.pending_document_with_groups({ change, groups: groupList(groups, locale) }, { locale });
+
 export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
@@ -285,19 +317,7 @@ export const updateDocumentOp = defineOperation({
 			.from(document)
 			.where(eq(document.id, input.id));
 		if (row?.status !== 'published') return null;
-		const asked =
-			input.groupIds.length === 0
-				? []
-				: await ctx.db
-						.select({
-							id: accessGroup.id,
-							slug: accessGroup.slug,
-							locale: accessGroupTranslation.locale,
-							name: accessGroupTranslation.name
-						})
-						.from(accessGroup)
-						.leftJoin(accessGroupTranslation, eq(accessGroupTranslation.groupId, accessGroup.id))
-						.where(inArray(accessGroup.id, input.groupIds));
+		const groupIds = await documentGroupIds(ctx.db, input.id);
 		return {
 			slug: row.slug,
 			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
@@ -306,13 +326,9 @@ export const updateDocumentOp = defineOperation({
 			ownerStaffId: row.ownerStaffId,
 			reviewIntervalDays: row.reviewIntervalDays,
 			updatedAt: row.updatedAt,
-			groupIds: await documentGroupIds(ctx.db, input.id),
-			askedGroups: [...groupByKey(asked, (row) => row.id).values()].map((rows) => ({
-				slug: rows[0]!.slug,
-				names: Object.fromEntries(
-					rows.flatMap((row) => (row.locale && row.name ? [[row.locale, row.name]] : []))
-				)
-			}))
+			groupIds,
+			groups: await groupsNamed(ctx.db, groupIds),
+			askedGroups: await groupsNamed(ctx.db, input.groupIds)
 		};
 	},
 	agent: (input, current) => {
@@ -344,7 +360,8 @@ export const updateDocumentOp = defineOperation({
 		const label = current?.label ?? input.slug;
 		const item = m.pending_item_document_published({ label }, { locale });
 		if (current && input.tier !== current.tier) {
-			return tierChange(item, current.tier, input.tier, locale);
+			const change = tierChange(item, current.tier, input.tier, locale);
+			return input.tier === 'public' ? change : withGroups(change, current.groups, locale);
 		}
 		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
 			return reviewedChange(
@@ -353,12 +370,14 @@ export const updateDocumentOp = defineOperation({
 				locale
 			);
 		}
-		const groups =
-			current?.askedGroups
-				.map((group) => named(group.names, locale, group.slug))
-				.sort((a, b) => a.localeCompare(b, locale))
-				.join(', ') || m.pending_none({}, { locale });
-		return m.pending_document_groups({ item, groups }, { locale });
+		return m.pending_document_groups(
+			{
+				item,
+				from: groupList(current?.groups ?? [], locale),
+				to: groupList(current?.askedGroups ?? [], locale)
+			},
+			{ locale }
+		);
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -453,18 +472,23 @@ export const setDocumentStatus = defineOperation({
 			// Locked, so "nothing changes" still holds when `run` reads the status.
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
+		return {
+			...row,
+			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
+			groups: await groupsNamed(ctx.db, await documentGroupIds(ctx.db, input.id))
+		};
 	},
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
 	describe: (input, current, locale) => {
 		const item = m.pending_item_document({ label: current?.label ?? input.id }, { locale });
 		if (input.status === 'archived') return m.pending_document_archive({ item }, { locale });
 		if (input.status === 'draft') return m.pending_document_draft({ item }, { locale });
-		const change = (current?.tier === 'public' ? m.pending_publish_everyone : m.pending_publish)(
-			{ item },
-			{ locale }
-		);
-		return current && current.pinPosition !== null
+		if (!current) return m.pending_publish({ item }, { locale });
+		// An agent may have chosen the tier and the groups unconfirmed.
+		const publishing = publishInTier(item, current.tier as DocumentTier, locale);
+		const change =
+			current.tier === 'public' ? publishing : withGroups(publishing, current.groups, locale);
+		return current.pinPosition !== null
 			? m.pending_document_publish_pinned({ change }, { locale })
 			: change;
 	},
