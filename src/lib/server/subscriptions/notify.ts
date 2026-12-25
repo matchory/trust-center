@@ -1,6 +1,7 @@
 import { inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { newSecret, tokenDigest } from '../crypto/token';
+import { livePost } from '../content/updates';
 import { localizePath, pickTranslation } from '../../i18n/locale';
 import { managePath, subscriptionLocale } from './index';
 import { outboundEmail, subscription, subscriptionManageToken, updatePost } from '../db/schema';
@@ -209,6 +210,7 @@ export async function notifySubscribers(
 	}
 ): Promise<{ queued: number; advanced: number }> {
 	const limit = options.limit ?? DEFAULT_LIMIT;
+	const live = livePost();
 
 	const due = (await db.execute(sql`
 		WITH due AS (
@@ -218,10 +220,10 @@ export async function notifySubscribers(
 			  AND EXISTS (
 				SELECT 1
 				FROM subscription_topic t
-				JOIN update_post p ON p.kind = t.topic
+				JOIN ${updatePost} ON ${updatePost.kind} = t.topic
 				WHERE t.subscription_id = s.id
-				  AND p.published_at > s.last_notified_at
-				  AND p.published_at <= now()
+				  AND ${updatePost.publishedAt} > s.last_notified_at
+				  AND ${live}
 			  )
 			ORDER BY s.last_notified_at ASC
 			LIMIT ${limit}
@@ -230,20 +232,20 @@ export async function notifySubscribers(
 			due.id            AS subscription_id,
 			due.email         AS email,
 			due.locale        AS locale,
-			p.id              AS post_id,
-			p.slug            AS slug,
-			p.published_at    AS published_at,
+			${updatePost.id}  AS post_id,
+			${updatePost.slug} AS slug,
+			${updatePost.publishedAt} AS published_at,
 			tr.locale         AS translation_locale,
 			tr.title          AS title,
 			tr.body           AS body
 		FROM due
 		JOIN subscription_topic t ON t.subscription_id = due.id
-		JOIN update_post p
-			ON p.kind = t.topic
-		 AND p.published_at > due.last_notified_at
-		 AND p.published_at <= now()
-		LEFT JOIN update_post_translation tr ON tr.post_id = p.id
-		ORDER BY due.id, p.published_at ASC
+		JOIN ${updatePost}
+			ON ${updatePost.kind} = t.topic
+		 AND ${updatePost.publishedAt} > due.last_notified_at
+		 AND ${live}
+		LEFT JOIN update_post_translation tr ON tr.post_id = ${updatePost.id}
+		ORDER BY due.id, ${updatePost.publishedAt} ASC
 	`)) as unknown as NoticeRow[];
 
 	const stored = await awaitingText.get(db);
@@ -262,20 +264,21 @@ export async function notifySubscribers(
 				${sql.param(pairs.map((pair) => pair.postId))}::uuid[]
 			) AS a(subscription_id, post_id)
 		), readable AS (
-			SELECT s.id, s.email, s.locale, p.id AS post_id, p.slug, p.published_at
+			SELECT s.id, s.email, s.locale, ${updatePost.id} AS post_id,
+				${updatePost.slug}, ${updatePost.publishedAt}
 			FROM awaited a
 			JOIN subscription s ON s.id = a.subscription_id
-			JOIN update_post p ON p.id = a.post_id
-			JOIN subscription_topic t ON t.subscription_id = s.id AND t.topic = p.kind
-			WHERE EXISTS (
+			JOIN ${updatePost} ON ${updatePost.id} = a.post_id
+			JOIN subscription_topic t ON t.subscription_id = s.id AND t.topic = ${updatePost.kind}
+			WHERE ${live} AND EXISTS (
 				SELECT 1 FROM update_post_translation tr
-				WHERE tr.post_id = p.id
+				WHERE tr.post_id = ${updatePost.id}
 				  AND (
 					tr.locale = ${options.defaultLocale}
 					OR (tr.locale = s.locale AND s.locale = ANY(${sql.param([...options.enabledLocales])}::text[]))
 				  )
 			)
-			ORDER BY s.id, p.id
+			ORDER BY s.id, ${updatePost.id}
 			LIMIT ${limit}
 		)
 		SELECT
