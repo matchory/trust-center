@@ -25,13 +25,32 @@ describe('attentionItems', () => {
 			backlog: { oldestAt: new Date('2026-09-01T00:00:00Z') },
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
 		expect(items.map((item) => item.severity)).toEqual(['danger', 'danger', 'warn']);
 		expect(items.map((item) => item.kind)).toContain('audit-sink-backlog');
+	});
+
+	it('reports that no new events are read', () => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			content: [],
+			reviews: [],
+			eventsStopped: true,
+			mailOff: false,
+			jobs: [],
+			mail: { failed: 0, retrying: 0 },
+			pending: []
+		});
+
+		expect(items).toMatchObject([{ kind: 'events-stopped', severity: 'danger' }]);
 	});
 
 	it('says nothing when every check is satisfied', () => {
@@ -41,8 +60,10 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -61,8 +82,10 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -77,12 +100,33 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: true,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
 		expect(items).toEqual([{ kind: 'mail-off', severity: 'warn', href: null }]);
+	});
+
+	it('counts mail that was given up on or keeps failing', () => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			content: [],
+			reviews: [],
+			eventsStopped: false,
+			mailOff: false,
+			jobs: [],
+			mail: { failed: 2, retrying: 1 },
+			pending: []
+		});
+
+		expect(items).toEqual([
+			{ kind: 'mail-undelivered', severity: 'danger', count: 3, href: '/admin/attention' }
+		]);
 	});
 
 	it('names each background job whose last run failed', () => {
@@ -93,8 +137,10 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [{ name: 'mail:drain', since }],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -118,8 +164,10 @@ describe('attentionItems', () => {
 					freshness
 				})),
 				backlog: null,
+				eventsStopped: false,
 				mailOff: false,
 				jobs: [],
+				mail: { failed: 0, retrying: 0 },
 				pending: []
 			});
 
@@ -137,8 +185,10 @@ describe('attentionItems', () => {
 			content: validities.map((validity, index) => ({ itemId: `item-${index}`, validity })),
 			reviews: [],
 			backlog: null,
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
 
@@ -152,8 +202,10 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			mail: { failed: 0, retrying: 0 },
 			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]
 		});
 

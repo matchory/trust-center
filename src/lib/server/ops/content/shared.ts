@@ -1,6 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
 import type { DocumentTier } from '../../../content-types';
 import type { Locale, Word } from '../sentences';
+import { languageList, readableIn } from '../../../i18n/locale';
 import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '../../../bounds';
 import { eq, inArray } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
@@ -9,6 +10,7 @@ import { pickTranslations } from '../../admin/actions';
 import { groupByKey } from '../../collections';
 import { getConfig } from '../../config';
 import type { Db } from '../../db';
+import { toLf } from '../../http/read-form';
 import {
 	answer,
 	answerCategory,
@@ -123,20 +125,26 @@ export const EMPTIED = {
 	reason: 'not_removable'
 } as const;
 
-export async function storedLocales(db: Db, owner: PgColumn, id: string): Promise<string[]> {
-	const { locale } = owner.table as PgTable & { locale: PgColumn };
-	return Object.keys(await namesOf(db, owner, locale, id));
-}
-
 export function readTranslationInput(
 	translations: Record<string, Record<string, string>>,
 	opts: { required: readonly string[]; optional?: readonly string[] },
 	stored: readonly string[] = []
-): Map<string, Record<string, string | null>> {
+): TranslationValues {
 	const { locales } = getConfig();
 	const unknown = Object.keys(translations).find((locale) => !locales.includes(locale));
 	if (unknown) {
 		throw new OpError('invalid', { locale: unknown, detail: `locale ${unknown} is not enabled` });
+	}
+	const fields = [...opts.required, ...(opts.optional ?? [])];
+	for (const [locale, texts] of Object.entries(translations)) {
+		const field = Object.keys(texts).find((key) => !fields.includes(key));
+		if (field) {
+			throw new OpError('invalid', {
+				field,
+				locale,
+				detail: `no such text; the texts are ${fields.join(', ')}`
+			});
+		}
 	}
 
 	const result = pickTranslations(
@@ -156,30 +164,147 @@ export function readTranslationInput(
 	return result.values;
 }
 
-export interface TranslatedFields {
-	table: Versioned;
+export type TranslationValues = Map<string, Record<string, string | null>>;
+
+export interface TranslatedFields<T extends Versioned = Versioned> {
+	table: T;
 	owner: PgColumn;
 	required: readonly string[];
 	optional?: readonly string[];
 }
 
+/** A text written through the API may hold CRLF, which a form posts back as LF: no edit. */
+export const sameText = (was: string | null | undefined, now: string | null | undefined) =>
+	toLf(was ?? '') === toLf(now ?? '');
+
 /**
  * Also for `current`, so no person is asked to confirm what `run` refuses. The version comes first:
  * a stale caller must hear that, not that it cannot remove a text it never saw.
  */
-export async function readTranslationChange(
+export async function readTranslationChange<T extends Versioned>(
 	db: Db,
 	input: {
 		id: string;
 		expectedUpdatedAt: string;
 		translations: Record<string, Record<string, string>>;
 	},
-	fields: TranslatedFields
-): Promise<Map<string, Record<string, string | null>>> {
-	const { id, translations } = input;
-	await lockCurrent(db, fields.table, id, input.expectedUpdatedAt);
-	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
+	fields: TranslatedFields<T>
+): Promise<{ row: T['$inferSelect']; stored: string[]; changed: TranslationValues }> {
+	const row = await lockCurrent(db, fields.table, input.id, input.expectedUpdatedAt);
+	const texts = (await db.select().from(fields.owner.table).where(eq(fields.owner, input.id))) as ({
+		locale: string;
+	} & Record<string, string | null>)[];
+	const stored = new Map(texts.map((text) => [text.locale, text]));
+	const values = readTranslationInput(input.translations, fields, [...stored.keys()]);
+	const changed = [...values].filter(([locale, entry]) => {
+		const was = stored.get(locale);
+		for (const field of fields.optional ?? []) {
+			if (input.translations[locale]![field] === undefined) entry[field] = was?.[field] ?? null;
+		}
+		return !was || Object.entries(entry).some(([field, text]) => !sameText(was[field], text));
+	});
+	return { row, stored: [...stored.keys()], changed: new Map(changed) };
 }
+
+/** The locales whose readers find a text among these. */
+export function shownIn(textLocales: readonly string[]): string[] {
+	const { locales, defaultLocale } = getConfig();
+	return readableIn(textLocales, locales, defaultLocale);
+}
+
+export interface NewTexts {
+	added: string[];
+	rewrites: boolean;
+	/** The locales whose readers had no text and now have one. */
+	readers: string[];
+}
+
+export function newTexts(stored: readonly string[], changed: TranslationValues): NewTexts {
+	const before = shownIn(stored);
+	const added = [...changed.keys()].filter((locale) => !stored.includes(locale));
+	return {
+		added,
+		rewrites: added.length < changed.size,
+		readers: shownIn([...stored, ...added]).filter((locale) => !before.includes(locale))
+	};
+}
+
+/** For what the portal shows as soon as it has a text: the first one shows it. */
+export function firstTextMode({ readers, rewrites }: NewTexts): 'allowed' | 'confirm' {
+	if (readers.length === 0) return 'allowed';
+	if (rewrites) {
+		throw new OpError('invalid', {
+			field: 'translations',
+			detail:
+				'a text that makes published content appear must be the only text changed; save the changes to the other languages first'
+		});
+	}
+	return 'confirm';
+}
+
+export const textWords = ({ added, readers }: NewTexts, locale: Locale) => ({
+	languages: languageList(added, locale),
+	readers: languageList(readers, locale)
+});
+
+export interface MovedReaders {
+	gained: string[];
+	lost: string[];
+}
+
+/**
+ * For what the portal lists under its category or group, and only to those who can read that name.
+ * Without a target it is `run` that refuses the move.
+ */
+export function movedReaders(
+	texts: Record<string, string>,
+	from: Record<string, string>,
+	to: Record<string, string> | undefined
+): MovedReaders {
+	if (!to) return { gained: [], lost: [] };
+	const readers = shownIn(Object.keys(texts));
+	const before = readers.filter((locale) => shownIn(Object.keys(from)).includes(locale));
+	const after = readers.filter((locale) => shownIn(Object.keys(to)).includes(locale));
+	return {
+		gained: after.filter((locale) => !before.includes(locale)),
+		lost: before.filter((locale) => !after.includes(locale))
+	};
+}
+
+export const changesReaders = ({ gained, lost }: MovedReaders) => gained.length + lost.length > 0;
+
+export const MOVE_ALONE =
+	'a move that changes who can read a published item must change nothing else; save the other changes first, then ask for the move alone';
+
+export function moveSentence(
+	item: string,
+	target: string,
+	{ gained, lost }: MovedReaders,
+	locale: Locale
+): string {
+	return [
+		m.pending_move({ item, target }, { locale }),
+		...(gained.length > 0
+			? [m.pending_move_gained({ readers: languageList(gained, locale) }, { locale })]
+			: []),
+		...(lost.length > 0
+			? [m.pending_move_lost({ readers: languageList(lost, locale) }, { locale })]
+			: [])
+	].join('; ');
+}
+
+/** For a request to show an item: without a text it shows nothing yet. */
+export const orNoText = (
+	change: string,
+	readable: boolean,
+	locale: Locale,
+	note: (inputs: { change: string }, options: { locale: Locale }) => string = m.pending_no_text
+) => (readable ? change : note({ change }, { locale }));
+
+export const isReadable = (names: Record<string, string>) => shownIn(Object.keys(names)).length > 0;
+
+export const FIRST_TEXT_WAITS =
+	'On a published one, a text in a language whose readers have none yet waits for your person, as it makes the item appear, and it must be the only text the call changes.';
 
 export const notRemovable = (plural: string) =>
 	`Emptying a translation does not remove it: one that exists is refused when sent with its required texts empty. ${plural}.delete_translation removes one.`;
@@ -305,8 +430,13 @@ export const movesPublished = (
 
 function sameValue(a: unknown, b: unknown): boolean {
 	if (Array.isArray(a) && Array.isArray(b)) return sameSet(a, b);
+	if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
 	return a === b;
 }
+
+/** Whether a save would leave every one of these settings as the row has it. */
+export const keepsAll = <C extends object>(values: { [K in keyof C]?: C[K] }, row: C): boolean =>
+	(Object.keys(values) as (keyof C)[]).every((key) => sameValue(values[key], row[key]));
 
 /** A flag change must travel alone: the person confirms only what the description says. */
 export function publishOnly<I extends object, C extends object>(

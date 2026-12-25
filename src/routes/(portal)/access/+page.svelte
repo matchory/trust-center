@@ -123,6 +123,10 @@
 				<p role="status" class="w-full text-right p-small" data-testid="access-bundle-busy">
 					{m.portal_access_download_all_busy()}
 				</p>
+			{:else if data.bundleRunning}
+				<p role="status" class="w-full text-right p-small" data-testid="access-bundle-running">
+					{m.portal_access_download_all_running()}
+				</p>
 			{/if}
 		</div>
 	{/if}
@@ -289,7 +293,7 @@
 		<!-- Opening the page is recorded, so hovering over its link must not load it. -->
 		<a
 			href={localizePath('/access/answers', data.locale)}
-			data-sveltekit-preload-data="off"
+			data-sveltekit-preload-data="false"
 			data-testid="access-answers-open"
 			class="p-link"
 		>

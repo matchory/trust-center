@@ -19,6 +19,12 @@ const RECIPIENT_REPLIES = new Set([550, 551, 553]);
 /** Digits only: the rest of the line is the server's words, which can name the recipient. */
 const ENHANCED_STATUS = /^\d{3}[ -]([245]\.\d{1,3}\.\d{1,3})(?=\s|$)/;
 
+/** Trying again cannot help: the server knows no such recipient, or the attachment is gone. */
+export function isPermanentMailError(cause: unknown): boolean {
+	const reason = mailErrorReason(cause);
+	return reason === 'attachment_missing' || /^recipient_rejected \(5/.test(reason);
+}
+
 export function mailErrorReason(cause: unknown): string {
 	if (cause instanceof StorageObjectNotFound) return 'attachment_missing';
 	if (typeof cause !== 'object' || cause === null) return 'other';

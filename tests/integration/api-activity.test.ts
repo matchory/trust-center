@@ -135,6 +135,24 @@ describe('activity window', () => {
 		expect(published.error).toBe('access_denied');
 	});
 
+	it('withholds the sign-in name of an unmatched SCIM deactivation', async () => {
+		const marker = `unmatched-${crypto.randomUUID()}`;
+		await recordEvent(db, {
+			action: 'scim_user.deactivation_unmatched',
+			actor: { type: 'system', id: null },
+			subjectId: marker,
+			meta: { userName: `${marker}@partner.example` }
+		});
+
+		await awaitHorizon(db);
+		const page = await readActivity(db, {
+			cursor: null,
+			action: 'scim_user.deactivation_unmatched'
+		});
+		const event = page.events.find((candidate) => candidate.subjectId === marker)!;
+		expect(JSON.parse(event.meta!)).toEqual({});
+	});
+
 	it('delivers a row whose transaction committed after a later seq was read', async () => {
 		// A slow transaction takes a low seq and commits last; a seq-only cursor would pass it for good.
 		const marker = `concurrency-${crypto.randomUUID()}`;

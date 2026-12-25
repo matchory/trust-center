@@ -39,6 +39,15 @@
 	{/snippet}
 </PageHeader>
 
+{#if data.eventsStopped}
+	<p
+		data-testid="integrations-events-stopped"
+		class="mb-6 rounded-md border border-danger bg-danger-surface p-3 text-sm text-danger"
+	>
+		{m.admin_events_stopped_notice({ command: 'tools/rebuild-activity-ids.js' })}
+	</p>
+{/if}
+
 <EgressOffNotice enabled={data.egressEnabled} />
 
 {#if creating}

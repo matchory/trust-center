@@ -34,11 +34,8 @@ import { createGrant as createOAuthGrant } from '../../src/lib/server/oauth/gran
 import { exchangeCode, issueCode, refresh } from '../../src/lib/server/oauth/tokens';
 import { verifyAgentToken } from '../../src/lib/server/http/agent-auth';
 import { OpError } from '../../src/lib/server/ops/errors';
-import {
-	confirmPendingAction,
-	createPendingAction,
-	listPendingActions
-} from '../../src/lib/server/ops/pending';
+import { confirmPendingAction, listPendingActions } from '../../src/lib/server/ops/pending';
+import { createPendingAction } from '../../src/lib/server/ops/pending-create';
 import { rateLimitKey } from '../../src/lib/server/ratelimit';
 import {
 	addSecretCredential,

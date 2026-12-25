@@ -391,6 +391,41 @@ describe('subprocessors.set_logo', () => {
 		expect(await events('subprocessor.logo_removed', created.id)).toHaveLength(1);
 	});
 
+	it('the logo it already has is no change, leaves no second object, and never waits', async () => {
+		const { db, schema } = await modules();
+		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
+		const id = await person();
+		const created = await newSubprocessor(inConsole(id));
+		const first = (await run('subprocessors.set_logo', inConsole(id), {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			logo: { contentBase64: base64(PNG) }
+		})) as Row;
+		await db
+			.update(schema.subprocessor)
+			.set({ published: true })
+			.where(eq(schema.subprocessor.id, created.id));
+		const before = await storedObjects();
+		const again = {
+			id: created.id,
+			expectedUpdatedAt: first.updatedAt,
+			logo: { contentBase64: base64(PNG) }
+		};
+		await setReviewedTypes(db, ['subprocessors']);
+		try {
+			for (const actor of [inConsole(id), await agentOf(id)]) {
+				expect(await run('subprocessors.set_logo', actor, again)).toMatchObject({
+					updatedAt: first.updatedAt,
+					logo: first.logo
+				});
+			}
+		} finally {
+			await setReviewedTypes(db, []);
+		}
+		expect(await storedObjects()).toEqual(before);
+		expect(await events('subprocessor.logo_set', created.id)).toHaveLength(1);
+	});
+
 	it('a stale version or a missing subprocessor is refused and leaves no object behind', async () => {
 		const id = await person();
 		const created = await newSubprocessor(inConsole(id));

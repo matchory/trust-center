@@ -74,7 +74,7 @@ export const init: ServerInit = async () => {
 		}
 	}
 
-	const { startTelemetry, shutdownTelemetry } = await import('#lib/server/telemetry/index.ts');
+	const { startTelemetry, shutdownTelemetry } = await import('#lib/server/telemetry/provider.ts');
 	await startTelemetry(getConfig().telemetry);
 
 	onShutdown('telemetry', shutdownTelemetry);
@@ -86,16 +86,14 @@ export const init: ServerInit = async () => {
 			migrate(getDb(), { migrationsFolder: './drizzle' })
 		);
 
-		// Not an exit: only the activity feed depends on this. Without migrations the table may not
-		// exist.
-		const { activityIdsFit } = await import('#lib/server/rest/activity.ts');
+		// Not an exit: the portal does not depend on this. Without migrations the table may not exist.
+		const { ActivityIdsUnfit, activityIdsFit } = await import('#lib/server/audit/stream.ts');
 		if (!(await activityIdsFit(getDb()))) {
 			console.error(
 				JSON.stringify({
 					level: 'error',
 					scope: 'activity',
-					message:
-						'the activity ids do not fit this database server, which was restored from a dump or moved: /api/v2/activity answers 503 until an operator runs `docker compose run --rm app tools/rebuild-activity-ids.js` (docs/self-hosting.md §6)'
+					message: new ActivityIdsUnfit().message
 				})
 			);
 		}

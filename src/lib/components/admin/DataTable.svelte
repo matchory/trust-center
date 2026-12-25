@@ -1,5 +1,6 @@
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
+	import { snapshot } from '$app/navigation';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import ArrowDown from '@lucide/svelte/icons/arrow-down';
 	import ArrowUp from '@lucide/svelte/icons/arrow-up';
@@ -66,6 +67,13 @@
 	let columnDefs = $derived(columnDefsFrom(columns, searchText));
 
 	let sorting = $state<SortingState>([]);
+
+	// svelte-ignore state_referenced_locally
+	snapshot({
+		id: `${testIdPrefix}-sorting`,
+		capture: () => $state.snapshot(sorting),
+		restore: (sorted) => (sorting = sorted)
+	});
 
 	const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 	const SORT_GLYPH = { asc: ArrowUp, desc: ArrowDown } as const;

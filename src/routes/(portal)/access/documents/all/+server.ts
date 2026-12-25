@@ -21,6 +21,12 @@ export const GET: RequestHandler = async (event) => {
 
 	refuseForeignNavigation(event);
 
+	const back = localizePath('/access', locals.locale);
+	// Before the limits: a refused start builds nothing, so it spends none of the hour's archives.
+	if (locals.requester && claimBundleSlot.holds(locals.requester.id)) {
+		redirect(303, `${back}?bundle=running`);
+	}
+
 	const db = getDb();
 	const ip = clientIp(event);
 
@@ -56,8 +62,10 @@ export const GET: RequestHandler = async (event) => {
 
 	// Claimed last, so nothing that answers 404 holds a slot; `heldBody` releases it once the
 	// response has been read or dropped.
-	const release = claimBundleSlot();
-	if (!release) redirect(303, `${localizePath('/access', locals.locale)}?bundle=busy`);
+	const release = claimBundleSlot(requester.id);
+	if (!release) {
+		redirect(303, `${back}?bundle=${claimBundleSlot.holds(requester.id) ? 'running' : 'busy'}`);
+	}
 
 	let bundle;
 	try {

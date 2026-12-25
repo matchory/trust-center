@@ -18,7 +18,8 @@ const ops = categoryOperations({
 	holds: { column: document.categoryId, word: 'documents' },
 	description: false,
 	review: { type: 'documents', published: publishedDocument() },
-	requireDefaultName: true
+	requireDefaultName: true,
+	hidesUnnamed: true
 });
 
 export const listDocumentCategoriesOp = ops.list;

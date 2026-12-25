@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import type { StreamPosition } from '../audit/stream';
 
-/** Bump when AUDIT_COLUMNS changes. Version 2 added the agent columns, version 3 the credential. */
-export const SERIALIZATION_VERSION = 3;
+/** Bump when AUDIT_COLUMNS or the manifest changes. */
+export const SERIALIZATION_VERSION = 4;
 
 /** The wire order: append only, and bump the version, as every digest changes. */
 export const AUDIT_COLUMNS = [
@@ -24,13 +25,13 @@ export const AUDIT_COLUMNS = [
 
 /** All text: the driver would cut timestamps to milliseconds and jsonb numbers to doubles. */
 export const AUDIT_SELECT = `
-	id::text AS id,
-	seq::text AS seq,
-	to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
-	actor_type, actor_id, action, subject_type, subject_id, ip, ua, request_id,
-	meta::text AS meta,
-	actor_grant_id::text AS actor_grant_id, actor_client_host,
-	actor_credential_id::text AS actor_credential_id
+	e.id::text AS id,
+	e.seq::text AS seq,
+	to_char(e.at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at,
+	e.actor_type, e.actor_id, e.action, e.subject_type, e.subject_id, e.ip, e.ua, e.request_id,
+	e.meta::text AS meta,
+	e.actor_grant_id::text AS actor_grant_id, e.actor_client_host,
+	e.actor_credential_id::text AS actor_credential_id
 `;
 
 export interface AuditRowText {
@@ -94,8 +95,8 @@ export interface BatchManifest {
 	version: number;
 	batch_id: string;
 	created_at: string;
-	prev_cursor: { xmin: string; seq: string };
-	cursor: { xmin: string; seq: string };
+	prev_cursor: { xid: string; seq: string };
+	cursor: { xid: string; seq: string };
 	row_count: number;
 	min_seq: string;
 	max_seq: string;
@@ -107,8 +108,8 @@ export interface BatchManifest {
 export interface ManifestInput {
 	id: string;
 	createdAt: string;
-	prevCursor: { xmin: bigint; seq: bigint };
-	cursor: { xmin: bigint; seq: bigint };
+	prevCursor: StreamPosition;
+	cursor: StreamPosition;
 	rowCount: number;
 	minSeq: bigint;
 	maxSeq: bigint;
@@ -121,8 +122,8 @@ export function buildManifest(input: ManifestInput): BatchManifest {
 		version: SERIALIZATION_VERSION,
 		batch_id: input.id,
 		created_at: input.createdAt,
-		prev_cursor: { xmin: String(input.prevCursor.xmin), seq: String(input.prevCursor.seq) },
-		cursor: { xmin: String(input.cursor.xmin), seq: String(input.cursor.seq) },
+		prev_cursor: { xid: String(input.prevCursor.xid), seq: String(input.prevCursor.seq) },
+		cursor: { xid: String(input.cursor.xid), seq: String(input.cursor.seq) },
 		row_count: input.rowCount,
 		min_seq: String(input.minSeq),
 		max_seq: String(input.maxSeq),

@@ -98,7 +98,7 @@ export async function revokeAllStaffSessions(db: Db, staffUserId: string): Promi
  */
 export async function endStaffAccess(
 	db: Db,
-	input: { staffId: string; reason: string; byScimSecretId?: string }
+	input: { staffId: string; reason?: string; byScimSecretId?: string; byStaffId?: string }
 ): Promise<string | undefined> {
 	return db.transaction(async (tx) => {
 		const [staff] = await tx

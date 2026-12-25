@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
+import { opsModules, caught, inConsole, trackPeople, NO_TEXT, type Actor } from '../helpers/ops';
 
 const people = trackPeople();
 beforeAll(async () => {
@@ -280,7 +280,7 @@ describe('subprocessor operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(waiting!.description).toBe(
-			`End the published subprocessor “Hetzner” on 2026-01-31: from that day the portal lists it under former subprocessors`
+			`End the published subprocessor “Hetzner” on 2026-01-31: from that day the portal lists it under former subprocessors${NO_TEXT}`
 		);
 		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
 			endedAt: null,
@@ -313,7 +313,7 @@ describe('subprocessor operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, cleared.pendingActionId));
 		expect(clearing!.description).toBe(
-			`Remove the end date of the published subprocessor “Hetzner”: the portal lists it under current subprocessors, with no end date`
+			`Remove the end date of the published subprocessor “Hetzner”: the portal lists it under current subprocessors, with no end date${NO_TEXT}`
 		);
 		expect(await run('subprocessors.get', agent, { id: created.id })).toMatchObject({
 			endedAt: '2026-01-31'
@@ -584,7 +584,7 @@ describe('a subprocessor is named by its name', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending?.description).toBe(`Publish the subprocessor “${name}”`);
+		expect(pending?.description).toBe(`Publish the subprocessor “${name}”${NO_TEXT}`);
 	});
 
 	it('the delete event names the subprocessor as it read', async () => {

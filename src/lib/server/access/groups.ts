@@ -13,7 +13,7 @@ import {
 	document,
 	documentGroup
 } from '../db/schema';
-import { auditName } from '../ops/content/shared';
+import { auditName, sameText } from '../ops/content/shared';
 import { deleteTranslation } from '../ops/content/translation-removal';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
@@ -217,13 +217,18 @@ export async function saveGroup(
 			});
 		}
 
-		if (input.texts.size > 0) {
-			for (const [locale, text] of input.texts) await setGroupTranslation(tx, id, locale, text);
+		const texts = [...input.texts].filter(
+			([locale, text]) =>
+				!sameText(group.names[locale], text.name) ||
+				!sameText(group.descriptions[locale], text.description)
+		);
+		if (texts.length > 0) {
+			for (const [locale, text] of texts) await setGroupTranslation(tx, id, locale, text);
 			await touchGroup(tx, id);
 			await recordEvent(tx, {
 				action: translationAction('access_group'),
 				...audited,
-				meta: { name, locales: [...input.texts.keys()] }
+				meta: { name, locales: texts.map(([locale]) => locale) }
 			});
 		}
 

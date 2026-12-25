@@ -148,7 +148,7 @@ function revocationStrength(
 // comes after the refusal. Grants in `id` order, as ending a registered client's locks them.
 export async function revokeStaffGrants(
 	db: Db,
-	input: { staffId: string; reason: string; byScimSecretId?: string }
+	input: { staffId: string; reason?: string; byScimSecretId?: string; byStaffId?: string }
 ): Promise<void> {
 	await db.transaction(async (tx) => {
 		await tx
@@ -164,7 +164,7 @@ export async function revokeStaffGrants(
 		for (const grant of live) {
 			await revokeGrant(tx as unknown as Db, {
 				grantId: grant.id,
-				byStaffId: null,
+				byStaffId: input.byStaffId ?? null,
 				byScimSecretId: input.byScimSecretId,
 				reason: input.reason
 			});

@@ -1,4 +1,9 @@
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { expect, test } from './fixtures';
+import { createStaffSession, SESSION_COOKIE } from '../../src/lib/server/auth/session';
+import { createDb } from '../../src/lib/server/db';
+import { staffSession, staffUser } from '../../src/lib/server/db/schema';
 import { e2eOrigins } from '../setup/e2e-ports';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
@@ -41,4 +46,56 @@ test('only the button pressed last says that it copied', async ({ page, context 
 	await second.click();
 	await expect(second).toHaveText('Kopiert');
 	await expect(first).toHaveText('Kopieren');
+});
+
+test('an admin ends a colleague’s access, and not their own', async ({ page, playwright }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const sub = `leaving-${randomUUID()}`;
+	const [colleague] = await db
+		.insert(staffUser)
+		.values({
+			oidcSub: sub,
+			email: `${sub}@example.test`,
+			name: 'Leaving Colleague',
+			role: 'approver'
+		})
+		.returning({ id: staffUser.id });
+	const { token } = await createStaffSession(db, { staffUserId: colleague!.id, ttlHours: 1 });
+	const theirs = await playwright.request.newContext({
+		baseURL: e2eOrigins().preview,
+		extraHTTPHeaders: { cookie: `${SESSION_COOKIE}=${token}` }
+	});
+	try {
+		const before = await theirs.get('/en/admin/requests', { maxRedirects: 0 });
+		expect(before.status()).toBe(200);
+
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/en/admin/settings/sign-in');
+		const row = page.getByTestId(`signed-in-${colleague!.id}`);
+		await expect(row).toContainText('Leaving Colleague');
+		await page.getByTestId(`signed-in-end-${colleague!.id}`).click();
+		await page.getByTestId(`signed-in-end-${colleague!.id}-confirm`).click();
+		await expect(row).toHaveCount(0);
+
+		const after = await theirs.get('/en/admin/requests', { maxRedirects: 0 });
+		expect(after.status()).toBe(303);
+
+		const [me] = await db
+			.select({ id: staffUser.id })
+			.from(staffUser)
+			.where(eq(staffUser.oidcSub, `admin${test.info().parallelIndex}`));
+		await expect(page.getByTestId(`signed-in-${me!.id}`)).toContainText('You');
+		const own = await page.request.post('/en/admin/settings/sign-in?/endAccess', {
+			form: { id: me!.id },
+			headers: { origin: new URL(page.url()).origin }
+		});
+		expect(own.status()).toBe(400);
+	} finally {
+		await theirs.dispose();
+		await db.delete(staffSession).where(eq(staffSession.staffUserId, colleague!.id));
+		await db.delete(staffUser).where(eq(staffUser.id, colleague!.id));
+		await close();
+	}
 });
