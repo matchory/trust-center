@@ -270,6 +270,44 @@ describe('what is waiting', () => {
 		expect(await delivery(id)).toEqual({ attempts: 0, due: true });
 	});
 
+	it('includes what was given up on since the failures began, but not a refused message', async () => {
+		const id = await createEndpoint(db, VALID, actor);
+		const failed = (auditSeq: bigint, lastError: string, hoursAgo: number) => ({
+			endpointId: id,
+			auditSeq,
+			auditId: crypto.randomUUID(),
+			status: 'failed',
+			attempts: 10,
+			lastError,
+			nextAttemptAt: new Date(Date.now() - hoursAgo * 3_600_000)
+		});
+		await db
+			.insert(eventDelivery)
+			.values([
+				failed(1n, 'network', 200),
+				failed(2n, 'network', 20),
+				failed(3n, 'message_refused', 20)
+			] as (typeof eventDelivery.$inferInsert)[]);
+		await db
+			.update(eventEndpoint)
+			.set({ failingSince: new Date(Date.now() - 121 * 3_600_000) })
+			.where(eq(eventEndpoint.id, id));
+
+		await setEndpointEnabled(db, 'webhook', id, { enabled: false }, actor);
+		await setEndpointEnabled(db, 'webhook', id, { enabled: true }, actor);
+
+		const rows = await db
+			.select({ seq: eventDelivery.auditSeq, status: eventDelivery.status })
+			.from(eventDelivery)
+			.where(eq(eventDelivery.endpointId, id))
+			.orderBy(eventDelivery.auditSeq);
+		expect(rows).toEqual([
+			{ seq: 1n, status: 'failed' },
+			{ seq: 2n, status: 'pending' },
+			{ seq: 3n, status: 'failed' }
+		]);
+	});
+
 	it('says why it has not arrived', async () => {
 		const id = await createEndpoint(db, VALID, actor);
 		await waiting(id);

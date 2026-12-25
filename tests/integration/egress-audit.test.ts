@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { createDb, type Db } from '../../src/lib/server/db';
 import { auditEvent, eventDelivery, eventEndpoint, setting } from '../../src/lib/server/db/schema';
 import { checkSigningKeyCanary } from '../../src/lib/server/egress/canary';
+import { updateEndpoint } from '../../src/lib/server/egress/endpoints';
 import { CANARY_SETTING_KEY } from '../../src/lib/server/egress/secret';
 import {
 	createEndpoint,
@@ -56,6 +57,14 @@ async function endpointRow(id: string) {
 	const [row] = await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, id));
 	return row!;
 }
+
+const ACTOR = { staffUserId: crypto.randomUUID(), ip: null };
+const SIGNED = { signingKey: 'k'.repeat(32) };
+const NEW_ADDRESS = {
+	name: 'n8n',
+	url: 'https://new.example.test/hook',
+	patterns: ['certification.*']
+};
 
 describe('switching a failing endpoint off', () => {
 	const failing = () => webhooks.serve((_request, response) => response.writeHead(500).end());
@@ -137,11 +146,9 @@ describe('switching a failing endpoint off', () => {
 	it('does not happen to a new address because the old one is gone', async () => {
 		let id = '';
 		const server = await webhooks.serve((_request, response) => {
-			void db
-				.update(eventEndpoint)
-				.set({ url: 'https://new.example.test/hook' })
-				.where(eq(eventEndpoint.id, id))
-				.then(() => response.writeHead(410).end());
+			void updateEndpoint(db, id, NEW_ADDRESS, ACTOR, SIGNED).then(() =>
+				response.writeHead(410).end()
+			);
 		});
 		id = await createEndpoint(db, ['certification.*'], { url: server.url });
 		await emitAndDeliver(server.port, 2);

@@ -48,12 +48,9 @@ export function translationAction(type: string): string {
 	return `${type}.translation.updated`;
 }
 
-export function resolveMetaAction<T>(
-	type: string,
-	data: T,
-	isPublished: (data: T) => boolean
-): string {
-	return isPublished(data) ? `${type}.published` : `${type}.updated`;
+export function resolveMetaAction(type: string, wasLive: boolean, isLive: boolean): string {
+	if (wasLive === isLive) return `${type}.updated`;
+	return isLive ? `${type}.published` : `${type}.withdrawn`;
 }
 
 export function readTranslations(

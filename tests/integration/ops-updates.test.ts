@@ -212,7 +212,7 @@ describe('update operations', () => {
 				{ id: joined, direction: 'added' }
 			])
 		);
-		const [event] = (await events('update.published', created.id)).filter(
+		const [event] = (await events('update.updated', created.id)).filter(
 			(row) => (row.meta as { subprocessorIds?: string[] }).subprocessorIds?.length === 2
 		);
 		expect(event!.meta).toMatchObject({
@@ -343,7 +343,7 @@ describe('update operations', () => {
 		expect(
 			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
 		).toEqual({ outcome: 'confirmed' });
-		const [moved] = await events('update.published', created.id).then((rows) =>
+		const [moved] = await events('update.updated', created.id).then((rows) =>
 			rows.filter((row) => (row.meta as { kind?: string }).kind === 'document')
 		);
 		expect(moved).toMatchObject({ meta: { kind: 'document', confirmedVia: 'console' } });

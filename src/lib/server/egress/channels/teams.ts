@@ -48,6 +48,9 @@ export function teamsCard(model: EventModel): Record<string, unknown> {
 	};
 }
 
+/** Shown in notifications, where an escape might appear as typed: markup is left out instead. */
+const plainText = (value: string) => value.replace(/[\\[\]*_`~<>|]/g, '');
+
 function teamsConversation(channelId: string, tenantId: string, model: EventModel) {
 	return {
 		isGroup: true,
@@ -55,7 +58,7 @@ function teamsConversation(channelId: string, tenantId: string, model: EventMode
 		channelData: { channel: { id: channelId }, tenant: { id: tenantId } },
 		activity: {
 			type: 'message',
-			summary: escapeMarkdown(model.summary),
+			summary: plainText(model.summary),
 			attachments: [
 				{ contentType: 'application/vnd.microsoft.card.adaptive', content: teamsCard(model) }
 			]

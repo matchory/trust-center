@@ -4,6 +4,7 @@
 	import { channelKindLabel, notificationTopicLabel } from '#lib/admin/words.ts';
 	import EgressOffNotice from '#lib/components/admin/egress/EgressOffNotice.svelte';
 	import EndpointRow from '#lib/components/admin/egress/EndpointRow.svelte';
+	import EventsStoppedNotice from '#lib/components/admin/egress/EventsStoppedNotice.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -33,6 +34,8 @@
 </PageHeader>
 
 <EgressOffNotice enabled={data.egressEnabled} />
+
+<EventsStoppedNotice stopped={data.eventsStopped} />
 
 {#if !data.connected}
 	<Notice

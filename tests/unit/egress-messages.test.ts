@@ -196,6 +196,16 @@ describe('postTeams', () => {
 		});
 	});
 
+	it('sends the notification text without markup or escapes', async () => {
+		const { fake, at } = await teams(() => 201);
+		const model = { ...MODEL, summary: 'Foo-Bar (UK) [pay](https://evil.example) *now*' };
+		await postTeams('19:abc@thread.tacv2', model, credentials(), transport(fake.port), at);
+
+		expect(JSON.parse(fake.requests[1]!.body).activity.summary).toBe(
+			'Foo-Bar (UK) pay(https://evil.example) now'
+		);
+	});
+
 	it('asks for a new token after a 401', async () => {
 		let status = 401;
 		const { fake, at } = await teams(() => status);

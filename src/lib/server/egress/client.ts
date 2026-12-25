@@ -80,6 +80,7 @@ export interface PostInput extends Transport {
 	contentType: string;
 	headers: Record<string, string>;
 	maxAnswerBytes?: number;
+	timeoutMs?: number;
 }
 
 interface Answer {
@@ -148,7 +149,6 @@ export async function request(input: PostInput): Promise<Answer | Failure> {
 				'content-type': input.contentType,
 				'content-length': payload.byteLength
 			},
-			timeout: EGRESS_TIMEOUT_MS,
 			// Connects to the address that was classified, not to what a second DNS lookup returns.
 			lookup: (_hostname, options, callback) => {
 				if (options && (options as { all?: boolean }).all) {
@@ -169,9 +169,14 @@ export async function request(input: PostInput): Promise<Answer | Failure> {
 		const settle = (outcome: Answer | Failure) => {
 			if (settled) return;
 			settled = true;
+			clearTimeout(deadline);
 			clientRequest.destroy();
 			resolve(outcome);
 		};
+
+		// Node's own `timeout` starts again with every byte.
+		let atDeadline = () => settle(failure('timeout'));
+		const deadline = setTimeout(() => atDeadline(), input.timeoutMs ?? EGRESS_TIMEOUT_MS);
 
 		clientRequest.on('response', (response) => {
 			const statusCode = response.statusCode ?? 0;
@@ -200,12 +205,12 @@ export async function request(input: PostInput): Promise<Answer | Failure> {
 				});
 			};
 
+			atDeadline = finish;
 			response.on('end', finish);
 			// destroy() ends the stream without 'end'.
 			response.on('close', finish);
 		});
 
-		clientRequest.on('timeout', () => settle(failure('timeout')));
 		clientRequest.on('error', () => settle(failure('network')));
 
 		clientRequest.end(payload);

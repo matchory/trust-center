@@ -171,4 +171,36 @@ describe('postEvent', () => {
 			retryable: false
 		});
 	});
+
+	it('waits no longer in total for a receiver that keeps sending a little', async () => {
+		const drips: ReturnType<typeof setInterval>[] = [];
+		const drip = (status: number | null) =>
+			serve((request, response) => {
+				if (status !== null) response.writeHead(status);
+				drips.push(
+					setInterval(() => {
+						if (status === null) request.socket.write('HTTP/1.1 100 Continue\r\n\r\n');
+						else response.write('x');
+					}, 20)
+				);
+			});
+		const post = async (server: Awaited<ReturnType<typeof serve>>) =>
+			postEvent({
+				url: server.url,
+				enabled: true,
+				allow: parseAllowList(`127.0.0.1:${server.port}`),
+				pinnedAddress: { address: '127.0.0.1', family: 4, port: server.port },
+				body: '{}',
+				contentType: 'application/json',
+				headers: {},
+				timeoutMs: 200
+			});
+
+		try {
+			expect(await post(await drip(null))).toMatchObject({ kind: 'failed', reason: 'timeout' });
+			expect(await post(await drip(200))).toEqual({ kind: 'delivered', statusCode: 200 });
+		} finally {
+			drips.forEach(clearInterval);
+		}
+	});
 });

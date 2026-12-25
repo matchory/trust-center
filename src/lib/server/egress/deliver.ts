@@ -46,6 +46,8 @@ export interface ClaimedDelivery {
 	auditSeq: bigint;
 	auditId: string;
 	attempts: number;
+	/** `next_attempt_at` as this claim set it: another value means the row is no longer ours. */
+	claim: string;
 	name: string;
 	endpoint: Destination;
 }
@@ -99,7 +101,7 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 
 	if (rows.length === 0) return [];
 
-	await tx
+	const [claimed] = await tx
 		.update(eventDelivery)
 		.set({ nextAttemptAt: sql`now() + interval '15 minutes'` })
 		.where(
@@ -107,7 +109,8 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 				eventDelivery.id,
 				rows.map((row) => row.id)
 			)
-		);
+		)
+		.returning({ claim: sql<string>`${eventDelivery.nextAttemptAt}::text` });
 
 	return rows.map((row) => ({
 		id: row.id,
@@ -115,6 +118,7 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 		auditSeq: BigInt(row.audit_seq),
 		auditId: row.audit_id,
 		attempts: Number(row.attempts),
+		claim: claimed!.claim,
 		name: row.name,
 		endpoint: destinationOf({
 			id: row.endpoint_id,
@@ -124,6 +128,23 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 			secretVersion: row.secret_version
 		})
 	}));
+}
+
+const underClaim = (row: ClaimedDelivery) =>
+	and(
+		eq(eventDelivery.id, row.id),
+		eq(eventDelivery.status, 'pending'),
+		sql`${eventDelivery.nextAttemptAt} = ${row.claim}::timestamptz`
+	);
+
+/** Sending a batch takes minutes, in which its endpoint may be disabled, corrected or deleted. */
+async function stillClaimed(db: Db, row: ClaimedDelivery): Promise<boolean> {
+	const [held] = await db
+		.select({ id: eventDelivery.id })
+		.from(eventDelivery)
+		.innerJoin(eventEndpoint, eq(eventEndpoint.id, eventDelivery.endpointId))
+		.where(and(underClaim(row), eq(eventEndpoint.enabled, true)));
+	return held !== undefined;
 }
 
 export async function deliverClaimed(
@@ -148,11 +169,7 @@ export async function deliverClaimed(
 	// Lives for one batch only, so a retry renders from live state.
 	const enrichments = new Map<bigint, EnrichOutcome>();
 
-	const stopped = new Set<string>();
-
 	for (const row of claimed) {
-		if (stopped.has(row.endpointId)) continue;
-
 		const started = performance.now();
 		const record = (outcome: 'delivered' | 'failed' | 'skipped') =>
 			recordEgressDelivery({
@@ -185,6 +202,8 @@ export async function deliverClaimed(
 			skipped++;
 			continue;
 		}
+
+		if (!(await stillClaimed(db, row))) continue;
 
 		const model = { ...enriched.model, deliveryId: row.id };
 
@@ -222,11 +241,8 @@ export async function deliverClaimed(
 			await db.transaction(async (tx) => {
 				// The endpoint first, everywhere: saving one locks it and then its deliveries.
 				// No audit event: it would match the endpoint's own filter and recur.
-				await tx
-					.update(eventEndpoint)
-					.set({ failingSince: null })
-					.where(eq(eventEndpoint.id, row.endpointId));
-				await tx
+				await lockEndpoint(tx, row.endpointId);
+				const settled = await tx
 					.update(eventDelivery)
 					.set({
 						status: 'delivered',
@@ -235,19 +251,35 @@ export async function deliverClaimed(
 						lastError: null,
 						deliveredAt: new Date()
 					})
-					.where(eq(eventDelivery.id, row.id));
+					.where(underClaim(row))
+					.returning({ id: eventDelivery.id });
+				if (settled.length === 0) return;
+
+				await tx
+					.update(eventEndpoint)
+					.set({ failingSince: null })
+					.where(eq(eventEndpoint.id, row.endpointId));
 			});
 			record('delivered');
 			delivered++;
 			continue;
 		}
 
-		if (await recordFailure(db, row, outcome)) stopped.add(row.endpointId);
+		await recordFailure(db, row, outcome);
 		record('failed');
 		failed++;
 	}
 
 	return { delivered, failed, skipped };
+}
+
+async function lockEndpoint(tx: Db, id: string): Promise<{ enabled: boolean } | undefined> {
+	const [endpoint] = await tx
+		.select({ enabled: eventEndpoint.enabled })
+		.from(eventEndpoint)
+		.where(eq(eventEndpoint.id, id))
+		.for('update');
+	return endpoint;
 }
 
 async function markSkipped(db: Db, id: string): Promise<void> {
@@ -263,38 +295,14 @@ const DISABLE_AFTER_HOURS = 120;
 /** Above the longest wait between two tries, so only an endpoint with nothing to send is quiet. */
 const QUIET_HOURS = 48;
 
-/** Whether to send this endpoint nothing more of the batch. */
-async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Promise<boolean> {
-	const { endpoint: sentTo, endpointId, name } = row;
+async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Promise<void> {
+	const { endpointId, name } = row;
 	const attempts = row.attempts + 1;
 	const giveUp = !outcome.retryable || outcome.gone || attempts >= MAX_ATTEMPTS;
 
-	return db.transaction(async (tx) => {
-		const [endpoint] = await tx
-			.select({
-				enabled: eventEndpoint.enabled,
-				url: eventEndpoint.url,
-				channelId: eventEndpoint.channelId
-			})
-			.from(eventEndpoint)
-			.where(eq(eventEndpoint.id, endpointId))
-			.for('update');
-		if (!endpoint) return true;
-
-		const moved =
-			sentTo.kind === 'webhook'
-				? endpoint.url !== sentTo.url
-				: endpoint.channelId !== sentTo.channelId;
-		if (moved) {
-			// The old address failed, which says nothing about the new one.
-			await tx
-				.update(eventDelivery)
-				.set({ attempts: 0, nextAttemptAt: sql`now()` })
-				.where(and(eq(eventDelivery.id, row.id), eq(eventDelivery.status, 'pending')));
-			return true;
-		}
-
-		await tx
+	await db.transaction(async (tx) => {
+		const endpoint = await lockEndpoint(tx, endpointId);
+		const settled = await tx
 			.update(eventDelivery)
 			.set({
 				status: giveUp ? 'failed' : 'pending',
@@ -303,11 +311,12 @@ async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Pr
 				lastError: outcome.reason,
 				nextAttemptAt: sql`now() + make_interval(secs => ${retryDelaySeconds(attempts, outcome.retryAfterSeconds)})`
 			})
-			// Skipping the backlog may have settled it while it was sent.
-			.where(and(eq(eventDelivery.id, row.id), eq(eventDelivery.status, 'pending')));
+			.where(underClaim(row))
+			.returning({ id: eventDelivery.id });
 
-		// A refused message says nothing about the channel.
-		if (!endpoint.enabled || outcome.reason === 'message_refused') return !endpoint.enabled;
+		// Without the claim it was an address since corrected that failed. A refused message says
+		// nothing about the channel.
+		if (settled.length === 0 || !endpoint?.enabled || outcome.reason === 'message_refused') return;
 
 		const [run] = await tx
 			.update(eventEndpoint)
@@ -322,7 +331,7 @@ async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Pr
 			.returning({
 				stale: sql<boolean>`${eventEndpoint.failingSince} < now() - make_interval(hours => ${DISABLE_AFTER_HOURS})`
 			});
-		if (!outcome.gone && !run!.stale) return false;
+		if (!outcome.gone && !run!.stale) return;
 
 		const reason = outcome.gone ? GONE_DISABLE_REASON : staleDisableReason(DISABLE_AFTER_HOURS);
 		await tx
@@ -330,7 +339,7 @@ async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Pr
 			.set({ enabled: false, disabledAt: new Date(), disabledReason: reason })
 			.where(eq(eventEndpoint.id, endpointId));
 
-		const { kind } = sentTo;
+		const { kind } = row.endpoint;
 		await recordEvent(tx, {
 			action: endpointAction(kind, 'disabled'),
 			subjectType: endpointSubject(kind),
@@ -338,6 +347,5 @@ async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Pr
 			subjectId: endpointId,
 			meta: { name, kind, reason, lastStatusCode: outcome.statusCode }
 		});
-		return true;
 	});
 }

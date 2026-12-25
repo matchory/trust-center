@@ -14,6 +14,7 @@
 	import EgressOffNotice from '#lib/components/admin/egress/EgressOffNotice.svelte';
 	import EndpointRow from '#lib/components/admin/egress/EndpointRow.svelte';
 	import EndpointFormError from '#lib/components/admin/egress/EndpointFormError.svelte';
+	import EventsStoppedNotice from '#lib/components/admin/egress/EventsStoppedNotice.svelte';
 	import { FORM_ERRORS } from './form-errors';
 	import type { PageProps } from './$types';
 
@@ -34,14 +35,7 @@
 	{/snippet}
 </PageHeader>
 
-{#if data.eventsStopped}
-	<p
-		data-testid="integrations-events-stopped"
-		class="mb-6 rounded-md border border-danger bg-danger-surface p-3 text-sm text-danger"
-	>
-		{m.admin_events_stopped_notice({ command: 'tools/rebuild-activity-ids.js' })}
-	</p>
-{/if}
+<EventsStoppedNotice stopped={data.eventsStopped} />
 
 <EgressOffNotice enabled={data.egressEnabled} />
 

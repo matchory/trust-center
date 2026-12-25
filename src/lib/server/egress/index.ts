@@ -7,7 +7,7 @@ import { fanOut } from './fanout';
 import type { ClaimedDelivery } from './deliver';
 import type { Db } from '../db';
 
-/** Handed to phase two of the same tick; `runJob`'s lock keeps ticks from overlapping. */
+/** Handed to phase two of the same tick, which runs without `runJob`'s lock. */
 let claimed: ClaimedDelivery[] = [];
 
 /** Opens its own transaction: `runJob` holds its lock on another connection. */

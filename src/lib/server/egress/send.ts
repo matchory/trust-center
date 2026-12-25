@@ -49,9 +49,7 @@ export async function sendEvent(
 
 	switch (to.kind) {
 		case 'webhook': {
-			if (options.signingKey === undefined) {
-				return failure('signing_key_missing', { retryable: false });
-			}
+			if (options.signingKey === undefined) return failure('signing_key_missing');
 			const body = webhookBody(model);
 			return postEvent({
 				...transport,

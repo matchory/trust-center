@@ -509,7 +509,7 @@
 	"admin_audit_to": "To",
 	"admin_audit_ua": "Browser",
 	"admin_events_stopped": "Restored database: no new events are sent",
-	"admin_events_stopped_notice": "The database was restored from a dump or moved to another server. Webhooks, the audit-log archive and the activity API pass on no new events until {command} is run on the server. No event is lost: they follow once it has run.",
+	"admin_events_stopped_notice": "The database was restored from a dump or moved to another server. Webhooks, notification channels, the audit-log archive and the activity API pass on no new events until {command} is run on the server. No event is lost: they follow once it has run.",
 	"admin_auditsink": "Audit-log archive",
 	"admin_auditsink_backlog": "Audit-log archive: events waiting for over six hours",
 	"admin_auditsink_coverage": "Archive status",
@@ -1925,6 +1925,7 @@
 	"audit_sentence_action_posture_reordered": "{actor} set which statements the home page shows and in which order",
 	"audit_sentence_action_staff_login_denied": "{actor} tried to sign in and was turned away",
 	"audit_sentence_role_changed": "{actor} changed the role of {subject}",
+	"audit_sentence_access_ended": "{actor} signed {subject} out everywhere",
 	"audit_sentence_role_removed": "{actor} took {subject} out of the last group that gives a role",
 	"audit_sentence_action_subprocessor_reordered": "{actor} changed the order of the subprocessors",
 	"audit_sentence_activated": "{actor} activated {subject}",
@@ -1947,6 +1948,7 @@
 	"audit_sentence_credential_revoked": "{actor} revoked a credential of {subject}",
 	"audit_sentence_token_issued": "{subject} was issued a token",
 	"audit_sentence_token_revoked": "{actor} revoked a token of {subject}",
+	"audit_sentence_deactivation_unmatched": "{actor} deactivated {subject}, which belongs to no staff member here",
 	"audit_sentence_deleted": "{actor} deleted {subject}",
 	"audit_sentence_denied": "{actor} denied {subject}",
 	"audit_sentence_disabled": "{actor} disabled {subject}",
@@ -2011,6 +2013,7 @@
 	"audit_sentence_unsubscribed": "{actor} cancelled {subject}",
 	"audit_sentence_updated": "{actor} updated {subject}",
 	"audit_sentence_uploaded": "{actor} uploaded {subject}",
+	"audit_sentence_withdrawn": "{actor} withdrew {subject}",
 	"audit_subject_access_grant": "a grant",
 	"audit_subject_access_grant_erased": "the grant for an erased requester",
 	"audit_subject_access_grant_named": "the grant for {name}",
@@ -2067,6 +2070,8 @@
 	"audit_subject_requester": "a requester",
 	"audit_subject_requester_named": "{name}",
 	"audit_subject_scim_secret": "a SCIM secret",
+	"audit_subject_scim_user": "an account",
+	"audit_subject_scim_user_named": "the account “{name}”",
 	"audit_subject_scim_secret_named": "the SCIM secret “{name}”",
 	"audit_subject_service_principal": "an API client",
 	"audit_subject_service_principal_named": "API client “{name}”",
@@ -2437,6 +2442,7 @@
 	"portal_access_confirmed": "Your email address is confirmed.",
 	"portal_access_download_all": "Download all",
 	"portal_access_download_all_busy": "The archive could not be prepared. Try again shortly, or download the documents individually below.",
+	"portal_access_download_all_running": "This download did not start, because an earlier archive of yours had not finished. Let that download finish or cancel it, then start again. If the connection broke off, try again later. You can also download the documents individually below.",
 	"portal_access_download_all_note": "{count} documents, one ZIP file",
 	"portal_access_ends": "Your access ends on {date}.",
 	"portal_access_ends_some": "Your access to some of these documents ends on {date}.",
@@ -2942,7 +2948,7 @@
 	"admin_channels_unconfigured_title": "Neither Slack nor Microsoft Teams is connected",
 	"admin_channels_unconfigured": "Set SLACK_BOT_TOKEN for Slack, or TEAMS_APP_ID, TEAMS_APP_SECRET and TEAMS_TENANT_ID for Microsoft Teams, then restart.",
 	"admin_channels_link": "Link to the channel",
-	"admin_channels_link_hint": "In Slack or Teams, open the channel's menu and copy its link. The app must have been added to the channel (Slack) or the team (Teams).",
+	"admin_channels_link_hint": "In Slack or Teams, open the channel's menu and copy its link. The app must have been added to the channel (Slack) or the team (Teams), where it has to be a standard channel.",
 	"admin_channels_topics": "Notify about",
 	"admin_channels_topic_requests_waiting": "A request is waiting for a decision",
 	"admin_channels_topic_requests_decided": "A request was decided or closed",
@@ -2967,5 +2973,23 @@
 	"admin_egress_reason_message_refused": "The service did not accept the message.",
 	"admin_egress_reason_service_error": "The service reported an error of its own.",
 	"audit_subject_notification_channel": "a notification channel",
-	"audit_subject_notification_channel_named": "notification channel {name}"
+	"audit_subject_notification_channel_named": "notification channel {name}",
+	"admin_signed_in_title": "Signed in now",
+	"admin_signed_in_hint": "Everyone with an open session or a connected agent. Without SCIM, access that ends at the identity provider reaches the console only at the next sign-in: end it there first, then here.",
+	"admin_signed_in_session": "Session open",
+	"admin_signed_in_no_session": "No open session",
+	"admin_signed_in_you": "You",
+	"admin_signed_in_end": "End access",
+	"admin_signed_in_end_label": "End access for {name}",
+	"admin_signed_in_end_confirm": "Every open session of this person ends and their agents are disconnected at once. An agent cannot connect for them again until that is allowed again. The person can sign in again as long as the identity provider lets them.",
+	"admin_signed_in_agents": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} agent connected",
+				"countPlural=other": "{count} agents connected"
+			}
+		}
+	]
 }

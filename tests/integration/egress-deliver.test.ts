@@ -11,7 +11,11 @@ import {
 } from '../../src/lib/server/db/schema';
 import { claimDeliveries, deliverClaimed } from '../../src/lib/server/egress/deliver';
 import { parseAllowList } from '../../src/lib/server/egress/destination';
-import { revealEndpointSecret } from '../../src/lib/server/egress/endpoints';
+import {
+	revealEndpointSecret,
+	setEndpointEnabled,
+	updateEndpoint
+} from '../../src/lib/server/egress/endpoints';
 import { MAX_ATTEMPTS } from '../../src/lib/server/egress/client';
 import { fanOut } from '../../src/lib/server/egress/fanout';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
@@ -308,6 +312,77 @@ describe('deliverClaimed', () => {
 		expect(second).toHaveLength(0);
 	});
 
+	describe('a batch that is still being sent', () => {
+		const ACTOR = { staffUserId: crypto.randomUUID(), ip: null };
+
+		async function claimOne(url: string) {
+			const id = await createEndpoint(db, ['certification.*'], { url });
+			await emitFallbackEvent(db);
+			await awaitHorizon(db);
+			const claimed = await db.transaction(async (tx) => {
+				await fanOut(tx);
+				return claimDeliveries(tx);
+			});
+			expect(claimed).toHaveLength(1);
+			return { id, claimed };
+		}
+
+		it('sends nothing more to an address that was corrected, and all of it to the new one', async () => {
+			const before = await webhooks.serve((_request, response) => response.writeHead(200).end());
+			const after = await webhooks.serve((_request, response) => response.writeHead(200).end());
+			const options = deliverOptions(before.port, after.port);
+			const { id, claimed } = await claimOne(before.url);
+
+			await updateEndpoint(
+				db,
+				id,
+				{ name: 'n8n', url: after.url, patterns: ['certification.*'] },
+				ACTOR,
+				options
+			);
+			const result = await deliverClaimed(db, claimed, options);
+			expect(result).toEqual({ delivered: 0, failed: 0, skipped: 0 });
+			expect(before.requests).toHaveLength(0);
+
+			await tick(db, options);
+			expect(before.requests).toHaveLength(0);
+			expect(after.requests).toHaveLength(1);
+			expect((await deliveryRow(id))?.status).toBe('delivered');
+		});
+
+		it('sends nothing more to an endpoint that was disabled', async () => {
+			const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
+			const { id, claimed } = await claimOne(server.url);
+
+			await setEndpointEnabled(db, 'webhook', id, { enabled: false }, ACTOR);
+			await deliverClaimed(db, claimed, deliverOptions(server.port));
+
+			expect(server.requests).toHaveLength(0);
+			expect((await deliveryRow(id))?.status).toBe('pending');
+		});
+
+		it('does not send what a later tick has claimed, nor count its own failure against it', async () => {
+			let id = '';
+			const server = await webhooks.serve((_request, response) => {
+				void (async () => {
+					await setEndpointEnabled(db, 'webhook', id, { enabled: false }, ACTOR);
+					await setEndpointEnabled(db, 'webhook', id, { enabled: true }, ACTOR);
+					expect(await db.transaction((tx) => claimDeliveries(tx))).toHaveLength(1);
+				})().finally(() => response.writeHead(500).end());
+			});
+			const first = await claimOne(server.url);
+			id = first.id;
+			await db.update(eventDelivery).set({ attempts: 9 }).where(eq(eventDelivery.endpointId, id));
+			const stale = [{ ...first.claimed[0]!, attempts: 9 }];
+
+			await deliverClaimed(db, stale, deliverOptions(server.port));
+			expect(await deliveryRow(id)).toMatchObject({ status: 'pending', attempts: 0 });
+
+			await deliverClaimed(db, stale, deliverOptions(server.port));
+			expect(server.requests).toHaveLength(1);
+		});
+	});
+
 	// Covers the claim's first query only: the second's `enabled` check guards a race not reproduced here.
 	it('does not claim a pending delivery on an already-disabled endpoint', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
@@ -341,7 +416,8 @@ describe('deliverClaimed', () => {
 		expect(result.failed).toBe(1);
 		expect(server.requests).toHaveLength(0);
 		const row = await deliveryRow(endpointId);
-		expect(row?.lastError).toBe('signing_key_missing');
+		// Kept, so that setting the key again sends it.
+		expect(row).toMatchObject({ status: 'pending', lastError: 'signing_key_missing' });
 	});
 
 	it('refuses a destination that resolves into denied space at delivery time', async () => {

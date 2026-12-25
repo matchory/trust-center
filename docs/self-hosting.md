@@ -493,7 +493,7 @@ Take a database backup before upgrading. Migrations are not reversible.
 
 ## 7a. Background jobs
 
-The server runs eleven jobs in-process on a timer. There is nothing to install and
+The server runs twelve jobs in-process on a timer. There is nothing to install and
 no scheduler to configure. Each runs first a minute after the server starts, or
 after its interval if that is shorter, and then on its interval.
 
@@ -508,6 +508,7 @@ after its interval if that is shorter, and then on its interval.
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
 | `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, once it has expired, and when the review of a certificate, document, control or subprocessor is due (see "Content that expires or needs a review" below). |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `updates:record` | 1m | Records `update.published` in the audit log for an update whose publication date has come. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
@@ -1069,6 +1070,15 @@ one by one. A download that is not read gives its place up after the time a
 1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
 is cut off.
 
+**One person has at most one of these places at a time.** Whoever starts a second
+archive while their first is being built or sent is sent back to the page, which
+says so; that start does not count towards the ten an hour. The place is free
+again as soon as the download has finished, failed or been cancelled. When a
+connection breaks off without the server noticing, it is free after the time
+limit above. An archive given up while it is being built keeps its place until
+it is built. The places are counted per container, so with several replicas a
+person can have one on each.
+
 ### "Download all public documents"
 
 The home page offers the public documents as one ZIP file, with a button that
@@ -1493,8 +1503,8 @@ You register a bot of your own. For sending messages it needs no public address.
 4. Copy the channel's link in Teams and paste it under Notification channels.
    Press **Send test message**.
 
-Microsoft does not let bots post in **private channels**. Government clouds, which
-have addresses of their own, are not supported.
+Only **standard channels** are supported, not shared or private ones. Government
+clouds, which have addresses of their own, are not supported either.
 
 Messages carry no images and nothing that is loaded from elsewhere. A company
 name is free text somebody else typed, so it is escaped for each service and
@@ -1542,6 +1552,19 @@ on the total you are actually signing up for.
 Which events belong in your channel is your decision, not this application's;
 you are told what you are choosing rather than quietly given less than you
 asked for.
+
+**`<type>.published`** and **`<type>.withdrawn`** are recorded when an answer,
+certification, control, posture statement, subprocessor or update goes live and
+when it is taken down, once each. Every other change of its settings is
+`<type>.updated`, a change of an answer's tier included, and a save that changes
+nothing records nothing. A published control whose status hides it from the
+portal is not live. An update with a future date is recorded as
+`update.updated`, and as `update.published`, by the system, within a minute or
+so of the date. A document's events name the status it was given:
+`document.published`, `document.archived` and `document.unpublished` (returned
+to draft). An agreement version's are `nda_template_version.published` and
+`nda_template_version.retired`. Deleting something live records only its
+`.deleted`.
 
 **`certification.expiring`** and **`document.expiring`** are sent 60, 30 and 7
 days before published content expires (§7a). Their `data` names the item, its end
@@ -1598,7 +1621,7 @@ The failure it reports is one of a fixed set:
 | `egress_disabled` | `EVENT_EGRESS_ENABLED` is off. The test send is refused like any other delivery — the switch means nothing leaves the container, and an admin-triggered send is not an exception to it. |
 | `credentials_missing` | A channel whose service has no credentials in the environment. |
 | `credentials_refused` | Slack or Microsoft refused the credentials, or the app lacks a permission. |
-| `channel_unreachable` | The channel does not exist or is archived, or the app was not added to it (Slack) or to its team (Teams). |
+| `channel_unreachable` | The channel does not exist or is archived, or the app was not added to it (Slack) or to its team (Teams). In Teams, also a shared or private channel. |
 | `message_refused` | The service did not accept the message itself. It is not retried, and does not count towards disabling the channel. |
 | `service_error` | The service reported a fault of its own, or an error this version does not know. |
 
@@ -1615,8 +1638,10 @@ with nothing to send start the count again, so failures far apart do not add up.
 Until then the list and the page show why the last delivery failed. A webhook
 whose receiver answers `410 Gone` is disabled at once.
 
-Enabling it with its backlog, or correcting its address, sends what is waiting
-at once, with all ten tries ahead of it.
+Enabling it with its missed events, or correcting its address, sends what is
+waiting at once, with all ten tries ahead of it, and with it what was given up on
+since the failures began. What a service refused for its content stays out.
+
 Re-enabling offers two choices, and it offers **"enable, skipping the backlog"
 first**: a channel flooded with a day of stale notices is worse than a gap, and the audit log remains the
 record of record either way — nothing is lost, only un-notified.
@@ -2280,7 +2305,8 @@ deliberately, because "who tried to get in, and what did your directory say abou
 them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
-attempted.
+attempted, and `scim_user.deactivation_unmatched` the `userName` your identity
+provider sent.
 
 The callback is a URL anyone can call, so `staff.login_failed` is recorded only
 so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
@@ -2519,6 +2545,23 @@ new sign-in. See *Groups and roles* below.
 - **It is optional.** A deployment that never sets it up signs in exactly as it
   did before.
 
+### Ending a colleague's access without SCIM
+
+Without SCIM, the console learns that somebody left only when they next sign in,
+and a session lasts up to `SESSION_TTL_HOURS`. **Settings → Sign-in** lists
+everyone with an open session or a connected agent, and an administrator can end
+that access there:
+
+1. Remove the person at your identity provider first. The console cannot stop
+   them from signing in again; only the provider can.
+2. Choose **End access** beside their name. Every session they hold is revoked and
+   their agents are disconnected, at once. An agent can connect for them again
+   only after an administrator allows it on the Agents page.
+
+The audit log records `staff.access_ended` with the administrator who did it. API
+clients and SCIM secrets belong to the installation and not to a person: if they
+had seen a secret, replace it.
+
 ### How a SCIM user is matched to a staff member
 
 By SCIM's `userName`, against the `OIDC_USERNAME_CLAIM` claim
@@ -2548,6 +2591,11 @@ To send one straight away, change an attribute the IdP maps for them.
 - The audit log records `staff.disabled`, with actor type `scim` (the secret your IdP presented) and
   `scim_deactivated` as the reason. A refused sign-in is a `staff.login.denied`
   with reason `scim_inactive`.
+- When it matches nobody, your IdP gets the same answer, and the log records
+  `scim_user.deactivation_unmatched` with the `userName` it sent. That is
+  expected for someone who never signed in here. For someone who has, their
+  access did not end: compare `userName` with what your IdP releases in
+  `OIDC_USERNAME_CLAIM`, as in *How a SCIM user is matched* above.
 
 A reactivation records `staff.enabled` and lets the person sign in again, with
 a fresh sign-in: no session from before the reactivation validates again,

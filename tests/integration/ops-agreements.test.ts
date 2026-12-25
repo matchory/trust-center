@@ -27,8 +27,8 @@ async function modules() {
 	const schema = await import('../../src/lib/server/db/schema');
 	const { getOperation } = await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
-	const { confirmPendingAction, createPendingAction } =
-		await import('../../src/lib/server/ops/pending');
+	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+	const { createPendingAction } = await import('../../src/lib/server/ops/pending-create');
 	const templates = await import('../../src/lib/server/nda/templates');
 	return {
 		db: getDb(),

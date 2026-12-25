@@ -430,8 +430,13 @@ export const movesPublished = (
 
 function sameValue(a: unknown, b: unknown): boolean {
 	if (Array.isArray(a) && Array.isArray(b)) return sameSet(a, b);
+	if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
 	return a === b;
 }
+
+/** Whether a save would leave every one of these settings as the row has it. */
+export const keepsAll = <C extends object>(values: { [K in keyof C]?: C[K] }, row: C): boolean =>
+	(Object.keys(values) as (keyof C)[]).every((key) => sameValue(values[key], row[key]));
 
 /** A flag change must travel alone: the person confirms only what the description says. */
 export function publishOnly<I extends object, C extends object>(

@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, ne, or, sql } from 'drizzle-orm';
 import { OPERATOR_DISABLE_REASON } from '../../egress-reasons';
 import { recordEvent } from '../audit';
 import { activityIdsFit, streamHead } from '../audit/stream';
@@ -329,12 +329,29 @@ async function insert(db: Db, valid: ValidEndpoint, actor: EndpointActor): Promi
 	});
 }
 
-/** The wait and the attempts used up belong to what was wrong before. */
-async function sendPendingNow(tx: Db, id: string): Promise<void> {
+/**
+ * The wait and the tries used up belong to what was wrong before. Includes what was given up on since
+ * the endpoint began to fail: a failed delivery keeps the time its next try would have had.
+ */
+async function sendMissed(tx: Db, id: string, failingSince: Date | null): Promise<void> {
 	await tx
 		.update(eventDelivery)
-		.set({ attempts: 0, nextAttemptAt: sql`now()` })
-		.where(and(eq(eventDelivery.endpointId, id), eq(eventDelivery.status, 'pending')));
+		.set({ status: 'pending', attempts: 0, nextAttemptAt: sql`now()` })
+		.where(
+			and(
+				eq(eventDelivery.endpointId, id),
+				or(
+					eq(eventDelivery.status, 'pending'),
+					failingSince === null
+						? undefined
+						: and(
+								eq(eventDelivery.status, 'failed'),
+								ne(eventDelivery.lastError, 'message_refused'),
+								gte(eventDelivery.nextAttemptAt, failingSince)
+							)
+				)
+			)
+		);
 }
 
 async function replace(
@@ -350,13 +367,12 @@ async function replace(
 		const [before] = await memberRow(tx, family, id).for('update');
 		if (!before) throw new EndpointInvalid('no such endpoint', 'id');
 
+		const moved = before.url !== values.url || before.channelId !== values.channelId;
 		await tx
 			.update(eventEndpoint)
-			.set({ ...values, failingSince: null })
+			.set({ ...values, ...(moved ? { failingSince: null } : {}) })
 			.where(eq(eventEndpoint.id, id));
-		if (before.url !== values.url || before.channelId !== values.channelId) {
-			await sendPendingNow(tx, id);
-		}
+		if (moved) await sendMissed(tx, id, before.failingSince);
 
 		await tx.delete(eventEndpointFilter).where(eq(eventEndpointFilter.endpointId, id));
 		await tx
@@ -438,8 +454,12 @@ export async function setEndpointEnabled(
 			enabled: input.enabled,
 			disabledAt: input.enabled ? null : new Date(),
 			disabledReason: reason,
-			failingSince: null
+			// Kept while it is off: it says which deliveries were missed.
+			...(input.enabled ? { failingSince: null } : {})
 		};
+
+		const [before] = await memberRow(tx, family, id).for('update');
+		if (!before) throw new EndpointInvalid('no such endpoint', 'id');
 
 		if (input.enabled && input.skipBacklog) {
 			const head = await streamHead(tx);
@@ -447,12 +467,7 @@ export async function setEndpointEnabled(
 			values.cursorSeq = head.seq;
 		}
 
-		const [updated] = await tx
-			.update(eventEndpoint)
-			.set(values)
-			.where(member(family, id))
-			.returning({ kind: eventEndpoint.kind });
-		if (!updated) throw new EndpointInvalid('no such endpoint', 'id');
+		await tx.update(eventEndpoint).set(values).where(eq(eventEndpoint.id, id));
 
 		if (input.enabled && input.skipBacklog) {
 			await tx
@@ -460,10 +475,10 @@ export async function setEndpointEnabled(
 				.set({ status: 'skipped', lastStatusCode: null, lastError: null })
 				.where(and(eq(eventDelivery.endpointId, id), eq(eventDelivery.status, 'pending')));
 		} else if (input.enabled) {
-			await sendPendingNow(tx, id);
+			await sendMissed(tx, id, before.failingSince);
 		}
 
-		await recordEndpointEvent(tx, actor, { id, kind: updated.kind }, 'updated', {
+		await recordEndpointEvent(tx, actor, { id, kind: before.kind }, 'updated', {
 			enabled: input.enabled,
 			reason,
 			skippedBacklog: input.skipBacklog === true
