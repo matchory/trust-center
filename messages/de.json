@@ -1227,6 +1227,7 @@
 		}
 	],
 	"admin_overview_item_expiring": "Die Freigabe für {name} läuft am {date} ab.",
+	"admin_overview_item_job": "Der Hintergrundjob {job} schlägt seit {date} fehl. Den Grund nennt das Server-Log.",
 	"admin_overview_item_mail_off": "Es werden keine E-Mails verschickt, weil SMTP_URL nicht gesetzt ist. Anfragende können keine Anfrage bestätigen und keine Einladung öffnen.",
 	"admin_overview_item_sink": "Audit-Log-Einträge seit {date} sind noch nicht im Archiv.",
 	"admin_overview_portal": "Stand des Portals",

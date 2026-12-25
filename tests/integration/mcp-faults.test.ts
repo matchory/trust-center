@@ -117,6 +117,7 @@ it('a database fault reaches the agent as an internal error and the operator as 
 		level: 'error',
 		operation: 'test_mcp_faults.divide',
 		code: '22012',
-		message: expect.stringContaining('Failed query')
+		query: expect.stringContaining('leaked_sql')
 	});
+	expect(line).not.toContain('hunter2-parameter');
 });

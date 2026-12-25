@@ -3,7 +3,7 @@ import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { contentDate } from './content-date';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
-import { publicDocument } from './documents';
+import { pickPublicFile, publicDocument } from './documents';
 import { lastPosition, writeOrder } from './positions';
 import { hasTranslation } from './translated';
 import type { PublicCertification } from '../../portal/stand';
@@ -87,12 +87,9 @@ export async function listPublicCertifications(
 		if (!scope) continue;
 
 		const file = row.certificateDocumentId
-			? pickTranslation(
-					files
-						.filter((item) => item.documentId === row.certificateDocumentId)
-						.map((item) => ({ locale: item.locale, value: item.fileId })),
-					opts.locale,
-					opts.defaultLocale
+			? pickPublicFile(
+					files.filter((item) => item.documentId === row.certificateDocumentId),
+					opts
 				)
 			: null;
 
@@ -106,7 +103,8 @@ export async function listPublicCertifications(
 			isScopeFallback: scope.isFallback,
 			validFrom: row.validFrom,
 			validUntil: row.validUntil,
-			certificateFileId: file?.value ?? null
+			certificateFileId: file?.value.fileId ?? null,
+			certificateFallbackLocale: file?.isFallback ? file.locale : null
 		});
 	}
 

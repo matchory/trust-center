@@ -2,6 +2,7 @@ import type { BlockedAgreement } from '../access/blocked';
 import type { ExpiringGrant } from '../access/expiry';
 import type { ExpiringItem } from '../content/expiry';
 import type { DueReview } from '../content/reviews';
+import type { FailingJob } from '../jobs/health';
 
 export type AttentionSeverity = 'danger' | 'warn';
 
@@ -15,6 +16,7 @@ export type AttentionItem =
 			href: string;
 	  }
 	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: string }
+	| { kind: 'job-failing'; severity: 'danger'; job: string; since: Date; href: null }
 	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string }
 	| { kind: 'content'; severity: AttentionSeverity; count: number; href: string }
 	| { kind: 'mail-off'; severity: 'warn'; href: null }
@@ -33,6 +35,7 @@ export interface AttentionContext {
 	reviews: readonly Pick<DueReview, 'subjectId' | 'freshness'>[];
 	backlog: { oldestAt: Date } | null;
 	mailOff: boolean;
+	jobs: readonly FailingJob[];
 	pending: readonly { id: string; clientHost: string; description: string }[];
 }
 
@@ -68,6 +71,17 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 						}
 					]
 				: []
+	},
+	{
+		key: 'jobs',
+		run: ({ jobs }) =>
+			jobs.map(({ name, since }) => ({
+				kind: 'job-failing' as const,
+				severity: 'danger' as const,
+				job: name,
+				since,
+				href: null
+			}))
 	},
 	{
 		key: 'content',
