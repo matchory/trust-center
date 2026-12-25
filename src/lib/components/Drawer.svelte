@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
-	import { onMount, tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	let {
 		open = $bindable(false),
@@ -27,7 +28,6 @@
 		open = true;
 		await tick();
 		dialog?.showModal();
-		if (lockScroll) document.documentElement.style.overflow = 'hidden';
 	}
 
 	/** A link inside calls this on its click: closing later hands focus back to the trigger. */
@@ -35,20 +35,10 @@
 		dialog?.close();
 	}
 
-	function unlock() {
-		if (lockScroll) document.documentElement.style.overflow = '';
-	}
-
-	onMount(() => {
-		// A modal left open past the width would keep the page inert behind an undrawn drawer.
-		const query = window.matchMedia(wide);
-		const closeWhenWide = () => query.matches && close();
-		query.addEventListener('change', closeWhenWide);
-		return () => {
-			query.removeEventListener('change', closeWhenWide);
-			// Torn down while open, the dialog never fires its close event.
-			unlock();
-		};
+	// A modal left open past the width would keep the page inert behind an undrawn drawer.
+	const isWide = new MediaQuery(untrack(() => wide));
+	$effect(() => {
+		if (isWide.current) close();
 	});
 
 	afterNavigate(close);
@@ -59,10 +49,8 @@
 	bind:this={dialog}
 	data-testid={testid}
 	aria-label={label}
-	onclose={() => {
-		open = false;
-		unlock();
-	}}
+	onclose={() => (open = false)}
+	data-lock-scroll={lockScroll || undefined}
 	onclick={(event) => event.target === dialog && close()}
 	class="h-dvh max-h-none max-w-[85vw] bg-panel text-ink backdrop:bg-canvas/70 backdrop:backdrop-blur-sm {className}"
 >
