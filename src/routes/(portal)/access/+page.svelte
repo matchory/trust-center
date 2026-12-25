@@ -281,7 +281,7 @@
 		<!-- Opening the page is recorded, so hovering over its link must not load it. -->
 		<a
 			href={localizePath('/access/answers', data.locale)}
-			data-sveltekit-preload-data="off"
+			data-sveltekit-preload-data="false"
 			data-testid="access-answers-open"
 			class="p-link"
 		>
