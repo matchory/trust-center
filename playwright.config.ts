@@ -62,7 +62,12 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			MAX_PDF_PAGES: '5',
 			MAX_UPLOAD_MB: '1',
 			EVENT_SIGNING_KEY: 'e2e-signing-key-'.padEnd(32, 'x'),
+			// Pinned: a developer's own .env may have real credentials, and sending on.
+			EVENT_EGRESS_ENABLED: 'false',
 			SLACK_BOT_TOKEN: 'xoxb-e2e',
+			TEAMS_APP_ID: '',
+			TEAMS_APP_SECRET: '',
+			TEAMS_TENANT_ID: '',
 			MCP_ENABLED: 'true',
 			API_ENABLED: 'true',
 			SCIM_ENABLED: 'true',

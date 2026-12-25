@@ -7,10 +7,7 @@ import { STORED_BYTES_CSP } from '#lib/server/http/stored-bytes.ts';
 import { getStorage, StorageObjectNotFound } from '#lib/server/storage/index.ts';
 import type { RequestHandler } from './$types';
 
-/** A GET reaches this without the console layout's load, so the session is checked here. */
-export const GET: RequestHandler = async ({ params, locals }) => {
-	if (!locals.staff) error(404, 'Not found');
-
+export const GET: RequestHandler = async ({ params }) => {
 	const [file] = await getDb()
 		.select({ thumbnailKey: documentFile.thumbnailKey })
 		.from(documentFile)

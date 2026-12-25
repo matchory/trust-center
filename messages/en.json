@@ -1553,7 +1553,7 @@
 	"admin_purge": "Erase personal data",
 	"admin_purge_already": "This person's data has already been erased.",
 	"admin_purge_confirm": "Erase now? This cannot be undone.",
-	"admin_purge_intro": "Removes this person's name, company and email address. Requests nobody has decided yet are closed, without an email to them. Their requests, grants and audit-log entries stay, without IP address, browser or any link to them. That they accepted an agreement stays on record under their name, as proof. If an audit-log archive is set up, copies already in it are not changed.",
+	"admin_purge_intro": "Removes this person's name, company and email address. Requests nobody has decided yet are closed, without an email to them. If this address is subscribed to updates, the subscription ends. Their requests, grants and audit-log entries stay, without IP address, browser or any link to them. That they accepted an agreement stays on record under their name, as proof. If an audit-log archive is set up, copies already in it are not changed.",
 	"admin_question": "Question",
 	"admin_reorder_moved_into": "{name} is now in “{section}” at position {position} of {count}.",
 	"admin_request_decided_by_rule": "Decided by access rule {pattern}",

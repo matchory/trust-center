@@ -42,7 +42,6 @@ export interface AdminSection {
 	path: string;
 	label: () => string;
 	role?: StaffRole;
-	/** The hook refuses a contributor every other console route (`CONTRIBUTOR_ROUTE_IDS`). */
 	contributor?: true;
 	requiresAgents?: true;
 	group: SectionGroup;
