@@ -24,6 +24,7 @@ export const SUBJECT_KINDS = [
 	'event_endpoint',
 	'fact',
 	'label',
+	'mail',
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
@@ -99,6 +100,7 @@ export const AUDIT_VERB_SENTENCE = {
 	review_set: m.audit_sentence_review_set,
 	retired: m.audit_sentence_retired,
 	retracted: m.audit_sentence_retracted,
+	resent: m.audit_sentence_resent,
 	reviewed: m.audit_sentence_reviewed,
 	variant_added: m.audit_sentence_variant_added,
 	variant_deleted: m.audit_sentence_variant_deleted,
@@ -199,6 +201,7 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	},
 	fact: { named: m.audit_subject_fact_named, bare: m.audit_subject_fact },
 	label: { named: m.audit_subject_label_named, bare: m.audit_subject_label },
+	mail: { named: m.audit_subject_mail_named, bare: m.audit_subject_mail },
 	nda_acceptance: {
 		named: m.audit_subject_nda_acceptance_named,
 		bare: m.audit_subject_nda_acceptance
@@ -502,6 +505,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 		name: lookup,
 		detail: 'reason'
 	},
+	'mail.resent': { kind: 'mail', name: none },
 	'scim_secret.created': { kind: 'scim_secret', name: none },
 	'scim_secret.revoked': { kind: 'scim_secret', name: none },
 	'scim_user.deactivation_unmatched': { kind: 'scim_user', name: meta('userName') },

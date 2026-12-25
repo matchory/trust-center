@@ -495,7 +495,7 @@ after its interval if that is shorter, and then on its interval.
 
 | Job | Every | What it does |
 |---|---|---|
-| `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
+| `mail:drain` | 15s | Sends queued mail from `outbound_email`. A mail the server does not accept is tried again for seven days (see below). |
 | `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
@@ -534,7 +534,38 @@ queue accepts work and never drains it — correct for a build or a test run, an
 silent in production. If mail is not arriving, look at `outbound_email`:
 `status` is `pending`, `sent`, or `failed`, and `last_error` records why the
 most recent attempt failed, as one of these reasons followed by the server's
-reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
+reply code where there was one, such as `recipient_rejected (550 5.1.1)`.
+
+**A mail that fails is tried again for seven days**, after one minute, then
+two, four and so on up to once an hour, so a mail server that is down over a
+long weekend loses nothing. The seven days run from when the mail was queued,
+but no mail is given up on before its tenth attempt. Four things end it sooner:
+
+- The server refuses the recipient with a permanent (5xx) reply, or the attached
+  file is gone. Trying again would change neither, so the mail fails at once.
+  Any other refusal, wrong credentials included, is retried, as you can fix it.
+- The mail is only a link, as for confirming a request or a subscription or for
+  signing in, and that link has expired (`MAGIC_LINK_TTL_MINUTES`). The person
+  asks for a new one.
+- The mail names a day, such as the end of somebody's access, and that day has
+  passed.
+- The mail is about access that has been revoked, or an update for somebody who has
+  unsubscribed.
+
+A decision or an invitation that goes out late carries a new sign-in link, valid
+from then.
+
+**Mail that was not delivered is listed in the console**, under **Needs
+attention**, with the reason: what has failed five times and is still being
+retried, and what was given up on in the last seven days. The overview shows how
+many there are. **Send again** queues one that was given up on as if it were
+new, and the audit log records `mail.resent`. It is not offered for an expired
+link, for a question from "Send a question", which you can ask again on the
+request, or once the address has been erased. A confirmation or sign-in mail to
+an address the server refuses is not listed: it is usually a typing error on a
+public form.
+
+The reasons in `last_error`:
 
 | `last_error` | Meaning |
 | --- | --- |
@@ -547,9 +578,10 @@ reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
 | `other` | Anything else. |
 | `requester purged` | Stopped before sending because the person was purged. |
 
-A failed row with no `last_error` and no attempts is a question from "Send a
-question" that was withdrawn unsent, because its request was approved or denied
-first, or because it had waited seven days without being sent.
+A failed row with no `last_error` was stopped, not refused: a question from "Send
+a question" whose request was approved or denied first or that had waited seven days without
+being tried, a mail about access or a subscription that has ended, or a mail that was out of
+date before it was first tried, as after a mail server is configured late.
 
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
@@ -1310,9 +1342,10 @@ per background job tick and per mail send; two per document download — the
 mediated read out of storage, with the watermarking nested inside it, so a slow
 download tells you whether the time went to storage or to stamping; and one
 around the migration step at boot, so a deploy that is slow to come up tells you
-whether the migration is the reason. Four
-metrics: request duration, job tick duration and outcome, and the depth of the
-outbound mail queue. Every audit event written during a request carries that
+whether the migration is the reason. The
+metrics are request duration, job tick duration and outcome, the depth of the
+outbound mail queue, the mail given up on, and what event egress (§12) and the
+audit sink (§13) deliver. Every audit event written during a request carries that
 request's trace id in `request_id`, so an access in the audit log and the trace
 that produced it are the same identifier.
 
@@ -1324,12 +1357,15 @@ erasure path in §10, so it carries nothing that erasure would need to reach.
 error log holds to the same line: an unexpected error is logged by its name and
 code, never by its message, which can quote what a visitor sent.
 
-**The mail queue gauge is the one to alert on.** Nothing in this deployment
+**The two mail gauges are the ones to alert on.** Nothing in this deployment
 sends mail inline — everything is queued and drained by the job runner — so a
 broken SMTP configuration looks perfectly healthy from the outside while the
-queue grows. `trustcenter.mail.queue.depth` rising without falling is the
-signal. Note that a deployment with no `SMTP_URL` is a supported configuration
-in which that number grows forever by design.
+queue grows. Alert when `trustcenter.mail.queue.depth` rises without falling:
+mail is waiting. Alert when `trustcenter.mail.failed` rises: it counts the mail
+given up on in the last seven days, as the console lists it, and that mail has
+left the queue, so the depth alone falls while mail is lost. Sending a mail again
+lowers it. Note that a deployment with no `SMTP_URL` is a supported configuration
+in which the depth grows forever by design.
 
 **Where export failures show up.** A malformed endpoint refuses to boot, but a
 well-formed one pointing somewhere unhelpful cannot be caught before the first

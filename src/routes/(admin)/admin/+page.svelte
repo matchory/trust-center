@@ -146,6 +146,8 @@
 										job: item.job,
 										date: formatDay(item.since, data.locale)
 									})}
+								{:else if item.kind === 'mail-undelivered'}
+									{m.admin_overview_item_mail({ count: item.count })}
 								{:else if item.kind === 'mail-off'}
 									{m.admin_overview_item_mail_off()}
 								{:else if item.kind === 'agent-pending'}

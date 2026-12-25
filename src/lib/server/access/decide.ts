@@ -394,7 +394,7 @@ async function notifyRequester(
 async function withdrawPendingQuestions(tx: Db, requestId: string): Promise<void> {
 	await tx
 		.update(outboundEmail)
-		.set({ status: 'failed', payload: {} })
+		.set({ status: 'failed', payload: {}, lastError: null })
 		.where(
 			and(
 				eq(outboundEmail.template, 'request_question'),

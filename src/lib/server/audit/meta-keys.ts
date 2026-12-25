@@ -106,6 +106,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'service_principal.token_revoked': [],
 	'service_principal.access_token_refused': ['reason'],
 
+	'mail.resent': ['template'],
+
 	'scim_secret.created': [],
 	'scim_secret.revoked': [],
 	'scim_user.deactivation_unmatched': ['userName'],
