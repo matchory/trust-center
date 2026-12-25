@@ -2086,7 +2086,8 @@ Then add a credential on the client's page. Most SIEMs and CRMs can only send a
 fixed header: give them a **static secret** (`tcb_…`), sent as
 `Authorization: Bearer <secret>` on every call. A system that supports OAuth
 client credentials should use a client secret or a key instead (§16), which
-needs `API_ENABLED` or `MCP_ENABLED` for the token endpoint. A secret is shown
+needs `API_ENABLED`: without it the token endpoint issues no client credentials
+token, whether or not `MCP_ENABLED` is set. A secret is shown
 **once** and stored as a digest; a lost one is replaced, never recovered.
 Revoking one, or disabling the client, takes effect on its next call.
 
@@ -2983,10 +2984,9 @@ other's keep working. A credential may have an expiry date, after which it is no
 longer accepted.
 
 - **A client secret** (`tcs_…`) is shown once, when you add it, and cannot be
-  read again. Treat it as a password. A secret can be tried by anyone who knows
-  the client id, and a client whose secret is guessed at too often is refused
-  for a while; a key, below, is not exposed to that, and is the better choice
-  for anything that runs unattended.
+  read again. Treat it as a password: it is sent with every token request, and
+  whoever has it can act as the client. A key, below, never leaves the system
+  that holds it, and is the better choice for anything that runs unattended.
 - **A static secret** (`tcb_…`) is for a system that can only send a fixed
   header. It is sent as `Authorization: Bearer <secret>` on every call, with no
   token request, and carries every scope the client holds. Like the client
