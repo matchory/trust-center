@@ -3,13 +3,15 @@ import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getRequestForAdmin } from '../../src/lib/server/access/queue';
 import { consumeSignInLink } from '../../src/lib/server/access/verify';
+import { recordEvent } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRequest,
 	auditEvent,
 	magicLink,
 	requester,
-	staffUser
+	staffUser,
+	subscription
 } from '../../src/lib/server/db/schema';
 import { issueMagicLink } from '../../src/lib/server/identity/magic-link';
 import { upsertRequester } from '../../src/lib/server/identity/requester';
@@ -85,6 +87,52 @@ describe('erasing a requester', () => {
 
 		expect(await consumeSignInLink(db, { token, ip: '203.0.113.8', ua: 'Raced link' })).toBeNull();
 		expect(await db.select().from(auditEvent).where(eq(auditEvent.actorId, id))).toEqual([]);
+	});
+
+	it('ends the subscription under their address and clears its events', async () => {
+		const id = await person();
+		const [{ email }] = (await db
+			.select({ email: requester.email })
+			.from(requester)
+			.where(eq(requester.id, id))) as [{ email: string }];
+		const [mine, other] = await db
+			.insert(subscription)
+			.values(
+				[email, `other-${email}`].map((address) => ({
+					email: address,
+					locale: 'en',
+					confirmedAt: new Date(),
+					lastNotifiedAt: new Date()
+				}))
+			)
+			.returning({ id: subscription.id });
+		for (const { id: subscriptionId } of [mine!, other!]) {
+			await recordEvent(db, {
+				actor: { type: 'subscriber', id: subscriptionId },
+				action: 'subscription.confirmed',
+				subjectType: 'subscription',
+				subjectId: subscriptionId,
+				ip: '203.0.113.9',
+				ua: 'Subscriber Browser'
+			});
+		}
+
+		expect(
+			await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage })
+		).toEqual({ eventsPseudonymized: 1 });
+		const left = await db
+			.select({ id: subscription.id })
+			.from(subscription)
+			.where(inArray(subscription.id, [mine!.id, other!.id]));
+		expect(left).toEqual([{ id: other!.id }]);
+		const traceOf = (subjectId: string) =>
+			db
+				.select({ ip: auditEvent.ip, ua: auditEvent.ua })
+				.from(auditEvent)
+				.where(eq(auditEvent.subjectId, subjectId));
+		expect(await traceOf(mine!.id)).toEqual([{ ip: null, ua: null }]);
+		expect(await traceOf(other!.id)).toEqual([{ ip: '203.0.113.9', ua: 'Subscriber Browser' }]);
+		await db.delete(subscription).where(eq(subscription.id, other!.id));
 	});
 
 	it('blanks the free text they wrote on their requests', async () => {

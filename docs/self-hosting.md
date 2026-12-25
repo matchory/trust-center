@@ -495,15 +495,15 @@ after its interval if that is shorter, and then on its interval.
 
 | Job | Every | What it does |
 |---|---|---|
-| `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
+| `mail:drain` | 15s | Sends queued mail from `outbound_email`. A mail the server does not accept is tried again for seven days (see below). |
 | `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. |
-| `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
+| `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline, each with an `access_grant.closed` event. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
 | `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, once it has expired, and when the review of a certificate, document, control or subprocessor is due (see "Content that expires or needs a review" below). |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, with the IP address and user agent the audit log recorded for them, and deletes agents' clients that were asked about but never connected. |
 | `updates:record` | 1m | Records `update.published` in the audit log for an update whose publication date has come. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
@@ -534,7 +534,38 @@ queue accepts work and never drains it — correct for a build or a test run, an
 silent in production. If mail is not arriving, look at `outbound_email`:
 `status` is `pending`, `sent`, or `failed`, and `last_error` records why the
 most recent attempt failed, as one of these reasons followed by the server's
-reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
+reply code where there was one, such as `recipient_rejected (550 5.1.1)`.
+
+**A mail that fails is tried again for seven days**, after one minute, then
+two, four and so on up to once an hour, so a mail server that is down over a
+long weekend loses nothing. The seven days run from when the mail was queued,
+but no mail is given up on before its tenth attempt. Four things end it sooner:
+
+- The server refuses the recipient with a permanent (5xx) reply, or the attached
+  file is gone. Trying again would change neither, so the mail fails at once.
+  Any other refusal, wrong credentials included, is retried, as you can fix it.
+- The mail is only a link, as for confirming a request or a subscription or for
+  signing in, and that link has expired (`MAGIC_LINK_TTL_MINUTES`). The person
+  asks for a new one.
+- The mail names a day, such as the end of somebody's access, and that day has
+  passed.
+- The mail is about access that has been revoked, or an update for somebody who has
+  unsubscribed.
+
+A decision or an invitation that goes out late carries a new sign-in link, valid
+from then.
+
+**Mail that was not delivered is listed in the console**, under **Needs
+attention**, with the reason: what has failed five times and is still being
+retried, and what was given up on in the last seven days. The overview shows how
+many there are. **Send again** queues one that was given up on as if it were
+new, and the audit log records `mail.resent`. It is not offered for an expired
+link, for a question from "Send a question", which you can ask again on the
+request, or once the address has been erased. A confirmation or sign-in mail to
+an address the server refuses is not listed: it is usually a typing error on a
+public form.
+
+The reasons in `last_error`:
 
 | `last_error` | Meaning |
 | --- | --- |
@@ -547,9 +578,10 @@ reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
 | `other` | Anything else. |
 | `requester purged` | Stopped before sending because the person was purged. |
 
-A failed row with no `last_error` and no attempts is a question from "Send a
-question" that was withdrawn unsent, because its request was approved or denied
-first, or because it had waited seven days without being sent.
+A failed row with no `last_error` was stopped, not refused: a question from "Send
+a question" whose request was approved or denied first or that had waited seven days without
+being tried, a mail about access or a subscription that has ended, or a mail that was out of
+date before it was first tried, as after a mail server is configured late.
 
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
@@ -620,6 +652,12 @@ either do not log query strings for `/*/subscribe/*`, or hold those logs to the
 same retention and access rules as the database. A queued mail, link included,
 stays in `outbound_email` until it has been sent or has failed and is
 `MAIL_RETENTION_DAYS` old.
+
+**Unsubscribing leaves nothing about the person in the audit log.** It deletes
+the subscription with its address, and clears the IP address and user agent from
+every event the subscription recorded. The events stay, naming only the random id
+of the subscription that is gone. With the audit log sink on, copies already
+shipped keep both ([§13](#13-audit-log-sink)).
 
 ## 7b. Access governance
 
@@ -1269,6 +1307,8 @@ nobody can until the retention period expires. See
 - Their place in the queue: a request nobody has decided is closed. No mail is
   sent, the log records `access_request.closed`, and the insights count it as
   neither approved nor denied.
+- Their subscription to update notifications, if that address has one, and the IP
+  address and user agent on its audit events.
 - Every session of theirs, with the IP address and user agent it was opened from,
   and every sign-in link sent to them.
 
@@ -1277,9 +1317,9 @@ nobody can until the retention period expires. See
 - **The audit events themselves.** They are pseudonymized, not deleted: the
   record that a document was downloaded at a particular moment survives, without
   the record of who downloaded it. Only an erasure modifies `audit_event`: this
-  purge, and the sweep of requests nobody confirmed. Both are column-scoped to
-  the identifiers above — a database trigger refuses every other change, and
-  every DELETE.
+  purge, the end of a subscription, and the sweep of requests nobody confirmed.
+  All are column-scoped to the identifiers above — a database trigger refuses
+  every other change, and every DELETE.
 - **The company's domain on the events of their requests and invitations.** The
   audit log treats it as company data: it says which company asked, not who. If
   you give access to people whose domain is their own name, weigh that before you
@@ -1337,9 +1377,10 @@ per background job tick and per mail send; two per document download — the
 mediated read out of storage, with the watermarking nested inside it, so a slow
 download tells you whether the time went to storage or to stamping; and one
 around the migration step at boot, so a deploy that is slow to come up tells you
-whether the migration is the reason. Four
-metrics: request duration, job tick duration and outcome, and the depth of the
-outbound mail queue. Every audit event written during a request carries that
+whether the migration is the reason. The
+metrics are request duration, job tick duration and outcome, the depth of the
+outbound mail queue, the mail given up on, and what event egress (§12) and the
+audit sink (§13) deliver. Every audit event written during a request carries that
 request's trace id in `request_id`, so an access in the audit log and the trace
 that produced it are the same identifier.
 
@@ -1351,12 +1392,15 @@ erasure path in §10, so it carries nothing that erasure would need to reach.
 error log holds to the same line: an unexpected error is logged by its name and
 code, never by its message, which can quote what a visitor sent.
 
-**The mail queue gauge is the one to alert on.** Nothing in this deployment
+**The two mail gauges are the ones to alert on.** Nothing in this deployment
 sends mail inline — everything is queued and drained by the job runner — so a
 broken SMTP configuration looks perfectly healthy from the outside while the
-queue grows. `trustcenter.mail.queue.depth` rising without falling is the
-signal. Note that a deployment with no `SMTP_URL` is a supported configuration
-in which that number grows forever by design.
+queue grows. Alert when `trustcenter.mail.queue.depth` rises without falling:
+mail is waiting. Alert when `trustcenter.mail.failed` rises: it counts the mail
+given up on in the last seven days, as the console lists it, and that mail has
+left the queue, so the depth alone falls while mail is lost. Sending a mail again
+lowers it. Note that a deployment with no `SMTP_URL` is a supported configuration
+in which the depth grows forever by design.
 
 **Where export failures show up.** A malformed endpoint refuses to boot, but a
 well-formed one pointing somewhere unhelpful cannot be caught before the first
@@ -1928,7 +1972,7 @@ shipped, from either sink:
   shipped. Object keys are dated, not ordered, and PROCID is not either.
 - **Nulls alone do not indicate an erasure.** Most audit events have no IP
   address to begin with — anything a background job or the system itself did.
-  Only a *differing pair* under one `id` shows that a purge happened.
+  Only a *differing pair* under one `id` shows that something was erased.
 - **A duplicate is not evidence of an erasure.** It has several other causes,
   listed above.
 
@@ -2135,9 +2179,10 @@ count. Above them, coverage: the log's head, what the batches cover, and how man
 recorded events are above the last batched sequence — with no batch cut, it says
 the whole log is outstanding rather than counting it.
 
-A digest mismatch is **expected** after an erasure request and is not an alarm:
-the batch was rebuilt with the erased columns empty, so its bytes no longer match
-the digest recorded when it was cut.
+A digest mismatch is **expected** after an erasure — a purge, an unsubscribe, or
+the sweep of an unconfirmed request or subscription — and is not an alarm: the
+batch was rebuilt with the erased columns empty, so its bytes no longer match the
+digest recorded when it was cut.
 
 If the oldest waiting batch is more than six hours old, a marker appears next to
 **Integrations** in the admin navigation, on every admin page. That exists
@@ -2265,7 +2310,7 @@ Three query parameters, all optional:
   and expect events you have already seen.
 - `action` — a prefix filter. `action=access_grant` matches
   `access_grant.invited`, `access_grant.activated`,
-  `access_grant.agreement_waived` and `access_grant.revoked`.
+  `access_grant.agreement_waived`, `access_grant.closed` and `access_grant.revoked`.
 - `limit` — 1 to 500, default 100. A value above the cap is clamped, not
   refused.
 

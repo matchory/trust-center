@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { isRedirect } from '@sveltejs/kit';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -345,11 +346,62 @@ describe('managing a subscription', () => {
 
 	it('deletes the row and cascades its topics on unsubscribe', async () => {
 		const it = await confirmed(['advisory', 'document']);
-		await unsubscribe(db, it.subscriptionId, {});
+		await unsubscribe(db, it.subscriptionId);
 
 		const rows = await db.select().from(subscription).where(eq(subscription.id, it.subscriptionId));
 		expect(rows).toHaveLength(0);
 		expect(await topicsOf(it.subscriptionId)).toEqual([]);
+	});
+});
+
+describe('what the log keeps of a subscription that is gone', () => {
+	const origin = { ip: '203.0.113.21', ua: 'Subscriber Browser' };
+	const traces = async (id: string) =>
+		(await queryEvents(db, { subjectType: 'subscription', subjectId: id })).map(
+			({ action, ip, ua }) => ({ action, ip, ua })
+		);
+
+	async function subscribed(topics: UpdateKind[] = ['advisory']) {
+		const email = `traced-${randomUUID()}@example.test`;
+		const result = await subscribe(db, { email, locale: 'de', topics, origin });
+		if (result.kind !== 'created') throw new Error('expected a new subscription');
+		return { email, id: result.subscriptionId, token: result.confirmToken };
+	}
+
+	it('is neither address nor browser once the person unsubscribes', async () => {
+		const leaving = await subscribed();
+		const staying = await subscribed();
+		for (const { id, token } of [leaving, staying]) {
+			await confirmSubscription(db, token, origin);
+			await saveSubscription(db, id, { locale: 'de', topics: ['document'] }, origin);
+		}
+		expect((await traces(leaving.id)).map(({ ip }) => ip)).toEqual(Array(3).fill(origin.ip));
+
+		await unsubscribe(db, leaving.id);
+
+		const left = await traces(leaving.id);
+		expect(left.map(({ action }) => action).sort()).toEqual([
+			'subscription.confirmed',
+			'subscription.requested',
+			'subscription.topics_changed',
+			'subscription.unsubscribed'
+		]);
+		for (const { action, ip, ua } of left)
+			expect({ ip, ua }, action).toEqual({ ip: null, ua: null });
+		for (const { ip, ua } of await traces(staying.id)) expect({ ip, ua }).toEqual(origin);
+		await db.delete(subscription).where(eq(subscription.id, staying.id));
+	});
+
+	it('is neither address nor browser once an unconfirmed one is swept', async () => {
+		const { id } = await subscribed();
+		await db
+			.update(subscription)
+			.set({ confirmExpiresAt: new Date(Date.now() - 1000) })
+			.where(eq(subscription.id, id));
+
+		await sweepUnconfirmedSubscriptions(db);
+
+		expect(await traces(id)).toEqual([{ action: 'subscription.requested', ip: null, ua: null }]);
 	});
 });
 

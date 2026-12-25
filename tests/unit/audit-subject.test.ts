@@ -138,6 +138,24 @@ const row = (over: Partial<SentenceRow> = {}): SentenceRow => ({
 const STAFF = { 'staff:staff-1': { label: 'l.reiter', erased: false } };
 
 describe('the audit sentence', () => {
+	it('says why the system closed a grant', () => {
+		const closed = (reason: string) =>
+			auditSubjectSentence(
+				row({
+					action: 'access_grant.closed',
+					actorType: 'system',
+					actorId: null,
+					meta: { reason }
+				}),
+				{},
+				{ locale: 'en' }
+			);
+		expect(closed('agreement_not_accepted')).toContain(
+			'an agreement was not accepted before its deadline'
+		);
+		expect(closed('requester_erased')).toContain('the requester’s data was erased');
+	});
+
 	it('says that a deactivated account belongs to nobody here', () => {
 		const event = row({
 			action: 'scim_user.deactivation_unmatched',

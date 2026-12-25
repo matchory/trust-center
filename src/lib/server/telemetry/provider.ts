@@ -39,6 +39,15 @@ async function readQueueDepth(): Promise<number> {
 	return pendingCount(getDb());
 }
 
+export async function readLostMail(): Promise<number> {
+	const [{ getDb }, { countUndelivered }] = await Promise.all([
+		import('../db/instance'),
+		import('../mail/undelivered')
+	]);
+
+	return (await countUndelivered(getDb())).failed;
+}
+
 async function readEgressQueueDepth(): Promise<number> {
 	const [{ getDb }, { pendingDeliveryCount }] = await Promise.all([
 		import('../db/instance'),
@@ -115,6 +124,11 @@ export async function startTelemetry(config: AppConfig['telemetry']): Promise<bo
 		'trustcenter.mail.queue.depth',
 		'Outbound emails queued and not yet sent',
 		readQueueDepth
+	);
+	registerQueueDepthGauge(
+		'trustcenter.mail.failed',
+		'Outbound emails given up on in the last seven days',
+		readLostMail
 	);
 	// Registered even with egress off, as rows may still be pending.
 	registerQueueDepthGauge(

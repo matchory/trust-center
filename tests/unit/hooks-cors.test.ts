@@ -112,18 +112,20 @@ describe('with agents on', () => {
 		const handle = await handleWith(true);
 		const resolve = fakeResolve();
 
-		const answer = await handle({
-			event: request(path, routeId, { method: 'GET', headers: { origin: FOREIGN } }),
-			resolve
-		});
 		// A redirect to the sign-in is thrown, so it carries no header at all.
-		const asked = await Promise.resolve(handle({ event: preflight(path, routeId), resolve })).then(
-			(response) => response,
-			(thrown: { status: number }) => new Response(null, { status: thrown.status })
+		const settled = (event: ReturnType<typeof request>) =>
+			Promise.resolve(handle({ event, resolve })).then(
+				(response) => response,
+				(thrown: { status: number }) => new Response(null, { status: thrown.status })
+			);
+		const answer = await settled(
+			request(path, routeId, { method: 'GET', headers: { origin: FOREIGN } })
 		);
+		const asked = await settled(preflight(path, routeId));
 
-		expect(answer.status).toBe(200);
-		expect([200, 303]).toContain(asked.status);
+		const expected = routeId.startsWith('/(admin)/') ? 303 : 200;
+		expect(answer.status).toBe(expected);
+		expect(asked.status).toBe(expected);
 		for (const response of [answer, asked]) {
 			expect(response.headers.has('access-control-allow-origin')).toBe(false);
 			expect(response.headers.has('access-control-allow-methods')).toBe(false);

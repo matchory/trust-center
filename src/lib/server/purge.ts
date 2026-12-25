@@ -10,6 +10,7 @@ import {
 	requester,
 	requesterSession
 } from './db/schema';
+import { eraseSubscription } from './subscriptions';
 import type { Db } from './db';
 import type { StorageAdapter } from './storage';
 
@@ -84,6 +85,8 @@ export async function purgeRequester(
 				)
 			);
 
+		const subscriptionEvents = await eraseSubscription(tx, person.email);
+
 		await tx
 			.update(outboundEmail)
 			.set({ status: 'failed', lastError: 'requester purged' })
@@ -127,15 +130,16 @@ export async function purgeRequester(
 		// keys.
 		for (const record of records) await input.storage.delete(record.key!);
 
+		const eventsPseudonymized = pseudonymized.length + subscriptionEvents;
 		await recordEvent(tx, {
 			action: 'requester.purged',
 			actor: { type: 'staff', id: input.staffUserId },
 			// Without the id, which would lead back to the person.
 			subjectType: 'requester',
 			ip: input.ip ?? undefined,
-			meta: { eventsPseudonymized: pseudonymized.length }
+			meta: { eventsPseudonymized }
 		});
 
-		return { eventsPseudonymized: pseudonymized.length };
+		return { eventsPseudonymized };
 	});
 }

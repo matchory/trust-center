@@ -65,6 +65,7 @@ export const AUDIT_VERB_TONE = {
 	personal_email_notice_set: 'neutral',
 	refresh_reissued: 'neutral',
 	requested: 'neutral',
+	resent: 'neutral',
 	reviewed: 'neutral',
 	references_set: 'neutral',
 	reordered: 'neutral',

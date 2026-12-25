@@ -361,7 +361,7 @@ test.describe('document editor on the shell', () => {
 			const signedIn = await page.request.get(path);
 			expect(signedIn.headers()['content-type']).toBe('image/webp');
 			expect(signedIn.headers()['cache-control']).toBe('no-store');
-			expect((await request.get(path)).status()).toBe(404);
+			expect((await request.get(path)).status()).toBe(403);
 		} finally {
 			await fx.close();
 		}

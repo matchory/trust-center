@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { mailFailure, mailName } from '#lib/admin/mail.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { reviewPart } from '#lib/answers/state-parts.ts';
 	import DataTable from '#lib/components/admin/DataTable.svelte';
@@ -12,7 +13,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData, PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	type Row = PageData['items'][number];
 
@@ -57,12 +58,76 @@
 		}
 	]);
 
+	type MailRow = PageData['mail'][number];
+
+	const mailColumns = $derived([
+		{ key: 'mail', header: m.admin_attention_mail_column() },
+		{ key: 'state', header: m.admin_attention_mail_state() },
+		{
+			key: 'queued',
+			header: m.admin_attention_mail_queued(),
+			sortValue: (row: MailRow) => row.queuedAt.getTime()
+		}
+	]);
+
 	function byEnd(row: Row) {
 		return row.validUntil.getTime();
 	}
 </script>
 
 <PageHeader title={m.admin_attention()} />
+
+{#if form?.resent}
+	<p role="status" data-testid="mail-resent" class="mt-6 text-sm">
+		{m.admin_attention_mail_resent()}
+	</p>
+{/if}
+
+{#if data.mail.length > 0}
+	<section class="mt-6" data-testid="attention-mail">
+		<h2 class="mb-1 text-sm font-semibold">{m.admin_attention_mail_title()}</h2>
+		<p class="mb-3 text-sm text-ink-muted">{m.admin_attention_mail_hint()}</p>
+		<DataTable
+			rows={data.mail}
+			columns={mailColumns}
+			testIdPrefix="attention-mail"
+			searchText={(row) => [mailName(row.template), row.to].join(' ')}
+			actions={(row) =>
+				row.resendable
+					? [
+							{
+								label: m.admin_attention_mail_resend(),
+								testId: `mail-resend-${row.id}`,
+								context: row.to,
+								action: '?/resend',
+								fields: { id: row.id }
+							}
+						]
+					: []}
+		>
+			{#snippet cell(row, key)}
+				{#if key === 'mail'}
+					<span class="font-medium">{mailName(row.template)}</span>
+					<span class="block text-sm wrap-anywhere text-ink-muted">
+						{row.to || m.admin_attention_mail_erased()}
+					</span>
+				{:else if key === 'state'}
+					<Badge tone={row.state === 'failed' ? 'danger' : 'warn'}>
+						{row.state === 'failed'
+							? m.admin_attention_mail_failed()
+							: m.admin_attention_mail_retrying()}
+					</Badge>
+					<span class="block text-sm text-ink-muted">
+						{mailFailure(row.reason)}
+						{#if row.codes}<span class="whitespace-nowrap">({row.codes})</span>{/if}
+					</span>
+				{:else if key === 'queued'}
+					<span class="tabular whitespace-nowrap">{formatDay(row.queuedAt, data.locale)}</span>
+				{/if}
+			{/snippet}
+		</DataTable>
+	</section>
+{/if}
 
 <section class="mt-6" data-testid="attention-expiring">
 	<h2 class="mb-1 text-sm font-semibold">{m.admin_attention_expiring_title()}</h2>
