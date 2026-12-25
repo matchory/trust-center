@@ -33,3 +33,11 @@ it('compares what is shown in the language, its fallback included', () => {
 		b: 'Kunden [slug-b]'
 	});
 });
+
+it.each(['\u034f', '\u3164', '\ufe0f', '\u200b', '\u00ad'])(
+	'sees through a character that shows nothing',
+	(invisible) => {
+		const rows = [row('a', { de: 'Kunden' }), row('b', { de: `Kun${invisible}den` })];
+		expect(namesApart(rows, 'de', 'de').a).toBe('Kunden [slug-a]');
+	}
+);

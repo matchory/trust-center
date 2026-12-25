@@ -19,7 +19,7 @@ export function namesFrom<T extends { locale: string }>(
 const seen = (name: string) =>
 	name
 		.normalize('NFKC')
-		.replace(/\p{Cf}/gu, '')
+		.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
 		.replace(/\s+/g, ' ')
 		.trim()
 		.toLowerCase();
