@@ -14,7 +14,7 @@ import {
 } from '../db/schema';
 import { DefaultTemplateMissing, proposeFrom } from '../nda/requirements';
 import { defaultTemplateSetting } from '../nda/settings';
-import { grantIsLive, grantIsRunning } from './grant-state';
+import { grantIsLive, grantIsRunning, grantPhase, type GrantPhase } from './grant-state';
 import { restrictedAnswers } from './restricted-answers';
 import { PHASE_TIERS } from './scope';
 import type { GatedTier } from '../../content-types';
@@ -77,6 +77,7 @@ export interface ConferredRow {
 	requesterId: string;
 	documentId: string;
 	expiresAt: Date | null;
+	phase: GrantPhase;
 	tier: string;
 	hasFile: boolean;
 	groupTemplateIds: (string | null)[];
@@ -93,6 +94,7 @@ export function conferredSelect(
 			requesterId: accessGrant.requesterId,
 			documentId: document.id,
 			expiresAt: accessGrant.expiresAt,
+			phase: grantPhase,
 			tier: document.tier,
 			hasFile,
 			groupTemplateId: accessGroup.ndaTemplateId
@@ -119,6 +121,7 @@ export function foldConferred(rows: readonly ConferredSelectRow[]): ConferredRow
 			requesterId: row.requesterId,
 			documentId: row.documentId,
 			expiresAt: row.expiresAt,
+			phase: row.phase,
 			tier: row.tier,
 			hasFile: row.hasFile,
 			groupTemplateIds: bucket.map((entry) => entry.groupTemplateId)
@@ -186,6 +189,8 @@ async function coveredAnswers(db: Db, where: SQL | undefined) {
 		.select({
 			grantId: accessGrant.id,
 			requesterId: accessGrant.requesterId,
+			expiresAt: accessGrant.expiresAt,
+			phase: grantPhase,
 			tier: accessGrantTier.tier
 		})
 		.from(accessGrant)
@@ -302,4 +307,76 @@ export async function coveredRows(db: Db, where: SQL | undefined): Promise<Confe
 			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())!
 		)
 	);
+}
+
+export type CoveredItem = (
+	| { kind: 'document'; documentId: string; hasFile: boolean }
+	| { kind: 'answers'; tier: GatedTier; count: number }
+) & {
+	/** Null when it needs the default agreement and none is set: nothing would open it. */
+	asks: readonly string[] | null;
+};
+
+export interface GrantCoverage {
+	requesterId: string;
+	phase: GrantPhase;
+	expiresAt: Date | null;
+	items: CoveredItem[];
+}
+
+/**
+ * What each grant covers and which agreements that asks for, by today's mapping and without those
+ * the grant waived. One that covers nothing published is absent. `documentId` leaves out everything
+ * else.
+ */
+export async function grantCoverage(
+	db: Db,
+	where: SQL | undefined,
+	options: { documentId?: string } = {}
+): Promise<Map<string, GrantCoverage>> {
+	const { documentId } = options;
+	const [rows, answers] = await Promise.all([
+		coveredRows(db, and(where, documentId ? eq(document.id, documentId) : undefined)),
+		documentId ? [] : coveredAnswers(db, where)
+	]);
+	const gated = rowsAreGated(rows);
+	const [{ required, unresolvable }, waived] = await Promise.all([
+		gated
+			? currentRequirements(db, rows)
+			: { required: new Map<string, string[]>(), unresolvable: new Set<string>() },
+		waivedAgreements(db, [
+			...(gated ? rows.map((row) => row.grantId) : []),
+			...answers.filter((row) => row.templateId).map((row) => row.grantId)
+		])
+	]);
+	const unwaived = (grantId: string, templateIds: readonly string[]) =>
+		templateIds.filter((templateId) => !waived.has(`${grantId}:${templateId}`));
+
+	const grants = new Map<string, GrantCoverage>();
+	const add = (row: Omit<GrantCoverage, 'items'> & { grantId: string }, item: CoveredItem) => {
+		const { requesterId, phase, expiresAt } = row;
+		const grant = grants.get(row.grantId) ?? { requesterId, phase, expiresAt, items: [] };
+		grants.set(row.grantId, grant);
+		grant.items.push(item);
+	};
+
+	for (const row of rows) {
+		add(row, {
+			kind: 'document',
+			documentId: row.documentId,
+			hasFile: row.hasFile,
+			asks: unresolvable.has(row.documentId)
+				? null
+				: unwaived(row.grantId, required.get(row.documentId) ?? [])
+		});
+	}
+	for (const row of answers) {
+		add(row, {
+			kind: 'answers',
+			tier: row.tier as GatedTier,
+			count: row.count,
+			asks: unwaived(row.grantId, row.templateId ? [row.templateId] : [])
+		});
+	}
+	return grants;
 }

@@ -28,6 +28,15 @@ export function grantIsWaiting(): SQL {
 	)!;
 }
 
+export type GrantPhase = 'running' | 'waiting' | 'ended';
+
+/** `grantState` splits hairs for display; this is what opening something asks. */
+export const grantPhase = sql<GrantPhase>`CASE
+	WHEN ${grantIsRunning()} THEN 'running'
+	WHEN ${grantIsWaiting()} THEN 'waiting'
+	ELSE 'ended'
+END`;
+
 export function grantState(
 	row: { revokedAt: Date | null; expiresAt: Date | null; acceptanceDueAt: Date | null },
 	now: Date
