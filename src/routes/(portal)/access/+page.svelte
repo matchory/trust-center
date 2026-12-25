@@ -211,6 +211,7 @@
 							{doc.summary}
 						</span>
 					{/if}
+					{#if doc.fileFallbackLocale}<FallbackNotice locale={doc.fileFallbackLocale} />{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 						<StatusPill tone="neutral">
 							{doc.waiting
