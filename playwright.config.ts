@@ -62,6 +62,7 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			MAX_PDF_PAGES: '5',
 			MAX_UPLOAD_MB: '1',
 			EVENT_SIGNING_KEY: 'e2e-signing-key-'.padEnd(32, 'x'),
+			SLACK_BOT_TOKEN: 'xoxb-e2e',
 			MCP_ENABLED: 'true',
 			API_ENABLED: 'true',
 			SCIM_ENABLED: 'true',

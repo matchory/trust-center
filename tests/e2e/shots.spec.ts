@@ -63,6 +63,7 @@ const ROUTES: [slug: string, path: string][] = [
 	['settings-access', '/admin/settings/access'],
 	['settings-sign-in', '/admin/settings/sign-in'],
 	['settings-integrations', '/admin/settings/integrations'],
+	['settings-channels', '/admin/settings/channels'],
 	['states', '/admin/_states']
 ];
 

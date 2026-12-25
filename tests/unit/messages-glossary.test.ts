@@ -37,7 +37,7 @@ const ENV_VAR_ALLOWED = new Set([
 	'admin_egress_reason_egress_disabled',
 	'admin_egress_reason_signing_key_missing',
 	'admin_integrations_egress_off',
-	'admin_integrations_error_format',
+	'admin_channels_unconfigured',
 	'admin_integrations_secret_missing',
 	'admin_auditsink_off',
 	'admin_overview_item_mail_off',

@@ -10,31 +10,32 @@ import {
 } from './destination';
 import type { DeliveryErrorReason } from '../db/schema';
 
-const EGRESS_TIMEOUT_MS = 10_000;
-const MAX_RESPONSE_BYTES = 8192;
-export const MAX_ATTEMPTS = 5;
-const RETRY_AFTER_CAP_SECONDS = 900;
+const EGRESS_TIMEOUT_MS = 15_000;
+const MAX_RESPONSE_BYTES = 8 * 1024;
+/** For an answer that is read: Slack's holds the whole message it posted. */
+export const READ_ANSWER_BYTES = 256 * 1024;
+const RETRY_AFTER_CAP_SECONDS = 24 * 60 * 60;
 
-export function backoffMinutes(attempt: number): number {
-	return 2 ** (attempt - 1);
+const RETRY_SECONDS = [5, 300, 1800, 7200, 18_000, 36_000, 50_400, 72_000, 86_400];
+export const MAX_ATTEMPTS = RETRY_SECONDS.length + 1;
+
+/** Never sooner than the schedule: a `Retry-After: 0` would spend every attempt within a minute. */
+export function retryDelaySeconds(
+	attempt: number,
+	retryAfterSeconds: number | null,
+	random = Math.random()
+): number {
+	const scheduled = RETRY_SECONDS[Math.min(attempt, RETRY_SECONDS.length) - 1]!;
+	return Math.max(scheduled * (1 + random * 0.1), retryAfterSeconds ?? 0);
 }
 
-export function classifyResponse(
-	statusCode: number,
-	retryAfter: string | null
-): { retryable: boolean; retryAfterSeconds: number | null } {
-	if (statusCode === 429) {
-		const parsed = Number(retryAfter);
-		const seconds =
-			retryAfter !== null && Number.isFinite(parsed) && parsed >= 0
-				? Math.min(parsed, RETRY_AFTER_CAP_SECONDS)
-				: null;
-		return { retryable: true, retryAfterSeconds: seconds };
-	}
-
-	if (statusCode === 408 || statusCode >= 500) return { retryable: true, retryAfterSeconds: null };
-
-	return { retryable: false, retryAfterSeconds: null };
+export function parseRetryAfter(value: string | undefined, now = Date.now()): number | null {
+	if (value === undefined || value.trim() === '') return null;
+	const seconds = /^\d+$/.test(value.trim())
+		? Number(value)
+		: Math.ceil((Date.parse(value) - now) / 1000);
+	if (!Number.isFinite(seconds) || seconds < 0) return null;
+	return Math.min(seconds, RETRY_AFTER_CAP_SECONDS);
 }
 
 export type PostOutcome =
@@ -45,33 +46,79 @@ export type PostOutcome =
 			reason: DeliveryErrorReason;
 			retryable: boolean;
 			retryAfterSeconds: number | null;
+			/** The receiver wants nothing more, ever. */
+			gone: boolean;
 	  };
 
-export interface PostInput {
-	url: string;
+export type Failure = Extract<PostOutcome, { kind: 'failed' }>;
+
+export function failure(
+	reason: DeliveryErrorReason,
+	details: Partial<Omit<Failure, 'kind' | 'reason'>> = {}
+): Failure {
+	return {
+		kind: 'failed',
+		reason,
+		statusCode: null,
+		retryable: true,
+		retryAfterSeconds: null,
+		gone: false,
+		...details
+	};
+}
+
+export interface Transport {
 	enabled: boolean;
 	allow: readonly AllowEntry[];
-	body: string;
-	contentType: string;
-	headers: Record<string, string>;
 	pinnedAddress?: PinnedAddress;
 	lookup?: LookupAll;
 }
 
-function refused(reason: DeliveryErrorReason): PostOutcome {
-	return { kind: 'failed', statusCode: null, reason, retryable: false, retryAfterSeconds: null };
+export interface PostInput extends Transport {
+	url: string;
+	body: string;
+	contentType: string;
+	headers: Record<string, string>;
+	maxAnswerBytes?: number;
+}
+
+interface Answer {
+	kind: 'answer';
+	statusCode: number;
+	retryAfterSeconds: number | null;
+	/** Read for its known error codes only and never stored: it can echo personal data. */
+	body: string;
+}
+
+export function parsedJson(body: string): unknown {
+	try {
+		return JSON.parse(body);
+	} catch {
+		return null;
+	}
+}
+
+export async function postEvent(input: PostInput): Promise<PostOutcome> {
+	const result = await request(input);
+	if (result.kind === 'failed') return result;
+
+	const { statusCode, retryAfterSeconds } = result;
+	return statusCode >= 200 && statusCode < 300
+		? { kind: 'delivered', statusCode }
+		: failure('http_status', { statusCode, retryAfterSeconds, gone: statusCode === 410 });
 }
 
 /** Enforces the kill switch and URL validation itself, so no caller can omit them. */
-export async function postEvent(input: PostInput): Promise<PostOutcome> {
-	if (!input.enabled) return refused('egress_disabled');
+export async function request(input: PostInput): Promise<Answer | Failure> {
+	if (!input.enabled) return failure('egress_disabled', { retryable: false });
 
 	// Re-validated on every attempt: the row or the allowlist can change after the save.
 	let url: URL;
 	try {
 		url = validateEndpointUrl(input.url, input.allow);
 	} catch (cause) {
-		if (cause instanceof EgressDestinationRejected) return refused(cause.reason);
+		if (cause instanceof EgressDestinationRejected)
+			return failure(cause.reason, { retryable: false });
 		throw cause;
 	}
 
@@ -79,14 +126,15 @@ export async function postEvent(input: PostInput): Promise<PostOutcome> {
 	try {
 		pinned = input.pinnedAddress ?? (await resolveDestination(url, input.allow, input.lookup));
 	} catch (cause) {
-		if (cause instanceof EgressDestinationRejected) return refused('destination_denied');
+		if (cause instanceof EgressDestinationRejected)
+			return failure('destination_denied', { retryable: false });
 		throw cause;
 	}
 
 	const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
 	const payload = Buffer.from(input.body, 'utf8');
 
-	return new Promise<PostOutcome>((resolve) => {
+	return new Promise<Answer | Failure>((resolve) => {
 		const clientRequest = send({
 			protocol: url.protocol,
 			hostname: url.hostname,
@@ -116,7 +164,7 @@ export async function postEvent(input: PostInput): Promise<PostOutcome> {
 		});
 
 		let settled = false;
-		const settle = (outcome: PostOutcome) => {
+		const settle = (outcome: Answer | Failure) => {
 			if (settled) return;
 			settled = true;
 			clientRequest.destroy();
@@ -127,39 +175,26 @@ export async function postEvent(input: PostInput): Promise<PostOutcome> {
 			const statusCode = response.statusCode ?? 0;
 
 			if (statusCode >= 300 && statusCode < 400) {
-				settle({
-					kind: 'failed',
-					statusCode,
-					reason: 'redirect_refused',
-					retryable: false,
-					retryAfterSeconds: null
-				});
+				settle(failure('redirect_refused', { statusCode }));
 				return;
 			}
 
 			// Counted as it arrives: buffering first is what a huge response exploits.
+			const chunks: Buffer[] = [];
 			let seen = 0;
 			response.on('data', (chunk: Buffer) => {
 				seen += chunk.byteLength;
-				if (seen > MAX_RESPONSE_BYTES) response.destroy();
+				if (seen > (input.maxAnswerBytes ?? MAX_RESPONSE_BYTES)) response.destroy();
+				else chunks.push(chunk);
 			});
 
 			const finish = () => {
-				if (statusCode >= 200 && statusCode < 300) {
-					settle({ kind: 'delivered', statusCode });
-					return;
-				}
-
-				const classification = classifyResponse(
-					statusCode,
-					(response.headers['retry-after'] as string | null | undefined) ?? null
-				);
+				if (settled) return;
 				settle({
-					kind: 'failed',
+					kind: 'answer',
 					statusCode,
-					reason: 'http_status',
-					retryable: classification.retryable,
-					retryAfterSeconds: classification.retryAfterSeconds
+					retryAfterSeconds: parseRetryAfter(response.headers['retry-after']),
+					body: Buffer.concat(chunks).toString('utf8')
 				});
 			};
 
@@ -168,25 +203,8 @@ export async function postEvent(input: PostInput): Promise<PostOutcome> {
 			response.on('close', finish);
 		});
 
-		clientRequest.on('timeout', () => {
-			settle({
-				kind: 'failed',
-				statusCode: null,
-				reason: 'timeout',
-				retryable: true,
-				retryAfterSeconds: null
-			});
-		});
-
-		clientRequest.on('error', () => {
-			settle({
-				kind: 'failed',
-				statusCode: null,
-				reason: 'network',
-				retryable: true,
-				retryAfterSeconds: null
-			});
-		});
+		clientRequest.on('timeout', () => settle(failure('timeout')));
+		clientRequest.on('error', () => settle(failure('network')));
 
 		clientRequest.end(payload);
 	});

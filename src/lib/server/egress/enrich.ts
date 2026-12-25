@@ -292,6 +292,7 @@ const ENRICHERS: Record<string, Enricher> = {
 	'access_request.denied': enrichAccessRequest,
 	'access_request.info_requested': enrichAccessRequest,
 	'access_request.closed': enrichAccessRequest,
+	'access_grant.invited': enrichGrant((_grant, company) => `${company} was invited`),
 	'access_grant.activated': enrichGrant((_grant, company) => `Access for ${company} began`),
 	// No expiry means the term never began.
 	'access_grant.revoked': enrichGrant((grant, company) =>

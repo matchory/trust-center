@@ -11,9 +11,8 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 
 	await expect(page.getByTestId('endpoint-url')).toHaveCount(0);
 	await page.getByTestId('endpoint-new').click();
-	await page.getByTestId('endpoint-name').fill('Ops Teams channel');
+	await page.getByTestId('endpoint-name').fill('Ops automation');
 	await page.getByTestId('endpoint-url').fill(`https://${host}/webhook/abc?secret=shh`);
-	await page.getByTestId('endpoint-format').selectOption('teams');
 	await page.getByTestId('endpoint-patterns').fill('access_request.pending\naccess_grant.revoked');
 	await submitAndWait(page, 'endpoint-create', '?/create');
 	await expect(page.getByTestId('endpoint-url')).toHaveCount(0);
@@ -21,7 +20,6 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	const row = page.locator('[data-testid^="endpoint-row-"]').filter({ hasText: host });
 	await expect(row).toHaveCount(1);
 	await expect(row.getByTestId('endpoint-host')).toHaveText(host);
-	await expect(row.getByTestId('endpoint-format-name')).toHaveText('Microsoft Teams');
 	await expect(page.locator('body')).not.toContainText('secret=shh');
 
 	await row.getByRole('link').click();
@@ -29,21 +27,17 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 
 	await expect(page.getByTestId('endpoint-url')).toHaveValue(/secret=shh/);
 
-	await page.getByTestId('endpoint-name').fill('Renamed channel');
+	await page.getByTestId('endpoint-name').fill('Renamed endpoint');
 	await page.getByTestId('endpoint-patterns').fill('document.downloaded');
 	await submitAndWait(page, 'endpoint-save', '?/save');
 	await expect(page.getByTestId('endpoint-saved')).toBeVisible();
 
 	await expect(page.getByTestId('endpoint-secret')).toHaveCount(0);
 	await submitAndWait(page, 'endpoint-reveal', '?/reveal');
-	await expect(page.getByTestId('endpoint-secret')).toHaveText(/^[0-9a-f]{64}$/);
+	await expect(page.getByTestId('endpoint-secret')).toHaveText(/^whsec_[A-Za-z0-9+/]{43}=$/);
 
 	await expect(page.getByTestId('endpoint-reveal')).toBeVisible();
 	await expect(page.getByTestId('endpoint-test')).toHaveCount(0);
-
-	await expect(page.getByTestId('endpoint-format').locator('option:checked')).toHaveText(
-		'Microsoft Teams'
-	);
 
 	await page.getByTestId('endpoint-name').fill('Typed, not saved');
 	await page.getByTestId('endpoint-rotate').click();
@@ -54,7 +48,7 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 	await submitAndWait(page, 'endpoint-rotate-confirm', '?/rotate');
 	await expect(page.getByTestId('endpoint-secret-version')).toBeVisible();
 	await expect(page.getByTestId('endpoint-name')).toHaveValue('Typed, not saved');
-	await page.getByTestId('endpoint-name').fill('Renamed channel');
+	await page.getByTestId('endpoint-name').fill('Renamed endpoint');
 
 	await page.getByTestId('endpoint-url').fill('https://user:pass@example.test/hook');
 	await submitAndWait(page, 'endpoint-save', '?/save');
@@ -62,7 +56,7 @@ test('an admin creates, edits and deletes an endpoint', async ({ page }) => {
 
 	await page.getByTestId('endpoint-delete').click();
 	await expect(
-		page.getByText('„Renamed channel“ erhält danach keine Ereignisse mehr')
+		page.getByText('„Renamed endpoint“ erhält danach keine Ereignisse mehr')
 	).toBeVisible();
 	await submitAndWait(page, 'endpoint-delete-confirm', '?/delete');
 	await expect(page).toHaveURL(/\/admin\/settings\/integrations$/);

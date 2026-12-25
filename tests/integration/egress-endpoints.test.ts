@@ -12,15 +12,24 @@ import { currentHorizon } from '../../src/lib/server/audit';
 import { parseAllowList } from '../../src/lib/server/egress/destination';
 import {
 	bumpSecretVersion,
+	createChannel,
 	createEndpoint,
 	deleteEndpoint,
+	getChannel,
 	getEndpoint,
+	listChannels,
 	listEndpoints,
 	sendTestEvent,
+	revealEndpointSecret,
 	setEndpointEnabled,
+	updateChannel,
 	updateEndpoint
 } from '../../src/lib/server/egress/endpoints';
-import { createEndpoint as seedEndpointRow, webhookFixture } from '../helpers/egress';
+import {
+	createEndpoint as seedEndpointRow,
+	deliverOptions,
+	webhookFixture
+} from '../helpers/egress';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -83,9 +92,8 @@ function eventDeliveryFixture(endpointId: string) {
 }
 
 const VALID = {
-	name: 'Ops Teams channel',
+	name: 'Ops automation',
 	url: 'https://hooks.example.test/webhook/abc',
-	format: 'teams' as const,
 	patterns: ['access_request.pending', 'access_grant.revoked']
 };
 
@@ -102,7 +110,7 @@ describe('createEndpoint', () => {
 		expect(event?.actorType).toBe('staff');
 		expect(event?.actorId).toBe(actor.staffUserId);
 		expect(event?.subjectType).toBe('event_endpoint');
-		// A Teams Workflows URL carries its secret in the query string.
+		// A receiver's URL can carry a secret.
 		expect(JSON.stringify(event?.meta)).not.toContain('hooks.example.test');
 	});
 
@@ -119,7 +127,7 @@ describe('createEndpoint', () => {
 		expect(row?.seq).toBe(0n);
 	});
 
-	it('refuses an invalid URL, an unsupported format and a malformed pattern', async () => {
+	it('refuses an invalid URL, an unsupported scheme and a malformed pattern', async () => {
 		await expect(
 			createEndpoint(db, { ...VALID, url: 'https://u:p@x.test/a' }, actor)
 		).rejects.toThrow();
@@ -131,14 +139,10 @@ describe('createEndpoint', () => {
 		).rejects.toThrow();
 	});
 
-	it('refuses a generic endpoint when no signing key is configured', async () => {
-		await expect(
-			createEndpoint(db, { ...VALID, format: 'generic' }, actor, { signingKey: undefined })
-		).rejects.toThrow(/EVENT_SIGNING_KEY/);
-
-		await expect(
-			createEndpoint(db, { ...VALID, format: 'teams' }, actor, { signingKey: undefined })
-		).resolves.toBeTypeOf('string');
+	it('refuses a webhook when no signing key is configured', async () => {
+		await expect(createEndpoint(db, VALID, actor, { signingKey: undefined })).rejects.toMatchObject(
+			{ field: 'signing_key' }
+		);
 	});
 });
 
@@ -161,13 +165,19 @@ describe('updateEndpoint', () => {
 describe('setEndpointEnabled', () => {
 	it('clears disabled_at and disabled_reason when re-enabled', async () => {
 		const id = await createEndpoint(db, VALID, actor);
-		await setEndpointEnabled(db, id, { enabled: false, reason: 'paused by an operator' }, actor);
+		await setEndpointEnabled(
+			db,
+			'webhook',
+			id,
+			{ enabled: false, reason: 'paused by an operator' },
+			actor
+		);
 
 		let [row] = await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, id));
 		expect(row?.enabled).toBe(false);
 		expect(row?.disabledReason).toBe('paused by an operator');
 
-		await setEndpointEnabled(db, id, { enabled: true }, actor);
+		await setEndpointEnabled(db, 'webhook', id, { enabled: true }, actor);
 		[row] = await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, id));
 		expect(row?.enabled).toBe(true);
 		expect(row?.disabledAt).toBeNull();
@@ -177,10 +187,10 @@ describe('setEndpointEnabled', () => {
 	it('jumps the cursor and terminates the backlog when re-enabled with skipBacklog', async () => {
 		const id = await createEndpoint(db, VALID, actor);
 		await db.execute(eventDeliveryFixture(id));
-		await setEndpointEnabled(db, id, { enabled: false, reason: 'paused' }, actor);
+		await setEndpointEnabled(db, 'webhook', id, { enabled: false, reason: 'paused' }, actor);
 
 		const beforeXmin = await currentHorizon(db);
-		await setEndpointEnabled(db, id, { enabled: true, skipBacklog: true }, actor);
+		await setEndpointEnabled(db, 'webhook', id, { enabled: true, skipBacklog: true }, actor);
 
 		const [row] = await db
 			.select({ xmin: eventEndpoint.cursorXmin })
@@ -199,8 +209,8 @@ describe('setEndpointEnabled', () => {
 	it('leaves the backlog pending when re-enabled to catch up', async () => {
 		const id = await createEndpoint(db, VALID, actor);
 		await db.execute(eventDeliveryFixture(id));
-		await setEndpointEnabled(db, id, { enabled: false, reason: 'paused' }, actor);
-		await setEndpointEnabled(db, id, { enabled: true }, actor);
+		await setEndpointEnabled(db, 'webhook', id, { enabled: false, reason: 'paused' }, actor);
+		await setEndpointEnabled(db, 'webhook', id, { enabled: true }, actor);
 
 		const rows = await db
 			.select({ status: eventDelivery.status })
@@ -223,7 +233,7 @@ describe('deleteEndpoint', () => {
 		const id = await createEndpoint(db, VALID, actor);
 		await db.execute(eventDeliveryFixture(id));
 
-		await deleteEndpoint(db, id, actor);
+		await deleteEndpoint(db, 'webhook', id, actor);
 
 		expect(await getEndpoint(db, id)).toBeUndefined();
 		const filters = await db
@@ -285,11 +295,10 @@ describe('sendTestEvent', () => {
 		});
 		const id = await seedEndpointRow(db, [], {
 			name: 'metadata',
-			url: server.url,
-			format: 'generic'
+			url: server.url
 		});
 
-		const outcome = await sendTestEvent(db, id, {
+		const outcome = await sendTestEvent(db, 'webhook', id, {
 			signingKey: 'k'.repeat(32),
 			allow: parseAllowList(`127.0.0.1:${server.port}`),
 			// The URL's host is allow-listed; what is classified is the address DNS returns.
@@ -307,11 +316,10 @@ describe('sendTestEvent', () => {
 		});
 		const id = await seedEndpointRow(db, [], {
 			name: 'odd port',
-			url: server.url,
-			format: 'generic'
+			url: server.url
 		});
 
-		const outcome = await sendTestEvent(db, id, {
+		const outcome = await sendTestEvent(db, 'webhook', id, {
 			signingKey: 'k'.repeat(32),
 			allow: [],
 			lookup: async () => [{ address: '10.1.2.3', family: 4 }]
@@ -328,11 +336,10 @@ describe('sendTestEvent', () => {
 		});
 		const id = await seedEndpointRow(db, [], {
 			name: 'reachable',
-			url: server.url,
-			format: 'generic'
+			url: server.url
 		});
 
-		const outcome = await sendTestEvent(db, id, {
+		const outcome = await sendTestEvent(db, 'webhook', id, {
 			signingKey: 'k'.repeat(32),
 			allow: parseAllowList(`127.0.0.1:${server.port}`),
 			enabled: false,
@@ -350,11 +357,10 @@ describe('sendTestEvent', () => {
 		});
 		const id = await seedEndpointRow(db, [], {
 			name: 'reachable',
-			url: server.url,
-			format: 'generic'
+			url: server.url
 		});
 
-		const outcome = await sendTestEvent(db, id, {
+		const outcome = await sendTestEvent(db, 'webhook', id, {
 			signingKey: 'k'.repeat(32),
 			allow: parseAllowList(`127.0.0.1:${server.port}`),
 			lookup: async () => [{ address: '10.1.2.3', family: 4 }]
@@ -362,8 +368,117 @@ describe('sendTestEvent', () => {
 
 		expect(outcome).toEqual({ statusCode: 204, reason: null });
 		expect(server.requests).toHaveLength(1);
-		expect(JSON.parse(server.requests[0]!.body).event).toBe('egress.test');
+		expect(JSON.parse(server.requests[0]!.body).type).toBe('egress.test');
 		const rows = await db.select().from(eventDelivery).where(eq(eventDelivery.endpointId, id));
 		expect(rows).toHaveLength(0);
+	});
+});
+
+describe('revealEndpointSecret', () => {
+	it('shows the secret as the Standard Webhooks libraries take it', async () => {
+		const id = await createEndpoint(db, VALID, actor);
+		const outcome = await revealEndpointSecret(db, id);
+		if (!('secret' in outcome)) throw new Error('no secret');
+
+		expect(outcome.secret).toMatch(/^whsec_/);
+		expect(Buffer.from(outcome.secret.slice('whsec_'.length), 'base64')).toHaveLength(32);
+	});
+});
+
+describe('notification channels', () => {
+	const SLACK = {
+		signingKey: undefined,
+		channels: { slack: { botToken: 'xoxb-test' } }
+	};
+	const CHANNEL = {
+		name: 'Security',
+		channel: 'https://acme.slack.com/archives/C0123456789',
+		topics: ['requests_waiting', 'nonsense']
+	};
+
+	it('needs no signing key, and is no webhook', async () => {
+		const id = await createChannel(db, CHANNEL, actor, SLACK);
+
+		expect(await getChannel(db, id)).toMatchObject({
+			kind: 'slack',
+			channelId: 'C0123456789',
+			topics: ['requests_waiting']
+		});
+		expect(await getEndpoint(db, id)).toBeUndefined();
+		expect(await listEndpoints(db)).toEqual([]);
+		expect(await listChannels(db)).toHaveLength(1);
+
+		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, id));
+		expect(event).toMatchObject({
+			action: 'notification_channel.created',
+			subjectType: 'notification_channel'
+		});
+	});
+
+	it('refuses a service without credentials and anything but a channel link', async () => {
+		await expect(
+			createChannel(db, { ...CHANNEL, channel: '19:abc_def@thread.tacv2' }, actor, SLACK)
+		).rejects.toMatchObject({ field: 'credentials' });
+		await expect(
+			createChannel(db, { ...CHANNEL, channel: 'https://hooks.slack.com/x' }, actor, SLACK)
+		).rejects.toMatchObject({ field: 'channel' });
+	});
+
+	it('is not reachable through the webhook functions, nor a webhook through the channel ones', async () => {
+		const channel = await createChannel(db, CHANNEL, actor, SLACK);
+		const hook = await createEndpoint(db, VALID, actor);
+
+		await expect(deleteEndpoint(db, 'webhook', channel, actor)).rejects.toMatchObject({
+			field: 'id'
+		});
+		await expect(updateChannel(db, hook, CHANNEL, actor, SLACK)).rejects.toMatchObject({
+			field: 'id'
+		});
+		await expect(bumpSecretVersion(db, channel, actor)).rejects.toMatchObject({ field: 'id' });
+	});
+
+	it('sends a test message to Slack and to Teams', async () => {
+		const service = await webhook.serve((request, response) => {
+			const token = request.url!.endsWith('/token');
+			response
+				.writeHead(token ? 200 : 201)
+				.end(JSON.stringify(token ? { access_token: 'tok', expires_in: 3600 } : { ok: true }));
+		});
+		const options = {
+			...deliverOptions(service.port),
+			signingKey: undefined,
+			channels: {
+				slack: { botToken: 'xoxb-test' },
+				teams: { appId: crypto.randomUUID(), appSecret: 'shh', tenantId: crypto.randomUUID() }
+			},
+			origins: { slack: service.url, teamsLogin: service.url, teamsService: service.url }
+		};
+		const slack = await seedEndpointRow(db, [], {
+			kind: 'slack',
+			url: null,
+			channelId: 'C0123456789'
+		});
+		const teams = await seedEndpointRow(db, [], {
+			kind: 'teams',
+			url: null,
+			channelId: '19:abc@thread.tacv2'
+		});
+
+		for (const id of [slack, teams]) {
+			expect(await sendTestEvent(db, 'channel', id, options)).toEqual({
+				statusCode: 201,
+				reason: null
+			});
+			expect(service.requests.at(-1)!.body).toContain(`/admin/settings/channels/${id}`);
+		}
+		expect(service.requests.at(-1)!.body).toContain('19:abc@thread.tacv2');
+
+		expect(await sendTestEvent(db, 'channel', slack, { ...options, channels: {} })).toEqual({
+			statusCode: null,
+			reason: 'credentials_missing'
+		});
+		await expect(sendTestEvent(db, 'webhook', slack, options)).rejects.toMatchObject({
+			field: 'id'
+		});
 	});
 });

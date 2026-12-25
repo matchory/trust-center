@@ -27,6 +27,7 @@ export const SUBJECT_KINDS = [
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
+	'notification_channel',
 	'oauth_client',
 	'oauth_grant',
 	'pending_action',
@@ -191,6 +192,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 	event_endpoint: {
 		named: m.audit_subject_event_endpoint_named,
 		bare: m.audit_subject_event_endpoint
+	},
+	notification_channel: {
+		named: m.audit_subject_notification_channel_named,
+		bare: m.audit_subject_notification_channel
 	},
 	fact: { named: m.audit_subject_fact_named, bare: m.audit_subject_fact },
 	label: { named: m.audit_subject_label_named, bare: m.audit_subject_label },
@@ -661,6 +666,15 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'event_endpoint.updated': { kind: 'event_endpoint', name: meta('name') },
 	'event_endpoint.deleted': { kind: 'event_endpoint', name: meta('name') },
 	'event_endpoint.disabled': { kind: 'event_endpoint', name: meta('name'), detail: 'reason' },
+
+	'notification_channel.created': { kind: 'notification_channel', name: meta('name') },
+	'notification_channel.updated': { kind: 'notification_channel', name: meta('name') },
+	'notification_channel.deleted': { kind: 'notification_channel', name: meta('name') },
+	'notification_channel.disabled': {
+		kind: 'notification_channel',
+		name: meta('name'),
+		detail: 'reason'
+	},
 
 	'subscription.requested': { kind: 'subscription', name: none, detail: 'topicCount' },
 	'subscription.confirmed': { kind: 'subscription', name: none },

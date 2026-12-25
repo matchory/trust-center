@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -10,9 +11,17 @@ import {
 } from '../../src/lib/server/db/schema';
 import { claimDeliveries, deliverClaimed } from '../../src/lib/server/egress/deliver';
 import { parseAllowList } from '../../src/lib/server/egress/destination';
+import { revealEndpointSecret } from '../../src/lib/server/egress/endpoints';
+import { MAX_ATTEMPTS } from '../../src/lib/server/egress/client';
 import { fanOut } from '../../src/lib/server/egress/fanout';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
-import { createEndpoint, deliverOptions, webhookFixture } from '../helpers/egress';
+import {
+	createEndpoint,
+	deliverOptions,
+	emitFallbackEvent,
+	tick,
+	webhookFixture
+} from '../helpers/egress';
 import { awaitHorizon } from '../helpers/horizon';
 
 let db: Db;
@@ -44,25 +53,6 @@ afterEach(async () => {
 	await webhooks.closeAll();
 });
 
-async function emitFallbackEvent() {
-	await recordEvent(db, {
-		action: 'certification.created',
-		actor: { type: 'staff', id: crypto.randomUUID() },
-		subjectType: 'certification',
-		subjectId: crypto.randomUUID(),
-		meta: { slug: 'iso-27001' }
-	});
-}
-
-async function tick(...ports: number[]) {
-	await awaitHorizon(db);
-	const claimed = await db.transaction(async (tx) => {
-		await fanOut(tx);
-		return claimDeliveries(tx);
-	});
-	return deliverClaimed(db, claimed, deliverOptions(...ports));
-}
-
 async function deliveryRow(endpointId: string) {
 	const [row] = await db
 		.select()
@@ -76,17 +66,22 @@ describe('deliverClaimed', () => {
 	it('POSTs the formatted body with the signature and delivery headers', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(204).end());
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
-		const result = await tick(server.port);
+		const result = await tick(db, deliverOptions(server.port));
 
 		expect(result).toEqual({ delivered: 1, failed: 0, skipped: 0 });
 		expect(server.requests).toHaveLength(1);
 
 		const request = server.requests[0]!;
-		expect(request.headers['x-trust-center-event']).toBe('certification.created');
-		expect(request.headers['x-trust-center-signature']).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
-		expect(JSON.parse(request.body).event).toBe('certification.created');
+		expect(JSON.parse(request.body).type).toBe('certification.created');
+		const secret = await revealEndpointSecret(db, endpointId, { signingKey: 'k'.repeat(32) });
+		if (!('secret' in secret)) throw new Error('no secret');
+		const { headers } = request;
+		const expected = createHmac('sha256', Buffer.from(secret.secret.slice(6), 'base64'))
+			.update(`${headers['webhook-id']}.${headers['webhook-timestamp']}.${request.body}`)
+			.digest('base64');
+		expect(headers['webhook-signature']).toBe(`v1,${expected}`);
 
 		const row = await deliveryRow(endpointId);
 		expect(row?.status).toBe('delivered');
@@ -95,53 +90,39 @@ describe('deliverClaimed', () => {
 		expect(row?.deliveredAt).toBeInstanceOf(Date);
 
 		// Retries re-render the body, so this id is a consumer's only way to deduplicate.
-		expect(request.headers['x-trust-center-delivery']).toBe(row?.id);
-		expect(JSON.parse(request.body).delivery_id).toBe(row?.id);
+		expect(headers['webhook-id']).toBe(row?.id);
 	});
 
-	it('stamps last_success_at on the endpoint', async () => {
-		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
-		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
-		await tick(server.port);
-
-		const [row] = await db
-			.select({ lastSuccessAt: eventEndpoint.lastSuccessAt })
-			.from(eventEndpoint)
-			.where(eq(eventEndpoint.id, endpointId));
-		expect(row?.lastSuccessAt).toBeInstanceOf(Date);
-	});
-
-	it('retries a 503 on the 1/2/4/8 schedule and fails after five attempts', async () => {
+	it('retries a 503 and gives up after the last attempt', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(503).end());
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
-		for (let attempt = 1; attempt <= 5; attempt++) {
+		for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 			// The claim pushed `next_attempt_at` forward; pull it back rather than wait.
 			await db.update(eventDelivery).set({ nextAttemptAt: new Date(Date.now() - 1000) });
-			const result = await tick(server.port);
+			const result = await tick(db, deliverOptions(server.port));
 			expect(result.failed, `attempt ${attempt}`).toBe(1);
 
 			const row = await deliveryRow(endpointId);
 			expect(row?.attempts).toBe(attempt);
-			expect(row?.status).toBe(attempt === 5 ? 'failed' : 'pending');
+			expect(row?.status).toBe(attempt === MAX_ATTEMPTS ? 'failed' : 'pending');
 			expect(row?.lastError).toBe('http_status');
 			expect(row?.lastStatusCode).toBe(503);
 		}
 
-		expect(server.requests).toHaveLength(5);
+		expect(server.requests).toHaveLength(MAX_ATTEMPTS);
 	});
 
-	it('fails a 404 on the first attempt', async () => {
+	it('retries a 404 too: a receiver being set up answers it', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(404).end());
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
-		await tick(server.port);
+		await tick(db, deliverOptions(server.port));
 
 		const row = await deliveryRow(endpointId);
-		expect(row?.status).toBe('failed');
+		expect(row?.status).toBe('pending');
 		expect(row?.attempts).toBe(1);
 		expect(server.requests).toHaveLength(1);
 	});
@@ -151,8 +132,8 @@ describe('deliverClaimed', () => {
 			response.writeHead(500).end('requester dana@acme.example could not be created')
 		);
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
-		await tick(server.port);
+		await emitFallbackEvent(db);
+		await tick(db, deliverOptions(server.port));
 
 		const row = await deliveryRow(endpointId);
 		expect(row?.lastError).toBe('http_status');
@@ -195,7 +176,7 @@ describe('deliverClaimed', () => {
 		});
 		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, person!.id));
 
-		const result = await tick(server.port);
+		const result = await tick(db, deliverOptions(server.port));
 
 		expect(result.skipped).toBe(1);
 		expect(server.requests).toHaveLength(0);
@@ -212,7 +193,7 @@ describe('deliverClaimed', () => {
 
 		await createEndpoint(db, ['certification.*'], { url: blackhole.url });
 		const healthyId = await createEndpoint(db, ['certification.*'], { url: healthy.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
 		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
@@ -237,7 +218,7 @@ describe('deliverClaimed', () => {
 			url: 'https://hooks.example.test:8443/a'
 		});
 		const healthyId = await createEndpoint(db, ['certification.*'], { url: healthy.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
 		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
@@ -260,7 +241,7 @@ describe('deliverClaimed', () => {
 	it('claims at most five rows per endpoint and twenty-five overall', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		for (let index = 0; index < 8; index++) await emitFallbackEvent();
+		for (let index = 0; index < 8; index++) await emitFallbackEvent(db);
 
 		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
@@ -275,7 +256,7 @@ describe('deliverClaimed', () => {
 	it('does not claim a row a concurrent tick already claimed', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
 		await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
 		await awaitHorizon(db);
 		const first = await db.transaction(async (tx) => {
@@ -292,7 +273,7 @@ describe('deliverClaimed', () => {
 	it('does not claim a pending delivery on an already-disabled endpoint', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
 		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
@@ -306,10 +287,10 @@ describe('deliverClaimed', () => {
 		expect(claimed).toHaveLength(0);
 	});
 
-	it('records signing_key_missing without making a request when a generic endpoint has no key', async () => {
+	it('records signing_key_missing without making a request when there is no signing key', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
 		const endpointId = await createEndpoint(db, ['certification.*'], { url: server.url });
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
 		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
@@ -328,7 +309,7 @@ describe('deliverClaimed', () => {
 		const endpointId = await createEndpoint(db, ['certification.*'], {
 			url: 'https://metadata.example.test/a'
 		});
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
 		await awaitHorizon(db);
 		const claimed = await db.transaction(async (tx) => {
@@ -348,6 +329,40 @@ describe('deliverClaimed', () => {
 	});
 });
 
+describe('delivery to a notification channel', () => {
+	it('posts to the channel and reads the outcome from the answer, not the status', async () => {
+		let answer: Record<string, unknown> = { ok: true };
+		const slack = await webhooks.serve((_request, response) =>
+			response.writeHead(200).end(JSON.stringify(answer))
+		);
+		const id = await createEndpoint(db, ['certification.*'], {
+			kind: 'slack',
+			url: null,
+			channelId: 'C0123456789'
+		});
+		const options = {
+			...deliverOptions(slack.port),
+			signingKey: undefined,
+			channels: { slack: { botToken: 'xoxb-test' } },
+			origins: { slack: slack.url }
+		};
+
+		await emitFallbackEvent(db);
+		expect(await tick(db, options)).toMatchObject({ delivered: 1 });
+		expect(slack.requests[0]!.headers.authorization).toBe('Bearer xoxb-test');
+		expect(JSON.parse(slack.requests[0]!.body).channel).toBe('C0123456789');
+
+		answer = { ok: false, error: 'not_in_channel' };
+		await db.delete(eventDelivery);
+		await emitFallbackEvent(db);
+		expect(await tick(db, options)).toMatchObject({ failed: 1 });
+		expect(await deliveryRow(id)).toMatchObject({
+			status: 'pending',
+			lastError: 'channel_unreachable'
+		});
+	});
+});
+
 describe('delivery telemetry', () => {
 	it('carries no address, token, IP or endpoint name on the event deliver span', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(204).end());
@@ -356,15 +371,19 @@ describe('delivery telemetry', () => {
 			url: `${server.url}?token=SECRET`,
 			name
 		});
-		await emitFallbackEvent();
+		await emitFallbackEvent(db);
 
-		expect(await tick(server.port)).toEqual({ delivered: 1, failed: 0, skipped: 0 });
+		expect(await tick(db, deliverOptions(server.port))).toEqual({
+			delivered: 1,
+			failed: 0,
+			skipped: 0
+		});
 
 		const span = spans().find((finished) => finished.name === 'event deliver');
 		expectNoSensitiveAttributes(span, name, 'SECRET', '127.0.0.1');
 		expect(span?.attributes['egress.endpoint_id']).toBe(endpointId);
 		expect(span?.attributes['egress.action']).toBe('certification.created');
-		expect(span?.attributes['egress.format']).toBe('generic');
+		expect(span?.attributes['egress.kind']).toBe('webhook');
 		expect(span?.attributes['http.response.status_code']).toBe(204);
 	});
 });

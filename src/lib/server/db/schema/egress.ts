@@ -13,8 +13,9 @@ import {
 	uuid
 } from 'drizzle-orm/pg-core';
 
-export const EGRESS_FORMATS = ['generic', 'teams'] as const;
-export type EgressFormat = (typeof EGRESS_FORMATS)[number];
+export const CHANNEL_KINDS = ['slack', 'teams'] as const;
+export type ChannelKind = (typeof CHANNEL_KINDS)[number];
+export type EndpointKind = 'webhook' | ChannelKind;
 
 /** A closed set, never the response body: an echoed name or address would escape erasure. */
 export const DELIVERY_ERROR_REASONS = [
@@ -26,7 +27,12 @@ export const DELIVERY_ERROR_REASONS = [
 	'signing_key_missing',
 	// `validateEndpointUrl` refused the stored URL; `destination_denied` is about where it resolves.
 	'url',
-	'egress_disabled'
+	'egress_disabled',
+	'credentials_missing',
+	'credentials_refused',
+	'channel_unreachable',
+	'message_refused',
+	'service_error'
 ] as const;
 export type DeliveryErrorReason = (typeof DELIVERY_ERROR_REASONS)[number];
 
@@ -36,8 +42,10 @@ export const eventEndpoint = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		// Never a telemetry attribute: it is free text and may hold an address.
 		name: text('name').notNull(),
-		url: text('url').notNull(),
-		format: text('format').notNull(),
+		kind: text('kind').$type<EndpointKind>().notNull(),
+		url: text('url'),
+		/** Slack's or Teams' own id of the channel. */
+		channelId: text('channel_id'),
 		secretVersion: integer('secret_version').notNull().default(1),
 		enabled: boolean('enabled').notNull().default(true),
 		/** With `cursorSeq` a keyset on `(xmin, seq)`, see `fanOut`. */
@@ -46,14 +54,19 @@ export const eventEndpoint = pgTable(
 		cursorSeq: bigint('cursor_seq', { mode: 'bigint' })
 			.notNull()
 			.default(sql`0`),
-		lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+		/** The first failure since the last success. */
+		failingSince: timestamp('failing_since', { withTimezone: true }),
 		disabledAt: timestamp('disabled_at', { withTimezone: true }),
 		disabledReason: text('disabled_reason'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
-		// Kept in sync with the migration's hand-written ALTER.
-		check('event_endpoint_format_check', sql`${table.format} IN ('generic', 'teams')`),
+		check('event_endpoint_kind_check', sql`${table.kind} IN ('webhook', 'slack', 'teams')`),
+		check(
+			'event_endpoint_address_check',
+			sql`(${table.kind} = 'webhook') = (${table.url} IS NOT NULL)
+			AND (${table.kind} = 'webhook') = (${table.channelId} IS NULL)`
+		),
 		check(
 			'event_endpoint_disabled_check',
 			sql`(${table.enabled} = false) = (${table.disabledAt} IS NOT NULL)`

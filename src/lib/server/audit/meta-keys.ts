@@ -548,19 +548,30 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'settings.agents.review_set': ['review'],
 	'settings.branding.updated': ['changed', 'logoReplaced'],
 
-	// Never the URL: a Teams URL holds its secret in the query string.
-	'event_endpoint.created': ['name', 'format', 'patterns'],
+	// Never the URL: it can hold a secret.
+	'event_endpoint.created': ['name', 'kind', 'patterns'],
 	'event_endpoint.updated': [
 		'name',
-		'format',
+		'kind',
 		'patterns',
 		'enabled',
 		'reason',
 		'skippedBacklog',
 		'secretVersion'
 	],
-	'event_endpoint.deleted': ['name', 'format'],
-	'event_endpoint.disabled': ['name', 'format', 'reason', 'lastStatusCode'],
+	'event_endpoint.deleted': ['name', 'kind'],
+	'event_endpoint.disabled': ['name', 'kind', 'reason', 'lastStatusCode'],
+	'notification_channel.created': ['name', 'kind', 'patterns'],
+	'notification_channel.updated': [
+		'name',
+		'kind',
+		'patterns',
+		'enabled',
+		'reason',
+		'skippedBacklog'
+	],
+	'notification_channel.deleted': ['name', 'kind'],
+	'notification_channel.disabled': ['name', 'kind', 'reason', 'lastStatusCode'],
 
 	'subscription.requested': ['topicCount'],
 	'subscription.confirmed': [],
@@ -582,7 +593,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 };
 
 /**
- * Written to the log but never published to consumers (the activity API and event egress). The
+ * Written to the log but never published to consumers (the activity API, webhooks and channels). The
  * audit sink and the admin page show them, as they are the operator's own record.
  */
 export const WITHHELD_META_KEYS: Record<string, readonly string[]> = {

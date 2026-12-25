@@ -25,16 +25,16 @@ describe('postEvent', () => {
 			enabled: true,
 			allow,
 			pinnedAddress: { address: '127.0.0.1', family: 4, port: server.port },
-			body: '{"event":"access_request.pending"}',
+			body: '{"type":"access_request.pending"}',
 			contentType: 'application/json',
-			headers: { 'X-Trust-Center-Event': 'access_request.pending' }
+			headers: { 'webhook-id': 'one' }
 		});
 
 		expect(outcome).toEqual({ kind: 'delivered', statusCode: 200 });
 		expect(server.requests).toHaveLength(1);
 		expect(server.requests[0]?.method).toBe('POST');
-		expect(server.requests[0]?.body).toBe('{"event":"access_request.pending"}');
-		expect(server.requests[0]?.headers['x-trust-center-event']).toBe('access_request.pending');
+		expect(server.requests[0]?.body).toBe('{"type":"access_request.pending"}');
+		expect(server.requests[0]?.headers['webhook-id']).toBe('one');
 		expect(server.requests[0]?.headers['content-type']).toBe('application/json');
 		expect(server.requests[0]?.headers.cookie).toBeUndefined();
 	});
@@ -59,7 +59,7 @@ describe('postEvent', () => {
 			kind: 'failed',
 			statusCode: 302,
 			reason: 'redirect_refused',
-			retryable: false
+			retryable: true
 		});
 		expect(server.requests).toHaveLength(1);
 	});

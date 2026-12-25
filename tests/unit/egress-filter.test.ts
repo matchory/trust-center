@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { isValidPattern, matchesPattern } from '../../src/lib/server/egress/filter';
+import {
+	isValidPattern,
+	matchesFilter,
+	matchesPattern,
+	topicFilter,
+	topicOf
+} from '../../src/lib/server/egress/filter';
 
 describe('matchesPattern', () => {
 	it('matches an exact action', () => {
@@ -42,5 +48,21 @@ describe('isValidPattern', () => {
 		for (const pattern of ['*', '*.approved', 'a.*.b', 'a.**', 'a.b*', '', 'a b', 'a.B']) {
 			expect(isValidPattern(pattern), pattern).toBe(false);
 		}
+	});
+});
+
+describe('matchesFilter', () => {
+	it('matches the events of a topic, and a pattern as before', () => {
+		const filter = topicFilter('downloads');
+		expect(topicOf(filter)).toBe('downloads');
+		expect(matchesFilter(filter, 'document.downloaded')).toBe(true);
+		expect(matchesFilter(filter, 'document.expired')).toBe(false);
+		expect(matchesFilter('document.*', 'document.expired')).toBe(true);
+	});
+
+	it('keeps a topic out of what a webhook can be given', () => {
+		expect(isValidPattern(topicFilter('downloads'))).toBe(false);
+		expect(topicOf('downloads')).toBeUndefined();
+		expect(matchesFilter('topic:toString', 'toString')).toBe(false);
 	});
 });

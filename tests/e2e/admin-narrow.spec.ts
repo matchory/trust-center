@@ -26,6 +26,7 @@ const LISTS = [
 	'/de/admin/insights',
 	'/de/admin/audit',
 	'/de/admin/settings/integrations',
+	'/de/admin/settings/channels',
 	'/de/admin/controls',
 	'/de/admin/certifications',
 	'/de/admin/posture',

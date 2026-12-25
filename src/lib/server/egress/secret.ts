@@ -8,46 +8,51 @@ export function endpointSecret(rootKey: string, endpointId: string, version: num
 	return createHmac('sha256', rootKey).update(`${endpointId}:${version}`).digest();
 }
 
-export function signBody(secret: Buffer, timestampSeconds: number, body: string): string {
-	return createHmac('sha256', secret).update(`${timestampSeconds}.${body}`).digest('hex');
+/** The form the Standard Webhooks libraries take a secret in. */
+export function displaySecret(secret: Buffer): string {
+	return `whsec_${secret.toString('base64')}`;
 }
 
-export function signatureHeader(
-	secrets: readonly Buffer[],
+export function signMessage(
+	secret: Buffer,
+	messageId: string,
 	timestampSeconds: number,
 	body: string
 ): string {
-	const signatures = secrets.map((secret) => `v1=${signBody(secret, timestampSeconds, body)}`);
-	return [`t=${timestampSeconds}`, ...signatures].join(',');
+	const signature = createHmac('sha256', secret)
+		.update(`${messageId}.${timestampSeconds}.${body}`)
+		.digest('base64');
+	return `v1,${signature}`;
 }
 
-export function eventHeaders(input: {
-	action: string;
-	deliveryId: string;
+export function webhookHeaders(input: {
+	messageId: string;
 	endpointId: string;
 	secretVersion: number;
-	signingKey: string | undefined;
+	signingKey: string;
 	body: string;
 }): Record<string, string> {
-	const headers: Record<string, string> = {
-		'x-trust-center-event': input.action,
-		'x-trust-center-delivery': input.deliveryId
-	};
-
-	if (input.signingKey === undefined) return headers;
-
-	const secrets = [endpointSecret(input.signingKey, input.endpointId, input.secretVersion)];
+	const timestamp = Math.floor(Date.now() / 1000);
 	// The previous version signs too, so a rotation does not make every consumer answer 401.
-	if (input.secretVersion > 1) {
-		secrets.push(endpointSecret(input.signingKey, input.endpointId, input.secretVersion - 1));
-	}
+	const versions =
+		input.secretVersion > 1
+			? [input.secretVersion, input.secretVersion - 1]
+			: [input.secretVersion];
 
-	headers['x-trust-center-signature'] = signatureHeader(
-		secrets,
-		Math.floor(Date.now() / 1000),
-		input.body
-	);
-	return headers;
+	return {
+		'webhook-id': input.messageId,
+		'webhook-timestamp': String(timestamp),
+		'webhook-signature': versions
+			.map((version) =>
+				signMessage(
+					endpointSecret(input.signingKey, input.endpointId, version),
+					input.messageId,
+					timestamp,
+					input.body
+				)
+			)
+			.join(' ')
+	};
 }
 
 export function canaryValue(rootKey: string): string {

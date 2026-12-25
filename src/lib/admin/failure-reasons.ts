@@ -10,7 +10,12 @@ const DELIVERY: Record<DeliveryErrorReason, () => string> = {
 	network: m.admin_egress_reason_network,
 	signing_key_missing: m.admin_egress_reason_signing_key_missing,
 	url: m.admin_egress_reason_url,
-	egress_disabled: m.admin_egress_reason_egress_disabled
+	egress_disabled: m.admin_egress_reason_egress_disabled,
+	credentials_missing: m.admin_egress_reason_credentials_missing,
+	credentials_refused: m.admin_egress_reason_credentials_refused,
+	channel_unreachable: m.admin_egress_reason_channel_unreachable,
+	message_refused: m.admin_egress_reason_message_refused,
+	service_error: m.admin_egress_reason_service_error
 };
 
 const SHIPMENT: Record<ShipmentErrorReason, () => string> = {

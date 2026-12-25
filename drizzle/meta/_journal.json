@@ -71,6 +71,13 @@
       "when": 1798137492914,
       "tag": "0009_scim_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798190032909,
+      "tag": "0010_notification_channels",
+      "breakpoints": true
     }
   ]
 }

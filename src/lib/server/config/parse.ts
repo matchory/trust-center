@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { resolveFileVariables } from './files';
 import { EgressDestinationRejected, parseAllowList } from '../egress/destination';
+import type { ChannelCredentials } from '../egress/send';
 import type { AllowEntry } from '../egress/destination';
 import { SYSLOG_FACILITIES } from '../auditsink/syslog-message';
 
@@ -154,6 +155,7 @@ export interface AppConfig {
 		enabled: boolean;
 		signingKey: string | undefined;
 		allow: readonly AllowEntry[];
+		channels: ChannelCredentials;
 	};
 	auditSink: {
 		enabled: boolean;
@@ -297,6 +299,12 @@ function buildSchema(compiledLocales: readonly string[]) {
 			// A shorter key is a weak HMAC key, and nothing else would report it.
 			EVENT_SIGNING_KEY: blankAsUndefined(z.string().min(32)),
 			EVENT_EGRESS_ALLOW: blankAsUndefined(z.string().min(1).transform(parseAllowListOrIssue)),
+			SLACK_BOT_TOKEN: blankAsUndefined(
+				z.string().startsWith('xoxb-', 'expected a bot token, which starts with xoxb-')
+			),
+			TEAMS_APP_ID: blankAsUndefined(z.string().uuid()),
+			TEAMS_APP_SECRET: blankAsUndefined(z.string().min(1)),
+			TEAMS_TENANT_ID: blankAsUndefined(z.string().uuid()),
 			AUDIT_SINK_ENABLED: booleanFlag,
 			AUDIT_SINK_BATCH_ROWS: z.coerce.number().int().positive().default(1000),
 			AUDIT_SINK_BATCH_MAX_AGE: z.coerce.number().int().positive().default(15),
@@ -408,15 +416,35 @@ function buildSchema(compiledLocales: readonly string[]) {
 			}
 
 			// A partial group would boot and then fail on every tick, so it refuses to boot.
-			const s3Fields = [
-				value.AUDIT_SINK_S3_BUCKET,
-				value.AUDIT_SINK_S3_REGION,
-				value.AUDIT_SINK_S3_ACCESS_KEY_ID,
-				value.AUDIT_SINK_S3_SECRET_ACCESS_KEY
-			];
-			const s3FieldsSet = s3Fields.filter((field) => field !== undefined).length;
+			const allOrNone = (...names: (keyof typeof value & string)[]): boolean => {
+				const set = names.filter((name) => value[name] !== undefined).length;
+				if (set > 0 && set < names.length) {
+					ctx.addIssue({
+						code: 'custom',
+						path: [names[0]!],
+						message:
+							`${names.slice(0, -1).join(', ')} and ${names.at(-1)} ` +
+							'must all be set together, or none at all'
+					});
+				}
+				return set > 0;
+			};
 
-			const anySinkConfigured = s3FieldsSet > 0 || value.AUDIT_SINK_SYSLOG_URL !== undefined;
+			const anyS3Sink = allOrNone(
+				'AUDIT_SINK_S3_BUCKET',
+				'AUDIT_SINK_S3_REGION',
+				'AUDIT_SINK_S3_ACCESS_KEY_ID',
+				'AUDIT_SINK_S3_SECRET_ACCESS_KEY'
+			);
+			allOrNone('TEAMS_APP_ID', 'TEAMS_APP_SECRET', 'TEAMS_TENANT_ID');
+			allOrNone(
+				'STORAGE_S3_BUCKET',
+				'STORAGE_S3_REGION',
+				'STORAGE_S3_ACCESS_KEY_ID',
+				'STORAGE_S3_SECRET_ACCESS_KEY'
+			);
+
+			const anySinkConfigured = anyS3Sink || value.AUDIT_SINK_SYSLOG_URL !== undefined;
 
 			if (value.AUDIT_SINK_ENABLED && !anySinkConfigured) {
 				ctx.addIssue({
@@ -425,32 +453,6 @@ function buildSchema(compiledLocales: readonly string[]) {
 					message:
 						'AUDIT_SINK_ENABLED is true but no sink is configured — set the AUDIT_SINK_S3_* ' +
 						'or AUDIT_SINK_SYSLOG_* variables'
-				});
-			} else if (s3FieldsSet > 0 && s3FieldsSet < s3Fields.length) {
-				ctx.addIssue({
-					code: 'custom',
-					path: ['AUDIT_SINK_S3_BUCKET'],
-					message:
-						'AUDIT_SINK_S3_BUCKET, AUDIT_SINK_S3_REGION, AUDIT_SINK_S3_ACCESS_KEY_ID and ' +
-						'AUDIT_SINK_S3_SECRET_ACCESS_KEY must all be set together, or none at all'
-				});
-			}
-
-			const storageS3Fields = [
-				value.STORAGE_S3_BUCKET,
-				value.STORAGE_S3_REGION,
-				value.STORAGE_S3_ACCESS_KEY_ID,
-				value.STORAGE_S3_SECRET_ACCESS_KEY
-			];
-			const storageS3FieldsSet = storageS3Fields.filter((field) => field !== undefined).length;
-
-			if (storageS3FieldsSet > 0 && storageS3FieldsSet < storageS3Fields.length) {
-				ctx.addIssue({
-					code: 'custom',
-					path: ['STORAGE_S3_BUCKET'],
-					message:
-						'STORAGE_S3_BUCKET, STORAGE_S3_REGION, STORAGE_S3_ACCESS_KEY_ID and ' +
-						'STORAGE_S3_SECRET_ACCESS_KEY must all be set together, or none at all'
 				});
 			}
 
@@ -600,7 +602,17 @@ export function parseConfig(
 		egress: {
 			enabled: parsed.EVENT_EGRESS_ENABLED,
 			signingKey: parsed.EVENT_SIGNING_KEY,
-			allow: parsed.EVENT_EGRESS_ALLOW ?? []
+			allow: parsed.EVENT_EGRESS_ALLOW ?? [],
+			channels: {
+				slack: parsed.SLACK_BOT_TOKEN ? { botToken: parsed.SLACK_BOT_TOKEN } : undefined,
+				teams: parsed.TEAMS_APP_ID
+					? {
+							appId: parsed.TEAMS_APP_ID,
+							appSecret: parsed.TEAMS_APP_SECRET!,
+							tenantId: parsed.TEAMS_TENANT_ID!
+						}
+					: undefined
+			}
 		},
 		auditSink: {
 			enabled: parsed.AUDIT_SINK_ENABLED,

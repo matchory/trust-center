@@ -1,20 +1,13 @@
 import { SpanKind } from '@opentelemetry/api';
-import { staleDisableReason } from '../../egress-reasons';
+import { GONE_DISABLE_REASON, staleDisableReason } from '../../egress-reasons';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { recordEvent } from '../audit';
-import {
-	auditEvent,
-	eventDelivery,
-	eventEndpoint,
-	type DeliveryErrorReason,
-	type EgressFormat
-} from '../db/schema';
+import { auditEvent, eventDelivery, eventEndpoint, type EndpointKind } from '../db/schema';
 import { recordEgressDelivery, withSpan } from '../telemetry';
-import { backoffMinutes, MAX_ATTEMPTS, postEvent } from './client';
-import type { AllowEntry, LookupAll } from './destination';
+import { MAX_ATTEMPTS, retryDelaySeconds, type Failure } from './client';
 import { enrichEvent, type EnrichOutcome } from './enrich';
-import { formatEvent, requiresSigning } from './format';
-import { eventHeaders } from './secret';
+import { endpointAction, endpointSubject } from './family';
+import { destinationOf, sendEvent, type Destination, type SendOptions } from './send';
 import type { Db } from '../db';
 
 export const CLAIM_LIMIT = 25;
@@ -53,16 +46,13 @@ export interface ClaimedDelivery {
 	auditSeq: bigint;
 	auditId: string;
 	attempts: number;
-	endpoint: { url: string; format: EgressFormat; secretVersion: number };
+	name: string;
+	endpoint: Destination;
 }
 
-export interface DeliverOptions {
+export interface DeliverOptions extends SendOptions {
 	baseUrl: string;
 	locale: string;
-	signingKey: string | undefined;
-	allow: readonly AllowEntry[];
-	enabled: boolean;
-	lookup?: LookupAll;
 }
 
 /** Phase two holds no lock; pushing `next_attempt_at` forward is what keeps rows claimed. */
@@ -87,7 +77,7 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 	// disabled.
 	const rows = (await tx.execute(sql`
 		SELECT d.id, d.endpoint_id, d.audit_seq, d.audit_id, d.attempts,
-		       e.url, e.format, e.secret_version
+		       e.name, e.kind, e.url, e.channel_id, e.secret_version
 		FROM event_delivery d
 		JOIN event_endpoint e ON e.id = d.endpoint_id
 		WHERE d.id = ANY(${sql.param(candidates.map((row) => row.id))}::uuid[])
@@ -100,8 +90,10 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 		audit_seq: string;
 		audit_id: string;
 		attempts: number;
-		url: string;
-		format: EgressFormat;
+		name: string;
+		kind: EndpointKind;
+		url: string | null;
+		channel_id: string | null;
 		secret_version: number;
 	}[];
 
@@ -109,7 +101,7 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 
 	await tx
 		.update(eventDelivery)
-		.set({ nextAttemptAt: sql`now() + interval '5 minutes'` })
+		.set({ nextAttemptAt: sql`now() + interval '15 minutes'` })
 		.where(
 			inArray(
 				eventDelivery.id,
@@ -123,7 +115,14 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 		auditSeq: BigInt(row.audit_seq),
 		auditId: row.audit_id,
 		attempts: Number(row.attempts),
-		endpoint: { url: row.url, format: row.format, secretVersion: row.secret_version }
+		name: row.name,
+		endpoint: destinationOf({
+			id: row.endpoint_id,
+			kind: row.kind,
+			url: row.url,
+			channelId: row.channel_id,
+			secretVersion: row.secret_version
+		})
 	}));
 }
 
@@ -149,7 +148,11 @@ export async function deliverClaimed(
 	// Lives for one batch only, so a retry renders from live state.
 	const enrichments = new Map<bigint, EnrichOutcome>();
 
+	const switchedOff = new Set<string>();
+
 	for (const row of claimed) {
+		if (switchedOff.has(row.endpointId)) continue;
+
 		const started = performance.now();
 		const record = (outcome: 'delivered' | 'failed' | 'skipped') =>
 			recordEgressDelivery({
@@ -184,42 +187,17 @@ export async function deliverClaimed(
 		}
 
 		const model = { ...enriched.model, deliveryId: row.id };
-		const { body, contentType } = formatEvent(row.endpoint.format, model);
-
-		if (requiresSigning(row.endpoint.format) && options.signingKey === undefined) {
-			await recordFailure(db, row, null, 'signing_key_missing', false, null);
-			record('failed');
-			failed++;
-			continue;
-		}
-
-		const headers = eventHeaders({
-			action: model.action,
-			deliveryId: row.id,
-			endpointId: row.endpointId,
-			secretVersion: row.endpoint.secretVersion,
-			signingKey: options.signingKey,
-			body
-		});
 
 		const outcome = await withSpan(
 			'event deliver',
 			{
 				'egress.endpoint_id': row.endpointId,
 				'egress.action': model.action,
-				'egress.format': row.endpoint.format,
+				'egress.kind': row.endpoint.kind,
 				'egress.attempt': row.attempts + 1
 			},
 			async (span) => {
-				const result = await postEvent({
-					url: row.endpoint.url,
-					enabled: options.enabled,
-					allow: options.allow,
-					body,
-					contentType,
-					headers,
-					lookup: options.lookup
-				});
+				const result = await sendEvent(row.endpoint, model, options);
 
 				if (result.statusCode !== null) {
 					span.setAttribute('http.response.status_code', result.statusCode);
@@ -244,7 +222,7 @@ export async function deliverClaimed(
 				// No audit event: it would match the endpoint's own filter and recur.
 				await tx
 					.update(eventEndpoint)
-					.set({ lastSuccessAt: new Date() })
+					.set({ failingSince: null })
 					.where(eq(eventEndpoint.id, row.endpointId));
 			});
 			record('delivered');
@@ -252,76 +230,12 @@ export async function deliverClaimed(
 			continue;
 		}
 
-		await recordFailure(
-			db,
-			row,
-			outcome.statusCode,
-			outcome.reason,
-			outcome.retryable,
-			outcome.retryAfterSeconds
-		);
+		if (await recordFailure(db, row, outcome)) switchedOff.add(row.endpointId);
 		record('failed');
 		failed++;
 	}
 
 	return { delivered, failed, skipped };
-}
-
-export const DISABLE_AFTER_HOURS = 24;
-
-/** By time, as one busy batch reaches any failure count. An endpoint without attempts stays on. */
-export async function disableStaleEndpoints(db: Db): Promise<{ disabled: string[] }> {
-	const stale = (await db.execute(sql`
-		SELECT e.id, e.name, e.format,
-		       (SELECT d.last_status_code FROM event_delivery d
-		         WHERE d.endpoint_id = e.id AND d.status IN ('failed', 'pending')
-		         ORDER BY d.created_at DESC LIMIT 1) AS last_status_code
-		FROM event_endpoint e
-		WHERE e.enabled = true
-		  AND coalesce(e.last_success_at, e.created_at) < now() - make_interval(hours => ${DISABLE_AFTER_HOURS})
-		  AND EXISTS (
-		    SELECT 1 FROM event_delivery d
-		    WHERE d.endpoint_id = e.id
-		      AND d.attempts > 0
-		      AND d.created_at > now() - make_interval(hours => ${DISABLE_AFTER_HOURS})
-		  )
-	`)) as unknown as { id: string; name: string; format: string; last_status_code: number | null }[];
-
-	const disabled: string[] = [];
-
-	for (const endpoint of stale) {
-		const reason = staleDisableReason(DISABLE_AFTER_HOURS);
-
-		const wrote = await db.transaction(async (tx) => {
-			// Compare-and-set: ticks can overlap, and only one may write the audit event.
-			const claimed = await tx
-				.update(eventEndpoint)
-				.set({ enabled: false, disabledAt: new Date(), disabledReason: reason })
-				.where(and(eq(eventEndpoint.id, endpoint.id), eq(eventEndpoint.enabled, true)))
-				.returning({ id: eventEndpoint.id });
-
-			if (claimed.length === 0) return false;
-
-			await recordEvent(tx, {
-				action: 'event_endpoint.disabled',
-				actor: { type: 'system', id: null },
-				subjectType: 'event_endpoint',
-				subjectId: endpoint.id,
-				meta: {
-					name: endpoint.name,
-					format: endpoint.format,
-					reason,
-					lastStatusCode: endpoint.last_status_code
-				}
-			});
-
-			return true;
-		});
-
-		if (wrote) disabled.push(endpoint.id);
-	}
-
-	return { disabled };
 }
 
 async function markSkipped(db: Db, id: string): Promise<void> {
@@ -331,29 +245,50 @@ async function markSkipped(db: Db, id: string): Promise<void> {
 		.where(eq(eventDelivery.id, id));
 }
 
-async function recordFailure(
-	db: Db,
-	row: ClaimedDelivery,
-	statusCode: number | null,
-	reason: DeliveryErrorReason,
-	retryable: boolean,
-	retryAfterSeconds: number | null
-): Promise<void> {
-	const attempts = row.attempts + 1;
-	const giveUp = !retryable || attempts >= MAX_ATTEMPTS;
-	const delayMinutes = backoffMinutes(attempts);
+/** Longer than one delivery is retried, so a single failing delivery cannot switch it off. */
+const DISABLE_AFTER_HOURS = 120;
 
-	await db.execute(sql`
-		UPDATE event_delivery
-		SET status = ${giveUp ? 'failed' : 'pending'},
-		    attempts = ${attempts},
-		    last_status_code = ${statusCode},
-		    last_error = ${reason},
-		    next_attempt_at = ${
-					retryAfterSeconds !== null
-						? sql`now() + make_interval(secs => ${retryAfterSeconds})`
-						: sql`now() + make_interval(mins => ${delayMinutes})`
-				}
-		WHERE id = ${row.id}::uuid
-	`);
+/** Whether it switched the endpoint off. */
+async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Promise<boolean> {
+	const attempts = row.attempts + 1;
+	const giveUp = !outcome.retryable || attempts >= MAX_ATTEMPTS;
+
+	return db.transaction(async (tx) => {
+		await tx
+			.update(eventDelivery)
+			.set({
+				status: giveUp || outcome.gone ? 'failed' : 'pending',
+				attempts,
+				lastStatusCode: outcome.statusCode,
+				lastError: outcome.reason,
+				nextAttemptAt: sql`now() + make_interval(secs => ${retryDelaySeconds(attempts, outcome.retryAfterSeconds)})`
+			})
+			.where(eq(eventDelivery.id, row.id));
+
+		const [endpoint] = await tx
+			.update(eventEndpoint)
+			.set({ failingSince: sql`coalesce(${eventEndpoint.failingSince}, now())` })
+			.where(and(eq(eventEndpoint.id, row.endpointId), eq(eventEndpoint.enabled, true)))
+			.returning({
+				stale: sql<boolean>`${eventEndpoint.failingSince} < now() - make_interval(hours => ${DISABLE_AFTER_HOURS})`
+			});
+		if (!endpoint || !(outcome.gone || endpoint.stale)) return false;
+
+		const reason = outcome.gone ? GONE_DISABLE_REASON : staleDisableReason(DISABLE_AFTER_HOURS);
+		await tx
+			.update(eventEndpoint)
+			.set({ enabled: false, disabledAt: new Date(), disabledReason: reason })
+			.where(eq(eventEndpoint.id, row.endpointId));
+
+		const { name } = row;
+		const { kind } = row.endpoint;
+		await recordEvent(tx, {
+			action: endpointAction(kind, 'disabled'),
+			subjectType: endpointSubject(kind),
+			actor: { type: 'system', id: null },
+			subjectId: row.endpointId,
+			meta: { name, kind, reason, lastStatusCode: outcome.statusCode }
+		});
+		return true;
+	});
 }

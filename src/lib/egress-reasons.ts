@@ -2,6 +2,8 @@
 // reasons are permanent: stored rows and audit events are matched against them.
 export const OPERATOR_DISABLE_REASON = 'disabled by an operator';
 
+export const GONE_DISABLE_REASON = 'the receiver answered 410 Gone';
+
 export function staleDisableReason(hours: number): string {
 	return `no delivery succeeded in ${hours} hours`;
 }

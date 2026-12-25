@@ -14,7 +14,6 @@ vi.mock('../../src/lib/server/config', () => ({
 const fanOut = vi.fn(async () => ({ enqueued: 0, paused: [] as string[] }));
 const claimDeliveries = vi.fn(async () => []);
 const deliverClaimed = vi.fn(async () => ({ delivered: 0, failed: 0, skipped: 0 }));
-const disableStaleEndpoints = vi.fn(async () => ({ disabled: [] as string[] }));
 const checkSigningKeyCanary = vi.fn(async () => 'ok' as const);
 
 vi.mock('../../src/lib/server/egress/fanout', () => ({
@@ -24,8 +23,7 @@ vi.mock('../../src/lib/server/egress/fanout', () => ({
 
 vi.mock('../../src/lib/server/egress/deliver', () => ({
 	claimDeliveries: () => claimDeliveries(),
-	deliverClaimed: () => deliverClaimed(),
-	disableStaleEndpoints: () => disableStaleEndpoints()
+	deliverClaimed: () => deliverClaimed()
 }));
 
 vi.mock('../../src/lib/server/egress/canary', () => ({
@@ -51,7 +49,6 @@ describe('the egress kill switch', () => {
 		expect(claimDeliveries).not.toHaveBeenCalled();
 		expect(deliverClaimed).not.toHaveBeenCalled();
 		expect(checkSigningKeyCanary).not.toHaveBeenCalled();
-		expect(disableStaleEndpoints).not.toHaveBeenCalled();
 	});
 
 	it('fans out and claims when egress is on', async () => {
@@ -63,6 +60,5 @@ describe('the egress kill switch', () => {
 		expect(fanOut).toHaveBeenCalled();
 		expect(claimDeliveries).toHaveBeenCalled();
 		expect(checkSigningKeyCanary).toHaveBeenCalled();
-		expect(disableStaleEndpoints).toHaveBeenCalled();
 	});
 });

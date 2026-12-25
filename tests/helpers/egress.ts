@@ -1,7 +1,14 @@
 import { eventEndpoint, eventEndpointFilter } from '../../src/lib/server/db/schema';
 import type { Db } from '../../src/lib/server/db';
-import { currentHorizon } from '../../src/lib/server/audit';
+import { currentHorizon, recordEvent } from '../../src/lib/server/audit';
+import {
+	claimDeliveries,
+	deliverClaimed,
+	type DeliverOptions
+} from '../../src/lib/server/egress/deliver';
+import { fanOut } from '../../src/lib/server/egress/fanout';
 import { parseAllowList } from '../../src/lib/server/egress/destination';
+import { awaitHorizon } from './horizon';
 
 /** The default URL is unroutable on purpose: a test that means to deliver has to say so. */
 export async function createEndpoint(
@@ -15,7 +22,7 @@ export async function createEndpoint(
 		.values({
 			name: 'n8n',
 			url: 'https://hooks.example.test/a',
-			format: 'generic',
+			kind: 'webhook',
 			cursorXmin: horizon,
 			cursorSeq: 0n,
 			...overrides
@@ -38,9 +45,29 @@ export function deliverOptions(...ports: number[]) {
 		locale: 'en',
 		signingKey: 'k'.repeat(32),
 		allow: parseAllowList(ports.map((port) => `127.0.0.1:${port}`).join(',')),
+		channels: {},
 		enabled: true,
 		lookup: async () => [{ address: '10.1.2.3', family: 4 }]
 	};
+}
+
+export async function emitFallbackEvent(db: Db) {
+	await recordEvent(db, {
+		action: 'certification.created',
+		actor: { type: 'staff', id: crypto.randomUUID() },
+		subjectType: 'certification',
+		subjectId: crypto.randomUUID(),
+		meta: { slug: 'iso-27001' }
+	});
+}
+
+export async function tick(db: Db, options: DeliverOptions) {
+	await awaitHorizon(db);
+	const claimed = await db.transaction(async (tx) => {
+		await fanOut(tx);
+		return claimDeliveries(tx);
+	});
+	return deliverClaimed(db, claimed, options);
 }
 
 export { webhookFixture } from './webhook-server';
