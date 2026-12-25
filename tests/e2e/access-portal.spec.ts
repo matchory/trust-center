@@ -563,9 +563,32 @@ test.describe('your documents (P4)', () => {
 
 		await expect(
 			page.getByTestId(`access-document-${doc.slug}`).getByTestId('fallback-notice')
-		).toHaveText('Nur auf English verfügbar.');
+		).toHaveText('Nur auf Englisch verfügbar.');
 		const href = await page.getByTestId(`access-download-${doc.slug}`).getAttribute('href');
 		expect((await page.request.get(href!)).status()).toBe(200);
+	});
+
+	test('says before the agreement that a file exists only in another language, and hands out no id', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 0, waiting: 1 });
+		seeds.push(seed);
+		const doc = seed.waiting[0]!;
+		await db
+			.delete(documentFile)
+			.where(and(eq(documentFile.documentId, doc.id), eq(documentFile.locale, 'de')));
+		const [file] = await db
+			.select({ id: documentFile.id })
+			.from(documentFile)
+			.where(eq(documentFile.documentId, doc.id));
+		await signInAs(db, context, seed.requesterId, 'de');
+		const response = await page.goto('/de/access');
+
+		await expect(
+			page.getByTestId(`access-waiting-${doc.slug}`).getByTestId('fallback-notice')
+		).toHaveText('Nur auf Englisch verfügbar.');
+		expect(await response!.text()).not.toContain(file!.id);
 	});
 
 	test('the archive route refuses a visitor without a session', async ({ request }) => {

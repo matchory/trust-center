@@ -42,14 +42,15 @@
 
 	<ol role="list" class={TIMELINE_LIST}>
 		{#each updates as update (update.id)}
+			{@const lang = update.isTranslationFallback ? update.translationLocale : undefined}
 			<li class="{TIMELINE_ITEM} pb-[22px]">
 				<time datetime={update.publishedAt.toISOString()} class="block p-small text-ink-muted">
 					{formatDay(update.publishedAt, locale)}
 				</time>
-				<span class="block font-medium">{update.title}</span>
+				<span {lang} class="block font-medium">{update.title}</span>
 				{#if update.isTranslationFallback}<FallbackNotice locale={update.translationLocale} />{/if}
 				{#if update.excerpt}
-					<span class="block p-small text-ink-muted">{update.excerpt}</span>
+					<span {lang} class="block p-small text-ink-muted">{update.excerpt}</span>
 				{/if}
 			</li>
 		{/each}

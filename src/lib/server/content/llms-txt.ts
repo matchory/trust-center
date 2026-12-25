@@ -4,7 +4,7 @@ import type { BlockContent, Heading, Link, List, ListItem, Paragraph, Root, Text
 import { DEFAULT_ORGANIZATION_NAME } from '../../content-types';
 import { countryName } from '../../countries';
 import { fileValidity, formatDay } from '../../format';
-import { endonym, localizePath } from '../../i18n/locale';
+import { endonym, languageName, localizePath } from '../../i18n/locale';
 import { firstSentence } from '../../markdown/plain';
 import { m } from '../../paraglide/messages.js';
 import { documentAction } from '../../portal/document-action';
@@ -86,18 +86,6 @@ const sentence = (value: string) => (/[.!?…]$/.test(value.trim()) ? value : `$
 
 const labelled = (label: string, value: string) => sentence(`${label}: ${value}`);
 
-const onlyIn = (isFallback: boolean, locale: string) =>
-	isFallback && m.content_fallback_notice({ language: endonym(locale) });
-
-const fileOnlyIn = (fallbackLocale: string | null) =>
-	fallbackLocale !== null && onlyIn(true, fallbackLocale);
-
-/** In the heading, as on the pages: a line below it would speak for the whole group. */
-const groupHeading = (name: string, isFallback: boolean, locale: string) => {
-	const notice = onlyIn(isFallback, locale);
-	return heading(3, notice ? `${name} (${notice})` : name);
-};
-
 export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string {
 	const { baseUrl, locale, branding, shell } = content;
 
@@ -108,6 +96,18 @@ export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string
 	});
 	const page = (path: string) => localizePath(path, locale);
 	const day = (date: Date) => formatDay(date, locale);
+
+	const onlyIn = (isFallback: boolean, textLocale: string) =>
+		isFallback && m.content_fallback_notice({ language: languageName(textLocale, locale) });
+
+	const fileOnlyIn = (fallbackLocale: string | null) =>
+		fallbackLocale !== null && onlyIn(true, fallbackLocale);
+
+	/** In the heading, as on the pages: a line below it would speak for the whole group. */
+	const groupHeading = (name: string, isFallback: boolean, nameLocale: string) => {
+		const notice = onlyIn(isFallback, nameLocale);
+		return heading(3, notice ? `${name} (${notice})` : name);
+	};
 
 	const blocks: Root['children'] = [
 		heading(

@@ -625,7 +625,16 @@ test.describe('questions page', () => {
 			await page.goto('/en/faq');
 			const heading = page.getByTestId('faq-category-nur-deutsch').getByRole('heading');
 			await expect(heading).toContainText('Nur auf Deutsch');
-			await expect(heading.getByTestId('fallback-notice')).toHaveAttribute('lang', 'de');
+			await expect(heading.getByText('Nur auf Deutsch', { exact: true })).toHaveAttribute(
+				'lang',
+				'de'
+			);
+			const notice = heading.getByTestId('fallback-notice');
+			await expect(notice).toHaveText('Only available in German.');
+			expect(
+				await notice.evaluate((node) => node.closest('[lang]')?.getAttribute('lang')),
+				'the notice is read in the language of the page'
+			).toBe('en');
 		} finally {
 			await deleteAnswerCategories(db, [categoryId]);
 		}

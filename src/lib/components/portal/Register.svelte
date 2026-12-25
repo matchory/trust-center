@@ -4,6 +4,7 @@
 
 	let {
 		caption,
+		captionLang,
 		columns,
 		fixed = false,
 		class: className = '',
@@ -11,6 +12,7 @@
 		...rest
 	}: {
 		caption: string;
+		captionLang?: string;
 		columns: { key: string; label: string; hidden?: boolean; align?: 'end'; class?: string }[];
 		fixed?: boolean;
 		children: Snippet;
@@ -45,7 +47,7 @@
 	class="p-card p-register relative overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
 >
 	<table class="w-full border-collapse{fixed ? ' min-[1120px]:table-fixed' : ''}">
-		<caption class="sr-only">{caption}</caption>
+		<caption lang={captionLang} class="sr-only">{caption}</caption>
 		<thead>
 			<tr>
 				{#each columns as column (column.key)}

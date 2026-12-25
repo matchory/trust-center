@@ -25,6 +25,7 @@ export interface PublicControlEvidence {
 	id: string;
 	slug: string;
 	title: string;
+	titleFallbackLocale: string | null;
 }
 
 export interface PublicControl {
@@ -151,7 +152,12 @@ export async function listPublicControlGroups(
 				if (!pickedDocTitle) continue;
 
 				seen.add(item.documentId);
-				linked.push({ id: item.documentId, slug: item.slug, title: pickedDocTitle.value });
+				linked.push({
+					id: item.documentId,
+					slug: item.slug,
+					title: pickedDocTitle.value,
+					titleFallbackLocale: pickedDocTitle.isFallback ? pickedDocTitle.locale : null
+				});
 			}
 
 			controls.push({

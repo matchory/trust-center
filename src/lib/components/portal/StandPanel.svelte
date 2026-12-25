@@ -79,13 +79,14 @@
 		{/each}
 
 		{#each posture as item (item.id)}
+			{@const lang = item.isTranslationFallback ? item.translationLocale : undefined}
 			{@const link = postureLink(item.link, locale)}
 			<div id="posture-{item.slug}" data-testid="posture-{item.slug}" class={ROW}>
 				<dt class="font-medium">
-					{item.label}
+					<span {lang}>{item.label}</span>
 					{#if item.isTranslationFallback}<FallbackNotice locale={item.translationLocale} />{/if}
 				</dt>
-				<dd class={SENTENCE}>{item.statement}</dd>
+				<dd {lang} class={SENTENCE}>{item.statement}</dd>
 				{#if item.status !== 'none' || link}
 					<dd class={END}>
 						{#if item.status === 'current'}

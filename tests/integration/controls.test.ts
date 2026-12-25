@@ -111,7 +111,12 @@ describe('control repository', () => {
 		const groups = await listPublicControlGroups(db, { locale: 'de', defaultLocale: 'de' });
 		const evidence = groups[0]?.controls[0]?.evidence ?? [];
 
-		expect(evidence.map((item) => item.slug)).toEqual(['soa']);
+		expect(evidence).toMatchObject([{ slug: 'soa', titleFallbackLocale: null }]);
+
+		const [inEnglish] = await listPublicControlGroups(db, { locale: 'en', defaultLocale: 'de' });
+		expect(inEnglish?.controls[0]?.evidence).toMatchObject([
+			{ title: 'Erklärung zur Anwendbarkeit', titleFallbackLocale: 'de' }
+		]);
 	});
 
 	it('replaces the evidence set rather than appending to it', async () => {

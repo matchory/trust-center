@@ -84,6 +84,7 @@
 			]}
 		>
 			{#each rows as row (row.id)}
+				{@const lang = row.isPurposeFallback ? row.purposeLocale : undefined}
 				<tr id="subprocessor-{row.slug}" data-testid="subprocessor-{row.slug}">
 					<td class="align-top">
 						<span class="flex items-center gap-3">
@@ -109,11 +110,11 @@
 						<dl class="mt-3 grid gap-2 p-small min-[900px]:hidden">
 							<div>
 								<dt class="font-medium">{m.portal_subprocessors_col_purpose()}</dt>
-								<dd class="text-ink-muted">{row.purpose}</dd>
+								<dd {lang} class="text-ink-muted">{row.purpose}</dd>
 							</div>
 							<div>
 								<dt class="font-medium">{m.portal_subprocessors_col_data()}</dt>
-								<dd class="text-ink-muted">{row.dataCategories}</dd>
+								<dd {lang} class="text-ink-muted">{row.dataCategories}</dd>
 							</div>
 							<div>
 								<dt class="font-medium">{m.portal_subprocessors_col_where()}</dt>
@@ -129,8 +130,8 @@
 							{/if}
 						</dl>
 					</td>
-					<td class="align-top {WIDE}">{row.purpose}</td>
-					<td class="align-top {WIDE}">{row.dataCategories}</td>
+					<td {lang} class="align-top {WIDE}">{row.purpose}</td>
+					<td {lang} class="align-top {WIDE}">{row.dataCategories}</td>
 					<td class="align-top {WIDE}">
 						<span class="block">{countryName(row.country, data.locale)}</span>
 						<span class="block p-small text-ink-muted">{row.region}</span>

@@ -38,6 +38,7 @@
 {:else}
 	<ol role="list" class="mb-12 {TIMELINE_LIST}">
 		{#each data.posts as post (post.id)}
+			{@const lang = post.isTranslationFallback ? post.translationLocale : undefined}
 			<li class="{TIMELINE_ITEM} pb-10 last:pb-0">
 				<article data-testid="update-{post.slug}" id="update-{post.slug}">
 					<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -50,8 +51,8 @@
 						{/if}
 					</div>
 
-					<h2 class="mt-2 p-group">{post.title}</h2>
-					<p class="mt-1 max-w-[62ch] whitespace-pre-line">{post.body}</p>
+					<h2 {lang} class="mt-2 p-group">{post.title}</h2>
+					<p {lang} class="mt-1 max-w-[62ch] whitespace-pre-line">{post.body}</p>
 				</article>
 			</li>
 		{/each}
