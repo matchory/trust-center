@@ -1,13 +1,15 @@
+import type { RouteId } from '$app/types';
+
 /**
  * Stands in for the framework's check, which is off because OAuth clients post forms with no `Origin`.
  * An exempt route must never read a cookie.
  */
-const EXEMPT_ROUTES = new Set([
+const EXEMPT_ROUTES = new Set<string>([
 	'/auth/oauth/token',
 	'/auth/oauth/revoke',
 	'/api/v2/[...path]',
 	'/auth/scim/Groups/[id=uuid]'
-]);
+] satisfies RouteId[]);
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
