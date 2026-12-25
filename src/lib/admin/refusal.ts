@@ -1,7 +1,8 @@
+import type { RouteId } from '$app/types';
 import { m } from '#lib/paraglide/messages.js';
 
 /** Keyed by the route id under `/admin` without its parameters, as `refuseRole` names them. */
-export const REFUSED_PAGES: Readonly<Record<string, { routeId: string; body: () => string }>> = {
+export const REFUSED_PAGES: Readonly<Record<string, { routeId: RouteId; body: () => string }>> = {
 	companies: {
 		routeId: '/(admin)/admin/companies/[domain]',
 		body: () => m.admin_error_role_company_body()

@@ -1,3 +1,5 @@
+import type { RouteId } from '$app/types';
+
 /**
  * Any origin, never credentials: no route here may read a cookie. `/mcp` lists GET and DELETE,
  * which it answers 405, because an MCP client reads a refused preflight as a network failure.
@@ -11,7 +13,7 @@ const AGENT_CORS_METHODS: Record<string, string> = {
 	'/mcp': 'POST, GET, DELETE',
 	'/api/v2/[...path]': 'GET, POST, PUT, DELETE',
 	'/api/v2/openapi.json': 'GET'
-};
+} satisfies Partial<Record<RouteId, string>>;
 
 const ALLOWED_HEADERS = [
 	'authorization',
