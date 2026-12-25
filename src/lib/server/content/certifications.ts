@@ -104,7 +104,8 @@ export async function listPublicCertifications(
 			isScopeFallback: scope.isFallback,
 			validFrom: row.validFrom,
 			validUntil: row.validUntil,
-			certificateFileId: file?.value.fileId ?? null
+			certificateFileId: file?.value.fileId ?? null,
+			certificateFallbackLocale: file?.isFallback ? file.locale : null
 		});
 	}
 

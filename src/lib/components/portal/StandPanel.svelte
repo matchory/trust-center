@@ -68,6 +68,11 @@
 						>
 							{m.certifications_certificate()}
 						</a>
+						{#if item.certificateFallbackLocale}
+							<span class="max-w-32 text-right">
+								<FallbackNotice locale={item.certificateFallbackLocale} />
+							</span>
+						{/if}
 					{/if}
 				</dd>
 			</div>
@@ -97,6 +102,11 @@
 							>
 								{link.text}
 							</a>
+							{#if item.link?.kind === 'document' && item.link.fileFallbackLocale}
+								<span class="max-w-32 text-right">
+									<FallbackNotice locale={item.link.fileFallbackLocale} />
+								</span>
+							{/if}
 						{/if}
 					</dd>
 				{/if}

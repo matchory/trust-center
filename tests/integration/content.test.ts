@@ -157,7 +157,10 @@ it('links a certificate that exists only in another language', async () => {
 	await updateCertification(db, id, { published: true });
 
 	const listed = await listPublicCertifications(db, { locale: 'de', defaultLocale: 'de' });
-	expect(listed.find((item) => item.slug === slug)?.certificateFileId).toBe(fileId);
+	expect(listed.find((item) => item.slug === slug)).toMatchObject({
+		certificateFileId: fileId,
+		certificateFallbackLocale: 'en'
+	});
 });
 
 describe('subprocessors', () => {

@@ -158,6 +158,7 @@ describe('posture statements', () => {
 				kind: 'document',
 				documentId: doc,
 				fileId: tier === 'public' ? fileId : null,
+				fileFallbackLocale: null,
 				tier
 			});
 		}
@@ -192,11 +193,11 @@ describe('posture statements', () => {
 			mine(await listPublicPostureStatements(db, { locale, defaultLocale: 'de' }))[0]?.link;
 
 		const english = await file('en');
-		expect(await linked('de')).toMatchObject({ fileId: english });
+		expect(await linked('de')).toMatchObject({ fileId: english, fileFallbackLocale: 'en' });
 
 		const german = await file('de');
 		expect(await linked('en')).toMatchObject({ fileId: english });
-		expect(await linked('de')).toMatchObject({ fileId: german });
+		expect(await linked('de')).toMatchObject({ fileId: german, fileFallbackLocale: null });
 	});
 
 	it('returns a null file id for a published document with no file', async () => {
@@ -207,7 +208,13 @@ describe('posture statements', () => {
 
 		const [item] = mine(await listPublicPostureStatements(db, opts));
 
-		expect(item?.link).toEqual({ kind: 'document', documentId: doc, fileId: null, tier: 'public' });
+		expect(item?.link).toEqual({
+			kind: 'document',
+			documentId: doc,
+			fileId: null,
+			fileFallbackLocale: null,
+			tier: 'public'
+		});
 	});
 
 	it('returns section and url links', async () => {

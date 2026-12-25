@@ -126,6 +126,7 @@ function resolveLink(
 			kind: 'document',
 			documentId: target.id,
 			fileId: file?.value.fileId ?? null,
+			fileFallbackLocale: file?.isFallback ? file.locale : null,
 			tier: target.tier as DocumentTier
 		};
 	}
