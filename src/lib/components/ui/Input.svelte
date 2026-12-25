@@ -8,7 +8,7 @@
 		invalid = false,
 		mono = false,
 		heading = false,
-		class: className = '',
+		class: className,
 		value,
 		...rest
 	}: HTMLInputAttributes & {
@@ -37,9 +37,11 @@
 	bind:value={text}
 	defaultValue={saved ?? ''}
 	aria-invalid={invalid || undefined}
-	class="rounded-lg border text-ink placeholder:text-ink-faint {heading ? HEADING : BOX} {invalid
-		? 'border-danger'
-		: heading
-			? 'border-transparent'
-			: 'border-line-strong'}{mono ? ' font-mono' : ''}{className ? ` ${className}` : ''}"
+	class={[
+		'rounded-lg border text-ink placeholder:text-ink-faint',
+		heading ? HEADING : BOX,
+		invalid ? 'border-danger' : heading ? 'border-transparent' : 'border-line-strong',
+		mono && 'font-mono',
+		className
+	]}
 />

@@ -5,7 +5,7 @@
 		segments,
 		active,
 		testIdPrefix = 'segment',
-		class: className = '',
+		class: className,
 		...rest
 	}: {
 		segments: readonly { value: string; label: string; count?: number | null; href: string }[];
@@ -17,9 +17,10 @@
 <!-- The scroller clips what is outside it, so the focus ring is drawn inside the pill. -->
 <div
 	{...rest}
-	class="inline-flex h-9 max-w-full items-stretch gap-1 overflow-x-auto rounded-full border border-line bg-panel p-0.5{className
-		? ` ${className}`
-		: ''}"
+	class={[
+		'inline-flex h-9 max-w-full items-stretch gap-1 overflow-x-auto rounded-full border border-line bg-panel p-0.5',
+		className
+	]}
 >
 	{#each segments as segment (segment.value)}
 		{@const selected = segment.value === active}

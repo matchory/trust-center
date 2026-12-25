@@ -15,6 +15,7 @@
 	import { postingSave, saveAnswered } from '#lib/admin/kept.svelte.ts';
 	import { guarded, submitGuard } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -42,7 +43,6 @@
 
 	type Settle = Exclude<Awaited<ReturnType<SubmitFunction>>, void>;
 
-	let mounted = $state(false);
 	let saved: FormSnapshot = new Map();
 	// As the last event left the form: a reload writes to the fields without one.
 	let typed: FormSnapshot = new Map();
@@ -72,10 +72,7 @@
 		compare();
 	}
 
-	onMount(() => {
-		resnapshot();
-		mounted = true;
-	});
+	onMount(resnapshot);
 
 	// An action beside the form (publishing, an upload) reloads the page with a new version. What it
 	// changed is saved; what somebody changed in the form is not.
@@ -185,16 +182,16 @@
      form. Not `change`: after a reload wrote to a field, it comes with the old value. -->
 <svelte:document oninput={compare} {onfocusin} />
 
-<p class="sr-only" aria-live="polite">{mounted && changed.length > 0 ? summary : ''}</p>
+<p class="sr-only" aria-live="polite">{hydration.done && changed.length > 0 ? summary : ''}</p>
 
 <!-- Drawn without JavaScript, where nothing can tell whether anything changed. -->
-{#if !mounted || changed.length > 0 || problem}
+{#if !hydration.done || changed.length > 0 || problem}
 	<div
 		data-testid="save-bar"
 		class="sticky bottom-0 z-10 mt-6 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-panel px-5 py-3 shadow-lg
-			{mounted ? '' : 'script-waiting'}"
+			{hydration.done ? '' : 'script-waiting'}"
 	>
-		{#if mounted}
+		{#if hydration.done}
 			<span class="size-2 shrink-0 rounded-full bg-warn" aria-hidden="true"></span>
 			<div class="min-w-0 flex-1 basis-60 text-sm">
 				{#if changed.length > 0}

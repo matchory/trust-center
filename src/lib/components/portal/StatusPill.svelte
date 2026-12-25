@@ -5,7 +5,7 @@
 
 	let {
 		tone,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: {
@@ -14,10 +14,6 @@
 	} & HTMLAttributes<HTMLSpanElement> = $props();
 </script>
 
-<span
-	data-tone={tone}
-	{...rest}
-	class="{PILL_CLASS} {PILL_TONE[tone]}{className ? ` ${className}` : ''}"
->
+<span data-tone={tone} {...rest} class={[PILL_CLASS, PILL_TONE[tone], className]}>
 	{@render children()}
 </span>

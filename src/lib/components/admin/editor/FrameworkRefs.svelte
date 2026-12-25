@@ -1,12 +1,13 @@
 <script lang="ts">
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
-	import { onMount, tick } from 'svelte';
+	import { tick } from 'svelte';
 	import { kept } from '#lib/admin/kept.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
 	import { FRAMEWORK_NAMES, FRAMEWORKS, type Framework } from '#lib/content-types.ts';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -32,8 +33,6 @@
 		row(FRAMEWORKS[0], '')
 	]);
 	const rows = kept(() => stored);
-	let interactive = $state(false);
-	onMount(() => (interactive = true));
 	let root: HTMLElement;
 
 	async function changed() {
@@ -86,7 +85,7 @@
 				class="w-40"
 				data-testid="answer-framework-ref-{index}"
 			/>
-			{#if interactive && (item.ref !== '' || item.added)}
+			{#if hydration.done && (item.ref !== '' || item.added)}
 				<Button
 					type="button"
 					variant="ghost"
@@ -102,7 +101,7 @@
 			{/if}
 		</div>
 	{/each}
-	{#if interactive && rows.current.length < max}
+	{#if hydration.done && rows.current.length < max}
 		<Button
 			type="button"
 			size="sm"

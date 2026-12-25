@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { tick } from 'svelte';
 	import Upload from '@lucide/svelte/icons/upload';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -17,6 +17,7 @@
 		MAX_FONT_UPLOAD_BYTES
 	} from '#lib/font-faces.ts';
 	import { formatBytes } from '#lib/format.ts';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** No preview of an unsaved Google family: it would load from Google, which the CSP refuses. */
@@ -60,7 +61,6 @@
 	const listId = `${uid}-families`;
 	const ERROR_ID = 'branding-font-error';
 
-	let enhanced = $state(false);
 	let query = $state('');
 	let typing = $state(false);
 	let open = $state(false);
@@ -70,8 +70,6 @@
 	let tooMuch = $state(false);
 	let fileInput = $state<HTMLInputElement>();
 	let dropzone = $state<FileDropzone>();
-
-	onMount(() => (enhanced = true));
 
 	let limit = $derived(formatBytes(MAX_FONT_BYTES, locale));
 	let source = $derived(formatBytes(MAX_FONT_SOURCE_BYTES, locale));
@@ -86,7 +84,7 @@
 	});
 
 	let uploadOpen = $derived(
-		!enhanced || showUpload || !googleFontsEnabled || !live || filesRefused
+		!hydration.done || showUpload || !googleFontsEnabled || !live || filesRefused
 	);
 
 	const WEIGHT_NAMES: Record<number, () => string> = {
@@ -342,12 +340,12 @@
 		{#await googleFonts}
 			<Field label={m.admin_branding_font_google()} hint={m.admin_branding_font_google_hint()}>
 				<Input
-					name={enhanced ? undefined : 'googleFamily'}
+					name={hydration.done ? undefined : 'googleFamily'}
 					data-testid="branding-font-google"
-					placeholder={enhanced
+					placeholder={hydration.done
 						? m.admin_branding_font_google_loading()
 						: m.admin_branding_font_google_placeholder()}
-					disabled={enhanced}
+					disabled={hydration.done}
 					class="w-full"
 				/>
 			</Field>
@@ -367,12 +365,12 @@
 								aria-describedby={[describedBy, pickerRefused && ERROR_ID]
 									.filter(Boolean)
 									.join(' ') || undefined}
-								name={enhanced ? undefined : 'googleFamily'}
+								name={hydration.done ? undefined : 'googleFamily'}
 								data-testid="branding-font-google"
-								role={enhanced ? 'combobox' : undefined}
-								aria-expanded={enhanced ? open && results.length > 0 : undefined}
-								aria-controls={enhanced ? listId : undefined}
-								aria-autocomplete={enhanced ? 'list' : undefined}
+								role={hydration.done ? 'combobox' : undefined}
+								aria-expanded={hydration.done ? open && results.length > 0 : undefined}
+								aria-controls={hydration.done ? listId : undefined}
+								aria-autocomplete={hydration.done ? 'list' : undefined}
 								aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
 								autocomplete="off"
 								placeholder={m.admin_branding_font_google_placeholder()}
@@ -385,7 +383,7 @@
 							/>
 						{/snippet}
 					</FieldControl>
-					{#if enhanced}
+					{#if hydration.done}
 						<ul
 							id={listId}
 							role="listbox"
@@ -441,7 +439,7 @@
 	{/if}
 
 	<div class="grid gap-3">
-		{#if enhanced && !uploadOpen}
+		{#if !uploadOpen}
 			<div>
 				<Button
 					type="button"

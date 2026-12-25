@@ -6,7 +6,7 @@
 	let {
 		href,
 		variant,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: {
@@ -22,7 +22,7 @@
 </script>
 
 {#if variant === 'text'}
-	<a {href} {...rest} class="p-link{className ? ` ${className}` : ''}">{@render children()}</a>
+	<a {href} {...rest} class={['p-link', className]}>{@render children()}</a>
 {:else}
 	<Button
 		{href}

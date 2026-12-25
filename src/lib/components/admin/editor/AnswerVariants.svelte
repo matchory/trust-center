@@ -2,13 +2,14 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import Undo2 from '@lucide/svelte/icons/undo-2';
 	import X from '@lucide/svelte/icons/x';
-	import { onMount, tick } from 'svelte';
+	import { tick } from 'svelte';
 	import { variantKey } from '#lib/admin/answers.ts';
 	import { kept } from '#lib/admin/kept.svelte.ts';
 	import { submitGuard } from '#lib/admin/submit-guard.svelte.ts';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { languageName } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -44,8 +45,6 @@
 	});
 	const edits = kept(() => untouched);
 
-	let interactive = $state(false);
-	onMount(() => (interactive = true));
 	let root: HTMLElement;
 	const uid = $props.id();
 
@@ -87,7 +86,7 @@
 	}
 
 	function enter(event: KeyboardEvent) {
-		if (event.key !== 'Enter' || !interactive) return;
+		if (event.key !== 'Enter' || !hydration.done) return;
 		event.preventDefault();
 		add();
 	}
@@ -117,7 +116,7 @@
 								.join(', ')}
 						</span>
 					</span>
-					{#if interactive}
+					{#if hydration.done}
 						<Button
 							type="button"
 							variant="ghost"
@@ -190,7 +189,7 @@
 				data-testid="answer-variant-question"
 				onkeydown={enter}
 			/>
-			{#if interactive}
+			{#if hydration.done}
 				<Button
 					type="button"
 					size="sm"

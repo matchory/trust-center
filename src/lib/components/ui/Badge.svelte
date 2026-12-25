@@ -6,7 +6,7 @@
 		tone = 'neutral',
 		icon = null,
 		dot = false,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: {
@@ -28,9 +28,11 @@
 <span
 	data-tone={tone}
 	{...rest}
-	class="inline-flex items-center rounded-full px-2.5 py-0.5 text-sm font-medium whitespace-nowrap {TONE[
-		tone
-	]}{className ? ` ${className}` : ''}"
+	class={[
+		'inline-flex items-center rounded-full px-2.5 py-0.5 text-sm font-medium whitespace-nowrap',
+		TONE[tone],
+		className
+	]}
 >
 	{#if icon}
 		{@const Glyph = icon}

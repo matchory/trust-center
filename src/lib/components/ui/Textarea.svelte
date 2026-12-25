@@ -6,7 +6,7 @@
 	let {
 		invalid = false,
 		heading = false,
-		class: className = '',
+		class: className,
 		value,
 		...rest
 	}: HTMLTextareaAttributes & {
@@ -39,8 +39,9 @@
 	defaultValue={saved}
 	aria-describedby={rest['aria-describedby'] ?? field?.describedBy}
 	aria-invalid={invalid || undefined}
-	class="rounded-lg border text-ink placeholder:text-ink-faint {heading ? HEADING : BOX} {invalid
-		? 'border-danger'
-		: heading
-			? 'border-transparent'
-			: 'border-line-strong'}{className ? ` ${className}` : ''}"></textarea>
+	class={[
+		'rounded-lg border text-ink placeholder:text-ink-faint',
+		heading ? HEADING : BOX,
+		invalid ? 'border-danger' : heading ? 'border-transparent' : 'border-line-strong',
+		className
+	]}></textarea>

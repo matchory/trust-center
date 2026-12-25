@@ -5,7 +5,7 @@
 
 	let {
 		invalid = false,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: HTMLSelectAttributes & { invalid?: boolean; children: import('svelte').Snippet } = $props();
@@ -20,11 +20,12 @@
 		{...rest}
 		aria-describedby={rest['aria-describedby'] ?? description?.describedBy}
 		aria-invalid={invalid || undefined}
-		class="w-full rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint {multiple
-			? 'py-1'
-			: 'h-9 appearance-none pr-8'} {invalid ? 'border-danger' : 'border-line-strong'}{className
-			? ` ${className}`
-			: ''}"
+		class={[
+			'w-full rounded-lg border bg-panel px-3 text-base text-ink disabled:bg-panel-muted disabled:text-ink-faint',
+			multiple ? 'py-1' : 'h-9 appearance-none pr-8',
+			invalid ? 'border-danger' : 'border-line-strong',
+			className
+		]}
 	>
 		{@render children()}
 	</select>
