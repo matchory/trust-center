@@ -1,10 +1,11 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	outboundEmail,
 	setting,
 	subscription,
+	subscriptionTopic,
 	updatePost,
 	updatePostTranslation
 } from '../../src/lib/server/db/schema';
@@ -75,9 +76,9 @@ async function makeSubscriber(topics: UpdateKind[], cursor: Date): Promise<strin
 		{}
 	);
 	await db
-		.update(subscription)
+		.update(subscriptionTopic)
 		.set({ lastNotifiedAt: cursor })
-		.where(eq(subscription.id, confirmed!.subscriptionId));
+		.where(eq(subscriptionTopic.subscriptionId, confirmed!.subscriptionId));
 	return confirmed!.subscriptionId;
 }
 
@@ -98,12 +99,12 @@ function noticeUrls(payload: unknown): string[] {
 	return (payload as { items: { url: string }[] }).items.map((item) => item.url);
 }
 
-async function cursorOf(id: string): Promise<Date> {
+async function cursorOf(id: string, topic: UpdateKind = 'advisory'): Promise<Date> {
 	const [row] = await db
-		.select({ at: subscription.lastNotifiedAt })
-		.from(subscription)
-		.where(eq(subscription.id, id));
-	return row!.at!;
+		.select({ at: subscriptionTopic.lastNotifiedAt })
+		.from(subscriptionTopic)
+		.where(and(eq(subscriptionTopic.subscriptionId, id), eq(subscriptionTopic.topic, topic)));
+	return row!.at;
 }
 
 describe('notifySubscribers', () => {
@@ -254,13 +255,37 @@ describe('notifySubscribers', () => {
 		).toHaveLength(0);
 	});
 
+	it('still mails what was live before a save, for the topics it keeps', async () => {
+		const id = await makeSubscriber(['advisory'], new Date(Date.now() - 3_600_000));
+		const post = await makePost('advisory', new Date(Date.now() - 60_000));
+
+		await saveSubscription(db, id, { locale: 'en', topics: ['advisory'] }, {});
+		await notifySubscribers(db, OPTIONS);
+
+		const notices = (await mailsFor(id)).filter((mail) => mail.template === 'subscription_notice');
+		expect(notices.flatMap((mail) => noticeUrls(mail.payload))).toEqual([
+			expect.stringContaining(post.slug)
+		]);
+	});
+
+	it('mails the backlog of a kept topic and none of an added one', async () => {
+		const id = await makeSubscriber(['advisory'], new Date(Date.now() - 3_600_000));
+		const kept = await makePost('advisory', new Date(Date.now() - 60_000));
+		await makePost('document', new Date(Date.now() - 30_000));
+
+		await saveSubscription(db, id, { locale: 'de', topics: ['advisory', 'document'] }, {});
+		await notifySubscribers(db, OPTIONS);
+
+		const notices = (await mailsFor(id)).filter((mail) => mail.template === 'subscription_notice');
+		expect(notices.flatMap((mail) => noticeUrls(mail.payload))).toEqual([
+			expect.stringContaining(kept.slug)
+		]);
+	});
+
 	// The proxy lands a save between the tick's read of the cursor and its write.
-	it('does not roll a concurrent save backwards', async () => {
+	it('does not roll back a topic dropped and added again meanwhile', async () => {
 		const advisoryAt = new Date(Date.now() - 60_000);
 		await makePost('advisory', advisoryAt);
-		// Newer than the advisory post, so a rolled-back cursor exposes it, and older than the
-		// save, so a preserved one does not.
-		await makePost('document', new Date(Date.now() - 30_000));
 		const id = await makeSubscriber(['advisory'], new Date(Date.now() - 172_800_000));
 
 		let saved = false;
@@ -273,7 +298,9 @@ describe('notifySubscribers', () => {
 				return async (fn: Parameters<Db['transaction']>[0]) => {
 					if (!saved) {
 						saved = true;
-						await saveSubscription(db, id, { locale: 'de', topics: ['advisory', 'document'] }, {});
+						await saveSubscription(db, id, { locale: 'de', topics: ['document'] }, {});
+						await saveSubscription(db, id, { locale: 'de', topics: ['advisory'] }, {});
+						await makePost('advisory', new Date(Date.now() - 30_000));
 					}
 					return target.transaction(fn);
 				};
@@ -287,6 +314,55 @@ describe('notifySubscribers', () => {
 		expect(
 			(await mailsFor(id)).filter((mail) => mail.template === 'subscription_notice')
 		).toHaveLength(1);
+	});
+
+	it('waits for a save that is under way before it takes any topic', async () => {
+		const id = await makeSubscriber(['advisory', 'document'], new Date(Date.now() - 3_600_000));
+		await makePost('advisory', new Date(Date.now() - 60_000));
+		await makePost('document', new Date(Date.now() - 30_000));
+		const topic = (name: UpdateKind) =>
+			and(eq(subscriptionTopic.subscriptionId, id), eq(subscriptionTopic.topic, name));
+
+		let tick: ReturnType<typeof notifySubscribers> | undefined;
+		await db.transaction(async (tx) => {
+			await tx.update(subscription).set({ locale: 'en' }).where(eq(subscription.id, id));
+			await tx.select().from(subscriptionTopic).where(topic('document')).for('update');
+			const [{ pid }] = (await tx.execute(sql`SELECT pg_backend_pid() AS pid`)) as unknown as [
+				{ pid: number }
+			];
+
+			tick = notifySubscribers(db, OPTIONS);
+			await expect
+				.poll(
+					async () =>
+						(
+							await db.execute(
+								sql`SELECT 1 FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`
+							)
+						).length
+				)
+				.toBe(1);
+			const free = await tx
+				.select()
+				.from(subscriptionTopic)
+				.where(topic('advisory'))
+				.for('update', { skipLocked: true });
+			expect(free).toHaveLength(1);
+		});
+
+		expect((await tick)?.queued).toBe(1);
+	});
+
+	it('moves only the cursor of the topic it mailed', async () => {
+		const start = new Date(Date.now() - 3_600_000);
+		const id = await makeSubscriber(['advisory', 'document'], start);
+		const publishedAt = new Date(Date.now() - 60_000);
+		await makePost('advisory', publishedAt);
+
+		await notifySubscribers(db, OPTIONS);
+
+		expect(await cursorOf(id)).toEqual(publishedAt);
+		expect(await cursorOf(id, 'document')).toEqual(start);
 	});
 
 	it('stops at its bound and leaves the rest for the next tick', async () => {

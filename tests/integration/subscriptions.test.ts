@@ -74,8 +74,7 @@ describe('subscription check constraints', () => {
 			.values({
 				email: `confirmed-${Date.now()}@example.test`,
 				locale: 'de',
-				confirmedAt: new Date(),
-				lastNotifiedAt: new Date()
+				confirmedAt: new Date()
 			})
 			.returning({ id: subscription.id });
 
@@ -89,8 +88,7 @@ describe('subscription check constraints', () => {
 				email: `halfa-${Date.now()}@example.test`,
 				locale: 'de',
 				confirmedAt: new Date(),
-				confirmTokenHash: `hash-${Date.now()}`,
-				lastNotifiedAt: new Date()
+				confirmTokenHash: `hash-${Date.now()}`
 			})
 		);
 		expect(cause).toContain('subscription_confirm_token_check');
@@ -102,22 +100,10 @@ describe('subscription check constraints', () => {
 				email: `halfb-${Date.now()}@example.test`,
 				locale: 'de',
 				confirmedAt: new Date(),
-				confirmExpiresAt: new Date(),
-				lastNotifiedAt: new Date()
+				confirmExpiresAt: new Date()
 			})
 		);
 		expect(cause).toContain('subscription_confirm_expires_check');
-	});
-
-	it('rejects a confirmed row with no cursor', async () => {
-		const cause = await rejectionCause(
-			db.insert(subscription).values({
-				email: `halfd-${Date.now()}@example.test`,
-				locale: 'de',
-				confirmedAt: new Date()
-			})
-		);
-		expect(cause).toContain('subscription_cursor_check');
 	});
 });
 
@@ -128,6 +114,14 @@ async function topicsOf(id: string): Promise<string[]> {
 		.where(eq(subscriptionTopic.subscriptionId, id))
 		.orderBy(asc(subscriptionTopic.topic));
 	return rows.map((row) => row.topic);
+}
+
+async function cursorsOf(id: string): Promise<Record<string, Date>> {
+	const rows = await db
+		.select({ topic: subscriptionTopic.topic, at: subscriptionTopic.lastNotifiedAt })
+		.from(subscriptionTopic)
+		.where(eq(subscriptionTopic.subscriptionId, id));
+	return Object.fromEntries(rows.map((row) => [row.topic, row.at]));
 }
 
 describe('subscribe', () => {
@@ -211,8 +205,7 @@ describe('subscribe', () => {
 			.set({
 				confirmedAt: new Date(),
 				confirmTokenHash: null,
-				confirmExpiresAt: null,
-				lastNotifiedAt: new Date()
+				confirmExpiresAt: null
 			})
 			.where(eq(subscription.id, created.subscriptionId));
 
@@ -239,7 +232,7 @@ describe('subscribe', () => {
 });
 
 describe('confirmSubscription', () => {
-	it('confirms once and starts the cursor at now', async () => {
+	it('confirms once and starts every topic at the confirmation', async () => {
 		const email = `confirm-${Date.now()}@example.test`;
 		const created = await subscribe(db, {
 			email,
@@ -248,8 +241,11 @@ describe('confirmSubscription', () => {
 			origin: {}
 		});
 		const token = created.kind === 'created' ? created.confirmToken : '';
+		await db
+			.update(subscriptionTopic)
+			.set({ lastNotifiedAt: new Date('2020-01-01T00:00:00Z') })
+			.where(eq(subscriptionTopic.subscriptionId, created.subscriptionId));
 
-		const before = Date.now();
 		const confirmed = await confirmSubscription(db, token, {});
 
 		expect(confirmed?.subscriptionId).toBe(created.subscriptionId);
@@ -262,7 +258,7 @@ describe('confirmSubscription', () => {
 		expect(row?.confirmedAt).toBeTruthy();
 		expect(row?.confirmTokenHash).toBeNull();
 		expect(row?.confirmExpiresAt).toBeNull();
-		expect(row!.lastNotifiedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+		expect(await cursorsOf(created.subscriptionId)).toEqual({ advisory: row!.confirmedAt });
 
 		expect(await confirmSubscription(db, token, {})).toBeNull();
 
@@ -315,12 +311,13 @@ describe('managing a subscription', () => {
 		await db.delete(subscription).where(eq(subscription.id, it.subscriptionId));
 	});
 
-	it('advances the cursor on every save', async () => {
-		const it = await confirmed();
+	it('starts an added topic at the save and leaves a kept one where it was', async () => {
+		const it = await confirmed(['advisory', 'document']);
+		const earlier = new Date('2020-01-01T00:00:00Z');
 		await db
-			.update(subscription)
-			.set({ lastNotifiedAt: new Date('2020-01-01T00:00:00Z') })
-			.where(eq(subscription.id, it.subscriptionId));
+			.update(subscriptionTopic)
+			.set({ lastNotifiedAt: earlier })
+			.where(eq(subscriptionTopic.subscriptionId, it.subscriptionId));
 
 		const before = Date.now();
 		await saveSubscription(
@@ -338,8 +335,10 @@ describe('managing a subscription', () => {
 			.from(subscription)
 			.where(eq(subscription.id, it.subscriptionId));
 		expect(row?.locale).toBe('en');
-		expect(row!.lastNotifiedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
-		expect(await topicsOf(it.subscriptionId)).toEqual(['document', 'subprocessor']);
+		const cursors = await cursorsOf(it.subscriptionId);
+		expect(Object.keys(cursors).sort()).toEqual(['document', 'subprocessor']);
+		expect(cursors.document).toEqual(earlier);
+		expect(cursors.subprocessor!.getTime()).toBeGreaterThanOrEqual(before);
 
 		await db.delete(subscription).where(eq(subscription.id, it.subscriptionId));
 	});
