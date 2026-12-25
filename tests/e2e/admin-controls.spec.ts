@@ -168,7 +168,10 @@ test.describe('controls list', () => {
 				await gotoAdmin(page, '/de/admin/controls');
 
 				const handle = page.getByTestId(`control-handle-${ids[0]}`);
-				await handle.scrollIntoViewIfNeeded();
+				// Near the edge of the window the list scrolls under the finger.
+				await page
+					.getByTestId(`control-${ids[1]}`)
+					.evaluate((row) => row.scrollIntoView({ block: 'center' }));
 				const from = (await handle.boundingBox())!;
 				const to = (await page.getByTestId(`control-${ids[2]}`).boundingBox())!;
 				const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };

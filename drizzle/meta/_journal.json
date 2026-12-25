@@ -75,8 +75,15 @@
     {
       "idx": 10,
       "version": "7",
-      "when": 1798190032909,
-      "tag": "0010_notification_channels",
+      "when": 1798188822659,
+      "tag": "0010_event_stream",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798200733931,
+      "tag": "0011_notification_channels",
       "breakpoints": true
     }
   ]

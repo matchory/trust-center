@@ -42,7 +42,14 @@ const shipClaimed = vi.fn<(...args: unknown[]) => Promise<void>>(async () => {})
 const attestationDue = vi.fn(async () => false);
 const buildAttestation = vi.fn(async () => ({ at: '2026-09-04T12:00:00.000Z' }));
 const markAttested = vi.fn(async () => {});
+const postponeAttestation = vi.fn(async () => {});
 const attest = vi.fn(async () => {});
+
+const assertActivityIdsFit = vi.fn(async () => {});
+vi.mock('../../src/lib/server/audit/stream', async (original) => ({
+	...(await original<typeof import('../../src/lib/server/audit/stream')>()),
+	assertActivityIdsFit: () => assertActivityIdsFit()
+}));
 
 vi.mock('../../src/lib/server/auditsink/reader', () => ({
 	buildBatch: () => buildBatch()
@@ -56,7 +63,8 @@ vi.mock('../../src/lib/server/auditsink/ship', () => ({
 vi.mock('../../src/lib/server/auditsink/attest', () => ({
 	attestationDue: () => attestationDue(),
 	buildAttestation: () => buildAttestation(),
-	markAttested: () => markAttested()
+	markAttested: () => markAttested(),
+	postponeAttestation: () => postponeAttestation()
 }));
 
 vi.mock('../../src/lib/server/auditsink/s3', () => ({
@@ -72,6 +80,7 @@ vi.mock('../../src/lib/server/telemetry', () => ({
 }));
 
 const db = {} as Db;
+const { ActivityIdsUnfit } = await import('../../src/lib/server/audit/stream');
 const { runAuditSinkBatch, runAuditSinkShip } = await import('../../src/lib/server/auditsink');
 
 beforeEach(() => {
@@ -115,6 +124,19 @@ describe('the audit sink kill switch', () => {
 		expect(claimShipments).toHaveBeenCalledTimes(1);
 	});
 
+	it('cuts no batch but still claims those already cut while the ids do not fit', async () => {
+		sinkEnabled.mockReturnValue(true);
+		assertActivityIdsFit.mockRejectedValueOnce(new ActivityIdsUnfit());
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+		await runAuditSinkBatch(db);
+
+		expect(buildBatch).not.toHaveBeenCalled();
+		expect(claimShipments).toHaveBeenCalledTimes(1);
+		expect(logged.mock.calls[0]![0]).toContain('tools/rebuild-activity-ids.js');
+		logged.mockRestore();
+	});
+
 	it('ships only what phase one claimed, and only outside the lock', async () => {
 		sinkEnabled.mockReturnValue(true);
 		claimShipments.mockResolvedValueOnce([{ batchId: 'b1', sink: 's3', attempts: 0 }]);
@@ -138,7 +160,7 @@ describe('the audit sink kill switch', () => {
 		expect(markAttested).toHaveBeenCalledTimes(1);
 	});
 
-	it('stamps the attestation even when the sink rejected it', async () => {
+	it('postpones an attestation the sink rejected, and does not mark it', async () => {
 		sinkEnabled.mockReturnValue(true);
 		attestationDue.mockResolvedValueOnce(true);
 		attest.mockRejectedValueOnce(new Error('down'));
@@ -146,7 +168,9 @@ describe('the audit sink kill switch', () => {
 		await runAuditSinkBatch(db);
 		await runAuditSinkShip(db);
 
-		expect(markAttested).toHaveBeenCalledTimes(1);
+		expect(attest).toHaveBeenCalledTimes(1);
+		expect(markAttested).not.toHaveBeenCalled();
+		expect(postponeAttestation).toHaveBeenCalledTimes(1);
 	});
 
 	it('does not re-ship the same claim on a later tick', async () => {

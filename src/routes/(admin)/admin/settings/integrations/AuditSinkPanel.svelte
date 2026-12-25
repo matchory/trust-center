@@ -67,11 +67,6 @@
 								{m.admin_auditsink_last_batch({ at: when(status.coverage.lastBatchAt) })}
 							</span>
 						{/if}
-						<span class="text-ink-muted" data-testid="auditsink-attested">
-							{status.coverage.lastAttestedAt
-								? m.admin_auditsink_last_attested({ at: when(status.coverage.lastAttestedAt) })
-								: m.admin_auditsink_never_attested()}
-						</span>
 					</dd>
 				</DescriptionList>
 			{/if}
@@ -112,6 +107,11 @@
 									{sink.lastShippedAt
 										? m.admin_auditsink_last_shipped({ at: when(sink.lastShippedAt) })
 										: m.admin_auditsink_never_shipped()}
+								</span>
+								<span data-testid="auditsink-attested-{sink.name}">
+									{sink.lastAttestedAt
+										? m.admin_auditsink_last_attested({ at: when(sink.lastAttestedAt) })
+										: m.admin_auditsink_never_attested()}
 								</span>
 								<span class={sink.lastError ? 'text-danger' : ''}>{errorLine(sink)}</span>
 							</div>

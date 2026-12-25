@@ -1,5 +1,6 @@
-import { error, redirect, type RequestEvent } from '@sveltejs/kit';
+import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
+import type { AdminActionFailure } from '#lib/server/admin/actions.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import {
 	deleteEndpoint,
@@ -41,9 +42,22 @@ export function endpointActions(
 				const who = actor(event);
 				const form = await readForm(event.request);
 				const skipBacklog = form.get('skipBacklog') === 'true';
-				await onExisting(() =>
-					setEndpointEnabled(getDb(), family, event.params.id, { enabled: true, skipBacklog }, who)
-				);
+				try {
+					await onExisting(() =>
+						setEndpointEnabled(
+							getDb(),
+							family,
+							event.params.id,
+							{ enabled: true, skipBacklog },
+							who
+						)
+					);
+				} catch (cause) {
+					if (cause instanceof EndpointInvalid) {
+						return fail<AdminActionFailure>(400, { field: cause.field });
+					}
+					throw cause;
+				}
 				return { saved: true };
 			},
 

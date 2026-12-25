@@ -3,6 +3,7 @@
 	import Download from '@lucide/svelte/icons/download';
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import ContactSentence from '#lib/components/portal/ContactSentence.svelte';
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import Register from '#lib/components/portal/Register.svelte';
 	import Seo from '#lib/components/portal/Seo.svelte';
 	import StatusPill from '#lib/components/portal/StatusPill.svelte';
@@ -152,8 +153,12 @@
 			{/snippet}
 			<tr data-testid="access-document-{doc.slug}">
 				<td>
-					<span class="block font-medium">{doc.title}</span>
+					<span class="block font-medium">
+						{doc.title}
+						{#if doc.titleFallbackLocale}<FallbackNotice locale={doc.titleFallbackLocale} />{/if}
+					</span>
 					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
+					{#if doc.fileFallbackLocale}<FallbackNotice locale={doc.fileFallbackLocale} />{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 						{#if doc.fileId}<StatusPill tone="ok">{m.portal_access_status_ready()}</StatusPill>{/if}
 						<span class="p-small text-ink-muted">
@@ -189,7 +194,10 @@
 			{/snippet}
 			<tr data-testid="access-{doc.waiting ? 'waiting' : 'unavailable'}-{doc.slug}">
 				<td>
-					<span class="block font-medium text-ink-muted">{doc.title}</span>
+					<span class="block font-medium text-ink-muted">
+						{doc.title}
+						{#if doc.titleFallbackLocale}<FallbackNotice locale={doc.titleFallbackLocale} />{/if}
+					</span>
 					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 						<StatusPill tone="neutral">
@@ -281,7 +289,7 @@
 		<!-- Opening the page is recorded, so hovering over its link must not load it. -->
 		<a
 			href={localizePath('/access/answers', data.locale)}
-			data-sveltekit-preload-data="off"
+			data-sveltekit-preload-data="false"
 			data-testid="access-answers-open"
 			class="p-link"
 		>

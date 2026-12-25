@@ -24,7 +24,7 @@ async function insertEndpoint(overrides: Record<string, unknown> = {}): Promise<
 			name: 'n8n',
 			url: 'https://hooks.example.test/abc',
 			kind: 'webhook',
-			cursorXmin: 1000n,
+			cursorXid: 0n,
 			cursorSeq: 0n,
 			...overrides
 		})

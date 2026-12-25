@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { OPERATOR_DISABLE_REASON } from '../../egress-reasons';
-import { currentHorizon, recordEvent } from '../audit';
+import { recordEvent } from '../audit';
+import { activityIdsFit, streamHead } from '../audit/stream';
 import { localizePath } from '../../i18n/locale';
 import { getConfig } from '../config';
 import { isTopic, type NotificationTopic } from '../../notification-topics';
@@ -79,7 +80,15 @@ export class EndpointInvalid extends Error {
 	constructor(
 		message: string,
 		readonly field:
-			'name' | 'url' | 'signing_key' | 'channel' | 'credentials' | 'patterns' | 'topics' | 'id'
+			| 'name'
+			| 'url'
+			| 'signing_key'
+			| 'channel'
+			| 'credentials'
+			| 'patterns'
+			| 'topics'
+			| 'restored'
+			| 'id'
 	) {
 		super(message);
 		this.name = 'EndpointInvalid';
@@ -286,17 +295,25 @@ export async function getChannel(db: Db, id: string): Promise<ChannelDetail | un
 	return detail;
 }
 
+async function requirePlaceInLog(db: Db): Promise<void> {
+	if (!(await activityIdsFit(db))) {
+		throw new EndpointInvalid('the activity ids do not fit this database server', 'restored');
+	}
+}
+
 async function insert(db: Db, valid: ValidEndpoint, actor: EndpointActor): Promise<string> {
 	const { patterns, ...values } = valid;
+	await requirePlaceInLog(db);
 
 	return db.transaction(async (tx) => {
+		// Not zero: a new endpoint must not replay the whole history.
+		const head = await streamHead(tx);
 		const [row] = await tx
 			.insert(eventEndpoint)
 			.values({
 				...values,
-				// Not zero: a new endpoint must not replay the whole history.
-				cursorXmin: await currentHorizon(tx),
-				cursorSeq: 0n
+				cursorXid: head.xid,
+				cursorSeq: head.seq
 			})
 			.returning({ id: eventEndpoint.id });
 		const id = row!.id;
@@ -413,6 +430,8 @@ export async function setEndpointEnabled(
 	input: { enabled: boolean; skipBacklog?: boolean; reason?: string },
 	actor: EndpointActor
 ): Promise<void> {
+	if (input.enabled && input.skipBacklog) await requirePlaceInLog(db);
+
 	await db.transaction(async (tx) => {
 		const reason = input.enabled ? null : input.reason?.trim() || OPERATOR_DISABLE_REASON;
 		const values: Record<string, unknown> = {
@@ -423,8 +442,9 @@ export async function setEndpointEnabled(
 		};
 
 		if (input.enabled && input.skipBacklog) {
-			values.cursorXmin = await currentHorizon(tx);
-			values.cursorSeq = 0n;
+			const head = await streamHead(tx);
+			values.cursorXid = head.xid;
+			values.cursorSeq = head.seq;
 		}
 
 		const [updated] = await tx

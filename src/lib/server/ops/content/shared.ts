@@ -9,6 +9,7 @@ import { pickTranslations } from '../../admin/actions';
 import { groupByKey } from '../../collections';
 import { getConfig } from '../../config';
 import type { Db } from '../../db';
+import { toLf } from '../../http/read-form';
 import {
 	answer,
 	answerCategory,
@@ -123,20 +124,26 @@ export const EMPTIED = {
 	reason: 'not_removable'
 } as const;
 
-export async function storedLocales(db: Db, owner: PgColumn, id: string): Promise<string[]> {
-	const { locale } = owner.table as PgTable & { locale: PgColumn };
-	return Object.keys(await namesOf(db, owner, locale, id));
-}
-
 export function readTranslationInput(
 	translations: Record<string, Record<string, string>>,
 	opts: { required: readonly string[]; optional?: readonly string[] },
 	stored: readonly string[] = []
-): Map<string, Record<string, string | null>> {
+): TranslationValues {
 	const { locales } = getConfig();
 	const unknown = Object.keys(translations).find((locale) => !locales.includes(locale));
 	if (unknown) {
 		throw new OpError('invalid', { locale: unknown, detail: `locale ${unknown} is not enabled` });
+	}
+	const fields = [...opts.required, ...(opts.optional ?? [])];
+	for (const [locale, texts] of Object.entries(translations)) {
+		const field = Object.keys(texts).find((key) => !fields.includes(key));
+		if (field) {
+			throw new OpError('invalid', {
+				field,
+				locale,
+				detail: `no such text; the texts are ${fields.join(', ')}`
+			});
+		}
 	}
 
 	const result = pickTranslations(
@@ -156,29 +163,46 @@ export function readTranslationInput(
 	return result.values;
 }
 
-export interface TranslatedFields {
-	table: Versioned;
+export type TranslationValues = Map<string, Record<string, string | null>>;
+
+export interface TranslatedFields<T extends Versioned = Versioned> {
+	table: T;
 	owner: PgColumn;
 	required: readonly string[];
 	optional?: readonly string[];
 }
 
+/** A text written through the API may hold CRLF, which a form posts back as LF: no edit. */
+export const sameText = (was: string | null | undefined, now: string | null | undefined) =>
+	toLf(was ?? '') === toLf(now ?? '');
+
 /**
  * Also for `current`, so no person is asked to confirm what `run` refuses. The version comes first:
  * a stale caller must hear that, not that it cannot remove a text it never saw.
  */
-export async function readTranslationChange(
+export async function readTranslationChange<T extends Versioned>(
 	db: Db,
 	input: {
 		id: string;
 		expectedUpdatedAt: string;
 		translations: Record<string, Record<string, string>>;
 	},
-	fields: TranslatedFields
-): Promise<Map<string, Record<string, string | null>>> {
-	const { id, translations } = input;
-	await lockCurrent(db, fields.table, id, input.expectedUpdatedAt);
-	return readTranslationInput(translations, fields, await storedLocales(db, fields.owner, id));
+	fields: TranslatedFields<T>
+): Promise<{ row: T['$inferSelect']; changed: TranslationValues }> {
+	const row = await lockCurrent(db, fields.table, input.id, input.expectedUpdatedAt);
+	const texts = (await db.select().from(fields.owner.table).where(eq(fields.owner, input.id))) as ({
+		locale: string;
+	} & Record<string, string | null>)[];
+	const stored = new Map(texts.map((text) => [text.locale, text]));
+	const values = readTranslationInput(input.translations, fields, [...stored.keys()]);
+	const changed = [...values].filter(([locale, entry]) => {
+		const was = stored.get(locale);
+		for (const field of fields.optional ?? []) {
+			if (input.translations[locale]![field] === undefined) entry[field] = was?.[field] ?? null;
+		}
+		return !was || Object.entries(entry).some(([field, text]) => !sameText(was[field], text));
+	});
+	return { row, changed: new Map(changed) };
 }
 
 export const notRemovable = (plural: string) =>

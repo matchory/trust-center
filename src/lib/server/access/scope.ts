@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { SCOPE_TIERS } from '../../access-types';
-import { publishedDocument } from '../content/documents';
+import { gatedDocument } from '../content/documents';
 import {
 	accessGrantGroup,
 	accessGrantTier,
@@ -36,14 +36,7 @@ export function postedScope(form: FormData): PostedScope {
 /** `ids` must be distinct. */
 export async function allInScope(db: Db, ids: readonly string[]): Promise<boolean> {
 	if (ids.length === 0) return true;
-	const allowed = await db.$count(
-		document,
-		and(
-			inArray(document.id, [...ids]),
-			inArray(document.tier, [...PHASE_TIERS]),
-			publishedDocument()
-		)
-	);
+	const allowed = await db.$count(document, and(inArray(document.id, [...ids]), gatedDocument()));
 	return allowed === ids.length;
 }
 

@@ -3,7 +3,6 @@ import type { Locale } from '../sentences';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS, type DocumentTier } from '../../../content-types';
-import { translationAction } from '../../admin/actions';
 import { documentGroupIds, setDocumentGroups } from '../../access/groups';
 import { recordEvent } from '../../audit';
 import { documentShownIn } from '../../../admin/documents';
@@ -58,12 +57,10 @@ import {
 	movesPublished,
 	namedRows,
 	pinUpdatedAt,
-	readTranslationChange,
 	readTranslationInput,
 	requireOrder,
 	requireVersions,
 	reviewedChange,
-	reviewedText,
 	sameOrder,
 	sameSet,
 	textField,
@@ -77,10 +74,12 @@ import {
 	reviewInput,
 	reviewOutput,
 	reviewWords,
-	withIsoDates
+	withIsoDates,
+	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const documentAdmin = z.object({
 	id: z.string(),
@@ -160,11 +159,7 @@ const REVIEWED = {
 } as const;
 const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setDocumentTranslation(db, id, locale, {
 			title: entry.title!,
@@ -402,52 +397,34 @@ export const updateDocumentOp = defineOperation({
 				tier,
 				groupIds,
 				ownerStaffId,
-				reviewIntervalDays,
-				...ctx.confirmation
+				reviewIntervalDays
 			}
 		});
 		return shape;
 	}
 });
 
-export const setDocumentTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'document',
+	subjectType: 'document',
+	output: documentAdmin,
+	published: (_ctx, row) => row.status === 'published',
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_document_published,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	touch: touchDocument,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setDocumentTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'documents.set_translations',
 	title: 'Set document translations',
-	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged. ${notRemovable('documents')} When an admin has put documents under review, a change to a published one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: documentAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({ slug: document.slug, status: document.status, updatedAt: document.updatedAt })
-			.from(document)
-			.where(eq(document.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
-	},
-	review: { type: 'documents', when: (_input, current) => current?.status === 'published' },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_document_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		await touchDocument(ctx.db, input.id);
-		const shape = await adminShape(ctx.db, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('document'),
-			...audited(ctx, input.id),
-			meta: { name: auditName(shape.titles), locales: [...values.keys()] }
-		});
-		return shape;
-	}
+	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('documents')} When an admin has put documents under review, a change to a published one waits for your person.`,
+	review: 'documents',
+	write: writeTranslations
 });
 
 export const setDocumentStatus = defineOperation({
@@ -512,8 +489,7 @@ export const setDocumentStatus = defineOperation({
 						: 'document.unpublished',
 			...audited(ctx, input.id),
 			meta: {
-				status: input.status,
-				...ctx.confirmation
+				status: input.status
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -725,8 +701,7 @@ export const uploadDocumentFile = defineOperation({
 					documentId: input.documentId,
 					locale: input.locale,
 					sha256: stored.sha256,
-					filename: file.filename,
-					...ctx.confirmation
+					filename: file.filename
 				}
 			});
 			const [row] = await ctx.db
@@ -803,8 +778,7 @@ export const deleteDocumentFileOp = defineOperation({
 			documentId: input.documentId,
 			actor: actorToAudit(ctx.actor),
 			ip: ctx.ip,
-			ua: ctx.ua,
-			confirmation: ctx.confirmation
+			ua: ctx.ua
 		});
 		if (keys === null) throw new OpError('not_found');
 		ctx.discard(keys);
@@ -901,8 +875,7 @@ export const reorderDocumentsOp = defineOperation({
 				ua: ctx.ua,
 				meta: {
 					name: auditName(await categoryNames(ctx.db, input.categoryId)),
-					ids: input.ids,
-					...ctx.confirmation
+					ids: input.ids
 				}
 			});
 		}
@@ -1076,8 +1049,7 @@ export const pinDocumentsOp = defineOperation({
 				...audited(ctx, id),
 				meta: {
 					slug: slugs.get(id),
-					name: auditName(await titlesOf(ctx.db, id)),
-					...ctx.confirmation
+					name: auditName(await titlesOf(ctx.db, id))
 				}
 			});
 		}
@@ -1087,8 +1059,7 @@ export const pinDocumentsOp = defineOperation({
 				...audited(ctx, id),
 				meta: {
 					slug: slugs.get(id),
-					name: auditName(await titlesOf(ctx.db, id)),
-					...ctx.confirmation
+					name: auditName(await titlesOf(ctx.db, id))
 				}
 			});
 		}
@@ -1098,28 +1069,17 @@ export const pinDocumentsOp = defineOperation({
 			subjectType: 'document',
 			ip: ctx.ip,
 			ua: ctx.ua,
-			meta: { pinned: input.pinned, ...ctx.confirmation }
+			meta: { pinned: input.pinned }
 		});
 		return (await listDocumentsForAdmin(ctx.db)).map(withIsoUpdatedAt);
 	}
 });
 
 export const deleteDocumentTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'documents.delete_translation',
 	title: 'Remove document translation',
-	summary: removalSummary("a document's title and summary", 'On a published document it'),
-	role: 'approver',
-	table: document,
-	owner: documentTranslation.documentId,
-	action: 'document',
-	subjectType: 'document',
-	output: documentAdmin,
-	published: (_ctx, row) => row.status === 'published',
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
-	item: m.pending_item_document_published,
-	auditName: async (db, id) => auditName(await titlesOf(db, id)),
-	touch: touchDocument,
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	summary: removalSummary("a document's title and summary", 'On a published document it')
 });
 
 export const markDocumentReviewed = markReviewedOperation({

@@ -23,20 +23,13 @@ import { signableAgreements } from '../nda/templates';
 import { getConfig } from '../config';
 import { defineSetting } from '../settings';
 import { restrictedAnswers } from './restricted-answers';
-import {
-	grantGroups,
-	grantTiers,
-	PHASE_TIERS,
-	requestTiers,
-	setGrantGroups,
-	setGrantTiers
-} from './scope';
+import { grantGroups, grantTiers, requestTiers, setGrantGroups, setGrantTiers } from './scope';
 import { OPEN_REQUEST_STATUSES } from '../../access-types';
 import type { ScopeTier } from '../../access-types';
 import type { GatedTier } from '../../content-types';
 import type { GrantState } from '../../nda-types';
 import type { Db } from '../db';
-import { publishedDocument } from '../content/documents';
+import { gatedDocument } from '../content/documents';
 
 export interface DeliveryOptions {
 	locales: readonly string[];
@@ -156,12 +149,7 @@ export async function documentGrantCount(
 
 /** Tier and status are read now, so an unpublished document stops being downloadable at once. */
 function grantConfersDocument() {
-	return and(
-		grantIsRunning(),
-		publishedDocument(),
-		inArray(document.tier, [...PHASE_TIERS]),
-		grantCoversDocument()
-	)!;
+	return and(grantIsRunning(), gatedDocument(), grantCoversDocument())!;
 }
 
 interface ConferredRow {
@@ -365,11 +353,7 @@ export async function owedAgreements(
 
 async function coveredRows(db: Db, where: SQL | undefined): Promise<ConferredRow[]> {
 	return foldConferred(
-		await conferredSelect(
-			db,
-			where,
-			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())!
-		)
+		await conferredSelect(db, where, and(gatedDocument(), grantCoversDocument())!)
 	);
 }
 
@@ -482,15 +466,7 @@ export async function countGrantScope(db: Db, grantId: string): Promise<number> 
 	const [row] = await db
 		.select({ total: sql<number>`count(DISTINCT ${document.id})::int` })
 		.from(accessGrant)
-		.innerJoin(
-			document,
-			and(
-				publishedDocument(),
-				hasFile,
-				inArray(document.tier, [...PHASE_TIERS]),
-				grantCoversDocument()
-			)
-		)
+		.innerJoin(document, and(gatedDocument(), hasFile, grantCoversDocument()))
 		.where(eq(accessGrant.id, grantId));
 
 	return row?.total ?? 0;

@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import { m } from '#lib/paraglide/messages.js';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { resolveMetaAction } from '../../admin/actions';
 import { VENDOR_LOGO_MAX_BYTES } from '../../../content-types';
 import { recordEvent } from '../../audit';
 import {
@@ -39,11 +40,9 @@ import {
 	pinOrder,
 	pinUpdatedAt,
 	quoted,
-	readTranslationChange,
 	readTranslationInput,
 	requireOrder,
 	reviewedChange,
-	reviewedText,
 	sameOrder,
 	SHORT_TEXT_MAX,
 	textField,
@@ -53,10 +52,12 @@ import {
 	reviewInput,
 	reviewOutput,
 	reviewWords,
-	withIsoDates
+	withIsoDates,
+	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const subprocessorAdmin = z.object({
 	id: z.string(),
@@ -115,11 +116,7 @@ const TRANSLATED = {
 	required: ['purpose', 'dataCategories']
 } as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setSubprocessorTranslation(db, id, locale, {
 			purpose: entry.purpose!,
@@ -371,54 +368,33 @@ export const updateSubprocessorOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('subprocessor', meta, (data) => data.published),
 			...audited(ctx, input.id),
-			meta: { ...meta, ...ctx.confirmation }
+			meta: { ...meta }
 		});
 		return adminShape(ctx.db, input.id);
 	}
 });
 
-export const setSubprocessorTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'subprocessor',
+	subjectType: 'subprocessor',
+	output: subprocessorAdmin,
+	published: (_ctx, row) => row.published,
+	label: (_ctx, row) => quoted(row.name, row.slug),
+	item: m.pending_item_subprocessor_published,
+	auditName: nameOf,
+	touch: touchSubprocessor,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setSubprocessorTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'subprocessors.set_translations',
 	title: 'Set subprocessor translations',
 	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${notRemovable('subprocessors')} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: subprocessorAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({
-				slug: subprocessor.slug,
-				name: subprocessor.name,
-				published: subprocessor.published,
-				updatedAt: subprocessor.updatedAt
-			})
-			.from(subprocessor)
-			.where(eq(subprocessor.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: quoted(row.name, row.slug) };
-	},
-	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_subprocessor_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		await touchSubprocessor(ctx.db, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('subprocessor'),
-			...audited(ctx, input.id),
-			meta: { name: await nameOf(ctx.db, input.id), locales: [...values.keys()] }
-		});
-		return adminShape(ctx.db, input.id);
-	}
+	review: 'subprocessors',
+	write: writeTranslations
 });
 
 const LOGO_BASE64_MAX = Math.ceil(VENDOR_LOGO_MAX_BYTES / 3) * 4;
@@ -437,6 +413,13 @@ function readLogo(contentBase64: string): { bytes: Uint8Array; contentType: stri
 	}
 	return { bytes, contentType };
 }
+
+const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+const sameLogo = (
+	row: { logoSha256: string | null; logoSource: string | null },
+	logo: { sha256: string; source: string }
+) => row.logoSha256 === logo.sha256 && row.logoSource === logo.source;
 
 export const setSubprocessorLogoOp = defineOperation({
 	name: 'subprocessors.set_logo',
@@ -458,22 +441,27 @@ export const setSubprocessorLogoOp = defineOperation({
 	output: subprocessorAdmin,
 	current: async (ctx, input) => {
 		// Before the mode: no person is asked to confirm what `run` refuses.
-		if (input.logo) readLogo(input.logo.contentBase64);
+		const sent = input.logo && readLogo(input.logo.contentBase64);
 		const [row] = await ctx.db
 			.select({
 				slug: subprocessor.slug,
 				name: subprocessor.name,
 				published: subprocessor.published,
-				hasLogo: sql<boolean>`${subprocessor.logoStorageKey} IS NOT NULL`,
+				logoSha256: subprocessor.logoSha256,
+				logoSource: subprocessor.logoSource,
 				updatedAt: subprocessor.updatedAt
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
-		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
+		if (!row) return null;
+		const changes = sent
+			? !sameLogo(row, { sha256: sha256Of(sent.bytes), source: 'uploaded' })
+			: row.logoSha256 !== null;
+		return { ...row, changes, label: quoted(row.name, row.slug) };
 	},
 	review: {
 		type: 'subprocessors',
-		when: (input, current) => !!current?.published && (input.logo !== null || current.hasLogo)
+		when: (_input, current) => !!current?.published && current.changes
 	},
 	describe: (input, current, locale) =>
 		(input.logo ? m.pending_subprocessor_logo : m.pending_subprocessor_logo_remove)(
@@ -495,7 +483,7 @@ export const setSubprocessorLogoOp = defineOperation({
 			await recordEvent(ctx.db, {
 				action: 'subprocessor.logo_removed',
 				...audited(ctx, input.id),
-				meta: { name: row.name, ...ctx.confirmation }
+				meta: { name: row.name }
 			});
 			return adminShape(ctx.db, input.id);
 		}
@@ -507,6 +495,10 @@ export const setSubprocessorLogoOp = defineOperation({
 		const stored = await storage.put(newStorageKey(), bytes);
 		try {
 			const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+			if (sameLogo(row, { sha256: stored.sha256, source })) {
+				ctx.discard([stored.key]);
+				return adminShape(ctx.db, input.id);
+			}
 			await setSubprocessorLogo(ctx.db, input.id, {
 				storageKey: stored.key,
 				contentType,
@@ -521,8 +513,7 @@ export const setSubprocessorLogoOp = defineOperation({
 					name: row.name,
 					contentType,
 					sha256: stored.sha256,
-					source,
-					...ctx.confirmation
+					source
 				}
 			});
 			return adminShape(ctx.db, input.id);
@@ -585,7 +576,7 @@ export const deleteSubprocessorOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -651,7 +642,7 @@ export const reorderSubprocessorsOp = defineOperation({
 				subjectType: 'subprocessor',
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { ids: input.ids, ...ctx.confirmation }
+				meta: { ids: input.ids }
 			});
 		}
 		return (await listSubprocessorsForAdmin(ctx.db)).map(withDays);
@@ -659,24 +650,13 @@ export const reorderSubprocessorsOp = defineOperation({
 });
 
 export const deleteSubprocessorTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'subprocessors.delete_translation',
 	title: 'Remove subprocessor translation',
 	summary: removalSummary(
 		"a subprocessor's purpose and data categories",
 		'On a published subprocessor it'
-	),
-	role: 'approver',
-	table: subprocessor,
-	owner: subprocessorTranslation.subprocessorId,
-	action: 'subprocessor',
-	subjectType: 'subprocessor',
-	output: subprocessorAdmin,
-	published: (_ctx, row) => row.published,
-	label: (_ctx, row) => quoted(row.name, row.slug),
-	item: m.pending_item_subprocessor_published,
-	auditName: nameOf,
-	touch: touchSubprocessor,
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	)
 });
 
 export const markSubprocessorReviewed = markReviewedOperation({

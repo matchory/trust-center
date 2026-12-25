@@ -1,5 +1,5 @@
 {
-  "id": "ce049c41-abd3-4182-9c4a-d17a33efa5cd",
+  "id": "ab4084b4-30f1-4326-b649-4da71e0ecaa3",
   "prevId": "64a92777-b089-4670-9f65-4754e3bb0f3e",
   "version": "7",
   "dialect": "postgresql",
@@ -285,6 +285,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "erasure": {
+          "name": "erasure",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},
@@ -333,6 +340,13 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "xid_offset": {
+          "name": "xid_offset",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
         }
       },
       "indexes": {},
@@ -6081,23 +6095,17 @@
           "primaryKey": false,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "url": {
           "name": "url",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
-        "channel_id": {
-          "name": "channel_id",
+        "format": {
+          "name": "format",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "secret_version": {
           "name": "secret_version",
@@ -6113,8 +6121,8 @@
           "notNull": true,
           "default": true
         },
-        "cursor_xmin": {
-          "name": "cursor_xmin",
+        "cursor_xid": {
+          "name": "cursor_xid",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
@@ -6126,14 +6134,8 @@
           "notNull": true,
           "default": "0"
         },
-        "failing_since": {
-          "name": "failing_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_failure_at": {
-          "name": "last_failure_at",
+        "last_success_at": {
+          "name": "last_success_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -6164,13 +6166,9 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "event_endpoint_kind_check": {
-          "name": "event_endpoint_kind_check",
-          "value": "\"event_endpoint\".\"kind\" IN ('webhook', 'slack', 'teams')"
-        },
-        "event_endpoint_address_check": {
-          "name": "event_endpoint_address_check",
-          "value": "(\"event_endpoint\".\"kind\" = 'webhook') = (\"event_endpoint\".\"url\" IS NOT NULL)\n\t\t\tAND (\"event_endpoint\".\"kind\" = 'webhook') = (\"event_endpoint\".\"channel_id\" IS NULL)"
+        "event_endpoint_format_check": {
+          "name": "event_endpoint_format_check",
+          "value": "\"event_endpoint\".\"format\" IN ('generic', 'teams')"
         },
         "event_endpoint_disabled_check": {
           "name": "event_endpoint_disabled_check",
@@ -6244,8 +6242,8 @@
           "notNull": true,
           "default": "now()"
         },
-        "cursor_xmin": {
-          "name": "cursor_xmin",
+        "cursor_xid": {
+          "name": "cursor_xid",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
@@ -6256,8 +6254,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "prev_cursor_xmin": {
-          "name": "prev_cursor_xmin",
+        "prev_cursor_xid": {
+          "name": "prev_cursor_xid",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
@@ -6323,7 +6321,7 @@
           "name": "audit_batch_cursor_key",
           "nullsNotDistinct": false,
           "columns": [
-            "cursor_xmin",
+            "cursor_xid",
             "cursor_seq"
           ]
         }

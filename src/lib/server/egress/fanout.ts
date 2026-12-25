@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
-import { currentHorizon } from '../audit';
+import { openStream, selectEvents } from '../audit/stream';
 import { eventDelivery, eventEndpoint } from '../db/schema';
 import { pendingDepthByEndpoint } from './deliver';
 import { matchesFilter, filtersByEndpoint } from './filter';
@@ -9,17 +9,14 @@ export const FANOUT_LIMIT = 500;
 /** Fan-out outpaces delivery, so without this a catch-up grows the queue without bound. */
 export const BACKPRESSURE_THRESHOLD = 1000;
 
-/**
- * Keyset on `(xmin, seq)`: `seq` is taken at INSERT but visible at COMMIT, so a `seq` cursor would
- * skip events. It may only move to rows below this tick's horizon.
- */
+/** Throws `ActivityIdsUnfit` when the stored ids do not fit this server. */
 export async function fanOut(tx: Db): Promise<{ enqueued: number; paused: string[] }> {
-	const horizon = await currentHorizon(tx);
+	const horizon = await openStream(tx);
 
 	const endpoints = await tx
 		.select({
 			id: eventEndpoint.id,
-			cursorXmin: eventEndpoint.cursorXmin,
+			cursorXid: eventEndpoint.cursorXid,
 			cursorSeq: eventEndpoint.cursorSeq
 		})
 		.from(eventEndpoint)
@@ -44,14 +41,14 @@ export async function fanOut(tx: Db): Promise<{ enqueued: number; paused: string
 		const endpointPatterns = patterns.get(endpoint.id) ?? [];
 
 		// Read without the filter, so the cursor also passes events that do not match.
-		const window = (await tx.execute(sql`
-			SELECT id, seq, action, xmin::text::bigint AS xmin
-			FROM audit_event
-			WHERE xmin::text::bigint < ${horizon}
-			  AND (xmin::text::bigint, seq) > (${endpoint.cursorXmin}, ${endpoint.cursorSeq})
-			ORDER BY xmin::text::bigint, seq
-			LIMIT ${FANOUT_LIMIT}
-		`)) as unknown as { id: string; seq: string; action: string; xmin: string }[];
+		const window = (await tx.execute(
+			selectEvents(sql`e.id, x.seq::text AS seq, e.action, x.xid::text AS xid`, {
+				after: { xid: endpoint.cursorXid, seq: endpoint.cursorSeq },
+				upTo: { horizon },
+				erasures: false,
+				limit: FANOUT_LIMIT
+			})
+		)) as unknown as { id: string; seq: string; action: string; xid: string }[];
 
 		if (window.length === 0) continue;
 
@@ -72,7 +69,6 @@ export async function fanOut(tx: Db): Promise<{ enqueued: number; paused: string
 						auditId: row.id
 					}))
 				)
-				// Absorbs the re-scan after an erasure UPDATE, which bumps a row's xmin above the cursor.
 				.onConflictDoNothing({
 					target: [eventDelivery.endpointId, eventDelivery.auditSeq]
 				})
@@ -80,11 +76,11 @@ export async function fanOut(tx: Db): Promise<{ enqueued: number; paused: string
 			enqueued += inserted.length;
 		}
 
-		// The last row, not `max(seq)`: the window is ordered by `(xmin, seq)`.
+		// The last row, not `max(seq)`: the window is ordered by `(xid, seq)`.
 		const last = window[window.length - 1]!;
 		await tx
 			.update(eventEndpoint)
-			.set({ cursorXmin: BigInt(last.xmin), cursorSeq: BigInt(last.seq) })
+			.set({ cursorXid: BigInt(last.xid), cursorSeq: BigInt(last.seq) })
 			.where(eq(eventEndpoint.id, endpoint.id));
 	}
 

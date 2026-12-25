@@ -241,6 +241,43 @@ describe('answer references', () => {
 		expect(all.map((row) => (row.meta as { count: number }).count).sort()).toEqual([1, 3]);
 	});
 
+	it.each(['references', 'framework_refs'])(
+		'the same set of %s in another order moves no date and records nothing',
+		async (what) => {
+			const id = await people.person();
+			const created = await newAnswer(inConsole(id));
+			const t = await targets();
+			const number = Math.floor(Math.random() * 90) + 10;
+			const [field, set] =
+				what === 'references'
+					? [
+							'references',
+							[
+								{ kind: 'control', targetId: t.control },
+								{ kind: 'document', targetId: t.document }
+							]
+						]
+					: [
+							'refs',
+							[
+								{ framework: 'caiq-v4', ref: `ZZA-${number}` },
+								{ framework: 'caiq-v4', ref: `ZZB-${number}` }
+							]
+						];
+			const write = async (updatedAt: string, value: unknown) =>
+				(await run(`answers.set_${what}`, inConsole(id), {
+					id: created.id,
+					expectedUpdatedAt: updatedAt,
+					[field as string]: value
+				})) as Shape;
+			const first = await write(created.updatedAt, set);
+			expect(first.updatedAt).not.toBe(created.updatedAt);
+			const again = await write(first.updatedAt, [...set].reverse());
+			expect(again.updatedAt).toBe(first.updatedAt);
+			expect(await events(`answer.${what}_set`, created.id)).toHaveLength(1);
+		}
+	);
+
 	it('a target that does not exist is invalid on references', async () => {
 		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
@@ -261,7 +298,7 @@ describe('answer references', () => {
 		await run('answers.set_references', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			references: []
+			references: [{ kind: 'control', targetId: (await targets()).control }]
 		});
 		expect(
 			await caught(

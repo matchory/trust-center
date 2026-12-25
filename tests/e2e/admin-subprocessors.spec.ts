@@ -527,9 +527,11 @@ test.describe('subprocessor saves', () => {
 			.filter((action) => action.includes('logo'));
 
 	const choose = (page: Page, name: string) =>
-		page
-			.getByTestId('subprocessor-logo-file')
-			.setInputFiles({ name, mimeType: 'image/png', buffer: PNG });
+		page.getByTestId('subprocessor-logo-file').setInputFiles({
+			name,
+			mimeType: 'image/png',
+			buffer: Buffer.concat([PNG, Buffer.from(name)])
+		});
 
 	const chosen = (page: Page) =>
 		page

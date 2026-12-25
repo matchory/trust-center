@@ -22,7 +22,8 @@
 		name: m.admin_integrations_error_name,
 		channel: m.admin_channels_error_channel,
 		credentials: m.admin_channels_error_credentials,
-		topics: m.admin_channels_error_topics
+		topics: m.admin_channels_error_topics,
+		restored: m.admin_integrations_error_restored
 	};
 </script>
 

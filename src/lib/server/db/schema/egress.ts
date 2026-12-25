@@ -48,8 +48,8 @@ export const eventEndpoint = pgTable(
 		channelId: text('channel_id'),
 		secretVersion: integer('secret_version').notNull().default(1),
 		enabled: boolean('enabled').notNull().default(true),
-		/** With `cursorSeq` a keyset on `(xmin, seq)`, see `fanOut`. */
-		cursorXmin: bigint('cursor_xmin', { mode: 'bigint' }).notNull(),
+		/** With `cursorSeq` a position in `audit_event_xid`. */
+		cursorXid: bigint('cursor_xid', { mode: 'bigint' }).notNull(),
 		// Not `.default(0n)`: drizzle-kit cannot serialise a BigInt, and `db:generate` crashes.
 		cursorSeq: bigint('cursor_seq', { mode: 'bigint' })
 			.notNull()

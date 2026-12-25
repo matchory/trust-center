@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { snapshot } from '$app/navigation';
 	import Input from '#lib/components/ui/Input.svelte';
 	import SegmentedFilter from '#lib/components/ui/SegmentedFilter.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -23,6 +24,13 @@
 		testIdPrefix: string;
 		aside?: Snippet | null;
 	} = $props();
+
+	// svelte-ignore state_referenced_locally
+	snapshot({
+		id: `${testIdPrefix}-search`,
+		capture: () => query,
+		restore: (searched) => (query = searched)
+	});
 </script>
 
 <div class="flex flex-wrap items-center gap-3 {aside ? 'border-b border-line px-3 py-2' : 'pb-3'}">

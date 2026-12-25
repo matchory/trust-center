@@ -176,7 +176,7 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged. ${notRemovable(kind.plural)} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
+		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged${kind.description ? ', and so is a description; one sent empty is removed' : ''}. ${notRemovable(kind.plural)} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
 		agent: 'allowed',
@@ -193,33 +193,34 @@ export function categoryOperations(kind: CategoryKind) {
 				.from(table)
 				.where(eq(store.table.id, input.id));
 			if (!row) return null;
-			await readTranslationChange(ctx.db, input, translated);
+			const { changed } = await readTranslationChange(ctx.db, input, translated);
 			const names = await namesOf(ctx.db, store.key, store.translations.name, input.id);
 			return {
 				...row,
+				locales: [...changed.keys()],
 				published: await holdsPublished(ctx.db, input.id),
 				label: named(names, ctx.locale, row.slug)
 			};
 		},
 		review: {
 			type: kind.review.type,
-			when: (input, current) => !!current?.published && readNames(input.translations).size > 0
+			when: (_input, current) => !!current?.published && current.locales.length > 0
 		},
-		describe: (input, current, locale) => {
-			const locales = [...readNames(input.translations).keys()];
+		describe: (_input, current, locale) => {
+			const { label, locales } = current!;
 			const what = kind.description ? m.pending_change_names_descriptions : m.pending_change_names;
 			return reviewedChange(
-				kind.sentences.item({ label: current!.label }, { locale }),
+				kind.sentences.item({ label }, { locale }),
 				locales.length > 0 ? [what({ locales: locales.join(', ') }, { locale })] : [],
 				locale
 			);
 		},
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
-			const values = await readTranslationChange(ctx.db, input, translated);
-			// Moves the version even with no name to write: the update is recorded.
+			const { changed } = await readTranslationChange(ctx.db, input, translated);
+			await writeNames(ctx.db, input.id, changed);
+			if (changed.size === 0) return adminShape(ctx.db, input.id);
 			await store.update(ctx.db, input.id, {});
-			await writeNames(ctx.db, input.id, values);
 			const result = await adminShape(ctx.db, input.id);
 			await recordEvent(ctx.db, {
 				action: `${kind.type}.updated`,
@@ -287,7 +288,7 @@ export function categoryOperations(kind: CategoryKind) {
 					subjectType: kind.type,
 					ip: ctx.ip,
 					ua: ctx.ua,
-					meta: { ids: input.ids, ...ctx.confirmation }
+					meta: { ids: input.ids }
 				});
 			}
 			return (await store.list(ctx.db)).map(toShape);

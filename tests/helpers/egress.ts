@@ -1,12 +1,13 @@
 import { eventEndpoint, eventEndpointFilter } from '../../src/lib/server/db/schema';
 import type { Db } from '../../src/lib/server/db';
-import { currentHorizon, recordEvent } from '../../src/lib/server/audit';
+import { recordEvent } from '../../src/lib/server/audit';
 import {
 	claimDeliveries,
 	deliverClaimed,
 	type DeliverOptions
 } from '../../src/lib/server/egress/deliver';
 import { fanOut } from '../../src/lib/server/egress/fanout';
+import { streamHead } from '../../src/lib/server/audit/stream';
 import { parseAllowList } from '../../src/lib/server/egress/destination';
 import { awaitHorizon } from './horizon';
 
@@ -16,15 +17,15 @@ export async function createEndpoint(
 	patterns: string[] = [],
 	overrides: Record<string, unknown> = {}
 ): Promise<string> {
-	const horizon = await currentHorizon(db);
+	const head = await streamHead(db);
 	const [row] = await db
 		.insert(eventEndpoint)
 		.values({
 			name: 'n8n',
 			url: 'https://hooks.example.test/a',
 			kind: 'webhook',
-			cursorXmin: horizon,
-			cursorSeq: 0n,
+			cursorXid: head.xid,
+			cursorSeq: head.seq,
 			...overrides
 		})
 		.returning({ id: eventEndpoint.id });

@@ -1,11 +1,11 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { recordEvent, type Origin } from '../audit';
 import { getConfig } from '../config';
-import { publishedDocument } from '../content/documents';
+import { gatedDocument } from '../content/documents';
 import { accessRequest, accessRequestDocument, document, documentTranslation } from '../db/schema';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { enqueueEmail } from '../mail/queue';
-import { allInScope, honouredTiers, PHASE_TIERS, setRequestTiers } from './scope';
+import { allInScope, honouredTiers, setRequestTiers } from './scope';
 import type { ScopeTier } from '#lib/access-types.ts';
 import type { Db } from '../db';
 
@@ -31,7 +31,7 @@ export async function requestableDocuments(db: Db, locale: string): Promise<Requ
 			documentTranslation,
 			and(eq(documentTranslation.documentId, document.id), eq(documentTranslation.locale, locale))
 		)
-		.where(and(inArray(document.tier, [...PHASE_TIERS]), publishedDocument()))
+		.where(gatedDocument())
 		.orderBy(document.position);
 
 	return rows.map((row) => ({

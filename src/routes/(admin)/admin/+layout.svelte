@@ -88,10 +88,10 @@
 							</span>
 						{/if}
 
-						{#if section.path === '/admin/settings/integrations' && data.auditSinkBacklog}
+						{#if section.path === '/admin/settings/integrations' && (data.eventsStopped || data.auditSinkBacklog)}
 							<span
 								data-testid={inDrawer ? undefined : 'admin-nav-auditsink-backlog'}
-								title={m.admin_auditsink_backlog()}
+								title={data.eventsStopped ? m.admin_events_stopped() : m.admin_auditsink_backlog()}
 								class="rounded-full bg-warn-surface px-2 py-0.5 text-sm text-warn"
 							>
 								!

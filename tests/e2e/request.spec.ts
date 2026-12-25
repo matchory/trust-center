@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { desc, eq, inArray } from 'drizzle-orm';
 import { requestTiers } from '../../src/lib/server/access/scope';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessRequest,
 	auditEvent,
+	document,
+	documentCategory,
+	documentTranslation,
 	outboundEmail,
 	rateLimit,
 	requester
@@ -54,6 +58,39 @@ test('a visitor submits a request and is told to check their email', async ({ pa
 	await fillAndSubmit(page, `e2e-${Date.now()}@acme.example`);
 
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
+});
+
+test('switching the language changes the documents offered too', async ({ page }) => {
+	const suffix = randomUUID().slice(0, 8);
+	const [category] = await db
+		.insert(documentCategory)
+		.values({ slug: `switch-${suffix}` })
+		.returning({ id: documentCategory.id });
+	const [doc] = await db
+		.insert(document)
+		.values({
+			slug: `switch-${suffix}`,
+			categoryId: category!.id,
+			tier: 'request',
+			status: 'published'
+		})
+		.returning({ id: document.id });
+	await db.insert(documentTranslation).values([
+		{ documentId: doc!.id, locale: 'de', title: `Prüfbericht ${suffix}` },
+		{ documentId: doc!.id, locale: 'en', title: `Audit report ${suffix}` }
+	]);
+	try {
+		await page.goto('/de/request');
+		await awaitHydration(page);
+		await expect(page.locator('main')).toContainText(`Prüfbericht ${suffix}`);
+
+		await page.getByTestId('locale-switch-en').click();
+		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+		await expect(page.locator('main')).toContainText(`Audit report ${suffix}`);
+	} finally {
+		await db.delete(document).where(eq(document.id, doc!.id));
+		await db.delete(documentCategory).where(eq(documentCategory.id, category!.id));
+	}
 });
 
 test('the request form sets no cookie', async ({ page, context }) => {
