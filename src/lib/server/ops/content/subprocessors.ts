@@ -1,7 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
 import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { resolveMetaAction } from '../../admin/actions';
 import { VENDOR_LOGO_MAX_BYTES } from '../../../content-types';
 import { recordEvent } from '../../audit';
 import {
@@ -39,11 +39,9 @@ import {
 	pinOrder,
 	pinUpdatedAt,
 	quoted,
-	readTranslationChange,
 	readTranslationInput,
 	requireOrder,
 	reviewedChange,
-	reviewedText,
 	sameOrder,
 	SHORT_TEXT_MAX,
 	textField,
@@ -53,10 +51,12 @@ import {
 	reviewInput,
 	reviewOutput,
 	reviewWords,
-	withIsoDates
+	withIsoDates,
+	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const subprocessorAdmin = z.object({
 	id: z.string(),
@@ -115,11 +115,7 @@ const TRANSLATED = {
 	required: ['purpose', 'dataCategories']
 } as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setSubprocessorTranslation(db, id, locale, {
 			purpose: entry.purpose!,
@@ -377,48 +373,27 @@ export const updateSubprocessorOp = defineOperation({
 	}
 });
 
-export const setSubprocessorTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'subprocessor',
+	subjectType: 'subprocessor',
+	output: subprocessorAdmin,
+	published: (_ctx, row) => row.published,
+	label: (_ctx, row) => quoted(row.name, row.slug),
+	item: m.pending_item_subprocessor_published,
+	auditName: nameOf,
+	touch: touchSubprocessor,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setSubprocessorTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'subprocessors.set_translations',
 	title: 'Set subprocessor translations',
 	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${notRemovable('subprocessors')} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: subprocessorAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({
-				slug: subprocessor.slug,
-				name: subprocessor.name,
-				published: subprocessor.published,
-				updatedAt: subprocessor.updatedAt
-			})
-			.from(subprocessor)
-			.where(eq(subprocessor.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: quoted(row.name, row.slug) };
-	},
-	review: { type: 'subprocessors', when: (_input, current) => !!current?.published },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_subprocessor_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		await touchSubprocessor(ctx.db, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('subprocessor'),
-			...audited(ctx, input.id),
-			meta: { name: await nameOf(ctx.db, input.id), locales: [...values.keys()] }
-		});
-		return adminShape(ctx.db, input.id);
-	}
+	review: 'subprocessors',
+	write: writeTranslations
 });
 
 const LOGO_BASE64_MAX = Math.ceil(VENDOR_LOGO_MAX_BYTES / 3) * 4;
@@ -658,24 +633,13 @@ export const reorderSubprocessorsOp = defineOperation({
 });
 
 export const deleteSubprocessorTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'subprocessors.delete_translation',
 	title: 'Remove subprocessor translation',
 	summary: removalSummary(
 		"a subprocessor's purpose and data categories",
 		'On a published subprocessor it'
-	),
-	role: 'approver',
-	table: subprocessor,
-	owner: subprocessorTranslation.subprocessorId,
-	action: 'subprocessor',
-	subjectType: 'subprocessor',
-	output: subprocessorAdmin,
-	published: (_ctx, row) => row.published,
-	label: (_ctx, row) => quoted(row.name, row.slug),
-	item: m.pending_item_subprocessor_published,
-	auditName: nameOf,
-	touch: touchSubprocessor,
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	)
 });
 
 export const markSubprocessorReviewed = markReviewedOperation({

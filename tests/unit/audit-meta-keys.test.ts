@@ -26,6 +26,21 @@ interface DynamicActionSite {
 
 const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	{
+		file: 'src/lib/server/ops/content/translation-write.ts',
+		expr: 'translationAction(spec.action)',
+		actions: [
+			'control.translation.updated',
+			'answer.translation.updated',
+			'document.translation.updated',
+			'certification.translation.updated',
+			'subprocessor.translation.updated',
+			'posture.translation.updated',
+			'update.translation.updated',
+			'nda_template.translation.updated'
+		],
+		note: 'The shared write of texts, one `action` per content type.'
+	},
+	{
 		file: 'src/lib/server/ops/content/categories.ts',
 		expr: '`${kind.type}.created`',
 		actions: ['answer_category.created', 'document_category.created', 'control_group.created'],

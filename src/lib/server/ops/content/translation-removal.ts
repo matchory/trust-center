@@ -5,10 +5,10 @@ import { z } from 'zod';
 import { languageName } from '../../../i18n/locale';
 import { recordEvent } from '../../audit';
 import type { Db } from '../../db';
-import { actorToAudit, defineOperation, type OpContext, type Role } from '../define';
+import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
-import type { Locale } from '../sentences';
 import { expectedUpdatedAt, lockCurrent, pinUpdatedAt, type Versioned } from './shared';
+import type { Translated } from './translation-write';
 
 /** Not only the enabled locales: a text can outlive the language it was written in. */
 export const localeField = z.string().regex(/^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/);
@@ -39,24 +39,14 @@ async function requireStored(db: Db, owner: PgColumn, id: string, locale: string
 export const removalSummary = (texts: string, waits: string) =>
 	`Remove ${texts} in one locale. It cannot be undone, and a locale with nothing stored is not found. ${waits} waits for your person: readers of that locale then get another locale's text, or none.`;
 
-interface Removal<T extends Versioned, O extends z.ZodType> {
+interface Removal<T extends Versioned, O extends z.ZodType> extends Omit<
+	Translated<T, O>,
+	'required' | 'optional'
+> {
 	/** Permanent. */
 	name: string;
 	title: string;
 	summary: string;
-	role: Role;
-	table: T;
-	owner: PgColumn;
-	/** Permanent: the audit action is `<action>.translation_removed`. */
-	action: string;
-	subjectType: string;
-	output: O;
-	published: (ctx: OpContext, row: T['$inferSelect']) => boolean | Promise<boolean>;
-	label: (ctx: OpContext, row: T['$inferSelect']) => string | Promise<string>;
-	item: (inputs: { label: string }, options: { locale: Locale }) => string;
-	auditName: (db: Db, id: string) => Promise<string | null | undefined>;
-	touch: (db: Db, id: string) => Promise<unknown>;
-	shape: (ctx: OpContext, id: string) => Promise<z.infer<O>>;
 	/** Throws for a locale whose text the row cannot be without. */
 	refuse?: (ctx: OpContext, id: string, locale: string) => void | Promise<void>;
 }

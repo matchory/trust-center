@@ -9,7 +9,7 @@ import {
 	DEFAULT_REVIEW_INTERVAL_DAYS,
 	FRAMEWORKS
 } from '../../../content-types';
-import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent, recordEvents } from '../../audit';
 import { MATCHED_ON, searchLibrary } from '../../content/answer-library';
 import {
@@ -71,11 +71,9 @@ import {
 	pinOrder,
 	pinUpdatedAt,
 	QUESTION_MAX,
-	readTranslationChange,
 	readTranslationInput,
 	requireOrder,
 	reviewedChange,
-	reviewedText,
 	sameOrder,
 	textField,
 	TRANSLATION_MAX,
@@ -86,10 +84,12 @@ import {
 	listed,
 	tierChange,
 	publishInTier,
-	reviewIntervalField
+	reviewIntervalField,
+	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const answerStateShape = z.object({
 	accepted: z.number(),
@@ -164,7 +164,7 @@ const DESCRIBED = {
 	reviewIntervalDays: m.pending_field_review_interval
 } as const;
 
-const answerTexts = (values: Map<string, Record<string, string | null>>) =>
+const answerTexts = (values: TranslationValues) =>
 	new Map(
 		[...values].map(([locale, entry]) => [
 			locale,
@@ -913,46 +913,27 @@ export const listAnswerGapsOp = defineOperation({
 	}
 });
 
-export const setAnswerTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'answer',
+	subjectType: 'answer',
+	output: answerAdmin,
+	published: (_ctx, row) => row.published,
+	label: async (ctx, row) => named(await questionsOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_answer_published,
+	auditName: async (db, id) => auditName(await questionsOf(db, id)),
+	touch: markAnswerTextChanged,
+	shape: adminShape
+});
+
+export const setAnswerTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
 	summary: `Write an FAQ answer's question and answer per locale; both are required in a locale you send. ${notRemovable('answers')} When an admin has put answers under review, a change to a published one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: answerAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({ slug: answer.slug, published: answer.published, updatedAt: answer.updatedAt })
-			.from(answer)
-			.where(eq(answer.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
-	},
-	review: { type: 'answers', when: (_input, current) => !!current?.published },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_answer_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeAnswerTranslations(ctx.db, input.id, answerTexts(values));
-		const shape = await adminShape(ctx, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('answer'),
-			...audited(ctx, input.id),
-			meta: {
-				name: auditName(shape.questions),
-				locales: [...values.keys()]
-			}
-		});
-		return shape;
-	}
+	review: 'answers',
+	write: (db, id, values) => writeAnswerTranslations(db, id, answerTexts(values))
 });
 
 export const deleteAnswerOp = defineOperation({
@@ -1172,21 +1153,10 @@ export const importAnswersOp = defineOperation({
 });
 
 export const deleteAnswerTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'answers.delete_translation',
 	title: 'Remove answer translation',
-	summary: `${removalSummary("an FAQ answer's question and answer", 'On a published answer it')} Like any change to the text it undoes the answer's review; its question variants in that locale stay.`,
-	role: 'approver',
-	table: answer,
-	owner: answerTranslation.answerId,
-	action: 'answer',
-	subjectType: 'answer',
-	output: answerAdmin,
-	published: (_ctx, row) => row.published,
-	label: async (ctx, row) => named(await questionsOf(ctx.db, row.id), ctx.locale, row.slug),
-	item: m.pending_item_answer_published,
-	auditName: async (db, id) => auditName(await questionsOf(db, id)),
-	touch: markAnswerTextChanged,
-	shape: adminShape
+	summary: `${removalSummary("an FAQ answer's question and answer", 'On a published answer it')} Like any change to the text it undoes the answer's review; its question variants in that locale stay.`
 });
 
 export const ANSWER_OPERATIONS = [

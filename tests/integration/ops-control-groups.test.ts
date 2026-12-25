@@ -162,7 +162,7 @@ describe('control group operations', () => {
 		await run('control_groups.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			translations: {}
+			translations: { de: { name: 'Umbenannt' } }
 		});
 
 		expect(
