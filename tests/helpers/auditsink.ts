@@ -39,6 +39,8 @@ export async function seedCursorAtHorizon(
 	{ batched = false }: { batched?: boolean } = {}
 ): Promise<void> {
 	const head = await streamHead(db);
+	if (head.xid === 0n) return;
+
 	const [maxSeq] = (await db.execute(
 		sql`SELECT coalesce(max(seq), 0)::text AS seq FROM audit_event`
 	)) as unknown as { seq: string }[];
