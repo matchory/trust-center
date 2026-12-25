@@ -228,7 +228,7 @@ describe('document category operations', () => {
 		await run('document_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			translations: { de: { name: 'Verträge' } }
+			translations: { de: { name: 'Umbenannt' } }
 		});
 
 		expect(

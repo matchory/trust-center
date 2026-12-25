@@ -241,3 +241,33 @@ it('a name without a Latin letter or digit is refused on the address', async () 
 		data: { field: 'slug', locale: 'de', values: { 'name.de': '§' } }
 	});
 });
+
+it('records only the languages whose text differs, and nothing where none does', async () => {
+	const { db, schema, groups } = await modules();
+	const { groupId, version } = await loadedPage();
+	const textEvents = () =>
+		db
+			.select({ meta: schema.auditEvent.meta })
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.action, 'access_group.translation.updated'),
+					eq(schema.auditEvent.subjectId, groupId)
+				)
+			);
+	const versionNow = async () => (await groups.getGroup(db, groupId))!.updatedAt.toISOString();
+	const texts = { 'name.de': 'Kunden', 'name.en': 'Customers', 'description.en': 'One\nTwo' };
+
+	await save(groupId, version, [], 'name.de', texts);
+	const written = await versionNow();
+	expect(written).not.toBe(version);
+
+	await save(groupId, written, [], 'name.de', texts);
+	expect(await versionNow()).toBe(written);
+	expect(await textEvents()).toHaveLength(1);
+
+	await save(groupId, written, [], 'name.en', { ...texts, 'name.en': 'Clients' });
+	expect(
+		(await textEvents()).map((event) => (event.meta as { locales: string[] }).locales)
+	).toEqual(expect.arrayContaining([['de', 'en'], ['en']]));
+});

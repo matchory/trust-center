@@ -1,7 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
 	createCertification,
@@ -35,10 +35,8 @@ import {
 	pinUpdatedAt,
 	publishOnly,
 	quoted,
-	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
-	reviewedText,
 	requireOrder,
 	sameOrder,
 	SHORT_TEXT_MAX,
@@ -48,10 +46,12 @@ import {
 	reviewInput,
 	reviewOutput,
 	reviewWords,
-	withIsoDates
+	withIsoDates,
+	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const certificationAdmin = z.object({
 	id: z.string(),
@@ -106,11 +106,7 @@ const REVIEWED = {
 } as const;
 const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setCertificationTranslation(db, id, locale, { scope: entry.scope! });
 	}
@@ -292,56 +288,34 @@ export const updateCertificationOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
-				name: input.framework,
-				...ctx.confirmation
+				name: input.framework
 			}
 		});
 		return adminShape(ctx.db, input.id);
 	}
 });
 
-export const setCertificationTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'certification',
+	subjectType: 'certification',
+	output: certificationAdmin,
+	published: (_ctx, row) => row.published,
+	label: (_ctx, row) => quoted(row.framework, row.slug),
+	item: m.pending_item_certification_published,
+	auditName: frameworkOf,
+	touch: touchCertification,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setCertificationTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'certifications.set_translations',
 	title: 'Set certification translations',
 	summary: `Write a certification's scope (required) per locale. A locale left out is unchanged. ${notRemovable('certifications')} When an admin has put certifications under review, a change to a published one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: certificationAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({
-				slug: certification.slug,
-				framework: certification.framework,
-				published: certification.published,
-				updatedAt: certification.updatedAt
-			})
-			.from(certification)
-			.where(eq(certification.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: quoted(row.framework, row.slug) };
-	},
-	review: { type: 'certifications', when: (_input, current) => !!current?.published },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_certification_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		await touchCertification(ctx.db, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('certification'),
-			...audited(ctx, input.id),
-			meta: { name: await frameworkOf(ctx.db, input.id), locales: [...values.keys()] }
-		});
-		return adminShape(ctx.db, input.id);
-	}
+	review: 'certifications',
+	write: writeTranslations
 });
 
 export const deleteCertificationOp = defineOperation({
@@ -390,7 +364,7 @@ export const deleteCertificationOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'certification.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -453,7 +427,7 @@ export const reorderCertificationsOp = defineOperation({
 				subjectType: 'certification',
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { ids: input.ids, ...ctx.confirmation }
+				meta: { ids: input.ids }
 			});
 		}
 		return (await listCertificationsForAdmin(ctx.db)).map(withDays);
@@ -461,21 +435,10 @@ export const reorderCertificationsOp = defineOperation({
 });
 
 export const deleteCertificationTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'certifications.delete_translation',
 	title: 'Remove certification translation',
-	summary: removalSummary("a certification's scope", 'On a published certification it'),
-	role: 'approver',
-	table: certification,
-	owner: certificationTranslation.certificationId,
-	action: 'certification',
-	subjectType: 'certification',
-	output: certificationAdmin,
-	published: (_ctx, row) => row.published,
-	label: (_ctx, row) => quoted(row.framework, row.slug),
-	item: m.pending_item_certification_published,
-	auditName: frameworkOf,
-	touch: touchCertification,
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	summary: removalSummary("a certification's scope", 'On a published certification it')
 });
 
 export const markCertificationReviewed = markReviewedOperation({

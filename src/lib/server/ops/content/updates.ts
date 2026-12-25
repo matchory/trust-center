@@ -8,7 +8,7 @@ import {
 	type AnnouncedChange,
 	type UpdateKind
 } from '../../../content-types';
-import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
 	createUpdate,
@@ -44,15 +44,15 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
-	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
-	reviewedText,
 	sameSet,
 	translationsInput,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	type TranslationValues
 } from './shared';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const updateAdmin = z.object({
 	id: z.string(),
@@ -99,11 +99,7 @@ const TRANSLATED = {
 
 const REVIEWED = { slug: m.pending_field_slug, subprocessors: m.pending_field_announced } as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setUpdateTranslation(db, id, locale, { title: entry.title!, body: entry.body! });
 	}
@@ -367,56 +363,34 @@ export const updateUpdateOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
-				name: auditName(shape.titles),
-				...ctx.confirmation
+				name: auditName(shape.titles)
 			}
 		});
 		return shape;
 	}
 });
 
-export const setUpdateTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'update',
+	subjectType: 'update_post',
+	output: updateAdmin,
+	published: (_ctx, row) => row.publishedAt !== null,
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_update_dated,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	touch: (db, id) => updateUpdate(db, id, {}),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setUpdateTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'updates.set_translations',
 	title: 'Set update translations',
 	summary: `Write an update's title and body (both required) per locale. A locale left out is unchanged. ${notRemovable('updates')} When an admin has put updates under review, a change to a dated one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: updateAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({
-				slug: updatePost.slug,
-				publishedAt: updatePost.publishedAt,
-				updatedAt: updatePost.updatedAt
-			})
-			.from(updatePost)
-			.where(eq(updatePost.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
-	},
-	review: { type: 'updates', when: (_input, current) => current?.publishedAt != null },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_update_dated({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		await updateUpdate(ctx.db, input.id, {});
-		const shape = await adminShape(ctx.db, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('update'),
-			...audited(ctx, input.id),
-			meta: { name: auditName(shape.titles), locales: [...values.keys()] }
-		});
-		return shape;
-	}
+	review: 'updates',
+	write: writeTranslations
 });
 
 export const deleteUpdateOp = defineOperation({
@@ -467,28 +441,17 @@ export const deleteUpdateOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'update.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
 });
 
 export const deleteUpdateTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'updates.delete_translation',
 	title: 'Remove update translation',
-	summary: removalSummary("an update's title and body", 'On a dated update it'),
-	role: 'approver',
-	table: updatePost,
-	owner: updatePostTranslation.postId,
-	action: 'update',
-	subjectType: 'update_post',
-	output: updateAdmin,
-	published: (_ctx, row) => row.publishedAt !== null,
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
-	item: m.pending_item_update_dated,
-	auditName: async (db, id) => auditName(await titlesOf(db, id)),
-	touch: (db, id) => updateUpdate(db, id, {}),
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	summary: removalSummary("an update's title and body", 'On a dated update it')
 });
 
 export const UPDATE_OPERATIONS = [

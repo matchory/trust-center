@@ -3,7 +3,7 @@ import type { Word } from '../sentences';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { CONTROL_STATUSES, isShownControlStatus, type ControlStatus } from '../../../content-types';
-import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import { getConfig } from '../../config';
 import {
@@ -45,10 +45,8 @@ import {
 	namesOf,
 	pinOrder,
 	pinUpdatedAt,
-	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
-	reviewedText,
 	requireOrder,
 	sameOrder,
 	sameSet,
@@ -57,10 +55,12 @@ import {
 	reviewInput,
 	reviewOutput,
 	reviewWords,
-	withIsoDates
+	withIsoDates,
+	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const controlAdmin = z.object({
 	id: z.string(),
@@ -111,11 +111,7 @@ const STATUS_WORD: Record<ControlStatus, Word> = {
 };
 const DESCRIBED_IDS = ['groupId', 'evidence', 'ownerStaffId'] as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setControlTranslation(db, id, locale, {
 			title: entry.title!,
@@ -332,52 +328,34 @@ export const updateControlOp = defineOperation({
 			meta: {
 				...meta,
 				name: auditName(shape.titles),
-				evidenceIds: evidence,
-				...ctx.confirmation
+				evidenceIds: evidence
 			}
 		});
 		return shape;
 	}
 });
 
-export const setControlTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'control',
+	subjectType: 'control',
+	output: controlAdmin,
+	published: (_ctx, row) => row.published,
+	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_control_published,
+	auditName: async (db, id) => auditName(await titlesOf(db, id)),
+	touch: touchControl,
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setControlTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'controls.set_translations',
 	title: 'Set control translations',
-	summary: `Write a control's title (required) and description per locale. A locale left out is unchanged. ${notRemovable('controls')} When an admin has put controls under review, a change to a published one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: controlAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({ slug: control.slug, published: control.published, updatedAt: control.updatedAt })
-			.from(control)
-			.where(eq(control.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
-	},
-	review: { type: 'controls', when: (_input, current) => !!current?.published },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_control_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		await touchControl(ctx.db, input.id);
-		const shape = await adminShape(ctx.db, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('control'),
-			...audited(ctx, input.id),
-			meta: { name: auditName(shape.titles), locales: [...values.keys()] }
-		});
-		return shape;
-	}
+	summary: `Write a control's title (required) and description (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('controls')} When an admin has put controls under review, a change to a published one waits for your person.`,
+	review: 'controls',
+	write: writeTranslations
 });
 
 export const deleteControlOp = defineOperation({
@@ -416,7 +394,7 @@ export const deleteControlOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'control.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -499,7 +477,7 @@ export const reorderControlsOp = defineOperation({
 				subjectId: input.groupId,
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { name: auditName(names), ids: input.ids, ...ctx.confirmation }
+				meta: { name: auditName(names), ids: input.ids }
 			});
 		}
 		return (await listControlsForAdmin(ctx.db, { groupId: input.groupId })).map(withIsoDates);
@@ -507,21 +485,10 @@ export const reorderControlsOp = defineOperation({
 });
 
 export const deleteControlTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'controls.delete_translation',
 	title: 'Remove control translation',
-	summary: removalSummary("a control's title and description", 'On a published control it'),
-	role: 'approver',
-	table: control,
-	owner: controlTranslation.controlId,
-	action: 'control',
-	subjectType: 'control',
-	output: controlAdmin,
-	published: (_ctx, row) => row.published,
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
-	item: m.pending_item_control_published,
-	auditName: async (db, id) => auditName(await titlesOf(db, id)),
-	touch: touchControl,
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	summary: removalSummary("a control's title and description", 'On a published control it')
 });
 
 export const markControlReviewed = markReviewedOperation({
