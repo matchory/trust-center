@@ -11,6 +11,7 @@ import {
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
+	auditEvent,
 	documentCategory,
 	document as documentTable,
 	outboundEmail,
@@ -20,6 +21,7 @@ import { createGroup, setDocumentGroups } from '../../src/lib/server/access/grou
 import { drainOutbox } from '../../src/lib/server/mail/queue';
 import type { OutgoingMail } from '../../src/lib/server/mail';
 import type { StorageAdapter } from '../../src/lib/server/storage';
+import { failingInsert } from '../helpers/failing-insert';
 import { MAIL_CONTEXT } from '../helpers/mail-context';
 import { BY, seedAgreement, seedDocument, seedDocumentFile, SeededRows } from '../setup/fixtures';
 import { useTestConfig } from '../helpers/config';
@@ -271,6 +273,60 @@ describe('the acceptance nudge and the closing sweep', () => {
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
 		expect(row?.closedAt).not.toBeNull();
 		expect(grantState(row!, new Date())).toBe('unaccepted');
+	});
+
+	const closings = (grantId: string) =>
+		db
+			.select({
+				actorType: auditEvent.actorType,
+				actorId: auditEvent.actorId,
+				subjectType: auditEvent.subjectType,
+				meta: auditEvent.meta
+			})
+			.from(auditEvent)
+			.where(and(eq(auditEvent.subjectId, grantId), eq(auditEvent.action, 'access_grant.closed')));
+
+	const closedBySystem = (reason: string) => ({
+		actorType: 'system',
+		actorId: null,
+		subjectType: 'access_grant',
+		meta: { reason }
+	});
+
+	it('records the closing once, also when two runs meet', async () => {
+		const { grantId } = await seed({ expiresAt: null, acceptanceDueAt: past() });
+		const waiting = await seed({ expiresAt: null, acceptanceDueAt: soon() });
+
+		const runs = await Promise.all([
+			closeUnacceptedGrants(db, { locales: LOCALES }),
+			closeUnacceptedGrants(db, { locales: LOCALES })
+		]);
+		await closeUnacceptedGrants(db, { locales: LOCALES });
+
+		expect(runs.map((run) => run.closed).toSorted()).toEqual([0, 1]);
+		expect(await closings(grantId)).toEqual([closedBySystem('agreement_not_accepted')]);
+		expect(await closings(waiting.grantId)).toEqual([]);
+	});
+
+	it('says that a grant was closed because its requester was erased', async () => {
+		const { grantId, requesterId } = await seed({ expiresAt: null, acceptanceDueAt: past() });
+		await db.update(requester).set({ purgedAt: new Date() }).where(eq(requester.id, requesterId));
+
+		await closeUnacceptedGrants(db, { locales: LOCALES });
+		expect(await closings(grantId)).toEqual([closedBySystem('requester_erased')]);
+	});
+
+	it('closes nothing it cannot record', async () => {
+		const { grantId } = await seed({ expiresAt: null, acceptanceDueAt: past() });
+
+		await expect(
+			closeUnacceptedGrants(failingInsert(db, auditEvent), { locales: LOCALES })
+		).rejects.toThrow();
+		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
+		expect(row?.closedAt).toBeNull();
+
+		await closeUnacceptedGrants(db, { locales: LOCALES });
+		expect(await closings(grantId)).toHaveLength(1);
 	});
 });
 

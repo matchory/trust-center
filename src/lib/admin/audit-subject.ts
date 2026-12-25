@@ -358,6 +358,8 @@ function metaOf(meta: unknown): Record<string, unknown> {
 }
 
 const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale) => string> = {
+	agreement_not_accepted: m.audit_reason_agreement_not_accepted,
+	requester_erased: m.audit_reason_requester_erased,
 	idp_error: m.audit_reason_idp_error,
 	state_mismatch: m.audit_reason_state_mismatch,
 	code_exchange_failed: m.audit_reason_code_exchange_failed,
@@ -447,6 +449,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'access_grant.revoked': { kind: 'access_grant', name: lookup },
 	'access_grant.agreement_waived': { kind: 'access_grant', name: lookup },
 	'access_grant.activated': { kind: 'access_grant', name: lookup, detail: 'termDays' },
+	'access_grant.closed': { kind: 'access_grant', name: lookup, detail: 'reason' },
 	'requester.sign_in_requested': { kind: 'requester', name: none },
 	'requester.signed_in': { kind: 'requester', name: none },
 	'requester.answers_viewed': { kind: 'requester', name: none, detail: 'tiers' },
