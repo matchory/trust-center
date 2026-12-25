@@ -11,9 +11,6 @@ export const load: LayoutServerLoad = async ({ depends, locals, route, url }) =>
 		redirect(302, `${localizePath(url.pathname, locals.locale)}${url.search}`);
 	}
 
-	// Read so this load reruns between `/de` and `/en`, which share a route id.
-	void url.pathname;
-
 	depends('app:branding');
 
 	const { baseUrl, locales, defaultLocale } = getConfig();

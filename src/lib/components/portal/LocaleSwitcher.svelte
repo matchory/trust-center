@@ -46,6 +46,7 @@
 				href={href(locale)}
 				onclick={onnavigate}
 				hreflang={locale}
+				data-sveltekit-reload
 				lang={locale}
 				class="py-1 text-ink-muted hover:text-ink hover:underline hover:underline-offset-4"
 			>
