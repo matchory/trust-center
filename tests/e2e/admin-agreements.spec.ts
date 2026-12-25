@@ -80,8 +80,7 @@ async function holdEditor(page: Page, url: string): Promise<() => void> {
 			await route.continue();
 		}
 	);
-	// Not `gotoAdmin`: it waits for the network, which is held here.
-	await page.goto(url);
+	await gotoAdmin(page, url);
 	await expect.poll(() => holding).toBeGreaterThan(0);
 	return release;
 }

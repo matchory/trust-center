@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { SERIAL_LANES, unassigned } from './e2e-lanes.ts';
+import { withoutNetlink } from './e2e-network.ts';
 
 const PLAYWRIGHT = 'node_modules/@playwright/test/cli.js';
 const BUILD_INPUTS = [
@@ -52,9 +53,9 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
 	});
 }
 
-function run(command: string, args: string[], env: NodeJS.ProcessEnv = {}, quiet = false) {
+function run(command: string[], env: NodeJS.ProcessEnv = {}, quiet = false) {
 	return new Promise<{ code: number; output: string }>((resolve) => {
-		const child = spawn(command, args, {
+		const child = spawn(command[0]!, command.slice(1), {
 			detached: true,
 			env: { ...process.env, ...env },
 			stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit'
@@ -77,7 +78,7 @@ async function build(): Promise<void> {
 		console.log('e2e: the build is current, not rebuilding');
 		return;
 	}
-	const { code } = await run('pnpm', ['build']);
+	const { code } = await run(['pnpm', 'build']);
 	if (code !== 0) process.exit(code);
 	writeFileSync(STAMP, hash);
 }
@@ -85,10 +86,11 @@ async function build(): Promise<void> {
 const args = process.argv.slice(2);
 await build();
 const built = { E2E_BUILT: '1' };
+const playwright = [...withoutNetlink(), 'node', PLAYWRIGHT, 'test'];
 
 // Anything named on the command line, or an on-demand capture, is one run as Playwright has it.
 if (args.length > 0 || process.env.SHOTS || process.env.STATES_URL) {
-	const { code } = await run('node', [PLAYWRIGHT, 'test', ...args], built);
+	const { code } = await run([...playwright, ...args], built);
 	process.exit(code);
 }
 
@@ -116,8 +118,7 @@ const serial = Promise.all(
 			results.push({
 				lane,
 				...(await run(
-					'node',
-					[PLAYWRIGHT, 'test', '--project=serial', '--workers=1'],
+					[...playwright, '--project=serial', '--workers=1'],
 					{ ...built, E2E_LANE: lane },
 					true
 				))
@@ -126,10 +127,8 @@ const serial = Promise.all(
 	})
 );
 const main = run(
-	'node',
 	[
-		PLAYWRIGHT,
-		'test',
+		...playwright,
 		'--project=app',
 		'--project=origin',
 		'--project=api-only',
