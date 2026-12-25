@@ -1,3 +1,5 @@
+import type { RoutePrefix } from '#lib/route-prefix.ts';
+
 export const THEMES = ['light', 'dark', 'system'] as const;
 
 export type Theme = (typeof THEMES)[number];
@@ -25,7 +27,7 @@ export function themeAttribute(value: unknown): string {
 
 /** Admin only: portal HTML is cached publicly and must not vary by a cookie. */
 export function isAdminRoute(routeId: string | null): boolean {
-	return routeId?.startsWith('/(admin)') ?? false;
+	return routeId?.startsWith('/(admin)' satisfies RoutePrefix) ?? false;
 }
 
 // The URL parser strips tab, CR and LF, so `/\t/evil.example` is read as `//evil.example`; `/\`

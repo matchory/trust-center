@@ -1,5 +1,6 @@
 import { error, isHttpError, isRedirect, redirect } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
+import type { RouteId } from '$app/types';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
@@ -9,7 +10,7 @@ import {
 	STAFF_COOKIE_OPTIONS,
 	validateStaffSession
 } from '#lib/server/auth/session.ts';
-import { CONSOLE_ENDPOINTS, CONSOLE_ROUTES, roleReaches } from '#lib/server/auth/console-routes.ts';
+import { CONSOLE_ENDPOINTS, isConsoleRoute, roleReaches } from '#lib/server/auth/console-routes.ts';
 import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { closeDb, getDb } from '#lib/server/db/instance.ts';
@@ -29,6 +30,7 @@ import {
 import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 import { classifyPath, localizePath, resolveLocale } from '#lib/i18n/locale.ts';
 import { assertIsLocale, overwriteServerAsyncLocalStorage } from '#lib/paraglide/runtime.js';
+import type { RoutePrefix } from '#lib/route-prefix.ts';
 import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '#lib/theme.ts';
 import {
 	activeTraceId,
@@ -106,8 +108,12 @@ export const init: ServerInit = async () => {
 	}
 };
 
-function isStaffRoute(routeId: string | null): boolean {
-	return routeId !== null && (routeId.startsWith('/(admin)/') || routeId.startsWith('/auth/'));
+function isStaffRoute(routeId: RouteId | null): boolean {
+	return (
+		routeId !== null &&
+		(routeId.startsWith('/(admin)/' satisfies RoutePrefix) ||
+			routeId.startsWith('/auth/' satisfies RoutePrefix))
+	);
 }
 
 function signInPath({ url, locals }: Parameters<Handle>[0]['event']): string {
@@ -145,8 +151,11 @@ function acceptsJson(request: Request): boolean {
 		.some((type) => type.split(';')[0]!.trim().toLowerCase() === 'application/json');
 }
 
-function isAccessRoute(routeId: string | null): boolean {
-	return routeId === '/(portal)/access' || (routeId?.startsWith('/(portal)/access/') ?? false);
+function isAccessRoute(routeId: RouteId | null): boolean {
+	return (
+		routeId === '/(portal)/access' ||
+		(routeId?.startsWith('/(portal)/access/' satisfies RoutePrefix) ?? false)
+	);
 }
 
 async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise<Response> {
@@ -235,7 +244,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// past.
 	if (
 		!event.locals.staff &&
-		event.route.id?.startsWith('/(admin)/') &&
+		event.route.id?.startsWith('/(admin)/' satisfies RoutePrefix) &&
 		event.request.method !== 'GET' &&
 		event.request.method !== 'HEAD'
 	) {
@@ -245,7 +254,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	// One anonymous form body must not hold the event loop.
 	if (
 		!event.locals.staff &&
-		!event.route.id?.startsWith('/api/v2/') &&
+		!event.route.id?.startsWith('/api/v2/' satisfies RoutePrefix) &&
 		(await formBodyTooLarge(event.request))
 	) {
 		return new Response('Payload too large', {
@@ -255,7 +264,9 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 	}
 
 	// By route: the router decodes `/en/admin/%72equests` before it matches.
-	const consoleRoute = event.route.id?.startsWith('/(admin)/') ? event.route.id : null;
+	const consoleRoute = event.route.id?.startsWith('/(admin)/' satisfies RoutePrefix)
+		? event.route.id
+		: null;
 
 	// `__data.json` runs only the loads its mask names, so a request could skip the layout and its
 	// redirect.
@@ -268,7 +279,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 
 	if (consoleRoute) {
 		const asJson = event.isDataRequest || acceptsJson(event.request);
-		if (!Object.hasOwn(CONSOLE_ROUTES, consoleRoute)) {
+		if (!isConsoleRoute(consoleRoute)) {
 			console.error(
 				JSON.stringify({
 					level: 'error',
@@ -341,7 +352,7 @@ async function handleRequest({ event, resolve }: Parameters<Handle>[0]): Promise
 
 		// For answers the framework writes itself: a 405, a body over the limit, a fault.
 		if (
-			(event.route.id?.startsWith('/api/v2/') || event.route.id === '/mcp') &&
+			(event.route.id?.startsWith('/api/v2/' satisfies RoutePrefix) || event.route.id === '/mcp') &&
 			!response.headers.has('cache-control')
 		) {
 			response.headers.set('cache-control', 'no-store');
