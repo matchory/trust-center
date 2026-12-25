@@ -80,7 +80,7 @@ export const init: ServerInit = async () => {
 	onShutdown('telemetry', shutdownTelemetry);
 
 	// Drizzle's migrator takes no lock, so operators with several replicas set RUN_MIGRATIONS=false.
-	if (process.env.RUN_MIGRATIONS !== 'false') {
+	if (getConfig().runMigrations) {
 		const { migrate } = await import('drizzle-orm/postgres-js/migrator');
 		await withSpan('database migrate', {}, () =>
 			migrate(getDb(), { migrationsFolder: './drizzle' })
@@ -102,7 +102,7 @@ export const init: ServerInit = async () => {
 	}
 
 	// Imported dynamically so `pnpm build` needs neither config nor a database.
-	if (process.env.RUN_JOBS !== 'false') {
+	if (getConfig().runJobs) {
 		const { shutdownJobRunner, startJobRunner } = await import('#lib/server/jobs/index.ts');
 		startJobRunner();
 		onShutdown('jobs', shutdownJobRunner);
