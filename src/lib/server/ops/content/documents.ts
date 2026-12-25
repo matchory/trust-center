@@ -46,11 +46,19 @@ import {
 	changesOf,
 	createSlug,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	keepsAll,
+	orNoText,
 	idListField,
 	lockCurrent,
 	named,
 	namesFromInput,
 	namesOf,
+	moveSentence,
+	movedReaders,
+	changesReaders,
+	MOVE_ALONE,
 	optionalDate,
 	orderInput,
 	pinOrder,
@@ -144,6 +152,20 @@ async function adminShape(db: Db, id: string) {
 
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
+
+async function categoryOf(db: Db, id: string) {
+	const [row] = await db
+		.select({ slug: documentCategory.slug })
+		.from(documentCategory)
+		.where(eq(documentCategory.id, id));
+	const names = await namesOf(
+		db,
+		documentCategoryTranslation.categoryId,
+		documentCategoryTranslation.name,
+		id
+	);
+	return row && { ...row, names };
+}
 
 const TRANSLATED = {
 	table: document,
@@ -285,7 +307,7 @@ export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier, access groups (the full list; one left out is removed), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
+		"Change a document's slug, category, tier, access groups (the full list; one left out is removed), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else; so does a move between categories whose names are readable in different languages. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -313,9 +335,13 @@ export const updateDocumentOp = defineOperation({
 			.where(eq(document.id, input.id));
 		if (row?.status !== 'published') return null;
 		const groupIds = await documentGroupIds(ctx.db, input.id);
+		const titles = await titlesOf(ctx.db, input.id);
+		const target = await categoryOf(ctx.db, input.categoryId);
 		return {
 			slug: row.slug,
-			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
+			label: named(titles, ctx.locale, row.slug),
+			target,
+			moved: movedReaders(titles, (await categoryOf(ctx.db, row.categoryId))!.names, target?.names),
 			categoryId: row.categoryId,
 			tier: row.tier,
 			ownerStaffId: row.ownerStaffId,
@@ -330,19 +356,22 @@ export const updateDocumentOp = defineOperation({
 		if (!current) return 'allowed';
 		const tierChanges = input.tier !== current.tier;
 		const groupsChange = current.tier !== 'public' && !sameSet(input.groupIds, current.groupIds);
-		if (!tierChanges && !groupsChange) return 'allowed';
-		const field = tierChanges ? 'tier' : 'groupIds';
+		const moves = changesReaders(current.moved);
+		if (!tierChanges && !groupsChange && !moves) return 'allowed';
+		const field = tierChanges ? 'tier' : groupsChange ? 'groupIds' : 'categoryId';
 		const unchanged =
 			input.slug === current.slug &&
-			input.categoryId === current.categoryId &&
+			(field === 'categoryId' || input.categoryId === current.categoryId) &&
 			input.ownerStaffId === current.ownerStaffId &&
 			input.reviewIntervalDays === current.reviewIntervalDays &&
-			(tierChanges ? sameSet(input.groupIds, current.groupIds) : true);
+			(field === 'groupIds' || sameSet(input.groupIds, current.groupIds));
 		if (!unchanged) {
 			throw new OpError('invalid', {
 				field,
 				detail:
-					'a change of tier or access groups on a published document must change nothing else; save the other changes first, then ask for this one alone'
+					field === 'categoryId'
+						? MOVE_ALONE
+						: 'a change of tier or access groups on a published document must change nothing else; save the other changes first, then ask for this one alone'
 			});
 		}
 		return 'confirm';
@@ -357,6 +386,10 @@ export const updateDocumentOp = defineOperation({
 		if (current && input.tier !== current.tier) {
 			const change = tierChange(item, current.tier, input.tier, locale);
 			return input.tier === 'public' ? change : withGroups(change, current.groups, locale);
+		}
+		if (current && changesReaders(current.moved)) {
+			const { names, slug } = current.target!;
+			return moveSentence(item, named(names, locale, slug), current.moved, locale);
 		}
 		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
 			return reviewedChange(
@@ -376,15 +409,13 @@ export const updateDocumentOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const { slug, categoryId, tier, groupIds, ownerStaffId, reviewIntervalDays } = input;
-		await updateDocument(ctx.db, input.id, {
-			slug,
-			categoryId,
-			tier,
-			ownerStaffId,
-			reviewIntervalDays
-		});
+		const settings = { slug, categoryId, tier, ownerStaffId, reviewIntervalDays };
+		if (keepsAll(settings, row) && sameSet(groupIds, await documentGroupIds(ctx.db, input.id))) {
+			return adminShape(ctx.db, input.id);
+		}
+		await updateDocument(ctx.db, input.id, settings);
 		await setDocumentGroups(ctx.db, input.id, groupIds);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -422,8 +453,9 @@ export const setDocumentTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'documents.set_translations',
 	title: 'Set document translations',
-	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('documents')} When an admin has put documents under review, a change to a published one waits for your person.`,
+	summary: `Write a document's title (required) and summary (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('documents')} ${FIRST_TEXT_WAITS} When an admin has put documents under review, a change to a published one waits for your person.`,
 	review: 'documents',
+	firstText: { shows: (row) => row.status === 'published' },
 	write: writeTranslations
 });
 
@@ -449,9 +481,11 @@ export const setDocumentStatus = defineOperation({
 			// Locked, so "nothing changes" still holds when `run` reads the status.
 			.for('update');
 		if (!row) return null;
+		const titles = await titlesOf(ctx.db, input.id);
 		return {
 			...row,
-			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
+			readable: isReadable(titles),
+			label: named(titles, ctx.locale, row.slug),
 			groups: await groupsNamed(ctx.db, await documentGroupIds(ctx.db, input.id))
 		};
 	},
@@ -465,9 +499,14 @@ export const setDocumentStatus = defineOperation({
 		const publishing = publishInTier(item, current.tier as DocumentTier, locale);
 		const change =
 			current.tier === 'public' ? publishing : withGroups(publishing, current.groups, locale);
-		return current.pinPosition !== null
-			? m.pending_document_publish_pinned({ change }, { locale })
-			: change;
+		return orNoText(
+			current.pinPosition !== null
+				? m.pending_document_publish_pinned({ change }, { locale })
+				: change,
+			current.readable,
+			locale,
+			m.pending_document_no_text
+		);
 	},
 	input: z.object({
 		id: z.string().uuid(),

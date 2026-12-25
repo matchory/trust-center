@@ -17,6 +17,7 @@ import type {
 import { document } from './documents';
 import { accessGroup } from './groups';
 import { label } from './labels';
+import { ndaAcceptance, ndaTemplate } from './nda';
 import { requester } from './requesters';
 import { staffUser } from './staff';
 
@@ -219,4 +220,40 @@ export const accessRuleTier = pgTable(
 		primaryKey({ columns: [table.ruleId, table.tier] }),
 		check('access_rule_tier_check', scopeTierCheck)
 	]
+);
+
+/** A waiver is a recorded row: an omitted requirement would be imposed again at delivery. */
+export const accessGrantNda = pgTable(
+	'access_grant_nda',
+	{
+		grantId: uuid('grant_id')
+			.notNull()
+			.references(() => accessGrant.id, { onDelete: 'cascade' }),
+		ndaTemplateId: uuid('nda_template_id')
+			.notNull()
+			.references(() => ndaTemplate.id, { onDelete: 'restrict' }),
+		disposition: text('disposition').notNull(),
+		decidedByStaffId: uuid('decided_by_staff_id').references(() => staffUser.id, {
+			onDelete: 'set null'
+		}),
+		reason: text('reason')
+	},
+	(table) => [
+		primaryKey({ columns: [table.grantId, table.ndaTemplateId] }),
+		check('access_grant_nda_disposition_check', sql`${table.disposition} IN ('required', 'waived')`)
+	]
+);
+
+/** Written by activation, which can come months after the acceptance it relies on. */
+export const accessGrantAcceptance = pgTable(
+	'access_grant_acceptance',
+	{
+		grantId: uuid('grant_id')
+			.notNull()
+			.references(() => accessGrant.id, { onDelete: 'cascade' }),
+		acceptanceId: uuid('acceptance_id')
+			.notNull()
+			.references(() => ndaAcceptance.id, { onDelete: 'restrict' })
+	},
+	(table) => [primaryKey({ columns: [table.grantId, table.acceptanceId] })]
 );

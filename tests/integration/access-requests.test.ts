@@ -99,18 +99,48 @@ describe('requestableDocuments', () => {
 		expect(ids).not.toContain(draftRequestTierId);
 	});
 
-	it('falls back to the slug when the locale has no translation', async () => {
+	it('takes a title in another language before the slug, and says which language it is', async () => {
 		const rows = await requestableDocuments(db, 'de');
-		const row = rows.find((r) => r.id === requestTierId);
 
-		expect(row?.title).toBe(row?.slug);
+		expect(rows.find((row) => row.id === requestTierId)).toMatchObject({
+			title: 'Penetration test report',
+			lang: 'en'
+		});
+	});
+
+	it('takes the default language before any other', async () => {
+		await db.insert(documentTranslation).values([
+			{ documentId: ndaTierId, locale: 'en', title: 'Audit report' },
+			{ documentId: ndaTierId, locale: 'de', title: 'Prüfbericht' }
+		]);
+		try {
+			const rows = await requestableDocuments(db, 'fr');
+			expect(rows.find((row) => row.id === ndaTierId)).toMatchObject({
+				title: 'Prüfbericht',
+				lang: 'de'
+			});
+		} finally {
+			await db.delete(documentTranslation).where(eq(documentTranslation.documentId, ndaTierId));
+		}
+	});
+
+	it('falls back to the slug without a title in an enabled language', async () => {
+		await db
+			.insert(documentTranslation)
+			.values({ documentId: ndaTierId, locale: 'fr', title: 'Rapport' });
+		try {
+			const row = (await requestableDocuments(db, 'en')).find((r) => r.id === ndaTierId);
+			expect(row).toMatchObject({ title: row!.slug, lang: null });
+		} finally {
+			await db.delete(documentTranslation).where(eq(documentTranslation.documentId, ndaTierId));
+		}
 	});
 
 	it('uses the translated title when one exists', async () => {
 		const rows = await requestableDocuments(db, 'en');
 		const row = rows.find((r) => r.id === requestTierId);
 
-		expect(row?.title).toBe('Penetration test report');
+		expect(row).toMatchObject({ title: 'Penetration test report', lang: null });
 	});
 
 	// Only the true side is testable: other files publish into this database.

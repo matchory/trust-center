@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	outboundEmail,
+	setting,
 	subscription,
 	updatePost,
 	updatePostTranslation
@@ -46,6 +47,7 @@ afterAll(async () => {
 beforeEach(async () => {
 	await db.delete(subscription);
 	await db.delete(updatePost);
+	await db.delete(setting).where(eq(setting.key, 'subscriptions.awaiting_text'));
 });
 
 async function makePost(
@@ -327,6 +329,111 @@ describe('notifySubscribers', () => {
 			expect(urls.join(' ')).toContain(newerPost.slug);
 			expect((await cursorOf(id)).getTime()).toBe(newer.getTime());
 		}
+	});
+});
+
+describe('an update that comes due without text', () => {
+	const HOUR = 3_600_000;
+	const ago = (ms: number) => new Date(Date.now() - ms);
+
+	async function untranslated(publishedAt: Date): Promise<string> {
+		const [row] = await db
+			.insert(updatePost)
+			.values({
+				slug: `late-${Math.random().toString(36).slice(2, 10)}`,
+				kind: 'advisory',
+				publishedAt
+			})
+			.returning({ id: updatePost.id });
+		return row!.id;
+	}
+
+	const write = (postId: string, locale: string, title: string) =>
+		db.insert(updatePostTranslation).values({ postId, locale, title, body: 'Rumpf' });
+
+	const titles = async (id: string) =>
+		(await mailsFor(id))
+			.filter((mail) => mail.template === 'subscription_notice')
+			.flatMap((mail) => (mail.payload as { items: { title: string }[] }).items)
+			.map((item) => item.title)
+			.sort();
+
+	it('is mailed once when it has text, and holds back nothing dated after it', async () => {
+		const late = await untranslated(ago(2 * HOUR));
+		const other = await makePost('advisory', ago(HOUR));
+		const id = await makeSubscriber(['advisory'], ago(3 * HOUR));
+
+		await notifySubscribers(db, OPTIONS);
+		expect(await titles(id)).toEqual([`Titel ${other.slug}`]);
+		const cursor = await cursorOf(id);
+
+		await write(late, 'de', 'Nachgereicht');
+		await notifySubscribers(db, OPTIONS);
+		await notifySubscribers(db, OPTIONS);
+
+		expect(await titles(id)).toEqual(['Nachgereicht', `Titel ${other.slug}`]);
+		expect(await cursorOf(id)).toEqual(cursor);
+	});
+
+	it('reaches those who could not read it, and nobody who could', async () => {
+		const post = await untranslated(ago(HOUR));
+		await write(post, 'en', 'English first');
+		const german = await makeSubscriber(['advisory'], ago(2 * HOUR));
+		const english = await makeSubscriber(['advisory'], ago(2 * HOUR));
+		await db.update(subscription).set({ locale: 'en' }).where(eq(subscription.id, english));
+
+		await notifySubscribers(db, OPTIONS);
+		expect(await titles(german)).toEqual([]);
+
+		await write(post, 'de', 'Dann Deutsch');
+		await notifySubscribers(db, OPTIONS);
+
+		expect(await titles(german)).toEqual(['Dann Deutsch']);
+		expect(await titles(english)).toEqual(['English first']);
+	});
+
+	it('reaches everyone once across ticks that stop at their bound', async () => {
+		const post = await untranslated(ago(HOUR));
+		const ids = [
+			await makeSubscriber(['advisory'], ago(4 * HOUR)),
+			await makeSubscriber(['advisory'], ago(3 * HOUR)),
+			await makeSubscriber(['advisory'], ago(2 * HOUR))
+		];
+		await notifySubscribers(db, { ...OPTIONS, limit: 2 });
+		await write(post, 'de', 'Nachgereicht');
+
+		for (let tick = 0; tick < 4; tick++) await notifySubscribers(db, { ...OPTIONS, limit: 1 });
+
+		for (const id of ids) expect(await titles(id)).toEqual(['Nachgereicht']);
+	});
+
+	it('is not mailed for a date it no longer has', async () => {
+		const post = await untranslated(ago(HOUR));
+		const id = await makeSubscriber(['advisory'], ago(2 * HOUR));
+		await notifySubscribers(db, OPTIONS);
+
+		await db
+			.update(updatePost)
+			.set({ publishedAt: ago(48 * HOUR) })
+			.where(eq(updatePost.id, post));
+		await write(post, 'de', 'Zurückdatiert');
+		await notifySubscribers(db, OPTIONS);
+
+		expect(await titles(id)).toEqual([]);
+	});
+
+	it('is not mailed to somebody who has since left', async () => {
+		const post = await untranslated(ago(HOUR));
+		const gone = await makeSubscriber(['advisory'], ago(2 * HOUR));
+		const dropped = await makeSubscriber(['advisory'], ago(2 * HOUR));
+		await notifySubscribers(db, OPTIONS);
+
+		await db.delete(subscription).where(eq(subscription.id, gone));
+		await saveSubscription(db, dropped, { locale: 'de', topics: ['document'] }, {});
+		await write(post, 'de', 'Nachgereicht');
+
+		expect((await notifySubscribers(db, OPTIONS)).queued).toBe(0);
+		expect(await titles(dropped)).toEqual([]);
 	});
 });
 

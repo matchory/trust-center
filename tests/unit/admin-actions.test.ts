@@ -8,24 +8,13 @@ import {
 } from '../../src/lib/server/admin/actions';
 
 describe('resolveMetaAction', () => {
-	it('records the published action when the predicate holds', () => {
-		expect(
-			resolveMetaAction(
-				'answer',
-				{ published: true, tier: 'public' },
-				(d) => d.published && d.tier === 'public'
-			)
-		).toBe('answer.published');
-	});
-
-	it('records the updated action otherwise', () => {
-		expect(
-			resolveMetaAction(
-				'answer',
-				{ published: true, tier: 'request' },
-				(d) => d.published && d.tier === 'public'
-			)
-		).toBe('answer.updated');
+	it.each([
+		[false, true, 'answer.published'],
+		[true, false, 'answer.withdrawn'],
+		[true, true, 'answer.updated'],
+		[false, false, 'answer.updated']
+	])('live before %s, after %s: %s', (was, is, action) => {
+		expect(resolveMetaAction('answer', was, is)).toBe(action);
 	});
 
 	it('names translation edits distinctly from meta edits', () => {

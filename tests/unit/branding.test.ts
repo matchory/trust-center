@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HOME_LEAD_MAX, HOME_TITLE_MAX } from '../../src/lib/content-types';
-import { brandingCss, pageBranding, parseBranding } from '../../src/lib/server/content/branding';
+import { pageBranding, parseBranding } from '../../src/lib/server/content/branding';
+import { brandingCss } from '../../src/lib/server/content/theme';
 
 describe('parseBranding', () => {
 	it('fills every field on a fresh install', () => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { namedControlGroup } from '../helpers/controls';
-import { caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
+import { caught, inConsole, trackPeople, NO_TEXT, type Actor } from '../helpers/ops';
 
 const people = trackPeople();
 beforeAll(async () => {
@@ -388,7 +388,7 @@ describe('control operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, back.pendingActionId));
 		expect(showing!.description).toBe(
-			`Set the published control ${created.slug} to planned, which shows it on the portal`
+			`Set the published control ${created.slug} to planned, which shows it on the portal${NO_TEXT}`
 		);
 		expect(await run('controls.get', agent, { id: created.id })).toMatchObject({
 			status: 'not_applicable'

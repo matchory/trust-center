@@ -3,7 +3,6 @@ import {
 	elapsedParts,
 	fileValidity,
 	formatBytes,
-	formatDate,
 	formatDateTime,
 	formatDay
 } from '../../src/lib/format';
@@ -61,12 +60,6 @@ describe('formatBytes', () => {
 
 	it('formats small files in kilobytes', () => {
 		expect(formatBytes(2048, 'en')).toMatch(/2(\.0)?\s?kB/);
-	});
-});
-
-describe('formatDate', () => {
-	it('formats in the requested locale', () => {
-		expect(formatDate(new Date('2026-03-09T00:00:00Z'), 'de')).toBe('09.03.2026');
 	});
 });
 

@@ -62,6 +62,10 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	keepsAll,
+	orNoText,
 	FRAMEWORK_REFS_MAX,
 	lockCurrent,
 	named,
@@ -300,7 +304,12 @@ export const updateAnswerOp = defineOperation({
 			.where(eq(answer.id, input.id))
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: named(await questionsOf(ctx.db, input.id), ctx.locale, row.slug) };
+		const questions = await questionsOf(ctx.db, input.id);
+		return {
+			...row,
+			readable: isReadable(questions),
+			label: named(questions, ctx.locale, row.slug)
+		};
 	},
 	agent: (input, current) => {
 		if (!current) return 'allowed';
@@ -371,11 +380,11 @@ export const updateAnswerOp = defineOperation({
 		const item = m.pending_item_answer({ label }, { locale });
 		if (!input.published) return m.pending_withdraw({ item }, { locale });
 		// An agent may have chosen the tier unconfirmed.
-		return publishInTier(item, input.tier, locale);
+		return orNoText(publishInTier(item, input.tier, locale), current?.readable ?? true, locale);
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const { id } = input;
 		const meta = {
 			slug: input.slug,
@@ -385,10 +394,11 @@ export const updateAnswerOp = defineOperation({
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
 		};
+		if (keepsAll(meta, row)) return adminShape(ctx, id);
 		await updateAnswer(ctx.db, id, meta);
 		const shape = await adminShape(ctx, id);
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public'),
+			action: resolveMetaAction('answer', row.published, input.published),
 			...audited(ctx, id),
 			meta: {
 				...meta,
@@ -948,8 +958,9 @@ export const setAnswerTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'answers.set_translations',
 	title: 'Set answer translations',
-	summary: `Write an FAQ answer's question and answer per locale; both are required in a locale you send. ${notRemovable('answers')} When an admin has put answers under review, a change to a published one waits for your person.`,
+	summary: `Write an FAQ answer's question and answer per locale; both are required in a locale you send. ${notRemovable('answers')} ${FIRST_TEXT_WAITS} When an admin has put answers under review, a change to a published one waits for your person.`,
 	review: 'answers',
+	firstText: { shows: (row) => row.published },
 	write: (db, id, values) => writeAnswerTranslations(db, id, answerTexts(values))
 });
 

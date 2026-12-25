@@ -123,39 +123,39 @@ const DYNAMIC_ACTION_SITES: DynamicActionSite[] = [
 	},
 	{
 		file: 'src/lib/server/ops/content/controls.ts',
-		expr: "resolveMetaAction('control', meta, (data) => data.published)",
-		actions: ['control.updated', 'control.published'],
-		note: 'controls.update, naming its event exactly as the console editor does.'
+		expr: "resolveMetaAction('control', isLive(row), isLive(meta))",
+		actions: ['control.updated', 'control.published', 'control.withdrawn'],
+		note: 'controls.update, by what the save does to it on the portal.'
 	},
 	{
 		file: 'src/lib/server/ops/content/answers.ts',
-		expr: "resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public')",
-		actions: ['answer.updated', 'answer.published'],
-		note: 'answers.update, naming its event exactly as the console editor does.'
+		expr: "resolveMetaAction('answer', row.published, input.published)",
+		actions: ['answer.updated', 'answer.published', 'answer.withdrawn'],
+		note: 'answers.update, by what the save does to it on the portal.'
 	},
 	{
 		file: 'src/lib/server/ops/content/certifications.ts',
-		expr: "resolveMetaAction('certification', meta, (data) => data.published)",
-		actions: ['certification.updated', 'certification.published'],
-		note: 'certifications.update, naming its event exactly as the console editor does.'
+		expr: "resolveMetaAction('certification', row.published, input.published)",
+		actions: ['certification.updated', 'certification.published', 'certification.withdrawn'],
+		note: 'certifications.update, by what the save does to it on the portal.'
 	},
 	{
 		file: 'src/lib/server/ops/content/posture.ts',
-		expr: "resolveMetaAction('posture', meta, (data) => data.published)",
-		actions: ['posture.updated', 'posture.published'],
-		note: 'posture.update, naming its event exactly as the console editor does.'
+		expr: "resolveMetaAction('posture', row.published, input.published)",
+		actions: ['posture.updated', 'posture.published', 'posture.withdrawn'],
+		note: 'posture.update, by what the save does to it on the portal.'
 	},
 	{
 		file: 'src/lib/server/ops/content/subprocessors.ts',
-		expr: "resolveMetaAction('subprocessor', meta, (data) => data.published)",
-		actions: ['subprocessor.updated', 'subprocessor.published'],
-		note: 'subprocessors.update, naming its event exactly as the console editor does.'
+		expr: "resolveMetaAction('subprocessor', row.published, input.published)",
+		actions: ['subprocessor.updated', 'subprocessor.published', 'subprocessor.withdrawn'],
+		note: 'subprocessors.update, by what the save does to it on the portal.'
 	},
 	{
 		file: 'src/lib/server/ops/content/updates.ts',
-		expr: "resolveMetaAction( 'update', meta, (data) => data.publishedAt !== null && Date.parse(data.publishedAt) <= ctx.now.getTime() )",
-		actions: ['update.updated', 'update.published'],
-		note: 'updates.update, naming its event exactly as the console editor does: live when dated now or earlier.'
+		expr: "resolveMetaAction('update', isLive(row.publishedAt), isLive(publishedAt))",
+		actions: ['update.updated', 'update.published', 'update.withdrawn'],
+		note: 'updates.update, by what the save does to it on the portal.'
 	},
 	{
 		file: 'src/lib/server/oauth/tokens.ts',
@@ -254,12 +254,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'reviewIntervalDays'
 		],
 		note: 'subprocessors.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
-	},
-	{
-		file: 'src/lib/server/ops/content/updates.ts',
-		expr: 'meta',
-		keys: ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'removedSubprocessorIds'],
-		note: 'updates.update spells its meta out from its parsed input, the date as an ISO string; every subprocessor named, and those named as removals.'
 	},
 	{
 		file: 'src/lib/server/ops/content/posture.ts',
@@ -701,6 +695,7 @@ describe('audit meta keys are frozen per action name', () => {
 			'oidcSub'
 		]);
 		expect(WITHHELD_META_KEYS['staff.login_failed']).toEqual(['errorDescription']);
+		expect(WITHHELD_META_KEYS['scim_user.deactivation_unmatched']).toEqual(['userName']);
 	});
 });
 

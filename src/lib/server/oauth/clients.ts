@@ -5,8 +5,6 @@ import { OAuthError } from './errors';
 import { guardedGet, type GuardedFetchOptions, type PinnedResponse } from './fetch-guard';
 import { isRegisteredClientId } from './registered';
 
-export { guardedGet, resolveAll, type GuardedFetchOptions } from './fetch-guard';
-
 export type DocumentResponse = PinnedResponse;
 
 export interface ResolvedClient {

@@ -9,13 +9,12 @@ const OPTIONS = {
 };
 
 function post(seed: Partial<NoticePost> & { id: string; publishedAt: Date }): NoticePost {
-	const { id, ...rest } = seed;
 	return {
-		...rest,
-		slug: seed.slug ?? id,
+		...seed,
+		slug: seed.slug ?? seed.id,
 		translations: seed.translations ?? [
-			{ locale: 'de', title: `Titel ${id}`, body: 'Rumpf' },
-			{ locale: 'en', title: `Title ${id}`, body: 'Body' }
+			{ locale: 'de', title: `Titel ${seed.id}`, body: 'Rumpf' },
+			{ locale: 'en', title: `Title ${seed.id}`, body: 'Body' }
 		]
 	};
 }

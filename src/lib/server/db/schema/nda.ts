@@ -10,9 +10,7 @@ import {
 	unique,
 	uuid
 } from 'drizzle-orm/pg-core';
-import { accessGrant } from './access';
 import { requester } from './requesters';
-import { staffUser } from './staff';
 
 /** Never deleted, and RESTRICT here: a cascade would unlock every grant waiting on it. */
 export const ndaTemplate = pgTable('nda_template', {
@@ -71,28 +69,6 @@ export const ndaTemplateBody = pgTable(
 	(table) => [primaryKey({ columns: [table.versionId, table.locale] })]
 );
 
-/** A waiver is a recorded row: an omitted requirement would be imposed again at delivery. */
-export const accessGrantNda = pgTable(
-	'access_grant_nda',
-	{
-		grantId: uuid('grant_id')
-			.notNull()
-			.references(() => accessGrant.id, { onDelete: 'cascade' }),
-		ndaTemplateId: uuid('nda_template_id')
-			.notNull()
-			.references(() => ndaTemplate.id, { onDelete: 'restrict' }),
-		disposition: text('disposition').notNull(),
-		decidedByStaffId: uuid('decided_by_staff_id').references(() => staffUser.id, {
-			onDelete: 'set null'
-		}),
-		reason: text('reason')
-	},
-	(table) => [
-		primaryKey({ columns: [table.grantId, table.ndaTemplateId] }),
-		check('access_grant_nda_disposition_check', sql`${table.disposition} IN ('required', 'waived')`)
-	]
-);
-
 /** Person and company are copied: an erasure blanks `requester`, and evidence must survive. */
 export const ndaAcceptance = pgTable(
 	'nda_acceptance',
@@ -120,18 +96,4 @@ export const ndaAcceptance = pgTable(
 		index('nda_acceptance_domain_idx').on(table.companyDomain),
 		check('nda_acceptance_method_check', sql`${table.method} IN ('clickthrough')`)
 	]
-);
-
-/** Written by activation, which can come months after the acceptance it relies on. */
-export const accessGrantAcceptance = pgTable(
-	'access_grant_acceptance',
-	{
-		grantId: uuid('grant_id')
-			.notNull()
-			.references(() => accessGrant.id, { onDelete: 'cascade' }),
-		acceptanceId: uuid('acceptance_id')
-			.notNull()
-			.references(() => ndaAcceptance.id, { onDelete: 'restrict' })
-	},
-	(table) => [primaryKey({ columns: [table.grantId, table.acceptanceId] })]
 );

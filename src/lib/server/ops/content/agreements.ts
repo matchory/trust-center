@@ -242,7 +242,8 @@ export const updateAgreement = defineOperation({
 		),
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, ndaTemplate, input.id, input.expectedUpdatedAt);
+		if (input.slug === row.slug) return adminShape(ctx.db, input.id);
 		await updateTemplate(ctx.db, input.id, { slug: input.slug });
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {
@@ -279,6 +280,7 @@ export const setAgreementTranslations = setTranslationsOperation({
 	title: 'Set agreement translations',
 	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('agreements')} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
 	review: 'agreements',
+	firstText: null,
 	write: writeTranslations
 });
 
