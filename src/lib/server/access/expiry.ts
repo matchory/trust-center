@@ -6,6 +6,7 @@ import { countItems, resolveGrant, resolveGrants } from './resolve';
 import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
+import type { AuditReason } from '../../admin/audit-subject';
 import { recordEvents } from '../audit';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
@@ -251,7 +252,7 @@ export async function closeUnacceptedGrants(
 		.where(and(grantIsWaiting(), lte(accessGrant.acceptanceDueAt, sql`now()`)));
 	const verdict = await verdicts(db, passed, options);
 
-	const reasons = new Map<string, 'requester_erased' | 'agreement_not_accepted'>();
+	const reasons = new Map<string, AuditReason>();
 	for (const row of passed) {
 		if (row.purgedAt) reasons.set(row.id, 'requester_erased');
 		else if (verdict.get(row.id) === 'close') reasons.set(row.id, 'agreement_not_accepted');

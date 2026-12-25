@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import ts from 'typescript';
+import { SUBJECT_KINDS } from '../../src/lib/admin/audit-subject';
 import {
 	applyMetaFreeze,
 	DROPPED_KEYS_META_KEY,
@@ -221,60 +222,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'Only on a revocation the server made itself: a replayed code or refresh token.'
 	},
 	{
-		file: 'src/lib/server/ops/content/controls.ts',
-		expr: 'meta',
-		keys: ['slug', 'groupId', 'status', 'published', 'ownerStaffId', 'reviewIntervalDays'],
-		note: 'controls.update spreads its parsed input minus id, expectedUpdatedAt and evidence.'
-	},
-	{
-		file: 'src/lib/server/ops/content/answers.ts',
-		expr: 'meta',
-		keys: ['slug', 'categoryId', 'published', 'tier', 'ownerStaffId', 'reviewIntervalDays'],
-		note: 'answers.update spreads its parsed input minus id and expectedUpdatedAt.'
-	},
-	{
-		file: 'src/lib/server/ops/content/certifications.ts',
-		expr: 'meta',
-		keys: [
-			'slug',
-			'framework',
-			'issuer',
-			'published',
-			'certificateDocumentId',
-			'ownerStaffId',
-			'reviewIntervalDays',
-			'validFrom',
-			'validUntil'
-		],
-		note: 'certifications.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
-	},
-	{
-		file: 'src/lib/server/ops/content/subprocessors.ts',
-		expr: 'meta',
-		keys: [
-			'slug',
-			'name',
-			'legalEntity',
-			'country',
-			'region',
-			'domain',
-			'published',
-			'hostingProvider',
-			'dpaUrl',
-			'startedAt',
-			'endedAt',
-			'ownerStaffId',
-			'reviewIntervalDays'
-		],
-		note: 'subprocessors.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
-	},
-	{
-		file: 'src/lib/server/ops/content/posture.ts',
-		expr: 'meta',
-		keys: ['slug', 'status', 'linkKind', 'linkDocumentId', 'linkSection', 'linkUrl', 'published'],
-		note: 'posture.update spells its meta out from its parsed input, minus id and expectedUpdatedAt.'
-	},
-	{
 		file: 'src/routes/auth/sso/callback/+server.ts',
 		expr: 'extra',
 		keys: ['error', 'errorDescription', 'hasSub', 'hasEmail'],
@@ -387,6 +334,22 @@ function returnedObjectLiteral(name: string, file: string, source: ts.SourceFile
 	return search(name, from, imported);
 }
 
+/** `const name = { … }`, declared in a block around `from`. */
+function constObject(name: string, from: ts.Node): ts.ObjectLiteralExpression | undefined {
+	for (let scope = from.parent; scope; scope = scope.parent) {
+		if (!ts.isBlock(scope)) continue;
+		for (const statement of scope.statements) {
+			if (!ts.isVariableStatement(statement)) continue;
+			if (!(statement.declarationList.flags & ts.NodeFlags.Const)) continue;
+			for (const { name: declared, initializer } of statement.declarationList.declarations) {
+				if (!ts.isIdentifier(declared) || declared.text !== name || !initializer) continue;
+				const value = ts.isSatisfiesExpression(initializer) ? initializer.expression : initializer;
+				return ts.isObjectLiteralExpression(value) ? value : undefined;
+			}
+		}
+	}
+}
+
 /**
  * Through the AST: a regex over `identifier:` misses shorthands, computed keys and a non-literal
  * `meta`.
@@ -418,6 +381,9 @@ function collectMetaKeys(
 
 	// `undefined` publishes no key: `recordEvent` stores `null`.
 	if (ts.isIdentifier(inner) && inner.text === 'undefined') return;
+
+	const object = ts.isIdentifier(inner) ? constObject(inner.text, inner) : undefined;
+	if (object) return collectMetaKeys(object, file, source, keys, unresolved);
 
 	if (ts.isConditionalExpression(inner)) {
 		collectMetaKeys(inner.whenTrue, file, source, keys, unresolved);
@@ -567,7 +533,7 @@ function actionsFor(site: RecordEventSite): string[] {
 }
 
 function declared(action: string): readonly string[] | undefined {
-	return META_KEYS[action];
+	return (META_KEYS as Record<string, readonly string[]>)[action];
 }
 
 const sites = scanRecordEventSites();
@@ -667,6 +633,36 @@ describe('audit meta keys are frozen per action name', () => {
 
 		expect(deadActions).toEqual([]);
 		expect(deadKeys).toEqual([]);
+	});
+
+	it('names only subject types the console has a word for', () => {
+		// The heading of a column in the audit export.
+		const known = new Set<string>([...SUBJECT_KINDS, 'subject_type']);
+		const unknown = sourceFiles('src').flatMap((file) => {
+			const text = readFileSync(file, 'utf8');
+			if (!text.includes('recordEvent')) return [];
+			return [...text.matchAll(/\bsubjectType: '(\w+)'/g)]
+				.filter(([, type]) => !known.has(type!))
+				.map(([found]) => `${file}: ${found}`);
+		});
+
+		expect(unknown).toEqual([]);
+	});
+
+	it('queries the log only for actions that exist', () => {
+		const queried = sourceFiles('src').flatMap((file) => {
+			const text = readFileSync(file, 'utf8');
+			if (!/\bauditEvent\b|\baudit_event\b/.test(text)) return [];
+			const compared =
+				/(?:auditEvent\.action,|\.action\}? (?:=|IN))\s*[[(]?((?:'[\w.]+'(?:,\s*)?)+)/g;
+			return [...text.matchAll(compared)].flatMap(([, list]) =>
+				[...list!.matchAll(/'([\w.]+)'/g)].map(([, action]) => action!)
+			);
+		});
+
+		expect(queried).toContain('document.deleted');
+		expect(queried).toContain('update.withdrawn');
+		expect(queried.filter((action) => !(action in META_KEYS))).toEqual([]);
 	});
 
 	/** A withhold for a key nobody declares silently does nothing. */

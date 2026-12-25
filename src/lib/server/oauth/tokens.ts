@@ -14,6 +14,7 @@ import {
 	sql
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import type { AuditReason } from '../../admin/audit-subject';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import {
@@ -551,7 +552,7 @@ async function recordIssued(
 	});
 }
 
-const REFUSAL_REASONS: Record<string, string> = {
+const REFUSAL_REASONS: Record<string, AuditReason> = {
 	'code already used': 'code_reused',
 	'refresh token already used': 'refresh_reused',
 	'a refresh token issued alongside this one was used': 'refresh_reused',

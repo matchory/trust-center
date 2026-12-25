@@ -1,4 +1,5 @@
 import { and, eq, isNull } from 'drizzle-orm';
+import type { AuditReason } from '../../admin/audit-subject';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { staffSession, staffUser } from '../db/schema';
 import type { Db } from '../db';
@@ -98,7 +99,7 @@ export async function revokeAllStaffSessions(db: Db, staffUserId: string): Promi
  */
 export async function endStaffAccess(
 	db: Db,
-	input: { staffId: string; reason?: string; byScimSecretId?: string; byStaffId?: string }
+	input: { staffId: string; reason?: AuditReason; byScimSecretId?: string; byStaffId?: string }
 ): Promise<string | undefined> {
 	return db.transaction(async (tx) => {
 		const [staff] = await tx

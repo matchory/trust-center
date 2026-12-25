@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { eq, sql } from 'drizzle-orm';
+import type { AuditReason } from '#lib/admin/audit-subject.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import {
 	completeLogin,
@@ -51,7 +52,7 @@ const FAILURE_KIND = {
 	state_mismatch: 'open',
 	code_exchange_failed: 'flow',
 	missing_claims: 'flow'
-} as const satisfies Record<string, FailureKind>;
+} as const satisfies Partial<Record<AuditReason, FailureKind>>;
 
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals, request } = event;

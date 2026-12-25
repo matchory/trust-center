@@ -11,7 +11,7 @@ import {
 	ndaTemplateVersion,
 	requester
 } from '../db/schema';
-import { withholdMeta } from '../audit/meta-keys';
+import { withholdMeta, type AuditAction } from '../audit/meta-keys';
 import type { AuditEventRow } from '../audit';
 import { localizePath, pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
@@ -332,7 +332,7 @@ const ENRICHERS: Record<string, Enricher> = {
 	'document.expired': enrichExpiry('expired', documentPath),
 	'certification.expiring': enrichExpiry('expires', certificationPath),
 	'certification.expired': enrichExpiry('expired', certificationPath)
-};
+} satisfies Partial<Record<AuditAction, Enricher>>;
 
 function summaryFor(action: string, company?: string): string {
 	const words = action.replace(/[._]/g, ' ');
