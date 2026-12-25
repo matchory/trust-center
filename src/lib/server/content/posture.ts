@@ -8,7 +8,7 @@ import {
 } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
-import { publishedDocument } from './documents';
+import { pickPublicFile, publishedDocument } from './documents';
 import { lastPosition, writeOrder } from './positions';
 import {
 	document,
@@ -117,18 +117,16 @@ function resolveLink(
 		const file =
 			target.tier !== 'public'
 				? null
-				: pickTranslation(
-						files
-							.filter((item) => item.documentId === target.id)
-							.map((item) => ({ locale: item.locale, value: item.fileId })),
-						opts.locale,
-						opts.defaultLocale
+				: pickPublicFile(
+						files.filter((item) => item.documentId === target.id),
+						opts
 					);
 
 		return {
 			kind: 'document',
 			documentId: target.id,
-			fileId: file?.value ?? null,
+			fileId: file?.value.fileId ?? null,
+			fileFallbackLocale: file?.isFallback ? file.locale : null,
 			tier: target.tier as DocumentTier
 		};
 	}

@@ -129,6 +129,7 @@ async function accessOf(requesterId: string) {
 async function seedFile(
 	input: {
 		filename?: string;
+		locale?: string;
 		position?: number;
 		tier?: 'public' | 'request' | 'nda';
 		status?: 'draft' | 'published';
@@ -164,7 +165,7 @@ async function seedFile(
 		.insert(documentFile)
 		.values({
 			documentId: doc!.id,
-			locale: 'de',
+			locale: input.locale ?? 'de',
 			version: 1,
 			storageKey,
 			sha256: stored.sha256,
@@ -713,6 +714,18 @@ describe('GET /access/documents/all', () => {
 		expect(Object.keys(await unzip(body))).toHaveLength(2);
 	});
 
+	it('packs a file that exists only in another language too', async () => {
+		const holder = await seedHolder();
+		const own = await seedFile({ filename: 'eigene.pdf' });
+		const other = await seedFile({ filename: 'other.pdf', locale: 'en' });
+		await grant(holder, [own.documentId, other.documentId]);
+
+		const response = await get(holder);
+		const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+		expect(Object.keys(entries).sort()).toEqual(['eigene.pdf', 'other.pdf']);
+		expect(await downloadEvents([own.fileId, other.fileId])).toHaveLength(2);
+	});
+
 	it('answers 404 without a session', async () => {
 		await expect(get(null)).rejects.toMatchObject({ status: 404 });
 	});
@@ -980,11 +993,15 @@ describe('POST /documents/pack', () => {
 		packListing.categories = null;
 	});
 
-	async function listedFile(filename: string, tier: 'public' | 'request' = 'public') {
+	async function listedFile(
+		filename: string,
+		tier: 'public' | 'request' = 'public',
+		locale = 'de'
+	) {
 		const { document, documentCategoryTranslation, documentTranslation } =
 			await import('../../src/lib/server/db/schema');
 		const handle = await db();
-		const file = await seedFile({ tier, filename });
+		const file = await seedFile({ tier, filename, locale });
 		const [row] = await handle
 			.select({ categoryId: document.categoryId })
 			.from(document)
@@ -1046,6 +1063,13 @@ describe('POST /documents/pack', () => {
 
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(2);
 		expect(await downloadEvents([gated.fileId])).toHaveLength(0);
+	});
+
+	it('holds a file that exists only in another enabled language', async () => {
+		const { fileId } = await listedFile(`pack-${randomUUID()}.pdf`, 'public', 'en');
+
+		await (await get()).arrayBuffer();
+		expect(await downloadEvents([fileId])).toHaveLength(1);
 	});
 
 	// The list never loads a gated file, so only a hand-made row reaches the function's own tier check.

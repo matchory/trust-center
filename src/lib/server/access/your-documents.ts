@@ -1,20 +1,61 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { pickInAnyLanguage } from '../../i18n/locale';
+import { groupByKey } from '../collections';
 import { documentUpdatedAt } from '../content/documents';
 import { document, documentFile, documentTranslation } from '../db/schema';
+import { getConfig } from '../config';
 import type { Db } from '../db';
 import type { ResolvedAccess } from './resolve';
 
-export interface GrantedDocument {
+export interface HeldBackDocument {
 	documentId: string;
 	slug: string;
 	title: string;
 	summary: string | null;
-	fileId: string | null;
-	filename: string | null;
-	sizeBytes: number | null;
-	version: number | null;
-	validUntil: Date | null;
+	/** Set when the texts are not in the reader's language. */
+	titleFallbackLocale: string | null;
 	updatedAt: Date;
+}
+
+export interface GrantedDocument extends HeldBackDocument {
+	fileId: string | null;
+	sizeBytes: number | null;
+	/** Set when the file is not in the reader's language. */
+	fileFallbackLocale: string | null;
+}
+
+async function listedDocuments(
+	db: Db,
+	ids: readonly string[],
+	locale: string
+): Promise<HeldBackDocument[]> {
+	const [rows, translations] = await Promise.all([
+		db
+			.select({ documentId: document.id, slug: document.slug, updatedAt: documentUpdatedAt })
+			.from(document)
+			.where(inArray(document.id, [...ids]))
+			.orderBy(asc(document.position), asc(document.slug)),
+		db
+			.select()
+			.from(documentTranslation)
+			.where(inArray(documentTranslation.documentId, [...ids]))
+			.orderBy(asc(documentTranslation.locale))
+	]);
+	const byDocument = groupByKey(translations, (row) => row.documentId);
+
+	return rows.map((row) => {
+		const picked = pickInAnyLanguage(
+			byDocument.get(row.documentId) ?? [],
+			locale,
+			getConfig().defaultLocale
+		);
+		return {
+			...row,
+			title: picked?.value.title ?? row.slug,
+			summary: picked?.value.summary ?? null,
+			titleFallbackLocale: picked?.isFallback ? picked.locale : null
+		};
+	});
 }
 
 export async function grantedDocumentList(
@@ -25,42 +66,21 @@ export async function grantedDocumentList(
 	const granted = access.documents.open;
 	if (granted.length === 0) return { documents: [], expiresAt: null, endsTogether: true };
 
-	const rows = await db
-		.select({
-			documentId: document.id,
-			slug: document.slug,
-			title: documentTranslation.title,
-			summary: documentTranslation.summary,
-			fileId: documentFile.id,
-			filename: documentFile.filename,
-			sizeBytes: documentFile.sizeBytes,
-			version: documentFile.version,
-			validUntil: documentFile.validUntil,
-			updatedAt: documentUpdatedAt
-		})
-		.from(document)
-		.leftJoin(
-			documentTranslation,
-			and(
-				eq(documentTranslation.documentId, document.id),
-				eq(documentTranslation.locale, options.locale)
-			)
-		)
-		.leftJoin(
-			documentFile,
-			and(
-				eq(documentFile.documentId, document.id),
-				eq(documentFile.locale, options.locale),
-				eq(documentFile.isCurrent, true)
-			)
-		)
-		.where(
-			inArray(
-				document.id,
-				granted.map((row) => row.documentId)
-			)
-		)
-		.orderBy(document.position);
+	const ids = granted.map((row) => row.documentId);
+	const [listed, files] = await Promise.all([
+		listedDocuments(db, ids, options.locale),
+		db
+			.select({
+				documentId: documentFile.documentId,
+				id: documentFile.id,
+				locale: documentFile.locale,
+				sizeBytes: documentFile.sizeBytes
+			})
+			.from(documentFile)
+			.where(and(inArray(documentFile.documentId, ids), eq(documentFile.isCurrent, true)))
+			.orderBy(asc(documentFile.locale))
+	]);
+	const filesByDocument = groupByKey(files, (row) => row.documentId);
 
 	const soonest = new Date(Math.min(...granted.map((row) => row.expiresAt.getTime())));
 	// By UTC day, as the page prints it: grants approved minutes apart end together.
@@ -69,20 +89,24 @@ export async function grantedDocumentList(
 	return {
 		expiresAt: soonest,
 		endsTogether: granted.every((row) => day(row.expiresAt) === day(soonest)),
-		documents: rows.map((row) => ({ ...row, title: row.title ?? row.slug }))
+		documents: listed.map((row) => {
+			const file = pickInAnyLanguage(
+				filesByDocument.get(row.documentId) ?? [],
+				options.locale,
+				getConfig().defaultLocale
+			);
+			return {
+				...row,
+				fileId: file?.value.id ?? null,
+				sizeBytes: file?.value.sizeBytes ?? null,
+				fileFallbackLocale: file?.isFallback ? file.locale : null
+			};
+		})
 	};
 }
 
 export function readyFileIds(documents: readonly GrantedDocument[]): string[] {
 	return documents.flatMap((row) => (row.fileId ? [row.fileId] : []));
-}
-
-export interface HeldBackDocument {
-	documentId: string;
-	slug: string;
-	title: string;
-	summary: string | null;
-	updatedAt: Date;
 }
 
 export async function heldBackDocumentList(
@@ -94,26 +118,7 @@ export async function heldBackDocumentList(
 	const ids = [...held.waiting, ...held.unavailable];
 	if (ids.length === 0) return { waiting: [], unavailable: [] };
 
-	const rows = await db
-		.select({
-			documentId: document.id,
-			slug: document.slug,
-			title: documentTranslation.title,
-			summary: documentTranslation.summary,
-			updatedAt: documentUpdatedAt
-		})
-		.from(document)
-		.leftJoin(
-			documentTranslation,
-			and(
-				eq(documentTranslation.documentId, document.id),
-				eq(documentTranslation.locale, options.locale)
-			)
-		)
-		.where(inArray(document.id, ids))
-		.orderBy(document.position);
-
-	const listed = rows.map((row) => ({ ...row, title: row.title ?? row.slug }));
+	const listed = await listedDocuments(db, ids, options.locale);
 	const waiting = new Set(held.waiting);
 	return {
 		waiting: listed.filter((row) => waiting.has(row.documentId)),

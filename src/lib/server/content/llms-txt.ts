@@ -89,6 +89,9 @@ const labelled = (label: string, value: string) => sentence(`${label}: ${value}`
 const onlyIn = (isFallback: boolean, locale: string) =>
 	isFallback && m.content_fallback_notice({ language: endonym(locale) });
 
+const fileOnlyIn = (fallbackLocale: string | null) =>
+	fallbackLocale !== null && onlyIn(true, fallbackLocale);
+
 /** In the heading, as on the pages: a line below it would speak for the whole group. */
 const groupHeading = (name: string, isFallback: boolean, locale: string) => {
 	const notice = onlyIn(isFallback, locale);
@@ -146,7 +149,8 @@ export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string
 				row.issuer && m.portal_home_stand_audited({ issuer: row.issuer }),
 				row.validUntil && m.portal_home_stand_valid_until({ date: day(row.validUntil) }),
 				row.certificateFileId !== null &&
-					link(m.certifications_certificate(), `/api/documents/${row.certificateFileId}`)
+					link(m.certifications_certificate(), `/api/documents/${row.certificateFileId}`),
+				fileOnlyIn(row.certificateFallbackLocale)
 			)
 		);
 
@@ -159,7 +163,8 @@ export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string
 				onlyIn(row.isTranslationFallback, row.translationLocale),
 				row.status === 'current' && sentence(m.documents_status_current()),
 				row.status === 'on_request' && sentence(tierLabel('request', 'list')),
-				target && link(target.text, target.href)
+				target && link(target.text, target.href),
+				row.link?.kind === 'document' && fileOnlyIn(row.link.fileFallbackLocale)
 			)
 		);
 	};

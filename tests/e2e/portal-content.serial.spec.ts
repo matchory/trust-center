@@ -246,7 +246,11 @@ test.describe('documents page', () => {
 		await expect(publicRow.locator('time').filter({ visible: true })).toHaveText(
 			/^\d{2}\.\d{2}\.\d{4}$/
 		);
-		await expect(publicRow.getByRole('link')).toHaveCount(0);
+		await expect(publicRow.getByRole('link')).toHaveAttribute(
+			'href',
+			`/api/documents/${seed!.documents.public.fileId}`
+		);
+		await expect(publicRow.getByTestId('fallback-notice')).toBeVisible();
 		await expect(
 			page
 				.getByTestId(`document-${seed!.documents.request.slug}`)
@@ -363,7 +367,7 @@ test.describe('security controls page', () => {
 test.describe('documents page, narrow', () => {
 	test.use({ viewport: { width: 390, height: 844 } });
 
-	test('the narrow copy carries the validity text, a dated update and no empty action', async ({
+	test('the narrow copy carries the validity text, a dated update and the action', async ({
 		page
 	}) => {
 		const { public: open, request } = seed!.documents;
@@ -386,8 +390,9 @@ test.describe('documents page, narrow', () => {
 			await expect(page.getByTestId(`narrow-action-${request.slug}`)).toBeVisible();
 
 			await page.goto('/de/documents');
-			await expect(page.getByTestId(`document-${open.slug}`)).toBeVisible();
-			await expect(page.getByTestId(`narrow-action-${open.slug}`)).toHaveCount(0);
+			await expect(
+				page.getByTestId(`narrow-action-${open.slug}`).getByRole('link')
+			).toHaveAttribute('href', `/api/documents/${open.fileId}`);
 		} finally {
 			await db
 				.update(documentFile)

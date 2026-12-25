@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -17,6 +18,7 @@ import {
 } from '../../src/lib/server/content/certifications';
 import {
 	createCategory,
+	addDocumentFile,
 	createDocument,
 	updateDocument
 } from '../../src/lib/server/content/documents';
@@ -44,11 +46,13 @@ import {
 	updateSubprocessor
 } from '../../src/lib/server/content/subprocessors';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
+import { useTestConfig } from '../helpers/config';
 
 let db: Db;
 let close: () => Promise<void>;
 
 beforeAll(() => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -120,6 +124,42 @@ describe('certifications', () => {
 			(await listPublicCertifications(db, { locale: 'de', defaultLocale: 'de' }))[0]
 				?.certificateFileId
 		).toBeNull();
+	});
+});
+
+it('links a certificate that exists only in another language', async () => {
+	const suffix = randomUUID().slice(0, 8);
+	const categoryId = await createCategory(db, { slug: `certs-${suffix}`, position: 0 });
+	const documentId = await createDocument(db, { slug: `cert-${suffix}`, categoryId });
+	await updateDocument(db, documentId, { status: 'published' });
+	const fileId = await addDocumentFile(db, {
+		documentId,
+		locale: 'en',
+		storageKey: `certs/${suffix}`,
+		sha256: 'a'.repeat(64),
+		sizeBytes: 1,
+		filename: 'certificate.pdf',
+		contentType: 'application/pdf',
+		validFrom: null,
+		validUntil: null,
+		uploadedByStaffId: null
+	});
+	const slug = `soc-${suffix}`;
+	const id = await createCertification(db, {
+		slug,
+		framework: 'SOC 2',
+		issuer: 'X',
+		validFrom: null,
+		validUntil: null,
+		certificateDocumentId: documentId
+	});
+	await setCertificationTranslation(db, id, 'de', { scope: 'x' });
+	await updateCertification(db, id, { published: true });
+
+	const listed = await listPublicCertifications(db, { locale: 'de', defaultLocale: 'de' });
+	expect(listed.find((item) => item.slug === slug)).toMatchObject({
+		certificateFileId: fileId,
+		certificateFallbackLocale: 'en'
 	});
 });
 
