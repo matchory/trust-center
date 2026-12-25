@@ -314,7 +314,7 @@ describe('document operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending!.description).toBe(
-			`Move the published document ${live.slug} from the nda tier to request; its access groups: none`
+			`Move the published document ${live.slug} from the nda tier to request; its document groups: none`
 		);
 		expect((await get(agent, created.id)).tier).toBe('nda');
 	});
@@ -348,7 +348,7 @@ describe('document operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending).toEqual({
-			description: `Change the access groups of the published document ${live.slug} from “Customers” to “Anwälte”, “Customers”`,
+			description: `Change the document groups of the published document ${live.slug} from “Customers” to “Anwälte”, “Customers”`,
 			descriptions: {
 				de: `Veröffentlichtes Dokument ${live.slug}: Dokumentgruppen von „Kunden“ auf „Anwälte“, „Kunden“ ändern`
 			}
@@ -402,13 +402,13 @@ describe('document operations', () => {
 			[
 				'request',
 				[a, b],
-				'%s in the request tier; its access groups: “Anwälte”, “Customers”',
+				'%s in the request tier; its document groups: “Anwälte”, “Customers”',
 				'%s in der Zugangsstufe „Auf Anfrage“ veröffentlichen; Dokumentgruppen: „Anwälte“, „Kunden“'
 			],
 			[
 				'nda',
 				[],
-				'%s in the nda tier; its access groups: none',
+				'%s in the nda tier; its document groups: none',
 				'%s in der Zugangsstufe „NDA erforderlich“ veröffentlichen; Dokumentgruppen: keine'
 			]
 		] as const;
@@ -446,7 +446,7 @@ describe('document operations', () => {
 		expect(
 			await pendingOf(run('documents.update', agent, updateInput(grouped, { tier: 'request' })))
 		).toMatchObject({
-			description: `Take the published document ${live.slug} out of the public tier, to request; its access groups: “Customers”`
+			description: `Take the published document ${live.slug} out of the public tier, to request; its document groups: “Customers”`
 		});
 	});
 
@@ -874,7 +874,7 @@ describe('a document is named by its title', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending?.description).toBe(
-			`Publish the document “${name}” in the request tier; its access groups: none`
+			`Publish the document “${name}” in the request tier; its document groups: none`
 		);
 	});
 
