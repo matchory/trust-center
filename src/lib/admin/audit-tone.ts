@@ -45,6 +45,7 @@ export const AUDIT_VERB_TONE = {
 	rejected: 'danger',
 	retired: 'danger',
 	credential_revoked: 'danger',
+	deactivation_unmatched: 'warn',
 	token_revoked: 'danger',
 	retracted: 'danger',
 	revoked: 'danger',

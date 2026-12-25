@@ -108,6 +108,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	'scim_secret.created': [],
 	'scim_secret.revoked': [],
+	'scim_user.deactivation_unmatched': ['userName'],
 
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
 	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
@@ -531,7 +532,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
  */
 export const WITHHELD_META_KEYS: Record<string, readonly string[]> = {
 	'staff.login.denied': ['oidcSub', 'email', 'groups'],
-	'staff.login_failed': ['errorDescription']
+	'staff.login_failed': ['errorDescription'],
+	'scim_user.deactivation_unmatched': ['userName']
 };
 
 /**
