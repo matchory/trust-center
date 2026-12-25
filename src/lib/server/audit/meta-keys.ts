@@ -55,6 +55,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'access_grant.revoked': [],
 	'access_grant.agreement_waived': ['templateId'],
 	'access_grant.activated': ['termDays', 'reason', 'templateIds'],
+	'access_grant.closed': ['reason'],
 	// No keys: the address that asked is personal data.
 	'requester.sign_in_requested': [],
 	'requester.signed_in': [],
@@ -105,6 +106,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'service_principal.token_issued': ['scopes'],
 	'service_principal.token_revoked': [],
 	'service_principal.access_token_refused': ['reason'],
+
+	'mail.resent': ['template'],
 
 	'scim_secret.created': [],
 	'scim_secret.revoked': [],

@@ -551,6 +551,35 @@ describe('enrichEvent', () => {
 		expect(await verified('access_grant.revoked')).toBe(true);
 	});
 
+	it('says that an approval lapsed when nobody accepted its agreement', async () => {
+		const requesterId = await insertRequester();
+		const [grant] = await db
+			.insert(accessGrant)
+			.values({
+				requesterId,
+				termDays: 30,
+				expiresAt: null,
+				acceptanceDueAt: new Date(Date.now() - 86_400_000),
+				closedAt: new Date()
+			})
+			.returning({ id: accessGrant.id });
+		await recordEvent(db, {
+			action: 'access_grant.closed',
+			actor: { type: 'system', id: null },
+			subjectType: 'access_grant',
+			subjectId: grant!.id,
+			meta: { reason: 'agreement_not_accepted' }
+		});
+
+		expect(await enrichEvent(db, await newestEvent('access_grant.closed'), CONTEXT)).toMatchObject({
+			kind: 'model',
+			model: {
+				summary: 'The approval of access for Acme GmbH lapsed before it began',
+				data: { grantId: grant!.id, reason: 'agreement_not_accepted' }
+			}
+		});
+	});
+
 	it('does not say access ended when a revoked grant’s term never began', async () => {
 		const requesterId = await insertRequester({ name: 'Lior Kaplan' });
 		const [grant] = await db

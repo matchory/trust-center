@@ -10,6 +10,7 @@ export const NOTIFICATION_TOPICS = {
 		'access_grant.invited',
 		'access_grant.activated',
 		'access_grant.revoked',
+		'access_grant.closed',
 		'access_grant.agreement_waived'
 	],
 	agreements: ['nda_acceptance.recorded'],
