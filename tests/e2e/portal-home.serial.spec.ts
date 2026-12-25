@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { UPDATE_KINDS } from '../../src/lib/content-types';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	certification,
+	controlGroupTranslation,
 	document as documentTable,
 	documentTranslation,
 	outboundEmail,
@@ -145,6 +146,24 @@ test.describe('default theme', () => {
 			);
 			await expect(row.getByTestId('fallback-notice')).toHaveCount(notices);
 			await expect(certificate.getByTestId('fallback-notice')).toHaveCount(notices);
+		}
+	});
+
+	test('says when a control group is named only in another language', async ({ page }) => {
+		const { id, slug } = seed!.controlGroups[0]!;
+		const [english] = await db
+			.delete(controlGroupTranslation)
+			.where(and(eq(controlGroupTranslation.groupId, id), eq(controlGroupTranslation.locale, 'en')))
+			.returning();
+		try {
+			await page.goto('/en');
+			const row = page.getByRole('listitem').filter({
+				has: page.getByTestId(`home-control-group-${slug}`)
+			});
+			await expect(row.getByTestId('fallback-notice')).toHaveText('Only available in German.');
+			await expect(row.getByRole('link')).toHaveAttribute('lang', 'de');
+		} finally {
+			await db.insert(controlGroupTranslation).values(english!);
 		}
 	});
 

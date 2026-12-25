@@ -46,6 +46,8 @@ export const load: PageServerLoad = async ({ locals, parent, setHeaders }) => {
 		id: group.id,
 		slug: group.slug,
 		name: group.name,
+		nameLocale: group.nameLocale,
+		isNameFallback: group.isNameFallback,
 		description: group.description,
 		inPlace: group.inPlace,
 		shown: group.controls.length

@@ -78,7 +78,11 @@
 						{#if item.evidence.length > 0}
 							<span class="mt-1.5 block p-small min-[900px]:hidden">
 								{#each item.evidence as evidence (evidence.id)}
-									<a href="{documentsPath}#document-{evidence.slug}" class="p-link block">
+									<a
+										href="{documentsPath}#document-{evidence.slug}"
+										lang={evidence.titleFallbackLocale}
+										class="p-link block"
+									>
 										{evidence.title}
 									</a>
 								{/each}
@@ -93,7 +97,11 @@
 					{#if group.hasEvidence}
 						<td class={EVIDENCE}>
 							{#each item.evidence as evidence (evidence.id)}
-								<a href="{documentsPath}#document-{evidence.slug}" class="p-link block">
+								<a
+									href="{documentsPath}#document-{evidence.slug}"
+									lang={evidence.titleFallbackLocale}
+									class="p-link block"
+								>
 									{evidence.title}
 								</a>
 							{:else}

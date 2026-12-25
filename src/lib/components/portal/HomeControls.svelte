@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FallbackNotice from '#lib/components/portal/FallbackNotice.svelte';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -10,6 +11,8 @@
 			id: string;
 			slug: string;
 			name: string;
+			nameLocale: string;
+			isNameFallback: boolean;
 			description: string | null;
 			inPlace: number;
 			shown: number;
@@ -31,17 +34,20 @@
 	<!-- role="list": Safari drops the semantics of a list without a list style. -->
 	<ul role="list" class="border-t border-line">
 		{#each groups as group (group.id)}
+			{@const lang = group.isNameFallback ? group.nameLocale : undefined}
 			<li class="flex items-start gap-4 border-b border-line py-4">
 				<div class="min-w-0 flex-1">
 					<a
 						href="{localizePath('/controls', locale)}#group-{group.slug}"
+						{lang}
 						data-testid="home-control-group-{group.slug}"
 						class="p-link block wrap-anywhere"
 					>
 						{group.name}
 					</a>
+					{#if group.isNameFallback}<FallbackNotice locale={group.nameLocale} />{/if}
 					{#if group.description}
-						<span class="block p-small text-ink-muted">{group.description}</span>
+						<span {lang} class="block p-small text-ink-muted">{group.description}</span>
 					{/if}
 				</div>
 				<span class="p-small whitespace-nowrap text-ink-muted tabular">
