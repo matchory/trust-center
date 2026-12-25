@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Search from '@lucide/svelte/icons/search';
-	import { onMount } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { PORTAL_INPUT_CLASS } from './styles';
 
@@ -20,8 +20,6 @@
 	const id = $props.id();
 
 	let input = $state<HTMLInputElement>();
-	let hydrated = $state(false);
-	onMount(() => (hydrated = true));
 
 	function focusOnSlash(event: KeyboardEvent) {
 		if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -58,11 +56,11 @@
 				maxlength="200"
 				enterkeyhint="search"
 				autocomplete="off"
-				aria-keyshortcuts={hydrated ? '/' : undefined}
+				aria-keyshortcuts={hydration.done ? '/' : undefined}
 				data-testid="search-input"
 				class="{PORTAL_INPUT_CLASS} pr-10 pl-10"
 			/>
-			{#if hydrated}
+			{#if hydration.done}
 				<kbd
 					aria-hidden="true"
 					data-testid="search-shortcut"

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { ChartState } from 'layerchart';
-	import { BarChart, Text } from 'layerchart/svg';
 	import { formatCount } from '#lib/format.ts';
 	import ChartFrame from './ChartFrame.svelte';
 	import type { Mark } from './MarkKeys.svelte';
@@ -70,58 +69,60 @@
 	bind:width
 	height={rows.length * band}
 >
-	<BarChart
-		bind:context
-		tooltipContext={{
-			onclick: (_, detail) => {
-				const row = rows.find((entry) => entry.key === detail.data.key);
-				if (row) onpick?.(row);
-			}
-		}}
-		data={rows as Row[]}
-		y="key"
-		orientation="horizontal"
-		series={[{ key: 'value', label, color: TONES.accent.color }]}
-		bandPadding={0}
-		padding={0}
-		axis={false}
-		grid={false}
-		rule={false}
-		props={{
-			bars: {
-				radius: 4,
-				rounded: 'all',
-				strokeWidth: 0,
-				insets: { top: NAME, bottom: band - NAME - BAR }
-			},
-			tooltip: {
-				header: { format: (key: string) => rows.find((row) => row.key === key)?.label ?? key },
-				item: { format: count }
-			}
-		}}
-	>
-		{#snippet aboveMarks({ context })}
-			{#each rows as row (row.key)}
-				{@const top = context.yScale(row.key) ?? 0}
-				{#if row.note}
-					<Text x={12} y={top - 12} value={row.note} class="fill-ink-muted text-sm" />
-				{/if}
-				<Text
-					x={0}
-					y={top + 14}
-					value={row.label}
-					truncate={{ maxWidth: Math.max(0, width - 64) }}
-					class="fill-ink text-sm"
-				/>
-				<Text
-					x={width}
-					y={top + 14}
-					value={count(row.value)}
-					textAnchor="end"
-					class="fill-ink tabular {strong ? 'text-lg' : 'text-sm'}"
-				/>
-			{/each}
-		{/snippet}
-	</BarChart>
+	{#snippet children({ BarChart, Text })}
+		<BarChart
+			bind:context
+			tooltipContext={{
+				onclick: (_, detail) => {
+					const row = rows.find((entry) => entry.key === detail.data.key);
+					if (row) onpick?.(row);
+				}
+			}}
+			data={rows as Row[]}
+			y="key"
+			orientation="horizontal"
+			series={[{ key: 'value', label, color: TONES.accent.color }]}
+			bandPadding={0}
+			padding={0}
+			axis={false}
+			grid={false}
+			rule={false}
+			props={{
+				bars: {
+					radius: 4,
+					rounded: 'all',
+					strokeWidth: 0,
+					insets: { top: NAME, bottom: band - NAME - BAR }
+				},
+				tooltip: {
+					header: { format: (key: string) => rows.find((row) => row.key === key)?.label ?? key },
+					item: { format: count }
+				}
+			}}
+		>
+			{#snippet aboveMarks({ context })}
+				{#each rows as row (row.key)}
+					{@const top = context.yScale(row.key) ?? 0}
+					{#if row.note}
+						<Text x={12} y={top - 12} value={row.note} class="fill-ink-muted text-sm" />
+					{/if}
+					<Text
+						x={0}
+						y={top + 14}
+						value={row.label}
+						truncate={{ maxWidth: Math.max(0, width - 64) }}
+						class="fill-ink text-sm"
+					/>
+					<Text
+						x={width}
+						y={top + 14}
+						value={count(row.value)}
+						textAnchor="end"
+						class="fill-ink tabular {strong ? 'text-lg' : 'text-sm'}"
+					/>
+				{/each}
+			{/snippet}
+		</BarChart>
+	{/snippet}
 </ChartFrame>
 <ValueTable {rows} {locale} {label} />

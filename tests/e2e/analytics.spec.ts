@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { expectAccessible } from '../helpers/a11y';
@@ -363,6 +364,68 @@ test('a chart also gives its figures as text', async ({ page }) => {
 	await gotoAdmin(page, '/en/admin/insights?tier=nda');
 	await expect(funnel.getByRole('row')).toHaveCount(3);
 	await expect(funnel.getByRole('row', { name: /^Email confirmed/ })).toHaveCount(0);
+});
+
+test.describe('the chart library', () => {
+	const chunk = () => {
+		const manifest = JSON.parse(
+			readFileSync('.svelte-kit/output/client/.vite/manifest.json', 'utf8')
+		) as Record<string, { file: string }>;
+		return manifest['src/lib/components/charts/layerchart.ts']!.file;
+	};
+
+	for (const path of ['/en/admin', '/en/admin/insights', '/en/admin/audit']) {
+		test(`${path} fetches it after hydration, and nothing moves when it arrives`, async ({
+			page
+		}) => {
+			await signInAsAdmin(page);
+
+			let arrive = () => {};
+			const held = new Promise<void>((resolve) => (arrive = resolve));
+			await page.route(`**/${chunk()}`, async (route) => {
+				await held;
+				await route.continue();
+			});
+			const response = await gotoAdmin(page, path);
+			expect(await response!.text()).not.toContain(chunk());
+			expect(response!.headers()['link'] ?? '').not.toContain(chunk());
+
+			const chart = page.getByTestId(
+				path.endsWith('audit') ? 'audit-frequency' : 'activity-requests'
+			);
+			await expect(chart.getByTestId('chart-placeholder')).toBeVisible();
+			const before = await chart.boundingBox();
+
+			arrive();
+			await expect(chart.locator('.lc-axis').first()).toBeVisible();
+			await expect(chart.getByTestId('chart-placeholder')).toHaveCount(0);
+			expect(await chart.boundingBox()).toEqual(before);
+			await expect(chart.locator('[data-mark]').first()).toBeAttached();
+		});
+	}
+
+	test('charts that cannot load say so, and the page works without them', async ({ page }) => {
+		await signInAsApprover(page);
+		await page.route(`**/${chunk()}`, (route) => route.abort());
+		await gotoAdmin(page, '/en/admin/insights?window=7');
+
+		const view = page.getByTestId('view-requests');
+		const failed = view.getByTestId('chart-failed');
+		await expect(failed).toContainText('The chart could not be loaded.');
+		await expect(view.getByTestId('activity-requests').getByRole('img')).toHaveCount(0);
+		await expectAccessible(page);
+
+		await view.getByTestId('view-requests-toggle').click();
+		await expect(view.getByTestId('view-requests-table').locator('tbody tr')).toHaveCount(8);
+		const href = await view.getByTestId('view-requests-csv').getAttribute('href');
+		expect((await page.request.get(href!)).status()).toBe(200);
+		await view.getByTestId('view-requests-toggle').click();
+
+		await page.unroute(`**/${chunk()}`);
+		await failed.getByRole('button', { name: 'Reload page' }).click();
+		await expect(view.locator('.lc-axis').first()).toBeVisible();
+		await expect(page.getByTestId('chart-failed')).toHaveCount(0);
+	});
 });
 
 test.describe('east of UTC', () => {

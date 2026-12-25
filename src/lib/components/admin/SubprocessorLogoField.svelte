@@ -12,6 +12,7 @@
 	import FileDropzone from '#lib/components/ui/FileDropzone.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import VendorLogo from '#lib/components/VendorLogo.svelte';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** The save bar does not read files: `logoChange` tells it, and the server, of a staged logo. */
@@ -50,7 +51,6 @@
 		'idle' | 'busy' | 'not-found' | 'domain' | 'rate-limited' | 'failed' | 'file-refused'
 	>('idle');
 	let looked = $state<string | null>(null);
-	let interactive = $state(false);
 	let domainInput: HTMLInputElement;
 	let fileInput: HTMLInputElement;
 	let changeInput: HTMLInputElement;
@@ -58,7 +58,6 @@
 
 	// The first effect, so that a file chosen before hydration is not cleared by the next.
 	onMount(() => {
-		interactive = true;
 		if (fileInput.files?.length) picked();
 	});
 
@@ -232,7 +231,7 @@
 			invalid={form?.field === 'domain'}
 			onchange={settle}
 		/>
-		{#if interactive}
+		{#if hydration.done}
 			<Button
 				type="button"
 				variant="secondary"

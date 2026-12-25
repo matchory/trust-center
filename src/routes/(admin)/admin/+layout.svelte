@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
 	import { announcer } from '#lib/admin/announcer.svelte.ts';
 	import {
 		ADMIN_SECTIONS,
@@ -16,6 +15,7 @@
 	import Menu from '@lucide/svelte/icons/menu';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import X from '@lucide/svelte/icons/x';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { staffRoleLabel } from '#lib/admin/words.ts';
@@ -44,12 +44,7 @@
 	 */
 	let drawer = $state<Drawer>();
 	let drawerOpen = $state(false);
-	let hydrated = $state(false);
 	const closeDrawer = () => drawer?.close();
-
-	onMount(() => {
-		hydrated = true;
-	});
 
 	// A redirecting action announces after its navigation, so this does not clear its outcome.
 	afterNavigate(announcer.clear);
@@ -107,7 +102,7 @@
 {#snippet menu()}
 	{@const menuClass =
 		'grid size-8 shrink-0 place-items-center rounded-lg text-ink hover:bg-panel-muted lg:hidden'}
-	{#if hydrated}
+	{#if hydration.done}
 		<button
 			type="button"
 			data-testid="admin-menu"

@@ -221,6 +221,10 @@
 		color: var(--ui-ink);
 	}
 
+	:root:has(dialog[data-lock-scroll]:modal) {
+		overflow: hidden;
+	}
+
 	/* Stands in for the inline style vite.config.ts strips: the CSP refuses it. */
 	#svelte-announcer {
 		position: absolute;

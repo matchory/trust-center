@@ -256,7 +256,8 @@ interface DecodeStage {
 	decode(): Uint8Array;
 }
 
-const DECODE_CHUNK = 64 * 1024;
+/** The least pdf-lib gives a stream: asking for more would count a small one as more than it takes. */
+const DECODE_CHUNK = 512;
 
 /** Checked before a buffer grows: one deflate block can inflate without limit in a single step. */
 function guardedDecoder(stream: PDFRawStream, budget: number) {

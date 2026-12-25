@@ -1,23 +1,17 @@
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
-import { assertPdfInflationWithinBounds } from '../pdf/inflation';
 
 export const THUMBNAIL_TYPE = 'image/webp';
 const DRAW_MS = 5_000;
 
 let previous: Promise<unknown> = Promise.resolve();
 
-/** The first page as an image, or null for a file that cannot be drawn in time or within bounds. */
-export async function renderPdfThumbnail(
-	bytes: Uint8Array,
-	maxInflatedBytes: number
-): Promise<Uint8Array | null> {
+/**
+ * The first page as an image, or null for a file that cannot be drawn in time. Only for a file that
+ * `checkPdfUpload` found drawable: pdfjs inflates without a limit.
+ */
+export function renderPdfThumbnail(bytes: Uint8Array): Promise<Uint8Array | null> {
 	const deadline = AbortSignal.timeout(DRAW_MS);
-	try {
-		await assertPdfInflationWithinBounds(bytes, maxInflatedBytes, 'draws');
-	} catch {
-		return null;
-	}
 	// One at a time: a drawing may take a gigabyte before its deadline.
 	const drawn = previous.then(() => draw(bytes, deadline)).catch(() => null);
 	previous = drawn;

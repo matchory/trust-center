@@ -5,7 +5,7 @@
 	let {
 		tinted = false,
 		labelledby,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: {
@@ -18,7 +18,7 @@
 <section
 	{...rest}
 	aria-labelledby={labelledby}
-	class="py-14{tinted ? ' p-band-tinted' : ''}{className ? ` ${className}` : ''}"
+	class={['py-14', tinted && 'p-band-tinted', className]}
 >
 	{@render children()}
 </section>

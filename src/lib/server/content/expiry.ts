@@ -1,5 +1,6 @@
 import { and, eq, inArray, lte } from 'drizzle-orm';
 import { EXPIRING_SOON_DAYS, fileValidity } from '../../format';
+import type { AppPath } from '../../page-path';
 import type { Db } from '../db';
 import { publishedCertification } from './certifications';
 import { publishedDocument } from './documents';
@@ -27,7 +28,7 @@ export interface ExpiringItem {
 	owner: { id: string; name: string } | null;
 }
 
-export const expiringItemPath = (item: Pick<ExpiringItem, 'subjectType' | 'itemId'>) =>
+export const expiringItemPath = (item: Pick<ExpiringItem, 'subjectType' | 'itemId'>): AppPath =>
 	`/admin/${item.subjectType === 'certification' ? 'certifications' : 'documents'}/${item.itemId}`;
 
 /** What visitors can see that has expired or soon will, the earliest end first. */

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { ChartState } from 'layerchart';
-	import { Axis, Cell, Chart, Layer, Text, Tooltip } from 'layerchart/svg';
 	import { formatCount } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import ChartFrame from './ChartFrame.svelte';
@@ -99,52 +98,54 @@
 		onpick={onpick ? (index) => picked(slots[index]!) : null}
 		height={7 * ROW + 20}
 	>
-		<Chart
-			bind:context={chart}
-			data={slots}
-			x="hour"
-			y="weekday"
-			padding={{ top: 0, right: 32, bottom: 20, left: 36 }}
-			tooltipContext={{ mode: 'band', onclick: (_, detail) => picked(detail.data) }}
-		>
-			{#snippet children({ context })}
-				<Layer>
-					<Axis
-						placement="left"
-						rule={false}
-						tickLength={0}
-						format={(weekday: string) => dayName(Number(weekday), 'short')}
-						classes={{ tickLabel: 'fill-ink-muted text-xs' }}
-					/>
-					<Axis
-						placement="bottom"
-						rule={false}
-						tickLength={0}
-						ticks={[0, 6, 12, 18].map(hourName)}
-						classes={{ tickLabel: 'fill-ink-muted text-xs tabular' }}
-					/>
-					<Cell x="hour" y="weekday" {fill} rx={3} stroke="var(--ui-panel)" strokeWidth={2} />
-					{#each grid as row, weekday (weekday)}
-						<Text
-							x={context.width + 32}
-							y={(context.yScale(String(weekday)) ?? 0) + (context.yScale.bandwidth?.() ?? 0) / 2}
-							value={formatCount(
-								row.reduce((sum, count) => sum + count, 0),
-								locale
-							)}
-							textAnchor="end"
-							verticalAnchor="middle"
-							class="fill-ink text-xs tabular"
+		{#snippet children({ Axis, Cell, Chart, Layer, Text, Tooltip })}
+			<Chart
+				bind:context={chart}
+				data={slots}
+				x="hour"
+				y="weekday"
+				padding={{ top: 0, right: 32, bottom: 20, left: 36 }}
+				tooltipContext={{ mode: 'band', onclick: (_, detail) => picked(detail.data) }}
+			>
+				{#snippet children({ context })}
+					<Layer>
+						<Axis
+							placement="left"
+							rule={false}
+							tickLength={0}
+							format={(weekday: string) => dayName(Number(weekday), 'short')}
+							classes={{ tickLabel: 'fill-ink-muted text-xs' }}
 						/>
-					{/each}
-				</Layer>
-				<Tooltip.Root>
-					{#snippet children({ data })}
-						<Tooltip.Header>{sentence(data)}</Tooltip.Header>
-					{/snippet}
-				</Tooltip.Root>
-			{/snippet}
-		</Chart>
+						<Axis
+							placement="bottom"
+							rule={false}
+							tickLength={0}
+							ticks={[0, 6, 12, 18].map(hourName)}
+							classes={{ tickLabel: 'fill-ink-muted text-xs tabular' }}
+						/>
+						<Cell x="hour" y="weekday" {fill} rx={3} stroke="var(--ui-panel)" strokeWidth={2} />
+						{#each grid as row, weekday (weekday)}
+							<Text
+								x={context.width + 32}
+								y={(context.yScale(String(weekday)) ?? 0) + (context.yScale.bandwidth?.() ?? 0) / 2}
+								value={formatCount(
+									row.reduce((sum, count) => sum + count, 0),
+									locale
+								)}
+								textAnchor="end"
+								verticalAnchor="middle"
+								class="fill-ink text-xs tabular"
+							/>
+						{/each}
+					</Layer>
+					<Tooltip.Root>
+						{#snippet children({ data })}
+							<Tooltip.Header>{sentence(data)}</Tooltip.Header>
+						{/snippet}
+					</Tooltip.Root>
+				{/snippet}
+			</Chart>
+		{/snippet}
 	</ChartFrame>
 	<ul class="sr-only">
 		{#each slots.filter((slot) => slot.count > 0) as slot (`${slot.weekday}-${slot.hour}`)}

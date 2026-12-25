@@ -8,7 +8,7 @@
 	let {
 		tier,
 		where = 'list',
-		class: className = '',
+		class: className,
 		...rest
 	}: {
 		tier: DocumentTier;
@@ -22,11 +22,7 @@
 	};
 </script>
 
-<span
-	data-tier={tier}
-	{...rest}
-	class="{PILL_CLASS} {PILL_TONE[TONE[tier]]}{className ? ` ${className}` : ''}"
->
+<span data-tier={tier} {...rest} class={[PILL_CLASS, PILL_TONE[TONE[tier]], className]}>
 	{#if tier === 'nda'}<Lock size={13} class="shrink-0" aria-hidden="true" />{/if}
 	{tierLabel(tier, where)}
 </span>

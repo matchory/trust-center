@@ -1,7 +1,9 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { awaitCharts } from './hydration';
 
 export async function expectAccessible(page: Page): Promise<void> {
+	await awaitCharts(page);
 	// Contrast depends on the face drawn; a fallback still loading gives different results.
 	await page.evaluate(async () => {
 		await document.fonts.ready;

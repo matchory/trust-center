@@ -7,7 +7,7 @@
 		captionLang,
 		columns,
 		fixed = false,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: {
@@ -44,19 +44,20 @@
 	role="region"
 	aria-label={caption}
 	tabindex={scrolls ? 0 : undefined}
-	class="p-card p-register relative overflow-x-auto bg-panel{className ? ` ${className}` : ''}"
+	class={['p-card p-register relative overflow-x-auto bg-panel', className]}
 >
-	<table class="w-full border-collapse{fixed ? ' min-[1120px]:table-fixed' : ''}">
+	<table class={['w-full border-collapse', fixed && 'min-[1120px]:table-fixed']}>
 		<caption lang={captionLang} class="sr-only">{caption}</caption>
 		<thead>
 			<tr>
 				{#each columns as column (column.key)}
 					<th
 						scope="col"
-						class="p-th border-b border-line bg-panel-muted/60 px-5 py-3 text-ink-muted {column.align ===
-						'end'
-							? 'text-right'
-							: 'text-left'}{column.class ? ` ${column.class}` : ''}"
+						class={[
+							'p-th border-b border-line bg-panel-muted/60 px-5 py-3 text-ink-muted',
+							column.align === 'end' ? 'text-right' : 'text-left',
+							column.class
+						]}
 					>
 						{#if column.hidden}<span class="sr-only">{column.label}</span>{:else}{column.label}{/if}
 					</th>

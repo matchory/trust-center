@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
-	import { endonym, localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { endonym, localizeAnyPath, localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -24,7 +24,7 @@
 	function href(locale: string): string {
 		return gated
 			? `${localizePath('/access/switch', current)}?to=${encodeURIComponent(locale)}`
-			: `${localizePath(basePath, locale)}${page.url.search}`;
+			: `${localizeAnyPath(basePath, locale)}${page.url.search}`;
 	}
 </script>
 

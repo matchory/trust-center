@@ -11,6 +11,7 @@ import {
 	type UpdateKind
 } from '../../content-types';
 import { plainText, segmenter } from '../../markdown/plain';
+import type { AppPath } from '../../page-path';
 import type { Db } from '../db';
 import {
 	answer,
@@ -54,7 +55,7 @@ export interface SearchHit {
 	id: string;
 	title: string;
 	excerpt: string | null;
-	href: string;
+	href: AppPath;
 	tier?: DocumentTier;
 	status?: Exclude<ControlStatus, 'not_applicable'>;
 	updateKind?: UpdateKind;
@@ -154,7 +155,7 @@ interface Row extends Record<string, string | null> {
 	is_fallback: string;
 }
 
-const HREF: Record<SearchKind, (slug: string) => string> = {
+const HREF: Record<SearchKind, (slug: string) => AppPath> = {
 	document: (slug) => `/documents#document-${slug}`,
 	control: (slug) => `/controls#control-${slug}`,
 	answer: (slug) => `/faq#question-${slug}`,

@@ -26,7 +26,7 @@ import {
 } from '../../src/lib/server/content/documents';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
 import type { StorageAdapter } from '../../src/lib/server/storage';
-import { readPdfPageCount } from '../../src/lib/server/upload';
+import { checkPdfUpload } from '../../src/lib/server/upload';
 import { blankPdf } from '../helpers/pdf';
 import { useTestConfig } from '../helpers/config';
 
@@ -343,7 +343,11 @@ describe('document repository', () => {
 
 	it('stores the page count the upload guard already read', async () => {
 		const { documentId } = await seedPublishedDocument();
-		const pageCount = await readPdfPageCount(await blankPdf(3), 10, 1024 * 1024);
+		const { pages: pageCount } = await checkPdfUpload(await blankPdf(3), {
+			maxPages: 10,
+			maxInflatedBytes: 1024 * 1024,
+			pdfjs: 'draws'
+		});
 
 		await addDocumentFile(db, {
 			documentId,

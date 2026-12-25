@@ -6,7 +6,7 @@
 	let {
 		title,
 		steps,
-		class: className = '',
+		class: className,
 		...rest
 	}: {
 		title: string;
@@ -30,7 +30,7 @@
 <section
 	{...rest}
 	aria-labelledby="{id}-title"
-	class="rounded-[var(--ui-radius)] bg-accent-surface p-6{className ? ` ${className}` : ''}"
+	class={['rounded-[var(--ui-radius)] bg-accent-surface p-6', className]}
 >
 	<h2 id="{id}-title" class="p-group mb-4">{title}</h2>
 	<ol role="list">

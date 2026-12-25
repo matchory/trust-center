@@ -8,6 +8,7 @@
 	import ActionLink from '#lib/components/portal/ActionLink.svelte';
 	import LocaleSwitcher from '#lib/components/portal/LocaleSwitcher.svelte';
 	import PortalWordmark from '#lib/components/portal/PortalWordmark.svelte';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
 	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -44,7 +45,7 @@
 	let offersRequest = $derived(!requesterEmail && !inRequestFlow && hasGatedDocuments);
 
 	let entries = $derived([
-		{ key: 'overview', path: '/', label: m.nav_overview() },
+		{ key: 'overview', path: '/' as const, label: m.nav_overview() },
 		...presentPortalSections(sections).map((section) => ({
 			key: section.key,
 			path: section.path,
@@ -63,11 +64,9 @@
 	/** Until hydration the menu button links to `#portal-menu`, and `:target` unfolds it. */
 	let drawer = $state<Drawer>();
 	let drawerOpen = $state(false);
-	let hydrated = $state(false);
 	const closeDrawer = () => drawer?.close();
 
 	onMount(() => {
-		hydrated = true;
 		// Left by the pre-hydration menu link; a reload would unfold the links again.
 		if (page.url.hash === '#portal-menu') {
 			void tick().then(() =>
@@ -92,11 +91,11 @@
 			<PortalWordmark {organizationName} {logoUrl} {darkLogoUrl} />
 		</a>
 
-		<!-- `hydrated` too: `:target` does not follow `replaceState` clearing the hash. -->
+		<!-- `hydration.done` too: `:target` does not follow `replaceState` clearing the hash. -->
 		<div
 			id="portal-menu"
 			class="p-noprint order-last hidden w-full flex-col gap-3
-				{hydrated ? '' : 'max-[899px]:target:flex'}
+				{hydration.done ? '' : 'max-[899px]:target:flex'}
 				min-[900px]:order-none min-[900px]:contents"
 		>
 			<nav aria-label={m.portal_nav_label()} class="min-[900px]:order-last min-[900px]:w-full">
@@ -167,7 +166,7 @@
 				</ActionLink>
 			{/if}
 
-			{#if hydrated}
+			{#if hydration.done}
 				<button
 					type="button"
 					data-testid="portal-menu"

@@ -23,7 +23,7 @@
 		href = null,
 		icon = null,
 		help = null,
-		class: className = '',
+		class: className,
 		children = null,
 		...rest
 	}: {
@@ -62,9 +62,7 @@
 	{...rest}
 	{href}
 	data-tone={tone}
-	class="flex flex-col gap-2 overflow-hidden rounded-xl border p-5 {SURFACE[tone]}{className
-		? ` ${className}`
-		: ''}"
+	class={['flex flex-col gap-2 overflow-hidden rounded-xl border p-5', SURFACE[tone], className]}
 >
 	<div class="flex items-start gap-2">
 		<span class="text-lg">{label}</span>

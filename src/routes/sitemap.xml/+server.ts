@@ -1,6 +1,7 @@
 import { getConfig } from '#lib/server/config/index.ts';
 import { portalShell } from '#lib/server/content/portal-shell.ts';
 import { localizePath } from '#lib/i18n/locale.ts';
+import type { PagePath } from '#lib/page-path.ts';
 import { PORTAL_SECTIONS } from '#lib/portal/sections.ts';
 import type { PortalShell } from '#lib/portal/shell.ts';
 import type { RequestHandler } from './$types';
@@ -27,7 +28,7 @@ export const GET: RequestHandler = async ({ setHeaders }) => {
 		shells.filter(offered).map((shell) => shell.locale);
 
 	// The token-bearing pages stay out: they carry a credential in their query string.
-	const paths: { path: string; locales: readonly string[] }[] = [
+	const paths: { path: PagePath; locales: readonly string[] }[] = [
 		{ path: '/', locales },
 		...PORTAL_SECTIONS.map((section) => ({
 			path: section.path,

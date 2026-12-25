@@ -1,5 +1,6 @@
 import { error, redirect, type RequestEvent } from '@sveltejs/kit';
 import { localizePath } from '../../i18n/locale';
+import type { AppPath } from '../../page-path';
 
 export function requireAdminRole(locals: App.Locals, message: string): { id: string } {
 	if (locals.staff?.role !== 'admin') {
@@ -11,7 +12,7 @@ export function requireAdminRole(locals: App.Locals, message: string): { id: str
 /** The staff cookie is `SameSite=Lax`: a link on another site would record an export as theirs. */
 export function redirectForeignNavigation(
 	event: Pick<RequestEvent, 'request' | 'locals' | 'url'>,
-	page: string
+	page: AppPath
 ): void {
 	if (foreign(event)) redirect(303, localizePath(page, event.locals.locale));
 }

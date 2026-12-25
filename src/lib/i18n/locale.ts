@@ -1,3 +1,5 @@
+import type { Existing } from '../page-path.ts';
+
 export interface StrippedPath {
 	locale: string | null;
 	path: string;
@@ -95,7 +97,15 @@ export function readableIn(
 	);
 }
 
-export function localizePath(path: string, locale: string): string {
+export function localizePath<const Link extends string>(
+	path: Link & Existing<Link>,
+	locale: string
+): string {
+	return localizeAnyPath(path, locale);
+}
+
+/** Unchecked: for the path of the current request, not for a link to a page. */
+export function localizeAnyPath(path: string, locale: string): string {
 	return path === '/' ? `/${locale}` : `/${locale}${path}`;
 }
 

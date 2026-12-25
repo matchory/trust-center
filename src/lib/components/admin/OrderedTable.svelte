@@ -34,7 +34,7 @@
 
 <script lang="ts" generics="Row extends { id: string }">
 	import { enhance } from '$app/forms';
-	import { onMount, tick } from 'svelte';
+	import { tick } from 'svelte';
 	import GripVertical from '@lucide/svelte/icons/grip-vertical';
 	import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 	import {
@@ -48,6 +48,7 @@
 	import { HIDE_BELOW, STACKED, type AdminColumn } from '#lib/admin/table.ts';
 	import RowMenu from '#lib/components/admin/RowMenu.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	type Section = { id: string; title: string; name?: string; rows: readonly Row[] };
@@ -103,10 +104,6 @@
 		} | null;
 	} = $props();
 
-	// Moves need JavaScript; the columns stay regardless, so hydrating shifts nothing.
-	let interactive = $state(false);
-	onMount(() => (interactive = true));
-
 	let pending = $state<Record<string, string[]>>({});
 
 	// Across every section: a moved row is not yet in its new section's own rows.
@@ -119,7 +116,8 @@
 		});
 	});
 
-	let canMove = $derived(interactive && !filterActive && !submitGuard.busy);
+	// Moves need JavaScript; the columns stay regardless, so hydrating shifts nothing.
+	let canMove = $derived(hydration.done && !filterActive && !submitGuard.busy);
 
 	let isEmpty = $derived(!foreign?.empty && sections.every((section) => section.rows.length === 0));
 	let columnSpan = $derived(columns.length + 2);
@@ -575,7 +573,7 @@
 							data-testid="{testIdPrefix}-section-{section.id}-empty"
 							class="border-t border-line {STACKED.block}
 								{over?.id === `empty-${section.id}` ? (over.refused ? REFUSED_EDGE.top : EDGE.top) : ''}"
-							{@attach interactive ? emptyTarget(section.id) : undefined}
+							{@attach hydration.done ? emptyTarget(section.id) : undefined}
 						>
 							<td colspan={columnSpan} class="px-4 py-4 text-sm text-ink-muted {STACKED.block}">
 								{linked?.emptySection[section.id]?.() ?? foreign?.empty?.() ?? ''}
@@ -590,7 +588,7 @@
 								{over?.id === row.id ? (over.refused ? REFUSED_EDGE : EDGE)[over.edge] : ''}"
 						>
 							<td class="px-2 py-3 align-middle {STACKED.lead}">
-								{#if interactive}
+								{#if hydration.done}
 									<button
 										type="button"
 										data-testid="{testIdPrefix}-handle-{row.id}"
@@ -621,7 +619,7 @@
 								</td>
 							{/each}
 							<td class="px-4 py-3 text-right align-middle whitespace-nowrap {STACKED.menu}">
-								{#if interactive}
+								{#if hydration.done}
 									<RowMenu testId="{testIdPrefix}-menu-{row.id}">
 										{#each MOVES as item (item.testId)}
 											<button

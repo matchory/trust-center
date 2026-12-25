@@ -37,9 +37,13 @@ try {
 		});
 		report({ outcome: 'accepted', detail: `${rows.length} rows read` });
 	} else if (kind === 'pdf') {
-		const { readPdfPageCount } = await import(src('upload.ts'));
+		const { checkPdfUpload } = await import(src('upload.ts'));
 		const { pdfInflatedMax } = await import(src('pdf/inflation.ts'));
-		const pages = await readPdfPageCount(bytes, 500, pdfInflatedMax(25 * 1024 * 1024));
+		const { pages } = await checkPdfUpload(bytes, {
+			maxPages: 500,
+			maxInflatedBytes: pdfInflatedMax(25 * 1024 * 1024),
+			pdfjs: 'draws'
+		});
 		report({ outcome: 'accepted', detail: `page count ${pages}` });
 	} else {
 		throw new TypeError(`unknown kind ${kind}`);

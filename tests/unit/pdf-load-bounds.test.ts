@@ -1,4 +1,5 @@
 import { deflateRawSync, deflateSync } from 'node:zlib';
+import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import {
 	assertPdfInflationWithinBounds,
@@ -107,6 +108,14 @@ describe('loadPdfWithinBounds', () => {
 		const before = '9 0 obj\n/FlateDecode\nendobj\n';
 		await loads(objectStreamPdf('9 0 R', deflateSync(body(KB)), before));
 		await refused(objectStreamPdf('9 0 R', deflateSync(body(2 * BOUND)), before));
+	});
+
+	it('counts many small streams by what they unpack to', async () => {
+		const pdf = await PDFDocument.create();
+		pdf.addPage([595, 842]);
+		for (let index = 0; index < 1000; index++)
+			pdf.context.register(pdf.context.obj({ Index: index }));
+		await loads(await pdf.save());
 	});
 
 	it('counts a Flate stream zlib rejects as far as pdf-lib reads it', async () => {

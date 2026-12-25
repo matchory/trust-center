@@ -9,6 +9,7 @@ import { firstSentence } from '../../markdown/plain';
 import { m } from '../../paraglide/messages.js';
 import { documentAction } from '../../portal/document-action';
 import { postureLink } from '../../portal/posture-link';
+import type { PagePath } from '../../page-path';
 import { PORTAL_SECTIONS, type PortalSectionKey } from '../../portal/sections';
 import type { PortalShell } from '../../portal/shell';
 import type { PublicCertification, PublicPostureStatement } from '../../portal/stand';
@@ -94,7 +95,7 @@ export function renderLlmsTxt(content: LlmsTxtContent, now = new Date()): string
 		url: href.startsWith('/') ? `${baseUrl}${href}` : href,
 		children: [text(oneLine(label))]
 	});
-	const page = (path: string) => localizePath(path, locale);
+	const page = (path: PagePath) => localizePath(path, locale);
 	const day = (date: Date) => formatDay(date, locale);
 
 	const onlyIn = (isFallback: boolean, textLocale: string) =>

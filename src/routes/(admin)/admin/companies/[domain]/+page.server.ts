@@ -32,7 +32,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	return {
 		breadcrumb: [
 			...(locals.staff?.role === 'admin'
-				? [{ label: m.nav_requesters(), path: '/admin/requesters' }]
+				? [{ label: m.nav_requesters(), path: '/admin/requesters' as const }]
 				: []),
 			{ label: detail.domain }
 		],

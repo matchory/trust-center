@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { postureSectionLabel, postureStatusLabel } from '#lib/admin/posture.ts';
@@ -26,6 +25,7 @@
 		POSTURE_STATUSES,
 		type PostureLinkKind
 	} from '#lib/content-types.ts';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { readableIn } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { tierLabel } from '#lib/portal/words.ts';
@@ -51,8 +51,6 @@
 	// three show before hydration.
 	// svelte-ignore state_referenced_locally
 	let linkKind = $state<PostureLinkKind>(data.statement.linkKind);
-	let interactive = $state(false);
-	onMount(() => (interactive = true));
 	$effect(() => {
 		if (!dirty) linkKind = data.statement.linkKind;
 	});
@@ -188,7 +186,7 @@
 					onpick={(kind) => (linkKind = kind as PostureLinkKind)}
 				/>
 
-				<div class={interactive && linkKind !== 'document' ? 'hidden' : 'contents'}>
+				<div class={hydration.done && linkKind !== 'document' ? 'hidden' : 'contents'}>
 					<Field
 						label={m.admin_posture_link_document_field()}
 						error={form?.field === 'linkDocumentId' ? m.admin_posture_error_link_target() : null}
@@ -204,7 +202,7 @@
 						</Select>
 					</Field>
 				</div>
-				<div class={interactive && linkKind !== 'section' ? 'hidden' : 'contents'}>
+				<div class={hydration.done && linkKind !== 'section' ? 'hidden' : 'contents'}>
 					<Field
 						label={m.admin_posture_link_section_field()}
 						error={form?.field === 'linkSection' ? m.admin_posture_error_link_target() : null}
@@ -219,7 +217,7 @@
 						</Select>
 					</Field>
 				</div>
-				<div class={interactive && linkKind !== 'url' ? 'hidden' : 'contents'}>
+				<div class={hydration.done && linkKind !== 'url' ? 'hidden' : 'contents'}>
 					<Field
 						label={m.admin_posture_link_url_field()}
 						hint={m.admin_posture_link_url_hint()}

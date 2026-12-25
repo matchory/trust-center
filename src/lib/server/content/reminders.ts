@@ -2,6 +2,7 @@ import { and, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { nameOf } from '../../admin/names';
 import { EXPIRY_REMINDER_DAYS, utcDay } from '../../format';
 import { languageName, localizePath } from '../../i18n/locale';
+import type { AppPath } from '../../page-path';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import {
@@ -28,7 +29,7 @@ interface Options {
 
 interface Reminder {
 	ownerId: string | null;
-	path: string;
+	path: AppPath;
 	line: Omit<MailAttentionItem, 'url'>;
 }
 
@@ -191,7 +192,7 @@ export async function sendContentReminders(
 	options: Options
 ): Promise<{ reminded: number }> {
 	const now = options.now ?? new Date();
-	const link = (path: string) => `${options.baseUrl}${localizePath(path, options.defaultLocale)}`;
+	const link = (path: AppPath) => `${options.baseUrl}${localizePath(path, options.defaultLocale)}`;
 
 	return db.transaction(async (tx) => {
 		const reminders = [

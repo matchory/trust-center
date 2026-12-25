@@ -25,8 +25,8 @@ export class OpError extends Error {
 	readonly pendingActionId?: string;
 	readonly scope?: Scope;
 
-	constructor(code: OpErrorCode, detail: OpErrorDetail = {}) {
-		super(detail.detail ? `${code}: ${detail.detail}` : code);
+	constructor(code: OpErrorCode, detail: OpErrorDetail = {}, options?: ErrorOptions) {
+		super(detail.detail ? `${code}: ${detail.detail}` : code, options);
 		this.name = 'OpError';
 		this.code = code;
 		this.field = detail.field;
