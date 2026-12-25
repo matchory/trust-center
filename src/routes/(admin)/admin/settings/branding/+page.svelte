@@ -577,7 +577,7 @@
 				{m.admin_save()}
 			</Button>
 
-			<!-- `data-sveltekit-reload`: the client router never re-runs the load for a link to the current page. -->
+			<!-- A client navigation to the current page would keep what was typed. -->
 			<a
 				href={localizePath('/admin/settings/branding', data.locale)}
 				data-sveltekit-reload
