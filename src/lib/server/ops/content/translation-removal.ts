@@ -43,7 +43,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 	spec: Removal<T, O>
 ) {
 	const locked = async (ctx: OpContext, input: { id: string; expectedUpdatedAt: string }) =>
-		lockCurrent(ctx.db, spec.table, input.id, input.expectedUpdatedAt);
+		lockCurrent(ctx.db, spec.table, input.id, input.expectedUpdatedAt, spec.lock);
 
 	return defineOperation({
 		name: spec.name,
@@ -51,7 +51,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 		summary: spec.summary,
 		role: spec.role,
 		scope: 'content:write',
-		strongScope: 'content:publish',
+		...(spec.published && { strongScope: 'content:publish' as const }),
 		destructive: true,
 		input: z.object({ id: z.string().uuid(), expectedUpdatedAt, locale: localeField }),
 		output: spec.output,
@@ -61,11 +61,13 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 			await requireStored(ctx.db, spec.owner, input.id, input.locale);
 			return {
 				updatedAt: row.updatedAt,
-				published: await spec.published(ctx, row),
+				published: (await spec.published?.(ctx, row)) ?? false,
 				label: await spec.label(ctx, row)
 			};
 		},
-		agent: (_input, current) => (current.published ? 'confirm' : 'allowed'),
+		agent: spec.published
+			? (_input, current) => (current.published ? 'confirm' : 'allowed')
+			: 'allowed',
 		describe: (input, current, locale) =>
 			m.pending_translation_remove(
 				{

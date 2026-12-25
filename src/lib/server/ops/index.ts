@@ -1,3 +1,4 @@
+import { ACCESS_GROUP_OPERATIONS } from './access/groups';
 import { AGENT_OPERATIONS } from './agents/pending-actions';
 import { AGREEMENT_OPERATIONS } from './content/agreements';
 import { ANSWER_OPERATIONS } from './content/answers';
@@ -25,6 +26,7 @@ registerOperations([
 	...POSTURE_OPERATIONS,
 	...UPDATE_OPERATIONS,
 	...AGREEMENT_OPERATIONS,
+	...ACCESS_GROUP_OPERATIONS,
 	...AGENT_OPERATIONS,
 	...INSIGHT_OPERATIONS
 ]);

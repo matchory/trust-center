@@ -36,7 +36,7 @@ let categoryId: string;
 
 beforeAll(async () => {
 	const { db, documents } = await modules();
-	staffId = await seedStaff(db);
+	staffId = await seedStaff(db, 'admin');
 	categoryId = await documents.createCategory(db, { slug: `group-save-${randomUUID()}` });
 	seeded.categories.push(categoryId);
 });
@@ -154,7 +154,7 @@ it('a member deleted meanwhile is named too, though the members were not touched
 		ip: undefined
 	});
 
-	expect(await save(groupId, version, [kept, member], 'ndaTemplateId')).toEqual({
+	expect(await save(groupId, version, [kept, member], 'agreementId')).toEqual({
 		saved: true,
 		gone: [null]
 	});
@@ -238,7 +238,7 @@ it('a group without a name in the reader’s language is listed by another one',
 it('a name without a Latin letter or digit is refused on the address', async () => {
 	expect(await create({ de: '§' })).toMatchObject({
 		status: 400,
-		data: { field: 'slug', locale: 'de', values: { 'name.de': '§' } }
+		data: { field: 'slug', values: { 'name.de': '§' } }
 	});
 });
 

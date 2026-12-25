@@ -66,6 +66,9 @@ export function gatedDocument() {
 	return and(publishedDocument(), inArray(document.tier, [...GATED_TIERS]));
 }
 
+export const isGated = (row: { status: string; tier: string }): boolean =>
+	row.status === 'published' && row.tier !== 'public';
+
 export async function hasGatedDocuments(db: Db): Promise<boolean> {
 	const [row] = await db
 		.select({ one: sql`1` })

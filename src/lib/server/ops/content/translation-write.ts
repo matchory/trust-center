@@ -27,7 +27,8 @@ export interface Translated<T extends Versioned, O extends z.ZodType> extends Tr
 	action: string;
 	subjectType: string;
 	output: O;
-	published: (ctx: OpContext, row: T['$inferSelect']) => boolean | Promise<boolean>;
+	/** `null` where only the console shows the texts: nothing then waits. */
+	published: ((ctx: OpContext, row: T['$inferSelect']) => boolean | Promise<boolean>) | null;
 	label: (ctx: OpContext, row: T['$inferSelect']) => string | Promise<string>;
 	item: (inputs: { label: string }, options: { locale: Locale }) => string;
 	auditName: (db: Db, id: string) => Promise<string | null | undefined>;
@@ -48,7 +49,7 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 		name: string;
 		title: string;
 		summary: string;
-		review: ReviewType;
+		review: ReviewType | null;
 		/** `null` where readers see the item without a text too. */
 		firstText: {
 			shows: (row: T['$inferSelect']) => boolean;
@@ -78,17 +79,20 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 				updatedAt: row.updatedAt,
 				texts: spec.firstText?.shows(row) ? newTexts(stored, changed) : null,
 				locales: [...changed.keys()],
-				published: await spec.published(ctx, row),
+				published: (await spec.published?.(ctx, row)) ?? false,
 				label: await spec.label(ctx, row)
 			};
 		},
 		agent: spec.firstText
 			? (_input, { texts }) => (texts ? firstTextMode(texts) : 'allowed')
 			: 'allowed',
-		review: {
-			type: spec.review,
-			when: (_input, current) => current.published && current.locales.length > 0
-		},
+		...(spec.review && {
+			review: {
+				type: spec.review,
+				when: (_input: unknown, current: { published: boolean; locales: string[] }) =>
+					current.published && current.locales.length > 0
+			}
+		}),
 		describe: (_input, current, locale) => {
 			const item = spec.item({ label: current.label }, { locale });
 			if (!current.texts?.readers.length) return reviewedText(item, current.locales, locale);

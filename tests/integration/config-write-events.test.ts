@@ -55,7 +55,7 @@ let settings: { key: string; value: unknown }[];
 
 beforeAll(async () => {
 	const { db, schema } = await modules();
-	staffId = await seedStaff(db);
+	staffId = await seedStaff(db, 'admin');
 	settings = await db
 		.select({ key: schema.setting.key, value: schema.setting.value })
 		.from(schema.setting);

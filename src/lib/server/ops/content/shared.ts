@@ -12,6 +12,7 @@ import { getConfig } from '../../config';
 import type { Db } from '../../db';
 import { toLf } from '../../http/read-form';
 import {
+	accessGroup,
 	answer,
 	answerCategory,
 	certification,
@@ -41,7 +42,11 @@ export type Versioned =
 	| typeof document
 	| typeof updatePost
 	| typeof ndaTemplate
-	| typeof ndaTemplateVersion;
+	| typeof ndaTemplateVersion
+	| typeof accessGroup;
+
+/** `no key update` for a row others refer to while they hold a row the same call locks next. */
+export type LockStrength = 'update' | 'no key update';
 
 export const expectedUpdatedAt = z.iso.datetime({ offset: true });
 
@@ -50,13 +55,14 @@ export async function lockCurrent<T extends Versioned>(
 	db: Db,
 	table: T,
 	id: string,
-	expected: string
+	expected: string,
+	strength: LockStrength = 'update'
 ): Promise<T['$inferSelect']> {
 	const [row] = (await db
 		.select()
 		.from(table as Versioned)
 		.where(eq(table.id, id))
-		.for('update')) as T['$inferSelect'][];
+		.for(strength)) as T['$inferSelect'][];
 	if (!row) throw new OpError('not_found');
 	if (row.updatedAt.getTime() !== Date.parse(expected)) {
 		throw new OpError('conflict', { field: 'expectedUpdatedAt', reason: 'stale' });
@@ -168,6 +174,7 @@ export type TranslationValues = Map<string, Record<string, string | null>>;
 
 export interface TranslatedFields<T extends Versioned = Versioned> {
 	table: T;
+	lock?: LockStrength;
 	owner: PgColumn;
 	required: readonly string[];
 	optional?: readonly string[];
@@ -190,7 +197,7 @@ export async function readTranslationChange<T extends Versioned>(
 	},
 	fields: TranslatedFields<T>
 ): Promise<{ row: T['$inferSelect']; stored: string[]; changed: TranslationValues }> {
-	const row = await lockCurrent(db, fields.table, input.id, input.expectedUpdatedAt);
+	const row = await lockCurrent(db, fields.table, input.id, input.expectedUpdatedAt, fields.lock);
 	const texts = (await db.select().from(fields.owner.table).where(eq(fields.owner, input.id))) as ({
 		locale: string;
 	} & Record<string, string | null>)[];

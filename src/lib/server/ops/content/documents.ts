@@ -16,6 +16,7 @@ import {
 	deleteDocumentFile,
 	getDocumentForAdmin,
 	HOME_DOCUMENTS,
+	isGated,
 	listDocumentsForAdmin,
 	reorderDocuments,
 	setDocumentPins,
@@ -344,6 +345,7 @@ export const updateDocumentOp = defineOperation({
 			moved: movedReaders(titles, (await categoryOf(ctx.db, row.categoryId))!.names, target?.names),
 			categoryId: row.categoryId,
 			tier: row.tier,
+			status: row.status,
 			ownerStaffId: row.ownerStaffId,
 			reviewIntervalDays: row.reviewIntervalDays,
 			updatedAt: row.updatedAt,
@@ -355,7 +357,7 @@ export const updateDocumentOp = defineOperation({
 	agent: (input, current) => {
 		if (!current) return 'allowed';
 		const tierChanges = input.tier !== current.tier;
-		const groupsChange = current.tier !== 'public' && !sameSet(input.groupIds, current.groupIds);
+		const groupsChange = isGated(current) && !sameSet(input.groupIds, current.groupIds);
 		const moves = changesReaders(current.moved);
 		if (!tierChanges && !groupsChange && !moves) return 'allowed';
 		const field = tierChanges ? 'tier' : groupsChange ? 'groupIds' : 'categoryId';

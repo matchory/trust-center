@@ -27,9 +27,9 @@
 	<Panel>
 		<Field
 			label={m.admin_group_agreement()}
-			error={form?.field === 'ndaTemplateId' ? m.admin_group_agreement_gone() : null}
+			error={form?.field === 'agreementId' ? m.admin_group_agreement_gone() : null}
 		>
-			<Select name="ndaTemplateId" data-testid="group-agreement">
+			<Select name="agreementId" data-testid="group-agreement">
 				<option value="" selected={data.group.ndaTemplateId === null}>
 					{m.admin_agreement_default_template_none()}
 				</option>
@@ -85,6 +85,7 @@
 	locale={data.locale}
 	locales={data.locales}
 	defaultLocale={data.defaultLocale}
+	keepLocale={data.defaultLocale}
 	{form}
 	testId="group"
 	description
@@ -97,5 +98,5 @@
 	blockedSentence={m.admin_group_delete_blocked({ count: data.grants.all })}
 	refusedSentence={m.admin_group_in_use()}
 	{extra}
-	fieldLabels={{ ndaTemplateId: m.admin_group_agreement(), members: m.admin_group_members() }}
+	fieldLabels={{ agreementId: m.admin_group_agreement(), members: m.admin_group_members() }}
 />

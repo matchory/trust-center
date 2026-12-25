@@ -34,8 +34,6 @@ const onOperations = routes.filter(
 
 /** An access decision about content, not an edit of it. */
 const ACCESS_WRITES: Record<string, string> = {
-	// Membership in a group moves the version of the documents it is about.
-	'(admin)/admin/groups/[id=uuid]/+page.server.ts': 'update(document)',
 	// The version keeps when it was first accepted.
 	'(portal)/access/agreements/[templateId=uuid]/+page.server.ts': 'update(ndaTemplateVersion)'
 };
@@ -169,6 +167,8 @@ describe('what a route writes', () => {
 		for (const route of [
 			'controls/[id=uuid]/+page.server.ts',
 			'subprocessors/new/+page.server.ts',
+			'groups/+page.server.ts',
+			'groups/[id=uuid]/+page.server.ts',
 			'faq/import/+page.server.ts',
 			'insights/export/[metric]/+server.ts'
 		]) {

@@ -8,6 +8,7 @@ export type ScopeCoverage = {
 };
 
 const TYPE: Record<string, () => string> = {
+	access_groups: m.nav_groups,
 	agreements: m.nav_agreements,
 	answers: m.nav_faq,
 	answer_categories: m.admin_api_client_type_answer_categories,
