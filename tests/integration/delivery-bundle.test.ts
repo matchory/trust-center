@@ -124,6 +124,7 @@ async function seedHolder(): Promise<Holder> {
 async function seedFile(
 	input: {
 		filename?: string;
+		locale?: string;
 		position?: number;
 		tier?: 'public' | 'request' | 'nda';
 		status?: 'draft' | 'published';
@@ -159,7 +160,7 @@ async function seedFile(
 		.insert(documentFile)
 		.values({
 			documentId: doc!.id,
-			locale: 'de',
+			locale: input.locale ?? 'de',
 			version: 1,
 			storageKey,
 			sha256: stored.sha256,
@@ -707,6 +708,18 @@ describe('GET /access/documents/all', () => {
 		const body = new Uint8Array(await response.arrayBuffer());
 		expect(Number(response.headers.get('content-length'))).toBe(body.byteLength);
 		expect(Object.keys(await unzip(body))).toHaveLength(2);
+	});
+
+	it('packs a file that exists only in another language too', async () => {
+		const holder = await seedHolder();
+		const own = await seedFile({ filename: 'eigene.pdf' });
+		const other = await seedFile({ filename: 'other.pdf', locale: 'en' });
+		await grant(holder, [own.documentId, other.documentId]);
+
+		const response = await get(holder);
+		const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+		expect(Object.keys(entries).sort()).toEqual(['eigene.pdf', 'other.pdf']);
+		expect(await downloadEvents([own.fileId, other.fileId])).toHaveLength(2);
 	});
 
 	it('answers 404 without a session', async () => {
