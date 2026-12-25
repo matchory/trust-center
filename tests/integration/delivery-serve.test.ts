@@ -3,12 +3,27 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { objectStreamPdf } from '../helpers/bombs';
+import { busyShare } from '../helpers/event-loop';
 import { blankPdf } from '../helpers/pdf';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { expectNoSensitiveAttributes, recordingSpans } from '../helpers/telemetry';
 import { seedDocument, seedRequester } from '../setup/fixtures';
+
+const stampFault = vi.hoisted(() => ({ current: null as (() => void) | null }));
+
+vi.mock('../../src/lib/server/pdf/pool', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../src/lib/server/pdf/pool')>();
+	return {
+		...actual,
+		runPdfJob: async (...args: Parameters<typeof actual.runPdfJob>) => {
+			stampFault.current?.();
+			return actual.runPdfJob(...args);
+		}
+	};
+});
 
 // The singletons read `process.env` on first call. Each file runs in its own fork.
 beforeAll(async () => {
@@ -126,6 +141,8 @@ describe('the delivery span', () => {
 		expect(watermark).toBeDefined();
 		expect(watermark?.parentSpanContext?.spanId).toBe(deliver?.spanContext().spanId);
 		expect(deliver?.attributes['document.watermarked']).toBe(true);
+		expect(watermark?.attributes['document.pages']).toBe(3);
+		expect(watermark?.attributes['document.queued_ms']).toBeGreaterThanOrEqual(0);
 
 		expectNoSensitiveAttributes(deliver, 'Acme', 'A Holder');
 		expectNoSensitiveAttributes(watermark, 'Acme', 'A Holder');
@@ -157,7 +174,7 @@ describe('the delivery span', () => {
 
 describe('a superseded file', () => {
 	it('is not delivered by its old id, public or gated', async () => {
-		const { serveDocumentFile, deliverPublicFile, deliverGatedFile } =
+		const { serveDocumentFile, checkPublicFile, deliverGatedFile } =
 			await import('../../src/lib/server/delivery/serve');
 		const { getDb } = await import('../../src/lib/server/db/instance');
 		const { documentFile } = await import('../../src/lib/server/db/schema');
@@ -167,7 +184,7 @@ describe('a superseded file', () => {
 			db.update(documentFile).set({ isCurrent: false }).where(eq(documentFile.id, fileId));
 
 		const pub = await seedFile('public');
-		expect(await deliverPublicFile(db, pub.fileId)).not.toBeNull();
+		expect(await checkPublicFile(db, pub.fileId)).not.toBeNull();
 		await supersede(pub.fileId);
 
 		await expect(
@@ -176,7 +193,7 @@ describe('a superseded file', () => {
 				{ tiers: ['public'], gated: false }
 			)
 		).rejects.toMatchObject({ status: 404 });
-		expect(await deliverPublicFile(db, pub.fileId)).toBeNull();
+		expect(await checkPublicFile(db, pub.fileId)).toBeNull();
 
 		const gated = await seedFile('request');
 		const requesterId = await seedRequester(db, { email: `stale-${randomUUID()}@acme.example` });
@@ -228,6 +245,7 @@ describe('a stored file past the upload bound', () => {
 			acceptanceDueAt: null
 		});
 
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
 		await expect(
 			serveDocumentFile(
 				fakeRequestEvent({
@@ -246,16 +264,19 @@ describe('a stored file past the upload bound', () => {
 			.from(auditEvent)
 			.where(and(eq(auditEvent.action, 'document.downloaded'), eq(auditEvent.subjectId, fileId)));
 		expect(events).toHaveLength(0);
-		expect(spans().find((span) => span.name === 'document watermark')).toBeUndefined();
+		const line = logged.mock.calls.flat().join('\n');
+		logged.mockRestore();
+		expect(JSON.parse(line)).toMatchObject({ scope: 'delivery', fileId });
+		expect(line).not.toContain('holder@acme.example');
 	});
 });
 
 describe('watermarked downloads at once', () => {
-	async function holder() {
+	async function holder(bytes?: Uint8Array) {
 		const { getDb } = await import('../../src/lib/server/db/instance');
 		const { createGrant } = await import('../../src/lib/server/access/grants');
 		const db = getDb();
-		const { fileId, documentId } = await seedFile('request');
+		const { fileId, documentId } = await seedFile('request', bytes);
 		const requesterId = await seedRequester(db, { email: `busy-${randomUUID()}@acme.example` });
 		await createGrant(db, {
 			requesterId,
@@ -347,5 +368,50 @@ describe('watermarked downloads at once', () => {
 		await expect(get({ ...file, fileId: randomUUID() })).rejects.toMatchObject({ status: 404 });
 
 		expect(await allFree()).toBe(true);
+	});
+
+	it('leaves the event loop free while a long document is stamped', async () => {
+		const pdf = await PDFDocument.create();
+		const font = await pdf.embedFont(StandardFonts.Helvetica);
+		for (let page = 0; page < 300; page++) {
+			pdf.addPage().drawText(`Page ${page}`, { x: 50, y: 700, size: 12, font });
+		}
+		const file = await holder(await pdf.save());
+		// The first one compiles the route and starts the worker.
+		await (await get(await holder())).body?.cancel();
+
+		let response!: Response;
+		const share = await busyShare(async () => (response = await get(file)));
+
+		expect(response.status).toBe(200);
+		await response.body?.cancel();
+		expect(share).toBeLessThan(0.5);
+	});
+
+	it('records nothing and frees its slot when the worker fails', async () => {
+		const { PdfWorkerFailed } = await import('../../src/lib/server/pdf/pool');
+		const { getDb } = await import('../../src/lib/server/db/instance');
+		const { auditEvent } = await import('../../src/lib/server/db/schema');
+		const file = await holder();
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		stampFault.current = () => {
+			throw new PdfWorkerFailed('The PDF worker crashed.');
+		};
+		try {
+			await expect(get(file)).rejects.toBeInstanceOf(PdfWorkerFailed);
+		} finally {
+			stampFault.current = null;
+			logged.mockRestore();
+		}
+
+		const recorded = () =>
+			getDb().select().from(auditEvent).where(eq(auditEvent.subjectId, file.fileId));
+		expect(await recorded()).toHaveLength(0);
+		expect(await allFree()).toBe(true);
+
+		const response = await get(file);
+		expect(response.status).toBe(200);
+		await response.body?.cancel();
+		expect(await recorded()).toHaveLength(1);
 	});
 });

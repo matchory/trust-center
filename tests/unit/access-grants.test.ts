@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { grantState } from '../../src/lib/server/access/grants';
+import { grantState } from '../../src/lib/server/access/grant-state';
 
 const now = new Date('2026-06-01T12:00:00Z');
 const past = new Date('2026-05-01T12:00:00Z');

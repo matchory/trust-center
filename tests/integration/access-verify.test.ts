@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { grantedDocuments } from '../../src/lib/server/access/grants';
+import { resolveAccess } from '../../src/lib/server/access/resolve';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { grantTiers } from '../../src/lib/server/access/scope';
@@ -256,9 +256,11 @@ describe('what an auto-approval may hand out', () => {
 		expect(outcome.ok && outcome.status).toBe('approved');
 		expect(await grantTiers(db, (outcome as { grantId: string }).grantId)).toEqual([]);
 		expect(
-			await grantedDocuments(db, (outcome as { requesterId: string }).requesterId, {
-				locales: LOCALES
-			})
+			(
+				await resolveAccess(db, (outcome as { requesterId: string }).requesterId, {
+					locales: LOCALES
+				})
+			).documents.open
 		).toHaveLength(1);
 	});
 

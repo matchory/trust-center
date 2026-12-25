@@ -52,6 +52,7 @@ import {
 	sameSet,
 	translationsInput,
 	withIsoUpdatedAt,
+	type SettingOf,
 	type TranslationValues
 } from './shared';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
@@ -100,7 +101,20 @@ const TRANSLATED = {
 	required: ['title', 'body']
 } as const;
 
-const REVIEWED = { slug: m.pending_field_slug, subprocessors: m.pending_field_announced } as const;
+const updateInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt,
+	slug: slugField,
+	kind: z.enum(UPDATE_KINDS),
+	publishedAt: z.iso.datetime({ offset: true }).nullable(),
+	subprocessors: announcedField
+});
+type Update = z.infer<typeof updateInput>;
+
+const REVIEWED = {
+	slug: m.pending_field_slug,
+	subprocessors: m.pending_field_announced
+} satisfies Record<SettingOf<Update, 'kind' | 'publishedAt'>, Word>;
 
 async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
@@ -255,14 +269,7 @@ export const updateUpdateOp = defineOperation({
 	foreignKeyFields: {
 		update_post_subprocessor_subprocessor_id_subprocessor_id_fk: 'subprocessors'
 	},
-	input: z.object({
-		id: z.string().uuid(),
-		expectedUpdatedAt,
-		slug: slugField,
-		kind: z.enum(UPDATE_KINDS),
-		publishedAt: z.iso.datetime({ offset: true }).nullable(),
-		subprocessors: announcedField
-	}),
+	input: updateInput,
 	output: updateAdmin,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
@@ -368,7 +375,10 @@ export const updateUpdateOp = defineOperation({
 	run: async (ctx, input) => {
 		const row = await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
 		const publishedAt = input.publishedAt === null ? null : new Date(input.publishedAt);
-		const settings = { slug: input.slug, kind: input.kind, publishedAt };
+		const settings = { slug: input.slug, kind: input.kind, publishedAt } satisfies Record<
+			SettingOf<Update, 'subprocessors'>,
+			unknown
+		>;
 		const announced = announcedKeys((await adminShape(ctx.db, input.id)).subprocessors);
 		if (keepsAll(settings, row) && sameSet(announcedKeys(input.subprocessors), announced)) {
 			return adminShape(ctx.db, input.id);

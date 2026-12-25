@@ -30,6 +30,7 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	notRemovable,
+	changedAmong,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -63,6 +64,7 @@ import {
 	reviewOutput,
 	reviewWords,
 	withIsoDates,
+	type SettingOf,
 	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
@@ -103,13 +105,28 @@ const TRANSLATED = {
 	optional: ['description']
 } as const;
 
+const updateInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt,
+	slug: slugField,
+	groupId: z.string().uuid(),
+	status: z.enum(CONTROL_STATUSES),
+	published: z.boolean(),
+	evidence: idListField,
+	...reviewInput
+});
+type Update = z.infer<typeof updateInput>;
+
 const REVIEWED = {
 	slug: m.pending_field_slug,
 	groupId: m.pending_field_group,
 	status: m.pending_field_status,
 	evidence: m.pending_field_evidence
 } as const;
-const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } satisfies Record<
+	SettingOf<Update, 'published'>,
+	Word
+>;
 const STATUS_WORD: Record<ControlStatus, Word> = {
 	implemented: m.pending_control_implemented,
 	in_progress: m.pending_control_in_progress,
@@ -252,16 +269,7 @@ export const updateControlOp = defineOperation({
 		control_evidence_document_id_document_id_fk: 'evidence',
 		control_owner_staff_id_staff_user_id_fk: 'ownerStaffId'
 	},
-	input: z.object({
-		id: z.string().uuid(),
-		expectedUpdatedAt,
-		slug: slugField,
-		groupId: z.string().uuid(),
-		status: z.enum(CONTROL_STATUSES),
-		published: z.boolean(),
-		evidence: idListField,
-		...reviewInput
-	}),
+	input: updateInput,
 	output: controlAdmin,
 	// A status crossing `shownControl`'s line shows or withdraws the control as the flag does.
 	current: async (ctx, input) => {
@@ -289,15 +297,7 @@ export const updateControlOp = defineOperation({
 		const moves = changesReaders(current.moved);
 		if (!publishing && !crossing && !moves) return 'allowed';
 		const field = publishing ? 'published' : crossing ? 'status' : 'groupId';
-		const sameEvidence = sameSet(input.evidence, current.evidence);
-		const nothingElse =
-			input.slug === current.slug &&
-			(field === 'groupId' || input.groupId === current.groupId) &&
-			(field === 'status' || input.status === current.status) &&
-			input.ownerStaffId === current.ownerStaffId &&
-			input.reviewIntervalDays === current.reviewIntervalDays &&
-			sameEvidence;
-		if (!nothingElse) {
+		if (changedAmong(DESCRIBED, input, current).some((key) => key !== field)) {
 			throw new OpError('invalid', {
 				field,
 				detail: {
@@ -351,7 +351,7 @@ export const updateControlOp = defineOperation({
 			published: input.published,
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
-		};
+		} satisfies Record<SettingOf<Update, 'evidence'>, unknown>;
 		if (keepsAll(meta, row) && sameSet(evidence, await evidenceOf(ctx.db, id))) {
 			return adminShape(ctx.db, id);
 		}

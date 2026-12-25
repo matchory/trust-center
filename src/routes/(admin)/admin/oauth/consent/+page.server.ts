@@ -46,8 +46,7 @@ async function validated(
 	}
 }
 
-// The layout's guard does not cover this file: a load runs beside its layout's, an action before it.
-// Without this, a caller with no session could make the server fetch any client host.
+// A second check behind the hook's: past it, this server fetches the client host the caller names.
 function requireStaff(locals: App.Locals, url: URL): NonNullable<App.Locals['staff']> {
 	if (!locals.staff) {
 		redirect(303, `/auth/sso/login?returnTo=${encodeURIComponent(url.pathname + url.search)}`);

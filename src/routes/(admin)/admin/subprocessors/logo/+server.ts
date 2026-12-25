@@ -16,8 +16,7 @@ const refuse = (status: number, reason: string, headers: Record<string, string> 
 	json({ reason }, { status, headers: { ...NO_STORE, ...headers } });
 
 /**
- * Takes a domain, never a URL: the caller must not choose what this server fetches. The hook
- * refuses a call with no staff session.
+ * Takes a domain, never a URL: the caller must not choose what this server fetches.
  */
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const body = (await request.json().catch(() => null)) as { domain?: unknown } | null;

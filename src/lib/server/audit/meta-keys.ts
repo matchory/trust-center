@@ -55,6 +55,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'access_grant.revoked': [],
 	'access_grant.agreement_waived': ['templateId'],
 	'access_grant.activated': ['termDays', 'reason', 'templateIds'],
+	'access_grant.closed': ['reason'],
 	// No keys: the address that asked is personal data.
 	'requester.sign_in_requested': [],
 	'requester.signed_in': [],

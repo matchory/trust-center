@@ -35,6 +35,7 @@ import {
 	FIRST_TEXT_WAITS,
 	isReadable,
 	keepsAll,
+	keysOf,
 	orNoText,
 	lockCurrent,
 	named,
@@ -57,6 +58,7 @@ import {
 	requireVersions,
 	versionsField,
 	versionsOf,
+	type SettingOf,
 	type TranslationValues
 } from './shared';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
@@ -93,6 +95,41 @@ const TRANSLATED = {
 	required: ['label', 'statement']
 } as const;
 
+const updateInput = z
+	.object({
+		id: z.string().uuid(),
+		expectedUpdatedAt,
+		slug: slugField,
+		status: z.enum(POSTURE_STATUSES),
+		linkKind: z.enum(POSTURE_LINK_KINDS),
+		linkDocumentId: z.uuid().nullable(),
+		linkSection: z.enum(PORTAL_SECTION_KEYS).nullable(),
+		linkUrl: optionalText(URL_MAX),
+		published: z.boolean()
+	})
+	// Mirrors `posture_statement_link_consistency_check`.
+	.superRefine((data, ctx) => {
+		const named = (field: 'linkDocumentId' | 'linkSection' | 'linkUrl', kind: string) => {
+			if (data.linkKind !== kind && data[field] !== null) {
+				ctx.addIssue({ code: 'custom', path: [field], message: 'must be null' });
+			}
+		};
+		named('linkDocumentId', 'document');
+		named('linkSection', 'section');
+		named('linkUrl', 'url');
+
+		if (data.linkKind === 'document' && data.linkDocumentId === null) {
+			ctx.addIssue({ code: 'custom', path: ['linkDocumentId'], message: 'required' });
+		}
+		if (data.linkKind === 'section' && data.linkSection === null) {
+			ctx.addIssue({ code: 'custom', path: ['linkSection'], message: 'required' });
+		}
+		if (data.linkKind === 'url' && !(data.linkUrl && isHttpsUrl(data.linkUrl))) {
+			ctx.addIssue({ code: 'custom', path: ['linkUrl'], message: 'https url' });
+		}
+	});
+type Update = z.infer<typeof updateInput>;
+
 const REVIEWED = {
 	slug: m.pending_field_slug,
 	status: m.pending_field_status,
@@ -100,7 +137,7 @@ const REVIEWED = {
 	linkDocumentId: m.pending_field_link_document,
 	linkSection: m.pending_field_link_section,
 	linkUrl: m.pending_field_link_url
-} as const;
+} satisfies Record<SettingOf<Update, 'published'>, Word>;
 
 const VALUE_WORDS = {
 	status: {
@@ -257,39 +294,7 @@ export const updatePostureOp = defineOperation({
 	strongScope: 'content:publish',
 	uniqueField: 'slug',
 	foreignKeyFields: { posture_statement_link_document_id_document_id_fk: 'linkDocumentId' },
-	input: z
-		.object({
-			id: z.string().uuid(),
-			expectedUpdatedAt,
-			slug: slugField,
-			status: z.enum(POSTURE_STATUSES),
-			linkKind: z.enum(POSTURE_LINK_KINDS),
-			linkDocumentId: z.uuid().nullable(),
-			linkSection: z.enum(PORTAL_SECTION_KEYS).nullable(),
-			linkUrl: optionalText(URL_MAX),
-			published: z.boolean()
-		})
-		// Mirrors `posture_statement_link_consistency_check`.
-		.superRefine((data, ctx) => {
-			const named = (field: 'linkDocumentId' | 'linkSection' | 'linkUrl', kind: string) => {
-				if (data.linkKind !== kind && data[field] !== null) {
-					ctx.addIssue({ code: 'custom', path: [field], message: 'must be null' });
-				}
-			};
-			named('linkDocumentId', 'document');
-			named('linkSection', 'section');
-			named('linkUrl', 'url');
-
-			if (data.linkKind === 'document' && data.linkDocumentId === null) {
-				ctx.addIssue({ code: 'custom', path: ['linkDocumentId'], message: 'required' });
-			}
-			if (data.linkKind === 'section' && data.linkSection === null) {
-				ctx.addIssue({ code: 'custom', path: ['linkSection'], message: 'required' });
-			}
-			if (data.linkKind === 'url' && !(data.linkUrl && isHttpsUrl(data.linkUrl))) {
-				ctx.addIssue({ code: 'custom', path: ['linkUrl'], message: 'https url' });
-			}
-		}),
+	input: updateInput,
 	output: postureAdmin,
 	current: async (ctx, input) => {
 		const order = (await flipsHome(ctx.db, input)) ? await lockedOrder(ctx.db) : [];
@@ -318,7 +323,7 @@ export const updatePostureOp = defineOperation({
 	agent: (input, current) => {
 		const mode = publishOnly(input, current, {
 			published: (row) => row.published,
-			compare: ['slug', 'status', 'linkKind', 'linkDocumentId', 'linkSection', 'linkUrl'],
+			compare: keysOf(REVIEWED),
 			field: 'published'
 		});
 		if (mode === 'confirm' && input.published) refuseSeventh(current!.publishedOthers);
@@ -366,7 +371,7 @@ export const updatePostureOp = defineOperation({
 			linkSection: input.linkSection,
 			linkUrl: input.linkUrl,
 			published: input.published
-		};
+		} satisfies Record<SettingOf<Update>, unknown>;
 		if (keepsAll(meta, row)) return adminShape(ctx.db, input.id);
 		await updatePosture(ctx.db, input.id, { ...meta, last: publishing });
 		// The withdrawn row no longer counts towards the portal's date, so those that stay are dated.

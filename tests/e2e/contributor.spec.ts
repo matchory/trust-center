@@ -4,8 +4,8 @@ import { expect, test, type Page } from './fixtures';
 import { createAnswer, setAnswerTranslation } from '../../src/lib/server/content/answers';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { oauthClient, oauthGrant, pendingAction, staffUser } from '../../src/lib/server/db/schema';
+import { roleReaches } from '../../src/lib/server/auth/console-routes';
 import { createPendingAction } from '../../src/lib/server/ops/pending-create';
-import { CONTRIBUTOR_ROUTE_IDS } from '../../src/lib/server/auth/contributor-routes';
 import { gotoAdmin, signInAsApprover, signInAsContributor } from '../helpers/admin';
 import { adminRouteIds } from '../helpers/admin-routes';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
@@ -68,7 +68,7 @@ test.afterAll(async () => {
 });
 
 function refusedRoutes() {
-	return adminRouteIds().filter(({ routeId }) => !CONTRIBUTOR_ROUTE_IDS.has(routeId));
+	return adminRouteIds().filter(({ routeId }) => !roleReaches('contributor', routeId));
 }
 
 /**

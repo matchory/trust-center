@@ -1,4 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
+import type { Word } from '../sentences';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { recordEvent } from '../../audit';
@@ -29,6 +30,7 @@ import {
 	FIRST_TEXT_WAITS,
 	isReadable,
 	keepsAll,
+	keysOf,
 	namesOf,
 	orNoText,
 	movesPublished,
@@ -52,6 +54,7 @@ import {
 	reviewOutput,
 	reviewWords,
 	withIsoDates,
+	type SettingOf,
 	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
@@ -101,6 +104,20 @@ const TRANSLATED = {
 	required: ['scope']
 } as const;
 
+const updateInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt,
+	slug: slugField,
+	framework: textField(SHORT_TEXT_MAX).trim().min(1),
+	issuer: optionalText(SHORT_TEXT_MAX),
+	published: z.boolean(),
+	certificateDocumentId: z.string().uuid().nullable(),
+	...reviewInput,
+	validFrom: optionalDate,
+	validUntil: optionalDate
+});
+type Update = z.infer<typeof updateInput>;
+
 const REVIEWED = {
 	slug: m.pending_field_slug,
 	framework: m.pending_field_framework,
@@ -109,7 +126,10 @@ const REVIEWED = {
 	validFrom: m.pending_field_valid_from,
 	validUntil: m.pending_field_valid_until
 } as const;
-const DESCRIBED = { ...REVIEWED, ...reviewWords } as const;
+const DESCRIBED = { ...REVIEWED, ...reviewWords } satisfies Record<
+	SettingOf<Update, 'published'>,
+	Word
+>;
 
 async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
@@ -203,18 +223,7 @@ export const updateCertificationOp = defineOperation({
 		certification_certificate_document_id_document_id_fk: 'certificateDocumentId',
 		certification_owner_staff_id_staff_user_id_fk: 'ownerStaffId'
 	},
-	input: z.object({
-		id: z.string().uuid(),
-		expectedUpdatedAt,
-		slug: slugField,
-		framework: textField(SHORT_TEXT_MAX).trim().min(1),
-		issuer: optionalText(SHORT_TEXT_MAX),
-		published: z.boolean(),
-		certificateDocumentId: z.string().uuid().nullable(),
-		...reviewInput,
-		validFrom: optionalDate,
-		validUntil: optionalDate
-	}),
+	input: updateInput,
 	output: certificationAdmin,
 	current: async (ctx, input) => {
 		const [row] = await ctx.db
@@ -252,16 +261,7 @@ export const updateCertificationOp = defineOperation({
 	agent: (input, current) =>
 		publishOnly(input, current, {
 			published: (row) => row.published,
-			compare: [
-				'slug',
-				'framework',
-				'issuer',
-				'certificateDocumentId',
-				'ownerStaffId',
-				'reviewIntervalDays',
-				'validFrom',
-				'validUntil'
-			],
+			compare: keysOf(DESCRIBED),
 			field: 'published'
 		}),
 	review: {
@@ -294,7 +294,7 @@ export const updateCertificationOp = defineOperation({
 			reviewIntervalDays: input.reviewIntervalDays,
 			validFrom: toDate(input.validFrom),
 			validUntil: toDate(input.validUntil)
-		};
+		} satisfies Record<SettingOf<Update>, unknown>;
 		if (keepsAll(meta, row)) return adminShape(ctx.db, input.id);
 		await updateCertification(ctx.db, input.id, meta);
 		await recordEvent(ctx.db, {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { documentGrantCount } from '../../src/lib/server/access/grants';
+import { documentGrantCount } from '../../src/lib/server/access/coverage';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGrant, accessGrantDocument } from '../../src/lib/server/db/schema';
 import { seedDocument, seedGrant, seedRequester, SeededRows } from '../setup/fixtures';

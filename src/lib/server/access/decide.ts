@@ -6,7 +6,6 @@ import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
 import { replyToAddress } from '../mail/address';
 import { enqueueEmail } from '../mail/queue';
-import { outstandingAgreements } from '../nda/acceptance';
 import { activateGrants } from '../nda/activation';
 import {
 	DefaultTemplateMissing,
@@ -21,8 +20,8 @@ import {
 } from '../nda/settings';
 import { readSettings } from '../settings';
 import { announceStartedGrant } from './expiry';
-import { countGrantDocuments, createGrant, grantDefaultDaysSetting } from './grants';
-import { countGrantAnswers } from './your-answers';
+import { createGrant, grantDefaultDaysSetting } from './grants';
+import { countItems, resolveGrant, stillOwed } from './resolve';
 import { allInScope, honouredTiers } from './scope';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { Db } from '../db';
@@ -352,13 +351,9 @@ async function notifyRequester(
 
 	// Asked of the grant, not the form: tiers and groups grant documents too, and the requester may
 	// have accepted an agreement earlier.
-	const documentCount =
-		grantId && active ? await countGrantDocuments(tx, grantId, { locales: config.locales }) : 0;
-	const answerCount = grantId && active ? await countGrantAnswers(tx, grantId) : 0;
-	const agreementCount =
-		grantId && !active
-			? (await outstandingAgreements(tx, to.requesterId, { locale: to.locale, grantId })).length
-			: 0;
+	const grant = grantId ? await resolveGrant(tx, grantId, { locales: config.locales }) : undefined;
+	const { documentCount, answerCount } = countItems(grant).open;
+	const agreementCount = grant && !active ? stillOwed(grant).length : 0;
 
 	const { token } = await issueMagicLink(tx, {
 		purpose: 'sign_in',

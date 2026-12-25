@@ -1,4 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
+import type { Word } from '../sentences';
 import { and, asc, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { normalizeQuestion } from '../../../answers/normalize';
@@ -57,6 +58,7 @@ import { OpError } from '../errors';
 import {
 	notRemovable,
 	ANSWER_REFERENCES_MAX,
+	changedAmong,
 	changesOf,
 	createSlug,
 	deleteInput,
@@ -91,6 +93,7 @@ import {
 	tierChange,
 	publishInTier,
 	reviewIntervalField,
+	type SettingOf,
 	type TranslationValues
 } from './shared';
 import { markReviewedOperation } from './review-mark';
@@ -163,12 +166,24 @@ const TRANSLATED = {
 	required: ['question', 'answer']
 } as const;
 
+const updateInput = z.object({
+	id: z.string().uuid(),
+	expectedUpdatedAt,
+	slug: slugField,
+	categoryId: z.string().uuid(),
+	published: z.boolean(),
+	tier: z.enum(ANSWER_TIERS),
+	ownerStaffId: z.string().uuid().nullable(),
+	reviewIntervalDays: reviewIntervalField
+});
+type Update = z.infer<typeof updateInput>;
+
 const REVIEWED = { slug: m.pending_field_slug, categoryId: m.pending_field_category } as const;
 const DESCRIBED = {
 	...REVIEWED,
 	ownerStaffId: m.pending_field_owner,
 	reviewIntervalDays: m.pending_field_review_interval
-} as const;
+} satisfies Record<SettingOf<Update, 'published' | 'tier'>, Word>;
 
 const answerTexts = (values: TranslationValues) =>
 	new Map(
@@ -275,16 +290,7 @@ export const updateAnswerOp = defineOperation({
 		answer_category_id_answer_category_id_fk: 'categoryId',
 		answer_owner_staff_id_staff_user_id_fk: 'ownerStaffId'
 	},
-	input: z.object({
-		id: z.string().uuid(),
-		expectedUpdatedAt,
-		slug: slugField,
-		categoryId: z.string().uuid(),
-		published: z.boolean(),
-		tier: z.enum(ANSWER_TIERS),
-		ownerStaffId: z.string().uuid().nullable(),
-		reviewIntervalDays: reviewIntervalField
-	}),
+	input: updateInput,
 	output: answerAdmin,
 	// A longer review interval can turn an overdue review fresh, and with it the approval to send.
 	current: async (ctx, input) => {
@@ -312,9 +318,11 @@ export const updateAnswerOp = defineOperation({
 	},
 	agent: (input, current) => {
 		if (!current) return 'allowed';
-		const changed = (
-			['slug', 'categoryId', 'published', 'tier', 'ownerStaffId', 'reviewIntervalDays'] as const
-		).filter((field) => input[field] !== current[field]);
+		const changed = changedAmong(
+			{ ...DESCRIBED, published: true, tier: true } satisfies Record<SettingOf<Update>, unknown>,
+			input,
+			current
+		);
 		const waiting = changed.includes('published')
 			? 'published'
 			: changed.includes('tier') && current.published
@@ -392,7 +400,7 @@ export const updateAnswerOp = defineOperation({
 			tier: input.tier,
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
-		};
+		} satisfies Record<SettingOf<Update>, unknown>;
 		if (keepsAll(meta, row)) return adminShape(ctx, id);
 		await updateAnswer(ctx.db, id, meta);
 		const shape = await adminShape(ctx, id);

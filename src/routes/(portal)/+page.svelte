@@ -81,15 +81,6 @@
 				</Button>
 			</form>
 		{/if}
-		{#if data.publicPack && data.packBusy}
-			<p
-				role="status"
-				class="p-noprint mt-3 max-w-[46ch] p-small"
-				data-testid="home-public-pack-busy"
-			>
-				{m.portal_home_public_pack_busy()}
-			</p>
-		{/if}
 	</div>
 
 	{#if hasPanel}

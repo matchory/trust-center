@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createGrant as createAccessGrant, mayDownload } from '../../src/lib/server/access/grants';
+import { createGrant as createAccessGrant } from '../../src/lib/server/access/grants';
+import { mayDownload } from '../../src/lib/server/access/resolve';
 import { createStaffSession, validateStaffSession } from '../../src/lib/server/auth/session';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {

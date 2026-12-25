@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-	countGrantDocuments,
-	createGrant,
-	grantedDocuments
-} from '../../src/lib/server/access/grants';
+import { countItems, resolveAccess, resolveGrant } from '../../src/lib/server/access/resolve';
+import { createGrant } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { decideRequest, DecisionRejected } from '../../src/lib/server/access/decide';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -251,7 +248,7 @@ describe('recording what a grant is waiting on', () => {
 		const [row] = await db.select().from(accessGrant).where(eq(accessGrant.id, grantId));
 		expect(row?.expiresAt).toBeNull();
 
-		expect(await grantedDocuments(db, requesterId, { locales: LOCALES })).toEqual([]);
+		expect((await resolveAccess(db, requesterId, { locales: LOCALES })).documents.open).toEqual([]);
 	});
 
 	it('refuses a grant that is neither live nor waiting', async () => {
@@ -389,7 +386,9 @@ describe('counting what a grant confers', () => {
 			termDays: 30
 		});
 
-		expect(await countGrantDocuments(db, grantId, { locales: LOCALES })).toBe(1);
+		expect(
+			countItems(await resolveGrant(db, grantId, { locales: LOCALES })).open.documentCount
+		).toBe(1);
 	});
 
 	it('counts a grant behind an unaccepted agreement as delivering nothing', async () => {
@@ -409,7 +408,9 @@ describe('counting what a grant confers', () => {
 			termDays: 30
 		});
 
-		expect(await countGrantDocuments(db, grantId, { locales: LOCALES })).toBe(0);
+		expect(
+			countItems(await resolveGrant(db, grantId, { locales: LOCALES })).open.documentCount
+		).toBe(0);
 	});
 });
 

@@ -1,12 +1,12 @@
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { countGrantDocuments, grantIsWaiting } from './grants';
-import { countGrantAnswers } from './your-answers';
+import { grantIsWaiting } from './grant-state';
 import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
-import { grantAgreements } from '../nda/acceptance';
+import { countItems, resolveGrant, resolveGrants } from './resolve';
 import { waitingVerdict, type WaitingVerdict } from '../nda/waiting';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
+import { recordEvents } from '../audit';
 import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { Db } from '../db';
 
@@ -57,9 +57,7 @@ export async function sendExpiryReminders(
 	let queued = 0;
 	for (const row of due) {
 		const sent = await unlessPurged(db, row.requesterId, async (tx) => {
-			const documentCount = await countGrantDocuments(tx, row.grantId, {
-				locales: options.locales
-			});
+			const { documentCount } = countItems(await resolveGrant(tx, row.grantId, options)).open;
 			// Not stamped: a document published before the expiry is still worth a reminder.
 			if (documentCount === 0) return false;
 
@@ -94,7 +92,7 @@ async function verdicts(
 	if (grants.length === 0) return new Map();
 
 	const now = new Date();
-	const agreements = await grantAgreements(
+	const agreements = await resolveGrants(
 		db,
 		inArray(
 			accessGrant.id,
@@ -123,8 +121,8 @@ async function updateWaiting(
 	db: Db,
 	grantIds: readonly string[],
 	set: PgUpdateSetSource<typeof accessGrant>
-): Promise<number> {
-	if (grantIds.length === 0) return 0;
+): Promise<string[]> {
+	if (grantIds.length === 0) return [];
 
 	return db.transaction(async (tx) => {
 		const locked = await tx
@@ -133,18 +131,9 @@ async function updateWaiting(
 			.where(and(grantIsWaiting(), inArray(accessGrant.id, [...grantIds])))
 			.orderBy(asc(accessGrant.id))
 			.for('update');
-		if (locked.length === 0) return 0;
-
-		await tx
-			.update(accessGrant)
-			.set(set)
-			.where(
-				inArray(
-					accessGrant.id,
-					locked.map((row) => row.id)
-				)
-			);
-		return locked.length;
+		const ids = locked.map((row) => row.id);
+		if (ids.length > 0) await tx.update(accessGrant).set(set).where(inArray(accessGrant.id, ids));
+		return ids;
 	});
 }
 
@@ -176,16 +165,15 @@ export async function postponeUnaskedDeadlines(
 	const verdict = await verdicts(db, due, options);
 	const unasked = due.filter((row) => verdict.get(row.id) === 'postpone');
 
-	return {
-		postponed: await updateWaiting(
-			db,
-			unasked.map((row) => row.id),
-			{
-				acceptanceDueAt: sql`now() + make_interval(days => ${options.reminderDays + options.dueDays})`,
-				acceptanceReminderSentAt: null
-			}
-		)
-	};
+	const postponed = await updateWaiting(
+		db,
+		unasked.map((row) => row.id),
+		{
+			acceptanceDueAt: sql`now() + make_interval(days => ${options.reminderDays + options.dueDays})`,
+			acceptanceReminderSentAt: null
+		}
+	);
+	return { postponed: postponed.length };
 }
 
 /** Has a stamp of its own: `expiry_reminder_sent_at` would suppress the later expiry warning. */
@@ -263,13 +251,26 @@ export async function closeUnacceptedGrants(
 		.where(and(grantIsWaiting(), lte(accessGrant.acceptanceDueAt, sql`now()`)));
 	const verdict = await verdicts(db, passed, options);
 
-	return {
-		closed: await updateWaiting(
-			db,
-			passed.flatMap((row) => (row.purgedAt || verdict.get(row.id) === 'close' ? [row.id] : [])),
-			{ closedAt: new Date() }
-		)
-	};
+	const reasons = new Map<string, 'requester_erased' | 'agreement_not_accepted'>();
+	for (const row of passed) {
+		if (row.purgedAt) reasons.set(row.id, 'requester_erased');
+		else if (verdict.get(row.id) === 'close') reasons.set(row.id, 'agreement_not_accepted');
+	}
+
+	return db.transaction(async (tx) => {
+		const closed = await updateWaiting(tx, [...reasons.keys()], { closedAt: new Date() });
+		await recordEvents(
+			tx,
+			closed.map((grantId) => ({
+				action: 'access_grant.closed',
+				actor: { type: 'system', id: null },
+				subjectType: 'access_grant',
+				subjectId: grantId,
+				meta: { reason: reasons.get(grantId) }
+			}))
+		);
+		return { closed: closed.length };
+	});
 }
 
 export async function announceStartedGrant(
@@ -302,8 +303,7 @@ export async function announceStartedGrant(
 		locale: grant.locale,
 		payload: {
 			url: magicLinkUrl(options.baseUrl, grant.locale, { token, purpose: 'sign_in' }),
-			documentCount: await countGrantDocuments(db, grantId, { locales: options.locales }),
-			answerCount: await countGrantAnswers(db, grantId),
+			...countItems(await resolveGrant(db, grantId, options)).open,
 			expiresAt: grant.expiresAt.toISOString().slice(0, 10),
 			linkTtlMinutes: options.linkTtlMinutes
 		}

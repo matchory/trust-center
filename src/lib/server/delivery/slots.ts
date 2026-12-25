@@ -5,17 +5,36 @@ export function sendDeadlineMs(byteLength: number): number {
 	return 30_000 + (byteLength / 125_000) * 1000;
 }
 
+function* pieces(bytes: Uint8Array): Generator<Uint8Array> {
+	for (let at = 0; at < bytes.byteLength; at += SEND_CHUNK_BYTES) {
+		yield bytes.subarray(at, at + SEND_CHUNK_BYTES);
+	}
+}
+
 /** Holds the slot until read, cancelled or timed out: a stalled client keeps the bytes in memory. */
 export function heldBody(
 	bytes: Uint8Array,
-	release: () => void,
-	deadlineMs: number = sendDeadlineMs(bytes.byteLength)
+	release: () => void = () => {},
+	deadlineMs?: number
 ): ReadableStream<Uint8Array> {
-	let rest: Uint8Array | null = bytes;
+	return timedBody(pieces(bytes), bytes.byteLength, release, deadlineMs);
+}
+
+/** Calls `release` once: when the last piece is read, the reader gives up or the time is over. */
+export function timedBody(
+	chunks: Iterator<Uint8Array> | AsyncIterator<Uint8Array>,
+	byteLength: number,
+	release: () => void = () => {},
+	deadlineMs: number = sendDeadlineMs(byteLength)
+): ReadableStream<Uint8Array> {
+	let source: typeof chunks | null = chunks;
 	let deadline: ReturnType<typeof setTimeout>;
 	const finish = () => {
+		if (!source) return;
 		clearTimeout(deadline);
-		rest = null;
+		// Closes a file the source was still reading. It may be in the middle of a read.
+		void Promise.resolve(source.return?.()).catch(() => {});
+		source = null;
 		release();
 	};
 
@@ -28,14 +47,17 @@ export function heldBody(
 				}, deadlineMs);
 				deadline.unref();
 			},
-			pull(controller) {
-				if (!rest) return;
-				controller.enqueue(rest.subarray(0, SEND_CHUNK_BYTES));
-				rest = rest.subarray(SEND_CHUNK_BYTES);
-				if (rest.byteLength === 0) {
-					controller.close();
+			async pull(controller) {
+				try {
+					const next = await source?.next();
+					if (!source || !next) return;
+					if (!next.done) return controller.enqueue(next.value);
+				} catch (cause) {
 					finish();
+					throw cause;
 				}
+				finish();
+				controller.close();
 			},
 			cancel: finish
 		},
