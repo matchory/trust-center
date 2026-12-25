@@ -33,10 +33,11 @@
 </header>
 
 {#each data.groups as group (group.id)}
+	{@const nameLang = group.isNameFallback ? group.nameLocale : undefined}
 	<section id="group-{group.slug}" class="mb-12" data-testid="control-group-{group.slug}">
 		<div class="mb-1 flex flex-wrap items-baseline gap-x-4 gap-y-1">
 			<h2 class="flex flex-wrap items-baseline gap-x-3 p-group">
-				{group.name}
+				<span lang={nameLang}>{group.name}</span>
 				{#if group.isNameFallback}<FallbackNotice locale={group.nameLocale} />{/if}
 			</h2>
 			<span class="ml-auto p-small whitespace-nowrap text-ink-muted tabular">
@@ -47,13 +48,14 @@
 			</span>
 		</div>
 		{#if group.description}
-			<p class="mb-4 max-w-[62ch] p-small text-ink-muted">{group.description}</p>
+			<p lang={nameLang} class="mb-4 max-w-[62ch] p-small text-ink-muted">{group.description}</p>
 		{:else}
 			<div class="mb-4"></div>
 		{/if}
 
 		<Register
 			caption={group.name}
+			captionLang={nameLang}
 			columns={[
 				{ key: 'control', label: m.portal_controls_col_control() },
 				{ key: 'status', label: m.portal_controls_col_status(), class: STATUS },
@@ -63,14 +65,15 @@
 			]}
 		>
 			{#each group.controls as item (item.id)}
+				{@const lang = item.isTranslationFallback ? item.translationLocale : undefined}
 				<tr id="control-{item.slug}" data-testid="control-{item.slug}">
 					<td>
-						<span class="block font-medium">{item.title}</span>
+						<span {lang} class="block font-medium">{item.title}</span>
 						{#if item.isTranslationFallback}
 							<FallbackNotice locale={item.translationLocale} />
 						{/if}
 						{#if item.description}
-							<span class="block p-small text-ink-muted">{item.description}</span>
+							<span {lang} class="block p-small text-ink-muted">{item.description}</span>
 						{/if}
 						{#if item.evidence.length > 0}
 							<span class="mt-1.5 block p-small min-[900px]:hidden">

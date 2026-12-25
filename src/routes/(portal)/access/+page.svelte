@@ -158,10 +158,14 @@
 			<tr data-testid="access-document-{doc.slug}">
 				<td>
 					<span class="block font-medium">
-						{doc.title}
+						<span lang={doc.titleFallbackLocale}>{doc.title}</span>
 						{#if doc.titleFallbackLocale}<FallbackNotice locale={doc.titleFallbackLocale} />{/if}
 					</span>
-					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
+					{#if doc.summary}
+						<span lang={doc.titleFallbackLocale} class="block p-small text-ink-muted">
+							{doc.summary}
+						</span>
+					{/if}
 					{#if doc.fileFallbackLocale}<FallbackNotice locale={doc.fileFallbackLocale} />{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 						{#if doc.fileId}<StatusPill tone="ok">{m.portal_access_status_ready()}</StatusPill>{/if}
@@ -199,10 +203,14 @@
 			<tr data-testid="access-{doc.waiting ? 'waiting' : 'unavailable'}-{doc.slug}">
 				<td>
 					<span class="block font-medium text-ink-muted">
-						{doc.title}
+						<span lang={doc.titleFallbackLocale}>{doc.title}</span>
 						{#if doc.titleFallbackLocale}<FallbackNotice locale={doc.titleFallbackLocale} />{/if}
 					</span>
-					{#if doc.summary}<span class="block p-small text-ink-muted">{doc.summary}</span>{/if}
+					{#if doc.summary}
+						<span lang={doc.titleFallbackLocale} class="block p-small text-ink-muted">
+							{doc.summary}
+						</span>
+					{/if}
 					<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">
 						<StatusPill tone="neutral">
 							{doc.waiting

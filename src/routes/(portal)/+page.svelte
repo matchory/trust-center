@@ -119,6 +119,7 @@
 			]}
 		>
 			{#each data.documents as item (item.id)}
+				{@const lang = item.isTranslationFallback ? item.translationLocale : undefined}
 				{@const offered = documentAction(
 					{ id: item.id, tier: item.tier, fileId: item.file?.id ?? null },
 					data.locale
@@ -145,13 +146,13 @@
 				<tr data-testid="home-document-{item.slug}">
 					<td>
 						<span class="block font-medium">
-							{item.title}
+							<span {lang}>{item.title}</span>
 							{#if item.isTranslationFallback}
 								<FallbackNotice locale={item.translationLocale} />
 							{/if}
 						</span>
 						{#if item.summary}
-							<span class="block p-small text-ink-muted">{item.summary}</span>
+							<span {lang} class="block p-small text-ink-muted">{item.summary}</span>
 						{/if}
 						{#if item.file && item.isFileFallback}
 							<span class="block"><FallbackNotice locale={item.file.locale} /></span>

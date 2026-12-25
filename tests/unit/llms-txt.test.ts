@@ -119,7 +119,15 @@ describe('llms.txt', () => {
 	it('says which language a text is in when the asked one is missing', () => {
 		expect(
 			render(withDocuments(doc({ isTranslationFallback: true, translationLocale: 'de' })))
-		).toContain('Only available in Deutsch.');
+		).toContain('Only available in German.');
+
+		overwriteGetLocale(() => 'de');
+		expect(
+			render({
+				...withDocuments(doc({ isTranslationFallback: true, translationLocale: 'en' })),
+				locale: 'de'
+			})
+		).toContain('Nur auf Englisch verfügbar.');
 	});
 
 	it('says which language a linked file is in when the asked one is missing', () => {
@@ -158,8 +166,8 @@ describe('llms.txt', () => {
 				}
 			]
 		});
-		expect(body).toContain(`(${BASE}/api/documents/file-1) Only available in Deutsch.`);
-		expect(body).toContain(`(${BASE}/api/documents/file-2) Only available in Deutsch.`);
+		expect(body).toContain(`(${BASE}/api/documents/file-1) Only available in German.`);
+		expect(body).toContain(`(${BASE}/api/documents/file-2) Only available in German.`);
 	});
 
 	it('says which language the name of a group is in when the asked one is missing', () => {
@@ -170,7 +178,7 @@ describe('llms.txt', () => {
 			controls: [{ ...name, isNameFallback: true, description: null, controls: [], inPlace: 0 }],
 			answers: [{ ...name, isFallback: true, answers: [] }]
 		});
-		expect(body.match(/^### Berichte \(Only available in Deutsch\.\)$/gm)).toHaveLength(3);
+		expect(body.match(/^### Berichte \(Only available in German\.\)$/gm)).toHaveLength(3);
 	});
 
 	it('keeps text an operator typed from becoming a heading, a link or HTML', () => {

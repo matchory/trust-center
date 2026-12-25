@@ -126,15 +126,17 @@
 {/if}
 
 {#each data.categories as category (category.id)}
+	{@const nameLang = category.isNameFallback ? category.nameLocale : undefined}
 	{@const dated = category.documents.some((item) => hasDates(item.file))}
 	<section class="mb-12" data-testid="category-{category.slug}">
 		<h2 class="mb-4 flex flex-wrap items-baseline gap-x-3 p-group">
-			{category.name}
+			<span lang={nameLang}>{category.name}</span>
 			{#if category.isNameFallback}<FallbackNotice locale={category.nameLocale} />{/if}
 		</h2>
 
 		<Register
 			caption={category.name}
+			captionLang={nameLang}
 			fixed
 			columns={[
 				{ key: 'document', label: m.portal_home_col_document() },
@@ -147,6 +149,7 @@
 			]}
 		>
 			{#each category.documents as doc (doc.id)}
+				{@const lang = doc.isTranslationFallback ? doc.translationLocale : undefined}
 				{@const validity = doc.file && hasDates(doc.file) ? fileValidity(doc.file) : null}
 				{@const offered = documentAction(
 					{ id: doc.id, tier: doc.tier, fileId: doc.file?.id ?? null },
@@ -181,13 +184,13 @@
 				<tr id="document-{doc.slug}" data-testid="document-{doc.slug}">
 					<td>
 						<span class="block font-medium">
-							{doc.title}
+							<span {lang}>{doc.title}</span>
 							{#if doc.isTranslationFallback}
 								<FallbackNotice locale={doc.translationLocale} />
 							{/if}
 						</span>
 						{#if doc.summary}
-							<span class="block p-small text-ink-muted">{doc.summary}</span>
+							<span {lang} class="block p-small text-ink-muted">{doc.summary}</span>
 						{/if}
 						{#if doc.file && doc.isFileFallback}<FallbackNotice locale={doc.file.locale} />{/if}
 						<span class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 min-[900px]:hidden">

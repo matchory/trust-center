@@ -563,7 +563,7 @@ test.describe('your documents (P4)', () => {
 
 		await expect(
 			page.getByTestId(`access-document-${doc.slug}`).getByTestId('fallback-notice')
-		).toHaveText('Nur auf English verfügbar.');
+		).toHaveText('Nur auf Englisch verfügbar.');
 		const href = await page.getByTestId(`access-download-${doc.slug}`).getAttribute('href');
 		expect((await page.request.get(href!)).status()).toBe(200);
 	});
