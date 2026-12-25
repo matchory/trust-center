@@ -37,6 +37,10 @@ import {
 	expectedUpdatedAt,
 	FIRST_TEXT_WAITS,
 	isReadable,
+	changesReaders,
+	MOVE_ALONE,
+	movedReaders,
+	moveSentence,
 	orNoText,
 	idListField,
 	orderInput,
@@ -206,27 +210,28 @@ async function lockForUpdate(
 	input: { id: string; expectedUpdatedAt: string; groupId: string; published: boolean }
 ) {
 	const [group] = await db
-		.select({ id: controlGroup.id })
+		.select({ slug: controlGroup.slug })
 		.from(controlGroup)
 		.where(eq(controlGroup.id, input.groupId))
 		.for('key share');
 	const row = await lockCurrent(db, control, input.id, input.expectedUpdatedAt);
+	const target = group && { ...group, names: await groupNames(db, input.groupId) };
 	const arriving = input.published && !(row.published && row.groupId === input.groupId);
 	const { defaultLocale } = getConfig();
-	if (group && arriving && !(defaultLocale in (await groupNames(db, group.id)))) {
+	if (target && arriving && !(defaultLocale in target.names)) {
 		throw new OpError('precondition', {
 			field: 'groupId',
 			detail: `the group has no name in the default locale (${defaultLocale}), without which the portal cannot show its controls; give it one with control_groups.update first`
 		});
 	}
-	return row;
+	return { row, target };
 }
 
 export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	title: 'Update control',
 	summary:
-		"Change a control's slug, group, status, published flag, evidence (the complete set of document ids), owner (the staff member reminded when its review is due, null for nobody) and review interval in days (null for no regular review). One moved to another group goes last there; the order is controls.reorder's. A published control needs a group with a name in the default locale: publishing one in a group without it, or moving a published one there, is refused. Publishing, withdrawing, and a status that shows or hides a published control each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one but its owner and review interval waits.",
+		"Change a control's slug, group, status, published flag, evidence (the complete set of document ids), owner (the staff member reminded when its review is due, null for nobody) and review interval in days (null for no regular review). One moved to another group goes last there; the order is controls.reorder's. A published control needs a group with a name in the default locale: publishing one in a group without it, or moving a published one there, is refused. Publishing, withdrawing, a status that shows or hides a published control, and a move of one between groups whose names are readable in different languages each wait for your person and must be the only change. When an admin has put controls under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -249,14 +254,21 @@ export const updateControlOp = defineOperation({
 	output: controlAdmin,
 	// A status crossing `shownControl`'s line shows or withdraws the control as the flag does.
 	current: async (ctx, input) => {
-		const row = await lockForUpdate(ctx.db, input);
+		const { row, target } = await lockForUpdate(ctx.db, input);
 		const evidence = await ctx.db
 			.select({ documentId: controlEvidence.documentId })
 			.from(controlEvidence)
 			.where(eq(controlEvidence.controlId, input.id));
 		const titles = await titlesOf(ctx.db, input.id);
+		const shown = row.published && isShownControlStatus(row.status);
 		return {
 			...row,
+			target,
+			moved: movedReaders(
+				shown ? titles : {},
+				await groupNames(ctx.db, row.groupId),
+				target?.names
+			),
 			evidence: evidence.map((item) => item.documentId),
 			readable: isReadable(titles),
 			label: named(titles, ctx.locale, row.slug)
@@ -267,21 +279,27 @@ export const updateControlOp = defineOperation({
 		const crossing =
 			current.published &&
 			isShownControlStatus(input.status) !== isShownControlStatus(current.status);
-		if (!publishing && !crossing) return 'allowed';
+		const moves = changesReaders(current.moved);
+		if (!publishing && !crossing && !moves) return 'allowed';
+		const field = publishing ? 'published' : crossing ? 'status' : 'groupId';
 		const sameEvidence = sameSet(input.evidence, current.evidence);
 		const nothingElse =
 			input.slug === current.slug &&
-			input.groupId === current.groupId &&
-			(!publishing || input.status === current.status) &&
+			(field === 'groupId' || input.groupId === current.groupId) &&
+			(field === 'status' || input.status === current.status) &&
 			input.ownerStaffId === current.ownerStaffId &&
 			input.reviewIntervalDays === current.reviewIntervalDays &&
 			sameEvidence;
 		if (!nothingElse) {
 			throw new OpError('invalid', {
-				field: publishing ? 'published' : 'status',
-				detail: publishing
-					? 'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone'
-					: 'a status that shows or hides a published control must change nothing else; save the other changes first, then ask for the status alone'
+				field,
+				detail: {
+					published:
+						'publishing or withdrawing must change nothing else; save the other changes first, then ask for the publish alone',
+					status:
+						'a status that shows or hides a published control must change nothing else; save the other changes first, then ask for the status alone',
+					groupId: MOVE_ALONE
+				}[field]
 			});
 		}
 		return 'confirm';
@@ -299,6 +317,10 @@ export const updateControlOp = defineOperation({
 				: m.pending_withdraw({ item }, { locale });
 		}
 		const item = m.pending_item_control_published({ label }, { locale });
+		if (changesReaders(current.moved)) {
+			const { names, slug } = current.target!;
+			return moveSentence(item, named(names, locale, slug), current.moved, locale);
+		}
 		if (isShownControlStatus(input.status) === isShownControlStatus(current.status)) {
 			return reviewedChange(
 				item,

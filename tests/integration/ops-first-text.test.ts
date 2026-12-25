@@ -33,9 +33,16 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-	const { db } = await opsModules();
-	// Newest first: an item goes before the category it was created in.
-	for (const { table, id } of created.reverse()) {
+	const { db, schema } = await opsModules();
+	// Items before the categories and groups, which refuse to go while they hold one.
+	const holders: PgTable[] = [
+		schema.controlGroup,
+		schema.documentCategory,
+		schema.answerCategory,
+		schema.ndaTemplate
+	];
+	const holds = ({ table }: { table: PgTable }) => Number(holders.includes(table));
+	for (const { table, id } of created.sort((a, b) => holds(a) - holds(b))) {
 		await db.delete(table).where(eq((table as PgTable & { id: PgColumn }).id, id));
 	}
 	if (principals.length > 0) await deleteApiClients(db, principals);
@@ -373,6 +380,80 @@ describe.each([
 		const { item, holder } = await heldWithout('de');
 		expect(await shownIn(kind, item.id)).toEqual(['de', 'en']);
 		await name(holder, agent, { de: { name: 'Neu' } });
+	});
+
+	const move = (item: Row, actor: unknown, to: string, change: object = {}) =>
+		run(`${given.kind}.update`, actor, {
+			id: item.id,
+			expectedUpdatedAt: item.updatedAt,
+			slug: item.slug,
+			[given.owner]: to,
+			ownerStaffId: null,
+			reviewIntervalDays: null,
+			tier: 'request',
+			...(given.kind === 'controls' && { tier: undefined, status: 'implemented', evidence: [] }),
+			...(given.kind === 'documents' && { groupIds: [] }),
+			...(given.kind !== 'documents' && { published: true }),
+			...(given.kind === 'answers' && { tier: 'public' }),
+			...change
+		});
+
+	it('a move out of it waits, alone, where it changes who can read the item', async () => {
+		const { db, confirmPendingAction } = await opsModules();
+		const { item } = await heldWithout('de');
+		const { holder: target } = await heldWithout('en');
+		if (!given.holder) {
+			await move(item, agent, target.id);
+			return;
+		}
+
+		const refusal = await move(item, agent, target.id).catch((error: unknown) => error);
+		expect(await shownIn(kind, item.id)).toEqual(['en']);
+		const pending = await pendingOf(refusal);
+		expect(pending.description).toMatch(
+			/^Move the published \w+ \u201c\w+\u201d to \u201cZugang\u201d; it can then appear on the portal in German, where it has not appeared$/
+		);
+		expect(await caught(move(item, agent, target.id, { ownerStaffId: staffId }))).toMatchObject({
+			code: 'invalid',
+			field: given.owner
+		});
+		expect(await caught(move(item, await client(['content:write']), target.id))).toMatchObject({
+			code: 'forbidden',
+			scope: 'content:publish'
+		});
+
+		await confirmPendingAction(db, { id: pending.id, staffId, via: 'console' });
+		expect(await shownIn(kind, item.id)).toEqual(['de', 'en']);
+	});
+
+	it.runIf(given.kind === 'documents')('so does a move into it', async () => {
+		const { db, confirmPendingAction } = await opsModules();
+		const { item } = await heldWithout('en');
+		const { holder: target } = await heldWithout('de');
+
+		const refusal = await move(item, agent, target.id).catch((error: unknown) => error);
+		expect(await shownIn(kind, item.id)).toEqual(['de', 'en']);
+		const pending = await pendingOf(refusal);
+		expect(pending.description).toMatch(
+			/ to \u201cAccess\u201d; it is then no longer listed on the portal in German$/
+		);
+		await confirmPendingAction(db, { id: pending.id, staffId, via: 'console' });
+		expect(await shownIn(kind, item.id)).toEqual(['en']);
+	});
+
+	it('a move to one that does not exist is refused, never queued', async () => {
+		const { item } = await heldWithout('en');
+		expect(await caught(move(item, agent, randomUUID()))).toMatchObject({
+			code: 'invalid',
+			field: given.owner
+		});
+	});
+
+	it('a move that leaves the readers as they are does not wait', async () => {
+		const { item } = await heldWithout('en');
+		const { holder: target } = await heldWithout('en');
+		await move(item, agent, target.id);
+		expect(await shownIn(kind, item.id)).toEqual(['de', 'en']);
 	});
 
 	it('a further name does not wait', async () => {

@@ -54,6 +54,10 @@ import {
 	named,
 	namesFromInput,
 	namesOf,
+	moveSentence,
+	movedReaders,
+	changesReaders,
+	MOVE_ALONE,
 	optionalDate,
 	orderInput,
 	pinOrder,
@@ -147,6 +151,20 @@ async function adminShape(db: Db, id: string) {
 
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
+
+async function categoryOf(db: Db, id: string) {
+	const [row] = await db
+		.select({ slug: documentCategory.slug })
+		.from(documentCategory)
+		.where(eq(documentCategory.id, id));
+	const names = await namesOf(
+		db,
+		documentCategoryTranslation.categoryId,
+		documentCategoryTranslation.name,
+		id
+	);
+	return row && { ...row, names };
+}
 
 const TRANSLATED = {
 	table: document,
@@ -288,7 +306,7 @@ export const updateDocumentOp = defineOperation({
 	name: 'documents.update',
 	title: 'Update document',
 	summary:
-		"Change a document's slug, category, tier, access groups (the full list; one left out is removed), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
+		"Change a document's slug, category, tier, access groups (the full list; one left out is removed), owner (the staff member reminded before its file expires and when its review is due, null for nobody) and review interval in days (null for no regular review). A document moved to another category goes last in it; the order within a category is documents.reorder's, and the home page's documents are documents.pin's. Status is documents.set_status. On a published document, changing the tier, or the access groups of one that is not public, waits for your person to confirm it and must change nothing else; so does a move between categories whose names are readable in different languages. When an admin has put documents under review, any change to a published one but its owner and review interval waits.",
 	role: 'approver',
 	scope: 'content:write',
 	strongScope: 'content:publish',
@@ -316,9 +334,13 @@ export const updateDocumentOp = defineOperation({
 			.where(eq(document.id, input.id));
 		if (row?.status !== 'published') return null;
 		const groupIds = await documentGroupIds(ctx.db, input.id);
+		const titles = await titlesOf(ctx.db, input.id);
+		const target = await categoryOf(ctx.db, input.categoryId);
 		return {
 			slug: row.slug,
-			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug),
+			label: named(titles, ctx.locale, row.slug),
+			target,
+			moved: movedReaders(titles, (await categoryOf(ctx.db, row.categoryId))!.names, target?.names),
 			categoryId: row.categoryId,
 			tier: row.tier,
 			ownerStaffId: row.ownerStaffId,
@@ -333,19 +355,22 @@ export const updateDocumentOp = defineOperation({
 		if (!current) return 'allowed';
 		const tierChanges = input.tier !== current.tier;
 		const groupsChange = current.tier !== 'public' && !sameSet(input.groupIds, current.groupIds);
-		if (!tierChanges && !groupsChange) return 'allowed';
-		const field = tierChanges ? 'tier' : 'groupIds';
+		const moves = changesReaders(current.moved);
+		if (!tierChanges && !groupsChange && !moves) return 'allowed';
+		const field = tierChanges ? 'tier' : groupsChange ? 'groupIds' : 'categoryId';
 		const unchanged =
 			input.slug === current.slug &&
-			input.categoryId === current.categoryId &&
+			(field === 'categoryId' || input.categoryId === current.categoryId) &&
 			input.ownerStaffId === current.ownerStaffId &&
 			input.reviewIntervalDays === current.reviewIntervalDays &&
-			(tierChanges ? sameSet(input.groupIds, current.groupIds) : true);
+			(field === 'groupIds' || sameSet(input.groupIds, current.groupIds));
 		if (!unchanged) {
 			throw new OpError('invalid', {
 				field,
 				detail:
-					'a change of tier or access groups on a published document must change nothing else; save the other changes first, then ask for this one alone'
+					field === 'categoryId'
+						? MOVE_ALONE
+						: 'a change of tier or access groups on a published document must change nothing else; save the other changes first, then ask for this one alone'
 			});
 		}
 		return 'confirm';
@@ -360,6 +385,10 @@ export const updateDocumentOp = defineOperation({
 		if (current && input.tier !== current.tier) {
 			const change = tierChange(item, current.tier, input.tier, locale);
 			return input.tier === 'public' ? change : withGroups(change, current.groups, locale);
+		}
+		if (current && changesReaders(current.moved)) {
+			const { names, slug } = current.target!;
+			return moveSentence(item, named(names, locale, slug), current.moved, locale);
 		}
 		if (current && (current.tier === 'public' || sameSet(input.groupIds, current.groupIds))) {
 			return reviewedChange(

@@ -2805,6 +2805,9 @@ library and report gaps, and no other tool is offered to it.
     document category or control group that holds something published. A name of
     an agreement or of an FAQ category does not wait: readers see those without
     one;
+  - moving a published document or control to a category or group whose name is
+    readable in other languages than the one it leaves, because it then appears
+    to, or disappears for, the readers of a language;
   - deleting an update that has a publication date, scheduled ones included;
   - publishing or retiring an agreement version, because requesters sign
     whatever is in force;

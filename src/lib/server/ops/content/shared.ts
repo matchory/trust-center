@@ -247,6 +247,52 @@ export const textWords = ({ added, readers }: NewTexts, locale: Locale) => ({
 	readers: languageList(readers, locale)
 });
 
+export interface MovedReaders {
+	gained: string[];
+	lost: string[];
+}
+
+/**
+ * For what the portal lists under its category or group, and only to those who can read that name.
+ * Without a target it is `run` that refuses the move.
+ */
+export function movedReaders(
+	texts: Record<string, string>,
+	from: Record<string, string>,
+	to: Record<string, string> | undefined
+): MovedReaders {
+	if (!to) return { gained: [], lost: [] };
+	const readers = shownIn(Object.keys(texts));
+	const before = readers.filter((locale) => shownIn(Object.keys(from)).includes(locale));
+	const after = readers.filter((locale) => shownIn(Object.keys(to)).includes(locale));
+	return {
+		gained: after.filter((locale) => !before.includes(locale)),
+		lost: before.filter((locale) => !after.includes(locale))
+	};
+}
+
+export const changesReaders = ({ gained, lost }: MovedReaders) => gained.length + lost.length > 0;
+
+export const MOVE_ALONE =
+	'a move that changes who can read a published item must change nothing else; save the other changes first, then ask for the move alone';
+
+export function moveSentence(
+	item: string,
+	target: string,
+	{ gained, lost }: MovedReaders,
+	locale: Locale
+): string {
+	return [
+		m.pending_move({ item, target }, { locale }),
+		...(gained.length > 0
+			? [m.pending_move_gained({ readers: languageList(gained, locale) }, { locale })]
+			: []),
+		...(lost.length > 0
+			? [m.pending_move_lost({ readers: languageList(lost, locale) }, { locale })]
+			: [])
+	].join('; ');
+}
+
 /** For a request to show an item: without a text it shows nothing yet. */
 export const orNoText = (
 	change: string,
