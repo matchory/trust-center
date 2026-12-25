@@ -39,24 +39,20 @@
 	const chosen = $derived(options.filter((option) => ids.current.includes(option.id)));
 	const others = $derived(options.filter((option) => !ids.current.includes(option.id)));
 
-	async function changed(next: string[]) {
-		ids.current = next;
-		await tick();
-		root.dispatchEvent(new Event('input', { bubbles: true }));
-	}
-
 	const focusRemove = (id: string) =>
 		root.querySelector<HTMLButtonElement>(`[data-remove="${id}"]`)?.focus();
 
 	async function add(id: string) {
-		await changed([...ids.current, id]);
+		ids.current = [...ids.current, id];
+		await tick();
 		focusRemove(id);
 	}
 
 	async function remove(id: string) {
 		const index = chosen.findIndex((option) => option.id === id);
 		const neighbour = chosen[index + 1] ?? chosen[index - 1];
-		await changed(ids.current.filter((other) => other !== id));
+		ids.current = ids.current.filter((other) => other !== id);
+		await tick();
 		if (neighbour) focusRemove(neighbour.id);
 		else search.focus();
 	}

@@ -1,9 +1,10 @@
 import { drawnValue, typedEarly } from '#lib/components/ui/announce-typed.ts';
 
-export type FormSnapshot = Map<string, string[]>;
+export type FormSnapshot = ReadonlyMap<string, string[]>;
+export const EMPTY: FormSnapshot = new Map();
 
-export function snapshotOf(form: FormData): FormSnapshot {
-	const snapshot: FormSnapshot = new Map();
+export function snapshotOf(form: FormData): Map<string, string[]> {
+	const snapshot = new Map<string, string[]>();
 	for (const [name, value] of form) {
 		// A rail action moves the version, which would then read as an unsaved change.
 		if (name.startsWith('_') || name === 'expectedUpdatedAt' || typeof value !== 'string') continue;

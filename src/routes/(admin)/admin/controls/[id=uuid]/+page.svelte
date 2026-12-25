@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { controlReadableIn } from '#lib/admin/controls.ts';
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { readableSentence } from '#lib/admin/publishing.ts';
@@ -29,28 +30,20 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'control-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 
 	const translationFor = (locale: string) =>
 		data.control.translations.find((translation) => translation.locale === locale) ?? null;
-
-	let pickedStatus = $state<string | null>(null);
-	let typedTitles = $state<Record<string, string>>({});
-	$effect(() => {
-		if (dirty) return;
-		pickedStatus = null;
-		typedTitles = {};
-	});
 
 	const live = $derived(
 		data.control.published && shown(data.control.status) && data.readableIn.length > 0
 	);
 	const liveAfterSave = $derived(
 		data.control.published &&
-			shown(pickedStatus ?? data.control.status) &&
+			shown(editor.value('status') ?? data.control.status) &&
 			controlReadableIn(
-				Object.keys({ ...data.control.titles, ...typedTitles }).filter((locale) =>
-					(typedTitles[locale] ?? data.control.titles[locale])?.trim()
+				data.locales.filter((locale) =>
+					(editor.value(`title.${locale}`) ?? data.control.titles[locale])?.trim()
 				),
 				Object.keys(data.group.names),
 				data.locales,
@@ -119,7 +112,6 @@
 	version={data.control.updatedAt}
 	{fieldLabels}
 	saveLabel={liveAfterSave ? m.admin_save_and_publish_live() : m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<LocaleTabs
@@ -139,7 +131,6 @@
 						value={translationFor(locale)?.title ?? ''}
 						aria-label="{m.admin_title()} ({endonym(locale)})"
 						placeholder={m.admin_title()}
-						oninput={(event) => (typedTitles[locale] = event.currentTarget.value)}
 					/>
 
 					<Field label={m.admin_description()}>
@@ -186,7 +177,7 @@
 		<PublishPanel
 			{sentence}
 			publishing={!data.control.published}
-			disabled={dirty}
+			disabled={editor.dirty}
 			blocked={data.control.published ? null : groupUnnamed}
 			expectedUpdatedAt={data.control.updatedAt.toISOString()}
 		/>
@@ -203,11 +194,7 @@
 					</Select>
 				</Field>
 
-				<StatusSegmented
-					value={data.control.status}
-					{formId}
-					onpick={(status) => (pickedStatus = status)}
-				/>
+				<StatusSegmented value={data.control.status} {formId} />
 			</div>
 		</Panel>
 
@@ -218,7 +205,7 @@
 			testId="control"
 			ownerHint={data.mailOff ? null : m.admin_owner_review_hint()}
 			locale={data.locale}
-			{dirty}
+			dirty={editor.dirty}
 			{form}
 		/>
 

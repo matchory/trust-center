@@ -1,30 +1,30 @@
-// Edits and saves share one clock, so an edit made after a save was posted reads as newer than it.
-let clock = 0;
-let postedAt = 0;
-let savedAt = 0;
-
-export const postingSave = () => (postedAt = ++clock);
-export const saveAnswered = (posted: number) => (savedAt = posted);
+import { tick, untrack } from 'svelte';
+import { editorForm } from './editor-form.svelte.ts';
 
 /**
- * State a component keeps for a form's hidden inputs. A reload replaces it, except where it was
- * edited after what is saved was posted. Every change must also dispatch `input` for the save bar.
+ * State a component keeps for the hidden inputs of an editor's form. A reload replaces it, except
+ * where it was edited after what is saved was posted.
  */
 export function kept<T>(stored: () => T) {
+	const form = editorForm();
 	let loaded = stored();
 	let value = $state.raw(loaded);
-	let editedAt = 0;
 	let base = $state.raw(loaded);
-	let basedAt = savedAt;
 	let posted = loaded;
+
+	$effect(() =>
+		form.onsave({
+			posted: () => (posted = value),
+			saved: () => (base = posted)
+		})
+	);
 
 	$effect.pre(() => {
 		const next = stored();
 		if (next === loaded) return;
 		loaded = next;
-		if (editedAt <= savedAt) value = base = next;
-		else if (savedAt > basedAt) base = posted;
-		basedAt = savedAt;
+		// Tracked, a source that makes a new object each time would run this for ever.
+		if (untrack(() => value === base)) value = base = next;
 	});
 
 	return {
@@ -36,9 +36,8 @@ export function kept<T>(stored: () => T) {
 			return base;
 		},
 		set current(next: T) {
-			if (postedAt > editedAt) posted = value;
 			value = next;
-			editedAt = ++clock;
+			void tick().then(() => form.read());
 		}
 	};
 }

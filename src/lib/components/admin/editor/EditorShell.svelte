@@ -4,6 +4,12 @@
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import type { Snippet } from 'svelte';
 	import { confirmed } from '#lib/admin/confirm.ts';
+	import {
+		EditorForm,
+		editorForm,
+		hasEditorForm,
+		setEditorForm
+	} from '#lib/admin/editor-form.svelte.ts';
 	import { removeFormId } from '#lib/admin/translated.ts';
 	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -68,6 +74,11 @@
 		rail?: Snippet;
 	} = $props();
 
+	const editor = hasEditorForm() ? editorForm() : setEditorForm(new EditorForm());
+	$effect(() => {
+		dirty = editor.dirty;
+	});
+
 	let generation = $state(0);
 	let heading: HTMLElement;
 	let bar = $state<SaveBar>();
@@ -123,6 +134,7 @@
 		>
 			<div class="grid grid-cols-1 gap-6">
 				<form
+					bind:this={editor.element}
 					id={formId}
 					method="POST"
 					{action}
@@ -163,7 +175,6 @@
 			{fieldLabels}
 			{saveLabel}
 			question={saveQuestion}
-			bind:dirty
 			ondiscard={() => {
 				generation++;
 			}}
