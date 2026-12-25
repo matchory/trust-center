@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { formatCount } from '#lib/format.ts';
 	import type { ChartState } from 'layerchart';
-	import { ChartGroup } from 'layerchart';
 	import type { BucketUnit } from '#lib/time-buckets.ts';
 	import HelpTip from '#lib/components/ui/HelpTip.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import ChartLegend from './ChartLegend.svelte';
 	import ChartView from './ChartView.svelte';
+	import { library } from './library.svelte.ts';
 	import { seriesFigures } from './time';
 	import { seriesTotal, type Series, type SeriesRow } from './series';
 	import TimeArea from './TimeArea.svelte';
@@ -51,6 +51,16 @@
 
 	let grantRows = $derived(
 		grants?.map((row) => ({ ...row, ended: row.ended === 0 ? 0 : -row.ended })) ?? null
+	);
+
+	// By index: the columns are placed by bucket start as text, the area by date.
+	let group = $derived(
+		library.parts
+			? new library.parts.ChartGroupState({
+					series: false,
+					pointer: { match: 'index', tooltip: false }
+				})
+			: undefined
 	);
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -105,84 +115,78 @@
 	{/if}
 {/snippet}
 
-<!-- By index: the columns are placed by bucket start as text, the area by date. -->
-<ChartGroup series={false} pointer={{ match: 'index', tooltip: false }}>
-	<div class="grid gap-x-8 gap-y-6 [&>*]:min-w-0 {grantRows ? '' : 'md:grid-cols-2'}">
-		<div class="grid gap-2">
-			{@render heading(
-				'requests',
-				m.admin_activity_requests(),
-				REQUESTS,
-				activity.requests,
-				requestChart
-			)}
-			{#snippet requests()}
-				<TimeColumns
-					rows={activity.requests}
-					series={REQUESTS}
-					unit={activity.unit}
-					{locale}
-					label={m.admin_activity_requests()}
-					timeAxis={!grantRows}
-					onpick={views?.requests.onpick}
-					bind:context={requestChart}
-					data-testid="activity-requests"
-				/>
-			{/snippet}
-			{@render viewed(
-				'requests',
-				m.admin_activity_requests(),
-				REQUESTS,
-				activity.requests,
-				requests
-			)}
-		</div>
-		<div class="grid gap-2">
-			{@render heading(
-				'downloads',
-				m.admin_activity_downloads(),
-				DOWNLOADS,
-				activity.downloads,
-				downloadChart
-			)}
-			{#snippet downloads()}
-				<TimeArea
-					rows={activity.downloads}
-					series={DOWNLOADS}
-					unit={activity.unit}
-					{locale}
-					label={m.admin_activity_downloads()}
-					timeAxis={!grantRows}
-					onpick={views?.downloads.onpick}
-					bind:context={downloadChart}
-					data-testid="activity-downloads"
-				/>
-			{/snippet}
-			{@render viewed(
-				'downloads',
-				m.admin_activity_downloads(),
-				DOWNLOADS,
-				activity.downloads,
-				downloads
-			)}
-		</div>
-		{#if grantRows}
-			<div class="grid gap-2">
-				{@render heading('grants', m.admin_insights_grants(), GRANTS, grantRows, grantChart)}
-				{#snippet granted()}
-					<TimeColumns
-						rows={grantRows}
-						series={GRANTS}
-						unit={activity.unit}
-						{locale}
-						label={m.admin_insights_grants()}
-						diverging
-						bind:context={grantChart}
-						data-testid="activity-grants"
-					/>
-				{/snippet}
-				{@render viewed('grants', m.admin_insights_grants(), GRANTS, grantRows, granted)}
-			</div>
-		{/if}
+<div class="grid gap-x-8 gap-y-6 [&>*]:min-w-0 {grantRows ? '' : 'md:grid-cols-2'}">
+	<div class="grid gap-2">
+		{@render heading(
+			'requests',
+			m.admin_activity_requests(),
+			REQUESTS,
+			activity.requests,
+			requestChart
+		)}
+		{#snippet requests()}
+			<TimeColumns
+				rows={activity.requests}
+				series={REQUESTS}
+				unit={activity.unit}
+				{locale}
+				label={m.admin_activity_requests()}
+				timeAxis={!grantRows}
+				onpick={views?.requests.onpick}
+				{group}
+				bind:context={requestChart}
+				data-testid="activity-requests"
+			/>
+		{/snippet}
+		{@render viewed('requests', m.admin_activity_requests(), REQUESTS, activity.requests, requests)}
 	</div>
-</ChartGroup>
+	<div class="grid gap-2">
+		{@render heading(
+			'downloads',
+			m.admin_activity_downloads(),
+			DOWNLOADS,
+			activity.downloads,
+			downloadChart
+		)}
+		{#snippet downloads()}
+			<TimeArea
+				rows={activity.downloads}
+				series={DOWNLOADS}
+				unit={activity.unit}
+				{locale}
+				label={m.admin_activity_downloads()}
+				timeAxis={!grantRows}
+				onpick={views?.downloads.onpick}
+				{group}
+				bind:context={downloadChart}
+				data-testid="activity-downloads"
+			/>
+		{/snippet}
+		{@render viewed(
+			'downloads',
+			m.admin_activity_downloads(),
+			DOWNLOADS,
+			activity.downloads,
+			downloads
+		)}
+	</div>
+	{#if grantRows}
+		<div class="grid gap-2">
+			{@render heading('grants', m.admin_insights_grants(), GRANTS, grantRows, grantChart)}
+			{#snippet granted()}
+				<TimeColumns
+					rows={grantRows}
+					series={GRANTS}
+					unit={activity.unit}
+					{locale}
+					label={m.admin_insights_grants()}
+					diverging
+					{group}
+					bind:context={grantChart}
+					data-testid="activity-grants"
+				/>
+			{/snippet}
+			{@render viewed('grants', m.admin_insights_grants(), GRANTS, grantRows, granted)}
+		</div>
+	{/if}
+</div>

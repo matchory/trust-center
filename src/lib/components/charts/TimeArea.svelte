@@ -1,6 +1,5 @@
 <script lang="ts">
-	import type { ChartState } from 'layerchart';
-	import { AreaChart } from 'layerchart/svg';
+	import type { ChartGroupState, ChartState } from 'layerchart';
 	import ChartFrame from './ChartFrame.svelte';
 	import { nextBucket, type BucketUnit } from '#lib/time-buckets.ts';
 	import { gentle } from './curve';
@@ -17,6 +16,7 @@
 		label,
 		timeAxis = true,
 		onpick = null,
+		group,
 		context = $bindable(),
 		'data-testid': testId
 	}: {
@@ -27,6 +27,7 @@
 		label: string;
 		timeAxis?: boolean;
 		onpick?: ((row: SeriesRow) => void) | null;
+		group?: ChartGroupState;
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		context?: ChartState<any, any, any>;
 		'data-testid'?: string;
@@ -86,21 +87,24 @@
 	data-testid={testId}
 	bind:width
 >
-	<AreaChart
-		bind:context
-		data={dated}
-		x="at"
-		series={series.map(({ key, label, tone }) => ({ key, label, color: TONES[tone].color }))}
-		seriesLayout="stack"
-		xDomain={domain}
-		padding={{ ...PLOT_PADDING, bottom: timeAxis ? 20 : 4 }}
-		axis={timeAxis ? true : 'y'}
-		tooltipContext={{ onclick: (_, detail) => onpick?.(detail.data) }}
-		props={{
-			area: { curve: gentle, fillOpacity: 0.25, line: { strokeWidth: 2 } },
-			...shared,
-			xAxis: { ...shared.xAxis, ticks }
-		}}
-	/>
+	{#snippet children({ AreaChart })}
+		<AreaChart
+			bind:context
+			{group}
+			data={dated}
+			x="at"
+			series={series.map(({ key, label, tone }) => ({ key, label, color: TONES[tone].color }))}
+			seriesLayout="stack"
+			xDomain={domain}
+			padding={{ ...PLOT_PADDING, bottom: timeAxis ? 20 : 4 }}
+			axis={timeAxis ? true : 'y'}
+			tooltipContext={{ onclick: (_, detail) => onpick?.(detail.data) }}
+			props={{
+				area: { curve: gentle, fillOpacity: 0.25, line: { strokeWidth: 2 } },
+				...shared,
+				xAxis: { ...shared.xAxis, ticks }
+			}}
+		/>
+	{/snippet}
 </ChartFrame>
 <ChartTable {rows} {series} {unit} {locale} {label} />

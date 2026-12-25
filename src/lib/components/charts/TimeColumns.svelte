@@ -1,6 +1,5 @@
 <script lang="ts">
-	import type { ChartState } from 'layerchart';
-	import { BarChart } from 'layerchart/svg';
+	import type { ChartGroupState, ChartState } from 'layerchart';
 	import ChartFrame from './ChartFrame.svelte';
 	import type { BucketUnit } from '#lib/time-buckets.ts';
 	import ChartTable from './ChartTable.svelte';
@@ -17,6 +16,7 @@
 		diverging = false,
 		timeAxis = true,
 		onpick = null,
+		group,
 		context = $bindable(),
 		'data-testid': testId
 	}: {
@@ -29,6 +29,7 @@
 		diverging?: boolean;
 		timeAxis?: boolean;
 		onpick?: ((row: SeriesRow) => void) | null;
+		group?: ChartGroupState;
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		context?: ChartState<any, any, any>;
 		'data-testid'?: string;
@@ -67,21 +68,24 @@
 	data-testid={testId}
 	bind:width
 >
-	<BarChart
-		bind:context
-		data={rows as SeriesRow[]}
-		x="start"
-		series={series.map(({ key, label, tone }) => ({ key, label, color: TONES[tone].color }))}
-		seriesLayout={diverging ? 'stackDiverging' : 'stack'}
-		stackPadding={series.length > 1 ? 2 : 0}
-		bandPadding={bandPadding(width, rows.length)}
-		padding={{ ...PLOT_PADDING, bottom: timeAxis ? 20 : 4 }}
-		axis={timeAxis ? true : 'y'}
-		tooltipContext={{ onclick: (_, detail) => onpick?.(detail.data) }}
-		props={{
-			bars: { radius: 3, strokeWidth: 0 },
-			...timeChartProps(locale, (start: string, form) => bucketLabel(start, unit, locale, form))
-		}}
-	/>
+	{#snippet children({ BarChart })}
+		<BarChart
+			bind:context
+			{group}
+			data={rows as SeriesRow[]}
+			x="start"
+			series={series.map(({ key, label, tone }) => ({ key, label, color: TONES[tone].color }))}
+			seriesLayout={diverging ? 'stackDiverging' : 'stack'}
+			stackPadding={series.length > 1 ? 2 : 0}
+			bandPadding={bandPadding(width, rows.length)}
+			padding={{ ...PLOT_PADDING, bottom: timeAxis ? 20 : 4 }}
+			axis={timeAxis ? true : 'y'}
+			tooltipContext={{ onclick: (_, detail) => onpick?.(detail.data) }}
+			props={{
+				bars: { radius: 3, strokeWidth: 0 },
+				...timeChartProps(locale, (start: string, form) => bucketLabel(start, unit, locale, form))
+			}}
+		/>
+	{/snippet}
 </ChartFrame>
 <ChartTable {rows} {series} {unit} {locale} {label} />

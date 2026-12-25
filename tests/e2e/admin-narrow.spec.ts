@@ -12,6 +12,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { seedDocument, seedRequester, seedRule } from '../setup/fixtures';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { awaitCharts } from '../helpers/hydration';
 
 const LISTS = [
 	'/de/admin',
@@ -45,6 +46,7 @@ test('no console list makes the page scroll sideways at 390px', async ({ page })
 	for (const path of LISTS) {
 		await gotoAdmin(page, path);
 		await expect(page.locator('main h1').first(), path).toBeVisible();
+		await awaitCharts(page);
 		const overflow = await page.evaluate(
 			() => document.documentElement.scrollWidth - document.documentElement.clientWidth
 		);

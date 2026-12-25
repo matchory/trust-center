@@ -14,6 +14,7 @@
 	viewBox={kind === 'rows' ? `0 0 100 ${count}` : kind === 'cells' ? '0 0 24 7' : '0 0 100 100'}
 	preserveAspectRatio="none"
 	aria-hidden="true"
+	data-testid="chart-placeholder"
 >
 	{#if kind === 'spark' || kind === 'area'}
 		<path d={WAVE} />
