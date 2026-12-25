@@ -103,12 +103,28 @@ UPDATE "event_endpoint" AS e SET ("cursor_xid", "cursor_seq") = (
 --> statement-breakpoint
 ALTER TABLE "audit_event_xid" DISABLE TRIGGER audit_event_xid_forbid_write;
 --> statement-breakpoint
--- Erasures the sink had still to ship again.
+-- Every row an erasure has cleared is shipped once more, after all that is cut already. Which of them
+-- the sink has shipped corrected cannot be told: only `xmin` said so, a batch can end inside an
+-- erasure or wait to be shipped, and a load from a dump rewrites it. A second copy does no harm.
 INSERT INTO "audit_event_xid" ("xid", "seq", "erasure")
-SELECT e.xmin::text::bigint, e."seq", true
-FROM "audit_event" e
-WHERE e.xmin::text::bigint > (SELECT max(b."cursor_xid") FROM "audit_batch" b)
-ON CONFLICT DO NOTHING;
+SELECT own.xid, e."seq", true
+FROM "audit_event" e, (SELECT audit_event_own_xid() AS xid) AS own
+WHERE EXISTS (SELECT 1 FROM "audit_batch")
+	AND e."actor_id" IS NULL AND e."ip" IS NULL AND e."ua" IS NULL
+	AND CASE
+		WHEN e."actor_type" = 'requester' THEN
+			(e."action" = 'document.downloaded' AND e."meta" ->> 'tier' = 'public') IS NOT TRUE
+		WHEN e."actor_type" = 'system' AND e."subject_type" = 'requester' THEN EXISTS (
+			SELECT 1 FROM "requester" r
+			WHERE r."id"::text = e."subject_id" AND r."purged_at" IS NOT NULL
+		)
+		WHEN e."actor_type" = 'system' AND e."subject_type" = 'access_request' THEN NOT EXISTS (
+			SELECT 1 FROM "access_request" q
+			LEFT JOIN "requester" r ON r."id" = q."requester_id"
+			WHERE q."id"::text = e."subject_id" AND r."purged_at" IS NULL
+		)
+		ELSE false
+	END;
 --> statement-breakpoint
 ALTER TABLE "audit_event_xid" ENABLE TRIGGER audit_event_xid_forbid_write;
 --> statement-breakpoint
