@@ -29,7 +29,7 @@ export const load: PageServerLoad = async (event) => {
 
 	// A HEAD request runs this load too and shows nobody anything.
 	if (event.request.method === 'GET') {
-		await recordAnswersViewed(db, {
+		const recorded = await recordAnswersViewed(db, {
 			requesterId: requester.id,
 			ip: clientIp(event),
 			ua: event.request.headers.get('user-agent'),
@@ -37,6 +37,7 @@ export const load: PageServerLoad = async (event) => {
 			locale,
 			tiers
 		});
+		if (!recorded) redirect(303, localizePath('/request', locale));
 	}
 
 	return { groups };

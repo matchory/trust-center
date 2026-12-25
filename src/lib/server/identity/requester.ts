@@ -112,7 +112,8 @@ export async function requestSignInLink(
 			.select({ id: requester.id, locale: requester.locale })
 			.from(requester)
 			.where(eq(requester.email, email))
-			.limit(1);
+			// A purge that holds the row blanks the address, and this then finds nobody.
+			.for('share');
 
 		if (!row) return null;
 
@@ -199,7 +200,7 @@ export async function signOutRequester(
 	db: Db,
 	input: { token: string; requesterId: string | null; origin: Origin }
 ): Promise<void> {
-	await db.transaction(async (tx) => {
+	const signOut = async (tx: Db): Promise<void> => {
 		const revoked = await tx
 			.update(requesterSession)
 			.set({ revokedAt: new Date() })
@@ -219,7 +220,11 @@ export async function signOutRequester(
 			subjectId: input.requesterId,
 			...input.origin
 		});
-	});
+	};
+
+	// The person's row before the session's, in the order a purge locks them.
+	if (input.requesterId) await unlessPurged(db, input.requesterId, signOut);
+	else await signOut(db);
 }
 
 export async function revokeAllRequesterSessions(db: Db, requesterId: string): Promise<void> {
@@ -376,7 +381,10 @@ export async function getRequesterForAdmin(
 	return { ...row, grantCount: grants.length, requests, grants };
 }
 
-/** Holds the person's row `FOR SHARE`; a purge takes it `FOR UPDATE`, so the two never overlap. */
+/**
+ * Holds the person's row `FOR SHARE`; a purge takes it `FOR UPDATE`, so the two never overlap. An
+ * event naming a requester needs that lock: a purge running beside it would miss the event.
+ */
 export async function unlessPurged<T>(
 	db: Db,
 	requesterId: string,

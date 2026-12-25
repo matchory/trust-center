@@ -113,13 +113,14 @@ async function buildBundle(
 	const bytes = await zip.generateAsync({ type: 'uint8array' });
 	const filename = archiveName((await getBranding(db)).organizationName, at);
 
-	await db.transaction(async (tx) => {
+	const recorded = await db.transaction(async (tx) => {
 		for (const file of delivered) {
-			await recordDownload(tx, file, input.record);
+			if (!(await recordDownload(tx, file, input.record))) return false;
 		}
+		return true;
 	});
 
-	return { filename, bytes };
+	return recorded ? { filename, bytes } : null;
 }
 
 const FALLBACK_ENTRY = 'document.pdf';

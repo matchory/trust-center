@@ -451,7 +451,7 @@ describe('bundleReadyDocuments', () => {
 		let calls = 0;
 		recordFault.current = async (handle, file, ctx) => {
 			if (++calls === 2) throw new Error('audit write failed');
-			await recordDownload(handle, file, ctx);
+			return recordDownload(handle, file, ctx);
 		};
 
 		try {
@@ -969,7 +969,7 @@ describe('bundlePublicDocuments', () => {
 		let calls = 0;
 		recordFault.current = async (handle, file, ctx) => {
 			if (++calls === 2) throw new Error('audit write failed');
-			await recordDownload(handle, file, ctx);
+			return recordDownload(handle, file, ctx);
 		};
 		try {
 			await expect(pack([first.fileId, second.fileId])).rejects.toThrow('audit write failed');

@@ -4,6 +4,7 @@ import { getConfig } from '../config';
 import { listRestrictedAnswers, type PublicAnswerGroup } from '../content/answers';
 import { accessGrant, accessGrantTier, requester } from '../db/schema';
 import { validAcceptance } from '../nda/acceptance';
+import { unlessPurged } from '../identity/requester';
 import { acceptanceScopeSetting } from '../nda/settings';
 import { grantIsRunning, waivedAgreements } from './grants';
 import { restrictedAnswers } from './restricted-answers';
@@ -94,13 +95,17 @@ export async function recordAnswersViewed(
 		locale: string;
 		tiers: GatedTier[];
 	}
-): Promise<void> {
-	await recordEvent(db, {
-		action: 'requester.answers_viewed',
-		actor: { type: 'requester', id: view.requesterId },
-		subjectType: 'requester',
-		ip: view.ip ?? undefined,
-		ua: view.ua ?? undefined,
-		meta: { answerCount: view.answerCount, locale: view.locale, tiers: view.tiers }
+): Promise<boolean> {
+	const recorded = await unlessPurged(db, view.requesterId, async (tx) => {
+		await recordEvent(tx, {
+			action: 'requester.answers_viewed',
+			actor: { type: 'requester', id: view.requesterId },
+			subjectType: 'requester',
+			ip: view.ip ?? undefined,
+			ua: view.ua ?? undefined,
+			meta: { answerCount: view.answerCount, locale: view.locale, tiers: view.tiers }
+		});
+		return true;
 	});
+	return recorded ?? false;
 }
