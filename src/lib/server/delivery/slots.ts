@@ -66,16 +66,18 @@ export function timedBody(
 	);
 }
 
-export function slotPool(size: number): () => (() => void) | null {
-	let building = 0;
-	return () => {
-		if (building >= size) return null;
-		building += 1;
+/** A claim that names its holder is refused while that holder has a slot. */
+export function slotPool(size: number) {
+	const holders = new Set<string | symbol>();
+	const claim = (holder: string | symbol = Symbol()): (() => void) | null => {
+		if (holders.size >= size || holders.has(holder)) return null;
+		holders.add(holder);
 		let released = false;
 		return () => {
 			if (released) return;
 			released = true;
-			building -= 1;
+			holders.delete(holder);
 		};
 	};
+	return Object.assign(claim, { holds: (holder: string) => holders.has(holder) });
 }

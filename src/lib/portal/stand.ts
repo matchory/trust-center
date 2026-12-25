@@ -11,6 +11,8 @@ export interface PublicCertification {
 	validFrom: Date | null;
 	validUntil: Date | null;
 	certificateFileId: string | null;
+	/** The certificate's language, when it is not the visitor's. */
+	certificateFallbackLocale: string | null;
 }
 
 export interface PublicPostureStatement {
@@ -20,7 +22,13 @@ export interface PublicPostureStatement {
 	statement: string;
 	status: PostureStatus;
 	link:
-		| { kind: 'document'; documentId: string; fileId: string | null; tier: DocumentTier }
+		| {
+				kind: 'document';
+				documentId: string;
+				fileId: string | null;
+				fileFallbackLocale: string | null;
+				tier: DocumentTier;
+		  }
 		| { kind: 'section'; section: PortalSectionKey }
 		| { kind: 'url'; url: string }
 		| null;

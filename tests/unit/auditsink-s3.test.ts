@@ -24,8 +24,8 @@ function batch(): SinkBatch {
 		manifest: buildManifest({
 			id: '11111111-1111-4111-8111-111111111111',
 			createdAt: '2026-09-04T12:00:00.000000Z',
-			prevCursor: { xmin: 1n, seq: 1n },
-			cursor: { xmin: 2n, seq: 2n },
+			prevCursor: { xid: 1n, seq: 1n },
+			cursor: { xid: 2n, seq: 2n },
 			rowCount: 1,
 			minSeq: 2n,
 			maxSeq: 2n,
@@ -121,7 +121,7 @@ describe('createS3Adapter', () => {
 			at: '2026-09-04T12:00:00.000Z',
 			event_count: '10',
 			max_seq: '10',
-			cursor: { xmin: '5', seq: '10' },
+			cursor: { xid: '5', seq: '10' },
 			last_batch_id: null,
 			batches_since: 2
 		});

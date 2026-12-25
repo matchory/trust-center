@@ -11,6 +11,10 @@ import {
 	staffUser,
 	subprocessor
 } from '../db/schema';
+import { publishedCertification } from './certifications';
+import { publishedControl } from './controls';
+import { publishedDocument } from './documents';
+import { publishedSubprocessor } from './subprocessors';
 import { translatedNames } from './translated';
 
 const DAY_MS = 86_400_000;
@@ -88,32 +92,24 @@ export async function listDueReviews(
 	};
 
 	const lists = await Promise.all([
-		read(
-			'certification',
-			certification,
-			certification.framework,
-			eq(certification.published, true)
-		),
+		read('certification', certification, certification.framework, publishedCertification()),
 		read(
 			'document',
 			document,
 			translatedNames(documentTranslation.documentId, documentTranslation.title, document.id),
-			eq(document.status, 'published')
+			publishedDocument()
 		),
 		read(
 			'control',
 			control,
 			translatedNames(controlTranslation.controlId, controlTranslation.title, control.id),
-			eq(control.published, true)
+			publishedControl()
 		),
 		read(
 			'subprocessor',
 			subprocessor,
 			subprocessor.name,
-			and(
-				eq(subprocessor.published, true),
-				or(isNull(subprocessor.endedAt), gt(subprocessor.endedAt, now))
-			)
+			and(publishedSubprocessor(), or(isNull(subprocessor.endedAt), gt(subprocessor.endedAt, now)))
 		)
 	]);
 

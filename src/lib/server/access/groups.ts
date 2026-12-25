@@ -13,7 +13,7 @@ import {
 	document,
 	documentGroup
 } from '../db/schema';
-import { auditName } from '../ops/content/shared';
+import { auditName, sameText } from '../ops/content/shared';
 import { deleteTranslation } from '../ops/content/translation-removal';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
@@ -217,13 +217,18 @@ export async function saveGroup(
 			});
 		}
 
-		if (input.texts.size > 0) {
-			for (const [locale, text] of input.texts) await setGroupTranslation(tx, id, locale, text);
+		const texts = [...input.texts].filter(
+			([locale, text]) =>
+				!sameText(group.names[locale], text.name) ||
+				!sameText(group.descriptions[locale], text.description)
+		);
+		if (texts.length > 0) {
+			for (const [locale, text] of texts) await setGroupTranslation(tx, id, locale, text);
 			await touchGroup(tx, id);
 			await recordEvent(tx, {
 				action: translationAction('access_group'),
 				...audited,
-				meta: { name, locales: [...input.texts.keys()] }
+				meta: { name, locales: texts.map(([locale]) => locale) }
 			});
 		}
 
@@ -393,15 +398,26 @@ export async function groupGrantCounts(
 export async function deleteGroup(db: Db, id: string, by: StaffAct): Promise<boolean> {
 	try {
 		return await db.transaction(async (tx) => {
+			const row = tx.select({ id: accessGroup.id }).from(accessGroup).where(eq(accessGroup.id, id));
+			const [locked] = await row.for('no key update');
+			if (!locked) return false;
+			const members = tx
+				.select({ id: documentGroup.documentId })
+				.from(documentGroup)
+				.where(eq(documentGroup.groupId, id));
+			await tx
+				.select({ id: document.id })
+				.from(document)
+				.where(inArray(document.id, members))
+				.orderBy(asc(document.id))
+				.for('no key update');
+			// Waits for a document that is just joining, so that the read below sees it.
+			await row.for('update');
 			const group = await getGroup(tx, id);
 			if (!group) return false;
 
-			// Decided by the delete: two concurrent ones both read the group.
-			const deleted = await tx
-				.delete(accessGroup)
-				.where(eq(accessGroup.id, id))
-				.returning({ id: accessGroup.id });
-			if (deleted.length === 0) return false;
+			await tx.update(document).set({ updatedAt: new Date() }).where(inArray(document.id, members));
+			await tx.delete(accessGroup).where(eq(accessGroup.id, id));
 
 			await recordEvent(tx, {
 				action: 'access_group.deleted',

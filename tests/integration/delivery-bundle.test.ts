@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, get as httpGet, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setResponse } from '@sveltejs/kit/node';
 import { and, eq, inArray } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -137,6 +140,7 @@ async function seedHolder(): Promise<Holder> {
 async function seedFile(
 	input: {
 		filename?: string;
+		locale?: string;
 		position?: number;
 		tier?: 'public' | 'request' | 'nda';
 		status?: 'draft' | 'published';
@@ -172,7 +176,7 @@ async function seedFile(
 		.insert(documentFile)
 		.values({
 			documentId: doc!.id,
-			locale: 'de',
+			locale: input.locale ?? 'de',
 			version: 1,
 			storageKey,
 			sha256: stored.sha256,
@@ -770,6 +774,18 @@ describe('GET /access/documents/all', () => {
 		expect(Object.keys(await unzip(body))).toHaveLength(2);
 	});
 
+	it('packs a file that exists only in another language too', async () => {
+		const holder = await seedHolder();
+		const own = await seedFile({ filename: 'eigene.pdf' });
+		const other = await seedFile({ filename: 'other.pdf', locale: 'en' });
+		await grant(holder, [own.documentId, other.documentId]);
+
+		const response = await get(holder);
+		const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+		expect(Object.keys(entries).sort()).toEqual(['eigene.pdf', 'other.pdf']);
+		expect(await downloadEvents([own.fileId, other.fileId])).toHaveLength(2);
+	});
+
 	it('answers 404 without a session', async () => {
 		await expect(get(null)).rejects.toMatchObject({ status: 404 });
 	});
@@ -853,15 +869,18 @@ describe('GET /access/documents/all', () => {
 	it('keeps its slot until the archive has been read', async () => {
 		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
 			await import('../../src/lib/server/delivery/bundle');
-		const holder = await seedHolder();
 		const first = await seedFile();
 		const second = await seedFile();
-		await grant(holder, [first.documentId, second.documentId]);
+		const ready = async () => {
+			const holder = await seedHolder();
+			await grant(holder, [first.documentId, second.documentId]);
+			return holder;
+		};
 
 		const unread = [];
-		for (let slot = 0; slot < BUNDLE_CONCURRENCY; slot++) unread.push(await get(holder));
+		for (let slot = 0; slot < BUNDLE_CONCURRENCY; slot++) unread.push(await get(await ready()));
 		expect(unread.map((response) => response.status)).toEqual(unread.map(() => 200));
-		await expect(get(holder)).rejects.toMatchObject({
+		await expect(get(await ready())).rejects.toMatchObject({
 			status: 303,
 			location: '/de/access?bundle=busy'
 		});
@@ -901,6 +920,126 @@ describe('GET /access/documents/all', () => {
 		} finally {
 			for (const release of held) release?.();
 		}
+	});
+
+	describe('one archive per person at a time', () => {
+		const running = { status: 303, location: '/de/access?bundle=running' };
+
+		async function ready() {
+			const holder = await seedHolder();
+			const files = [await seedFile(), await seedFile()];
+			await grant(
+				holder,
+				files.map((file) => file.documentId)
+			);
+			return { holder, files };
+		}
+
+		it('refuses a second start until the first is read, and leaves others the other place', async () => {
+			const { holder, files } = await ready();
+			const other = await ready();
+
+			const first = await get(holder);
+			await expect(get(holder)).rejects.toMatchObject(running);
+			expect(await downloadEvents(files.map((file) => file.fileId))).toHaveLength(2);
+
+			const theirs = await get(other.holder);
+			expect(theirs.status).toBe(200);
+			await theirs.arrayBuffer();
+
+			await first.arrayBuffer();
+			const again = await get(holder);
+			expect(again.status).toBe(200);
+			await again.arrayBuffer();
+		});
+
+		it('takes one of two starts made at the same moment', async () => {
+			const { holder } = await ready();
+
+			const outcomes = await Promise.allSettled([get(holder), get(holder)]);
+
+			const served = outcomes.filter((outcome) => outcome.status === 'fulfilled');
+			const refused = outcomes.filter((outcome) => outcome.status === 'rejected');
+			expect(served).toHaveLength(1);
+			expect(refused.map((outcome) => outcome.reason)).toMatchObject([running]);
+			await served[0]!.value.body!.cancel();
+		});
+
+		it('frees the place at once when the download is cancelled', async () => {
+			const { holder } = await ready();
+
+			const first = await get(holder);
+			const reader = first.body!.getReader();
+			await reader.read();
+			await reader.cancel();
+
+			const again = await get(holder);
+			expect(again.status).toBe(200);
+			await again.body!.cancel();
+		});
+
+		it('frees the place when the archive cannot be built', async () => {
+			const { holder } = await ready();
+
+			recordFault.current = async () => {
+				throw new Error('audit write failed');
+			};
+			try {
+				await expect(get(holder)).rejects.toThrow('audit write failed');
+			} finally {
+				recordFault.current = null;
+			}
+
+			const again = await get(holder);
+			expect(again.status).toBe(200);
+			await again.body!.cancel();
+		});
+
+		it('spends no allowance on a start it refuses', async () => {
+			const { rateLimitKey } = await import('../../src/lib/server/ratelimit');
+			const { holder } = await ready();
+			rateLimitKeys.push(rateLimitKey('download-all:requester', holder.id));
+
+			const first = await get(holder);
+			for (let attempt = 0; attempt < 12; attempt++) {
+				await expect(get(holder)).rejects.toMatchObject(running);
+			}
+			await first.arrayBuffer();
+
+			const again = await get(holder);
+			expect(again.status).toBe(200);
+			await again.body!.cancel();
+		});
+
+		it('frees the place when the deadline passes, and when the connection closes', async () => {
+			const { heldBody, slotPool } = await import('../../src/lib/server/delivery/slots');
+			const claim = slotPool(2);
+			const bytes = new Uint8Array(64 * 1024 * 1024);
+
+			const unread = heldBody(bytes, claim('person')!, 20);
+			expect(claim('person')).toBeNull();
+			await vi.waitFor(() => expect(claim.holds('person')).toBe(false));
+			await unread.cancel().catch(() => {});
+
+			const server = createServer((_, response) => {
+				void setResponse(response, new Response(heldBody(bytes, claim('person')!)));
+			});
+			await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+			try {
+				const { port } = server.address() as AddressInfo;
+				const response = await new Promise<IncomingMessage>((answered) =>
+					httpGet({ host: '127.0.0.1', port }, answered)
+				);
+				await new Promise((some) => response.once('data', some));
+				response.pause();
+				expect(claim.holds('person')).toBe(true);
+
+				response.destroy();
+				await vi.waitFor(() => expect(claim.holds('person')).toBe(false));
+			} finally {
+				server.close();
+			}
+		});
 	});
 });
 
@@ -1041,11 +1180,15 @@ describe('POST /documents/pack', () => {
 		packListing.categories = null;
 	});
 
-	async function listedFile(filename: string, tier: 'public' | 'request' = 'public') {
+	async function listedFile(
+		filename: string,
+		tier: 'public' | 'request' = 'public',
+		locale = 'de'
+	) {
 		const { document, documentCategoryTranslation, documentTranslation } =
 			await import('../../src/lib/server/db/schema');
 		const handle = await db();
-		const file = await seedFile({ tier, filename });
+		const file = await seedFile({ tier, filename, locale });
 		const [row] = await handle
 			.select({ categoryId: document.categoryId })
 			.from(document)
@@ -1107,6 +1250,13 @@ describe('POST /documents/pack', () => {
 
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(2);
 		expect(await downloadEvents([gated.fileId])).toHaveLength(0);
+	});
+
+	it('holds a file that exists only in another enabled language', async () => {
+		const { fileId } = await listedFile(`pack-${randomUUID()}.pdf`, 'public', 'en');
+
+		await (await get()).arrayBuffer();
+		expect(await downloadEvents([fileId])).toHaveLength(1);
 	});
 
 	// The list never loads a gated file, so only a hand-made row reaches the function's own tier check.

@@ -40,17 +40,17 @@ export function invalidFail(
 	});
 }
 
+export const staleVersionFail = () =>
+	fail<AdminActionFailure>(409, { field: 'expectedVersion', message: 'stale' });
+
 /** Action names are permanent: the audit log is append-only. */
 export function translationAction(type: string): string {
 	return `${type}.translation.updated`;
 }
 
-export function resolveMetaAction<T>(
-	type: string,
-	data: T,
-	isPublished: (data: T) => boolean
-): string {
-	return isPublished(data) ? `${type}.published` : `${type}.updated`;
+export function resolveMetaAction(type: string, wasLive: boolean, isLive: boolean): string {
+	if (wasLive === isLive) return `${type}.updated`;
+	return isLive ? `${type}.published` : `${type}.withdrawn`;
 }
 
 export function readTranslations(

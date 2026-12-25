@@ -61,6 +61,8 @@ async function make(
 	return id;
 }
 
+const versionOf = async (id: string) => (await getPrincipal(db, id))!.updatedAt.toISOString();
+
 async function events(id: string, action: string) {
 	const rows = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, id));
 
@@ -185,13 +187,14 @@ describe('service principals', () => {
 		expect(
 			await updatePrincipal(db, {
 				id,
+				expectedUpdatedAt: await versionOf(id),
 				name: 'Renamed',
 				description: 'x',
 				scopes: ['content:write'],
 				labelIds: [],
 				byStaffId: staff
 			})
-		).toBe(true);
+		).toBe('saved');
 		const [event] = await events(id, 'service_principal.updated');
 		expect(event?.meta).toEqual({
 			name: 'Renamed',
@@ -211,13 +214,14 @@ describe('service principals', () => {
 		expect(
 			await updatePrincipal(db, {
 				id,
+				expectedUpdatedAt: await versionOf(id),
 				name: 'CRM sync',
 				description: '',
 				scopes: ['content:write', 'content:read'],
 				labelIds: [],
 				byStaffId: staff
 			})
-		).toBe(true);
+		).toBe('saved');
 		expect(await events(id, 'service_principal.updated')).toHaveLength(0);
 		expect(
 			await db
@@ -228,6 +232,7 @@ describe('service principals', () => {
 
 		await updatePrincipal(db, {
 			id,
+			expectedUpdatedAt: await versionOf(id),
 			name: 'CRM sync',
 			description: 'nightly',
 			scopes: ['content:read', 'content:write'],
@@ -246,6 +251,7 @@ describe('service principals', () => {
 
 		await updatePrincipal(db, {
 			id,
+			expectedUpdatedAt: await versionOf(id),
 			name: 'CRM sync',
 			description: 'a\nb',
 			scopes: ['content:read'],
@@ -256,18 +262,19 @@ describe('service principals', () => {
 		expect(await events(id, 'service_principal.updated')).toHaveLength(0);
 	});
 
-	it('answers false and writes nothing for an unknown id', async () => {
+	it('reports a missing client and writes nothing for an unknown id', async () => {
 		const id = '00000000-0000-4000-8000-000000000001';
 		expect(
 			await updatePrincipal(db, {
 				id,
+				expectedUpdatedAt: new Date().toISOString(),
 				name: 'x',
 				description: '',
 				scopes: [],
 				labelIds: [],
 				byStaffId: staff
 			})
-		).toBe(false);
+		).toBe('missing');
 		expect(await setPrincipalDisabled(db, { id, disabled: true, byStaffId: staff })).toBe(false);
 		expect(await events(id, 'service_principal.updated')).toHaveLength(0);
 	});

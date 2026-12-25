@@ -25,7 +25,7 @@
 
 	const LINK = 'p-link p-small inline-block leading-6';
 	const ROW =
-		'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 border-t border-line px-[22px] py-3.5';
+		'grid grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr] gap-x-4 gap-y-0.5 border-t border-line px-[22px] py-3.5';
 	const SENTENCE = 'col-start-1 p-small text-ink-muted';
 	const END = 'col-start-2 row-span-2 row-start-1 flex flex-col items-end gap-1 self-center';
 </script>
@@ -68,6 +68,11 @@
 						>
 							{m.certifications_certificate()}
 						</a>
+						{#if item.certificateFallbackLocale}
+							<span class="max-w-32 text-right leading-5">
+								<FallbackNotice locale={item.certificateFallbackLocale} />
+							</span>
+						{/if}
 					{/if}
 				</dd>
 			</div>
@@ -97,6 +102,11 @@
 							>
 								{link.text}
 							</a>
+							{#if item.link?.kind === 'document' && item.link.fileFallbackLocale}
+								<span class="max-w-32 text-right leading-5">
+									<FallbackNotice locale={item.link.fileFallbackLocale} />
+								</span>
+							{/if}
 						{/if}
 					</dd>
 				{/if}

@@ -65,11 +65,23 @@ async function enforce(
 	tx: Tx,
 	row: ScimUserRow,
 	actor: ScimActor,
-	reason: 'scim_deactivated' | 'scim_reactivated'
+	wasActive: boolean
 ): Promise<void> {
-	const disabling = reason === 'scim_deactivated';
+	const disabling = !row.active;
+	const reason = disabling ? 'scim_deactivated' : 'scim_reactivated';
+	const governed = await governedStaff(tx, row);
 
-	for (const staff of await governedStaff(tx, row)) {
+	if (disabling && wasActive && governed.length === 0) {
+		await recordEvent(tx, {
+			action: 'scim_user.deactivation_unmatched',
+			actor: { type: 'scim', id: actor.secretId },
+			subjectType: 'scim_user',
+			subjectId: row.id,
+			meta: { userName: row.userName }
+		});
+	}
+
+	for (const staff of governed) {
 		if (disabling) {
 			// The row first, as a consent's approval locks it: a concurrent one commits before the grants
 			// are read below, or finds the row disabled.
@@ -126,7 +138,7 @@ export async function createScimUser(
 			const [row] = await tx.insert(scimUser).values(fields).returning();
 			if (!row) throw new Error('failed to create scim user');
 
-			await enforce(tx, row, actor, row.active ? 'scim_reactivated' : 'scim_deactivated');
+			await enforce(tx, row, actor, true);
 			return row;
 		});
 	} catch (error) {
@@ -183,7 +195,7 @@ async function update(
 				.where(eq(scimUser.id, id))
 				.returning();
 
-			await enforce(tx, row!, actor, row!.active ? 'scim_reactivated' : 'scim_deactivated');
+			await enforce(tx, row!, actor, current.active);
 			return row!;
 		});
 	} catch (error) {

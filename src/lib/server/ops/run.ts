@@ -9,24 +9,14 @@ import { getDb } from '../db/instance';
 import { oauthGrant, servicePrincipal, staffUser } from '../db/schema';
 import { discardObjects, getStorage } from '../storage';
 import type { Scope } from '../../scopes';
-import type {
-	Actor,
-	AnyOperation,
-	Confirmation,
-	OpContext,
-	Role,
-	ServiceActor,
-	StaffActor
-} from './define';
+import type { Actor, AnyOperation, OpContext, Role, ServiceActor, StaffActor } from './define';
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
-import { createPendingAction } from './pending';
+import { createPendingAction } from './pending-create';
 import { reviewedTypes } from './review';
 import { sentences } from './sentences';
 
 export interface RunOptions {
 	db?: Db;
-	skipAgentMode?: boolean;
-	confirmation?: Confirmation;
 	/** Given when `db` is a transaction this call does not own: its own commit is only a savepoint. */
 	discard?: (keys: readonly string[]) => void;
 	locale?: string;
@@ -63,7 +53,6 @@ export async function runOperation(
 		actor: who,
 		now: new Date(),
 		locale: opts.locale ?? getConfig().defaultLocale,
-		confirmation: opts.confirmation,
 		ip: opts.ip,
 		ua: opts.ua,
 		discard: (keys) => {
@@ -73,7 +62,7 @@ export async function runOperation(
 
 	// The mode is decided in the operation's own transaction, on rows `current` has locked.
 	const grantId =
-		who.kind === 'staff' && who.via.kind === 'oauth' && !opts.skipAgentMode
+		who.kind === 'staff' && who.via.kind === 'oauth' && !who.via.confirmation
 			? who.via.grantId
 			: undefined;
 	let pending: { id: string } | undefined;

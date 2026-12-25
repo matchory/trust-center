@@ -9,7 +9,7 @@ import {
 	pendingAction,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { createPendingAction } from '../../src/lib/server/ops/pending';
+import { createPendingAction } from '../../src/lib/server/ops/pending-create';
 import { reviewedTypes, setReviewedTypes } from '../../src/lib/server/ops/review';
 import { gotoAdmin, signInAsAdmin, signInAsApprover } from '../helpers/admin';
 

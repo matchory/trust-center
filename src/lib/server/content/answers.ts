@@ -14,7 +14,6 @@ import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import type { Db } from '../db';
 import { contentDate } from './content-date';
-import { toLf } from '../http/read-form';
 import {
 	answer,
 	answerCategory,
@@ -50,13 +49,17 @@ export interface PublicAnswerGroup {
 	answers: PublicAnswer[];
 }
 
+export function publishedAnswer() {
+	return eq(answer.published, true);
+}
+
 export function publicAnswer() {
-	return and(eq(answer.published, true), eq(answer.tier, 'public'));
+	return and(publishedAnswer(), eq(answer.tier, 'public'));
 }
 
 /** `tiers` are the ones a grant opened: nothing else may decide them. */
 export function restrictedAnswer(tiers: readonly GatedTier[]) {
-	return and(eq(answer.published, true), inArray(answer.tier, [...tiers]));
+	return and(publishedAnswer(), inArray(answer.tier, [...tiers]));
 }
 
 interface AnswerLocales {
@@ -625,34 +628,12 @@ export async function setAnswerTranslation(
 		});
 }
 
-/** Writes only locales that differ: moving the dates on an unchanged save would undo the review. */
 export async function writeAnswerTranslations(
 	db: Db,
 	answerId: string,
 	values: Map<string, { question: string; answer: string }>
-): Promise<boolean> {
-	const stored = await db
-		.select({
-			locale: answerTranslation.locale,
-			question: answerTranslation.question,
-			answer: answerTranslation.answer
-		})
-		.from(answerTranslation)
-		.where(eq(answerTranslation.answerId, answerId));
-	const before = new Map(stored.map((row) => [row.locale, row]));
-	// A text written through the API may hold CRLF, which a form posts back as LF: no edit.
-	const same = (was: string | undefined, now: string) =>
-		was !== undefined && toLf(was) === toLf(now);
-	const changed = [...values].filter(([locale, entry]) => {
-		const was = before.get(locale);
-		return !same(was?.question, entry.question) || !same(was?.answer, entry.answer);
-	});
-	if (changed.length === 0) return false;
-	for (const [locale, entry] of changed) {
-		await setAnswerTranslation(db, answerId, locale, entry);
-	}
-	await markAnswerTextChanged(db, answerId);
-	return true;
+): Promise<void> {
+	for (const [locale, entry] of values) await setAnswerTranslation(db, answerId, locale, entry);
 }
 
 export async function markAnswerTextChanged(db: Db, answerId: string): Promise<void> {

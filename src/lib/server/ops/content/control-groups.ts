@@ -1,6 +1,6 @@
 import { m } from '#lib/paraglide/messages.js';
-import { eq } from 'drizzle-orm';
 import { controlGroups } from '../../content/categories';
+import { publishedControl } from '../../content/controls';
 import { control } from '../../db/schema';
 import { categoryOperations } from './categories';
 
@@ -14,8 +14,9 @@ const ops = categoryOperations({
 	store: controlGroups,
 	holds: { column: control.groupId, word: 'controls' },
 	description: true,
-	review: { type: 'controls', published: eq(control.published, true) },
-	requireDefaultName: false
+	review: { type: 'controls', published: publishedControl() },
+	requireDefaultName: false,
+	hidesUnnamed: true
 });
 
 export const listControlGroupsOp = ops.list;

@@ -68,6 +68,16 @@
 		});
 	});
 
+	const groupUnnamed = $derived(
+		!data.group.names[data.defaultLocale] ? m.admin_control_group_unnamed() : null
+	);
+	const groupError = $derived.by(() => {
+		if (form?.field !== 'groupId') return null;
+		return form.message === 'precondition'
+			? m.admin_control_group_unnamed()
+			: m.admin_error_missing_group();
+	});
+
 	const deleteText = $derived(
 		(live ? m.admin_control_delete_confirm_live : m.admin_control_delete_confirm)({
 			name: data.breadcrumb
@@ -177,15 +187,13 @@
 			{sentence}
 			publishing={!data.control.published}
 			disabled={dirty}
+			blocked={data.control.published ? null : groupUnnamed}
 			expectedUpdatedAt={data.control.updatedAt.toISOString()}
 		/>
 
 		<Panel title={m.admin_rail_classification()}>
 			<div class="grid gap-4">
-				<Field
-					label={m.admin_control_group()}
-					error={form?.field === 'groupId' ? m.admin_error_missing_group() : null}
-				>
+				<Field label={m.admin_control_group()} error={groupError} errorTestId="error-control-group">
 					<Select name="groupId" form={formId}>
 						{#each data.groups as group (group.id)}
 							<option value={group.id} selected={group.id === data.control.groupId}>

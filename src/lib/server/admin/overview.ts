@@ -4,6 +4,7 @@ import { EXPIRING_WINDOW_DAYS } from '#lib/admin-types.ts';
 import { expiringSoon } from '../access/expiry';
 import { grantStartedAt } from '../access/grants';
 import { openRequestSummary } from '../access/queue';
+import { activityIdsFit } from '../audit/stream';
 import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { listExpiringContent } from '../content/expiry';
@@ -11,6 +12,8 @@ import { listDueReviews } from '../content/reviews';
 import { accessGrant } from '../db/schema';
 import { getConfig } from '../config';
 import { surfaceOpen } from '../http/agent-surface';
+import { failingJobs } from '../jobs/health';
+import { countUndelivered } from '../mail/undelivered';
 import { listPendingActions } from '../ops/pending';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
@@ -31,6 +34,7 @@ export interface PortalStatus {
 	lastPublishedAt: Date | null;
 	sinkMode: ReturnType<typeof archiveMode>;
 	sinkBehindSince: Date | null;
+	eventsStopped: boolean;
 	untranslated: number;
 }
 
@@ -118,11 +122,14 @@ export async function overviewSnapshot(
 		expiring,
 		blocked,
 		backlog,
+		idsFit,
 		published,
 		untranslated,
 		pending,
 		content,
-		reviews
+		reviews,
+		jobs,
+		mail
 	] = await Promise.all([
 		openRequestSummary(db),
 		// `::int`, because `int8` arrives as a string.
@@ -145,6 +152,7 @@ export async function overviewSnapshot(
 		expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
 		blockedGrants(db, options.locales),
 		auditSinkBacklog(db),
+		activityIdsFit(db),
 		lastPublishedAt(db),
 		translationGaps(db, options.locales),
 		// With both agent switches off `/admin/agents` is a 404, so there is nothing to link to.
@@ -156,7 +164,9 @@ export async function overviewSnapshot(
 			defaultLocale: getConfig().defaultLocale,
 			now
 		}),
-		listDueReviews(db, { defaultLocale: getConfig().defaultLocale, now })
+		listDueReviews(db, { defaultLocale: getConfig().defaultLocale, now }),
+		failingJobs(db),
+		countUndelivered(db)
 	]);
 
 	const row = grants[0];
@@ -180,8 +190,11 @@ export async function overviewSnapshot(
 		attention: attentionItems({
 			blocked,
 			expiring,
+			eventsStopped: !idsFit,
 			backlog,
 			mailOff: !getConfig().mail.smtpUrl,
+			jobs,
+			mail,
 			pending,
 			content,
 			reviews
@@ -190,6 +203,7 @@ export async function overviewSnapshot(
 			lastPublishedAt: published,
 			sinkMode: archiveMode(),
 			sinkBehindSince: backlog?.oldestAt ?? null,
+			eventsStopped: !idsFit,
 			untranslated
 		}
 	};

@@ -122,6 +122,7 @@
 								value={doc.id}
 								checked={refused ? refused.documents.includes(doc.id) : doc.id === preselected}
 								title={doc.title}
+								lang={doc.lang}
 								description={doc.summary ?? undefined}
 								data-testid="request-document-{doc.slug}"
 								aria-describedby={scopeError ? `${id}-need-error` : undefined}

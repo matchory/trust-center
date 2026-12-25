@@ -1,7 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
-import { createControlGroup } from '../../src/lib/server/content/controls';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	control,
@@ -11,6 +10,7 @@ import {
 	oauthToken,
 	pendingAction
 } from '../../src/lib/server/db/schema';
+import { namedControlGroup } from '../helpers/controls';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 
 /**
@@ -42,7 +42,7 @@ test.beforeAll(async () => {
 		})
 		.returning();
 	clientRowId = row!.id;
-	groupId = await createControlGroup(db, { slug: `api-only-${randomUUID().slice(0, 8)}` });
+	groupId = await namedControlGroup(db, `api-only-${randomUUID().slice(0, 8)}`);
 });
 
 test.afterAll(async () => {

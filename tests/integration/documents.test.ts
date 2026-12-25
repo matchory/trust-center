@@ -28,11 +28,13 @@ import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/
 import type { StorageAdapter } from '../../src/lib/server/storage';
 import { readPdfPageCount } from '../../src/lib/server/upload';
 import { blankPdf } from '../helpers/pdf';
+import { useTestConfig } from '../helpers/config';
 
 let db: Db;
 let close: () => Promise<void>;
 
 beforeAll(() => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -255,6 +257,34 @@ describe('document repository', () => {
 		const categories = await listPublicDocuments(db, { locale: 'en', defaultLocale: 'de' });
 
 		expect(categories[0]?.documents[0]?.isFileFallback).toBe(true);
+	});
+
+	it('offers a file in another enabled language, says so, and hides one in a language that is not', async () => {
+		const { documentId } = await seedPublishedDocument();
+		const add = (locale: string) =>
+			addDocumentFile(db, {
+				documentId,
+				locale,
+				storageKey: `ab/cd/${randomUUID()}`,
+				sha256: 'a'.repeat(64),
+				sizeBytes: 1024,
+				filename: `${locale}.pdf`,
+				contentType: 'application/pdf',
+				validFrom: null,
+				validUntil: null,
+				uploadedByStaffId: null
+			});
+		const listed = async () =>
+			(await listPublicDocuments(db, { locale: 'de', defaultLocale: 'de' }))[0]?.documents[0];
+
+		await add('fr');
+		expect(await listed()).toMatchObject({ file: null, isFileFallback: false });
+
+		await add('en');
+		expect(await listed()).toMatchObject({
+			file: { filename: 'en.pdf', locale: 'en' },
+			isFileFallback: true
+		});
 	});
 
 	it('supersedes the previous version, leaving exactly one current file per locale', async () => {

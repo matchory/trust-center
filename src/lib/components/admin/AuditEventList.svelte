@@ -1,6 +1,6 @@
 <script lang="ts">
 	import AuditActionName from '#lib/components/admin/AuditActionName.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { HistoryEntry } from '#lib/server/audit/subject-names.ts';
 
@@ -16,7 +16,7 @@
 		<li class="grid gap-0.5">
 			<span class="wrap-anywhere">{event.sentence}</span>
 			<span class="flex flex-wrap gap-x-3 text-ink-muted">
-				<span>{formatDate(event.at, locale)}</span>
+				<span>{formatDay(event.at, locale)}</span>
 				<AuditActionName action={event.action} />
 			</span>
 		</li>

@@ -169,7 +169,7 @@
 						href="{href}?add=credential"
 						size="sm"
 						variant={live.length === 0 ? 'primary' : 'secondary'}
-						data-sveltekit-noscroll
+						data-sveltekit-reset={false}
 						data-testid="credential-add"
 					>
 						{m.admin_api_client_add_credential()}

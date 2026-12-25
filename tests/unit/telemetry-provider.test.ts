@@ -1,6 +1,6 @@
 import { context, metrics, trace } from '@opentelemetry/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { shutdownTelemetry, startTelemetry } from '../../src/lib/server/telemetry';
+import { shutdownTelemetry, startTelemetry } from '../../src/lib/server/telemetry/provider';
 
 const off = { endpoint: undefined, serviceName: 'trust-center', headers: {}, sampleRatio: 1 };
 

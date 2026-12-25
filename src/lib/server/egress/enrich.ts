@@ -232,6 +232,9 @@ const enrichDocumentDownloaded: Enricher = async (db, row, context) => {
 	};
 
 	if (row.actorId === null) {
+		// Only the public tier is served without a session, so here an erasure cleared the actor.
+		if ((row.meta as { tier?: string } | null)?.tier !== 'public') return { skip: 'purged' };
+
 		return {
 			data: document_,
 			summary: `${document_.title} was downloaded`,
@@ -298,6 +301,9 @@ const ENRICHERS: Record<string, Enricher> = {
 		grant.expiresAt
 			? `Access for ${company} was revoked`
 			: `The approval of access for ${company} was revoked before it began`
+	),
+	'access_grant.closed': enrichGrant(
+		(_grant, company) => `The approval of access for ${company} lapsed before it began`
 	),
 	'access_grant.agreement_waived': enrichGrant(
 		(_grant, company) => `An agreement was waived for the access of ${company}`

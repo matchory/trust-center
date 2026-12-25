@@ -16,6 +16,7 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import { enrichEvent } from '../../src/lib/server/egress/enrich';
+import { seedDocument } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -258,6 +259,28 @@ describe('enrichEvent', () => {
 		expect(outcome.model.data).not.toHaveProperty('email');
 	});
 
+	it('skips a gated download whose requester has been erased, and never calls it anonymous', async () => {
+		const documentId = await seedDocument(db, { slug: `soc2-${crypto.randomUUID()}`, tier: 'nda' });
+		const [file] = await db
+			.select({ id: documentFile.id })
+			.from(documentFile)
+			.where(eq(documentFile.documentId, documentId));
+		const actorId = crypto.randomUUID();
+		await recordEvent(db, {
+			action: 'document.downloaded',
+			actor: { type: 'requester', id: actorId },
+			subjectType: 'document_file',
+			subjectId: file!.id,
+			meta: { documentId, locale: 'en', version: 1, tier: 'nda', watermarked: true }
+		});
+		await db.update(auditEvent).set({ actorId: null }).where(eq(auditEvent.actorId, actorId));
+
+		expect(await enrichEvent(db, await newestEvent('document.downloaded'), CONTEXT)).toEqual({
+			kind: 'skip',
+			reason: 'subject_purged'
+		});
+	});
+
 	it("titles a download in the context locale, not the downloaded file's locale", async () => {
 		const categoryId = await insertCategory();
 		const slug = `policy-${crypto.randomUUID()}`;
@@ -494,6 +517,35 @@ describe('enrichEvent', () => {
 		expect(await enrichEvent(db, event, CONTEXT)).toEqual({
 			kind: 'skip',
 			reason: 'subject_purged'
+		});
+	});
+
+	it('says that an approval lapsed when nobody accepted its agreement', async () => {
+		const requesterId = await insertRequester();
+		const [grant] = await db
+			.insert(accessGrant)
+			.values({
+				requesterId,
+				termDays: 30,
+				expiresAt: null,
+				acceptanceDueAt: new Date(Date.now() - 86_400_000),
+				closedAt: new Date()
+			})
+			.returning({ id: accessGrant.id });
+		await recordEvent(db, {
+			action: 'access_grant.closed',
+			actor: { type: 'system', id: null },
+			subjectType: 'access_grant',
+			subjectId: grant!.id,
+			meta: { reason: 'agreement_not_accepted' }
+		});
+
+		expect(await enrichEvent(db, await newestEvent('access_grant.closed'), CONTEXT)).toMatchObject({
+			kind: 'model',
+			model: {
+				summary: 'The approval of access for Acme GmbH lapsed before it began',
+				data: { grantId: grant!.id, reason: 'agreement_not_accepted' }
+			}
 		});
 	});
 

@@ -144,12 +144,17 @@
 				{/snippet}
 				<tr data-testid="home-document-{item.slug}">
 					<td>
-						<span class="block font-medium">{item.title}</span>
+						<span class="block font-medium">
+							{item.title}
+							{#if item.isTranslationFallback}
+								<FallbackNotice locale={item.translationLocale} />
+							{/if}
+						</span>
 						{#if item.summary}
 							<span class="block p-small text-ink-muted">{item.summary}</span>
 						{/if}
-						{#if item.isTranslationFallback}
-							<FallbackNotice locale={item.translationLocale} />
+						{#if item.file && item.isFileFallback}
+							<span class="block"><FallbackNotice locale={item.file.locale} /></span>
 						{/if}
 						<AccessPill tier={item.tier} where="list" class="mt-1.5 min-[900px]:hidden" />
 						{#if offered}

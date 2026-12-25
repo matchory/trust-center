@@ -166,7 +166,7 @@
 				href={closeHref}
 				size="sm"
 				variant="ghost"
-				data-sveltekit-noscroll
+				data-sveltekit-reset={false}
 				data-testid="agents-setup-close"
 			>
 				{m.admin_agents_setup_close()}

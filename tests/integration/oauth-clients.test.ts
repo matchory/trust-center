@@ -14,12 +14,16 @@ import { oauthClient, oauthGrant, staffUser } from '../../src/lib/server/db/sche
 import { seedStaff } from '../setup/fixtures';
 import {
 	assertRedirectAllowed,
-	resolveAll,
 	resolveClient,
 	sweepUnusedClients,
 	type DocumentResponse
 } from '../../src/lib/server/oauth/clients';
-import { fetchPinned, guardedGet, ResponseTooLarge } from '../../src/lib/server/oauth/fetch-guard';
+import {
+	fetchPinned,
+	guardedGet,
+	resolveAll,
+	ResponseTooLarge
+} from '../../src/lib/server/oauth/fetch-guard';
 
 let db: Db;
 let close: () => Promise<void>;

@@ -10,6 +10,7 @@ import {
 	requester
 } from './db/schema';
 import { revokeAllRequesterSessions } from './identity/requester';
+import { eraseSubscription } from './subscriptions';
 import type { Db } from './db';
 import type { StorageAdapter } from './storage';
 
@@ -79,8 +80,10 @@ export async function purgeRequester(
 			.where(eq(requester.id, input.requesterId))
 			.limit(1);
 
-		// Read before the address is blanked: both mail updates match on it.
+		let subscriptionEvents = 0;
+		// Read before the address is blanked: the subscription and both mail updates match on it.
 		if (row) {
+			subscriptionEvents = await eraseSubscription(tx, row.email);
 			await tx
 				.update(outboundEmail)
 				.set({ status: 'failed', lastError: 'requester purged' })
@@ -125,15 +128,16 @@ export async function purgeRequester(
 		// keys.
 		for (const record of records) await input.storage.delete(record.key!);
 
+		const eventsPseudonymized = pseudonymized.length + subscriptionEvents;
 		await recordEvent(tx, {
 			action: 'requester.purged',
 			actor: { type: 'staff', id: input.staffUserId },
 			subjectType: 'requester',
 			subjectId: input.requesterId,
 			ip: input.ip ?? undefined,
-			meta: { eventsPseudonymized: pseudonymized.length }
+			meta: { eventsPseudonymized }
 		});
 
-		return { eventsPseudonymized: pseudonymized.length };
+		return { eventsPseudonymized };
 	});
 }

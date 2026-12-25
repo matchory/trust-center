@@ -98,6 +98,8 @@ function updateInput(current: AdminUpdate, overrides: Record<string, unknown> = 
 	};
 }
 
+const NO_TEXT =
+	'. It has no text in a language of the portal yet: nothing appears and nobody is emailed until one is added';
 const PAST = '2026-12-01T09:30:00.000Z';
 
 const added = (id: string) => ({ id, direction: 'added' as const });
@@ -210,7 +212,7 @@ describe('update operations', () => {
 				{ id: joined, direction: 'added' }
 			])
 		);
-		const [event] = (await events('update.published', created.id)).filter(
+		const [event] = (await events('update.updated', created.id)).filter(
 			(row) => (row.meta as { subprocessorIds?: string[] }).subprocessorIds?.length === 2
 		);
 		expect(event!.meta).toMatchObject({
@@ -316,7 +318,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Move the update ${created.slug} from advisory to document updates; subscribers to document updates may be emailed about it`
+			`Move the update ${created.slug} from advisory to document updates; subscribers to document updates may be emailed about it${NO_TEXT}`
 		);
 		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
 			kind: 'advisory'
@@ -341,7 +343,7 @@ describe('update operations', () => {
 		expect(
 			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
 		).toEqual({ outcome: 'confirmed' });
-		const [moved] = await events('update.published', created.id).then((rows) =>
+		const [moved] = await events('update.updated', created.id).then((rows) =>
 			rows.filter((row) => (row.meta as { kind?: string }).kind === 'document')
 		);
 		expect(moved).toMatchObject({ meta: { kind: 'document', confirmedVia: 'console' } });
@@ -368,7 +370,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Publish the update ${created.slug} on 2026-12-01 09:30 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
+			`Publish the update ${created.slug} on 2026-12-01 09:30 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it${NO_TEXT}`
 		);
 		expect(await run('updates.get', agent, { id: created.id })).toMatchObject({
 			publishedAt: null
@@ -412,7 +414,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(refusal.pendingActionId)).description).toBe(
-			`Publish the update ${created.slug} on 2030-01-01 06:00 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it`
+			`Publish the update ${created.slug} on 2030-01-01 06:00 UTC; from then it can appear on the portal, and subscribers to advisory updates may be emailed about it${NO_TEXT}`
 		);
 		await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
 
@@ -428,7 +430,7 @@ describe('update operations', () => {
 		)) as { code: string; pendingActionId: string };
 		expect(moved).toMatchObject({ code: 'confirmation_required' });
 		expect((await pending(moved.pendingActionId)).description).toBe(
-			`Move the update ${created.slug} to 2030-02-01 06:00 UTC; subscribers to advisory updates may be emailed about it again`
+			`Move the update ${created.slug} to 2030-02-01 06:00 UTC; subscribers to advisory updates may be emailed about it again${NO_TEXT}`
 		);
 	});
 
@@ -627,6 +629,159 @@ describe('update operations', () => {
 				meta: { confirmedVia: 'console' }
 			});
 		}
+	});
+});
+
+describe('the texts of a dated update', () => {
+	const text = (title: string) => ({ title, body: 'Text.' });
+	const FUTURE = '2030-01-01T08:00:00.000Z';
+
+	async function dated(
+		staffId: string,
+		publishedAt: string | null,
+		translations: Record<string, { title: string; body: string }>
+	): Promise<AdminUpdate> {
+		const created = (await run('updates.create', inConsole(staffId), {
+			slug: `ops-upd-${randomUUID().slice(0, 8)}`,
+			kind: 'advisory',
+			translations
+		})) as AdminUpdate;
+		posts.push(created.id);
+		return (await run(
+			'updates.update',
+			inConsole(staffId),
+			updateInput(created, { publishedAt })
+		)) as AdminUpdate;
+	}
+
+	const write = (
+		actor: Actor,
+		item: AdminUpdate,
+		translations: Record<string, { title: string; body: string }>
+	) =>
+		run('updates.set_translations', actor, {
+			id: item.id,
+			expectedUpdatedAt: item.updatedAt,
+			translations
+		});
+
+	async function shownIn(item: AdminUpdate): Promise<string[]> {
+		const { db } = await opsModules();
+		const { listPublicUpdates } = await import('../../src/lib/server/content/updates');
+		const shown: string[] = [];
+		for (const locale of ['de', 'en']) {
+			const rows = await listPublicUpdates(db, { locale, defaultLocale: 'de' });
+			if (rows.some((row) => row.id === item.id)) shown.push(locale);
+		}
+		return shown;
+	}
+
+	it.each([
+		['the first one', {}, { en: text('First') }, 'English', 'English', ['en']],
+		[
+			'the first one, in the default language',
+			{},
+			{ de: text('First') },
+			'German',
+			'German and English',
+			['de', 'en']
+		],
+		[
+			'the default language after another',
+			{ en: text('First') },
+			{ de: text('Second') },
+			'German',
+			'German',
+			['de', 'en']
+		]
+	] as const)(
+		'an agent adding %s to a published update waits, and it shows once confirmed',
+		async (_, stored, added, languages, readers, shown) => {
+			const { db, schema, confirmPendingAction } = await opsModules();
+			const id = await people.person();
+			const live = await dated(id, PAST, stored);
+			const before = await shownIn(live);
+
+			const refusal = (await caught(write(await people.agentOf(id), live, added))) as {
+				code: string;
+				pendingActionId: string;
+			};
+			expect(refusal).toMatchObject({ code: 'confirmation_required' });
+			expect(await shownIn(live)).toEqual(before);
+			const name = 'en' in stored ? '“First”' : live.slug;
+			const row = await pending(refusal.pendingActionId);
+			expect(row.description).toBe(
+				`Add the text of the published update ${name} in ${languages}; it then appears on the portal in ${readers}, and subscribers to advisory updates may be emailed about it`
+			);
+
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' });
+			expect(await shownIn(live)).toEqual(shown);
+			const [event] = await db
+				.select()
+				.from(schema.auditEvent)
+				.where(
+					and(
+						eq(schema.auditEvent.subjectId, live.id),
+						eq(schema.auditEvent.action, 'update.translation.updated')
+					)
+				);
+			expect(event?.meta).toMatchObject({ confirmedVia: 'console' });
+		}
+	);
+
+	it('an agent adding the first text to a scheduled update waits, and the sentence names the day', async () => {
+		const id = await people.person();
+		const item = await dated(id, FUTURE, {});
+		const refusal = (await caught(
+			write(await people.agentOf(id), item, { de: text('Erster') })
+		)) as { pendingActionId: string };
+
+		expect((await pending(refusal.pendingActionId)).description).toBe(
+			`Add the text of the scheduled update ${item.slug} in German; it can then appear on the portal in German and English from 2030-01-01 08:00 UTC, and subscribers to advisory updates may be emailed about it from then`
+		);
+	});
+
+	it.each([
+		['a text its readers have', PAST, { de: text('Alt') }, { de: text('Neu') }],
+		[
+			'a further language once the default has a text',
+			PAST,
+			{ de: text('Alt') },
+			{ en: text('New') }
+		],
+		['the first text of a draft', null, {}, { de: text('Neu') }]
+	] as const)('an agent writes %s without asking', async (_, date, stored, next) => {
+		const id = await people.person();
+		const item = await dated(id, date, stored);
+		await expect(write(await people.agentOf(id), item, next)).resolves.toBeDefined();
+	});
+
+	it('a text that would show the update changes no other text', async () => {
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const item = await dated(id, PAST, { en: text('First') });
+
+		expect(
+			await caught(write(agent, item, { de: text('Erster'), en: text('Edited') }))
+		).toMatchObject({ code: 'invalid', field: 'translations' });
+		expect(
+			await caught(write(agent, item, { de: text('Erster'), en: text('First') }))
+		).toMatchObject({ code: 'confirmation_required' });
+	});
+
+	it('a confirmation fails once the update has changed', async () => {
+		const { db, confirmPendingAction } = await opsModules();
+		const id = await people.person();
+		const item = await dated(id, FUTURE, {});
+		const refusal = (await caught(
+			write(await people.agentOf(id), item, { de: text('Erster') })
+		)) as { pendingActionId: string };
+		await run('updates.update', inConsole(id), updateInput(item, { publishedAt: PAST }));
+
+		expect(
+			await confirmPendingAction(db, { id: refusal.pendingActionId, staffId: id, via: 'console' })
+		).toMatchObject({ outcome: 'failed', error: { code: 'conflict', field: 'expectedUpdatedAt' } });
+		expect(await shownIn(item)).toEqual([]);
 	});
 });
 
