@@ -132,7 +132,7 @@ refusal is recorded in the audit log.
 | `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. A value that cannot be a header's name refuses to boot. |
 | `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. Read only with `ADDRESS_HEADER=X-Forwarded-For`; there, anything but a whole number from 1 refuses to boot, an empty value included. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
-| `PROTOCOL_HEADER` | alternative to `ORIGIN` | — | Header carrying the original scheme. Set to `X-Forwarded-Proto`. See §8. |
+| `PROTOCOL_HEADER` | alternative to `ORIGIN` | — | Header carrying the original scheme. Set to `X-Forwarded-Proto`. A value that cannot be a header's name refuses to boot. See §8. |
 
 `POSTGRES_PASSWORD` is read by `compose.yaml` only, to build
 `DATABASE_URL` and to initialise the bundled Postgres.

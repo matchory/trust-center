@@ -184,7 +184,17 @@ export interface AppConfig {
 }
 
 /** Only checked here: adapter-node reads them from the environment itself, and never from a `_FILE`. */
-const ADAPTER_SETTINGS: ReadonlySet<string> = new Set(['ADDRESS_HEADER', 'XFF_DEPTH']);
+const ADAPTER_SETTINGS: ReadonlySet<string> = new Set([
+	'ADDRESS_HEADER',
+	'XFF_DEPTH',
+	'PROTOCOL_HEADER'
+]);
+
+const headerName = (example: string) =>
+	z
+		.string()
+		.regex(/^[\w!#$%&'*+.^`|~-]*$/, `must be the name of one header, such as ${example}`)
+		.optional();
 
 /** A parameter, so this module does not import Paraglide's generated runtime. */
 function buildSchema(compiledLocales: readonly string[]) {
@@ -341,10 +351,8 @@ function buildSchema(compiledLocales: readonly string[]) {
 					domains.map((domain) => domain.toLowerCase())
 				)
 			).default([]),
-			ADDRESS_HEADER: z
-				.string()
-				.regex(/^[\w!#$%&'*+.^`|~-]*$/, 'must be the name of one header, such as X-Forwarded-For')
-				.optional(),
+			ADDRESS_HEADER: headerName('X-Forwarded-For'),
+			PROTOCOL_HEADER: headerName('X-Forwarded-Proto'),
 			XFF_DEPTH: z.string().optional()
 		})
 		.superRefine((value, ctx) => {

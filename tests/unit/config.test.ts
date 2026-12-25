@@ -540,3 +540,15 @@ describe('the client address settings', () => {
 		expect(() => parseConfig(env, COMPILED, read)).not.toThrow();
 	});
 });
+
+describe('PROTOCOL_HEADER', () => {
+	it.each(['', 'X-Forwarded-Proto'])('accepts %j', (header) => {
+		expect(() => parseConfig({ ...valid, PROTOCOL_HEADER: header }, COMPILED)).not.toThrow();
+	});
+
+	it.each(['X-Forwarded-Proto ', 'X-Forwarded-Proto: https'])('refuses %j', (header) => {
+		expect(() => parseConfig({ ...valid, PROTOCOL_HEADER: header }, COMPILED)).toThrowError(
+			/PROTOCOL_HEADER: must be the name/
+		);
+	});
+});
