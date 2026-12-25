@@ -192,11 +192,11 @@ test.describe('default theme', () => {
 			404
 		);
 
-		// The files are English only and German is the default, so there is no pack here. The band
-		// first, or the absence would hold before it rendered.
+		// The files are English only, and are offered in German all the same.
 		await page.goto('/de');
-		await expect(page.getByTestId('home-documents')).toBeVisible();
-		await expect(page.getByTestId('home-public-pack')).toHaveCount(0);
+		await expect(page.getByTestId('home-public-pack')).toHaveText(
+			'Alle öffentlichen Dokumente herunterladen'
+		);
 	});
 
 	test('summarises the controls per group and lists the latest three changes', async ({ page }) => {
