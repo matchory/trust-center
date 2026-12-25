@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { sql } from 'drizzle-orm';
-import { currentHorizon } from '../../src/lib/server/audit';
+import { currentHorizon } from '../../src/lib/server/audit/stream';
 import type { Db } from '../../src/lib/server/db';
 
 /**
@@ -10,7 +10,9 @@ import type { Db } from '../../src/lib/server/db';
 export async function awaitHorizon(db: Db, timeoutMs = 10_000): Promise<void> {
 	// An id assigned now, not the snapshot's xmax: xmax counts only completed transactions, so a
 	// running holder would be waited past.
-	const [row] = (await db.execute(sql`SELECT pg_current_xact_id()::text AS target`)) as unknown as {
+	const [row] = (await db.execute(sql`
+		SELECT (pg_current_xact_id()::text::bigint + audit_event_xid_offset())::text AS target
+	`)) as unknown as {
 		target: string;
 	}[];
 	const target = BigInt(row!.target);
@@ -22,7 +24,7 @@ export async function awaitHorizon(db: Db, timeoutMs = 10_000): Promise<void> {
 				SELECT pid, backend_type, application_name, state, backend_xid::text AS xid,
 				       left(query, 200) AS query
 				FROM pg_stat_activity
-				WHERE backend_xid IS NOT NULL AND backend_xid::text::bigint < ${target}
+				WHERE backend_xid IS NOT NULL AND backend_xid::text::bigint + audit_event_xid_offset() < ${target}
 			`);
 			throw new Error(`horizon held below ${target} by ${JSON.stringify(holders)}`);
 		}

@@ -1,9 +1,11 @@
 import svelte from 'eslint-plugin-svelte';
 import ts from 'typescript-eslint';
+import { moduleBoundaries } from './tools/eslint/module-boundaries.js';
 
 // A literal U+FEFF is invisible in editors and diffs.
 const local = {
 	rules: {
+		'module-boundaries': moduleBoundaries,
 		'no-literal-bom': {
 			meta: {
 				type: 'problem',
@@ -45,6 +47,7 @@ export default ts.config(
 	{
 		plugins: { local },
 		rules: {
+			'local/module-boundaries': 'error',
 			'local/no-literal-bom': 'error',
 			'@typescript-eslint/no-restricted-imports': [
 				'error',

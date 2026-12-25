@@ -1,6 +1,7 @@
 /**
  * What each action may publish in `meta`. The log cannot be corrected and erasure clears only `ip`,
- * `ua` and `actor_id`, so a key here is permanent and must never carry requester personal data.
+ * `ua` and `actor_id`, so a key here is permanent and must never carry requester personal data. Who
+ * confirmed an agent's call is not listed: `recordEvents` adds it to any action.
  */
 export const META_KEYS: Record<string, readonly string[]> = {
 	'access_request.submitted': ['documentCount', 'tiers'],
@@ -108,6 +109,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	'scim_secret.created': [],
 	'scim_secret.revoked': [],
+	'scim_user.deactivation_unmatched': ['userName'],
 
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
 	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
@@ -160,7 +162,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	],
 	'document.created': ['name', 'slug', 'tier'],
 	'document.review_due': ['name', 'slug', 'dueOn', 'overdue'],
-	'document.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.reviewed': ['name'],
 	'document.updated': [
 		'name',
 		'slug',
@@ -168,22 +170,13 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'tier',
 		'groupIds',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
 	],
 	'document.translation.updated': ['name', 'locales'],
-	'document.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'document.published': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'document.archived': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'document.unpublished': ['status', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document.translation_removed': ['name', 'locales'],
+	'document.published': ['status'],
+	'document.archived': ['status'],
+	'document.unpublished': ['status'],
 	'document.deleted': ['name', 'files'],
 	'document.downloaded': [
 		'documentId',
@@ -194,44 +187,24 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'watermarked',
 		'deliveryId'
 	],
-	'document_file.uploaded': [
-		'documentId',
-		'locale',
-		'sha256',
-		'filename',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'document_file.deleted': ['documentId', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'document.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'document.pinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'document.unpinned': ['slug', 'name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'document.pins_set': ['pinned', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document_file.uploaded': ['documentId', 'locale', 'sha256', 'filename'],
+	'document_file.deleted': ['documentId'],
+	'document.reordered': ['name', 'ids'],
+	'document.pinned': ['slug', 'name'],
+	'document.unpinned': ['slug', 'name'],
+	'document.pins_set': ['pinned'],
 	'stored_object.deleted': ['objectCount'],
 	'document_category.created': ['name', 'slug'],
 	'document_category.updated': ['name'],
-	'document_category.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
+	'document_category.translation_removed': ['name', 'locales'],
 	'document_category.deleted': ['name'],
-	'document_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'document_category.reordered': ['ids'],
 
 	'answer_category.created': ['name', 'slug'],
 	'answer_category.updated': ['name'],
-	'answer_category.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
+	'answer_category.translation_removed': ['name', 'locales'],
 	'answer_category.deleted': ['name'],
-	'answer_category.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'answer_category.reordered': ['ids'],
 	'answer.created': ['name', 'slug', 'categoryId', 'tier', 'imported'],
 	'answer.updated': [
 		'name',
@@ -240,10 +213,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'tier',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
 	],
 	'answer.published': [
 		'name',
@@ -252,34 +222,34 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'tier',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
 	],
-	'answer.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'answer.auto_send_approved': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'answer.auto_send_revoked': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'answer.withdrawn': [
+		'name',
+		'slug',
+		'categoryId',
+		'published',
+		'tier',
+		'ownerStaffId',
+		'reviewIntervalDays'
+	],
+	'answer.reviewed': ['name'],
+	'answer.auto_send_approved': ['name'],
+	'answer.auto_send_revoked': ['name'],
 	'answer.variant_added': ['name', 'locale'],
 	'answer.variant_deleted': ['name', 'locale'],
 	'answer.references_set': ['name', 'count'],
 	'answer.framework_refs_set': ['name', 'count'],
 	'answer.translation.updated': ['name', 'locales'],
-	'answer.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'answer.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'answer.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'answer.translation_removed': ['name', 'locales'],
+	'answer.deleted': ['name'],
+	'answer.reordered': ['name', 'ids'],
 
 	'certification.expiring': ['name', 'slug', 'validUntil', 'daysBefore'],
 	'certification.expired': ['name', 'slug', 'validUntil', 'daysBefore'],
 	'certification.created': ['name', 'slug', 'framework'],
 	'certification.review_due': ['name', 'slug', 'dueOn', 'overdue'],
-	'certification.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'certification.reviewed': ['name'],
 	'certification.updated': [
 		'name',
 		'slug',
@@ -290,10 +260,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'validFrom',
 		'validUntil',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
 	],
 	'certification.published': [
 		'name',
@@ -305,21 +272,24 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'validFrom',
 		'validUntil',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
+	],
+	'certification.withdrawn': [
+		'name',
+		'slug',
+		'framework',
+		'issuer',
+		'published',
+		'certificateDocumentId',
+		'validFrom',
+		'validUntil',
+		'ownerStaffId',
+		'reviewIntervalDays'
 	],
 	'certification.translation.updated': ['name', 'locales'],
-	'certification.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'certification.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'certification.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'certification.translation_removed': ['name', 'locales'],
+	'certification.deleted': ['name'],
+	'certification.reordered': ['ids'],
 
 	'posture.created': ['name', 'slug'],
 	'posture.updated': [
@@ -330,10 +300,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'published',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'published'
 	],
 	'posture.published': [
 		'name',
@@ -343,25 +310,26 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'linkDocumentId',
 		'linkSection',
 		'linkUrl',
-		'published',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'published'
+	],
+	'posture.withdrawn': [
+		'name',
+		'slug',
+		'status',
+		'linkKind',
+		'linkDocumentId',
+		'linkSection',
+		'linkUrl',
+		'published'
 	],
 	'posture.translation.updated': ['name', 'locales'],
-	'posture.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'posture.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'posture.reordered': ['shown', 'hidden', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'posture.translation_removed': ['name', 'locales'],
+	'posture.deleted': ['name'],
+	'posture.reordered': ['shown', 'hidden'],
 
 	'control.created': ['name', 'slug'],
 	'control.review_due': ['name', 'slug', 'dueOn', 'overdue'],
-	'control.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'control.reviewed': ['name'],
 	'control.updated': [
 		'name',
 		'slug',
@@ -370,10 +338,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'evidenceIds',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
 	],
 	'control.published': [
 		'name',
@@ -383,36 +348,31 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published',
 		'evidenceIds',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
+	],
+	'control.withdrawn': [
+		'name',
+		'slug',
+		'groupId',
+		'status',
+		'published',
+		'evidenceIds',
+		'ownerStaffId',
+		'reviewIntervalDays'
 	],
 	'control.translation.updated': ['name', 'locales'],
-	'control.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'control.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'control.translation_removed': ['name', 'locales'],
+	'control.deleted': ['name'],
 	'control_group.created': ['name', 'slug'],
 	'control_group.updated': ['name'],
-	'control_group.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'control.reordered': ['name', 'ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'control_group.translation_removed': ['name', 'locales'],
+	'control.reordered': ['name', 'ids'],
 	'control_group.deleted': ['name'],
-	'control_group.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'control_group.reordered': ['ids'],
 
 	'subprocessor.created': ['name', 'slug', 'country', 'domain'],
 	'subprocessor.review_due': ['name', 'slug', 'dueOn', 'overdue'],
-	'subprocessor.reviewed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'subprocessor.reviewed': ['name'],
 	'subprocessor.updated': [
 		'slug',
 		'name',
@@ -426,10 +386,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'startedAt',
 		'endedAt',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
 	],
 	'subprocessor.published': [
 		'slug',
@@ -444,32 +401,30 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'startedAt',
 		'endedAt',
 		'ownerStaffId',
-		'reviewIntervalDays',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'reviewIntervalDays'
+	],
+	'subprocessor.withdrawn': [
+		'slug',
+		'name',
+		'legalEntity',
+		'country',
+		'region',
+		'domain',
+		'published',
+		'hostingProvider',
+		'dpaUrl',
+		'startedAt',
+		'endedAt',
+		'ownerStaffId',
+		'reviewIntervalDays'
 	],
 	'subprocessor.translation.updated': ['name', 'locales'],
-	'subprocessor.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'subprocessor.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'subprocessor.reordered': ['ids', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'subprocessor.translation_removed': ['name', 'locales'],
+	'subprocessor.deleted': ['name'],
+	'subprocessor.reordered': ['ids'],
 	// Never the logo's storage key.
-	'subprocessor.logo_set': [
-		'name',
-		'contentType',
-		'sha256',
-		'source',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'subprocessor.logo_removed': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'subprocessor.logo_set': ['name', 'contentType', 'sha256', 'source'],
+	'subprocessor.logo_removed': ['name'],
 
 	'update.created': ['name', 'slug', 'kind'],
 	'update.updated': [
@@ -478,10 +433,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'kind',
 		'publishedAt',
 		'subprocessorIds',
-		'removedSubprocessorIds',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'removedSubprocessorIds'
 	],
 	'update.published': [
 		'name',
@@ -489,36 +441,29 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'kind',
 		'publishedAt',
 		'subprocessorIds',
-		'removedSubprocessorIds',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
+		'removedSubprocessorIds'
+	],
+	'update.withdrawn': [
+		'name',
+		'slug',
+		'kind',
+		'publishedAt',
+		'subprocessorIds',
+		'removedSubprocessorIds'
 	],
 	'update.translation.updated': ['name', 'locales'],
-	'update.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
-	'update.deleted': ['name', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'update.translation_removed': ['name', 'locales'],
+	'update.deleted': ['name'],
 
 	'nda_template.created': ['name', 'slug'],
 	'nda_template.updated': ['name', 'slug'],
 	'nda_template.translation.updated': ['name', 'locales'],
-	'nda_template.translation_removed': [
-		'name',
-		'locales',
-		'confirmedVia',
-		'confirmedBy',
-		'pendingActionId'
-	],
+	'nda_template.translation_removed': ['name', 'locales'],
 	'nda_template_version.created': ['version', 'copiedFrom'],
-	'nda_template_version.updated': ['locales', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'nda_template_version.updated': ['locales'],
 	'nda_template_version.translation_removed': ['locales'],
-	'nda_template_version.published': ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-	'nda_template_version.retired': ['version', 'confirmedVia', 'confirmedBy', 'pendingActionId'],
+	'nda_template_version.published': [],
+	'nda_template_version.retired': ['version'],
 	'nda_acceptance.recorded': ['templateId', 'versionId'],
 	'nda_record.downloaded': ['slug', 'version'],
 
@@ -576,6 +521,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'staff.login.succeeded': ['role'],
 	'staff.logout': [],
 
+	'staff.access_ended': [],
 	'staff.disabled': ['reason'],
 	'staff.enabled': ['reason'],
 	'staff.role_changed': ['from', 'to'],
@@ -588,7 +534,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
  */
 export const WITHHELD_META_KEYS: Record<string, readonly string[]> = {
 	'staff.login.denied': ['oidcSub', 'email', 'groups'],
-	'staff.login_failed': ['errorDescription']
+	'staff.login_failed': ['errorDescription'],
+	'scim_user.deactivation_unmatched': ['userName']
 };
 
 /**

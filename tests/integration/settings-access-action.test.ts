@@ -40,13 +40,25 @@ afterAll(async () => {
 	await db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId));
 });
 
-async function submit(fields: {
-	responseTimeDays: string;
-	refusesPersonalEmail: boolean;
-	showsRestrictedAnswers?: boolean;
-}) {
-	const { actions } = await import('../../src/routes/(admin)/admin/settings/access/+page.server');
+const page = () => import('../../src/routes/(admin)/admin/settings/access/+page.server');
+
+async function loadedVersion(): Promise<string> {
+	const { load } = await page();
+	const data = (await load(fakeRequestEvent({ params: {} }) as never)) as { version: string };
+	return String(data.version);
+}
+
+async function submit(
+	fields: {
+		responseTimeDays: string;
+		refusesPersonalEmail: boolean;
+		showsRestrictedAnswers?: boolean;
+	},
+	version?: string
+) {
+	const { actions } = await page();
 	const form = new FormData();
+	form.set('expectedVersion', version ?? (await loadedVersion()));
 	form.set('grantDefaultDays', '90');
 	form.set('defaultTemplateId', '');
 	form.set('acceptanceScope', 'person');
@@ -66,19 +78,18 @@ const SET_ACTIONS = [
 	'settings.access.restricted_answers_set'
 ] as const;
 
-async function setEvents() {
+async function eventsOf(actions: readonly string[]) {
 	const { db, schema } = await dbModules();
 	return db
 		.select({ action: schema.auditEvent.action, meta: schema.auditEvent.meta })
 		.from(schema.auditEvent)
 		.where(
-			and(
-				eq(schema.auditEvent.actorId, staffId),
-				inArray(schema.auditEvent.action, [...SET_ACTIONS])
-			)
+			and(eq(schema.auditEvent.actorId, staffId), inArray(schema.auditEvent.action, [...actions]))
 		)
 		.orderBy(schema.auditEvent.seq);
 }
+
+const setEvents = () => eventsOf(SET_ACTIONS);
 
 describe('access settings action', () => {
 	it('records each per-setting event when its setting moves, and neither when nothing does', async () => {
@@ -114,5 +125,36 @@ describe('access settings action', () => {
 			{ action: 'settings.access.restricted_answers_set', meta: { showsRestrictedAnswers: true } },
 			{ action: 'settings.access.restricted_answers_set', meta: { showsRestrictedAnswers: false } }
 		]);
+	});
+
+	it('refuses a save from a page opened before somebody else saved', async () => {
+		const { getAccessSettings } = await import('../../src/lib/server/access/settings');
+		const { db } = await dbModules();
+		const opened = await loadedVersion();
+		const shown = { responseTimeDays: '', refusesPersonalEmail: false };
+
+		expect(await submit({ ...shown, showsRestrictedAnswers: true }, opened)).toEqual({
+			saved: true
+		});
+		expect(await submit({ ...shown, responseTimeDays: '5' }, opened)).toMatchObject({
+			status: 409,
+			data: { field: 'expectedVersion', message: 'stale' }
+		});
+		expect(await getAccessSettings(db)).toMatchObject({
+			showsRestrictedAnswers: true,
+			responseTimeDays: null
+		});
+
+		expect(await submit(shown)).toEqual({ saved: true });
+	});
+
+	it('records nothing when nothing changed', async () => {
+		const shown = { responseTimeDays: '', refusesPersonalEmail: false };
+		await submit(shown);
+		const saves = () => eventsOf(['settings.access.updated', ...SET_ACTIONS]);
+		const before = await saves();
+
+		expect(await submit(shown)).toEqual({ saved: true });
+		expect(await saves()).toEqual(before);
 	});
 });

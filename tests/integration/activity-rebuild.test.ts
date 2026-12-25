@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import postgres from 'postgres';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -8,6 +8,9 @@ import { recordEvent } from '../../src/lib/server/audit';
 import {
 	ActivityIdsUnfit,
 	activityIdsFit,
+	currentHorizon
+} from '../../src/lib/server/audit/stream';
+import {
 	CursorSuperseded,
 	decodeCursor,
 	encodeCursor,
@@ -18,7 +21,16 @@ import {
 	REBUILT_ACTION,
 	rebuildActivityIds
 } from '../../tools/activity-ids.js';
+import { buildBatch, readCursor } from '../../src/lib/server/auditsink/reader';
+import { auditBatch, eventDelivery, eventEndpoint } from '../../src/lib/server/db/schema';
+import {
+	createEndpoint as createServiceEndpoint,
+	setEndpointEnabled
+} from '../../src/lib/server/egress/endpoints';
+import { batchRow } from '../helpers/auditsink';
+import { fanOut } from '../../src/lib/server/egress/fanout';
 import { rejectionCause } from '../helpers/db';
+import { createEndpoint } from '../helpers/egress';
 import { awaitHorizon } from '../helpers/horizon';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { createApiClient } from '../helpers/api-client';
@@ -278,6 +290,110 @@ describe('activity ids', { shuffle: false }, () => {
 			await expect(readActivity(db, { cursor: decodeCursor(cursor) })).rejects.toThrow(
 				CursorSuperseded
 			);
+		});
+
+		it('leaves the webhooks and the sink where they stopped when forced', async () => {
+			const options = { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 };
+			const endpointId = await createEndpoint(db, ['forced.*']);
+			await awaitHorizon(db);
+			while (await buildBatch(db, options));
+			const cursors = async () => [
+				await readCursor(db),
+				await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, endpointId))
+			];
+			const stopped = await cursors();
+			await record('forced.unread');
+
+			await rebuildActivityIds(client, { force: true });
+			expect(await cursors()).toEqual(stopped);
+
+			await awaitHorizon(db);
+			const batch = await buildBatch(db, options);
+			expect(
+				[...new TextDecoder().decode(batch!.body).matchAll(/"action":"([^"]+)"/g)].map((m) => m[1])
+			).toEqual(['forced.unread', REBUILT_ACTION]);
+			expect((await db.transaction((tx) => fanOut(tx))).enqueued).toBe(1);
+		});
+
+		it('marks an event as long as any reader’s cursor is ahead, though every stored id fits', async () => {
+			await rebuildActivityIds(client, { force: true });
+			await awaitHorizon(db);
+			const head = await readCursor(db);
+			const ahead = (await currentHorizon(db)) + 50n;
+			await db
+				.insert(auditBatch)
+				.values(batchRow({ prev: [head.xid, head.seq], cursor: [ahead, 0n], rowCount: 0 }));
+
+			await record('ahead.unread');
+			for (let index = 0; index < 60; index++) await db.execute(sql`SELECT pg_current_xact_id()`);
+			await awaitHorizon(db);
+			expect(await activityIdsFit(db)).toBe(false);
+
+			await rebuildActivityIds(client);
+			await awaitHorizon(db);
+			const batch = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
+			expect(new TextDecoder().decode(batch!.body)).toContain('"action":"ahead.unread"');
+		});
+
+		it('sets no endpoint past the backlog while the ids do not fit, as the place is not known', async () => {
+			await record('stored.before');
+			await awaitHorizon(db);
+			const id = await createEndpoint(db, ['skipped.*']);
+			await restoreFromAheadServer(1n << 40n);
+			await record('skipped.since-restore');
+
+			const actor = { staffUserId: await seedStaff(db), ip: null };
+			const refused = { field: 'restored' };
+			await expect(
+				setEndpointEnabled(db, id, { enabled: true, skipBacklog: true }, actor)
+			).rejects.toMatchObject(refused);
+			await expect(
+				createServiceEndpoint(
+					db,
+					{
+						name: 'new',
+						url: 'https://hooks.example.test/a',
+						format: 'teams',
+						patterns: ['skipped.*']
+					},
+					actor,
+					{ signingKey: undefined }
+				)
+			).rejects.toMatchObject(refused);
+
+			const post = (fields: Record<string, string>) => {
+				const body = new FormData();
+				for (const [key, value] of Object.entries(fields)) body.append(key, value);
+				const event = fakeRequestEvent({
+					params: { id },
+					locals: { staff: { id: actor.staffUserId, role: 'admin' }, locale: 'en' } as never
+				});
+				return { ...event, request: new Request(event.url, { method: 'POST', body }) } as never;
+			};
+			const list =
+				await import('../../src/routes/(admin)/admin/settings/integrations/+page.server');
+			const detail =
+				await import('../../src/routes/(admin)/admin/settings/integrations/[id=uuid]/+page.server');
+			const answer = { status: 400, data: refused };
+			expect(await detail.actions.enable!(post({ skipBacklog: 'true' }))).toMatchObject(answer);
+			expect(
+				await list.actions.create!(
+					post({
+						name: 'new',
+						url: 'https://hooks.example.test/a',
+						format: 'teams',
+						patterns: 'skipped.*'
+					})
+				)
+			).toMatchObject(answer);
+
+			await rebuildActivityIds(client);
+			await awaitHorizon(db);
+			await setEndpointEnabled(db, id, { enabled: true, skipBacklog: true }, actor);
+			await db.transaction((tx) => fanOut(tx));
+			expect(
+				await db.select().from(eventDelivery).where(eq(eventDelivery.endpointId, id))
+			).toHaveLength(0);
 		});
 
 		it('records the rebuild as one event, numbered like any other', async () => {

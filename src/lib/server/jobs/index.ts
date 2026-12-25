@@ -21,6 +21,7 @@ import {
 	staffSession
 } from '../db/schema';
 import { runEgressClaim, runEgressDeliveries } from '../egress';
+import { faultFields } from '../fault';
 import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
 import { activateWaitingGrants } from '../nda/activation';
@@ -35,8 +36,10 @@ import { getStorage } from '../storage';
 import { sweepStorage } from '../storage/sweep';
 import { sweepUnconfirmedSubscriptions } from '../subscriptions';
 import { notifySubscribers } from '../subscriptions/notify';
+import { recordJobHealth } from './health';
 import { closeJobLocks, getJobLocks, runJob } from './runner';
 import type { Db } from '../db';
+import { recordDueUpdates } from '../ops/content/updates';
 import { expirePendingActions } from '../ops/pending';
 import { sweepOAuthTokens } from '../oauth/tokens';
 import { sweepUnusedClients } from '../oauth/clients';
@@ -228,6 +231,7 @@ export const JOBS: readonly Job[] = [
 			await sweepStorage(db, getStorage());
 		}
 	},
+	{ name: 'updates:record', everyMs: 60_000, run: recordDueUpdates },
 	{
 		name: 'subscriptions:notify',
 		everyMs: 15 * 60 * 1000,
@@ -250,18 +254,30 @@ const ticks = new Set<Promise<void>>();
 
 /** One tick. Never rejects: a failure is logged, and the next tick tries again. */
 export async function tickJob(job: Job): Promise<void> {
+	let ok = true;
 	try {
-		const result = await runJob(getJobLocks(), job.name, () => job.run(getDb()));
-		if (result.ran && job.afterLock) await job.afterLock(getDb());
-	} catch (cause) {
-		console.error(
-			JSON.stringify({
-				level: 'error',
-				job: job.name,
-				message: cause instanceof Error ? cause.message : String(cause)
-			})
+		const { afterLock } = job;
+		const result = await runJob(
+			getJobLocks(),
+			job.name,
+			() => job.run(getDb()),
+			afterLock && (() => afterLock(getDb()))
 		);
+		if (!result.ran) return;
+	} catch (cause) {
+		ok = false;
+		logJobError(job.name, cause);
 	}
+
+	try {
+		await recordJobHealth(getDb(), job.name, ok);
+	} catch (cause) {
+		logJobError(job.name, cause);
+	}
+}
+
+function logJobError(job: string, cause: unknown): void {
+	console.error(JSON.stringify({ level: 'error', job, ...faultFields(cause) }));
 }
 
 /** Without this, a deployment restarted daily would never run `storage:sweep`. */

@@ -1,4 +1,5 @@
-import { brandingCss, getBranding } from '#lib/server/content/branding.ts';
+import { getBranding } from '#lib/server/content/branding.ts';
+import { brandingCss } from '#lib/server/content/theme.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import type { RequestHandler } from './$types';
 

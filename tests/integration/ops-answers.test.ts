@@ -99,14 +99,14 @@ describe('answer operations', () => {
 		});
 	});
 
-	it('update writes answer.updated, and answer.published once published on the public tier, as the console does', async () => {
+	it('update writes answer.published once, whatever the tier, and answer.updated for the rest', async () => {
 		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
 
 		const updated = (await run(
 			'answers.update',
 			inConsole(id),
-			updateInput(created)
+			updateInput(created, { slug: `${created.slug}-2` })
 		)) as AdminAnswer;
 		const gated = (await run(
 			'answers.update',
@@ -120,16 +120,17 @@ describe('answer operations', () => {
 		);
 
 		expect(await events('answer.updated', created.id)).toHaveLength(2);
-		const [published] = await events('answer.published', created.id);
-		expect(published).toMatchObject({
-			meta: { slug: created.slug, categoryId, published: true, tier: 'public' }
+		const published = await events('answer.published', created.id);
+		expect(published).toHaveLength(1);
+		expect(published[0]).toMatchObject({
+			meta: { slug: updated.slug, categoryId, published: true, tier: 'request' }
 		});
 	});
 
 	it('stale expectedUpdatedAt is a conflict', async () => {
 		const id = await people.person();
 		const created = await newAnswer(inConsole(id));
-		await run('answers.update', inConsole(id), updateInput(created));
+		await run('answers.update', inConsole(id), updateInput(created, { slug: `${created.slug}-2` }));
 
 		expect(
 			await caught(
@@ -145,7 +146,7 @@ describe('answer operations', () => {
 		const updated = (await run(
 			'answers.update',
 			inConsole(id),
-			updateInput(created, { position: 7 })
+			updateInput(created, { position: 7, slug: `${created.slug}-2` })
 		)) as AdminAnswer;
 		expect(updated.position).toBe(created.position);
 		const [event] = await events('answer.updated', created.id);
@@ -252,7 +253,7 @@ describe('answer operations', () => {
 			via: 'console'
 		});
 
-		const [event] = await events('answer.updated', created.id);
+		const [event] = await events('answer.published', created.id);
 		expect(event).toMatchObject({ meta: { published: true, confirmedVia: 'console' } });
 	});
 
@@ -382,9 +383,12 @@ describe('answer operations', () => {
 		const confirmedEvents = (await events('answer.updated', created.id)).filter(
 			(event) => (event.meta as { confirmedVia?: string }).confirmedVia === 'console'
 		);
-		const published = await events('answer.published', created.id);
-		expect(confirmedEvents).toHaveLength(2);
-		expect(published[0]!.meta).toMatchObject({ tier: 'public', confirmedVia: 'console' });
+		expect(confirmedEvents.map((event) => (event.meta as { tier: string }).tier).sort()).toEqual([
+			'nda',
+			'public',
+			'request'
+		]);
+		expect(await events('answer.published', created.id)).toHaveLength(1);
 	});
 
 	it('changing the tier of a published answer along with anything else is refused on tier', async () => {
@@ -623,7 +627,7 @@ describe('an answer is named by its question', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending?.description).toBe(`Publish the FAQ answer “${name}”`);
+		expect(pending?.description).toBe(`Publish the FAQ answer “${name}” in the request tier`);
 	});
 
 	it('publishing a public-tier answer says it opens it to every visitor', async () => {

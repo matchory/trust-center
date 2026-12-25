@@ -205,7 +205,7 @@ describe('answer category operations', () => {
 		await run('answer_categories.update', inConsole(id), {
 			id: created.id,
 			expectedUpdatedAt: created.updatedAt,
-			translations: { de: { name: 'Verträge' } }
+			translations: { de: { name: 'Umbenannt' } }
 		});
 
 		expect(

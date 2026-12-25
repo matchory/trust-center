@@ -79,7 +79,7 @@
 				<Button
 					href={registerHref}
 					size="sm"
-					data-sveltekit-noscroll
+					data-sveltekit-reset={false}
 					data-testid="agent-client-add"
 				>
 					{m.admin_agents_client_register()}
@@ -129,7 +129,7 @@
 						<Button variant="primary" data-testid="agent-client-register">
 							{m.admin_agents_client_register()}
 						</Button>
-						<Button href={closeHref} variant="ghost" data-sveltekit-noscroll>
+						<Button href={closeHref} variant="ghost" data-sveltekit-reset={false}>
 							{m.admin_cancel()}
 						</Button>
 					</div>

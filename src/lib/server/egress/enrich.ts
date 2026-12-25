@@ -232,6 +232,9 @@ const enrichDocumentDownloaded: Enricher = async (db, row, context) => {
 	};
 
 	if (row.actorId === null) {
+		// Only the public tier is served without a session, so here an erasure cleared the actor.
+		if ((row.meta as { tier?: string } | null)?.tier !== 'public') return { skip: 'purged' };
+
 		return {
 			data: document_,
 			summary: `${document_.title} was downloaded`,

@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { rulesThatDecided } from '../../src/lib/server/access/attribution';
-import { deleteRule } from '../../src/lib/server/access/rules';
+import { deleteRule, getRule } from '../../src/lib/server/access/rules';
 import { recordEvent } from '../../src/lib/server/audit';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessRequest, accessRule, requester } from '../../src/lib/server/db/schema';
@@ -58,7 +58,7 @@ it('names the rule a decision recorded', async () => {
 
 it('says a rule is gone rather than inventing a name for it', async () => {
 	const { requestId, ruleId } = await decidedByRule('attribution-b.example');
-	await deleteRule(db, ruleId, BY);
+	await deleteRule(db, ruleId, (await getRule(db, ruleId))!.version, BY);
 	rules.splice(rules.indexOf(ruleId), 1);
 
 	expect(await rulesThatDecided(db, [requestId])).toEqual(

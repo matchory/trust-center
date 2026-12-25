@@ -27,7 +27,7 @@ async function modules() {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const schema = await import('../../src/lib/server/db/schema');
 	const review = await import('../../src/lib/server/ops/review');
-	const { createPendingAction } = await import('../../src/lib/server/ops/pending');
+	const { createPendingAction } = await import('../../src/lib/server/ops/pending-create');
 	const page = await import('../../src/routes/(admin)/admin/agents/+page.server');
 	return { db: getDb(), schema, review, createPendingAction, page };
 }

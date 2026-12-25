@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
+import { namedControlGroup } from '../helpers/controls';
+import { caught, inConsole, trackPeople, NO_TEXT, type Actor } from '../helpers/ops';
 
 const people = trackPeople();
 beforeAll(async () => {
@@ -28,14 +29,12 @@ async function modules() {
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
-	const { createControlGroup } = await import('../../src/lib/server/content/controls');
 	return {
 		db: getDb(),
 		schema,
 		getOperation,
 		runOperation,
-		confirmPendingAction,
-		createControlGroup
+		confirmPendingAction
 	};
 }
 
@@ -45,8 +44,8 @@ const categories: string[] = [];
 let groupId: string;
 
 beforeAll(async () => {
-	const { db, createControlGroup } = await modules();
-	groupId = await createControlGroup(db, { slug: `ops-controls-${randomUUID().slice(0, 8)}` });
+	const { db } = await modules();
+	groupId = await namedControlGroup(db, `ops-controls-${randomUUID().slice(0, 8)}`);
 	groups.push(groupId);
 });
 
@@ -389,7 +388,7 @@ describe('control operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, back.pendingActionId));
 		expect(showing!.description).toBe(
-			`Set the published control ${created.slug} to planned, which shows it on the portal`
+			`Set the published control ${created.slug} to planned, which shows it on the portal${NO_TEXT}`
 		);
 		expect(await run('controls.get', agent, { id: created.id })).toMatchObject({
 			status: 'not_applicable'
@@ -755,7 +754,7 @@ describe('controls.reorder', () => {
 	async function groupOf(actor: Actor, titles: string[]) {
 		const group = (await run('control_groups.create', actor, {
 			slug: `ops-reorder-${randomUUID().slice(0, 8)}`,
-			translations: { en: { name: 'Access' } }
+			translations: { de: { name: 'Access' } }
 		})) as { id: string };
 		groups.push(group.id);
 		const rows: Row[] = [];

@@ -332,5 +332,3 @@ export function accentRamp(primaryColor: string): { light: AccentRamp; dark: Acc
 		}
 	};
 }
-
-export { brandingCss } from './theme';

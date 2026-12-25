@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { GATED_TIERS, type DocumentStatus, type DocumentTier } from '../../content-types';
-import { pickTranslation } from '../../i18n/locale';
+import { pickInAnyLanguage, pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
+import { getConfig } from '../config';
 import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
 import { contentDate } from './content-date';
@@ -14,7 +15,6 @@ import {
 	documentTranslation,
 	postureStatement
 } from '../db/schema';
-import type { Confirmation } from '../ops/define';
 import { documentCategories } from './categories';
 import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
@@ -57,11 +57,20 @@ export function publishedDocument() {
 	return eq(document.status, 'published');
 }
 
+/** Read without a session: a gated document's file must never be named by such a query. */
+export function publicDocument() {
+	return and(publishedDocument(), eq(document.tier, 'public'));
+}
+
+export function gatedDocument() {
+	return and(publishedDocument(), inArray(document.tier, [...GATED_TIERS]));
+}
+
 export async function hasGatedDocuments(db: Db): Promise<boolean> {
 	const [row] = await db
 		.select({ one: sql`1` })
 		.from(document)
-		.where(and(publishedDocument(), inArray(document.tier, [...GATED_TIERS])))
+		.where(gatedDocument())
 		.limit(1);
 	return row !== undefined;
 }
@@ -76,6 +85,21 @@ export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies read
 /** Listed tiers are named, not derived, so a new tier is never shown by omission. */
 export function portalDocument() {
 	return and(publishedDocument(), inArray(document.tier, [...PORTAL_TIERS]));
+}
+
+/** Any enabled language rather than none; a file in a language since switched off stays hidden. */
+export function pickPublicFile<T extends { locale: string }>(
+	files: readonly T[],
+	opts: { locale: string; defaultLocale: string }
+) {
+	const { locales } = getConfig();
+	return pickInAnyLanguage(
+		files
+			.filter((file) => locales.includes(file.locale))
+			.toSorted((a, b) => locales.indexOf(a.locale) - locales.indexOf(b.locale)),
+		opts.locale,
+		opts.defaultLocale
+	);
 }
 
 /** Files are fetched for the public tier only, so a gated document's file id never leaves the database. */
@@ -160,14 +184,7 @@ async function listDocumentsByTier(
 			);
 			if (!pickedTitle) continue;
 
-			const pickedFile = pickTranslation(
-				(filesByDocument.get(row.documentId) ?? []).map((file) => ({
-					locale: file.locale,
-					value: file
-				})),
-				opts.locale,
-				opts.defaultLocale
-			);
+			const pickedFile = pickPublicFile(filesByDocument.get(row.documentId) ?? [], opts);
 
 			documents.push({
 				id: row.documentId,
@@ -214,7 +231,7 @@ export function listPublicDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
-	return listDocumentsByTier(db, and(publishedDocument(), eq(document.tier, 'public')), opts);
+	return listDocumentsByTier(db, publicDocument(), opts);
 }
 
 export function listPortalDocuments(
@@ -634,7 +651,6 @@ export async function deleteDocumentFile(
 		actor: AuditActor;
 		ip: string | undefined;
 		ua?: string;
-		confirmation?: Confirmation;
 	}
 ): Promise<string[] | null> {
 	return db.transaction(async (tx) => {
@@ -656,8 +672,7 @@ export async function deleteDocumentFile(
 			ip: input.ip,
 			ua: input.ua,
 			meta: {
-				documentId: input.documentId,
-				...input.confirmation
+				documentId: input.documentId
 			}
 		});
 		return storedKeys(row);

@@ -34,6 +34,7 @@ export const SUBJECT_KINDS = [
 	'request_export',
 	'requester',
 	'scim_secret',
+	'scim_user',
 	'service_principal',
 	'setting',
 	'staff',
@@ -64,6 +65,7 @@ export const AUDIT_VERB_SENTENCE = {
 	created: m.audit_sentence_created,
 	credential_added: m.audit_sentence_credential_added,
 	credential_revoked: m.audit_sentence_credential_revoked,
+	deactivation_unmatched: m.audit_sentence_deactivation_unmatched,
 	deleted: m.audit_sentence_deleted,
 	denied: m.audit_sentence_denied,
 	disabled: m.audit_sentence_disabled,
@@ -109,6 +111,7 @@ export const AUDIT_VERB_SENTENCE = {
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	agreement_waived: m.audit_sentence_agreement_waived,
+	access_ended: m.audit_sentence_access_ended,
 	role_changed: m.audit_sentence_role_changed,
 	role_removed: m.audit_sentence_role_removed,
 	secret_replaced: m.audit_sentence_secret_replaced,
@@ -125,7 +128,8 @@ export const AUDIT_VERB_SENTENCE = {
 	unpublished: m.audit_sentence_unpublished,
 	unsubscribed: m.audit_sentence_unsubscribed,
 	updated: m.audit_sentence_updated,
-	uploaded: m.audit_sentence_uploaded
+	uploaded: m.audit_sentence_uploaded,
+	withdrawn: m.audit_sentence_withdrawn
 } as const satisfies Record<AuditVerb, VerbTemplate>;
 
 /** Threaded for the unit suite, which runs outside the request's locale storage. */
@@ -164,6 +168,7 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 		bare: m.audit_subject_service_principal
 	},
 	scim_secret: { named: m.audit_subject_scim_secret_named, bare: m.audit_subject_scim_secret },
+	scim_user: { named: m.audit_subject_scim_user_named, bare: m.audit_subject_scim_user },
 	pending_action: {
 		named: m.audit_subject_pending_action_named,
 		bare: m.audit_subject_pending_action
@@ -502,6 +507,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	},
 	'scim_secret.created': { kind: 'scim_secret', name: none },
 	'scim_secret.revoked': { kind: 'scim_secret', name: none },
+	'scim_user.deactivation_unmatched': { kind: 'scim_user', name: meta('userName') },
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	'api_v2.call_refused': { kind: 'oauth_grant', name: meta('clientHost'), detail: 'scope' },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
@@ -558,6 +564,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'answer.created': { kind: 'answer', name: named },
 	'answer.updated': { kind: 'answer', name: named },
 	'answer.published': { kind: 'answer', name: named },
+	'answer.withdrawn': { kind: 'answer', name: named },
 	'answer.reviewed': { kind: 'answer', name: nameOnly },
 	'answer.auto_send_approved': { kind: 'answer', name: nameOnly },
 	'answer.auto_send_revoked': { kind: 'answer', name: nameOnly },
@@ -577,6 +584,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'certification.reviewed': { kind: 'certification', name: nameOnly },
 	'certification.updated': { kind: 'certification', name: named },
 	'certification.published': { kind: 'certification', name: named },
+	'certification.withdrawn': { kind: 'certification', name: named },
 	'certification.translation.updated': { kind: 'certification', name: nameOnly, detail: 'locales' },
 	'certification.translation_removed': { kind: 'certification', name: nameOnly, detail: 'locales' },
 	'certification.deleted': { kind: 'certification', name: nameOnly },
@@ -587,6 +595,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control.reviewed': { kind: 'control', name: nameOnly },
 	'control.updated': { kind: 'control', name: named },
 	'control.published': { kind: 'control', name: named },
+	'control.withdrawn': { kind: 'control', name: named },
 	'control.translation.updated': { kind: 'control', name: nameOnly, detail: 'locales' },
 	'control.translation_removed': { kind: 'control', name: nameOnly, detail: 'locales' },
 	'control.deleted': { kind: 'control', name: nameOnly },
@@ -600,6 +609,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'posture.created': { kind: 'posture_statement', name: named },
 	'posture.updated': { kind: 'posture_statement', name: named },
 	'posture.published': { kind: 'posture_statement', name: named },
+	'posture.withdrawn': { kind: 'posture_statement', name: named },
 	'posture.translation.updated': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.translation_removed': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.deleted': { kind: 'posture_statement', name: nameOnly },
@@ -610,6 +620,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'subprocessor.reviewed': { kind: 'subprocessor', name: nameOnly },
 	'subprocessor.updated': { kind: 'subprocessor', name: named },
 	'subprocessor.published': { kind: 'subprocessor', name: named },
+	'subprocessor.withdrawn': { kind: 'subprocessor', name: named },
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.translation_removed': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.deleted': { kind: 'subprocessor', name: nameOnly },
@@ -620,6 +631,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'update.created': { kind: 'update_post', name: named },
 	'update.updated': { kind: 'update_post', name: named },
 	'update.published': { kind: 'update_post', name: named },
+	'update.withdrawn': { kind: 'update_post', name: named },
 	'update.translation.updated': { kind: 'update_post', name: nameOnly, detail: 'locales' },
 	'update.translation_removed': { kind: 'update_post', name: nameOnly, detail: 'locales' },
 	'update.deleted': { kind: 'update_post', name: nameOnly },
@@ -676,6 +688,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
 	'staff.logout': { kind: 'staff', name: none },
 
+	'staff.access_ended': { kind: 'staff', name: none },
 	'staff.disabled': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.role_changed': { kind: 'staff', name: none, detail: 'roleChange' },
