@@ -604,6 +604,12 @@ an already-published post's date to a later time steps it back over the cursors
 that had passed it, so it is sent a second time. Edit the date of a post that has
 already gone out only if you mean to.
 
+**An update without text is mailed once it has some.** When an update's date
+arrives and it has no text in a subscriber's language or the default one, that
+subscriber hears of it at the first run after the text is added. Later updates
+are not held back meanwhile. Moving or clearing the date ends this, and the two
+rules above apply to the new one.
+
 **Management links do not expire, and they appear in URLs.** Every notification
 carries a link that lets its recipient change topics or unsubscribe without
 signing in. It is valid indefinitely, by design — a dead unsubscribe link is a
@@ -2792,6 +2798,16 @@ library and report gaps, and no other tool is offered to it.
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
+  - giving something published a text in a language whose readers have had
+    none, neither in their language nor in the default one, because the portal
+    then shows it to them; for an update with a date, a scheduled one included,
+    subscribers may be emailed as well. The same goes for the name of a
+    document category or control group that holds something published. A name of
+    an agreement or of an FAQ category does not wait: readers see those without
+    one;
+  - moving a published document or control to a category or group whose name is
+    readable in other languages than the one it leaves, because it then appears
+    to, or disappears for, the readers of a language;
   - deleting an update that has a publication date, scheduled ones included;
   - publishing or retiring an agreement version, because requesters sign
     whatever is in force;
@@ -2801,7 +2817,10 @@ library and report gaps, and no other tool is offered to it.
     then get another language's text, or none.
 
   A request to publish or withdraw, to change a document's tier or groups, or
-  to date or re-kind an update, must change nothing else. A request to publish
+  to date or re-kind an update, must change nothing else, and a text that makes
+  something appear must be the only text its call changes. A request to show
+  something that has no text yet says that nothing appears until it has one.
+  A request to publish
   a document or an answer names its tier, and one that publishes a document in
   a restricted tier, or moves it there, names its access groups too: an agent
   may have set them before, without confirmation. Publishing or retiring an agreement

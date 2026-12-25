@@ -420,8 +420,10 @@ describe('document operations', () => {
 				updateInput(created, { groupIds: [...groupIds] })
 			)) as AdminDocument;
 			expect(await pendingOf(publish(agent, draft))).toMatchObject({
-				description: en.replace('%s', `Publish the document ${draft.slug}`),
-				descriptions: { de: de.replace('%s', `Dokument ${draft.slug}`) }
+				description: `${en.replace('%s', `Publish the document ${draft.slug}`)}. It has no title in a language of the portal yet: the documents page does not list it until one is added`,
+				descriptions: {
+					de: `${de.replace('%s', `Dokument ${draft.slug}`)}. Ein Titel in einer Sprache des Portals fehlt noch: Bis einer hinzukommt, führt die Dokumentenseite das Dokument nicht auf`
+				}
 			});
 		}
 	});

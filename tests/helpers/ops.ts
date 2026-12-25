@@ -115,3 +115,7 @@ export function trackPeople() {
 
 export type Agent = Awaited<ReturnType<ReturnType<typeof trackPeople>['agentOf']>>;
 export type Actor = ReturnType<typeof inConsole> | Agent;
+
+/** How a request to show an item ends while no reader has a text of it. */
+export const NO_TEXT =
+	'. It has no text in a language of the portal yet: nothing appears until one is added';

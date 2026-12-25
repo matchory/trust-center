@@ -32,6 +32,10 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	namesOf,
+	orNoText,
 	lockCurrent,
 	optionalDate,
 	optionalText,
@@ -301,6 +305,14 @@ export const updateSubprocessorOp = defineOperation({
 					...row,
 					startedAt: utcDay(row.startedAt),
 					endedAt: utcDay(row.endedAt),
+					readable: isReadable(
+						await namesOf(
+							ctx.db,
+							subprocessorTranslation.subprocessorId,
+							subprocessorTranslation.purpose,
+							input.id
+						)
+					),
 					label: quoted(row.name, row.slug)
 				}
 			: null;
@@ -328,11 +340,13 @@ export const updateSubprocessorOp = defineOperation({
 	},
 	describe: (input, current, locale) => {
 		const label = current?.label ?? input.slug;
+		const listedOnceReadable = (change: string) =>
+			orNoText(change, current?.readable ?? true, locale);
 		if (!current || input.published !== current.published) {
-			return (input.published ? m.pending_publish : m.pending_withdraw)(
-				{ item: m.pending_item_subprocessor({ label }, { locale }) },
-				{ locale }
-			);
+			const item = m.pending_item_subprocessor({ label }, { locale });
+			return input.published
+				? listedOnceReadable(m.pending_publish({ item }, { locale }))
+				: m.pending_withdraw({ item }, { locale });
 		}
 		const item = m.pending_item_subprocessor_published({ label }, { locale });
 		if (input.endedAt === current.endedAt) {
@@ -342,9 +356,11 @@ export const updateSubprocessorOp = defineOperation({
 				locale
 			);
 		}
-		return input.endedAt
-			? m.pending_subprocessor_end({ item, date: input.endedAt }, { locale })
-			: m.pending_subprocessor_reopen({ item }, { locale });
+		return listedOnceReadable(
+			input.endedAt
+				? m.pending_subprocessor_end({ item, date: input.endedAt }, { locale })
+				: m.pending_subprocessor_reopen({ item }, { locale })
+		);
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -392,8 +408,9 @@ export const setSubprocessorTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'subprocessors.set_translations',
 	title: 'Set subprocessor translations',
-	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${notRemovable('subprocessors')} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
+	summary: `Write a subprocessor's purpose and data categories (both required) per locale. A locale left out is unchanged. ${notRemovable('subprocessors')} ${FIRST_TEXT_WAITS} When an admin has put subprocessors under review, a change to a published one waits for your person.`,
 	review: 'subprocessors',
+	firstText: { shows: (row) => row.published },
 	write: writeTranslations
 });
 

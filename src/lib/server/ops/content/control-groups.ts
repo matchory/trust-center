@@ -15,7 +15,8 @@ const ops = categoryOperations({
 	holds: { column: control.groupId, word: 'controls' },
 	description: true,
 	review: { type: 'controls', published: publishedControl() },
-	requireDefaultName: false
+	requireDefaultName: false,
+	hidesUnnamed: true
 });
 
 export const listControlGroupsOp = ops.list;

@@ -1,6 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
 import type { DocumentTier } from '../../../content-types';
 import type { Locale, Word } from '../sentences';
+import { languageList, readableIn } from '../../../i18n/locale';
 import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '../../../bounds';
 import { eq, inArray } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
@@ -188,7 +189,7 @@ export async function readTranslationChange<T extends Versioned>(
 		translations: Record<string, Record<string, string>>;
 	},
 	fields: TranslatedFields<T>
-): Promise<{ row: T['$inferSelect']; changed: TranslationValues }> {
+): Promise<{ row: T['$inferSelect']; stored: string[]; changed: TranslationValues }> {
 	const row = await lockCurrent(db, fields.table, input.id, input.expectedUpdatedAt);
 	const texts = (await db.select().from(fields.owner.table).where(eq(fields.owner, input.id))) as ({
 		locale: string;
@@ -202,8 +203,108 @@ export async function readTranslationChange<T extends Versioned>(
 		}
 		return !was || Object.entries(entry).some(([field, text]) => !sameText(was[field], text));
 	});
-	return { row, changed: new Map(changed) };
+	return { row, stored: [...stored.keys()], changed: new Map(changed) };
 }
+
+/** The locales whose readers find a text among these. */
+export function shownIn(textLocales: readonly string[]): string[] {
+	const { locales, defaultLocale } = getConfig();
+	return readableIn(textLocales, locales, defaultLocale);
+}
+
+export interface NewTexts {
+	added: string[];
+	rewrites: boolean;
+	/** The locales whose readers had no text and now have one. */
+	readers: string[];
+}
+
+export function newTexts(stored: readonly string[], changed: TranslationValues): NewTexts {
+	const before = shownIn(stored);
+	const added = [...changed.keys()].filter((locale) => !stored.includes(locale));
+	return {
+		added,
+		rewrites: added.length < changed.size,
+		readers: shownIn([...stored, ...added]).filter((locale) => !before.includes(locale))
+	};
+}
+
+/** For what the portal shows as soon as it has a text: the first one shows it. */
+export function firstTextMode({ readers, rewrites }: NewTexts): 'allowed' | 'confirm' {
+	if (readers.length === 0) return 'allowed';
+	if (rewrites) {
+		throw new OpError('invalid', {
+			field: 'translations',
+			detail:
+				'a text that makes published content appear must be the only text changed; save the changes to the other languages first'
+		});
+	}
+	return 'confirm';
+}
+
+export const textWords = ({ added, readers }: NewTexts, locale: Locale) => ({
+	languages: languageList(added, locale),
+	readers: languageList(readers, locale)
+});
+
+export interface MovedReaders {
+	gained: string[];
+	lost: string[];
+}
+
+/**
+ * For what the portal lists under its category or group, and only to those who can read that name.
+ * Without a target it is `run` that refuses the move.
+ */
+export function movedReaders(
+	texts: Record<string, string>,
+	from: Record<string, string>,
+	to: Record<string, string> | undefined
+): MovedReaders {
+	if (!to) return { gained: [], lost: [] };
+	const readers = shownIn(Object.keys(texts));
+	const before = readers.filter((locale) => shownIn(Object.keys(from)).includes(locale));
+	const after = readers.filter((locale) => shownIn(Object.keys(to)).includes(locale));
+	return {
+		gained: after.filter((locale) => !before.includes(locale)),
+		lost: before.filter((locale) => !after.includes(locale))
+	};
+}
+
+export const changesReaders = ({ gained, lost }: MovedReaders) => gained.length + lost.length > 0;
+
+export const MOVE_ALONE =
+	'a move that changes who can read a published item must change nothing else; save the other changes first, then ask for the move alone';
+
+export function moveSentence(
+	item: string,
+	target: string,
+	{ gained, lost }: MovedReaders,
+	locale: Locale
+): string {
+	return [
+		m.pending_move({ item, target }, { locale }),
+		...(gained.length > 0
+			? [m.pending_move_gained({ readers: languageList(gained, locale) }, { locale })]
+			: []),
+		...(lost.length > 0
+			? [m.pending_move_lost({ readers: languageList(lost, locale) }, { locale })]
+			: [])
+	].join('; ');
+}
+
+/** For a request to show an item: without a text it shows nothing yet. */
+export const orNoText = (
+	change: string,
+	readable: boolean,
+	locale: Locale,
+	note: (inputs: { change: string }, options: { locale: Locale }) => string = m.pending_no_text
+) => (readable ? change : note({ change }, { locale }));
+
+export const isReadable = (names: Record<string, string>) => shownIn(Object.keys(names)).length > 0;
+
+export const FIRST_TEXT_WAITS =
+	'On a published one, a text in a language whose readers have none yet waits for your person, as it makes the item appear, and it must be the only text the call changes.';
 
 export const notRemovable = (plural: string) =>
 	`Emptying a translation does not remove it: one that exists is refused when sent with its required texts empty. ${plural}.delete_translation removes one.`;
