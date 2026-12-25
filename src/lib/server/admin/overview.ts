@@ -13,6 +13,7 @@ import { accessGrant } from '../db/schema';
 import { getConfig } from '../config';
 import { surfaceOpen } from '../http/agent-surface';
 import { failingJobs } from '../jobs/health';
+import { countUndelivered } from '../mail/undelivered';
 import { listPendingActions } from '../ops/pending';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
@@ -127,7 +128,8 @@ export async function overviewSnapshot(
 		pending,
 		content,
 		reviews,
-		jobs
+		jobs,
+		mail
 	] = await Promise.all([
 		openRequestSummary(db),
 		// `::int`, because `int8` arrives as a string.
@@ -163,7 +165,8 @@ export async function overviewSnapshot(
 			now
 		}),
 		listDueReviews(db, { defaultLocale: getConfig().defaultLocale, now }),
-		failingJobs(db)
+		failingJobs(db),
+		countUndelivered(db)
 	]);
 
 	const row = grants[0];
@@ -191,6 +194,7 @@ export async function overviewSnapshot(
 			backlog,
 			mailOff: !getConfig().mail.smtpUrl,
 			jobs,
+			mail,
 			pending,
 			content,
 			reviews
