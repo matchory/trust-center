@@ -91,6 +91,8 @@ Set and delete options must match attribute for attribute or the deletion silent
 - `/api/documents/{fileId}` — `public` tier, streamed untouched, no session.
 - `/{locale}/access/documents/{fileId}` — the gated tiers (`GATED_TIERS`: `request` and `nda`), buffered and watermarked per recipient, requires a live grant; it lives under `/access` because that is where the requester cookie is scoped.
 
+Stamping, acceptance records and the company report run in worker threads: `runPdfJob` (`src/lib/server/pdf/pool.ts`) hands a job to `pdf/worker.ts`. Node runs that file and everything it imports from source in dev and vitest, so those imports are relative with their `.ts` extension, in syntax that type stripping can erase, and reach no config, telemetry or messages. `pdfWorkerEntry` in `vite.config.ts` emits the worker into the build. The slots (`STAMP_CONCURRENCY`, `BUNDLE_CONCURRENCY`) are what limits the queue; the pool has no limit of its own.
+
 Archives go through `delivery/bundle.ts` and leave through `serve.ts`'s `fileResponse`: "Download all" at `/{locale}/access/documents/all` (gated, all or nothing, see below) and the public pack at `/{locale}/documents/pack`. A requester's own acceptance record is served from `/{locale}/access/records/{acceptanceId}` on the same terms as a gated document; endpoints run without the subtree's layout guard, so its ownership check is the only one.
 
 The caller-declared tiers are applied as a membership test in the query, and named explicitly rather than as "not public", so a new tier never widens access by omission. Storage keys are opaque and generated; `StorageAdapter` implementations must never expose a publicly reachable URL, and no method accepts a caller-supplied filename.

@@ -664,6 +664,17 @@ memory to serve once, while 100 pages of the same 25 MB take 0.4 seconds and
 uploaded, so a document already in storage from before you lowered it keeps
 working — re-upload it if you need the new limit applied.
 
+**Two PDFs are worked on at a time.** Each container stamps watermarks and draws
+acceptance records and company reports in two threads beside the one that answers
+requests, so a long document slows no page down. Leave memory for two of the
+largest files at once: two of 19 MB and 1,000 pages took about 700 MB,
+which the process may keep afterwards. They start with the first
+PDF and end after half a minute without one. What asks while both are busy waits
+its turn, acceptance records first. A PDF that takes longer than a minute is
+given up: the download fails and is not recorded as one, and a line with
+`"scope":"delivery"` in the container's log names the file. An acceptance whose
+record cannot be drawn is not recorded either, and can be made again.
+
 **To erase a requester,** see [§10](#10-erasure-requests).
 
 ## 7c. Agreements and the NDA tier
@@ -1005,8 +1016,8 @@ from the documents page; `robots.txt` asks crawlers not to.
 ### Watermarked downloads
 
 A signed-in visitor's single download is read into memory and watermarked for
-them before it is sent. Each container reads and watermarks at most four at a
-time; a fifth request in that moment is answered `503 Service Unavailable` with
+them before it is sent. Each container takes at most four at a time, of which two
+are being stamped and the others wait (§7b); a fifth request in that moment is answered `503 Service Unavailable` with
 `Retry-After: 10`. A place is freed as soon as the watermarked copy exists, so a
 download that is not read never keeps anyone else waiting. It is cut off after
 the time a 1 Mbit/s line needs for it plus half a minute, as an archive is
@@ -1264,7 +1275,8 @@ never anywhere you have not configured.
 **What it sends.** One span per HTTP request, named for the matched route; one
 per background job tick and per mail send; two per document download — the
 mediated read out of storage, with the watermarking nested inside it, so a slow
-download tells you whether the time went to storage or to stamping; and one
+download tells you whether the time went to storage or to stamping, and its
+`document.queued_ms` how much of that was waiting for a free thread; and one
 around the migration step at boot, so a deploy that is slow to come up tells you
 whether the migration is the reason. Four
 metrics: request duration, job tick duration and outcome, and the depth of the

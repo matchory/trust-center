@@ -1,7 +1,7 @@
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib';
-import { coverageOf, degradeToCoverage } from './text';
+import { coverageOf, degradeToCoverage } from './text.ts';
 import type { Root, RootContent } from 'mdast';
-import type { Faces } from './fonts';
+import type { Faces } from './fonts.ts';
 
 const PAGE: [number, number] = [595, 842];
 const MARGIN = { top: 64, bottom: 64, side: 56 };
@@ -71,10 +71,12 @@ class Cursor {
 	/** Per face: an operator's four files need not cover the same characters. */
 	private readonly coverages = new Map<PDFFont, ReadonlySet<number>>();
 
-	constructor(
-		private readonly pdf: PDFDocument,
-		readonly faces: Faces
-	) {
+	private readonly pdf: PDFDocument;
+	readonly faces: Faces;
+
+	constructor(pdf: PDFDocument, faces: Faces) {
+		this.pdf = pdf;
+		this.faces = faces;
 		this.page = pdf.addPage(PAGE);
 		this.y = PAGE[1] - MARGIN.top;
 	}

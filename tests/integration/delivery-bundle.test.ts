@@ -40,6 +40,19 @@ vi.mock('../../src/lib/server/delivery/serve', async (importOriginal) => {
 	};
 });
 
+const stampFault = vi.hoisted(() => ({ current: null as (() => void) | null }));
+
+vi.mock('../../src/lib/server/pdf/pool', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('../../src/lib/server/pdf/pool')>();
+	return {
+		...actual,
+		runPdfJob: async (...args: Parameters<typeof actual.runPdfJob>) => {
+			stampFault.current?.();
+			return actual.runPdfJob(...args);
+		}
+	};
+});
+
 let storageDir: string;
 
 beforeAll(async () => {
@@ -434,6 +447,30 @@ describe('bundleReadyDocuments', () => {
 			maxBytes
 		});
 		expect(result).toBeNull();
+		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
+	});
+
+	it('fails whole and records nothing when a later file cannot be stamped', async () => {
+		const { PdfWorkerFailed } = await import('../../src/lib/server/pdf/pool');
+		const holder = await seedHolder();
+		const first = await seedFile();
+		const second = await seedFile();
+		await grant(holder, [first.documentId, second.documentId]);
+
+		let calls = 0;
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		stampFault.current = () => {
+			if (++calls === 2) throw new PdfWorkerFailed('The PDF took over 60000 ms.');
+		};
+		try {
+			await expect(bundle(holder, [first.fileId, second.fileId])).rejects.toBeInstanceOf(
+				PdfWorkerFailed
+			);
+		} finally {
+			stampFault.current = null;
+			logged.mockRestore();
+		}
+		expect(calls).toBe(2);
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(0);
 	});
 

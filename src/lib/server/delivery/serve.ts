@@ -11,9 +11,9 @@ import { STORED_BYTES_CSP } from '../http/stored-bytes';
 import { consumeRateLimit, rateLimitKey } from '../ratelimit';
 import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
-import { loadPdfWithinBounds, pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
+import { pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
+import { runPdfJob } from '../pdf/pool';
 import { heldBody, slotPool } from './slots';
-import { stampPdf } from './watermark';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { localizePath } from '../../i18n/locale';
@@ -245,25 +245,47 @@ export async function deliverGatedFile(
 				const stream = await getStorage().stream(row.storageKey);
 				const source = new Uint8Array(await new Response(stream).arrayBuffer());
 				try {
-					const document = await loadPdfWithinBounds(source, pdfInflatedMax(config.maxUploadBytes));
-					return await stampPdf(
-						document,
-						config.ndaFontDir,
-						{
-							name: requester.name,
-							company: requester.company,
-							email: requester.email,
-							at: input.at ?? new Date(),
-							notice: m.download_confidentiality_notice(
-								{},
-								{ locale: assertIsLocale(input.locale) }
-							)
-						},
-						deliveryId,
-						pdfInflatedMax(config.maxUploadBytes)
-					);
+					return await withSpan('document watermark', {}, async (span) => {
+						const stamped = await runPdfJob(
+							{
+								kind: 'stamp',
+								source,
+								fontDir: config.ndaFontDir,
+								recipient: {
+									name: requester.name,
+									company: requester.company,
+									email: requester.email,
+									at: input.at ?? new Date(),
+									notice: m.download_confidentiality_notice(
+										{},
+										{ locale: assertIsLocale(input.locale) }
+									)
+								},
+								deliveryId,
+								maxInflatedBytes: pdfInflatedMax(config.maxUploadBytes)
+							},
+							{ transfer: [source.buffer] }
+						);
+						// Nothing of the recipient: erasure cannot reach telemetry.
+						span.setAttributes({
+							'document.pages': stamped.pages,
+							'document.queued_ms': Math.round(stamped.queuedMs)
+						});
+						return stamped.bytes;
+					});
 				} catch (cause) {
-					if (!(cause instanceof PdfInflationRefused)) throw cause;
+					const refused = cause instanceof PdfInflationRefused;
+					// The request's own log line carries no message, so it cannot name the file.
+					console.error(
+						JSON.stringify({
+							level: 'error',
+							scope: 'delivery',
+							message: 'a stored file could not be watermarked',
+							fileId: row.fileId,
+							reason: cause instanceof Error ? cause.message : String(cause)
+						})
+					);
+					if (!refused) throw cause;
 					throw new Error(
 						`Stored file ${row.fileId} is refused for watermarking (${cause.message}); upload it again.`,
 						{ cause }
