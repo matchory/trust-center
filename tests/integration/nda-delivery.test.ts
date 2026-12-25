@@ -7,7 +7,8 @@ import {
 	setDocumentGroups,
 	setGroupAgreement
 } from '../../src/lib/server/access/groups';
-import { grantedDocuments, mayDownload } from '../../src/lib/server/access/grants';
+import { grantedDocuments } from '../../src/lib/server/access/grants';
+import { mayDownload } from '../../src/lib/server/access/resolve';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
 import {
 	accessGrant,

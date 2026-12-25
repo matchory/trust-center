@@ -4,7 +4,7 @@ import { validAcceptance } from '../nda/acceptance';
 import { acceptanceScopeSetting } from '../nda/settings';
 import { signableAgreements } from '../nda/templates';
 import { agreementsAsked, grantCoverage, type CoveredItem, type GrantCoverage } from './coverage';
-import { grantIsLive } from './grant-state';
+import { grantIsLive, grantIsRunning } from './grant-state';
 import type { GatedTier } from '../../content-types';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
@@ -219,3 +219,18 @@ export async function resolveGrant(
 
 export const stillOwed = (grant: ResolvedGrant): string[] =>
 	grant.owed.flatMap((row) => (row.signable && !row.acceptedAt ? [row.templateId] : []));
+
+/** Asked again on every delivery, for one document, of the grants that run now. */
+export async function mayDownload(
+	db: Db,
+	requesterId: string,
+	documentId: string,
+	options: { locales: readonly string[] }
+): Promise<boolean> {
+	const grants = await resolveGrants(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsRunning()),
+		{ locales: options.locales, documentId }
+	);
+	return [...grants.values()].some((grant) => grant.items.some((item) => item.state === 'open'));
+}

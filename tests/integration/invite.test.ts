@@ -13,7 +13,7 @@ import { MAX_BULK_INVITES } from '../../src/lib/admin/invite-addresses';
 import { lookupInvitees, searchInvitees } from '../../src/lib/server/access/invite-lookup';
 import { createRule } from '../../src/lib/server/access/rules';
 import { grantState } from '../../src/lib/server/access/grant-state';
-import { mayDownload } from '../../src/lib/server/access/grants';
+import { mayDownload } from '../../src/lib/server/access/resolve';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {

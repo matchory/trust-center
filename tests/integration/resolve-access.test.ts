@@ -4,15 +4,15 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
 import { agreementOwed, grantAgreements } from '../../src/lib/server/access/agreements';
-import { grantIsLive, grantIsRunning } from '../../src/lib/server/access/grant-state';
+import { grantIsLive } from '../../src/lib/server/access/grant-state';
 import {
 	countGrantDocuments,
 	grantedDocuments,
 	heldBackDocuments,
-	mayDownload
+	mayDownload as mayDownloadBefore
 } from '../../src/lib/server/access/grants';
 import { showsRestrictedAnswersSetting } from '../../src/lib/server/access/portal-settings';
-import { resolveAccess, resolveGrants } from '../../src/lib/server/access/resolve';
+import { mayDownload, resolveAccess, resolveGrants } from '../../src/lib/server/access/resolve';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
 import { answerAccess, countGrantAnswers } from '../../src/lib/server/access/your-answers';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -283,7 +283,7 @@ async function before({ requesterId, grants }: (typeof people)[number], asked: s
 	}
 	const downloads = [];
 	for (const id of asked) {
-		if (await mayDownload(db, requesterId, id, OPTIONS)) downloads.push(id);
+		if (await mayDownloadBefore(db, requesterId, id, OPTIONS)) downloads.push(id);
 	}
 	const counts = [];
 	for (const id of grants) {
@@ -308,11 +308,8 @@ async function after({ requesterId, grants }: (typeof people)[number], asked: st
 	const own = eq(accessGrant.requesterId, requesterId);
 	const live = await resolveGrants(db, and(own, grantIsLive(new Date())), OPTIONS);
 	const downloads = [];
-	for (const documentId of asked) {
-		const running = await resolveGrants(db, and(own, grantIsRunning()), { ...OPTIONS, documentId });
-		if ([...running.values()].some((grant) => grant.items.some((item) => item.state === 'open'))) {
-			downloads.push(documentId);
-		}
+	for (const id of asked) {
+		if (await mayDownload(db, requesterId, id, OPTIONS)) downloads.push(id);
 	}
 	return {
 		open: sorted(

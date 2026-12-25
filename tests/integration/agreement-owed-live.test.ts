@@ -1,16 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { resolveAccess } from '../../src/lib/server/access/resolve';
 import { grantDisplayStates } from '../../src/lib/server/access/display-state';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { agreementOwed } from '../../src/lib/server/access/agreements';
-import {
-	countGrantDocuments,
-	heldBackDocuments,
-	mayDownload
-} from '../../src/lib/server/access/grants';
+import { countGrantDocuments, heldBackDocuments } from '../../src/lib/server/access/grants';
+import { mayDownload, resolveAccess } from '../../src/lib/server/access/resolve';
 import { countGrantScope } from '../../src/lib/server/access/coverage';
 import { grantState } from '../../src/lib/server/access/grant-state';
 import { createDb, type Db } from '../../src/lib/server/db';

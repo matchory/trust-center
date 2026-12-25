@@ -2,9 +2,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
 	countGrantDocuments,
 	createGrant,
-	grantedDocuments,
-	mayDownload
+	grantedDocuments
 } from '../../src/lib/server/access/grants';
+import { mayDownload } from '../../src/lib/server/access/resolve';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
