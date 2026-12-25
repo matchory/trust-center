@@ -636,6 +636,22 @@ describe('audit meta keys are frozen per action name', () => {
 		expect(unknown).toEqual([]);
 	});
 
+	it('queries the log only for actions that exist', () => {
+		const queried = sourceFiles('src').flatMap((file) => {
+			const text = readFileSync(file, 'utf8');
+			if (!/\bauditEvent\b|\baudit_event\b/.test(text)) return [];
+			const compared =
+				/(?:auditEvent\.action,|\.action\}? (?:=|IN))\s*[[(]?((?:'[\w.]+'(?:,\s*)?)+)/g;
+			return [...text.matchAll(compared)].flatMap(([, list]) =>
+				[...list!.matchAll(/'([\w.]+)'/g)].map(([, action]) => action!)
+			);
+		});
+
+		expect(queried).toContain('document.deleted');
+		expect(queried).toContain('update.withdrawn');
+		expect(queried.filter((action) => !(action in META_KEYS))).toEqual([]);
+	});
+
 	/** A withhold for a key nobody declares silently does nothing. */
 	it('D — withholds only keys the same action declares', () => {
 		const problems: string[] = [];
