@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { GATED_TIERS, type DocumentStatus, type DocumentTier } from '../../content-types';
-import { pickTranslation } from '../../i18n/locale';
+import { pickInAnyLanguage, pickTranslation } from '../../i18n/locale';
 import { groupByKey } from '../collections';
+import { getConfig } from '../config';
 import { recordEvent, type AuditActor } from '../audit';
 import type { Db } from '../db';
 import { contentDate } from './content-date';
@@ -76,6 +77,21 @@ export const PORTAL_TIERS = ['public', 'request', 'nda'] as const satisfies read
 /** Listed tiers are named, not derived, so a new tier is never shown by omission. */
 export function portalDocument() {
 	return and(publishedDocument(), inArray(document.tier, [...PORTAL_TIERS]));
+}
+
+/** Any enabled language rather than none; a file in a language since switched off stays hidden. */
+export function pickPublicFile<T extends { locale: string }>(
+	files: readonly T[],
+	opts: { locale: string; defaultLocale: string }
+) {
+	const { locales } = getConfig();
+	return pickInAnyLanguage(
+		files
+			.filter((file) => locales.includes(file.locale))
+			.toSorted((a, b) => locales.indexOf(a.locale) - locales.indexOf(b.locale)),
+		opts.locale,
+		opts.defaultLocale
+	);
 }
 
 /** Files are fetched for the public tier only, so a gated document's file id never leaves the database. */
@@ -160,14 +176,7 @@ async function listDocumentsByTier(
 			);
 			if (!pickedTitle) continue;
 
-			const pickedFile = pickTranslation(
-				(filesByDocument.get(row.documentId) ?? []).map((file) => ({
-					locale: file.locale,
-					value: file
-				})),
-				opts.locale,
-				opts.defaultLocale
-			);
+			const pickedFile = pickPublicFile(filesByDocument.get(row.documentId) ?? [], opts);
 
 			documents.push({
 				id: row.documentId,

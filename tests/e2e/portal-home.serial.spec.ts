@@ -127,6 +127,27 @@ test.describe('default theme', () => {
 		await expect(page.getByTestId('header-request-access')).toHaveAttribute('href', '/en/request');
 	});
 
+	test('says when a certificate or a listed document is a file in another language', async ({
+		page
+	}) => {
+		const { slug, fileId } = seed!.documents.public;
+		const [certified] = seed!.certifications;
+		for (const [locale, notices] of [
+			['de', 1],
+			['en', 0]
+		] as const) {
+			await page.goto(`/${locale}`);
+			const row = page.getByTestId(`home-document-${slug}`);
+			const certificate = page.getByTestId(`certification-${certified!.slug}`);
+			await expect(certificate.getByRole('link')).toHaveAttribute(
+				'href',
+				`/api/documents/${fileId}`
+			);
+			await expect(row.getByTestId('fallback-notice')).toHaveCount(notices);
+			await expect(certificate.getByTestId('fallback-notice')).toHaveCount(notices);
+		}
+	});
+
 	test('offers the public documents in one ZIP, and only those', async ({ page }) => {
 		await page.goto('/en');
 		const origin = new URL(page.url()).origin;
@@ -171,11 +192,11 @@ test.describe('default theme', () => {
 			404
 		);
 
-		// The files are English only and German is the default, so there is no pack here. The band
-		// first, or the absence would hold before it rendered.
+		// The files are English only, and are offered in German all the same.
 		await page.goto('/de');
-		await expect(page.getByTestId('home-documents')).toBeVisible();
-		await expect(page.getByTestId('home-public-pack')).toHaveCount(0);
+		await expect(page.getByTestId('home-public-pack')).toHaveText(
+			'Alle öffentlichen Dokumente herunterladen'
+		);
 	});
 
 	test('summarises the controls per group and lists the latest three changes', async ({ page }) => {
