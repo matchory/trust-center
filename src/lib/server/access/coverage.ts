@@ -1,6 +1,6 @@
 import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { groupByKey } from '../collections';
-import { publishedDocument } from '../content/documents';
+import { gatedDocument } from '../content/documents';
 import {
 	accessGrant,
 	accessGrantDocument,
@@ -16,7 +16,6 @@ import { DefaultTemplateMissing, proposeFrom } from '../nda/requirements';
 import { defaultTemplateSetting } from '../nda/settings';
 import { grantIsLive, grantPhase, type GrantPhase } from './grant-state';
 import { restrictedAnswers } from './restricted-answers';
-import { PHASE_TIERS } from './scope';
 import type { GatedTier } from '../../content-types';
 import type { Db } from '../db';
 
@@ -86,10 +85,7 @@ async function coveredDocuments(db: Db, where: SQL | undefined): Promise<Covered
 			groupTemplateId: accessGroup.ndaTemplateId
 		})
 		.from(accessGrant)
-		.innerJoin(
-			document,
-			and(publishedDocument(), inArray(document.tier, [...PHASE_TIERS]), grantCoversDocument())
-		)
+		.innerJoin(document, and(gatedDocument(), grantCoversDocument()))
 		.leftJoin(documentGroup, eq(documentGroup.documentId, document.id))
 		.leftJoin(accessGroup, eq(accessGroup.id, documentGroup.groupId))
 		.where(where);
