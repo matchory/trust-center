@@ -2675,13 +2675,9 @@ sign-in carried that name and who is not linked to another SCIM user. The
 second half is what reaches someone who signed in before SCIM was set up and
 has not signed in since.
 
-One sequence leaves someone locked out until the IdP's next update: a person
-reached only through their sign-in name is deactivated, the IdP then renames
-them, and later reactivates them. The reactivation looks for the new name and
-does not find the row that was disabled under the old one. Their next sign-in
-links the row to the record but is refused with *"Your account has been
-disabled."*, and the next update the IdP sends for that user re-enables it.
-To send one straight away, change an attribute the IdP maps for them.
+When your IdP changes a SCIM user's `userName`, the staff members it reached by
+the old name are stored under the new one. Later changes still reach them, and
+another SCIM user who is given the old name does not.
 
 ### What a deactivation does
 

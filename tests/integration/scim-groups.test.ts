@@ -30,7 +30,12 @@ import {
 	replaceScimGroup
 } from '../../src/lib/server/scim/groups';
 import { createScimSecret } from '../../src/lib/server/scim/secret';
-import { createScimUser, reconcileLogin, type ScimActor } from '../../src/lib/server/scim/users';
+import {
+	createScimUser,
+	reconcileLogin,
+	replaceScimUser,
+	type ScimActor
+} from '../../src/lib/server/scim/users';
 
 const GROUPS = { admin: 'admins', approver: 'approvers-id', contributor: 'contributors' };
 const SCIM = { groups: GROUPS, claimsSince: 'infinity' };
@@ -267,6 +272,32 @@ describe('a change of groups', () => {
 		const groups = await allGroups({});
 		await add(groups.approver, scimId);
 
+		expect(await roleOf(id)).toBe('approver');
+	});
+
+	it('follows a renamed record, and not the next one with its old name', async () => {
+		const id = await staff('contributor');
+		const userName = `${randomUUID()}@acme.example`;
+		await reconcileLogin(db, id, userName, { claimed: 'contributor', scim: null });
+		const { scimId } = await provision(userName);
+		await replaceScimUser(
+			db,
+			scimId,
+			{
+				userName: `${randomUUID()}@acme.example`,
+				externalId: null,
+				displayName: null,
+				active: true
+			},
+			actor
+		);
+		const successor = await provision(userName);
+
+		const groups = await allGroups({});
+		await add(groups.admin, successor.scimId);
+		expect(await roleOf(id)).toBe('contributor');
+
+		await add(groups.approver, scimId);
 		expect(await roleOf(id)).toBe('approver');
 	});
 

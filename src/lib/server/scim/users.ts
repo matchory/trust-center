@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { scimUser, staffSession, staffUser } from '../db/schema';
 import { recordEvent } from '../audit';
 import { lockStaffGrants, revokeStaffGrants } from '../oauth/grants';
@@ -56,6 +56,21 @@ const governedBy = (row: Governing) =>
 
 export async function governedStaff(tx: Tx, row: Governing): Promise<{ id: string }[]> {
 	return tx.select({ id: staffUser.id }).from(staffUser).where(governedBy(row));
+}
+
+// Nobody a record governs by name alone may drop out of its reach, or into that of the next record
+// with the old name.
+async function carryName(tx: Tx, from: Governing, to: Governing): Promise<void> {
+	await tx
+		.select({ id: staffUser.id })
+		.from(staffUser)
+		.where(or(governedBy(from), governedBy(to)))
+		.orderBy(asc(staffUser.id))
+		.for('update');
+	await tx
+		.update(staffUser)
+		.set({ idpUsername: to.userName })
+		.where(and(governedBy(from), sql`lower(${staffUser.idpUsername}) = lower(${from.userName})`));
 }
 
 async function enforce(
@@ -198,6 +213,7 @@ async function update(
 				.where(eq(scimUser.id, id))
 				.returning();
 
+			if (row!.userName !== current.userName) await carryName(tx, current, row!);
 			await enforce(tx, row!, actor, current.active);
 			return row!;
 		});
