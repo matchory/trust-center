@@ -28,7 +28,7 @@ export function readModuleGraph(root: string): ModuleGraph {
 function scriptOf(path: string): string {
 	const source = readFileSync(path, 'utf8');
 	if (!path.endsWith('.svelte')) return source;
-	return [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)]
+	return [...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
 		.map((match) => match[1])
 		.join('\n');
 }

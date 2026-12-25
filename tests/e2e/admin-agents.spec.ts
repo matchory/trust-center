@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
-import { createControl, createControlGroup } from '../../src/lib/server/content/controls';
+import { createControl } from '../../src/lib/server/content/controls';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	auditEvent,
@@ -13,6 +13,7 @@ import {
 	staffUser
 } from '../../src/lib/server/db/schema';
 import { createPendingAction } from '../../src/lib/server/ops/pending-create';
+import { namedControlGroup } from '../helpers/controls';
 import { gotoAdmin, signInAs, submitAndWait } from '../helpers/admin';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -85,7 +86,7 @@ async function grantFor(
 
 async function pendingPublish(grantId: string) {
 	const suffix = randomUUID().slice(0, 8);
-	const groupId = await createControlGroup(db, { slug: `agents-${suffix}` });
+	const groupId = await namedControlGroup(db, `agents-${suffix}`);
 	groups.push(groupId);
 	const controlId = await createControl(db, { slug: `agents-${suffix}`, groupId });
 	controls.push(controlId);

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
+import { namedControlGroup } from '../helpers/controls';
 
 /** Must not import `ops/index`: the agents page does not, so `ops/pending` has to. */
 beforeAll(async () => {
@@ -30,8 +31,7 @@ afterAll(async () => {
 it('confirms a real controls.update with only ops/pending loaded', async () => {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const schema = await import('../../src/lib/server/db/schema');
-	const { createControl, createControlGroup } =
-		await import('../../src/lib/server/content/controls');
+	const { createControl } = await import('../../src/lib/server/content/controls');
 	const { createPendingAction } = await import('../../src/lib/server/ops/pending-create');
 	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
 	const db = getDb();
@@ -39,7 +39,7 @@ it('confirms a real controls.update with only ops/pending loaded', async () => {
 	const staffId = await seedStaff(db);
 	cleanup.push(() => db.delete(schema.staffUser).where(eq(schema.staffUser.id, staffId)));
 	const suffix = randomUUID().slice(0, 8);
-	const groupId = await createControlGroup(db, { slug: `registry-${suffix}` });
+	const groupId = await namedControlGroup(db, `registry-${suffix}`);
 	cleanup.push(() => db.delete(schema.controlGroup).where(eq(schema.controlGroup.id, groupId)));
 	const controlId = await createControl(db, { slug: `registry-${suffix}`, groupId });
 	cleanup.push(() => db.delete(schema.control).where(eq(schema.control.id, controlId)));

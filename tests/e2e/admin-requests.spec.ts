@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from './fixtures';
 import { and, eq } from 'drizzle-orm';
 import { createGroup } from '../../src/lib/server/access/groups';
-import { createRule, deleteRule } from '../../src/lib/server/access/rules';
+import { createRule, deleteRule, getRule } from '../../src/lib/server/access/rules';
 import { closeErasedRequests } from '../../src/lib/server/access/erasure';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { grantGroups } from '../../src/lib/server/access/scope';
@@ -590,7 +590,7 @@ test('an auto-approved row names the rule that decided it', async ({ page }) => 
 	await expect(page.getByTestId('requester-requests')).toContainText('Automatisch angenommen');
 
 	// A leftover auto-approve rule would decide another spec's request.
-	await deleteRule(db, ruleId, BY);
+	await deleteRule(db, ruleId, (await getRule(db, ruleId))!.version, BY);
 });
 
 test('the queue exports the segment on screen as CSV', async ({ page }) => {
