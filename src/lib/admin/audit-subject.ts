@@ -34,6 +34,7 @@ export const SUBJECT_KINDS = [
 	'request_export',
 	'requester',
 	'scim_secret',
+	'scim_user',
 	'service_principal',
 	'setting',
 	'staff',
@@ -64,6 +65,7 @@ export const AUDIT_VERB_SENTENCE = {
 	created: m.audit_sentence_created,
 	credential_added: m.audit_sentence_credential_added,
 	credential_revoked: m.audit_sentence_credential_revoked,
+	deactivation_unmatched: m.audit_sentence_deactivation_unmatched,
 	deleted: m.audit_sentence_deleted,
 	denied: m.audit_sentence_denied,
 	disabled: m.audit_sentence_disabled,
@@ -109,6 +111,7 @@ export const AUDIT_VERB_SENTENCE = {
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	agreement_waived: m.audit_sentence_agreement_waived,
+	access_ended: m.audit_sentence_access_ended,
 	role_changed: m.audit_sentence_role_changed,
 	role_removed: m.audit_sentence_role_removed,
 	secret_replaced: m.audit_sentence_secret_replaced,
@@ -165,6 +168,7 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 		bare: m.audit_subject_service_principal
 	},
 	scim_secret: { named: m.audit_subject_scim_secret_named, bare: m.audit_subject_scim_secret },
+	scim_user: { named: m.audit_subject_scim_user_named, bare: m.audit_subject_scim_user },
 	pending_action: {
 		named: m.audit_subject_pending_action_named,
 		bare: m.audit_subject_pending_action
@@ -500,6 +504,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	},
 	'scim_secret.created': { kind: 'scim_secret', name: none },
 	'scim_secret.revoked': { kind: 'scim_secret', name: none },
+	'scim_user.deactivation_unmatched': { kind: 'scim_user', name: meta('userName') },
 	'mcp.call_refused': { kind: 'oauth_grant', name: meta('clientHost') },
 	'api_v2.call_refused': { kind: 'oauth_grant', name: meta('clientHost'), detail: 'scope' },
 	'pending_action.confirmed': { kind: 'pending_action', name: meta('operation') },
@@ -680,6 +685,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
 	'staff.logout': { kind: 'staff', name: none },
 
+	'staff.access_ended': { kind: 'staff', name: none },
 	'staff.disabled': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.role_changed': { kind: 'staff', name: none, detail: 'roleChange' },

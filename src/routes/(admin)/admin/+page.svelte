@@ -10,7 +10,7 @@
 	import StatCard from '#lib/components/ui/StatCard.svelte';
 	import { REQUEST_SEGMENT_LABEL, REQUEST_SEGMENTS } from '#lib/admin-types.ts';
 	import { requestRowAction } from '#lib/admin/request-row.ts';
-	import { elapsedSentence, EXPIRING_SOON_DAYS, formatDate } from '#lib/format.ts';
+	import { elapsedSentence, EXPIRING_SOON_DAYS, formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -139,12 +139,12 @@
 									{m.admin_events_stopped()}
 								{:else if item.kind === 'audit-sink-backlog'}
 									{m.admin_overview_item_sink({
-										date: formatDate(item.oldestAt, data.locale)
+										date: formatDay(item.oldestAt, data.locale)
 									})}
 								{:else if item.kind === 'job-failing'}
 									{m.admin_overview_item_job({
 										job: item.job,
-										date: formatDate(item.since, data.locale)
+										date: formatDay(item.since, data.locale)
 									})}
 								{:else if item.kind === 'mail-off'}
 									{m.admin_overview_item_mail_off()}
@@ -158,7 +158,7 @@
 								{:else}
 									{m.admin_overview_item_expiring({
 										name: item.name,
-										date: formatDate(item.expiresAt, data.locale)
+										date: formatDay(item.expiresAt, data.locale)
 									})}
 								{/if}
 							</span>
@@ -190,7 +190,7 @@
 					<dt class="text-ink-muted">{m.admin_overview_published()}</dt>
 					<dd>
 						{data.portal.lastPublishedAt
-							? formatDate(data.portal.lastPublishedAt, data.locale)
+							? formatDay(data.portal.lastPublishedAt, data.locale)
 							: '—'}
 					</dd>
 				</div>
@@ -211,7 +211,7 @@
 							{m.admin_overview_delivery_stopped()}
 						{:else if data.portal.sinkBehindSince}
 							{m.admin_overview_delivery_behind({
-								date: formatDate(data.portal.sinkBehindSince, data.locale)
+								date: formatDay(data.portal.sinkBehindSince, data.locale)
 							})}
 						{:else}
 							{m.admin_overview_delivery_not_behind()}
@@ -275,7 +275,7 @@
 					closedByErasure={row.closedByErasure}
 					data-testid="overview-requests-status-{row.id}"
 				/>
-			{:else if key === 'created'}{formatDate(row.createdAt, data.locale)}
+			{:else if key === 'created'}{formatDay(row.createdAt, data.locale)}
 			{/if}
 		{/snippet}
 	</DataTable>

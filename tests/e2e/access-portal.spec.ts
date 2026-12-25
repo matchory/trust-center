@@ -522,6 +522,10 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-bundle-busy')).toHaveText(
 			'The archive could not be prepared. Try again shortly, or download the documents individually below.'
 		);
+		await page.goto('/en/access?bundle=running');
+		await expect(page.getByTestId('access-bundle-running')).toContainText(
+			'an earlier archive of yours had not finished'
+		);
 		await page.goto('/en/access');
 
 		await page.getByTestId('access-open-agreements').click();

@@ -8,7 +8,7 @@ import {
 	type ListedObject,
 	type StorageAdapter,
 	type StoredObject
-} from './index';
+} from './adapter';
 
 const SHARD = /^[0-9a-f]{2}$/;
 

@@ -29,6 +29,7 @@ async function modules() {
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const pending = await import('../../src/lib/server/ops/pending');
+	const { PENDING_ACTIONS_PER_GRANT } = await import('../../src/lib/server/ops/pending-create');
 	const { OpError } = await import('../../src/lib/server/ops/errors');
 	const { recordEvent } = await import('../../src/lib/server/audit');
 	return {
@@ -39,6 +40,7 @@ async function modules() {
 		registerOperation,
 		runOperation,
 		pending,
+		PENDING_ACTIONS_PER_GRANT,
 		OpError,
 		recordEvent
 	};
@@ -480,24 +482,24 @@ describe('pending actions', () => {
 	});
 
 	it('a grant with too many undecided actions is refused another until one is decided', async () => {
-		const { db, pending } = await modules();
+		const { db, pending, PENDING_ACTIONS_PER_GRANT } = await modules();
 		const id = await people.person();
 		const agent = await people.agentOf(id);
 		const other = await people.agentOf(id);
 		const waiting: string[] = [];
-		for (let index = 0; index < pending.PENDING_ACTIONS_PER_GRANT; index += 1) {
+		for (let index = 0; index < PENDING_ACTIONS_PER_GRANT; index += 1) {
 			waiting.push((await pendingSet(agent)).id);
 		}
 
 		expect(await caught(pendingSet(agent))).toMatchObject({
 			code: 'precondition',
-			detail: expect.stringContaining(`${pending.PENDING_ACTIONS_PER_GRANT} `)
+			detail: expect.stringContaining(`${PENDING_ACTIONS_PER_GRANT} `)
 		});
 		expect(
 			(await pending.listPendingActions(db, { staffId: id })).filter(
 				(row) => row.grantId === agent.via.grantId
 			)
-		).toHaveLength(pending.PENDING_ACTIONS_PER_GRANT);
+		).toHaveLength(PENDING_ACTIONS_PER_GRANT);
 
 		await pendingSet(other);
 

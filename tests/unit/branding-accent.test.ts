@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { accentRamp, brandingCss, parseBranding } from '../../src/lib/server/content/branding';
+import { accentRamp, parseBranding } from '../../src/lib/server/content/branding';
+import { brandingCss } from '../../src/lib/server/content/theme';
 
 /** Implemented here, not imported: a sign error in `branding.ts` would cancel itself out. */
 function relativeLuminance(hex: string): number {

@@ -17,7 +17,7 @@
 	import AuditEventList from '#lib/components/admin/AuditEventList.svelte';
 	import RequestStateBadge from '#lib/components/admin/RequestStateBadge.svelte';
 	import RequestTimeline from '#lib/components/admin/RequestTimeline.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import { scopeTierLabel } from '#lib/admin/words.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -310,7 +310,7 @@
 									{#if outstanding > 0}
 										{m.admin_term_from_acceptance()}
 									{:else if resolvedExpiry}
-										{m.admin_term_until({ date: formatDate(resolvedExpiry, data.locale) })}
+										{m.admin_term_until({ date: formatDay(resolvedExpiry, data.locale) })}
 									{/if}
 								</p>
 								<Button variant="primary" data-testid="decision-approve" class="justify-self-start">

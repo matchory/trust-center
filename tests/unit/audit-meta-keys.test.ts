@@ -697,6 +697,7 @@ describe('audit meta keys are frozen per action name', () => {
 			'oidcSub'
 		]);
 		expect(WITHHELD_META_KEYS['staff.login_failed']).toEqual(['errorDescription']);
+		expect(WITHHELD_META_KEYS['scim_user.deactivation_unmatched']).toEqual(['userName']);
 	});
 });
 

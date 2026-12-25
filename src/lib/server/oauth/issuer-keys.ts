@@ -1,5 +1,5 @@
 import type { JSONWebKeySet } from 'jose';
-import { guardedGet, type GuardedFetchOptions } from './clients';
+import { guardedGet, type GuardedFetchOptions } from './fetch-guard';
 import { OAuthError } from './errors';
 
 export interface IssuerKeyOptions extends GuardedFetchOptions {

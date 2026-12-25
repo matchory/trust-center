@@ -1066,6 +1066,15 @@ one by one. A download that is not read gives its place up after the time a
 1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
 is cut off.
 
+**One person has at most one of these places at a time.** Whoever starts a second
+archive while their first is being built or sent is sent back to the page, which
+says so; that start does not count towards the ten an hour. The place is free
+again as soon as the download has finished, failed or been cancelled. When a
+connection breaks off without the server noticing, it is free after the time
+limit above. An archive given up while it is being built keeps its place until
+it is built. The places are counted per container, so with several replicas a
+person can have one on each.
+
 ### "Download all public documents"
 
 The home page offers the public documents as one ZIP file, with a button that
@@ -2283,7 +2292,8 @@ deliberately, because "who tried to get in, and what did your directory say abou
 them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
-attempted.
+attempted, and `scim_user.deactivation_unmatched` the `userName` your identity
+provider sent.
 
 The callback is a URL anyone can call, so `staff.login_failed` is recorded only
 so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
@@ -2522,6 +2532,23 @@ new sign-in. See *Groups and roles* below.
 - **It is optional.** A deployment that never sets it up signs in exactly as it
   did before.
 
+### Ending a colleague's access without SCIM
+
+Without SCIM, the console learns that somebody left only when they next sign in,
+and a session lasts up to `SESSION_TTL_HOURS`. **Settings → Sign-in** lists
+everyone with an open session or a connected agent, and an administrator can end
+that access there:
+
+1. Remove the person at your identity provider first. The console cannot stop
+   them from signing in again; only the provider can.
+2. Choose **End access** beside their name. Every session they hold is revoked and
+   their agents are disconnected, at once. An agent can connect for them again
+   only after an administrator allows it on the Agents page.
+
+The audit log records `staff.access_ended` with the administrator who did it. API
+clients and SCIM secrets belong to the installation and not to a person: if they
+had seen a secret, replace it.
+
 ### How a SCIM user is matched to a staff member
 
 By SCIM's `userName`, against the `OIDC_USERNAME_CLAIM` claim
@@ -2551,6 +2578,11 @@ To send one straight away, change an attribute the IdP maps for them.
 - The audit log records `staff.disabled`, with actor type `scim` (the secret your IdP presented) and
   `scim_deactivated` as the reason. A refused sign-in is a `staff.login.denied`
   with reason `scim_inactive`.
+- When it matches nobody, your IdP gets the same answer, and the log records
+  `scim_user.deactivation_unmatched` with the `userName` it sent. That is
+  expected for someone who never signed in here. For someone who has, their
+  access did not end: compare `userName` with what your IdP releases in
+  `OIDC_USERNAME_CLAIM`, as in *How a SCIM user is matched* above.
 
 A reactivation records `staff.enabled` and lets the person sign in again, with
 a fresh sign-in: no session from before the reactivation validates again,

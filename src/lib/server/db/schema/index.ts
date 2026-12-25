@@ -11,6 +11,7 @@ export * from './answers';
 export * from './updates';
 export * from './requesters';
 export * from './access';
+export * from './magic-links';
 export * from './labels';
 export * from './ratelimit';
 export * from './mail';
