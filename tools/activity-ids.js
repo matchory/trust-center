@@ -6,22 +6,14 @@ import { randomBytes } from 'node:crypto';
  *   | { status: 'rebuilt'; events: number; generation: string }} RebuildResult
  */
 
-const NEWEST = `greatest(
-	(SELECT max(xid) FROM audit_event_xid),
-	(SELECT max(cursor_xid) FROM audit_batch),
-	(SELECT max(cursor_xid) FROM event_endpoint)
-)`;
-
 // An id or a cursor at or above the next id came from another server, and 0 is what the insert
 // trigger stores while one is. `pg_snapshot_xmax`, because `pg_current_xact_id()` would assign this
 // transaction an id.
 export const ACTIVITY_IDS_FIT = `
 	SELECT (
 		coalesce((SELECT min(xid) FROM audit_event_xid) > 0, true)
-		AND coalesce(
-			${NEWEST} < pg_snapshot_xmax(pg_current_snapshot())::text::bigint + audit_event_xid_offset(),
-			true
-		)
+		AND audit_event_xid_newest()
+			< pg_snapshot_xmax(pg_current_snapshot())::text::bigint + audit_event_xid_offset()
 	)::text AS fit
 `;
 
@@ -68,10 +60,10 @@ export async function rebuildActivityIds(sql, { force = false } = {}) {
 			`;
 
 			if (!fit) {
-				await tx.unsafe(`
+				await tx`
 					UPDATE audit_event_xid_generation
-					SET xid_offset = greatest(xid_offset, ${NEWEST})
-				`);
+					SET xid_offset = greatest(xid_offset, audit_event_xid_newest())
+				`;
 				await tx`ALTER TABLE audit_event_xid DISABLE TRIGGER audit_event_xid_forbid_write`;
 				await tx`
 					UPDATE audit_event_xid

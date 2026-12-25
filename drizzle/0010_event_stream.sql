@@ -43,9 +43,20 @@ CREATE FUNCTION audit_event_xid_offset() RETURNS bigint
 	SELECT coalesce((SELECT "xid_offset" FROM "public"."audit_event_xid_generation"), 0);
 $$;
 --> statement-breakpoint
--- An id stored by another server and still ahead of this one's: readers have passed every id this
--- transaction could be given, so it gets 0, which stops them until the ids are rebuilt. One
--- statement, so that the newest id and the snapshot belong together.
+-- The furthest place anything has stored: an event, a batch of the sink or an endpoint's cursor.
+CREATE FUNCTION audit_event_xid_newest() RETURNS bigint
+    LANGUAGE sql STABLE
+    AS $$
+	SELECT coalesce(greatest(
+		(SELECT max("xid") FROM "public"."audit_event_xid"),
+		(SELECT max("cursor_xid") FROM "public"."audit_batch"),
+		(SELECT max("cursor_xid") FROM "public"."event_endpoint")
+	), 0);
+$$;
+--> statement-breakpoint
+-- A place stored by another server and still ahead of this one's: a reader may have passed every id
+-- this transaction could be given, so it gets 0, which stops them until the ids are rebuilt. One
+-- statement, so that the newest place and the snapshot belong together.
 CREATE FUNCTION audit_event_own_xid() RETURNS bigint
     LANGUAGE sql
     AS $$
@@ -56,7 +67,7 @@ CREATE FUNCTION audit_event_own_xid() RETURNS bigint
 		THEN 0
 		ELSE own.xid
 	END
-	FROM (SELECT max("xid") AS newest FROM "public"."audit_event_xid") AS stored,
+	FROM (SELECT "public".audit_event_xid_newest() AS newest) AS stored,
 		(SELECT pg_current_xact_id()::text::bigint + "public".audit_event_xid_offset() AS xid) AS own;
 $$;
 --> statement-breakpoint

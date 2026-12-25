@@ -118,10 +118,16 @@ it('counts the log at most once, not on every tick', async () => {
 });
 
 it('checks the ids and finds the head without reading the log', async () => {
-	const fit = await client.unsafe(`EXPLAIN ${ACTIVITY_IDS_FIT}`);
-	expect(fit.map((row) => row['QUERY PLAN']).join('\n')).not.toMatch(
-		/Seq Scan on audit_event|Sort/
-	);
+	// EXPLAIN does not look inside a function.
+	const [newest] = await client`
+		SELECT prosrc AS body FROM pg_proc WHERE proname = 'audit_event_xid_newest'
+	`;
+	for (const query of [ACTIVITY_IDS_FIT, newest!.body as string]) {
+		const plan = await client.unsafe(`EXPLAIN ${query}`);
+		expect(plan.map((row) => row['QUERY PLAN']).join('\n')).not.toMatch(
+			/Seq Scan on audit_event|Sort/
+		);
+	}
 
 	logged = [];
 	await streamHead(db);

@@ -1042,6 +1042,7 @@
 	"admin_integrations_error_format": "Bitte wählen Sie ein unterstütztes Format. Das generische Format setzt EVENT_SIGNING_KEY voraus.",
 	"admin_integrations_error_name": "Bitte geben Sie einen Namen ein.",
 	"admin_integrations_error_patterns": "Bitte geben Sie mindestens ein Muster an, etwa access_request.approved oder access_request.*.",
+	"admin_integrations_error_restored": "Die Datenbank wurde wiederhergestellt oder verschoben, daher steht das Ende des Rückstands noch nicht fest. Führen Sie zuerst tools/rebuild-activity-ids.js auf dem Server aus und versuchen Sie es dann erneut.",
 	"admin_integrations_error_url": "Diese URL kann nicht als Ziel verwendet werden.",
 	"admin_integrations_format": "Format",
 	"admin_integrations_high_frequency": "„{pattern}“ hat in den letzten sieben Tagen {count} Ereignisse erfasst (mehr als {threshold}). Das ist vermutlich mehr, als jemand liest.",

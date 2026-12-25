@@ -1042,6 +1042,7 @@
 	"admin_integrations_error_format": "Choose a supported format. The generic format needs EVENT_SIGNING_KEY to be set.",
 	"admin_integrations_error_name": "Please enter a name.",
 	"admin_integrations_error_patterns": "Enter at least one pattern, such as access_request.approved or access_request.*.",
+	"admin_integrations_error_restored": "The database was restored or moved, so the end of the backlog is not known yet. Run tools/rebuild-activity-ids.js on the server first, then try again.",
 	"admin_integrations_error_url": "This URL cannot be used as a destination.",
 	"admin_integrations_format": "Format",
 	"admin_integrations_high_frequency": "“{pattern}” matched {count} events in the last seven days (more than {threshold}). That is likely more than anyone will read.",

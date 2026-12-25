@@ -71,11 +71,14 @@ export async function openStream(db: Db): Promise<bigint> {
 	return currentHorizon(db);
 }
 
-/** Where a reader starts that wants no history: always a stored event, so no later id is below it. */
+/**
+ * Where a reader starts that wants no history: always a stored event, so no later id is below it.
+ * Throws while the ids do not fit: events written since then get their place only from the rebuild.
+ */
 export async function streamHead(db: Db): Promise<StreamPosition> {
-	const below = (await idsFollow(db)) ? sql`WHERE xid < ${await currentHorizon(db)}` : sql``;
+	const horizon = await openStream(db);
 	const [last] = (await db.execute(sql`
-		SELECT xid::text AS xid, seq::text AS seq FROM audit_event_xid ${below}
+		SELECT xid::text AS xid, seq::text AS seq FROM audit_event_xid WHERE xid < ${horizon}
 		ORDER BY audit_event_xid.xid DESC, audit_event_xid.seq DESC
 		LIMIT 1
 	`)) as unknown as { xid: string; seq: string }[];

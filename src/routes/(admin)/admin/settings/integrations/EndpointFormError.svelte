@@ -7,7 +7,8 @@
 		name: m.admin_integrations_error_name,
 		url: m.admin_integrations_error_url,
 		patterns: m.admin_integrations_error_patterns,
-		format: m.admin_integrations_error_format
+		format: m.admin_integrations_error_format,
+		restored: m.admin_integrations_error_restored
 	};
 
 	const message = $derived(field ? (MESSAGES[field] ?? null) : null);

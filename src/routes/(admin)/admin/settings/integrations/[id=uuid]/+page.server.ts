@@ -91,9 +91,16 @@ export const actions: Actions = {
 		const who = actor(event);
 		const form = await readForm(event.request);
 		const skipBacklog = form.get('skipBacklog') === 'true';
-		await onExistingEndpoint(() =>
-			setEndpointEnabled(getDb(), event.params.id, { enabled: true, skipBacklog }, who)
-		);
+		try {
+			await onExistingEndpoint(() =>
+				setEndpointEnabled(getDb(), event.params.id, { enabled: true, skipBacklog }, who)
+			);
+		} catch (cause) {
+			if (cause instanceof EndpointInvalid) {
+				return fail<AdminActionFailure>(400, { field: cause.field });
+			}
+			throw cause;
+		}
 		return { saved: true };
 	},
 

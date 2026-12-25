@@ -385,7 +385,9 @@ do not fit:
   navigation, and on that page;
 - `/api/v2/activity` answers `503` with the same explanation;
 - no webhook is queued and no batch is cut for a new event. What was queued or
-  cut before the dump still goes out.
+  cut before the dump still goes out;
+- the console does not create a webhook or switch one on without its backlog,
+  as the end of the backlog is not known until the command has run.
 
 Everything else keeps working. Events written in the meantime are marked, so
 this does not pass by itself once the new server has counted far enough. Run the

@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { OPERATOR_DISABLE_REASON } from '../../egress-reasons';
 import { recordEvent } from '../audit';
-import { streamHead } from '../audit/stream';
+import { activityIdsFit, streamHead } from '../audit/stream';
 import { localizePath } from '../../i18n/locale';
 import { getConfig } from '../config';
 import {
@@ -69,7 +69,7 @@ export interface EndpointActor {
 export class EndpointInvalid extends Error {
 	constructor(
 		message: string,
-		readonly field: 'name' | 'url' | 'format' | 'patterns' | 'id'
+		readonly field: 'name' | 'url' | 'format' | 'patterns' | 'restored' | 'id'
 	) {
 		super(message);
 		this.name = 'EndpointInvalid';
@@ -248,6 +248,12 @@ export async function getEndpoint(db: Db, id: string): Promise<EndpointDetail | 
 	return (await detail(db, rows))[0];
 }
 
+async function requirePlaceInLog(db: Db): Promise<void> {
+	if (!(await activityIdsFit(db))) {
+		throw new EndpointInvalid('the activity ids do not fit this database server', 'restored');
+	}
+}
+
 export async function createEndpoint(
 	db: Db,
 	input: EndpointInput,
@@ -256,6 +262,7 @@ export async function createEndpoint(
 ): Promise<string> {
 	const { signingKey, allow } = resolved(options);
 	const { name, format, patterns } = validate(input, allow, signingKey);
+	await requirePlaceInLog(db);
 
 	return db.transaction(async (tx) => {
 		// Not zero: a new endpoint must not replay the whole history.
@@ -330,6 +337,8 @@ export async function setEndpointEnabled(
 	input: { enabled: boolean; skipBacklog?: boolean; reason?: string },
 	actor: EndpointActor
 ): Promise<void> {
+	if (input.enabled && input.skipBacklog) await requirePlaceInLog(db);
+
 	await db.transaction(async (tx) => {
 		const reason = input.enabled ? null : input.reason?.trim() || OPERATOR_DISABLE_REASON;
 		const values: Record<string, unknown> = {
