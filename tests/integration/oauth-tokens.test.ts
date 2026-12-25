@@ -10,7 +10,7 @@ import {
 	pendingAction,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { createPendingAction } from '../../src/lib/server/ops/pending';
+import { createPendingAction } from '../../src/lib/server/ops/pending-create';
 import { approveAuthorization, ConnectionBlocked } from '../../src/lib/server/oauth/authorize';
 import {
 	createGrant,

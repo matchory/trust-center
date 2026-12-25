@@ -1,3 +1,5 @@
+import { faultFields } from './fault';
+
 type Handler = () => void | Promise<void>;
 
 const HANDLERS = Symbol.for('trust-center.shutdown-handlers');
@@ -25,7 +27,7 @@ async function runHandlers(handlers: Map<string, Handler>): Promise<void> {
 					level: 'error',
 					scope: 'shutdown',
 					handler: name,
-					message: cause instanceof Error ? cause.message : String(cause)
+					...faultFields(cause)
 				})
 			);
 		}

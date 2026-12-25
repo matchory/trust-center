@@ -25,7 +25,7 @@ beforeAll(async () => {
 async function modules() {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const schema = await import('../../src/lib/server/db/schema');
-	const { createPendingAction } = await import('../../src/lib/server/ops/pending');
+	const { createPendingAction } = await import('../../src/lib/server/ops/pending-create');
 	return { db: getDb(), schema, createPendingAction };
 }
 

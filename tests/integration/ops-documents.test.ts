@@ -139,6 +139,20 @@ function updateInput(current: AdminDocument, overrides: Record<string, unknown> 
 const get = async (actor: Actor, id: string) =>
 	(await run('documents.get', actor, { id })) as AdminDocument;
 
+const publish = (actor: Actor, { id, updatedAt }: AdminDocument) =>
+	run('documents.set_status', actor, { id, expectedUpdatedAt: updatedAt, status: 'published' });
+
+async function pendingOf(call: Promise<unknown>) {
+	const { db, schema } = await modules();
+	const refusal = (await caught(call)) as { code: string; pendingActionId: string };
+	expect(refusal.code).toBe('confirmation_required');
+	const [row] = await db
+		.select()
+		.from(schema.pendingAction)
+		.where(eq(schema.pendingAction.id, refusal.pendingActionId));
+	return row!;
+}
+
 describe('document operations', () => {
 	it('create writes document.created with the console meta; get exposes no storage keys', async () => {
 		const id = await people.person();
@@ -300,7 +314,7 @@ describe('document operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending!.description).toBe(
-			`Move the published document ${live.slug} from the nda tier to request`
+			`Move the published document ${live.slug} from the nda tier to request; its access groups: none`
 		);
 		expect((await get(agent, created.id)).tier).toBe('nda');
 	});
@@ -334,9 +348,9 @@ describe('document operations', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending).toEqual({
-			description: `Set the access groups of the published document ${live.slug} to: “Anwälte”, “Customers”`,
+			description: `Change the access groups of the published document ${live.slug} from “Customers” to “Anwälte”, “Customers”`,
 			descriptions: {
-				de: `Veröffentlichtes Dokument ${live.slug}: Dokumentgruppen festlegen auf „Anwälte“, „Kunden“`
+				de: `Veröffentlichtes Dokument ${live.slug}: Dokumentgruppen von „Kunden“ auf „Anwälte“, „Kunden“ ändern`
 			}
 		});
 		expect(
@@ -376,32 +390,97 @@ describe('document operations', () => {
 		expect((await get(agent, created.id)).groupIds.sort()).toEqual([a, b].sort());
 	});
 
-	it('the publish description says when it opens the document to every visitor', async () => {
-		const { db, schema } = await modules();
+	it('the publish description names the tier and the access groups, or every visitor', async () => {
 		const id = await people.person();
 		const agent = await people.agentOf(id);
-		for (const [tier, text] of [
-			['public', 'to every visitor'],
-			['request', undefined]
-		] as const) {
+		const [a, b] = [
+			await newGroup({ de: 'Kunden', en: 'Customers' }),
+			await newGroup({ de: 'Anwälte' })
+		];
+		const cases = [
+			['public', [a], '%s to every visitor', '%s für alle öffentlich zugänglich veröffentlichen'],
+			[
+				'request',
+				[a, b],
+				'%s in the request tier; its access groups: “Anwälte”, “Customers”',
+				'%s in der Zugangsstufe „Auf Anfrage“ veröffentlichen; Dokumentgruppen: „Anwälte“, „Kunden“'
+			],
+			[
+				'nda',
+				[],
+				'%s in the nda tier; its access groups: none',
+				'%s in der Zugangsstufe „NDA erforderlich“ veröffentlichen; Dokumentgruppen: keine'
+			]
+		] as const;
+		for (const [tier, groupIds, en, de] of cases) {
 			const created = await newDocument(inConsole(id), tier);
-			await caught(
-				run('documents.set_status', agent, {
-					id: created.id,
-					expectedUpdatedAt: created.updatedAt,
-					status: 'published'
-				})
-			);
-			const rows = await db
-				.select()
-				.from(schema.pendingAction)
-				.where(eq(schema.pendingAction.grantId, agent.via.grantId))
-				.orderBy(schema.pendingAction.createdAt);
-			const description = rows.at(-1)!.description;
-			if (text) expect(description).toContain(text);
-			else expect(description).not.toContain('every visitor');
+			const draft = (await run(
+				'documents.update',
+				agent,
+				updateInput(created, { groupIds: [...groupIds] })
+			)) as AdminDocument;
+			expect(await pendingOf(publish(agent, draft))).toMatchObject({
+				description: `${en.replace('%s', `Publish the document ${draft.slug}`)}. It has no title in a language of the portal yet: the documents page does not list it until one is added`,
+				descriptions: {
+					de: `${de.replace('%s', `Dokument ${draft.slug}`)}. Ein Titel in einer Sprache des Portals fehlt noch: Bis einer hinzukommt, führt die Dokumentenseite das Dokument nicht auf`
+				}
+			});
 		}
 	});
+
+	it('leaving the public tier names the access groups, which an agent may have set before', async () => {
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const group = await newGroup({ de: 'Kunden', en: 'Customers' });
+		const live = (await publish(
+			inConsole(id),
+			await newDocument(inConsole(id), 'public')
+		)) as AdminDocument;
+		const grouped = (await run(
+			'documents.update',
+			agent,
+			updateInput(live, { groupIds: [group] })
+		)) as AdminDocument;
+		expect(grouped.groupIds).toEqual([group]);
+
+		expect(
+			await pendingOf(run('documents.update', agent, updateInput(grouped, { tier: 'request' })))
+		).toMatchObject({
+			description: `Take the published document ${live.slug} out of the public tier, to request; its access groups: “Customers”`
+		});
+	});
+
+	it.each(['documents.update', 'the group editor', 'deleting the group'])(
+		'a publish asked for before %s changed the access groups fails as stale',
+		async (writer) => {
+			const { db, confirmPendingAction } = await modules();
+			const access = await import('../../src/lib/server/access/groups');
+			const id = await people.person();
+			const agent = await people.agentOf(id);
+			const [kept, changed] = [await newGroup({ de: 'A' }), await newGroup({ de: 'B' })];
+			const created = await newDocument(inConsole(id), 'request');
+			const draft = (await run(
+				'documents.update',
+				inConsole(id),
+				updateInput(created, { groupIds: [kept, changed] })
+			)) as AdminDocument;
+			const pending = await pendingOf(publish(agent, draft));
+
+			if (writer === 'documents.update') {
+				await run('documents.update', inConsole(id), updateInput(draft, { groupIds: [kept] }));
+			} else if (writer === 'the group editor') {
+				await db.transaction((tx) => access.changeGroupMembers(tx, changed, [], [draft.id]));
+			} else {
+				await access.deleteGroup(db, changed, { staffId: id });
+			}
+
+			expect((await get(agent, draft.id)).groupIds).toEqual([kept]);
+			expect(
+				await confirmPendingAction(db, { id: pending.id, staffId: id, via: 'console' })
+			).toMatchObject({ outcome: 'failed', error: { code: 'conflict', reason: 'stale' } });
+			expect((await get(agent, draft.id)).status).toBe('draft');
+		}
+	);
 
 	it('a stale tier change through an agent is a conflict, and nothing waits', async () => {
 		const { db, schema } = await modules();
@@ -794,7 +873,9 @@ describe('a document is named by its title', () => {
 			.select({ description: schema.pendingAction.description })
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
-		expect(pending?.description).toBe(`Publish the document “${name}”`);
+		expect(pending?.description).toBe(
+			`Publish the document “${name}” in the request tier; its access groups: none`
+		);
 	});
 
 	it('the update and translation events name the document as it reads', async () => {

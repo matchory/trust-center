@@ -7,6 +7,7 @@ import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { Scope } from '../../src/lib/scopes';
+import { namedControlGroup } from '../helpers/controls';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 import { caught } from '../helpers/ops';
@@ -23,9 +24,9 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-service-'))
 	});
-	const { db, createControlGroup } = await modules();
+	const { db } = await modules();
 	staffId = await seedStaff(db);
-	groupId = await createControlGroup(db, { slug: `ops-service-${randomUUID().slice(0, 8)}` });
+	groupId = await namedControlGroup(db, `ops-service-${randomUUID().slice(0, 8)}`);
 	answerCategoryId = await insertAnswerCategory(db, 'ops-service');
 });
 
@@ -36,7 +37,6 @@ async function modules() {
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
-	const { createControlGroup } = await import('../../src/lib/server/content/controls');
 	const store = await import('../../src/lib/server/service-principals/store');
 	return {
 		db: getDb(),
@@ -44,7 +44,6 @@ async function modules() {
 		getOperation,
 		runOperation,
 		defineOperation,
-		createControlGroup,
 		store
 	};
 }
@@ -55,6 +54,7 @@ let answerCategoryId: string;
 const principals: string[] = [];
 const controls: string[] = [];
 const answers: string[] = [];
+const posts: string[] = [];
 const documents: string[] = [];
 const docCategories: string[] = [];
 const grants: string[] = [];
@@ -71,6 +71,8 @@ afterAll(async () => {
 			.delete(schema.documentCategory)
 			.where(inArray(schema.documentCategory.id, docCategories));
 	}
+	if (posts.length > 0)
+		await db.delete(schema.updatePost).where(inArray(schema.updatePost.id, posts));
 	if (answers.length > 0) await db.delete(schema.answer).where(inArray(schema.answer.id, answers));
 	await db.delete(schema.answerCategory).where(eq(schema.answerCategory.id, answerCategoryId));
 	if (controls.length > 0) {
@@ -178,7 +180,8 @@ async function newControl(actor: Actor): Promise<AdminControl> {
 	const created = (await run('controls.create', actor, {
 		slug: `ops-service-${randomUUID().slice(0, 8)}`,
 		groupId,
-		status: 'implemented'
+		status: 'implemented',
+		translations: { de: { title: 'Verschlüsselung' } }
 	})) as AdminControl;
 	controls.push(created.id);
 	return created;
@@ -328,6 +331,42 @@ describe('a service principal in the runner', () => {
 		expect(edited.titles.en).toBe('Encryption at rest');
 	});
 
+	it('needs content:publish to give a dated update its first text', async () => {
+		const { db, schema } = await modules();
+		const publisher = await service(['content:write', 'content:publish']);
+		const created = (await run('updates.create', publisher, {
+			slug: `ops-service-${randomUUID().slice(0, 8)}`,
+			kind: 'advisory'
+		})) as { id: string; slug: string; updatedAt: string };
+		posts.push(created.id);
+		const dated = (await run('updates.update', publisher, {
+			id: created.id,
+			expectedUpdatedAt: created.updatedAt,
+			slug: created.slug,
+			kind: 'advisory',
+			publishedAt: '2030-01-01T08:00:00Z',
+			subprocessors: []
+		})) as { id: string; updatedAt: string };
+		const input = {
+			id: dated.id,
+			expectedUpdatedAt: dated.updatedAt,
+			translations: { de: { title: 'Hinweis', body: 'Text.' } }
+		};
+
+		expect(
+			await caught(run('updates.set_translations', await service(['content:write']), input))
+		).toMatchObject({ code: 'forbidden', scope: 'content:publish' });
+		expect(
+			await db
+				.select()
+				.from(schema.updatePostTranslation)
+				.where(eq(schema.updatePostTranslation.postId, dated.id))
+		).toEqual([]);
+		await expect(run('updates.set_translations', publisher, input)).resolves.toMatchObject({
+			titles: { de: 'Hinweis' }
+		});
+	});
+
 	it('may not make a person’s judgement, whatever it holds', async () => {
 		const actor = await service(ALL);
 		const created = await newAnswer();
@@ -377,8 +416,10 @@ describe('a service principal in the runner', () => {
 		const actor = await service(['content:read', 'content:write']);
 		await newControl(actor);
 
+		const { updatedAt } = (await store.getPrincipal(db, actor.principalId))!;
 		await store.updatePrincipal(db, {
 			id: actor.principalId,
+			expectedUpdatedAt: updatedAt.toISOString(),
 			name: 'CRM sync',
 			description: '',
 			scopes: ['content:read'],

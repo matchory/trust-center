@@ -16,6 +16,7 @@ import {
 	requester
 } from '../../src/lib/server/db/schema';
 import { enrichEvent } from '../../src/lib/server/egress/enrich';
+import { seedDocument } from '../setup/fixtures';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -256,6 +257,28 @@ describe('enrichEvent', () => {
 			tier: 'public'
 		});
 		expect(outcome.model.data).not.toHaveProperty('email');
+	});
+
+	it('skips a gated download whose requester has been erased, and never calls it anonymous', async () => {
+		const documentId = await seedDocument(db, { slug: `soc2-${crypto.randomUUID()}`, tier: 'nda' });
+		const [file] = await db
+			.select({ id: documentFile.id })
+			.from(documentFile)
+			.where(eq(documentFile.documentId, documentId));
+		const actorId = crypto.randomUUID();
+		await recordEvent(db, {
+			action: 'document.downloaded',
+			actor: { type: 'requester', id: actorId },
+			subjectType: 'document_file',
+			subjectId: file!.id,
+			meta: { documentId, locale: 'en', version: 1, tier: 'nda', watermarked: true }
+		});
+		await db.update(auditEvent).set({ actorId: null }).where(eq(auditEvent.actorId, actorId));
+
+		expect(await enrichEvent(db, await newestEvent('document.downloaded'), CONTEXT)).toEqual({
+			kind: 'skip',
+			reason: 'subject_purged'
+		});
 	});
 
 	it("titles a download in the context locale, not the downloaded file's locale", async () => {

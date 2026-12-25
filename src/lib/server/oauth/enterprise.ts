@@ -6,7 +6,8 @@ import type { Db } from '../db';
 import { oauthAssertionJti, oauthGrant, staffUser } from '../db/schema';
 import { CLAUDE_CLIENT_ID, MAX_ASSERTION_LENGTH, verifyAssertion } from './assertion';
 import { agentResources } from './authorize';
-import { resolveClient, type GuardedFetchOptions } from './clients';
+import { resolveClient } from './clients';
+import type { GuardedFetchOptions } from './fetch-guard';
 import { OAuthError } from './errors';
 import { blocksConnection } from './grants';
 import {

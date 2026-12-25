@@ -1,5 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
-import { eq } from 'drizzle-orm';
+import { publishedAnswer } from '../../content/answers';
 import { answerCategories } from '../../content/categories';
 import { answer } from '../../db/schema';
 import { categoryOperations } from './categories';
@@ -14,8 +14,9 @@ const ops = categoryOperations({
 	store: answerCategories,
 	holds: { column: answer.categoryId, word: 'answers' },
 	description: false,
-	review: { type: 'answers', published: eq(answer.published, true) },
-	requireDefaultName: true
+	review: { type: 'answers', published: publishedAnswer() },
+	requireDefaultName: true,
+	hidesUnnamed: false
 });
 
 export const listAnswerCategoriesOp = ops.list;

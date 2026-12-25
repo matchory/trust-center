@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, TransactionRollbackError } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
 import { agreementOwed } from '../../src/lib/server/access/grants';
@@ -107,8 +107,8 @@ async function slugs(): Promise<string[]> {
 		.filter((slug) => slug.startsWith('ya-'));
 }
 
-const outstanding = async () =>
-	(await outstandingAgreements(db, requesterId, { locale: 'de' })).map((row) => row.templateId);
+const outstanding = async (on: Db = db) =>
+	(await outstandingAgreements(on, requesterId, { locale: 'de' })).map((row) => row.templateId);
 
 const accept = () =>
 	recordAcceptance(db, {
@@ -280,15 +280,17 @@ describe('grantedAnswers', () => {
 	it('asks nobody to accept an agreement for an answer no page can show', async () => {
 		await grantTiers('nda');
 		const [row] = await db.select({ id: answer.id }).from(answer).where(eq(answer.slug, 'ya-nda'));
-		const [text] = await db
-			.delete(answerTranslation)
-			.where(eq(answerTranslation.answerId, row!.id))
-			.returning();
-		try {
-			expect(await outstanding()).toEqual([]);
-		} finally {
-			await db.insert(answerTranslation).values(text!);
-		}
+		let asked: string[] | undefined;
+		const undone = db.transaction(async (tx) => {
+			// The grant covers the tier's documents too, and another file can have left some here.
+			await tx.update(document).set({ status: 'draft' }).where(eq(document.tier, 'nda'));
+			expect(await outstanding(tx)).toEqual([agreement.templateId]);
+			await tx.delete(answerTranslation).where(eq(answerTranslation.answerId, row!.id));
+			asked = await outstanding(tx);
+			tx.rollback();
+		});
+		await expect(undone).rejects.toThrow(TransactionRollbackError);
+		expect(asked).toEqual([]);
 	});
 
 	it('asks for the agreement when the category is named only in a language that is switched off', async () => {

@@ -230,6 +230,54 @@ describe('deactivation', () => {
 	});
 });
 
+describe('a deactivation that reaches no staff member', () => {
+	const unmatched = (recordId: string) =>
+		db
+			.select({
+				action: auditEvent.action,
+				actorType: auditEvent.actorType,
+				actorId: auditEvent.actorId,
+				meta: auditEvent.meta
+			})
+			.from(auditEvent)
+			.where(and(eq(auditEvent.subjectType, 'scim_user'), eq(auditEvent.subjectId, recordId)));
+
+	it('is recorded once per deactivation, with the name the IdP sent', async () => {
+		const name = uniqueName();
+		const record = await provision(name);
+		expect(await unmatched(record.id)).toEqual([]);
+
+		const event = {
+			action: 'scim_user.deactivation_unmatched',
+			actorType: 'scim',
+			actorId: actor.secretId,
+			meta: { userName: name }
+		};
+		expect((await deactivate(record.id)).active).toBe(false);
+		await deactivate(record.id);
+		expect(await unmatched(record.id)).toEqual([event]);
+
+		await reactivate(record.id);
+		await deactivate(record.id);
+		expect(await unmatched(record.id)).toEqual([event, event]);
+	});
+
+	it('is recorded for a record that arrives inactive', async () => {
+		const record = await provision(uniqueName(), false);
+
+		expect(await unmatched(record.id)).toHaveLength(1);
+	});
+
+	it('is not recorded where a staff member matches', async () => {
+		const name = uniqueName();
+		await staff(name);
+		const record = await provision(name);
+		await deactivate(record.id);
+
+		expect(await unmatched(record.id)).toEqual([]);
+	});
+});
+
 describe('reactivation', () => {
 	it('re-enables the row and leaves its old sessions revoked', async () => {
 		const name = uniqueName();

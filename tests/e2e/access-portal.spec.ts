@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { expect, test, type Page } from './fixtures';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { BY, seedAgreement, seedRule } from '../setup/fixtures';
@@ -21,6 +21,7 @@ import {
 	accessRule,
 	documentCategory,
 	document,
+	documentFile,
 	ndaAcceptance,
 	ndaTemplate,
 	ndaTemplateTranslation,
@@ -521,6 +522,10 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId('access-bundle-busy')).toHaveText(
 			'The archive could not be prepared. Try again shortly, or download the documents individually below.'
 		);
+		await page.goto('/en/access?bundle=running');
+		await expect(page.getByTestId('access-bundle-running')).toContainText(
+			'an earlier archive of yours had not finished'
+		);
 		await page.goto('/en/access');
 
 		await page.getByTestId('access-open-agreements').click();
@@ -541,6 +546,26 @@ test.describe('your documents (P4)', () => {
 		await expect(page.getByTestId(`access-download-${seed.ready[0]!.slug}`)).toBeVisible();
 		await expect(page.getByTestId('access-download-all')).toHaveCount(0);
 		expect((await page.request.get('/en/access/documents/all')).status()).toBe(404);
+	});
+
+	test('offers a file that exists only in another language, and says which', async ({
+		page,
+		context
+	}) => {
+		const seed = await seedAccess(db, { ready: 1, waiting: 0 });
+		seeds.push(seed);
+		const doc = seed.ready[0]!;
+		await db
+			.delete(documentFile)
+			.where(and(eq(documentFile.documentId, doc.id), eq(documentFile.locale, 'de')));
+		await signInAs(db, context, seed.requesterId, 'de');
+		await page.goto('/de/access');
+
+		await expect(
+			page.getByTestId(`access-document-${doc.slug}`).getByTestId('fallback-notice')
+		).toHaveText('Nur auf English verfügbar.');
+		const href = await page.getByTestId(`access-download-${doc.slug}`).getAttribute('href');
+		expect((await page.request.get(href!)).status()).toBe(200);
 	});
 
 	test('the archive route refuses a visitor without a session', async ({ request }) => {

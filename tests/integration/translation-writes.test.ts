@@ -19,7 +19,7 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
-		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'translation-emptied-'))
+		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'translation-writes-'))
 	});
 });
 
@@ -419,4 +419,216 @@ it("a document group's save, which is no operation, refuses it the same way", as
 			)
 		)
 	).toBe(0);
+});
+
+async function publish(kind: Kind, item: Row): Promise<Row> {
+	const { db, schema } = await modules();
+	if (kind.plural === 'agreements') {
+		const [version] = await db
+			.insert(schema.ndaTemplateVersion)
+			.values({ templateId: item.id, version: 1, effectiveFrom: new Date() })
+			.returning({ id: schema.ndaTemplateVersion.id });
+		created.push({ table: schema.ndaTemplateVersion, id: version!.id });
+		return item;
+	}
+	const live: Record<string, object> = {
+		documents: { status: 'published' },
+		updates: { publishedAt: new Date() }
+	};
+	const table = schema[kind.table as 'control'];
+	await db
+		.update(table)
+		.set(live[kind.plural] ?? { published: true })
+		.where(eq(table.id, item.id));
+	return item;
+}
+
+async function written(kind: Kind, id: string) {
+	const { db, schema } = await modules();
+	const table = schema[kind.table as 'control'];
+	const [row] = await db.select().from(table).where(eq(table.id, id));
+	return { row, events: await db.$count(schema.auditEvent, eq(schema.auditEvent.subjectId, id)) };
+}
+
+describe.each(KINDS)('$plural $write with texts already stored', (kind) => {
+	const write = (item: Row, actor: Actor, translations: Record<string, Texts>) =>
+		run(`${kind.plural}.${kind.write}`, actor, {
+			id: item.id,
+			expectedUpdatedAt: item.updatedAt,
+			translations
+		});
+	const stored = { de: kind.required, en: kind.required };
+
+	it.each([
+		['the console', inConsole],
+		['an agent', agent],
+		['an API client', principal]
+	])('sent again by %s, moves no date and records nothing', async (_who, actor) => {
+		const item = await make(kind.plural);
+		const before = await written(kind, item.id);
+		expect(await write(item, actor(), stored)).toMatchObject({ updatedAt: item.updatedAt });
+		expect(await written(kind, item.id)).toEqual(before);
+	});
+
+	it.runIf(kind.write === 'set_translations')(
+		'under review, only a text that differs waits, is named and is recorded',
+		async () => {
+			const { db, schema, review } = await modules();
+			const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
+			const item = await publish(kind, await make(kind.plural));
+			await review.setReviewedTypes(db, review.REVIEW_TYPES);
+			const before = await written(kind, item.id);
+
+			await write(item, agent(), stored);
+			expect(await written(kind, item.id)).toEqual(before);
+
+			const [first] = Object.keys(kind.required);
+			const refused = (await caught(
+				write(item, agent(), {
+					de: kind.required,
+					en: { ...kind.required, [first!]: 'Something else' }
+				})
+			)) as { code: string; pendingActionId: string };
+			expect(refused.code).toBe('confirmation_required');
+			const [pending] = await db
+				.select({ description: schema.pendingAction.description })
+				.from(schema.pendingAction)
+				.where(eq(schema.pendingAction.id, refused.pendingActionId));
+			expect(pending!.description).toMatch(/\ben\b/);
+			expect(pending!.description).not.toMatch(/\bde\b/);
+
+			await confirmPendingAction(db, { id: refused.pendingActionId, staffId, via: 'console' });
+			const events = await db
+				.select({ meta: schema.auditEvent.meta })
+				.from(schema.auditEvent)
+				.where(
+					and(eq(schema.auditEvent.subjectId, item.id), eq(schema.auditEvent.actorGrantId, grantId))
+				);
+			expect(events).toEqual([{ meta: expect.objectContaining({ locales: ['en'] }) }]);
+		}
+	);
+});
+
+it('a text stored with CRLF and posted back with LF is the same text', async () => {
+	const kind = KINDS.find((entry) => entry.plural === 'updates')!;
+	const { schema } = await modules();
+	const item = await run('updates.create', agent(), {
+		slug: `emptied-${randomUUID().slice(0, 8)}`,
+		kind: 'advisory',
+		translations: { de: { title: 'Hinweis', body: 'Eins\r\nZwei' } }
+	});
+	created.push({ table: schema.updatePost, id: item.id });
+	const before = await written(kind, item.id);
+	await run('updates.set_translations', inConsole(), {
+		id: item.id,
+		expectedUpdatedAt: item.updatedAt,
+		translations: { de: { title: 'Hinweis', body: 'Eins\nZwei' } }
+	});
+	expect(await written(kind, item.id)).toEqual(before);
+});
+
+it('an agreement text sent again moves no date and records nothing', async () => {
+	const { db, schema } = await modules();
+	const template = await make('agreements');
+	const { versionId } = (await run('agreements.create_version', inConsole(), {
+		templateId: template.id
+	})) as unknown as { versionId: string };
+	created.push({ table: schema.ndaTemplateVersion, id: versionId });
+	const stateOf = async () => {
+		const [row] = await db
+			.select()
+			.from(schema.ndaTemplateVersion)
+			.where(eq(schema.ndaTemplateVersion.id, versionId));
+		const events = await db
+			.select({ meta: schema.auditEvent.meta })
+			.from(schema.auditEvent)
+			.where(
+				and(
+					eq(schema.auditEvent.subjectId, versionId),
+					eq(schema.auditEvent.action, 'nda_template_version.updated')
+				)
+			);
+		return { row: row!, events };
+	};
+	const setBody = async (bodies: Texts) =>
+		run('agreements.set_body', inConsole(), {
+			versionId,
+			expectedUpdatedAt: (await stateOf()).row.updatedAt.toISOString(),
+			bodies
+		});
+	await setBody({ de: '# NDA\n\nGeheim.', en: '# NDA\n\nSecret.' });
+	const before = await stateOf();
+
+	await setBody({ de: '# NDA\n\nGeheim.', en: '# NDA\r\n\r\nSecret.' });
+	expect(await stateOf()).toEqual(before);
+
+	await setBody({ de: '# NDA\n\nGeheim.', en: '# NDA\n\nVery secret.' });
+	expect((await stateOf()).events.slice(before.events.length)).toEqual([
+		{ meta: { locales: ['en'] } }
+	]);
+});
+
+describe.each(KINDS.filter((kind) => kind.optional))('$plural $write field by field', (kind) => {
+	const optional = kind.optional!;
+	const written = async (id: string) =>
+		JSON.stringify(
+			kind.write === 'update'
+				? ((await run(`${kind.plural}.list`, inConsole(), {})) as unknown as Row[]).find(
+						(row) => row.id === id
+					)
+				: await run(`${kind.plural}.get`, inConsole(), { id })
+		);
+	const write = (item: Row, texts: Texts) =>
+		run(`${kind.plural}.${kind.write}`, agent(), {
+			id: item.id,
+			expectedUpdatedAt: item.updatedAt,
+			translations: { de: texts }
+		});
+
+	it('leaves an optional text it does not send, and removes one sent empty', async () => {
+		const item = await make(kind.plural);
+		const filled = await write(item, { ...kind.required, [optional]: 'Optional text' });
+		const [first] = Object.keys(kind.required);
+		const renamed = await write(filled, { ...kind.required, [first!]: 'Renamed' });
+		expect(await written(item.id)).toContain('Renamed');
+		expect(await written(item.id)).toContain('Optional text');
+
+		await write(renamed, { ...kind.required, [first!]: 'Renamed', [optional]: '' });
+		expect(await written(item.id)).toContain('Renamed');
+		expect(await written(item.id)).not.toContain('Optional text');
+	});
+
+	it('is cleared by the console’s editor, which posts it empty', async () => {
+		const editors: Record<string, () => Promise<{ actions: object }>> = {
+			controls: () => import('../../src/routes/(admin)/admin/controls/[id=uuid]/+page.server'),
+			documents: () => import('../../src/routes/(admin)/admin/documents/[id=uuid]/+page.server'),
+			agreements: () => import('../../src/routes/(admin)/admin/agreements/[id=uuid]/+page.server'),
+			control_groups: () =>
+				import('../../src/routes/(admin)/admin/controls/groups/[id=uuid]/+page.server')
+		};
+		const item = await make(kind.plural);
+		const filled = await write(item, { ...kind.required, [optional]: 'Optional text' });
+		const { actions } = (await editors[kind.plural]!()) as {
+			actions: { save: (event: unknown) => Promise<unknown> };
+		};
+		const form = new FormData();
+		form.set('expectedUpdatedAt', filled.updatedAt);
+		form.append('_changed', `${optional}.de`);
+		for (const [field, text] of Object.entries(kind.required)) form.set(`${field}.de`, text);
+		form.set(`${optional}.de`, '');
+		const event = fakeRequestEvent({
+			params: { id: item.id },
+			locals: { staff: { id: staffId }, locale: 'de' } as never
+		});
+		const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+		await actions.save({ ...event, request });
+		expect(await written(item.id)).not.toContain('Optional text');
+	});
+
+	it('refuses a field the type does not have', async () => {
+		const item = await make(kind.plural);
+		expect(
+			await refusal(kind, item, agent(), { de: { ...kind.required, unheardOf: 'Text' } })
+		).toMatchObject({ code: 'invalid', field: 'unheardOf', locale: 'de' });
+	});
 });

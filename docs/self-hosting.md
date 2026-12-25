@@ -361,38 +361,51 @@ one more command before you start the app again:
 docker compose run --rm app tools/rebuild-activity-ids.js
 ```
 
-`/api/v2/activity` (§14) orders events by the number Postgres gave the
-transaction that wrote each one. Those numbers count up per database server, and
-a dump or a replicated copy keeps the old server's numbers while the new server
-counts on from its own. When the new server's count is lower, none of the
-restored events can be read in order, and every new event is numbered below
-them. The command gives every event a number that fits this server, in the
-order the events were written, and changes nothing when the numbers already
-fit, so running it when it was not needed, or twice, is harmless. It prints
+The activity API (§14), the webhooks (§12) and the audit log sink (§13) all read
+events in the order of the number Postgres gave the transaction that wrote each
+one, and remember the last number they read. Those numbers count up per database
+server, and a dump or a replicated copy keeps the old server's numbers while the
+new server counts on from its own. When the new server's count is lower, every
+new event would be numbered below what the readers have already read, and they
+would pass over it. The command makes every new event follow the stored ones and
+gives a place to the events written since the restore. The stored numbers do not
+change, so the webhooks and the sink go on exactly where they stopped: nothing is
+sent again and nothing is left out. When the numbers already fit it changes
+nothing, so running it when it was not needed, or twice, is harmless. It prints
 which of the two it did. It needs only `DATABASE_URL`; from a checkout the same
 is `pnpm db:rebuild-activity-ids`.
 
-**If you forget.** The app checks the numbers when it starts, after its
-migrations, and again when `/api/v2/activity` is first asked. While they do not
-fit, it logs an error naming this command, and the endpoint answers `503` with
-the same explanation instead of a log with the restored events missing from it.
-Everything else keeps working. Run the command and the endpoint serves again; no
-restart is needed. With `RUN_MIGRATIONS=false` there is no check at start, only
-the one on first use. A feed that answers but stops advancing is a different
-matter, usually a transaction left open elsewhere on the Postgres server (§14).
+**If you forget.** The readers stop instead of guessing. The app checks the
+numbers when it starts, after its migrations, and before every read. While they
+do not fit:
+
+- the log carries an error naming this command, at start and on every run of the
+  webhook and sink jobs;
+- the console shows it on the overview, next to **Integrations** in the
+  navigation, and on that page;
+- `/api/v2/activity` answers `503` with the same explanation;
+- no webhook is queued and no batch is cut for a new event. What was queued or
+  cut before the dump still goes out;
+- the console does not create a webhook or switch one on without its backlog,
+  as the end of the backlog is not known until the command has run.
+
+Everything else keeps working. Events written in the meantime are marked, so
+this does not pass by itself once the new server has counted far enough. Run the
+command and all three readers go on, those events included; no restart is
+needed. With `RUN_MIGRATIONS=false` there is no check at start, only the ones
+before each read. A feed that answers but stops advancing is a different matter,
+usually a transaction left open elsewhere on the Postgres server (§14).
 
 **Run it with the app stopped.** The command locks the audit log while it works.
 If the app is running and another transaction holds the log, it waits five
 seconds, then stops with `could not lock the audit log` and changes nothing:
 stop the app, or run it again. A rebuild that does run is written to the audit
 log as one `activity_ids.rebuilt` event by the system, carrying the number of
-events it renumbered.
+events the log then held.
 
 `pg_upgrade` and a physical backup (a copy of the data directory,
 `pg_basebackup`, a volume snapshot) keep the server's own count, so the numbers
-fit and the command reports nothing to rebuild. A dump taken before this version
-has no such numbers yet: the command says there is nothing to rebuild, and the
-migration that adds them derives them from the restored events when it runs.
+fit and the command reports nothing to rebuild.
 
 **Going back in time: add `--force`.** When what you restored is older than the
 database it replaces (last night's dump, a volume snapshot, point-in-time
@@ -405,11 +418,15 @@ docker compose run --rm app tools/rebuild-activity-ids.js --force
 Events written after the backup are gone, and API consumers hold cursors that
 point past the end of what was restored. Nothing in the database records that,
 and after a physical restore the numbers fit, so neither the command nor the
-check at start can see it. `--force` renumbers regardless, which is what makes
-every cursor issued so far invalid. Without it, the app refuses only the cursors
-that still lie ahead of the server's count when they are next presented; one
-presented after the count has passed it is accepted, and that consumer never
-sees the events written in between.
+checks can see it. `--force` makes every cursor issued so far invalid. Without
+it, the app refuses only the cursors that name no event; one that happens to name
+an event written since is accepted, and that consumer never sees the events
+before it.
+
+The webhooks and the sink need nothing more: their positions are in the database
+and went back with it. What they had sent after the backup was taken and is
+still in the restored log, they send again. A webhook sent again can carry a new
+delivery id; its event id is the same.
 
 **Restoring data only, into a database the app has already set up.** Dump with
 `pg_dump --data-only --disable-triggers --exclude-schema=drizzle`, load it as a
@@ -472,13 +489,13 @@ Take a database backup before upgrading. Migrations are not reversible.
 
 ## 7a. Background jobs
 
-The server runs eleven jobs in-process on a timer. There is nothing to install and
+The server runs twelve jobs in-process on a timer. There is nothing to install and
 no scheduler to configure. Each runs first a minute after the server starts, or
 after its interval if that is shorter, and then on its interval.
 
 | Job | Every | What it does |
 |---|---|---|
-| `mail:drain` | 15s | Sends queued mail from `outbound_email`, retrying with backoff. |
+| `mail:drain` | 15s | Sends queued mail from `outbound_email`. A mail the server does not accept is tried again for seven days (see below). |
 | `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
@@ -487,6 +504,7 @@ after its interval if that is shorter, and then on its interval.
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
 | `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, once it has expired, and when the review of a certificate, document, control or subprocessor is due (see "Content that expires or needs a review" below). |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `updates:record` | 1m | Records `update.published` in the audit log for an update whose publication date has come. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
@@ -499,13 +517,55 @@ lock and its release to different server connections. Each job starts at a
 random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
 
+**A failing job shows in three places.** The server log has one JSON line per
+failed run, with `"level":"error"`, the job's name in `job` and the error; a
+failed database query is logged by its statement and error code, without the
+values in it. The console's overview lists, under **Needs attention**, every job
+whose last run failed and since when, and drops it after the next run that
+succeeds, whichever instance ran it. With telemetry on (§11),
+`trustcenter.job.tick` counts runs by job and `outcome`. A run counts as failed
+when any part of it did, the deliveries of `egress:deliver` and
+`auditsink:batch` that follow the locked part included; a single endpoint or
+mail that could not be delivered is not a failed run, and is retried on its own.
+
 **Mail is queued, never sent inline.** A request or a staff decision is never
 held up by, or failed by, an unreachable mail server. With `SMTP_URL` unset the
 queue accepts work and never drains it — correct for a build or a test run, and
 silent in production. If mail is not arriving, look at `outbound_email`:
 `status` is `pending`, `sent`, or `failed`, and `last_error` records why the
 most recent attempt failed, as one of these reasons followed by the server's
-reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
+reply code where there was one, such as `recipient_rejected (550 5.1.1)`.
+
+**A mail that fails is tried again for seven days**, after one minute, then
+two, four and so on up to once an hour, so a mail server that is down over a
+long weekend loses nothing. The seven days run from when the mail was queued,
+but no mail is given up on before its tenth attempt. Four things end it sooner:
+
+- The server refuses the recipient with a permanent (5xx) reply, or the attached
+  file is gone. Trying again would change neither, so the mail fails at once.
+  Any other refusal, wrong credentials included, is retried, as you can fix it.
+- The mail is only a link, as for confirming a request or a subscription or for
+  signing in, and that link has expired (`MAGIC_LINK_TTL_MINUTES`). The person
+  asks for a new one.
+- The mail names a day, such as the end of somebody's access, and that day has
+  passed.
+- The mail is about access that has been revoked, or an update for somebody who has
+  unsubscribed.
+
+A decision or an invitation that goes out late carries a new sign-in link, valid
+from then.
+
+**Mail that was not delivered is listed in the console**, under **Needs
+attention**, with the reason: what has failed five times and is still being
+retried, and what was given up on in the last seven days. The overview shows how
+many there are. **Send again** queues one that was given up on as if it were
+new, and the audit log records `mail.resent`. It is not offered for an expired
+link, for a question from "Send a question", which you can ask again on the
+request, or once the address has been erased. A confirmation or sign-in mail to
+an address the server refuses is not listed: it is usually a typing error on a
+public form.
+
+The reasons in `last_error`:
 
 | `last_error` | Meaning |
 | --- | --- |
@@ -518,9 +578,10 @@ reply code where there was one, such as `recipient_rejected (550 5.1.1)`:
 | `other` | Anything else. |
 | `requester purged` | Stopped before sending because the person was purged. |
 
-A failed row with no `last_error` and no attempts is a question from "Send a
-question" that was withdrawn unsent, because its request was approved or denied
-first, or because it had waited seven days without being sent.
+A failed row with no `last_error` was stopped, not refused: a question from "Send
+a question" whose request was approved or denied first or that had waited seven days without
+being tried, a mail about access or a subscription that has ended, or a mail that was out of
+date before it was first tried, as after a mail server is configured late.
 
 The server's own sentence is never stored: a bounce names the recipient, and
 this column is outside what a purge erases. The database refuses any other
@@ -575,6 +636,12 @@ alternative is mailing people about a change they were told about last week.
 an already-published post's date to a later time steps it back over the cursors
 that had passed it, so it is sent a second time. Edit the date of a post that has
 already gone out only if you mean to.
+
+**An update without text is mailed once it has some.** When an update's date
+arrives and it has no text in a subscriber's language or the default one, that
+subscriber hears of it at the first run after the text is added. Later updates
+are not held back meanwhile. Moving or clearing the date ends this, and the two
+rules above apply to the new one.
 
 **Management links do not expire, and they appear in URLs.** Every notification
 carries a link that lets its recipient change topics or unsubscribe without
@@ -1031,14 +1098,23 @@ one by one. A download that is not read gives its place up after the time a
 1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
 is cut off.
 
+**One person has at most one of these places at a time.** Whoever starts a second
+archive while their first is being built or sent is sent back to the page, which
+says so; that start does not count towards the ten an hour. The place is free
+again as soon as the download has finished, failed or been cancelled. When a
+connection breaks off without the server noticing, it is free after the time
+limit above. An archive given up while it is being built keeps its place until
+it is built. The places are counted per container, so with several replicas a
+person can have one on each.
+
 ### "Download all public documents"
 
 The home page offers the public documents as one ZIP file, with a button that
 posts to `/{locale}/documents/pack`, whenever at least one of them has a file to offer
 and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
-language or, where there is none, the one in the default language. A document
-with a file in neither is left out, as it has no download on the documents page
-either. No sign-in is needed. The files are the ones the single downloads serve,
+language or, where there is none, the one in the default language, or else in
+another enabled one. The documents page offers the same file and says when it is
+in another language. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
 person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
 container holds one public archive at a time, in a slot of its own, from the
@@ -1266,9 +1342,10 @@ per background job tick and per mail send; two per document download — the
 mediated read out of storage, with the watermarking nested inside it, so a slow
 download tells you whether the time went to storage or to stamping; and one
 around the migration step at boot, so a deploy that is slow to come up tells you
-whether the migration is the reason. Four
-metrics: request duration, job tick duration and outcome, and the depth of the
-outbound mail queue. Every audit event written during a request carries that
+whether the migration is the reason. The
+metrics are request duration, job tick duration and outcome, the depth of the
+outbound mail queue, the mail given up on, and what event egress (§12) and the
+audit sink (§13) deliver. Every audit event written during a request carries that
 request's trace id in `request_id`, so an access in the audit log and the trace
 that produced it are the same identifier.
 
@@ -1280,12 +1357,15 @@ erasure path in §10, so it carries nothing that erasure would need to reach.
 error log holds to the same line: an unexpected error is logged by its name and
 code, never by its message, which can quote what a visitor sent.
 
-**The mail queue gauge is the one to alert on.** Nothing in this deployment
+**The two mail gauges are the ones to alert on.** Nothing in this deployment
 sends mail inline — everything is queued and drained by the job runner — so a
 broken SMTP configuration looks perfectly healthy from the outside while the
-queue grows. `trustcenter.mail.queue.depth` rising without falling is the
-signal. Note that a deployment with no `SMTP_URL` is a supported configuration
-in which that number grows forever by design.
+queue grows. Alert when `trustcenter.mail.queue.depth` rises without falling:
+mail is waiting. Alert when `trustcenter.mail.failed` rises: it counts the mail
+given up on in the last seven days, as the console lists it, and that mail has
+left the queue, so the depth alone falls while mail is lost. Sending a mail again
+lowers it. Note that a deployment with no `SMTP_URL` is a supported configuration
+in which the depth grows forever by design.
 
 **Where export failures show up.** A malformed endpoint refuses to boot, but a
 well-formed one pointing somewhere unhelpful cannot be caught before the first
@@ -1511,6 +1591,19 @@ Which events belong in your channel is your decision, not this application's;
 you are told what you are choosing rather than quietly given less than you
 asked for.
 
+**`<type>.published`** and **`<type>.withdrawn`** are recorded when an answer,
+certification, control, posture statement, subprocessor or update goes live and
+when it is taken down, once each. Every other change of its settings is
+`<type>.updated`, a change of an answer's tier included, and a save that changes
+nothing records nothing. A published control whose status hides it from the
+portal is not live. An update with a future date is recorded as
+`update.updated`, and as `update.published`, by the system, within a minute or
+so of the date. A document's events name the status it was given:
+`document.published`, `document.archived` and `document.unpublished` (returned
+to draft). An agreement version's are `nda_template_version.published` and
+`nda_template_version.retired`. Deleting something live records only its
+`.deleted`.
+
 **`certification.expiring`** and **`document.expiring`** are sent 60, 30 and 7
 days before published content expires (§7a). Their `data` names the item, its end
 date (`validUntil`) and the reminder (`daysBefore`). **`certification.expired`**
@@ -1677,9 +1770,10 @@ enabled, that is a statement about this database and not about your bucket.
 
 Audit events shipped **before** a purge are in the bucket carrying the IP
 address, user agent and actor id the purge cleared. The purge does reach the
-sink, structurally: each pseudonymized row is picked up again and re-shipped
-with those columns nulled, so the bucket ends up holding both the original and
-the corrected copy. Removing the original is a deletion in your bucket:
+sink: in the same transaction, each row it clears is placed at the end of what
+the sink reads, and is shipped again with those columns nulled, so the bucket ends up holding both the original and
+the corrected copy, the corrected one under the later cursor. Removing the
+original is a deletion in your bucket:
 
 - **Under governance mode** you can perform it, with a principal holding
   `s3:BypassGovernanceRetention`. You will need the object's version id — a
@@ -1780,13 +1874,18 @@ count and the digest of the bytes actually written, so a batch rebuilt after an
 erasure describes itself honestly rather than claiming the contents it would
 have had.
 
-The manifest's `version` is the format of the lines.
+The manifest's `version` is the format of the lines and of the manifest. Its
+`cursor` and `prev_cursor` are positions in the log, each a pair of `xid` and
+`seq`: a batch holds what lies after `prev_cursor`, up to and including `cursor`.
 
 ### The attestation, and why coverage is a comparison
 
-Every `AUDIT_SINK_ATTEST_INTERVAL` hours the sink writes an attestation object:
-the total number of audit events, the highest sequence number, the reader's
-cursor, and how many batches have been shipped since the last one.
+Every `AUDIT_SINK_ATTEST_INTERVAL` hours each sink is sent an attestation: the
+total number of audit events, the highest sequence number, the reader's cursor,
+and how many batches have been cut since the last one that sink took. One that
+does not arrive is tried again a minute later, then at growing intervals of up
+to an hour, and **Settings → Integrations** shows, per sink, when the last one
+arrived.
 
 It exists because the sink writes no audit events of its own — recording a
 shipment would create an event that needs shipping, which would create an event.
@@ -1837,20 +1936,17 @@ informational.
 
 ### After restoring a database backup
 
-`pg_restore`, a `\copy` migration and a logical-replication upgrade all rewrite
-the internal transaction ids the reader's cursor is built on. The reader detects
-this and **stops, loudly, rather than guessing** — it will not silently re-ship
-your entire history into storage nothing can delete, and it will not silently
-skip everything either.
+Run the command in *After a restore, or a move to another database server* (§6),
+with `--force` if the backup is older than the database it replaces. The sink's
+position is part of the database. If the restored database does not fit its new
+server, the sink **stops and says so** until the command has run: it neither
+ships your entire history again into storage nothing can delete, nor passes over
+events. Afterwards it goes on with the first event no batch describes.
 
-Re-seed the cursor after such a restore: insert a zero-row batch whose cursor is
-the restored cluster's current position. Until you do, the sink ships nothing
-and the admin panel's oldest-pending age grows, which is the intended behaviour
-— a loud stop is the point.
-
-The inbound API needs its own step after the same operations, and its consumers
-need to start over: see *After a restore, or a move to another database server*
-in §6.
+Batches cut after the backup was taken stay in the bucket. The restored database
+does not know them, so it cuts new ones over the same events, and cursors at or
+above the restored position can repeat. `created_at` in the manifest tells the two
+apart.
 
 ### When a shipment fails
 
@@ -2038,8 +2134,8 @@ recorded events are above the last batched sequence — with no batch cut, it sa
 the whole log is outstanding rather than counting it.
 
 A digest mismatch is **expected** after an erasure request and is not an alarm:
-the batch was rebuilt without the erased rows, so its bytes no longer match the
-digest recorded when it was cut.
+the batch was rebuilt with the erased columns empty, so its bytes no longer match
+the digest recorded when it was cut.
 
 If the oldest waiting batch is more than six hours old, a marker appears next to
 **Integrations** in the admin navigation, on every admin page. That exists
@@ -2086,7 +2182,8 @@ Then add a credential on the client's page. Most SIEMs and CRMs can only send a
 fixed header: give them a **static secret** (`tcb_…`), sent as
 `Authorization: Bearer <secret>` on every call. A system that supports OAuth
 client credentials should use a client secret or a key instead (§16), which
-needs `API_ENABLED` or `MCP_ENABLED` for the token endpoint. A secret is shown
+needs `API_ENABLED`: without it the token endpoint issues no client credentials
+token, whether or not `MCP_ENABLED` is set. A secret is shown
 **once** and stored as a digest; a lost one is replaced, never recovered.
 Revoking one, or disabling the client, takes effect on its next call.
 
@@ -2231,7 +2328,8 @@ deliberately, because "who tried to get in, and what did your directory say abou
 them" is exactly the question an access review asks long after there is any
 `staff_user` row to join to. `staff.login_failed` likewise records the IdP's own
 error description, which some directories fill with the account that was
-attempted.
+attempted, and `scim_user.deactivation_unmatched` the `userName` your identity
+provider sent.
 
 The callback is a URL anyone can call, so `staff.login_failed` is recorded only
 so often. A failure anyone can cause with no sign-in at all (`idp_error`, and
@@ -2470,6 +2568,23 @@ new sign-in. See *Groups and roles* below.
 - **It is optional.** A deployment that never sets it up signs in exactly as it
   did before.
 
+### Ending a colleague's access without SCIM
+
+Without SCIM, the console learns that somebody left only when they next sign in,
+and a session lasts up to `SESSION_TTL_HOURS`. **Settings → Sign-in** lists
+everyone with an open session or a connected agent, and an administrator can end
+that access there:
+
+1. Remove the person at your identity provider first. The console cannot stop
+   them from signing in again; only the provider can.
+2. Choose **End access** beside their name. Every session they hold is revoked and
+   their agents are disconnected, at once. An agent can connect for them again
+   only after an administrator allows it on the Agents page.
+
+The audit log records `staff.access_ended` with the administrator who did it. API
+clients and SCIM secrets belong to the installation and not to a person: if they
+had seen a secret, replace it.
+
 ### How a SCIM user is matched to a staff member
 
 By SCIM's `userName`, against the `OIDC_USERNAME_CLAIM` claim
@@ -2499,6 +2614,11 @@ To send one straight away, change an attribute the IdP maps for them.
 - The audit log records `staff.disabled`, with actor type `scim` (the secret your IdP presented) and
   `scim_deactivated` as the reason. A refused sign-in is a `staff.login.denied`
   with reason `scim_inactive`.
+- When it matches nobody, your IdP gets the same answer, and the log records
+  `scim_user.deactivation_unmatched` with the `userName` it sent. That is
+  expected for someone who never signed in here. For someone who has, their
+  access did not end: compare `userName` with what your IdP releases in
+  `OIDC_USERNAME_CLAIM`, as in *How a SCIM user is matched* above.
 
 A reactivation records `staff.enabled` and lets the person sign in again, with
 a fresh sign-in: no session from before the reactivation validates again,
@@ -2760,6 +2880,16 @@ library and report gaps, and no other tool is offered to it.
   - setting, moving or clearing an update's publication date, including a
     future one, and changing the kind of an update that has a date, because
     subscribers to that kind may be emailed;
+  - giving something published a text in a language whose readers have had
+    none, neither in their language nor in the default one, because the portal
+    then shows it to them; for an update with a date, a scheduled one included,
+    subscribers may be emailed as well. The same goes for the name of a
+    document category or control group that holds something published. A name of
+    an agreement or of an FAQ category does not wait: readers see those without
+    one;
+  - moving a published document or control to a category or group whose name is
+    readable in other languages than the one it leaves, because it then appears
+    to, or disappears for, the readers of a language;
   - deleting an update that has a publication date, scheduled ones included;
   - publishing or retiring an agreement version, because requesters sign
     whatever is in force;
@@ -2769,15 +2899,21 @@ library and report gaps, and no other tool is offered to it.
     then get another language's text, or none.
 
   A request to publish or withdraw, to change a document's tier or groups, or
-  to date or re-kind an update, must change nothing else, so what the
-  person confirms is exactly what it says. Publishing or retiring an agreement
+  to date or re-kind an update, must change nothing else, and a text that makes
+  something appear must be the only text its call changes. A request to show
+  something that has no text yet says that nothing appears until it has one.
+  A request to publish
+  a document or an answer names its tier, and one that publishes a document in
+  a restricted tier, or moves it there, names its access groups too: an agent
+  may have set them before, without confirmation. Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
   refused or change nothing (a version already published, already retired, a
   draft being retired, or one that does not exist) is answered at once. The
   text of a draft is the agent's to write; a published version's text cannot
   change at all. A request is confirmed against the record
   as it was when the agent asked: if the record changed since, or a file was
-  added to or deleted from the document, confirming it fails and nothing is
+  added to or deleted from the document, or one of its access groups was
+  deleted, confirming it fails and nothing is
   done. One connection may leave 50 requests waiting; a further one
   is refused until some are decided.
 - **An admin can make more wait.** Under **Review agent changes** on the Agents
@@ -2799,7 +2935,9 @@ library and report gaps, and no other tool is offered to it.
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
 - **A translation is removed on purpose, never by emptying it.** A language
-  left out of a call is unchanged. One that has a translation and is sent with
+  left out of a call is unchanged. So is one sent with the text it already has:
+  nothing is recorded, no date moves, and under review nothing waits. An
+  optional text left out keeps its value, and one sent empty is removed. One that has a translation and is sent with
   its required texts empty is refused (reason `not_removable`), for agents,
   API clients and the console alike. Removing one is a call of its own,
   `<type>.delete_translation` with the language, and a button on the language's
@@ -2808,7 +2946,8 @@ library and report gaps, and no other tool is offered to it.
   so does a control group while it holds published controls: the portal shows
   a group only under a name in the reader's language or the default one. Where
   no name in the default language is stored, the others stay until there is
-  one. A
+  one. For the same reason a control is refused when it would be published in a
+  group with no name in the default language, or moved there while published. A
   draft agreement version's text in one language is removed with
   `agreements.delete_body`; a published version's text stays as it is.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
@@ -2983,10 +3122,9 @@ other's keep working. A credential may have an expiry date, after which it is no
 longer accepted.
 
 - **A client secret** (`tcs_…`) is shown once, when you add it, and cannot be
-  read again. Treat it as a password. A secret can be tried by anyone who knows
-  the client id, and a client whose secret is guessed at too often is refused
-  for a while; a key, below, is not exposed to that, and is the better choice
-  for anything that runs unattended.
+  read again. Treat it as a password: it is sent with every token request, and
+  whoever has it can act as the client. A key, below, never leaves the system
+  that holds it, and is the better choice for anything that runs unattended.
 - **A static secret** (`tcb_…`) is for a system that can only send a fixed
   header. It is sent as `Authorization: Bearer <secret>` on every call, with no
   token request, and carries every scope the client holds. Like the client

@@ -2,6 +2,7 @@ import type { BlockedAgreement } from '../access/blocked';
 import type { ExpiringGrant } from '../access/expiry';
 import type { ExpiringItem } from '../content/expiry';
 import type { DueReview } from '../content/reviews';
+import type { FailingJob } from '../jobs/health';
 
 export type AttentionSeverity = 'danger' | 'warn';
 
@@ -14,9 +15,12 @@ export type AttentionItem =
 			slug: string;
 			href: string;
 	  }
+	| { kind: 'events-stopped'; severity: 'danger'; href: string }
 	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: string }
+	| { kind: 'job-failing'; severity: 'danger'; job: string; since: Date; href: null }
 	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string }
 	| { kind: 'content'; severity: AttentionSeverity; count: number; href: string }
+	| { kind: 'mail-undelivered'; severity: 'danger'; count: number; href: string }
 	| { kind: 'mail-off'; severity: 'warn'; href: null }
 	| {
 			kind: 'agent-pending';
@@ -31,8 +35,11 @@ export interface AttentionContext {
 	expiring: readonly ExpiringGrant[];
 	content: readonly Pick<ExpiringItem, 'itemId' | 'validity'>[];
 	reviews: readonly Pick<DueReview, 'subjectId' | 'freshness'>[];
+	eventsStopped: boolean;
 	backlog: { oldestAt: Date } | null;
 	mailOff: boolean;
+	jobs: readonly FailingJob[];
+	mail: { failed: number; retrying: number };
 	pending: readonly { id: string; clientHost: string; description: string }[];
 }
 
@@ -56,6 +63,19 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 			)
 	},
 	{
+		key: 'events-stopped',
+		run: ({ eventsStopped }) =>
+			eventsStopped
+				? [
+						{
+							kind: 'events-stopped' as const,
+							severity: 'danger' as const,
+							href: '/admin/settings/integrations'
+						}
+					]
+				: []
+	},
+	{
 		key: 'audit-sink-backlog',
 		run: ({ backlog }) =>
 			backlog
@@ -68,6 +88,17 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 						}
 					]
 				: []
+	},
+	{
+		key: 'jobs',
+		run: ({ jobs }) =>
+			jobs.map(({ name, since }) => ({
+				kind: 'job-failing' as const,
+				severity: 'danger' as const,
+				job: name,
+				since,
+				href: null
+			}))
 	},
 	{
 		key: 'content',
@@ -85,6 +116,20 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 								...content.map((item) => item.itemId),
 								...reviews.map((item) => item.subjectId)
 							]).size,
+							href: '/admin/attention'
+						}
+					]
+				: []
+	},
+	{
+		key: 'mail-undelivered',
+		run: ({ mail }) =>
+			mail.failed + mail.retrying > 0
+				? [
+						{
+							kind: 'mail-undelivered' as const,
+							severity: 'danger' as const,
+							count: mail.failed + mail.retrying,
 							href: '/admin/attention'
 						}
 					]

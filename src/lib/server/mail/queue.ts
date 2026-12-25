@@ -1,15 +1,20 @@
 import { SpanKind } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
 import { outboundEmail } from '../db/schema';
-import { mailErrorReason } from './errors';
+import { isPermanentMailError, mailErrorReason } from './errors';
 import { renderTemplate } from './templates';
 import { withSpan } from '../telemetry';
+import { payloadToSend } from './validity';
 import type { MailContext, MailPayload, MailTemplate } from './templates';
 import type { MailAdapter, MailAttachment, OutgoingMail } from './index';
 import type { StorageAdapter } from '../storage';
 import type { Db } from '../db';
 
-const MAX_ATTEMPTS = 5;
+/** Outlasts a mail server that is down over a long weekend. RFC 5321 asks for four to five days. */
+const RETRY_DAYS = 7;
+/** For mail already old when it is first tried, as after a mail server is configured: some hours. */
+const MIN_ATTEMPTS = 10;
+const MAX_BACKOFF_MINUTES = 60;
 
 export async function enqueueEmail(
 	db: Db,
@@ -38,6 +43,7 @@ interface ClaimedRow {
 	locale: string;
 	payload: MailPayload;
 	attempts: number;
+	age_minutes: number;
 }
 
 // The claim pushes each row's next attempt ahead, so a crash mid-send is not retried on the next
@@ -54,7 +60,8 @@ export async function drainOutbox(
 ): Promise<{ sent: number; failed: number }> {
 	const claimed = await db.transaction(async (tx) => {
 		const rows = (await tx.execute(sql`
-			SELECT id, "to", template, locale, payload, attempts
+			SELECT id, "to", template, locale, payload, attempts,
+			       floor(extract(epoch FROM now() - created_at) / 60)::int AS age_minutes
 			FROM outbound_email
 			WHERE status = 'pending' AND next_attempt_at <= now()
 				-- A question waits seven days for a mail server, then is withdrawn
@@ -85,10 +92,21 @@ export async function drainOutbox(
 
 	for (const row of claimed) {
 		try {
-			const rendered = renderTemplate(row.template, row.locale, row.payload, context);
+			const payload = await payloadToSend(db, { ...row, ageMinutes: row.age_minutes }, context);
+			if (typeof payload === 'string') {
+				await db.execute(sql`
+					UPDATE outbound_email
+					SET status = 'failed', payload = '{}', next_attempt_at = now(),
+					    last_error = CASE WHEN ${payload === 'withdrawn'} THEN NULL ELSE last_error END
+					WHERE id = ${row.id}::uuid AND status = 'pending'
+				`);
+				failed++;
+				continue;
+			}
+			const rendered = renderTemplate(row.template, row.locale, payload, context);
 			// Before the send, so a missing object fails the row instead of mailing without its
 			// attachment.
-			const attachments = await resolveAttachments(storage, row.payload);
+			const attachments = await resolveAttachments(storage, payload);
 
 			const { providerId } = await withSpan(
 				'mail send',
@@ -98,7 +116,7 @@ export async function drainOutbox(
 					mailer.send({
 						to: row.to,
 						from,
-						replyTo: typeof row.payload.replyTo === 'string' ? row.payload.replyTo : undefined,
+						replyTo: typeof payload.replyTo === 'string' ? payload.replyTo : undefined,
 						subject: rendered.subject,
 						text: rendered.text,
 						attachments
@@ -115,17 +133,22 @@ export async function drainOutbox(
 			sent++;
 		} catch (cause) {
 			const attempts = Number(row.attempts) + 1;
-			const giveUp = attempts >= MAX_ATTEMPTS;
+			const giveUp =
+				isPermanentMailError(cause) ||
+				(attempts >= MIN_ATTEMPTS && row.age_minutes >= RETRY_DAYS * 24 * 60);
+			const backoff = giveUp ? 0 : Math.min(2 ** (attempts - 1), MAX_BACKOFF_MINUTES);
 			// Never the server's sentence: a bounce names the recipient, and this outlives the purge.
 			const reason = mailErrorReason(cause);
 
+			// `next_attempt_at` of a failed mail is when it failed. A purge may have settled the row
+			// meanwhile.
 			await db.execute(sql`
 				UPDATE outbound_email
 				SET status = ${giveUp ? 'failed' : 'pending'},
 				    attempts = ${attempts},
 				    last_error = ${reason},
-				    next_attempt_at = now() + make_interval(mins => ${2 ** (attempts - 1)})
-				WHERE id = ${row.id}::uuid
+				    next_attempt_at = now() + make_interval(mins => ${backoff})
+				WHERE id = ${row.id}::uuid AND status = 'pending'
 			`);
 			failed++;
 		}

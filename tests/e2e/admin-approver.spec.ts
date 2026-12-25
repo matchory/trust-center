@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { expect, test, type Page } from './fixtures';
-import { createRule, deleteRule } from '../../src/lib/server/access/rules';
+import { createRule, deleteRule, getRule } from '../../src/lib/server/access/rules';
 import { createGroup } from '../../src/lib/server/access/groups';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { accessGroup, requester } from '../../src/lib/server/db/schema';
@@ -57,7 +57,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
 	try {
-		await deleteRule(db, ruleId, BY);
+		await deleteRule(db, ruleId, (await getRule(db, ruleId))!.version, BY);
 		await db.delete(accessGroup).where(eq(accessGroup.id, groupId));
 		await seeded.cleanUp(db);
 		await db.delete(requester).where(eq(requester.id, requesterId));

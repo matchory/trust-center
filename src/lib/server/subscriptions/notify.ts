@@ -1,12 +1,15 @@
-import { sql } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { localizePath, pickTranslation } from '../../i18n/locale';
 import { managePath, subscriptionLocale } from './index';
-import { outboundEmail, subscriptionManageToken } from '../db/schema';
+import { outboundEmail, subscription, subscriptionManageToken, updatePost } from '../db/schema';
+import { defineSetting } from '../settings';
 import type { Db } from '../db';
 import type { MailNoticeItem, MailTemplate } from '../mail/templates';
 
 export interface NoticePost {
+	id: string;
 	slug: string;
 	publishedAt: Date;
 	translations: readonly { locale: string; title: string; body: string }[];
@@ -23,6 +26,8 @@ export interface NoticeSubscription {
 export interface NoticePlan {
 	subscriptionId: string;
 	cursor: Date;
+	/** Posts with no text this subscriber can read. */
+	unreadable: readonly NoticePost[];
 	mail: {
 		to: string;
 		locale: string;
@@ -47,6 +52,7 @@ export function planNotices(
 		const locale = subscriptionLocale(item.locale, options.enabledLocales, options.defaultLocale);
 
 		const items: MailNoticeItem[] = [];
+		const unreadable: NoticePost[] = [];
 		let cursor = item.posts[0]!.publishedAt;
 
 		for (const post of item.posts) {
@@ -62,7 +68,10 @@ export function planNotices(
 				locale,
 				options.defaultLocale
 			);
-			if (!title || !body) continue;
+			if (!title || !body) {
+				unreadable.push(post);
+				continue;
+			}
 
 			items.push({
 				title: title.value,
@@ -75,6 +84,7 @@ export function planNotices(
 		plans.push({
 			subscriptionId: item.id,
 			cursor,
+			unreadable,
 			mail:
 				items.length === 0
 					? null
@@ -92,8 +102,97 @@ export function planNotices(
 	return plans;
 }
 
+/**
+ * Who has yet to hear of a post that had no text for them on its date: their cursor is past it. Void
+ * once the post's date changes, as the cursor then decides again.
+ */
+const awaitingText = defineSetting(
+	'subscriptions.awaiting_text',
+	z.array(
+		z.object({
+			postId: z.string(),
+			publishedAt: z.string(),
+			subscriptionIds: z.array(z.string())
+		})
+	),
+	[]
+);
+type AwaitingText = Awaited<ReturnType<(typeof awaitingText)['get']>>;
+
+async function stillAwaited(db: Db, stored: AwaitingText): Promise<AwaitingText> {
+	if (stored.length === 0) return [];
+	const [posts, subscriptions] = await Promise.all([
+		db
+			.select({ id: updatePost.id, publishedAt: updatePost.publishedAt })
+			.from(updatePost)
+			.where(
+				inArray(
+					updatePost.id,
+					stored.map((entry) => entry.postId)
+				)
+			),
+		db
+			.select({ id: subscription.id })
+			.from(subscription)
+			.where(inArray(subscription.id, [...new Set(stored.flatMap((row) => row.subscriptionIds))]))
+	]);
+	const dates = new Map(posts.map((post) => [post.id, post.publishedAt?.toISOString()]));
+	const live = new Set(subscriptions.map((row) => row.id));
+
+	return stored
+		.filter((entry) => dates.get(entry.postId) === entry.publishedAt)
+		.map((entry) => ({
+			...entry,
+			subscriptionIds: entry.subscriptionIds.filter((id) => live.has(id))
+		}))
+		.filter((entry) => entry.subscriptionIds.length > 0);
+}
+
+/** What is still owed after `plans` are carried out. */
+function owedAfter(
+	owed: AwaitingText,
+	plans: readonly NoticePlan[],
+	mailed: ReadonlySet<string>
+): AwaitingText {
+	const byPost = new Map(
+		owed.map((entry) => [
+			entry.postId,
+			{
+				...entry,
+				subscriptionIds: entry.subscriptionIds.filter((id) => !mailed.has(`${id}:${entry.postId}`))
+			}
+		])
+	);
+	for (const plan of plans) {
+		for (const post of plan.unreadable) {
+			const entry = byPost.get(post.id) ?? {
+				postId: post.id,
+				publishedAt: post.publishedAt.toISOString(),
+				subscriptionIds: []
+			};
+			byPost.set(post.id, {
+				...entry,
+				subscriptionIds: [...new Set([...entry.subscriptionIds, plan.subscriptionId])]
+			});
+		}
+	}
+	return [...byPost.values()].filter((entry) => entry.subscriptionIds.length > 0);
+}
+
 /** Bounded, because `runJob` holds its advisory lock for the whole run. */
 const DEFAULT_LIMIT = 500;
+
+interface NoticeRow {
+	subscription_id: string;
+	email: string;
+	locale: string;
+	post_id: string;
+	slug: string;
+	published_at: Date;
+	translation_locale: string | null;
+	title: string | null;
+	body: string | null;
+}
 
 type MutablePost = Omit<NoticePost, 'translations'> & {
 	translations: { locale: string; title: string; body: string }[];
@@ -111,7 +210,7 @@ export async function notifySubscribers(
 ): Promise<{ queued: number; advanced: number }> {
 	const limit = options.limit ?? DEFAULT_LIMIT;
 
-	const rows = (await db.execute(sql`
+	const due = (await db.execute(sql`
 		WITH due AS (
 			SELECT s.id, s.email, s.locale, s.last_notified_at
 			FROM subscription s
@@ -145,19 +244,59 @@ export async function notifySubscribers(
 		 AND p.published_at <= now()
 		LEFT JOIN update_post_translation tr ON tr.post_id = p.id
 		ORDER BY due.id, p.published_at ASC
-	`)) as unknown as {
-		subscription_id: string;
-		email: string;
-		locale: string;
-		post_id: string;
-		slug: string;
-		published_at: Date;
-		translation_locale: string | null;
-		title: string | null;
-		body: string | null;
-	}[];
+	`)) as unknown as NoticeRow[];
 
-	if (rows.length === 0) return { queued: 0, advanced: 0 };
+	const stored = await awaitingText.get(db);
+	const owed = await stillAwaited(db, stored);
+	const pairs = owed.flatMap((entry) =>
+		entry.subscriptionIds.map((id) => ({ subscriptionId: id, postId: entry.postId }))
+	);
+	const nowReadable =
+		pairs.length === 0
+			? []
+			: ((await db.execute(sql`
+		WITH awaited AS (
+			SELECT *
+			FROM unnest(
+				${sql.param(pairs.map((pair) => pair.subscriptionId))}::uuid[],
+				${sql.param(pairs.map((pair) => pair.postId))}::uuid[]
+			) AS a(subscription_id, post_id)
+		), readable AS (
+			SELECT s.id, s.email, s.locale, p.id AS post_id, p.slug, p.published_at
+			FROM awaited a
+			JOIN subscription s ON s.id = a.subscription_id
+			JOIN update_post p ON p.id = a.post_id
+			JOIN subscription_topic t ON t.subscription_id = s.id AND t.topic = p.kind
+			WHERE EXISTS (
+				SELECT 1 FROM update_post_translation tr
+				WHERE tr.post_id = p.id
+				  AND (
+					tr.locale = ${options.defaultLocale}
+					OR (tr.locale = s.locale AND s.locale = ANY(${sql.param([...options.enabledLocales])}::text[]))
+				  )
+			)
+			ORDER BY s.id, p.id
+			LIMIT ${limit}
+		)
+		SELECT
+			r.id              AS subscription_id,
+			r.email           AS email,
+			r.locale          AS locale,
+			r.post_id         AS post_id,
+			r.slug            AS slug,
+			r.published_at    AS published_at,
+			tr.locale         AS translation_locale,
+			tr.title          AS title,
+			tr.body           AS body
+		FROM readable r
+		JOIN update_post_translation tr ON tr.post_id = r.post_id
+	`)) as unknown as NoticeRow[]);
+	const rows = [...due, ...nowReadable];
+
+	if (rows.length === 0) {
+		if (owed.length < stored.length) await awaitingText.set(db, owed);
+		return { queued: 0, advanced: 0 };
+	}
 
 	type Building = Omit<NoticeSubscription, 'posts'> & { posts: MutablePost[] };
 	const bySubscription = new Map<string, Building>();
@@ -180,6 +319,7 @@ export async function notifySubscribers(
 		let post = byPost.get(key);
 		if (!post) {
 			post = {
+				id: row.post_id,
 				slug: row.slug,
 				publishedAt: new Date(row.published_at),
 				translations: []
@@ -202,6 +342,8 @@ export async function notifySubscribers(
 	if (plans.length === 0) return { queued: 0, advanced: 0 };
 
 	const mails = plans.filter((plan) => plan.mail !== null);
+	const mailed = new Set(nowReadable.map((row) => `${row.subscription_id}:${row.post_id}`));
+	const awaited = owedAfter(owed, plans, mailed);
 
 	await db.transaction(async (tx) => {
 		if (mails.length > 0) {
@@ -221,6 +363,8 @@ export async function notifySubscribers(
 				}))
 			);
 		}
+
+		if (JSON.stringify(awaited) !== JSON.stringify(stored)) await awaitingText.set(tx, awaited);
 
 		const values = sql.join(
 			plans.map(

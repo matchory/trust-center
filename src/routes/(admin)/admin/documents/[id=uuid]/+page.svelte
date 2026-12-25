@@ -27,7 +27,7 @@
 	import Select from '#lib/components/ui/Select.svelte';
 	import Textarea from '#lib/components/ui/Textarea.svelte';
 	import { DOCUMENT_TIERS } from '#lib/content-types.ts';
-	import { formatBytes, formatDate } from '#lib/format.ts';
+	import { formatBytes, formatDay } from '#lib/format.ts';
 	import { languageName, localizePath } from '#lib/i18n/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { PORTAL_CACHE_SECONDS } from '#lib/portal/cache.ts';
@@ -209,7 +209,7 @@
 					<span class="text-ink-muted">{fileMeta(file)}</span>
 					{#if file.validUntil}
 						<span class="text-ink-muted">
-							{m.documents_valid_until({ date: formatDate(file.validUntil, data.locale) })}
+							{m.documents_valid_until({ date: formatDay(file.validUntil, data.locale) })}
 						</span>
 					{/if}
 					{#if file.isCurrent}<Badge tone="ok">{m.documents_status_current()}</Badge>{/if}

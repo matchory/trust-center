@@ -617,6 +617,16 @@ describe.each(CASES)('review of $type: $name', (c) => {
 		});
 		expect(result.outcome).toBe('confirmed');
 		expect(await c.read(item.id)).toEqual(c.changed);
+		const events = await db
+			.select({ meta: schema.auditEvent.meta })
+			.from(schema.auditEvent)
+			.where(eq(schema.auditEvent.actorGrantId, pending!.grantId));
+		const confirmation = {
+			confirmedVia: 'console',
+			confirmedBy: staffId,
+			pendingActionId: refusal.pendingActionId
+		};
+		expect(events).toEqual([{ meta: expect.objectContaining(confirmation) }]);
 	});
 
 	it('a confirmation after another edit fails as stale', async () => {

@@ -6,6 +6,7 @@
 		value,
 		checked = false,
 		title,
+		lang = null,
 		description,
 		compact = false,
 		'data-testid': testid,
@@ -16,6 +17,8 @@
 		value: string;
 		checked?: boolean;
 		title: string;
+		/** The language of the title and the description where it is not the page's. */
+		lang?: string | null;
 		description?: string;
 		compact?: boolean;
 		'data-testid'?: string;
@@ -38,7 +41,7 @@
 		aria-describedby={describedBy}
 		class="mt-[3px] size-[18px] accent-accent"
 	/>
-	<span class="grid min-w-0 flex-1">
+	<span class="grid min-w-0 flex-1" lang={lang ?? undefined}>
 		<span class="font-medium wrap-anywhere">{title}</span>
 		{#if description}<span
 				class="p-small text-ink-muted wrap-anywhere {compact ? 'line-clamp-1' : ''}"

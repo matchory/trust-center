@@ -29,7 +29,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			name: principal.name,
 			description: principal.description,
 			scopes: principal.scopes.filter(isScope),
-			labelIds: principal.labelIds
+			labelIds: principal.labelIds,
+			updatedAt: principal.updatedAt
 		}
 	};
 };
@@ -43,8 +44,13 @@ export const actions: Actions = {
 		const parsed = readPrincipalForm(form);
 		if (!parsed.success) return invalidFail(parsed.error, 'name');
 
+		const stale = () =>
+			fail<AdminActionFailure>(409, { field: 'expectedUpdatedAt', message: 'stale' });
+		const expectedUpdatedAt = String(form.get('expectedUpdatedAt') ?? '');
+		// `updatePrincipal` checks the version again under its lock; at that version these scopes hold.
 		const current = await getPrincipal(db, params.id);
 		if (!current) error(404);
+		if (current.updatedAt.toISOString() !== expectedUpdatedAt) return stale();
 
 		if (
 			addsStrongScope(current.scopes.filter(isScope), parsed.data.scopes) &&
@@ -53,12 +59,14 @@ export const actions: Actions = {
 			return fail<AdminActionFailure>(400, { field: 'scopes', message: 'strong_unconfirmed' });
 		}
 
-		const updated = await updatePrincipal(db, {
+		const outcome = await updatePrincipal(db, {
 			id: params.id,
+			expectedUpdatedAt,
 			...parsed.data,
 			byStaffId: staff.id
 		});
-		if (!updated) error(404);
+		if (outcome === 'missing') error(404);
+		if (outcome === 'stale') return stale();
 
 		redirect(303, localizePath(`/admin/api-clients/${params.id}`, locals.locale));
 	}

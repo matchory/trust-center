@@ -9,9 +9,11 @@ import {
 	auditEvent,
 	document,
 	documentCategory,
+	outboundEmail,
 	requester,
 	staffUser
 } from '../../src/lib/server/db/schema';
+import { listUndelivered } from '../../src/lib/server/mail/undelivered';
 import { purgeRequester } from '../../src/lib/server/purge';
 import type { StorageAdapter } from '../../src/lib/server/storage';
 import { useTestConfig } from '../helpers/config';
@@ -116,6 +118,21 @@ async function untilBlocked(count: number): Promise<void> {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
 }
+
+it('a decision withdraws a question that kept failing, and nothing calls that a lost mail', async () => {
+	const { requestId } = await pending();
+	const question = sql`${outboundEmail.payload}->>'requestId' = ${requestId}`;
+	const [mail] = await db
+		.update(outboundEmail)
+		.set({ attempts: 7, lastError: 'timeout' })
+		.where(question)
+		.returning({ id: outboundEmail.id });
+	expect((await listUndelivered(db)).map((row) => row.id)).toContain(mail!.id);
+
+	await decide(requestId, 'deny');
+
+	expect((await listUndelivered(db)).map((row) => row.id)).not.toContain(mail!.id);
+});
 
 describe('two decisions on one request at once', () => {
 	it.each([

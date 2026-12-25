@@ -17,6 +17,7 @@ const config = vi.hoisted(() => ({
 }));
 const createScimSecret = vi.hoisted(() => vi.fn());
 const revokeScimSecret = vi.hoisted(() => vi.fn());
+const endColleagueAccess = vi.hoisted(() => vi.fn(async () => true));
 const listScimSecrets = vi.hoisted(() => vi.fn(async (): Promise<unknown[]> => []));
 
 vi.mock('../../src/lib/server/config/index.ts', () => ({ getConfig: () => config }));
@@ -25,6 +26,11 @@ vi.mock('../../src/lib/server/scim/secret.ts', () => ({
 	createScimSecret,
 	listScimSecrets,
 	revokeScimSecret
+}));
+
+vi.mock('../../src/lib/server/auth/signed-in.ts', () => ({
+	endColleagueAccess,
+	listSignedIn: async () => []
 }));
 
 vi.mock('../../src/lib/server/scim/roles', () => ({ scimDecides: async () => false }));
@@ -80,6 +86,28 @@ describe('the sign-in page', () => {
 			revoked: true
 		});
 		expect(revokeScimSecret).toHaveBeenCalledWith({}, { id, staffId: 'staff-1' });
+	});
+
+	it.each([
+		['7d9f3c0e-5b1a-4c52-9f0e-2f6f0a3f1b11', 'their own', 0],
+		['7d9f3c0e-5b1a-4c52-9f0e-2f6f0a3f1b12', 'a colleague’s', 1],
+		['nobody', 'no', 0]
+	])('with the id %s ends %s access', async (id, _whose, calls) => {
+		endColleagueAccess.mockClear();
+		const own = { staff: { id: '7d9f3c0e-5b1a-4c52-9f0e-2f6f0a3f1b11', role: 'admin' } };
+		const request = new Request('https://trust.example.com/', {
+			method: 'POST',
+			body: new URLSearchParams({ id })
+		});
+
+		const result = await actions.endAccess!({
+			locals: own,
+			request,
+			getClientAddress: () => '203.0.113.4'
+		} as never);
+
+		expect(endColleagueAccess).toHaveBeenCalledTimes(calls);
+		expect(result).toMatchObject(calls === 1 ? { ended: true } : { status: 400 });
 	});
 
 	it('never puts the client secret in what it hands the page', async () => {

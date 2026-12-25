@@ -30,7 +30,7 @@ function row(overrides: Partial<AuditRowText> = {}): AuditRowText {
 
 describe('serializeBatch', () => {
 	it('version 2 added actor_grant_id and actor_client_host, and they are still carried', () => {
-		expect(SERIALIZATION_VERSION).toBe(3);
+		expect(SERIALIZATION_VERSION).toBe(4);
 		const { body } = serializeBatch([
 			row({
 				actor_grant_id: '00000000-0000-4000-8000-0000000000aa',
@@ -109,8 +109,8 @@ describe('buildManifest', () => {
 		const manifest = buildManifest({
 			id: 'batch-1',
 			createdAt: '2026-09-04T12:00:00.000000Z',
-			prevCursor: { xmin: 10n, seq: 5n },
-			cursor: { xmin: 20n, seq: 9n },
+			prevCursor: { xid: 10n, seq: 5n },
+			cursor: { xid: 20n, seq: 9n },
 			rowCount: 2,
 			minSeq: 5n,
 			maxSeq: 9n,
@@ -119,8 +119,8 @@ describe('buildManifest', () => {
 		});
 
 		expect(manifest.version).toBe(SERIALIZATION_VERSION);
-		expect(manifest.cursor).toEqual({ xmin: '20', seq: '9' });
-		expect(manifest.prev_cursor).toEqual({ xmin: '10', seq: '5' });
+		expect(manifest.cursor).toEqual({ xid: '20', seq: '9' });
+		expect(manifest.prev_cursor).toEqual({ xid: '10', seq: '5' });
 		expect(manifest.digest_algorithm).toBe('sha256');
 		expect(JSON.parse(JSON.stringify(manifest))).toEqual(manifest);
 	});

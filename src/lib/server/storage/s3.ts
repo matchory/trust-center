@@ -7,7 +7,7 @@ import {
 	type ListedObject,
 	type StorageAdapter,
 	type StoredObject
-} from './index';
+} from './adapter';
 import { assertKey, isStorageKey } from './local';
 
 const TIMEOUT_MS = 30_000;

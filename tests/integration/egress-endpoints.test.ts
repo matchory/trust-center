@@ -8,7 +8,7 @@ import {
 	eventEndpointFilter,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { currentHorizon } from '../../src/lib/server/audit';
+import { streamHead } from '../../src/lib/server/audit/stream';
 import { parseAllowList } from '../../src/lib/server/egress/destination';
 import {
 	bumpSecretVersion,
@@ -106,17 +106,22 @@ describe('createEndpoint', () => {
 		expect(JSON.stringify(event?.meta)).not.toContain('hooks.example.test');
 	});
 
-	it('starts the cursor at the current horizon rather than at zero', async () => {
-		const before = await currentHorizon(db);
+	it('starts the cursor at the newest event rather than at zero', async () => {
+		const before = await streamHead(db);
 		const id = await createEndpoint(db, VALID, actor);
 
 		const [row] = await db
-			.select({ xmin: eventEndpoint.cursorXmin, seq: eventEndpoint.cursorSeq })
+			.select({ xid: eventEndpoint.cursorXid, seq: eventEndpoint.cursorSeq })
 			.from(eventEndpoint)
 			.where(eq(eventEndpoint.id, id));
 
-		expect(row?.xmin).toBeGreaterThanOrEqual(before);
-		expect(row?.seq).toBe(0n);
+		expect(before.xid).toBeGreaterThan(0n);
+		expect(row?.xid).toBeGreaterThanOrEqual(before.xid);
+		expect(
+			await db.execute(
+				sql`SELECT 1 FROM audit_event_xid WHERE xid = ${row!.xid} AND seq = ${row!.seq}`
+			)
+		).toHaveLength(1);
 	});
 
 	it('refuses an invalid URL, an unsupported format and a malformed pattern', async () => {
@@ -179,14 +184,14 @@ describe('setEndpointEnabled', () => {
 		await db.execute(eventDeliveryFixture(id));
 		await setEndpointEnabled(db, id, { enabled: false, reason: 'paused' }, actor);
 
-		const beforeXmin = await currentHorizon(db);
+		const before = await streamHead(db);
 		await setEndpointEnabled(db, id, { enabled: true, skipBacklog: true }, actor);
 
 		const [row] = await db
-			.select({ xmin: eventEndpoint.cursorXmin })
+			.select({ xid: eventEndpoint.cursorXid })
 			.from(eventEndpoint)
 			.where(eq(eventEndpoint.id, id));
-		expect(row?.xmin).toBeGreaterThanOrEqual(beforeXmin);
+		expect(row?.xid).toBeGreaterThanOrEqual(before.xid);
 
 		const rows = await db
 			.select({ status: eventDelivery.status })

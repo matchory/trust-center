@@ -15,7 +15,7 @@ export interface Attestation {
 	at: string;
 	event_count: string;
 	max_seq: string;
-	cursor: { xmin: string; seq: string };
+	cursor: { xid: string; seq: string };
 	last_batch_id: string | null;
 	batches_since: number;
 }
