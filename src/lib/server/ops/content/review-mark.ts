@@ -59,7 +59,7 @@ export function markReviewedOperation<T extends Versioned, O extends z.ZodType>(
 				subjectId: input.id,
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { name, ...ctx.confirmation }
+				meta: { name }
 			});
 			return spec.shape(ctx, input.id);
 		}

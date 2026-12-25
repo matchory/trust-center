@@ -50,19 +50,13 @@ export async function sweepStorage(
 
 	if (unnamed.length === 0) return 0;
 	if (named === 0 || unnamed.length > maxUnnamed) {
-		console.error(
-			JSON.stringify({
-				level: 'error',
-				job: 'storage:sweep',
-				message:
-					named === 0
-						? 'the database names none of the stored files; deleted nothing'
-						: `more than ${maxUnnamed} stored files are named by no row; deleted nothing`,
-				named,
-				unnamed: unnamed.length
-			})
+		throw new Error(
+			`${
+				named === 0
+					? 'the database names none of the stored files'
+					: `more than ${maxUnnamed} stored files are named by no row`
+			}; deleted nothing (${named} named, ${unnamed.length} unnamed)`
 		);
-		return 0;
 	}
 
 	let deleted = 0;

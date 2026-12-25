@@ -22,7 +22,7 @@ declare global {
 				id: string;
 				email: string;
 				name: string;
-				role: import('$lib/server/auth/roles').StaffRole;
+				role: import('#lib/server/auth/roles.ts').StaffRole;
 			} | null;
 			requester: { id: string; email: string; name: string; company: string } | null;
 		}

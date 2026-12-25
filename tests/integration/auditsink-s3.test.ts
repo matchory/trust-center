@@ -52,8 +52,8 @@ function batch(rows: readonly AuditRowText[] = [row()]): SinkBatch {
 		manifest: buildManifest({
 			id,
 			createdAt: CREATED_AT,
-			prevCursor: { xmin: 1n, seq: 1n },
-			cursor: { xmin: 2n, seq: 42n },
+			prevCursor: { xid: 1n, seq: 1n },
+			cursor: { xid: 2n, seq: 42n },
 			rowCount: rows.length,
 			minSeq: 42n,
 			maxSeq: 42n,
@@ -96,7 +96,7 @@ describe('the S3 adapter against MinIO', () => {
 
 		const keys = objectKeys(sink.id, new Date(CREATED_AT));
 		const manifest = await (await reader().fetch(objectUrl(keys.manifest))).json();
-		expect(manifest).toMatchObject({ batch_id: sink.id, digest: sink.digest, version: 3 });
+		expect(manifest).toMatchObject({ batch_id: sink.id, digest: sink.digest, version: 4 });
 	});
 
 	it('re-PUTs the same key on retry without error, adding a version', async () => {
@@ -131,7 +131,7 @@ describe('the S3 adapter against MinIO', () => {
 			at,
 			event_count: '10',
 			max_seq: '10',
-			cursor: { xmin: '5', seq: '10' },
+			cursor: { xid: '5', seq: '10' },
 			last_batch_id: null,
 			batches_since: 2
 		});

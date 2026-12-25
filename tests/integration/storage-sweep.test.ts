@@ -160,7 +160,7 @@ describe('sweepStorage', () => {
 	it('deletes nothing when the database names none of the old objects', async () => {
 		const kept = [await object(2 * DAY), await object(2 * DAY)];
 
-		expect(await sweepStorage(db, storage)).toBe(0);
+		await expect(sweepStorage(db, storage)).rejects.toThrow('names none of the stored files');
 		for (const key of kept) expect(await storage.stat(key)).not.toBeNull();
 	});
 
@@ -170,7 +170,7 @@ describe('sweepStorage', () => {
 		const kept = [await object(2 * DAY), await object(2 * DAY), await object(2 * DAY)];
 		const before = await sweepEvents();
 
-		expect(await sweepStorage(db, storage, { maxUnnamed: 2 })).toBe(0);
+		await expect(sweepStorage(db, storage, { maxUnnamed: 2 })).rejects.toThrow('more than 2');
 		for (const key of kept) expect(await storage.stat(key)).not.toBeNull();
 		expect(await sweepEvents()).toBe(before);
 

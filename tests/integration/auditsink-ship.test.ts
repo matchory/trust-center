@@ -11,7 +11,13 @@ import { buildBatch } from '../../src/lib/server/auditsink/reader';
 import { claimShipments, rebuildBatch, shipClaimed } from '../../src/lib/server/auditsink/ship';
 import { buildManifest } from '../../src/lib/server/auditsink/serialize';
 import { createDb } from '../../src/lib/server/db';
-import { auditBatch, auditBatchShipment, setting, staffUser } from '../../src/lib/server/db/schema';
+import {
+	auditBatch,
+	auditBatchShipment,
+	auditEvent,
+	setting,
+	staffUser
+} from '../../src/lib/server/db/schema';
 import { purgeRequester } from '../../src/lib/server/purge';
 import {
 	alwaysFails,
@@ -23,7 +29,7 @@ import {
 	seedRequesterWithAuditEvent
 } from '../helpers/auditsink';
 import { awaitHorizon, holdHorizon } from '../helpers/horizon';
-import type { AuditSinkAdapter } from '../../src/lib/server/auditsink/port';
+import type { AuditSinkAdapter, SinkBatch } from '../../src/lib/server/auditsink/port';
 import type { Db } from '../../src/lib/server/db';
 
 let db: Db;
@@ -60,8 +66,15 @@ beforeEach(async () => {
 	await db.execute(sql`ALTER TABLE audit_batch ENABLE TRIGGER USER`);
 
 	// The mark outlives a case, and one below needs it absent.
-	await db.execute(sql`DELETE FROM setting WHERE key = 'auditsink.attested_at'`);
+	await db.execute(sql`DELETE FROM setting WHERE key = 'auditsink.attested_at.s3'`);
 });
+
+const linesOf = (batch: SinkBatch): Record<string, unknown>[] =>
+	new TextDecoder()
+		.decode(batch.body)
+		.split('\n')
+		.filter(Boolean)
+		.map((line) => JSON.parse(line));
 
 describe('claimShipments', () => {
 	it('creates a row for every configured sink over every unshipped batch', async () => {
@@ -183,8 +196,8 @@ describe('shipClaimed', () => {
 					manifest: buildManifest({
 						id: healthy.id,
 						createdAt: new Date().toISOString(),
-						prevCursor: { xmin: 0n, seq: 0n },
-						cursor: { xmin: 1n, seq: 1n },
+						prevCursor: { xid: 0n, seq: 0n },
+						cursor: { xid: 1n, seq: 1n },
 						rowCount: 0,
 						minSeq: 0n,
 						maxSeq: 0n,
@@ -282,13 +295,13 @@ describe('rebuildBatch', () => {
 		}
 	});
 
-	it('drops a purged row from the range, so the manifest disagrees on row_count', async () => {
-		// The purge's UPDATE bumps the row's xmin above the cursor, so it leaves the batch's range.
+	it('keeps a purged row in its range, cleared, and ships it again after what was cut before', async () => {
 		await seedCursorAtHorizon(db);
 		const { requesterId } = await seedRequesterWithAuditEvent(db);
 		await awaitHorizon(db);
 		const batch = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
-		expect(batch!.manifest.row_count).toBe(1);
+		const [original] = linesOf(batch!);
+		expect(original).toMatchObject({ action: 'test.auditsink', actor_id: requesterId });
 
 		await purgeRequester(db, {
 			requesterId,
@@ -298,8 +311,31 @@ describe('rebuildBatch', () => {
 		});
 
 		const rebuilt = await rebuildBatch(db, batch!.id);
-		expect(rebuilt.manifest.row_count).toBe(0);
+		expect(linesOf(rebuilt)).toEqual([{ ...original, actor_id: null }]);
 		expect(rebuilt.digest).not.toBe(batch!.digest);
+
+		await awaitHorizon(db);
+		const next = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
+		expect(linesOf(next!)[0]).toEqual({ ...original, actor_id: null });
+		expect(linesOf(next!).map((line) => line.action)).toEqual([
+			'test.auditsink',
+			'requester.purged'
+		]);
+	});
+
+	it('ships an event again only when a personal column was cleared', async () => {
+		await seedCursorAtHorizon(db);
+		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.untouched' });
+		await awaitHorizon(db);
+		await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
+
+		await db
+			.update(auditEvent)
+			.set({ ip: null, ua: null })
+			.where(eq(auditEvent.action, 'test.untouched'));
+
+		await awaitHorizon(db);
+		expect(await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 })).toBeNull();
 	});
 });
 
@@ -308,7 +344,7 @@ describe('attestation', () => {
 		await seedCursorAtHorizon(db);
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.attest' });
 
-		const attestation = await buildAttestation(db);
+		const attestation = await buildAttestation(db, 's3');
 
 		const [row] = (await db.execute(
 			sql`SELECT count(*)::text AS c, coalesce(max(seq), 0)::text AS m FROM audit_event`
@@ -317,7 +353,7 @@ describe('attestation', () => {
 		const [head] = await db
 			.select({ id: auditBatch.id, seq: auditBatch.cursorSeq })
 			.from(auditBatch)
-			.orderBy(desc(auditBatch.cursorXmin), desc(auditBatch.cursorSeq))
+			.orderBy(desc(auditBatch.cursorXid), desc(auditBatch.cursorSeq))
 			.limit(1);
 
 		expect(attestation.event_count).toBe(row!.c);
@@ -333,41 +369,41 @@ describe('attestation', () => {
 		await insertBatch(db);
 		const last = await insertBatch(db);
 
-		const attestation = await buildAttestation(db);
+		const attestation = await buildAttestation(db, 's3');
 
 		expect(attestation.last_batch_id).toBe(last.id);
 	});
 
 	it('is due when none has been written within the interval', async () => {
-		expect(await attestationDue(db, 24 * 60 * 60_000)).toBe(true);
+		expect(await attestationDue(db, 's3', 24 * 60 * 60_000)).toBe(true);
 	});
 
 	it('is not due right after marking, for an interval comfortably longer than the elapsed time', async () => {
-		await markAttested(db, new Date());
-		expect(await attestationDue(db, 24 * 60 * 60_000)).toBe(false);
+		await markAttested(db, 's3', new Date());
+		expect(await attestationDue(db, 's3', 24 * 60 * 60_000)).toBe(false);
 	});
 
 	it('stores the mark so it reads back through the same query builder attestationDue uses', async () => {
 		const at = new Date('2026-01-01T00:00:00.000Z');
-		await markAttested(db, at);
+		await markAttested(db, 's3', at);
 
 		const [row] = await db
 			.select({ value: setting.value })
 			.from(setting)
-			.where(eq(setting.key, 'auditsink.attested_at'))
+			.where(eq(setting.key, 'auditsink.attested_at.s3'))
 			.limit(1);
 
 		expect(new Date(String(row!.value)).getTime()).toBe(at.getTime());
 	});
 
 	it('updates the existing row on a second mark rather than inserting a duplicate', async () => {
-		await markAttested(db, new Date('2026-01-01T00:00:00.000Z'));
-		await markAttested(db, new Date('2026-01-02T00:00:00.000Z'));
+		await markAttested(db, 's3', new Date('2026-01-01T00:00:00.000Z'));
+		await markAttested(db, 's3', new Date('2026-01-02T00:00:00.000Z'));
 
 		const rows = await db
 			.select({ value: setting.value })
 			.from(setting)
-			.where(eq(setting.key, 'auditsink.attested_at'));
+			.where(eq(setting.key, 'auditsink.attested_at.s3'));
 
 		expect(rows).toHaveLength(1);
 		expect(new Date(String(rows[0]!.value)).getTime()).toBe(
@@ -376,8 +412,8 @@ describe('attestation', () => {
 	});
 
 	it('is due again once the interval has elapsed since the mark', async () => {
-		await markAttested(db, new Date());
+		await markAttested(db, 's3', new Date());
 		await new Promise((resolve) => setTimeout(resolve, 20));
-		expect(await attestationDue(db, 1)).toBe(true);
+		expect(await attestationDue(db, 's3', 1)).toBe(true);
 	});
 });

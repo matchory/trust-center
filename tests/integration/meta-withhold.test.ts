@@ -94,7 +94,7 @@ describe('the audit sink', () => {
 		await recordDenial(marker);
 
 		const rows = (await db.execute(sql`
-			SELECT ${sql.raw(AUDIT_SELECT)} FROM audit_event WHERE subject_id = ${marker}
+			SELECT ${sql.raw(AUDIT_SELECT)} FROM audit_event e WHERE subject_id = ${marker}
 		`)) as unknown as AuditRowText[];
 
 		const body = new TextDecoder().decode(serializeBatch(rows).body);

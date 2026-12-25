@@ -361,38 +361,51 @@ one more command before you start the app again:
 docker compose run --rm app tools/rebuild-activity-ids.js
 ```
 
-`/api/v2/activity` (§14) orders events by the number Postgres gave the
-transaction that wrote each one. Those numbers count up per database server, and
-a dump or a replicated copy keeps the old server's numbers while the new server
-counts on from its own. When the new server's count is lower, none of the
-restored events can be read in order, and every new event is numbered below
-them. The command gives every event a number that fits this server, in the
-order the events were written, and changes nothing when the numbers already
-fit, so running it when it was not needed, or twice, is harmless. It prints
+The activity API (§14), the webhooks (§12) and the audit log sink (§13) all read
+events in the order of the number Postgres gave the transaction that wrote each
+one, and remember the last number they read. Those numbers count up per database
+server, and a dump or a replicated copy keeps the old server's numbers while the
+new server counts on from its own. When the new server's count is lower, every
+new event would be numbered below what the readers have already read, and they
+would pass over it. The command makes every new event follow the stored ones and
+gives a place to the events written since the restore. The stored numbers do not
+change, so the webhooks and the sink go on exactly where they stopped: nothing is
+sent again and nothing is left out. When the numbers already fit it changes
+nothing, so running it when it was not needed, or twice, is harmless. It prints
 which of the two it did. It needs only `DATABASE_URL`; from a checkout the same
 is `pnpm db:rebuild-activity-ids`.
 
-**If you forget.** The app checks the numbers when it starts, after its
-migrations, and again when `/api/v2/activity` is first asked. While they do not
-fit, it logs an error naming this command, and the endpoint answers `503` with
-the same explanation instead of a log with the restored events missing from it.
-Everything else keeps working. Run the command and the endpoint serves again; no
-restart is needed. With `RUN_MIGRATIONS=false` there is no check at start, only
-the one on first use. A feed that answers but stops advancing is a different
-matter, usually a transaction left open elsewhere on the Postgres server (§14).
+**If you forget.** The readers stop instead of guessing. The app checks the
+numbers when it starts, after its migrations, and before every read. While they
+do not fit:
+
+- the log carries an error naming this command, at start and on every run of the
+  webhook and sink jobs;
+- the console shows it on the overview, next to **Integrations** in the
+  navigation, and on that page;
+- `/api/v2/activity` answers `503` with the same explanation;
+- no webhook is queued and no batch is cut for a new event. What was queued or
+  cut before the dump still goes out;
+- the console does not create a webhook or switch one on without its backlog,
+  as the end of the backlog is not known until the command has run.
+
+Everything else keeps working. Events written in the meantime are marked, so
+this does not pass by itself once the new server has counted far enough. Run the
+command and all three readers go on, those events included; no restart is
+needed. With `RUN_MIGRATIONS=false` there is no check at start, only the ones
+before each read. A feed that answers but stops advancing is a different matter,
+usually a transaction left open elsewhere on the Postgres server (§14).
 
 **Run it with the app stopped.** The command locks the audit log while it works.
 If the app is running and another transaction holds the log, it waits five
 seconds, then stops with `could not lock the audit log` and changes nothing:
 stop the app, or run it again. A rebuild that does run is written to the audit
 log as one `activity_ids.rebuilt` event by the system, carrying the number of
-events it renumbered.
+events the log then held.
 
 `pg_upgrade` and a physical backup (a copy of the data directory,
 `pg_basebackup`, a volume snapshot) keep the server's own count, so the numbers
-fit and the command reports nothing to rebuild. A dump taken before this version
-has no such numbers yet: the command says there is nothing to rebuild, and the
-migration that adds them derives them from the restored events when it runs.
+fit and the command reports nothing to rebuild.
 
 **Going back in time: add `--force`.** When what you restored is older than the
 database it replaces (last night's dump, a volume snapshot, point-in-time
@@ -405,11 +418,15 @@ docker compose run --rm app tools/rebuild-activity-ids.js --force
 Events written after the backup are gone, and API consumers hold cursors that
 point past the end of what was restored. Nothing in the database records that,
 and after a physical restore the numbers fit, so neither the command nor the
-check at start can see it. `--force` renumbers regardless, which is what makes
-every cursor issued so far invalid. Without it, the app refuses only the cursors
-that still lie ahead of the server's count when they are next presented; one
-presented after the count has passed it is accepted, and that consumer never
-sees the events written in between.
+checks can see it. `--force` makes every cursor issued so far invalid. Without
+it, the app refuses only the cursors that name no event; one that happens to name
+an event written since is accepted, and that consumer never sees the events
+before it.
+
+The webhooks and the sink need nothing more: their positions are in the database
+and went back with it. What they had sent after the backup was taken and is
+still in the restored log, they send again. A webhook sent again can carry a new
+delivery id; its event id is the same.
 
 **Restoring data only, into a database the app has already set up.** Dump with
 `pg_dump --data-only --disable-triggers --exclude-schema=drizzle`, load it as a
@@ -498,6 +515,17 @@ or through a pooler in session mode: a pooler in transaction mode hands the
 lock and its release to different server connections. Each job starts at a
 random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
+
+**A failing job shows in three places.** The server log has one JSON line per
+failed run, with `"level":"error"`, the job's name in `job` and the error; a
+failed database query is logged by its statement and error code, without the
+values in it. The console's overview lists, under **Needs attention**, every job
+whose last run failed and since when, and drops it after the next run that
+succeeds, whichever instance ran it. With telemetry on (§11),
+`trustcenter.job.tick` counts runs by job and `outcome`. A run counts as failed
+when any part of it did, the deliveries of `egress:deliver` and
+`auditsink:batch` that follow the locked part included; a single endpoint or
+mail that could not be delivered is not a failed run, and is retried on its own.
 
 **Mail is queued, never sent inline.** A request or a staff decision is never
 held up by, or failed by, an unreachable mail server. With `SMTP_URL` unset the
@@ -1042,9 +1070,9 @@ is cut off.
 The home page offers the public documents as one ZIP file, with a button that
 posts to `/{locale}/documents/pack`, whenever at least one of them has a file to offer
 and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
-language or, where there is none, the one in the default language. A document
-with a file in neither is left out, as it has no download on the documents page
-either. No sign-in is needed. The files are the ones the single downloads serve,
+language or, where there is none, the one in the default language, or else in
+another enabled one. The documents page offers the same file and says when it is
+in another language. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
 person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
 container holds one public archive at a time, in a slot of its own, from the
@@ -1686,9 +1714,10 @@ enabled, that is a statement about this database and not about your bucket.
 
 Audit events shipped **before** a purge are in the bucket carrying the IP
 address, user agent and actor id the purge cleared. The purge does reach the
-sink, structurally: each pseudonymized row is picked up again and re-shipped
-with those columns nulled, so the bucket ends up holding both the original and
-the corrected copy. Removing the original is a deletion in your bucket:
+sink: in the same transaction, each row it clears is placed at the end of what
+the sink reads, and is shipped again with those columns nulled, so the bucket ends up holding both the original and
+the corrected copy, the corrected one under the later cursor. Removing the
+original is a deletion in your bucket:
 
 - **Under governance mode** you can perform it, with a principal holding
   `s3:BypassGovernanceRetention`. You will need the object's version id — a
@@ -1789,13 +1818,18 @@ count and the digest of the bytes actually written, so a batch rebuilt after an
 erasure describes itself honestly rather than claiming the contents it would
 have had.
 
-The manifest's `version` is the format of the lines.
+The manifest's `version` is the format of the lines and of the manifest. Its
+`cursor` and `prev_cursor` are positions in the log, each a pair of `xid` and
+`seq`: a batch holds what lies after `prev_cursor`, up to and including `cursor`.
 
 ### The attestation, and why coverage is a comparison
 
-Every `AUDIT_SINK_ATTEST_INTERVAL` hours the sink writes an attestation object:
-the total number of audit events, the highest sequence number, the reader's
-cursor, and how many batches have been shipped since the last one.
+Every `AUDIT_SINK_ATTEST_INTERVAL` hours each sink is sent an attestation: the
+total number of audit events, the highest sequence number, the reader's cursor,
+and how many batches have been cut since the last one that sink took. One that
+does not arrive is tried again a minute later, then at growing intervals of up
+to an hour, and **Settings → Integrations** shows, per sink, when the last one
+arrived.
 
 It exists because the sink writes no audit events of its own — recording a
 shipment would create an event that needs shipping, which would create an event.
@@ -1846,20 +1880,17 @@ informational.
 
 ### After restoring a database backup
 
-`pg_restore`, a `\copy` migration and a logical-replication upgrade all rewrite
-the internal transaction ids the reader's cursor is built on. The reader detects
-this and **stops, loudly, rather than guessing** — it will not silently re-ship
-your entire history into storage nothing can delete, and it will not silently
-skip everything either.
+Run the command in *After a restore, or a move to another database server* (§6),
+with `--force` if the backup is older than the database it replaces. The sink's
+position is part of the database. If the restored database does not fit its new
+server, the sink **stops and says so** until the command has run: it neither
+ships your entire history again into storage nothing can delete, nor passes over
+events. Afterwards it goes on with the first event no batch describes.
 
-Re-seed the cursor after such a restore: insert a zero-row batch whose cursor is
-the restored cluster's current position. Until you do, the sink ships nothing
-and the admin panel's oldest-pending age grows, which is the intended behaviour
-— a loud stop is the point.
-
-The inbound API needs its own step after the same operations, and its consumers
-need to start over: see *After a restore, or a move to another database server*
-in §6.
+Batches cut after the backup was taken stay in the bucket. The restored database
+does not know them, so it cuts new ones over the same events, and cursors at or
+above the restored position can repeat. `created_at` in the manifest tells the two
+apart.
 
 ### When a shipment fails
 
@@ -2047,8 +2078,8 @@ recorded events are above the last batched sequence — with no batch cut, it sa
 the whole log is outstanding rather than counting it.
 
 A digest mismatch is **expected** after an erasure — a purge, an unsubscribe, or
-the sweep of an unconfirmed request or subscription — and is not an alarm:
-the batch was rebuilt without the erased rows, so its bytes no longer match the
+the sweep of an unconfirmed request or subscription — and is not an alarm: the
+batch was rebuilt with the erased columns empty, so its bytes no longer match the
 digest recorded when it was cut.
 
 If the oldest waiting batch is more than six hours old, a marker appears next to
@@ -2096,7 +2127,8 @@ Then add a credential on the client's page. Most SIEMs and CRMs can only send a
 fixed header: give them a **static secret** (`tcb_…`), sent as
 `Authorization: Bearer <secret>` on every call. A system that supports OAuth
 client credentials should use a client secret or a key instead (§16), which
-needs `API_ENABLED` or `MCP_ENABLED` for the token endpoint. A secret is shown
+needs `API_ENABLED`: without it the token endpoint issues no client credentials
+token, whether or not `MCP_ENABLED` is set. A secret is shown
 **once** and stored as a digest; a lost one is replaced, never recovered.
 Revoking one, or disabling the client, takes effect on its next call.
 
@@ -2812,7 +2844,9 @@ library and report gaps, and no other tool is offered to it.
   version gets `conflict`, not a queued request, and reads the record again
   before asking.
 - **A translation is removed on purpose, never by emptying it.** A language
-  left out of a call is unchanged. One that has a translation and is sent with
+  left out of a call is unchanged. So is one sent with the text it already has:
+  nothing is recorded, no date moves, and under review nothing waits. An
+  optional text left out keeps its value, and one sent empty is removed. One that has a translation and is sent with
   its required texts empty is refused (reason `not_removable`), for agents,
   API clients and the console alike. Removing one is a call of its own,
   `<type>.delete_translation` with the language, and a button on the language's
@@ -2997,10 +3031,9 @@ other's keep working. A credential may have an expiry date, after which it is no
 longer accepted.
 
 - **A client secret** (`tcs_…`) is shown once, when you add it, and cannot be
-  read again. Treat it as a password. A secret can be tried by anyone who knows
-  the client id, and a client whose secret is guessed at too often is refused
-  for a while; a key, below, is not exposed to that, and is the better choice
-  for anything that runs unattended.
+  read again. Treat it as a password: it is sent with every token request, and
+  whoever has it can act as the client. A key, below, never leaves the system
+  that holds it, and is the better choice for anything that runs unattended.
 - **A static secret** (`tcb_…`) is for a system that can only send a fixed
   header. It is sent as `Authorization: Bearer <secret>` on every call, with no
   token request, and carries every scope the client holds. Like the client

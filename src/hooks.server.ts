@@ -3,7 +3,6 @@ import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { SpanKind } from '@opentelemetry/api';
 import { sql } from 'drizzle-orm';
-import { DrizzleQueryError } from 'drizzle-orm/errors';
 
 import {
 	SESSION_COOKIE,
@@ -15,6 +14,7 @@ import { contributorMayReach } from '#lib/server/auth/contributor-routes.ts';
 import { isStaffRole } from '#lib/server/auth/roles.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { closeDb, getDb } from '#lib/server/db/instance.ts';
+import { unknownFault } from '#lib/server/fault.ts';
 import { agentRefused } from '#lib/server/http/agent-surface.ts';
 import { agentCorsMethods, agentPreflight, applyAgentCors } from '#lib/server/http/cors.ts';
 import { isCrossSiteFormRequest } from '#lib/server/http/csrf.ts';
@@ -86,16 +86,14 @@ export const init: ServerInit = async () => {
 			migrate(getDb(), { migrationsFolder: './drizzle' })
 		);
 
-		// Not an exit: only the activity feed depends on this. Without migrations the table may not
-		// exist.
-		const { activityIdsFit } = await import('#lib/server/rest/activity.ts');
+		// Not an exit: the portal does not depend on this. Without migrations the table may not exist.
+		const { ActivityIdsUnfit, activityIdsFit } = await import('#lib/server/audit/stream.ts');
 		if (!(await activityIdsFit(getDb()))) {
 			console.error(
 				JSON.stringify({
 					level: 'error',
 					scope: 'activity',
-					message:
-						'the activity ids do not fit this database server, which was restored from a dump or moved: /api/v2/activity answers 503 until an operator runs `docker compose run --rm app tools/rebuild-activity-ids.js` (docs/self-hosting.md §6)'
+					message: new ActivityIdsUnfit().message
 				})
 			);
 		}
@@ -386,20 +384,6 @@ export const handle: Handle = async (input) => {
 		SpanKind.SERVER
 	);
 };
-
-/** Never logs the message: drizzle's and Postgres' messages quote the values sent. */
-function unknownFault(caught: unknown): { name: string; code?: string; query?: string } {
-	if (!(caught instanceof Error)) return { name: typeof caught };
-	const code = errorCode(caught) ?? errorCode(caught.cause);
-	if (caught instanceof DrizzleQueryError)
-		return { name: 'DrizzleQueryError', code, query: caught.query };
-	return { name: caught.name, code };
-}
-
-function errorCode(value: unknown): string | undefined {
-	const code = (value as { code?: unknown } | null | undefined)?.code;
-	return typeof code === 'string' ? code : undefined;
-}
 
 // `openid-client` attaches the callback request, authorization code included, to `error.cause`.
 export const handleError: HandleServerError = ({ kind, error: caught, event }) => {

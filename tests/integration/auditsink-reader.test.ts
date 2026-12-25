@@ -56,21 +56,6 @@ describe('audit_batch is append-only and monotonic', () => {
 		).toMatch(/cursor must advance/);
 	});
 
-	it('accepts a forward re-seed after a restore', async () => {
-		await db.insert(auditBatch).values(batchRow({ prev: [0n, 0n], cursor: [10n, 5n] }));
-
-		await db
-			.insert(auditBatch)
-			.values(batchRow({ prev: [10n, 5n], cursor: [99_999n, 0n], rowCount: 0 }));
-
-		const [head] = await db
-			.select({ xmin: auditBatch.cursorXmin })
-			.from(auditBatch)
-			.orderBy(desc(auditBatch.cursorXmin), desc(auditBatch.cursorSeq))
-			.limit(1);
-		expect(head!.xmin).toBe(99_999n);
-	});
-
 	it('refuses UPDATE and DELETE', async () => {
 		const [row] = await db
 			.insert(auditBatch)
@@ -195,9 +180,9 @@ describe('buildBatch', () => {
 		const batch = await buildBatch(db, { ...options, maxAgeMs: 0 });
 
 		const [head] = await db
-			.select({ xmin: auditBatch.cursorXmin, seq: auditBatch.cursorSeq })
+			.select({ xid: auditBatch.cursorXid, seq: auditBatch.cursorSeq })
 			.from(auditBatch)
-			.orderBy(desc(auditBatch.cursorXmin), desc(auditBatch.cursorSeq))
+			.orderBy(desc(auditBatch.cursorXid), desc(auditBatch.cursorSeq))
 			.limit(1);
 
 		expect(String(head!.seq)).toBe(batch!.manifest.cursor.seq);
@@ -294,7 +279,7 @@ describe('buildBatch keyset', () => {
 	});
 
 	// A transaction's xid is assigned at its first write and its seq later, so a committed row above the
-	// horizon can hold a lower seq than one already scanned: hence a keyset on (xmin, seq).
+	// horizon can hold a lower seq than one already scanned: hence a keyset on (xid, seq).
 	it('delivers a committed row whose xid is above the horizon but whose seq is below a scanned row', async () => {
 		await seedCursorAtHorizon(db);
 		const earlySubject = crypto.randomUUID();
