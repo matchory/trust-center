@@ -1927,6 +1927,7 @@
 	"audit_sentence_action_posture_reordered": "{actor} legte fest, welche Aussagen die Startseite zeigt und in welcher Reihenfolge",
 	"audit_sentence_action_staff_login_denied": "{actor} versuchte sich anzumelden und wurde abgewiesen",
 	"audit_sentence_role_changed": "{actor} änderte die Rolle von {subject}",
+	"audit_sentence_access_ended": "{actor} meldete {subject} überall ab",
 	"audit_sentence_role_removed": "{actor} entfernte {subject} aus der letzten Gruppe, die eine Rolle gibt",
 	"audit_sentence_action_subprocessor_reordered": "{actor} änderte die Reihenfolge der Unterauftragsverarbeiter",
 	"audit_sentence_activated": "{actor} aktivierte {subject}",
@@ -1949,6 +1950,7 @@
 	"audit_sentence_credential_revoked": "{actor} widerrief einen Zugangsschlüssel von {subject}",
 	"audit_sentence_token_issued": "Für {subject} wurde ein Token ausgestellt",
 	"audit_sentence_token_revoked": "{actor} widerrief ein Token von {subject}",
+	"audit_sentence_deactivation_unmatched": "{actor} deaktivierte {subject}, das hier zu keinem Teammitglied gehört",
 	"audit_sentence_deleted": "{actor} löschte {subject}",
 	"audit_sentence_denied": "{actor} lehnte {subject} ab",
 	"audit_sentence_disabled": "{actor} deaktivierte {subject}",
@@ -2013,6 +2015,7 @@
 	"audit_sentence_unsubscribed": "{actor} bestellte {subject} ab",
 	"audit_sentence_updated": "{actor} änderte {subject}",
 	"audit_sentence_uploaded": "{actor} lud {subject} hoch",
+	"audit_sentence_withdrawn": "{actor} zog {subject} zurück",
 	"audit_subject_access_grant": "eine Freigabe",
 	"audit_subject_access_grant_erased": "die Freigabe für eine gelöschte Person",
 	"audit_subject_access_grant_named": "die Freigabe für {name}",
@@ -2069,6 +2072,8 @@
 	"audit_subject_requester": "eine anfragende Person",
 	"audit_subject_requester_named": "{name}",
 	"audit_subject_scim_secret": "ein SCIM-Secret",
+	"audit_subject_scim_user": "ein Konto",
+	"audit_subject_scim_user_named": "das Konto „{name}“",
 	"audit_subject_scim_secret_named": "das SCIM-Secret „{name}“",
 	"audit_subject_service_principal": "einen API-Client",
 	"audit_subject_service_principal_named": "den API-Client „{name}“",
@@ -2439,6 +2444,7 @@
 	"portal_access_confirmed": "Ihre E-Mail-Adresse ist bestätigt.",
 	"portal_access_download_all": "Alle herunterladen",
 	"portal_access_download_all_busy": "Das Archiv konnte nicht erstellt werden. Versuchen Sie es gleich noch einmal oder laden Sie die Dokumente unten einzeln herunter.",
+	"portal_access_download_all_running": "Dieser Download wurde nicht gestartet, weil ein früheres Archiv von Ihnen noch nicht fertig war. Lassen Sie jenen Download zu Ende laufen oder brechen Sie ihn ab und starten Sie dann erneut. Falls die Verbindung abgebrochen ist, versuchen Sie es später noch einmal. Sie können die Dokumente unten auch einzeln herunterladen.",
 	"portal_access_download_all_note": "{count} Dokumente, eine ZIP-Datei",
 	"portal_access_ends": "Ihr Zugang endet am {date}.",
 	"portal_access_ends_some": "Ihr Zugang zu einigen dieser Dokumente endet am {date}.",
@@ -2937,5 +2943,23 @@
 	"admin_decision_title_hint": "Wählen Sie eine Entscheidung und ergänzen Sie dann die Angaben dazu.",
 	"admin_decision_approve_hint": "Gewährt den oben gewählten Zugang",
 	"admin_decision_deny_card_hint": "Schließt die Anfrage ohne Zugang",
-	"admin_decision_verdict_required": "Wählen Sie zuerst eine Entscheidung."
+	"admin_decision_verdict_required": "Wählen Sie zuerst eine Entscheidung.",
+	"admin_signed_in_title": "Zurzeit angemeldet",
+	"admin_signed_in_hint": "Alle mit offener Sitzung oder verbundenem Agenten. Ohne SCIM wirkt ein beim Identitätsanbieter beendeter Zugang in der Konsole erst bei der nächsten Anmeldung: Beenden Sie ihn zuerst dort, dann hier.",
+	"admin_signed_in_session": "Sitzung offen",
+	"admin_signed_in_no_session": "Keine offene Sitzung",
+	"admin_signed_in_you": "Sie",
+	"admin_signed_in_end": "Zugang beenden",
+	"admin_signed_in_end_label": "Zugang von {name} beenden",
+	"admin_signed_in_end_confirm": "Alle offenen Sitzungen dieser Person enden, und ihre Agenten werden sofort getrennt. Ein Agent kann sich erst wieder für sie verbinden, wenn das erneut erlaubt wurde. Die Person kann sich wieder anmelden, solange der Identitätsanbieter das zulässt.",
+	"admin_signed_in_agents": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} Agent verbunden",
+				"countPlural=other": "{count} Agenten verbunden"
+			}
+		}
+	]
 }

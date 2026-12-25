@@ -108,6 +108,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 
 	'scim_secret.created': [],
 	'scim_secret.revoked': [],
+	'scim_user.deactivation_unmatched': ['userName'],
 
 	'pending_action.confirmed': ['operation', 'confirmedVia'],
 	'pending_action.failed': ['operation', 'confirmedVia', 'error'],
@@ -222,6 +223,15 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'ownerStaffId',
 		'reviewIntervalDays'
 	],
+	'answer.withdrawn': [
+		'name',
+		'slug',
+		'categoryId',
+		'published',
+		'tier',
+		'ownerStaffId',
+		'reviewIntervalDays'
+	],
 	'answer.reviewed': ['name'],
 	'answer.auto_send_approved': ['name'],
 	'answer.auto_send_revoked': ['name'],
@@ -263,6 +273,18 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'ownerStaffId',
 		'reviewIntervalDays'
 	],
+	'certification.withdrawn': [
+		'name',
+		'slug',
+		'framework',
+		'issuer',
+		'published',
+		'certificateDocumentId',
+		'validFrom',
+		'validUntil',
+		'ownerStaffId',
+		'reviewIntervalDays'
+	],
 	'certification.translation.updated': ['name', 'locales'],
 	'certification.translation_removed': ['name', 'locales'],
 	'certification.deleted': ['name'],
@@ -280,6 +302,16 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'published'
 	],
 	'posture.published': [
+		'name',
+		'slug',
+		'status',
+		'linkKind',
+		'linkDocumentId',
+		'linkSection',
+		'linkUrl',
+		'published'
+	],
+	'posture.withdrawn': [
 		'name',
 		'slug',
 		'status',
@@ -308,6 +340,16 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'reviewIntervalDays'
 	],
 	'control.published': [
+		'name',
+		'slug',
+		'groupId',
+		'status',
+		'published',
+		'evidenceIds',
+		'ownerStaffId',
+		'reviewIntervalDays'
+	],
+	'control.withdrawn': [
 		'name',
 		'slug',
 		'groupId',
@@ -360,6 +402,21 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'ownerStaffId',
 		'reviewIntervalDays'
 	],
+	'subprocessor.withdrawn': [
+		'slug',
+		'name',
+		'legalEntity',
+		'country',
+		'region',
+		'domain',
+		'published',
+		'hostingProvider',
+		'dpaUrl',
+		'startedAt',
+		'endedAt',
+		'ownerStaffId',
+		'reviewIntervalDays'
+	],
 	'subprocessor.translation.updated': ['name', 'locales'],
 	'subprocessor.translation_removed': ['name', 'locales'],
 	'subprocessor.deleted': ['name'],
@@ -378,6 +435,14 @@ export const META_KEYS: Record<string, readonly string[]> = {
 		'removedSubprocessorIds'
 	],
 	'update.published': [
+		'name',
+		'slug',
+		'kind',
+		'publishedAt',
+		'subprocessorIds',
+		'removedSubprocessorIds'
+	],
+	'update.withdrawn': [
 		'name',
 		'slug',
 		'kind',
@@ -455,6 +520,7 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'staff.login.succeeded': ['role'],
 	'staff.logout': [],
 
+	'staff.access_ended': [],
 	'staff.disabled': ['reason'],
 	'staff.enabled': ['reason'],
 	'staff.role_changed': ['from', 'to'],
@@ -467,7 +533,8 @@ export const META_KEYS: Record<string, readonly string[]> = {
  */
 export const WITHHELD_META_KEYS: Record<string, readonly string[]> = {
 	'staff.login.denied': ['oidcSub', 'email', 'groups'],
-	'staff.login_failed': ['errorDescription']
+	'staff.login_failed': ['errorDescription'],
+	'scim_user.deactivation_unmatched': ['userName']
 };
 
 /**

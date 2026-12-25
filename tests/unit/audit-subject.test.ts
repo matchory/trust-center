@@ -138,6 +138,22 @@ const row = (over: Partial<SentenceRow> = {}): SentenceRow => ({
 const STAFF = { 'staff:staff-1': { label: 'l.reiter', erased: false } };
 
 describe('the audit sentence', () => {
+	it('says that a deactivated account belongs to nobody here', () => {
+		const event = row({
+			action: 'scim_user.deactivation_unmatched',
+			actorType: 'scim',
+			subjectType: 'scim_user',
+			meta: { userName: 'k.ito@acme.example' }
+		});
+
+		expect(auditSubjectSentence(event, {}, EN)).toBe(
+			'The identity provider deactivated the account “k.ito@acme.example”, which belongs to no staff member here'
+		);
+		expect(auditSubjectSentence(event, {}, DE)).toBe(
+			'Der Identitätsanbieter deaktivierte das Konto „k.ito@acme.example“, das hier zu keinem Teammitglied gehört'
+		);
+	});
+
 	it('names the actor and the subject', () => {
 		expect(
 			auditSubjectSentence(

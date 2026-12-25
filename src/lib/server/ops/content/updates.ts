@@ -1,6 +1,6 @@
 import { m } from '#lib/paraglide/messages.js';
 import type { Locale, Word } from '../sentences';
-import { eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
 	ANNOUNCED_CHANGES,
@@ -15,6 +15,7 @@ import {
 	deleteUpdate,
 	getUpdateForAdmin,
 	listUpdatesForAdmin,
+	livePost,
 	setUpdateSubprocessors,
 	setUpdateTranslation,
 	updateUpdate,
@@ -39,6 +40,7 @@ import {
 	expectedUpdatedAt,
 	ID_LIST_MAX,
 	isReadable,
+	keepsAll,
 	lockCurrent,
 	named,
 	quoted,
@@ -115,6 +117,20 @@ const audited = (ctx: OpContext, id: string) => ({
 	ip: ctx.ip,
 	ua: ctx.ua
 });
+
+/** `subprocessorIds` names every one, removals included: its meaning in the log is permanent. */
+function settingsMeta(shape: Awaited<ReturnType<typeof adminShape>>) {
+	return {
+		slug: shape.slug,
+		kind: shape.kind,
+		publishedAt: shape.publishedAt,
+		subprocessorIds: shape.subprocessors.map((item) => item.id),
+		removedSubprocessorIds: shape.subprocessors
+			.filter((item) => item.direction === 'removed')
+			.map((item) => item.id),
+		name: auditName(shape.titles)
+	};
+}
 
 const comparable = <I extends { subprocessors: { id: string; direction: string }[] }>(
 	input: I
@@ -351,36 +367,60 @@ export const updateUpdateOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, updatePost, input.id, input.expectedUpdatedAt);
 		const publishedAt = input.publishedAt === null ? null : new Date(input.publishedAt);
-		await updateUpdate(ctx.db, input.id, { slug: input.slug, kind: input.kind, publishedAt });
+		const settings = { slug: input.slug, kind: input.kind, publishedAt };
+		const announced = announcedKeys((await adminShape(ctx.db, input.id)).subprocessors);
+		if (keepsAll(settings, row) && sameSet(announcedKeys(input.subprocessors), announced)) {
+			return adminShape(ctx.db, input.id);
+		}
+		await updateUpdate(ctx.db, input.id, settings);
 		await setUpdateSubprocessors(ctx.db, input.id, input.subprocessors);
 		const shape = await adminShape(ctx.db, input.id);
-		// `subprocessorIds` names every one, removals included: its meaning in the log is permanent.
-		const meta = {
-			slug: input.slug,
-			kind: input.kind,
-			publishedAt: publishedAt?.toISOString() ?? null,
-			subprocessorIds: shape.subprocessors.map((item) => item.id),
-			removedSubprocessorIds: shape.subprocessors
-				.filter((item) => item.direction === 'removed')
-				.map((item) => item.id)
-		};
+		const isLive = (date: Date | null) => date !== null && date <= ctx.now;
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction(
-				'update',
-				meta,
-				(data) => data.publishedAt !== null && Date.parse(data.publishedAt) <= ctx.now.getTime()
-			),
+			action: resolveMetaAction('update', isLive(row.publishedAt), isLive(publishedAt)),
 			...audited(ctx, input.id),
-			meta: {
-				...meta,
-				name: auditName(shape.titles)
-			}
+			meta: settingsMeta(shape)
 		});
 		return shape;
 	}
 });
+
+/**
+ * A scheduled update goes live without a save. The log itself says which one has not been recorded:
+ * the last thing it holds of the update is no publish.
+ */
+export async function recordDueUpdates(db: Db): Promise<void> {
+	await db.transaction(async (tx) => {
+		const due = await tx
+			.select({ id: updatePost.id })
+			.from(updatePost)
+			.where(
+				and(
+					livePost(),
+					sql`(
+						SELECT e.action FROM audit_event e
+						WHERE e.subject_type = 'update_post' AND e.subject_id = ${updatePost.id}::text
+						  AND e.action IN ('update.published', 'update.withdrawn')
+						ORDER BY e.seq DESC
+						LIMIT 1
+					) IS DISTINCT FROM 'update.published'`
+				)
+			)
+			.orderBy(asc(updatePost.publishedAt))
+			.for('update', { skipLocked: true });
+		for (const { id } of due) {
+			await recordEvent(tx, {
+				action: 'update.published',
+				actor: { type: 'system', id: null },
+				subjectType: 'update_post',
+				subjectId: id,
+				meta: settingsMeta(await adminShape(tx, id))
+			});
+		}
+	});
+}
 
 const TEXTS = translated({
 	...TRANSLATED,

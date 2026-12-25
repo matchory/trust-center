@@ -64,6 +64,7 @@ import {
 	expectedUpdatedAt,
 	FIRST_TEXT_WAITS,
 	isReadable,
+	keepsAll,
 	orNoText,
 	FRAMEWORK_REFS_MAX,
 	lockCurrent,
@@ -383,7 +384,7 @@ export const updateAnswerOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const { id } = input;
 		const meta = {
 			slug: input.slug,
@@ -393,10 +394,11 @@ export const updateAnswerOp = defineOperation({
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
 		};
+		if (keepsAll(meta, row)) return adminShape(ctx, id);
 		await updateAnswer(ctx.db, id, meta);
 		const shape = await adminShape(ctx, id);
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction('answer', meta, (d) => d.published && d.tier === 'public'),
+			action: resolveMetaAction('answer', row.published, input.published),
 			...audited(ctx, id),
 			meta: {
 				...meta,

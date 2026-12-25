@@ -35,6 +35,7 @@ import {
 	expectedUpdatedAt,
 	FIRST_TEXT_WAITS,
 	isReadable,
+	keepsAll,
 	orNoText,
 	lockCurrent,
 	named,
@@ -367,11 +368,12 @@ export const updatePostureOp = defineOperation({
 			linkUrl: input.linkUrl,
 			published: input.published
 		};
+		if (keepsAll(meta, row)) return adminShape(ctx.db, input.id);
 		await updatePosture(ctx.db, input.id, { ...meta, last: publishing });
 		// The withdrawn row no longer counts towards the portal's date, so those that stay are dated.
 		if (row.published && !input.published) await stampHome(ctx.db);
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction('posture', meta, (data) => data.published),
+			action: resolveMetaAction('posture', row.published, input.published),
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
@@ -591,7 +593,7 @@ export const reorderPostureOp = defineOperation({
 			for (const id of [...published, ...withdrawn]) {
 				const isPublished = published.includes(id);
 				await recordEvent(ctx.db, {
-					action: isPublished ? 'posture.published' : 'posture.updated',
+					action: isPublished ? 'posture.published' : 'posture.withdrawn',
 					...audited(ctx, id),
 					meta: {
 						slug: slugs.get(id),

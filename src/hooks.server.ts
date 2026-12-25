@@ -74,7 +74,7 @@ export const init: ServerInit = async () => {
 		}
 	}
 
-	const { startTelemetry, shutdownTelemetry } = await import('#lib/server/telemetry/index.ts');
+	const { startTelemetry, shutdownTelemetry } = await import('#lib/server/telemetry/provider.ts');
 	await startTelemetry(getConfig().telemetry);
 
 	onShutdown('telemetry', shutdownTelemetry);

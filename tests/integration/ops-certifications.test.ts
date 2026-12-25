@@ -117,7 +117,8 @@ describe('certification operations', () => {
 			updateInput(live, { published: true, ownerStaffId: id })
 		);
 		expect(edited).toMatchObject({ published: true, ownerStaffId: id });
-		expect((await events('certification.published', created.id)).at(-1)).toMatchObject({
+		expect(await events('certification.published', created.id)).toHaveLength(1);
+		expect((await events('certification.updated', created.id)).at(-1)).toMatchObject({
 			meta: { ownerStaffId: id }
 		});
 	});
