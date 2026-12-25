@@ -350,6 +350,20 @@ describe('deliverClaimed', () => {
 			expect((await deliveryRow(id))?.status).toBe('delivered');
 		});
 
+		it('sends nothing to an address the claim read just before it was corrected', async () => {
+			const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
+			const { id, claimed } = await claimOne(server.url);
+
+			await db
+				.update(eventEndpoint)
+				.set({ url: 'https://new.example.test/hook' })
+				.where(eq(eventEndpoint.id, id));
+			await deliverClaimed(db, claimed, deliverOptions(server.port));
+
+			expect(server.requests).toHaveLength(0);
+			expect((await deliveryRow(id))?.status).toBe('pending');
+		});
+
 		it('sends nothing more to an endpoint that was disabled', async () => {
 			const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
 			const { id, claimed } = await claimOne(server.url);

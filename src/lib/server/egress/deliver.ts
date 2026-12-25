@@ -143,7 +143,16 @@ async function stillClaimed(db: Db, row: ClaimedDelivery): Promise<boolean> {
 		.select({ id: eventDelivery.id })
 		.from(eventDelivery)
 		.innerJoin(eventEndpoint, eq(eventEndpoint.id, eventDelivery.endpointId))
-		.where(and(underClaim(row), eq(eventEndpoint.enabled, true)));
+		.where(
+			and(
+				underClaim(row),
+				eq(eventEndpoint.enabled, true),
+				// A save that commits while the claim runs can leave it with the address from before.
+				row.endpoint.kind === 'webhook'
+					? eq(eventEndpoint.url, row.endpoint.url)
+					: eq(eventEndpoint.channelId, row.endpoint.channelId)
+			)
+		);
 	return held !== undefined;
 }
 
