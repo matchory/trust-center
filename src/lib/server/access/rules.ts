@@ -233,16 +233,19 @@ function toAdminRow(row: typeof accessRule.$inferSelect, tiers: ScopeTier[]): Ad
 		...row,
 		action: row.action as AccessRuleAction,
 		tiers,
-		version: valueVersion([
-			row.pattern,
-			row.action,
-			[...tiers].sort(),
-			row.priority,
-			row.requiredLabelId,
-			row.note
-		])
+		version: ruleVersion({ ...row, tiers })
 	};
 }
+
+const ruleVersion = (rule: Omit<RuleInput, 'action'> & { action: string }) =>
+	valueVersion([
+		rule.pattern,
+		rule.action,
+		[...new Set(rule.tiers)].sort(),
+		rule.priority,
+		rule.requiredLabelId,
+		rule.note
+	]);
 
 /** The row lock comes first: `setRuleTiers` writes only under it. */
 async function lockRule(
@@ -312,6 +315,7 @@ export async function updateRule(
 	return db.transaction(async (tx) => {
 		const rule = await lockRule(tx, id, expectedVersion);
 		if (typeof rule === 'string') return rule;
+		if (ruleVersion(input) === rule.version) return 'saved';
 
 		await tx
 			.update(accessRule)

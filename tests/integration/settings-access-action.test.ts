@@ -78,19 +78,18 @@ const SET_ACTIONS = [
 	'settings.access.restricted_answers_set'
 ] as const;
 
-async function setEvents() {
+async function eventsOf(actions: readonly string[]) {
 	const { db, schema } = await dbModules();
 	return db
 		.select({ action: schema.auditEvent.action, meta: schema.auditEvent.meta })
 		.from(schema.auditEvent)
 		.where(
-			and(
-				eq(schema.auditEvent.actorId, staffId),
-				inArray(schema.auditEvent.action, [...SET_ACTIONS])
-			)
+			and(eq(schema.auditEvent.actorId, staffId), inArray(schema.auditEvent.action, [...actions]))
 		)
 		.orderBy(schema.auditEvent.seq);
 }
+
+const setEvents = () => eventsOf(SET_ACTIONS);
 
 describe('access settings action', () => {
 	it('records each per-setting event when its setting moves, and neither when nothing does', async () => {
@@ -147,5 +146,15 @@ describe('access settings action', () => {
 		});
 
 		expect(await submit(shown)).toEqual({ saved: true });
+	});
+
+	it('records nothing when nothing changed', async () => {
+		const shown = { responseTimeDays: '', refusesPersonalEmail: false };
+		await submit(shown);
+		const saves = () => eventsOf(['settings.access.updated', ...SET_ACTIONS]);
+		const before = await saves();
+
+		expect(await submit(shown)).toEqual({ saved: true });
+		expect(await saves()).toEqual(before);
 	});
 });

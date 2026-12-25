@@ -117,6 +117,12 @@ describe('saving a rule', () => {
 		expect(await stored(id)).toMatchObject({ priority: 5, action: 'deny', tiers: [] });
 	});
 
+	it('records nothing when nothing changed', async () => {
+		const id = await newRule();
+		expect(await (await openRule(id)).save()).toEqual({ saved: true });
+		expect(await events(id, 'access_rule.updated')).toHaveLength(0);
+	});
+
 	it('is refused without a version', async () => {
 		const id = await newRule();
 		const form = new FormData();

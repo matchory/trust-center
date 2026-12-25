@@ -94,16 +94,23 @@ export async function saveAccessSettings(
 			ua: by.ua
 		} as const;
 
-		await recordEvent(tx, {
-			...event,
-			action: 'settings.access.updated',
-			meta: {
-				grantDefaultDays: input.grantDefaultDays,
-				defaultTemplateId: input.defaultTemplateId,
-				acceptanceScope: input.acceptanceScope,
-				acceptanceDueDays: input.acceptanceDueDays
-			}
-		});
+		if (
+			input.grantDefaultDays !== previous.grantDefaultDays ||
+			input.defaultTemplateId !== previous.defaultTemplateId ||
+			input.acceptanceScope !== previous.acceptanceScope ||
+			input.acceptanceDueDays !== previous.acceptanceDueDays
+		) {
+			await recordEvent(tx, {
+				...event,
+				action: 'settings.access.updated',
+				meta: {
+					grantDefaultDays: input.grantDefaultDays,
+					defaultTemplateId: input.defaultTemplateId,
+					acceptanceScope: input.acceptanceScope,
+					acceptanceDueDays: input.acceptanceDueDays
+				}
+			});
+		}
 
 		if (input.responseTimeDays !== previous.responseTimeDays) {
 			await responseTimeSetting.set(tx, input.responseTimeDays);
