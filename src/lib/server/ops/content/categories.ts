@@ -3,6 +3,7 @@ import type { Locale } from '../sentences';
 import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
+import type { SubjectKind } from '../../../admin/audit-subject';
 import { recordEvent } from '../../audit';
 import { auditName } from '../../audit/naming';
 import { getConfig } from '../../config';
@@ -41,7 +42,7 @@ export interface CategoryKind {
 	/** Permanent. */
 	plural: string;
 	/** Permanent. */
-	type: string;
+	type: SubjectKind;
 	noun: string;
 	nouns: string;
 	sentences: {

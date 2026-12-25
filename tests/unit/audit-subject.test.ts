@@ -1,34 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { AUDIT_VERB_TONE } from '../../src/lib/admin/audit-tone';
 import {
 	AUDIT_SUBJECT,
 	AUDIT_VERB_SENTENCE,
 	DETAIL,
-	LOOKUP_KINDS,
-	SUBJECT_KINDS,
 	SUBJECT_NOUN,
 	auditSubjectSentence,
 	type SentenceRow
 } from '../../src/lib/admin/audit-subject';
-import { META_KEYS } from '../../src/lib/server/audit/meta-keys';
+import { META_KEYS, type AuditAction } from '../../src/lib/server/audit/meta-keys';
 
 const EN = { locale: 'en' } as const;
 const DE = { locale: 'de' } as const;
 
 describe('the audit sentence vocabulary', () => {
-	it('has a sentence template for every verb the tone map knows', () => {
-		const missing = Object.keys(AUDIT_VERB_TONE).filter((verb) => !(verb in AUDIT_VERB_SENTENCE));
-
-		expect(missing).toEqual([]);
-	});
-
-	it('has both a named and a bare form for every subject kind', () => {
-		for (const kind of SUBJECT_KINDS) {
-			expect(typeof SUBJECT_NOUN[kind].named, kind).toBe('function');
-			expect(typeof SUBJECT_NOUN[kind].bare, kind).toBe('function');
-		}
-	});
-
 	// The locale is pinned throughout: outside the hook's AsyncLocalStorage the environment would
 	// decide.
 	it('renders a representative sentence in English', () => {
@@ -69,26 +53,13 @@ describe('the audit sentence vocabulary', () => {
 });
 
 describe('the audit subject map', () => {
-	it('declares a subject for every action META_KEYS declares', () => {
-		// Action names are plain strings, so a new one type-checks and would only render the fallback.
-		const undeclared = Object.keys(META_KEYS).filter((action) => !(action in AUDIT_SUBJECT));
-
-		expect(undeclared).toEqual([]);
-	});
-
-	it('declares no subject for an action META_KEYS does not have', () => {
-		const orphaned = Object.keys(AUDIT_SUBJECT).filter((action) => !(action in META_KEYS));
-
-		expect(orphaned).toEqual([]);
-	});
-
 	it('never reads a meta key its action does not publish', () => {
 		// `applyMetaFreeze` drops an undeclared key at the write, so naming one here would render a
 		// blank.
 		const bad: string[] = [];
 
 		for (const [action, spec] of Object.entries(AUDIT_SUBJECT)) {
-			const declared = META_KEYS[action] ?? [];
+			const declared: readonly string[] = META_KEYS[action as AuditAction];
 			if (spec.name.from === 'meta' && !declared.includes(spec.name.key)) {
 				bad.push(`${action} reads meta.${spec.name.key}`);
 			}
@@ -105,23 +76,6 @@ describe('the audit subject map', () => {
 		}
 
 		expect(bad).toEqual([]);
-	});
-
-	it('looks up only the kinds the resolver can probe', () => {
-		// A kind `resolveAuditNames` does not probe silently falls back to the bare noun.
-		const unprobed = Object.entries(AUDIT_SUBJECT)
-			.filter(([, spec]) => spec.name.from === 'lookup' && !LOOKUP_KINDS.has(spec.kind))
-			.map(([action]) => action);
-
-		expect(unprobed).toEqual([]);
-	});
-
-	it('declares a kind the noun map has a word for', () => {
-		const unnamed = Object.entries(AUDIT_SUBJECT)
-			.filter(([, spec]) => !(spec.kind in SUBJECT_NOUN))
-			.map(([action]) => action);
-
-		expect(unnamed).toEqual([]);
 	});
 });
 
@@ -331,6 +285,25 @@ describe('the audit sentence', () => {
 				EN
 			)
 		).toContain('— the account is deactivated in the identity provider (scim_inactive)');
+	});
+
+	it('says why an API client was turned away', () => {
+		const refused = (reason: string) =>
+			auditSubjectSentence(
+				row({
+					action: 'service_principal.access_token_refused',
+					actorType: 'system',
+					actorId: null,
+					subjectType: 'service_principal',
+					meta: { reason }
+				}),
+				{},
+				EN
+			);
+
+		expect(refused('credential_expired')).toContain('— the credential had expired (');
+		expect(refused('credential_revoked')).toContain('— the credential had been revoked (');
+		expect(refused('principal_disabled')).toContain('— the API client is disabled (');
 	});
 
 	it('says why the token endpoint turned a code away', () => {

@@ -14,6 +14,7 @@ import {
 	type SQL
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import type { AuditReason } from '../../admin/audit-subject';
 import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { oauthGrant, staffUser } from '../db/schema';
@@ -61,7 +62,7 @@ export async function revokeGrant(
 		grantId: string;
 		byStaffId: string | null;
 		byScimSecretId?: string;
-		reason?: string;
+		reason?: AuditReason;
 		throughAgent?: { ip?: string; ua?: string };
 		now?: Date;
 	}
@@ -148,7 +149,7 @@ function revocationStrength(
 // comes after the refusal. Grants in `id` order, as ending a registered client's locks them.
 export async function revokeStaffGrants(
 	db: Db,
-	input: { staffId: string; reason?: string; byScimSecretId?: string; byStaffId?: string }
+	input: { staffId: string; reason?: AuditReason; byScimSecretId?: string; byStaffId?: string }
 ): Promise<void> {
 	await db.transaction(async (tx) => {
 		await tx

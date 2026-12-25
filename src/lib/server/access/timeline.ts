@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
+import type { AuditAction } from '../audit/meta-keys';
 import { staffNames } from '../audit/subject-names';
 import { accessRequestQuestion, accessRule, auditEvent } from '../db/schema';
 import type { Db } from '../db';
@@ -26,13 +27,13 @@ const STAFF_STEP: Record<string, TimelineStep> = {
 	'access_request.denied': 'denied',
 	'access_request.info_requested': 'asked',
 	'access_request.closed': 'closed'
-};
+} satisfies Partial<Record<AuditAction, TimelineStep>>;
 
 const RULE_STEP: Record<string, TimelineStep> = {
 	'access_request.pending': 'held',
 	'access_request.approved': 'approved',
 	'access_request.denied': 'denied'
-};
+} satisfies Partial<Record<AuditAction, TimelineStep>>;
 
 // Verification writes its event as the requester, a decision as staff.
 export async function requestTimeline(db: Db, requestId: string): Promise<TimelineEntry[]> {

@@ -3,7 +3,7 @@
  * requester personal data, nor an id that leads to it: a requester's or an acceptance's. Who
  * confirmed an agent's call is not listed: `recordEvents` adds it to any action.
  */
-export const META_KEYS: Record<string, readonly string[]> = {
+export const META_KEYS = {
 	'access_request.submitted': ['documentCount', 'tiers'],
 	'access_request.pending': ['ruleId', 'domain', 'grantId', 'blockedBy', 'labelFiltered'],
 	'access_request.approved': [
@@ -496,19 +496,30 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'settings.agents.review_set': ['review'],
 	'settings.branding.updated': ['changed', 'logoReplaced'],
 
-	// Never the URL: a Teams URL holds its secret in the query string.
-	'event_endpoint.created': ['name', 'format', 'patterns'],
+	// Never the URL: it can hold a secret.
+	'event_endpoint.created': ['name', 'kind', 'patterns'],
 	'event_endpoint.updated': [
 		'name',
-		'format',
+		'kind',
 		'patterns',
 		'enabled',
 		'reason',
 		'skippedBacklog',
 		'secretVersion'
 	],
-	'event_endpoint.deleted': ['name', 'format'],
-	'event_endpoint.disabled': ['name', 'format', 'reason', 'lastStatusCode'],
+	'event_endpoint.deleted': ['name', 'kind'],
+	'event_endpoint.disabled': ['name', 'kind', 'reason', 'lastStatusCode'],
+	'notification_channel.created': ['name', 'kind', 'patterns'],
+	'notification_channel.updated': [
+		'name',
+		'kind',
+		'patterns',
+		'enabled',
+		'reason',
+		'skippedBacklog'
+	],
+	'notification_channel.deleted': ['name', 'kind'],
+	'notification_channel.disabled': ['name', 'kind', 'reason', 'lastStatusCode'],
 
 	'subscription.requested': ['topicCount'],
 	'subscription.confirmed': [],
@@ -528,10 +539,12 @@ export const META_KEYS: Record<string, readonly string[]> = {
 	'staff.enabled': ['reason'],
 	'staff.role_changed': ['from', 'to'],
 	'staff.role_removed': ['from']
-};
+} as const satisfies Record<string, readonly string[]>;
+
+export type AuditAction = keyof typeof META_KEYS;
 
 /**
- * Written to the log but never published to consumers (the activity API and event egress). The
+ * Written to the log but never published to consumers (the activity API, webhooks and channels). The
  * audit sink and the admin page show them, as they are the operator's own record.
  */
 export const WITHHELD_META_KEYS: Record<string, readonly string[]> = {
@@ -593,7 +606,7 @@ export function applyMetaFreeze(
 ): MetaFreezeResult {
 	if (meta === undefined) return { meta: null, dropped: [] };
 
-	const declared = META_KEYS[action];
+	const declared = (META_KEYS as Record<string, readonly string[]>)[action];
 	if (declared === undefined) return { meta, dropped: [] };
 
 	const allowed = new Set<string>(declared);

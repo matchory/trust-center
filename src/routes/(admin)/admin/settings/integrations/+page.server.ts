@@ -4,7 +4,6 @@ import { localizePath } from '#lib/i18n/locale.ts';
 import { auditSinkStatus } from '#lib/server/auditsink/status.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { EGRESS_FORMATS } from '#lib/server/db/schema/index.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import { createEndpoint, EndpointInvalid, listEndpoints } from '#lib/server/egress/endpoints.ts';
@@ -23,7 +22,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	return {
 		endpoints,
 		auditSink,
-		formats: EGRESS_FORMATS,
 		egressEnabled: getConfig().egress.enabled,
 		creating: url.searchParams.has('new')
 	};
@@ -40,7 +38,6 @@ export const actions: Actions = {
 				{
 					name: String(form.get('name') ?? ''),
 					url: String(form.get('url') ?? ''),
-					format: String(form.get('format') ?? ''),
 					patterns: parsePatterns(form.get('patterns'))
 				},
 				{ staffUserId: staff.id, ip: clientIp(event) }

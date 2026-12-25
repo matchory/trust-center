@@ -3,7 +3,8 @@ import {
 	ACTOR_LOOKUP,
 	AUDIT_SUBJECT,
 	auditSubjectSentence,
-	type AuditNames
+	type AuditNames,
+	type LookupKind
 } from '#lib/admin/audit-subject.ts';
 import { nameOf } from '#lib/admin/names.ts';
 import { groupByKey } from '../collections';
@@ -69,16 +70,7 @@ export async function resolveAuditNames(
 	return Object.assign({}, ...resolved) as AuditNames;
 }
 
-type IdSets = Record<
-	| 'staff'
-	| 'requester'
-	| 'service_principal'
-	| 'document'
-	| 'document_file'
-	| 'access_request'
-	| 'access_grant',
-	Set<string>
->;
+type IdSets = Record<'staff' | 'requester' | LookupKind, Set<string>>;
 
 function collectIds(rows: readonly AuditEventRow[]): IdSets {
 	const ids: IdSets = {
@@ -107,7 +99,7 @@ function collectIds(rows: readonly AuditEventRow[]): IdSets {
 			continue;
 		}
 
-		if (row.subjectId && spec.kind in ids) ids[spec.kind as keyof IdSets].add(row.subjectId);
+		if (row.subjectId) ids[spec.kind as LookupKind].add(row.subjectId);
 	}
 
 	return ids;

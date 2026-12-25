@@ -2,7 +2,7 @@
 
 The whole deployment is one application container and one Postgres. At
 runtime it contacts your OIDC issuer and your mail server. Everything else it
-can send — telemetry (§11), event egress (§12), the audit log sink (§13) — is
+can send — telemetry (§11), webhooks and notification channels (§12), the audit log sink (§13) — is
 off until you configure it, and goes only to destinations you name (§9).
 
 ## 1. What you need
@@ -98,9 +98,13 @@ refusal is recorded in the audit log.
 | `ACCESS_GRANT_REMINDER_DAYS` | no | `7` | How long before expiry the requester is reminded. The grant lapses on its own either way. |
 | `NDA_ACCEPTANCE_DUE_DAYS` | no | `14` | Default days a requester has to accept an outstanding agreement before the approval lapses, when staff approve without naming one. Overridden at `/admin/settings/access`. |
 | `NDA_FONT_DIR` | no | `./assets/fonts` | Directory holding the four typefaces the acceptance record and the download watermark embed — `regular.ttf`, `bold.ttf`, `italic.ttf`, `bold-italic.ttf`. See §7c. |
-| `EVENT_EGRESS_ENABLED` | no | `false` | Whether configured endpoints actually deliver. Unset, nothing leaves the container however many endpoints exist. See §12. |
-| `EVENT_SIGNING_KEY` | for `generic` endpoints | — | Root key, minimum 32 characters, from which each endpoint's signing secret is derived. Never stored. Required before a `generic` endpoint can be saved; `teams` endpoints do not need one. Changing it re-keys every endpoint and halts delivery until the stored canary matches. See §12. |
+| `EVENT_EGRESS_ENABLED` | no | `false` | Whether webhooks and notification channels actually send. Unset, nothing leaves the container however many are set up. See §12. |
+| `EVENT_SIGNING_KEY` | for webhooks | — | Root key, minimum 32 characters, from which each webhook's signing secret is derived. Never stored. Required before a webhook can be saved; notification channels do not need one. Changing it re-keys every webhook and halts all sending until the stored canary matches. See §12. |
 | `EVENT_EGRESS_ALLOW` | no | — | Comma-separated `host:port` entries permitting delivery to private address ranges, for a receiver inside your own network. Loopback and link-local are refused regardless. See §12. |
+| `SLACK_BOT_TOKEN` | for Slack channels | — | The bot token (`xoxb-…`) of your own Slack app. See §12. |
+| `TEAMS_APP_ID` | for Teams channels | — | The application (client) id of your own Teams bot. Set all three Teams variables or none. See §12. |
+| `TEAMS_APP_SECRET` | with `TEAMS_APP_ID` | — | A client secret of that application. |
+| `TEAMS_TENANT_ID` | with `TEAMS_APP_ID` | — | The directory (tenant) id it is registered in. |
 | `AUDIT_SINK_ENABLED` | no | `false` | Whether the audit log is shipped to external storage. Unset, no batch is cut and nothing leaves the container. Setting it with no sink configured refuses to boot. See §13. |
 | `AUDIT_SINK_BATCH_ROWS` | no | `1000` | Maximum audit events per shipped batch. See §13. |
 | `AUDIT_SINK_BATCH_MAX_AGE` | no | `15` | Minutes before a partly filled batch is shipped anyway, so a quiet deployment still ships. See §13. |
@@ -496,7 +500,7 @@ after its interval if that is shorter, and then on its interval.
 | Job | Every | What it does |
 |---|---|---|
 | `mail:drain` | 15s | Sends queued mail from `outbound_email`. A mail the server does not accept is tried again for seven days (see below). |
-| `egress:deliver` | 15s | POSTs events to the endpoints configured for event egress (§12), when it is on. |
+| `egress:deliver` | 15s | Sends events to webhooks and notification channels (§12), when sending is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
 | `agents:expire` | 15m | Records as lapsed an agent's pending action nobody decided within 24 hours (§16). |
@@ -1267,9 +1271,12 @@ Postgres is down would restart every replica at once, which cures nothing.
   your deployment, your staff or your visitors beyond the server's own address.
 - **No outbound events unless you configure them.** `EVENT_EGRESS_ENABLED` is
   unset by default, and with it unset nothing is delivered to anywhere, no
-  matter what endpoints exist in the database. If you turn it on and add an
-  endpoint, this deployment POSTs events to **your** URL and nowhere else —
-  never to us (§12). The first three bullets above are unchanged by that: egress is
+  matter what is set up in the database. If you turn it on and add a webhook,
+  this deployment POSTs events to **your** URL; if you add a notification
+  channel, it posts messages to Slack (`slack.com`) or Microsoft
+  (`login.microsoftonline.com` and `smba.trafficmanager.net`). It sends nothing
+  anywhere else, and never to us (§12). The first three bullets above are
+  unchanged by that: egress is
   server-to-server, so the portal still makes no third-party request from a
   visitor's browser, still loads no foreign origin, and still sets no cookie
   for a public visitor.
@@ -1432,23 +1439,23 @@ environment variables are deliberately ignored, because every setting in this
 application is validated once at startup and a typo must refuse to boot rather
 than silently export nothing.
 
-## 12. Event egress (integrations)
+## 12. Webhooks and notification channels
 
-Off unless you turn it on. With `EVENT_EGRESS_ENABLED` unset, no endpoint you
-configure delivers anything and no request leaves the container — the switch
+Off unless you turn it on. With `EVENT_EGRESS_ENABLED` unset, nothing you
+configure here sends anything and no request leaves the container — the switch
 lives in the environment precisely so that "does this deployment call out?" is
 answerable with `docker inspect`, without a database.
 
-An **endpoint** is a URL this deployment POSTs a JSON event to when something
-happens: an access request comes in, a grant is revoked, an NDA is accepted, a
-document is downloaded. It exists so a trust center fits into what you already
-run — an n8n workflow, a Teams channel, a CRM — rather than becoming another
-inbox somebody has to remember to check.
+There are two ways to hear about what happens here:
 
-Endpoints are rows, not configuration. You add and edit them under
-**Settings → Integrations**, which is admin-only: an endpoint URL is where a
-prospect's name and address get sent, so it is a more consequential thing to
-edit than a FAQ entry.
+- A **webhook** is a URL this deployment POSTs a signed JSON event to, for
+  another program: an n8n workflow, your own receiver, a CRM. It follows
+  [Standard Webhooks](https://www.standardwebhooks.com). You add one under
+  **Integrations**.
+- A **notification channel** is a channel in Slack or Microsoft Teams that gets a
+  message, for people. You add one under **Notification channels**.
+
+Both are admin-only: they decide where a prospect's name and address get sent.
 
 ### The three variables
 
@@ -1457,8 +1464,8 @@ are reading when you set them.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `EVENT_EGRESS_ENABLED` | `false` | The switch. Off, endpoints can be configured but nothing is delivered. |
-| `EVENT_SIGNING_KEY` | — | Root key, at least 32 characters. Required before a `generic` endpoint can be saved; `teams` endpoints do not need one. |
+| `EVENT_EGRESS_ENABLED` | `false` | The switch. Off, webhooks and channels can be configured but nothing is sent. |
+| `EVENT_SIGNING_KEY` | — | Root key, at least 32 characters. Required before a webhook can be saved; channels do not need one. |
 | `EVENT_EGRESS_ALLOW` | — | Comma-separated `host:port` entries permitting delivery to private address ranges. Only needed for a receiver inside your own network. |
 
 **Which addresses are refused whatever you list.** Loopback, link-local
@@ -1483,24 +1490,22 @@ not match the one the canary was written with. That is deliberate: restoring a
 backup into an environment with a different key would otherwise silently
 invalidate every signature you have configured downstream.
 
-### The two payload shapes
+### What a webhook sends
 
-**`generic`** — the model rendered directly, for n8n, a webhook receiver, or
-anything that reads JSON. Envelope keys are `snake_case`; keys inside `data`
-are `camelCase`, because `data` is domain state and the envelope is wire
-format. A real `access_request.pending` body:
+Envelope keys are `snake_case`; keys inside `data` are `camelCase`, because
+`data` is domain state and the envelope is wire format. A real
+`access_request.pending` body:
 
 ```json
 {
-  "event": "access_request.pending",
-  "at": "2026-09-03T09:14:22.108Z",
+  "type": "access_request.pending",
+  "timestamp": "2026-09-03T09:14:22.108Z",
   "event_id": "3f2b0c7e-8a41-4d55-9e0a-1c2d3e4f5a6b",
   "seq": "48213",
-  "delivery_id": "b91d4c02-77e5-4a19-8f3c-2d6e0a1b4c8d",
   "verified": true,
   "subject": { "type": "access_request", "id": "9c1e5a3d-…" },
   "actor": { "type": "requester", "id": "5d7f2b91-…" },
-  "summary": "Access request pending for Acme GmbH",
+  "summary": "Access request pending — Acme GmbH",
   "link": "https://trust.example.com/de/admin/requests/9c1e5a3d-…",
   "data": {
     "name": "Alex Fischer",
@@ -1515,97 +1520,81 @@ format. A real `access_request.pending` body:
 }
 ```
 
-`seq` is a **string**, not a number. It is a 64-bit integer and a consumer
-parsing it as a JSON number loses precision above 2^53 — which matters,
-because `seq` is what lets you detect that you missed something.
+`timestamp` is when the event happened. `seq` is a **string**, not a number. It
+is a 64-bit integer and a consumer parsing it as a JSON number loses precision
+above 2^53 — which matters, because `seq` is what lets you detect that you
+missed something.
 
 `subject` is `null` for an event that has none, and for an event about a person
 whose data was erased before the event was sent.
 
-**`teams`** — an Adaptive Card in the envelope the Teams **Workflows** (Power
-Automate) trigger expects. Office 365 Connectors are retired, so this is not a
-`MessageCard`. Card version 1.4, no images and no external references: nothing
-in your Teams channel fetches anything from us.
-
-```json
-{
-  "type": "message",
-  "attachments": [
-    {
-      "contentType": "application/vnd.microsoft.card.adaptive",
-      "content": {
-        "type": "AdaptiveCard",
-        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-        "version": "1.4",
-        "body": [
-          { "type": "TextBlock", "text": "Access request pending for Acme GmbH", "wrap": true, "weight": "Bolder" },
-          { "type": "TextBlock", "text": "access\\_request.pending", "wrap": true, "isSubtle": true, "spacing": "None" },
-          { "type": "FactSet", "facts": [{ "title": "company", "value": "Acme GmbH" }] }
-        ],
-        "actions": [
-          { "type": "Action.OpenUrl", "title": "Open in trust center", "url": "https://trust.example.com/de/admin/requests/9c1e5a3d-…" }
-        ]
-      }
-    }
-  ]
-}
-```
-
-Card text is markdown-escaped (note `access\_request.pending`) because a
-company name is free text somebody else typed. The action URL is not escaped —
-it is our own absolute link, and an escaped URL is a broken button.
-
 ### Verifying the signature
 
-Every `generic` delivery carries three headers:
+Every webhook is signed, and carries three headers:
 
 | Header | |
 | --- | --- |
-| `x-trust-center-event` | The action name, so you can route without parsing the body. |
-| `x-trust-center-delivery` | The delivery id. **This is your idempotency key** — see below. |
-| `x-trust-center-signature` | `t=<unix-seconds>,v1=<hex>` and, during a rotation, a second `v1=`. |
+| `webhook-id` | The delivery's id, the same for every attempt. **This is your idempotency key** — see below. |
+| `webhook-timestamp` | When this attempt was sent, in Unix seconds. |
+| `webhook-signature` | `v1,<base64>` and, after a rotation, a second one behind a space. |
 
-The signed input is `` `${t}.${body}` `` — the timestamp, a literal dot, then
-the **raw** request body, before any JSON parsing or re-serialisation.
-
-Reveal the endpoint's secret under Settings → Integrations. It is shown as hex
-and you **must decode it to bytes** before using it as the HMAC key; using the
-hex string itself as the key is the one mistake that produces a signature
-mismatch with everything else correct.
+Use one of the [Standard Webhooks libraries](https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries).
+Show the endpoint's secret on its page under Integrations; it starts with
+`whsec_` and goes into the library as it is:
 
 ```js
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { Webhook } from 'standardwebhooks';
 
-export function verify(rawBody, header, secretHex, toleranceSeconds = 300) {
-	const parts = header.split(',').map((part) => part.split('='));
-	const t = parts.find(([key]) => key === 't')?.[1];
-	if (!t) return false;
-
-	// Reject a replayed body. Our own retries span at most fifteen minutes but
-	// never reuse a timestamp, so a tight tolerance costs you nothing.
-	if (Math.abs(Date.now() / 1000 - Number(t)) > toleranceSeconds) return false;
-
-	const key = Buffer.from(secretHex, 'hex'); // NOT the hex string itself
-	const expected = createHmac('sha256', key).update(`${t}.${rawBody}`).digest();
-
-	// Accept ANY v1: during a rotation both the new secret and the previous one
-	// are sent, and rejecting the second breaks the overlap that makes rotation
-	// possible without downtime.
-	return parts
-		.filter(([key_]) => key_ === 'v1')
-		.some(([, hex]) => {
-			const candidate = Buffer.from(hex, 'hex');
-			return candidate.length === expected.length && timingSafeEqual(candidate, expected);
-		});
-}
+const event = new Webhook(process.env.TRUST_CENTER_WEBHOOK_SECRET).verify(rawBody, headers);
 ```
 
-Rotating an endpoint's secret ("Rotate" on its page) bumps its version and
-sends both signatures for a grace period, so you can update your consumer
-without dropping deliveries. Rotating `EVENT_SIGNING_KEY` itself does not: it
-re-keys every endpoint at once, and the canary halts delivery until it matches.
+`rawBody` is the body as it arrived, before any JSON parsing. Without a library:
+the key is the base64 after `whsec_`, decoded, and the signed text is
+`${id}.${timestamp}.${rawBody}`, as HMAC-SHA256 in base64. Refuse a timestamp
+more than a few minutes off, compare in constant time, and accept the request if
+**any** of the signatures matches.
 
-### Deduplicate on the delivery id, never on the body
+"Replace signing secret" on the endpoint's page bumps the secret's version. Until
+the next replacement, deliveries carry a signature made with the previous secret
+too, so you can update your receiver without dropping any. Rotating
+`EVENT_SIGNING_KEY` itself does not: it re-keys every webhook at once, and the
+canary halts all sending until it matches.
+
+### Notification channels: Slack
+
+You register a Slack app of your own; it needs no address of yours and receives
+nothing.
+
+1. At `api.slack.com/apps`, create an app in your workspace.
+2. Under **OAuth & Permissions**, add the bot scope `chat:write` and install the
+   app.
+3. Set `SLACK_BOT_TOKEN` to the bot token (`xoxb-…`) and restart.
+4. In Slack, add the app to the channel (`/invite @your-app`).
+5. Copy the channel's link in Slack and paste it under Notification channels.
+   Press **Send test message**.
+
+### Notification channels: Microsoft Teams
+
+You register a bot of your own. For sending messages it needs no public address.
+
+1. Register the bot for **your tenant only** (single tenant), with the Teams
+   developer tools or as an Azure Bot with the Teams channel switched on. Create
+   a client secret for its Entra application.
+2. Set `TEAMS_APP_ID`, `TEAMS_APP_SECRET` and `TEAMS_TENANT_ID`, and restart.
+3. Upload the bot's Teams app, whose manifest names the bot with the scope
+   `team`, and add it to the team. Your tenant's policy may ask an administrator
+   for that.
+4. Copy the channel's link in Teams and paste it under Notification channels.
+   Press **Send test message**.
+
+Only **standard channels** are supported, not shared or private ones. Government
+clouds, which have addresses of their own, are not supported either.
+
+Messages carry no images and nothing that is loaded from elsewhere. A company
+name is free text somebody else typed, so it is escaped for each service and
+cannot mention anybody or hide a link.
+
+### Deduplicate on `webhook-id`, never on the body
 
 **A retry is not byte-identical to the attempt before it.** Deliveries render
 from live state at the moment they are attempted, so an event retried after an
@@ -1613,8 +1602,17 @@ access request was approved carries the *approved* state, and each attempt is
 signed with a fresh timestamp. Hashing the body to detect a duplicate will
 therefore fail to detect one.
 
-`x-trust-center-delivery` is stable across every attempt of the same delivery.
-That is the key to store.
+`webhook-id` is stable across every attempt of the same delivery. That is the key
+to store. A chat service has no such key: if its answer is lost on the way, a
+message can appear twice.
+
+### Retries
+
+Anything but a `2xx` answer within fifteen seconds is a failure, a redirect
+included. A failed delivery is tried ten times over about three days: after 5
+seconds, 5 minutes, 30 minutes, then 2, 5, 10, 14, 20 and 24 hours, each with a
+little added at random. A `Retry-After` header is honoured when it asks for
+longer than that, up to a day.
 
 ### Ordering, gaps, and what `seq` is for
 
@@ -1668,7 +1666,9 @@ own `meta` as `data` and `"verified": false` — the flag is on the wire so you
 can branch on it without knowing which of our action names implies a verified
 identity. `access_request.submitted` is deliberately in this group: its data is
 free text from a public form, so it is delivered unenriched rather than given
-the appearance of verified fact.
+the appearance of verified fact. Events about a grant carry the person's details
+either way, and `"verified": false` until that person has confirmed the address:
+for an invitation, your staff typed them.
 
 ### What a purge does to a delivery
 
@@ -1691,8 +1691,8 @@ included (§10).
 
 ### The test send, and what its failures mean
 
-Each endpoint's page has **Send test event**, which delivers a synthetic
-`egress.test` event immediately. It bypasses exactly three things — the cursor,
+Each webhook's page has **Send test event** and each channel's **Send test
+message**, which deliver a synthetic `egress.test` event immediately. It bypasses exactly three things — the cursor,
 the filter and the queue — and nothing else: the destination checks, the port
 and scheme restrictions, the redirect refusal and `EVENT_EGRESS_ENABLED` all
 apply, because an admin-triggered request that skipped them would be a
@@ -1706,11 +1706,16 @@ The failure it reports is one of a fixed set:
 | `url` | The URL was refused before any connection was attempted: a scheme other than `http`/`https`, credentials embedded in the URL, an IPv6 literal, a host that is not a canonical name or dotted-quad IPv4, or a port other than 80 or 443 that you have not named in `EVENT_EGRESS_ALLOW`. |
 | `destination_denied` | The name resolved to an address delivery is not allowed to reach — loopback, link-local (including the cloud metadata endpoint), or a private range you have not listed in `EVENT_EGRESS_ALLOW`. |
 | `redirect_refused` | The receiver answered with a redirect. Redirects are never followed; point the endpoint at the final URL. |
-| `timeout` | No response within ten seconds. |
+| `timeout` | No response within fifteen seconds. |
 | `network` | The connection failed outright — DNS, TLS, or a refused socket. |
 | `http_status` | The receiver answered with a status that is not a success. The code is shown next to it. |
-| `signing_key_missing` | A `generic` endpoint with no `EVENT_SIGNING_KEY` configured. |
+| `signing_key_missing` | A webhook with no `EVENT_SIGNING_KEY` configured. |
 | `egress_disabled` | `EVENT_EGRESS_ENABLED` is off. The test send is refused like any other delivery — the switch means nothing leaves the container, and an admin-triggered send is not an exception to it. |
+| `credentials_missing` | A channel whose service has no credentials in the environment. |
+| `credentials_refused` | Slack or Microsoft refused the credentials, or the app lacks a permission. |
+| `channel_unreachable` | The channel does not exist or is archived, or the app was not added to it (Slack) or to its team (Teams). In Teams, also a shared or private channel. |
+| `message_refused` | The service did not accept the message itself. It is not retried, and does not count towards disabling the channel. |
+| `service_error` | The service reported a fault of its own, or an error this version does not know. |
 
 A response body is never stored, only the status code and one of these fixed
 phrases. A receiver that echoes its input — n8n's "respond with incoming items"
@@ -1719,18 +1724,27 @@ database in a column the erasure path does not know about.
 
 ### When an endpoint goes quiet
 
-An endpoint that has not succeeded in 24 hours is disabled automatically, and
-the reason is recorded and shown on its page. Re-enabling offers two choices,
-and it offers **"enable, skipping the backlog" first**: a channel flooded with
-a day of stale notices is worse than a gap, and the audit log remains the
+A webhook or channel that has kept failing for five days, without a success in
+between, is disabled, and the reason is recorded and shown on its page. Two days
+with nothing to send start the count again, so failures far apart do not add up.
+Until then the list and the page show why the last delivery failed. A webhook
+whose receiver answers `410 Gone` is disabled at once.
+
+Enabling it with its missed events, or correcting its address, sends what is
+waiting at once, with all ten tries ahead of it, and with it what was given up on
+since the failures began. What a service refused for its content stays out.
+
+Re-enabling offers two choices, and it offers **"enable, skipping the backlog"
+first**: a channel flooded with a day of stale notices is worse than a gap, and the audit log remains the
 record of record either way — nothing is lost, only un-notified.
 
 ### The boundary this stops at
 
 An event that leaves this application has left the reach of its erasure
-mechanism, the ids in `subject` and `actor` included. `purgeRequester` clears personal data from this database and from
-mail queued but not yet sent; it cannot reach an n8n execution history, a Teams
-channel, or a CRM record that an earlier delivery caused to be written. Those
+mechanism, the ids in `subject` and `actor` included. `purgeRequester` clears
+personal data from this database and from mail queued but not yet sent; it cannot
+reach an n8n execution history, a message in Slack or Teams, or a CRM record that
+an earlier delivery caused to be written. Those
 are your systems, on your subprocessor list, and your Art. 17 obligation
 reaches them exactly as it reaches the HubSpot record your automation wrote.
 
@@ -2345,7 +2359,7 @@ job, a session left idle in a transaction, a prepared transaction nobody
 committed) holds delivery back until it ends; read-only transactions and
 replication slots do not. Nothing is lost: the events are served, in order,
 once it ends. It shows as a feed that stops advancing while the app keeps
-writing, and event egress (§12) and the audit sink (§13) wait the same way.
+writing, and webhooks, notification channels (§12) and the audit sink (§13) wait the same way.
 `SELECT datname, pid, state, xact_start, backend_xid FROM pg_stat_activity
 WHERE backend_xid IS NOT NULL ORDER BY xact_start` names the oldest such
 transaction first, and `pg_prepared_xacts` lists prepared ones.
@@ -2422,7 +2436,7 @@ and why (`reason`, and the IdP's error *code*), which is what burst-alerting
 needs. Your own surfaces are unaffected: the admin audit page reads the full row
 behind a staff session, and the audit sink ships the ledger **verbatim** to your
 S3, syslog or OTLP endpoint — a sink that omitted what the ledger holds would not
-be the record it claims to be. Event egress applies the same withholding as the
+be the record it claims to be. Webhooks and notification channels apply the same withholding as the
 API, because an endpoint may be a third-party chat or automation service.
 
 The second is anything **undeclared**. Each action name declares exactly which

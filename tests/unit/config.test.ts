@@ -276,7 +276,32 @@ describe('inbound API rate limit', () => {
 describe('egress configuration', () => {
 	it('is off by default', () => {
 		const config = parseConfig(valid, COMPILED);
-		expect(config.egress).toEqual({ enabled: false, signingKey: undefined, allow: [] });
+		expect(config.egress).toEqual({
+			enabled: false,
+			signingKey: undefined,
+			allow: [],
+			channels: { slack: undefined, teams: undefined }
+		});
+	});
+
+	it('reads the credentials of the chat services, all of Teams’ or none', () => {
+		const id = '3f4a9c2e-0000-4000-8000-000000000001';
+		const teams = { TEAMS_APP_ID: id, TEAMS_APP_SECRET: 'shh', TEAMS_TENANT_ID: id };
+
+		expect(
+			parseConfig({ ...valid, ...teams, SLACK_BOT_TOKEN: 'xoxb-1' }, COMPILED).egress.channels
+		).toEqual({
+			slack: { botToken: 'xoxb-1' },
+			teams: { appId: id, appSecret: 'shh', tenantId: id }
+		});
+		expect(() => parseConfig({ ...valid, TEAMS_APP_SECRET: 'shh' }, COMPILED)).toThrowError(
+			/TEAMS_APP_ID/
+		);
+		for (const token of ['xoxp-1', 'xoxb-1\n', 'xoxb-1 2']) {
+			expect(() => parseConfig({ ...valid, SLACK_BOT_TOKEN: token }, COMPILED)).toThrowError(
+				/SLACK_BOT_TOKEN/
+			);
+		}
 	});
 
 	it('reads the three variables', () => {

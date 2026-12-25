@@ -1,40 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import { backoffMinutes, classifyResponse, MAX_ATTEMPTS } from '../../src/lib/server/egress/client';
+import {
+	MAX_ATTEMPTS,
+	parseRetryAfter,
+	retryDelaySeconds
+} from '../../src/lib/server/egress/client';
 
-describe('classifyResponse', () => {
-	it('retries a 5xx, a 408 and a 429', () => {
-		for (const status of [408, 429, 500, 502, 503, 504]) {
-			expect(classifyResponse(status, null).retryable, String(status)).toBe(true);
-		}
+describe('retryDelaySeconds', () => {
+	it('spreads ten attempts over about three days', () => {
+		const delays = Array.from({ length: MAX_ATTEMPTS - 1 }, (_, index) =>
+			retryDelaySeconds(index + 1, null, 0)
+		);
+		const days = delays.reduce((total, delay) => total + delay, 0) / 86_400;
+
+		expect(MAX_ATTEMPTS).toBe(10);
+		expect(delays[0]).toBe(5);
+		expect(days).toBeGreaterThan(3);
+		expect(days).toBeLessThan(3.5);
 	});
 
-	it('is terminal on any other 4xx', () => {
-		for (const status of [400, 401, 403, 404, 410, 422]) {
-			expect(classifyResponse(status, null).retryable, String(status)).toBe(false);
-		}
+	it('adds jitter, never takes any away', () => {
+		expect(retryDelaySeconds(2, null, 1)).toBeCloseTo(330);
 	});
 
-	// A redirect could launder a denied destination into an allowed one.
-	it('is terminal on any 3xx', () => {
-		for (const status of [301, 302, 307, 308]) {
-			expect(classifyResponse(status, null).retryable, String(status)).toBe(false);
-		}
-	});
-
-	it('honours Retry-After on a 429, capped at fifteen minutes', () => {
-		expect(classifyResponse(429, '30').retryAfterSeconds).toBe(30);
-		expect(classifyResponse(429, '99999').retryAfterSeconds).toBe(900);
-		expect(classifyResponse(429, 'not-a-number').retryAfterSeconds).toBeNull();
-	});
-
-	it('ignores Retry-After on a 5xx', () => {
-		expect(classifyResponse(503, '600').retryAfterSeconds).toBeNull();
+	it('waits as long as the receiver asks, and never less than the schedule', () => {
+		expect(retryDelaySeconds(1, 600, 0)).toBe(600);
+		expect(retryDelaySeconds(3, 0, 0)).toBe(1800);
 	});
 });
 
-describe('backoffMinutes', () => {
-	it('is 1, 2, 4, 8 minutes and then gives up', () => {
-		expect([1, 2, 3, 4].map(backoffMinutes)).toEqual([1, 2, 4, 8]);
-		expect(MAX_ATTEMPTS).toBe(5);
+describe('parseRetryAfter', () => {
+	const NOW = Date.parse('2026-01-01T00:00:00Z');
+
+	it('reads seconds and a date, capped at a day', () => {
+		expect(parseRetryAfter('30', NOW)).toBe(30);
+		expect(parseRetryAfter('Thu, 01 Jan 2026 00:10:00 GMT', NOW)).toBe(600);
+		expect(parseRetryAfter('9999999', NOW)).toBe(86_400);
+	});
+
+	it('ignores what it cannot read, and the past', () => {
+		for (const value of [undefined, '', 'soon', 'Wed, 31 Dec 2025 00:00:00 GMT']) {
+			expect(parseRetryAfter(value, NOW)).toBeNull();
+		}
 	});
 });

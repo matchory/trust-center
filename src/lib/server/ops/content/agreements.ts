@@ -3,6 +3,7 @@ import type { Locale } from '../sentences';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { MarkdownNotInSubset, parseAgreementBody } from '../../../markdown/subset';
+import type { SubjectKind } from '../../../admin/audit-subject';
 import { recordEvent } from '../../audit';
 import { auditName } from '../../audit/naming';
 import { deleteTranslation } from '../../content/translated';
@@ -128,7 +129,7 @@ async function writeTranslations(db: Db, id: string, values: TranslationValues) 
 	}
 }
 
-const audited = (ctx: OpContext, subjectType: string, id: string) => ({
+const audited = (ctx: OpContext, subjectType: SubjectKind, id: string) => ({
 	actor: actorToAudit(ctx.actor),
 	subjectType,
 	subjectId: id,

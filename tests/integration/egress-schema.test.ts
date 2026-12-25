@@ -21,9 +21,9 @@ async function insertEndpoint(overrides: Record<string, unknown> = {}): Promise<
 	const [row] = await db
 		.insert(eventEndpoint)
 		.values({
-			name: 'Teams',
+			name: 'n8n',
 			url: 'https://hooks.example.test/abc',
-			format: 'teams',
+			kind: 'webhook',
 			cursorXid: 0n,
 			cursorSeq: 0n,
 			...overrides
@@ -42,12 +42,28 @@ describe('event_endpoint', () => {
 
 		expect(row?.enabled).toBe(true);
 		expect(row?.disabledAt).toBeNull();
-		expect(row?.lastSuccessAt).toBeNull();
 	});
 
-	it('rejects a format outside the registry', async () => {
-		const message = await rejectionCause(insertEndpoint({ format: 'slack' }));
-		expect(message).toContain('event_endpoint_format_check');
+	it('rejects a kind outside the registry', async () => {
+		const message = await rejectionCause(
+			insertEndpoint({ kind: 'irc', url: null, channelId: '#ops' })
+		);
+		expect(message).toContain('event_endpoint_kind_check');
+	});
+
+	it('holds a URL for a webhook and a channel id for a channel, never the other', async () => {
+		await expect(
+			insertEndpoint({ kind: 'slack', url: null, channelId: 'C0123456789' })
+		).resolves.toBeTypeOf('string');
+
+		for (const wrong of [
+			{ url: null },
+			{ channelId: 'C0123456789' },
+			{ kind: 'teams' },
+			{ kind: 'teams', channelId: '19:abc@thread.tacv2' }
+		]) {
+			expect(await rejectionCause(insertEndpoint(wrong))).toContain('event_endpoint_address_check');
+		}
 	});
 
 	it('rejects enabled = false without a disabled_at', async () => {

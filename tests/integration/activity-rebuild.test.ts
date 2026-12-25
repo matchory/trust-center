@@ -24,6 +24,7 @@ import {
 import { buildBatch, readCursor } from '../../src/lib/server/auditsink/reader';
 import { auditBatch, eventDelivery, eventEndpoint } from '../../src/lib/server/db/schema';
 import {
+	createChannel,
 	createEndpoint as createServiceEndpoint,
 	setEndpointEnabled
 } from '../../src/lib/server/egress/endpoints';
@@ -65,6 +66,7 @@ beforeAll(async () => {
 	Object.assign(process.env, {
 		DATABASE_URL: url,
 		BASE_URL: 'https://trust.example.com',
+		EVENT_SIGNING_KEY: 'k'.repeat(32),
 		LOCALES: 'de,en',
 		DEFAULT_LOCALE: 'de',
 		OIDC_ISSUER: 'https://idp.example.com',
@@ -345,7 +347,7 @@ describe('activity ids', { shuffle: false }, () => {
 			const actor = { staffUserId: await seedStaff(db), ip: null };
 			const refused = { field: 'restored' };
 			await expect(
-				setEndpointEnabled(db, id, { enabled: true, skipBacklog: true }, actor)
+				setEndpointEnabled(db, 'webhook', id, { enabled: true, skipBacklog: true }, actor)
 			).rejects.toMatchObject(refused);
 			await expect(
 				createServiceEndpoint(
@@ -353,11 +355,22 @@ describe('activity ids', { shuffle: false }, () => {
 					{
 						name: 'new',
 						url: 'https://hooks.example.test/a',
-						format: 'teams',
 						patterns: ['skipped.*']
 					},
 					actor,
-					{ signingKey: undefined }
+					{ signingKey: 'k'.repeat(32) }
+				)
+			).rejects.toMatchObject(refused);
+			await expect(
+				createChannel(
+					db,
+					{
+						name: 'new',
+						channel: 'https://acme.slack.com/archives/C0123456789',
+						topics: ['requests_waiting']
+					},
+					actor,
+					{ signingKey: undefined, channels: { slack: { botToken: 'xoxb-test' } } }
 				)
 			).rejects.toMatchObject(refused);
 
@@ -381,7 +394,6 @@ describe('activity ids', { shuffle: false }, () => {
 					post({
 						name: 'new',
 						url: 'https://hooks.example.test/a',
-						format: 'teams',
 						patterns: 'skipped.*'
 					})
 				)
@@ -389,7 +401,7 @@ describe('activity ids', { shuffle: false }, () => {
 
 			await rebuildActivityIds(client);
 			await awaitHorizon(db);
-			await setEndpointEnabled(db, id, { enabled: true, skipBacklog: true }, actor);
+			await setEndpointEnabled(db, 'webhook', id, { enabled: true, skipBacklog: true }, actor);
 			await db.transaction((tx) => fanOut(tx));
 			expect(
 				await db.select().from(eventDelivery).where(eq(eventDelivery.endpointId, id))

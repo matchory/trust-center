@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { openStream, selectEvents } from '../audit/stream';
 import { eventDelivery, eventEndpoint } from '../db/schema';
 import { pendingDepthByEndpoint } from './deliver';
-import { matchesPattern, patternsByEndpoint } from './filter';
+import { matchesFilter, filtersByEndpoint } from './filter';
 import type { Db } from '../db';
 
 export const FANOUT_LIMIT = 500;
@@ -30,7 +30,7 @@ export async function fanOut(tx: Db): Promise<{ enqueued: number; paused: string
 	const endpointIds = endpoints.map((endpoint) => endpoint.id);
 
 	const depths = await pendingDepthByEndpoint(tx);
-	const patterns = await patternsByEndpoint(tx, endpointIds);
+	const patterns = await filtersByEndpoint(tx, endpointIds);
 
 	for (const endpoint of endpoints) {
 		if ((depths.get(endpoint.id) ?? 0) > BACKPRESSURE_THRESHOLD) {
@@ -56,7 +56,7 @@ export async function fanOut(tx: Db): Promise<{ enqueued: number; paused: string
 			endpointPatterns.length === 0
 				? []
 				: window.filter((row) =>
-						endpointPatterns.some((pattern) => matchesPattern(pattern, row.action))
+						endpointPatterns.some((pattern) => matchesFilter(pattern, row.action))
 					);
 
 		if (matching.length > 0) {

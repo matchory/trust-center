@@ -3,6 +3,7 @@ import { languageName } from '#lib/i18n/locale.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { endpointDisabledReason, scopeTierLabel, staffRoleLabel } from './words';
+import type { AuditAction } from '#lib/server/audit/meta-keys.ts';
 import type { StaffRole } from '#lib/server/auth/roles.ts';
 import type { AuditVerb } from './audit-tone';
 
@@ -28,6 +29,7 @@ export const SUBJECT_KINDS = [
 	'nda_acceptance',
 	'nda_template',
 	'nda_template_version',
+	'notification_channel',
 	'oauth_client',
 	'oauth_grant',
 	'pending_action',
@@ -199,6 +201,10 @@ export const SUBJECT_NOUN: Record<SubjectKind, SubjectNoun> = {
 		named: m.audit_subject_event_endpoint_named,
 		bare: m.audit_subject_event_endpoint
 	},
+	notification_channel: {
+		named: m.audit_subject_notification_channel_named,
+		bare: m.audit_subject_notification_channel
+	},
 	fact: { named: m.audit_subject_fact_named, bare: m.audit_subject_fact },
 	label: { named: m.audit_subject_label_named, bare: m.audit_subject_label },
 	mail: { named: m.audit_subject_mail_named, bare: m.audit_subject_mail },
@@ -357,7 +363,7 @@ function metaOf(meta: unknown): Record<string, unknown> {
 	return typeof meta === 'object' && meta !== null ? (meta as Record<string, unknown>) : {};
 }
 
-const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale) => string> = {
+const REASON = {
 	agreement_not_accepted: m.audit_reason_agreement_not_accepted,
 	requester_erased: m.audit_reason_requester_erased,
 	idp_error: m.audit_reason_idp_error,
@@ -383,11 +389,17 @@ const REASON: Record<string, (inputs?: Record<string, never>, o?: MessageLocale)
 	wrong_resource: m.audit_reason_wrong_resource,
 	wrong_verifier: m.audit_reason_wrong_verifier,
 	person_disabled: m.audit_reason_person_disabled,
+	principal_disabled: m.audit_reason_principal_disabled,
+	credential_revoked: m.audit_reason_credential_revoked,
+	credential_expired: m.audit_reason_credential_expired,
 	sign_in_lapsed: m.audit_reason_sign_in_lapsed
-};
+} as const satisfies Record<string, SubjectNoun['bare']>;
+
+/** What the system gives as a `reason`; the log can hold others. */
+export type AuditReason = keyof typeof REASON;
 
 function reasonClause(reason: string, options?: MessageLocale): string {
-	const explain = REASON[reason];
+	const explain = (REASON as Record<string, SubjectNoun['bare']>)[reason];
 	if (explain) {
 		return m.audit_detail_reason_code(
 			{ explanation: explain(undefined, options), reason },
@@ -414,20 +426,14 @@ export type NameSource =
 	| { readonly from: 'lookup' }
 	| { readonly from: 'none' };
 
-export interface SubjectSpec {
-	/** What the sentence reads as, which is not always the row's `subject_type`. */
-	readonly kind: SubjectKind;
-	readonly name: NameSource;
-	readonly detail?: DetailKey;
-}
+export type LookupKind =
+	'access_grant' | 'access_request' | 'document' | 'document_file' | 'service_principal';
 
-export const LOOKUP_KINDS: ReadonlySet<SubjectKind> = new Set([
-	'access_grant',
-	'access_request',
-	'document',
-	'document_file',
-	'service_principal'
-]);
+/** `kind` is what the sentence reads as, which is not always the row's `subject_type`. */
+export type SubjectSpec = { readonly detail?: DetailKey } & (
+	| { readonly kind: LookupKind; readonly name: NameSource }
+	| { readonly kind: SubjectKind; readonly name: Exclude<NameSource, { from: 'lookup' }> }
+);
 
 const meta = (key: string, fallback?: string) =>
 	({ from: 'meta', key, ...(fallback && { fallback }) }) as const;
@@ -681,6 +687,15 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'event_endpoint.deleted': { kind: 'event_endpoint', name: meta('name') },
 	'event_endpoint.disabled': { kind: 'event_endpoint', name: meta('name'), detail: 'reason' },
 
+	'notification_channel.created': { kind: 'notification_channel', name: meta('name') },
+	'notification_channel.updated': { kind: 'notification_channel', name: meta('name') },
+	'notification_channel.deleted': { kind: 'notification_channel', name: meta('name') },
+	'notification_channel.disabled': {
+		kind: 'notification_channel',
+		name: meta('name'),
+		detail: 'reason'
+	},
+
 	'subscription.requested': { kind: 'subscription', name: none, detail: 'topicCount' },
 	'subscription.confirmed': { kind: 'subscription', name: none },
 	'subscription.topics_changed': { kind: 'subscription', name: none, detail: 'topicCount' },
@@ -697,7 +712,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.role_changed': { kind: 'staff', name: none, detail: 'roleChange' },
 	'staff.role_removed': { kind: 'staff', name: none }
-};
+} satisfies Record<AuditAction, SubjectSpec>;
 
 /** Consulted first, for actions their verb's shared template would misstate. */
 const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
@@ -716,7 +731,7 @@ const AUDIT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'answer_category.reordered': m.audit_sentence_action_answer_category_reordered,
 	'access_group.reordered': m.audit_sentence_action_access_group_reordered,
 	'access_group.members.updated': m.audit_sentence_action_access_group_members_updated
-};
+} satisfies Partial<Record<AuditAction, VerbTemplate>>;
 
 const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'oauth_grant.code_exchanged': m.audit_sentence_agent_code_exchanged,
@@ -725,17 +740,17 @@ const AGENT_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'oauth_grant.revoked': m.audit_sentence_agent_revoked,
 	'mcp.call_refused': m.audit_sentence_agent_call_refused,
 	'api_v2.call_refused': m.audit_sentence_agent_call_refused
-};
+} satisfies Partial<Record<AuditAction, VerbTemplate>>;
 
 const SERVICE_ACTION_SENTENCE: Record<string, VerbTemplate> = {
 	'api_v2.call_refused': m.audit_sentence_service_call_refused
-};
+} satisfies Partial<Record<AuditAction, VerbTemplate>>;
 
 /** Decided by an access rule: the event's actor is the requester whose click ran it. */
 const RULE_DECISION_SENTENCE: Record<string, VerbTemplate> = {
 	'access_request.approved': m.audit_sentence_rule_approved,
 	'access_request.denied': m.audit_sentence_rule_denied
-};
+} satisfies Partial<Record<AuditAction, VerbTemplate>>;
 
 const SETTING_NAME: Record<string, (inputs?: Record<string, never>, o?: MessageLocale) => string> =
 	{

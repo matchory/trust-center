@@ -2,12 +2,12 @@ import { ActivityIdsUnfit, activityIdsFit } from '../audit/stream';
 import { getConfig } from '../config';
 import { recordEgressFanout, withSpan } from '../telemetry';
 import { checkSigningKeyCanary } from './canary';
-import { claimDeliveries, deliverClaimed, disableStaleEndpoints } from './deliver';
+import { claimDeliveries, deliverClaimed } from './deliver';
 import { fanOut } from './fanout';
 import type { ClaimedDelivery } from './deliver';
 import type { Db } from '../db';
 
-/** Handed to phase two of the same tick; `runJob`'s lock keeps ticks from overlapping. */
+/** Handed to phase two of the same tick, which runs without `runJob`'s lock. */
 let claimed: ClaimedDelivery[] = [];
 
 /** Opens its own transaction: `runJob` holds its lock on another connection. */
@@ -54,13 +54,9 @@ export async function runEgressDeliveries(db: Db): Promise<void> {
 
 	if (batch.length > 0) {
 		await deliverClaimed(db, batch, {
+			...config.egress,
 			baseUrl: config.baseUrl,
-			locale: config.defaultLocale,
-			signingKey: config.egress.signingKey,
-			allow: config.egress.allow,
-			enabled: config.egress.enabled
+			locale: config.defaultLocale
 		});
 	}
-
-	if (config.egress.enabled) await disableStaleEndpoints(db);
 }

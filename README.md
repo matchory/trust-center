@@ -30,10 +30,12 @@ Licensed under [AGPL-3.0-or-later](./LICENSE).
   identify the counterparty — either the record identifies them or it should not be kept — while its
   rendered PDF is deleted.
 - **Integrations**, each off until an operator sets it up:
-  - **Event egress.** Webhooks for what happens — a request comes in, a grant is revoked, an NDA is
-    accepted, a document is downloaded — filtered per endpoint, as HMAC-signed JSON or as a Teams
-    message. Nothing leaves the container unless `EVENT_EGRESS_ENABLED` is set, and private
-    addresses are refused unless explicitly allowed.
+  - **Webhooks.** What happens here — a request comes in, a grant is revoked, an NDA is accepted, a
+    document is downloaded — sent as signed [Standard Webhooks](https://www.standardwebhooks.com),
+    filtered per endpoint.
+  - **Notification channels.** Messages in Slack and Microsoft Teams, about what each channel's
+    team wants to hear. Neither these nor webhooks leave the container unless
+    `EVENT_EGRESS_ENABLED` is set, and private addresses are refused unless explicitly allowed.
   - **An audit log sink.** The audit log is shipped in batches to an S3 bucket under object lock, or
     to a SIEM over syslog, with a digest per batch that an auditor can re-verify.
   - **An inbound API** behind scoped, revocable tokens: `activity:read` reads the audit log, and
