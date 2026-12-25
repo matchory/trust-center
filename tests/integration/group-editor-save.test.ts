@@ -278,3 +278,11 @@ it('a name no address can be made from is refused beside the names, with what wa
 		data: { field: 'slug', values: { 'name.de': '!!!' } }
 	});
 });
+
+it('a save that names no field of the page still answers for the version it was made from', async () => {
+	const { groupId } = await loadedPage();
+	expect(await save(groupId, new Date(0).toISOString(), [], 'other')).toMatchObject({
+		status: 409,
+		data: { message: 'stale' }
+	});
+});

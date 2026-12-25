@@ -79,7 +79,7 @@ export const actions: Actions = {
 			const changed = changedIn(form);
 			const steps: SaveStep[] = [];
 
-			if (changed((name) => /^(name|description)\./.test(name))) {
+			if (changed((name) => !['agreementId', 'members'].includes(name))) {
 				steps.push({
 					op: setAccessGroupTranslations,
 					input: () => ({
