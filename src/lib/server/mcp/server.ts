@@ -4,6 +4,7 @@ import { recordEvent } from '../audit';
 import type { Db } from '../db';
 import { ROLE_RANK } from '../auth/roles';
 import { pgErrorCode } from '../db/errors';
+import { faultFields } from '../fault';
 import type { AnyOperation, Role, StaffActor } from '../ops/define';
 import { OpError } from '../ops/errors';
 import { listOperations } from '../ops/index';
@@ -31,6 +32,7 @@ function result(value: unknown, isError = false): CallToolResult {
 /** The SDK would answer with the error's message, and drizzle's holds the failed SQL and parameters. */
 function logFault(cause: unknown, operation?: string): string {
 	const id = activeTraceId() ?? crypto.randomUUID();
+	const fault = faultFields(cause);
 	console.error(
 		JSON.stringify({
 			level: 'error',
@@ -38,7 +40,8 @@ function logFault(cause: unknown, operation?: string): string {
 			scope: 'mcp',
 			...(operation && { operation }),
 			code: pgErrorCode(cause),
-			message: clip(cause instanceof Error ? cause.message : String(cause))
+			...fault,
+			...(fault.message && { message: clip(fault.message) })
 		})
 	);
 	return id;

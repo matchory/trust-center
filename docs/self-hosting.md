@@ -514,6 +514,17 @@ lock and its release to different server connections. Each job starts at a
 random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
 
+**A failing job shows in three places.** The server log has one JSON line per
+failed run, with `"level":"error"`, the job's name in `job` and the error; a
+failed database query is logged by its statement and error code, without the
+values in it. The console's overview lists, under **Needs attention**, every job
+whose last run failed and since when, and drops it after the next run that
+succeeds, whichever instance ran it. With telemetry on (§11),
+`trustcenter.job.tick` counts runs by job and `outcome`. A run counts as failed
+when any part of it did, the deliveries of `egress:deliver` and
+`auditsink:batch` that follow the locked part included; a single endpoint or
+mail that could not be delivered is not a failed run, and is retried on its own.
+
 **Mail is queued, never sent inline.** A request or a staff decision is never
 held up by, or failed by, an unreachable mail server. With `SMTP_URL` unset the
 queue accepts work and never drains it — correct for a build or a test run, and
@@ -1051,9 +1062,9 @@ is cut off.
 The home page offers the public documents as one ZIP file, with a button that
 posts to `/{locale}/documents/pack`, whenever at least one of them has a file to offer
 and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
-language or, where there is none, the one in the default language. A document
-with a file in neither is left out, as it has no download on the documents page
-either. No sign-in is needed. The files are the ones the single downloads serve,
+language or, where there is none, the one in the default language, or else in
+another enabled one. The documents page offers the same file and says when it is
+in another language. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
 person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
 container holds one public archive at a time, in a slot of its own, from the
@@ -2103,7 +2114,8 @@ Then add a credential on the client's page. Most SIEMs and CRMs can only send a
 fixed header: give them a **static secret** (`tcb_…`), sent as
 `Authorization: Bearer <secret>` on every call. A system that supports OAuth
 client credentials should use a client secret or a key instead (§16), which
-needs `API_ENABLED` or `MCP_ENABLED` for the token endpoint. A secret is shown
+needs `API_ENABLED`: without it the token endpoint issues no client credentials
+token, whether or not `MCP_ENABLED` is set. A secret is shown
 **once** and stored as a digest; a lost one is replaced, never recovered.
 Revoking one, or disabling the client, takes effect on its next call.
 
@@ -2786,15 +2798,18 @@ library and report gaps, and no other tool is offered to it.
     then get another language's text, or none.
 
   A request to publish or withdraw, to change a document's tier or groups, or
-  to date or re-kind an update, must change nothing else, so what the
-  person confirms is exactly what it says. Publishing or retiring an agreement
+  to date or re-kind an update, must change nothing else. A request to publish
+  a document or an answer names its tier, and one that publishes a document in
+  a restricted tier, or moves it there, names its access groups too: an agent
+  may have set them before, without confirmation. Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
   refused or change nothing (a version already published, already retired, a
   draft being retired, or one that does not exist) is answered at once. The
   text of a draft is the agent's to write; a published version's text cannot
   change at all. A request is confirmed against the record
   as it was when the agent asked: if the record changed since, or a file was
-  added to or deleted from the document, confirming it fails and nothing is
+  added to or deleted from the document, or one of its access groups was
+  deleted, confirming it fails and nothing is
   done. One connection may leave 50 requests waiting; a further one
   is refused until some are decided.
 - **An admin can make more wait.** Under **Review agent changes** on the Agents
@@ -2825,7 +2840,8 @@ library and report gaps, and no other tool is offered to it.
   so does a control group while it holds published controls: the portal shows
   a group only under a name in the reader's language or the default one. Where
   no name in the default language is stored, the others stay until there is
-  one. A
+  one. For the same reason a control is refused when it would be published in a
+  group with no name in the default language, or moved there while published. A
   draft agreement version's text in one language is removed with
   `agreements.delete_body`; a published version's text stays as it is.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
@@ -3000,10 +3016,9 @@ other's keep working. A credential may have an expiry date, after which it is no
 longer accepted.
 
 - **A client secret** (`tcs_…`) is shown once, when you add it, and cannot be
-  read again. Treat it as a password. A secret can be tried by anyone who knows
-  the client id, and a client whose secret is guessed at too often is refused
-  for a while; a key, below, is not exposed to that, and is the better choice
-  for anything that runs unattended.
+  read again. Treat it as a password: it is sent with every token request, and
+  whoever has it can act as the client. A key, below, never leaves the system
+  that holds it, and is the better choice for anything that runs unattended.
 - **A static secret** (`tcb_…`) is for a system that can only send a fixed
   header. It is sent as `Authorization: Bearer <secret>` on every call, with no
   token request, and carries every scope the client holds. Like the client

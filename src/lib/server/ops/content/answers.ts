@@ -85,6 +85,7 @@ import {
 	withIsoUpdatedAt,
 	listed,
 	tierChange,
+	publishInTier,
 	reviewIntervalField
 } from './shared';
 import { markReviewedOperation } from './review-mark';
@@ -366,10 +367,8 @@ export const updateAnswerOp = defineOperation({
 		}
 		const item = m.pending_item_answer({ label }, { locale });
 		if (!input.published) return m.pending_withdraw({ item }, { locale });
-		// The sentence must say "to every visitor": an agent may have chosen the tier unconfirmed.
-		return input.tier === 'public'
-			? m.pending_publish_everyone({ item }, { locale })
-			: m.pending_publish({ item }, { locale });
+		// An agent may have chosen the tier unconfirmed.
+		return publishInTier(item, input.tier, locale);
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {

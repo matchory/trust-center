@@ -57,10 +57,14 @@ export interface PublicSubprocessor {
 	isPurposeFallback: boolean;
 }
 
+export function publishedSubprocessor() {
+	return eq(subprocessor.published, true);
+}
+
 /** A row with no translation in `locales` is listed nowhere, so every public read uses this. */
 export function shownSubprocessor(locales: readonly string[]) {
 	return and(
-		eq(subprocessor.published, true),
+		publishedSubprocessor(),
 		hasTranslation(subprocessorTranslation.subprocessorId, subprocessor.id, locales)
 	);
 }

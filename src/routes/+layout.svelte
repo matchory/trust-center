@@ -4,13 +4,7 @@
 	import '@fontsource-variable/atkinson-hyperlegible-next';
 	import type { LayoutProps } from './$types';
 
-	let { children, data }: LayoutProps = $props();
-
-	// `/de` and `/en` share this tree, so nothing else updates `<html lang>`, which `getLocale()`
-	// reads. Before the DOM update, so the `{#key}` block re-renders in the new locale.
-	$effect.pre(() => {
-		document.documentElement.lang = data.locale;
-	});
+	let { children }: LayoutProps = $props();
 
 	// The last mount of a page load: what the browser tests wait for before they type.
 	onMount(() => {
@@ -18,6 +12,4 @@
 	});
 </script>
 
-{#key data.locale}
-	{@render children()}
-{/key}
+{@render children()}

@@ -330,3 +330,35 @@ it('a document saved with the groups it has does not hold up the delete of one',
 	}
 	await deleteGroup(one, groups[1]!, BY);
 });
+
+it('deleting a group moves the version of a document that joined it meanwhile', async () => {
+	const { createGroup, deleteGroup, setDocumentGroups } =
+		await import('../../src/lib/server/access/groups');
+	const { document } = await import('../../src/lib/server/db/schema');
+	const { ids } = await threeDocuments();
+	const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 }, BY);
+	const version = async () => {
+		const [row] = await one
+			.select({ updatedAt: document.updatedAt })
+			.from(document)
+			.where(eq(document.id, ids[0]!));
+		return row!.updatedAt.getTime();
+	};
+	const before = await version();
+
+	let deleting: Promise<boolean> | undefined;
+	await one.transaction(async (tx) => {
+		await setDocumentGroups(tx, ids[0]!, [groupId]);
+		deleting = deleteGroup(two, groupId, BY);
+		await expect
+			.poll(async () => {
+				const [row] = await one.execute<{ n: string }>(sql`
+					SELECT count(*)::text AS n FROM pg_stat_activity
+					WHERE wait_event_type = 'Lock' AND datname = current_database()`);
+				return Number(row!.n);
+			})
+			.toBeGreaterThan(0);
+	});
+	expect(await deleting).toBe(true);
+	expect(await version()).toBeGreaterThan(before);
+});

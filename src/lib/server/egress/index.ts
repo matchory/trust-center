@@ -18,14 +18,7 @@ export async function runEgressClaim(db: Db): Promise<void> {
 
 	// With a changed key every signature is wrong, and delivering would auto-disable every endpoint.
 	if ((await checkSigningKeyCanary(db, config.egress.signingKey)) === 'mismatch') {
-		console.error(
-			JSON.stringify({
-				level: 'error',
-				job: 'egress:deliver',
-				message: 'EVENT_SIGNING_KEY does not match the stored canary; egress is halted'
-			})
-		);
-		return;
+		throw new Error('EVENT_SIGNING_KEY does not match the stored canary; egress is halted');
 	}
 
 	const fit = await activityIdsFit(db);

@@ -71,6 +71,19 @@ export function pickTranslation<T>(
 	return null;
 }
 
+/** For what must be offered in whatever language there is; the caller's order decides among others. */
+export function pickInAnyLanguage<T extends { locale: string }>(
+	rows: readonly T[],
+	requested: string,
+	defaultLocale: string
+): PickedTranslation<T> | null {
+	const row =
+		rows.find((candidate) => candidate.locale === requested) ??
+		rows.find((candidate) => candidate.locale === defaultLocale) ??
+		rows[0];
+	return row ? { value: row, locale: row.locale, isFallback: row.locale !== requested } : null;
+}
+
 /** The locales in which `pickTranslation` finds a text. */
 export function readableIn(
 	textLocales: readonly string[],
