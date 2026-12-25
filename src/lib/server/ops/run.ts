@@ -19,7 +19,7 @@ import type {
 	StaffActor
 } from './define';
 import { OP_ERROR_REASONS, OpError, type OpErrorReason } from './errors';
-import { createPendingAction } from './pending';
+import { createPendingAction } from './pending-create';
 import { reviewedTypes } from './review';
 import { sentences } from './sentences';
 

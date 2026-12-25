@@ -32,8 +32,8 @@ it('confirms a real controls.update with only ops/pending loaded', async () => {
 	const schema = await import('../../src/lib/server/db/schema');
 	const { createControl, createControlGroup } =
 		await import('../../src/lib/server/content/controls');
-	const { createPendingAction, confirmPendingAction } =
-		await import('../../src/lib/server/ops/pending');
+	const { createPendingAction } = await import('../../src/lib/server/ops/pending-create');
+	const { confirmPendingAction } = await import('../../src/lib/server/ops/pending');
 	const db = getDb();
 
 	const staffId = await seedStaff(db);
