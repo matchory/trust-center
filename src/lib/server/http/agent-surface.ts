@@ -1,3 +1,6 @@
+import type { RouteId } from '$app/types';
+import type { RoutePrefix } from '#lib/route-prefix.ts';
+
 /**
  * Asked of the path as written and of the matched route: the router decodes escapes, so `/%6Dcp`
  * is the `/mcp` route.
@@ -11,7 +14,7 @@ type Switches = {
 };
 
 /** Answer even while `API_ENABLED` is off. */
-const CLIENT_ENDPOINTS = new Set(['/api/v2/activity', '/api/v2/facts']);
+const CLIENT_ENDPOINTS = new Set<string>(['/api/v2/activity', '/api/v2/facts'] satisfies RouteId[]);
 
 export function surfaceOfPath(path: string): AgentSurface | null {
 	if (path === '/.well-known/oauth-protected-resource/mcp') return 'mcp';
@@ -32,19 +35,19 @@ export function surfaceOfPath(path: string): AgentSurface | null {
 	return null;
 }
 
-export function surfaceOfRoute(routeId: string | null): AgentSurface | null {
+export function surfaceOfRoute(routeId: RouteId | null): AgentSurface | null {
 	if (routeId === null) return null;
 	if (routeId === '/.well-known/oauth-protected-resource/mcp') return 'mcp';
 	if (routeId === '/.well-known/oauth-protected-resource/api/v2') return 'api';
 	if (routeId === '/mcp') return 'mcp';
 	if (CLIENT_ENDPOINTS.has(routeId)) return null;
-	if (routeId.startsWith('/auth/scim/')) return 'scim';
-	if (routeId === '/api/v2' || routeId.startsWith('/api/v2/')) return 'api';
+	if (routeId.startsWith('/auth/scim/' satisfies RoutePrefix)) return 'scim';
+	if (routeId.startsWith('/api/v2/' satisfies RoutePrefix)) return 'api';
 	if (
-		routeId.startsWith('/auth/oauth/') ||
-		routeId.startsWith('/.well-known/oauth-') ||
-		routeId.startsWith('/(admin)/admin/oauth/') ||
-		routeId.startsWith('/(admin)/admin/agents')
+		routeId.startsWith('/auth/oauth/' satisfies RoutePrefix) ||
+		routeId.startsWith('/.well-known/oauth-' satisfies RoutePrefix) ||
+		routeId.startsWith('/(admin)/admin/oauth/' satisfies RoutePrefix) ||
+		routeId.startsWith('/(admin)/admin/agents' satisfies RoutePrefix)
 	) {
 		return 'either';
 	}
@@ -58,7 +61,7 @@ export function surfaceOpen(surface: AgentSurface, config: Switches): boolean {
 	return config.mcp.enabled || config.api.enabled;
 }
 
-export function agentRefused(path: string, routeId: string | null, config: Switches): boolean {
+export function agentRefused(path: string, routeId: RouteId | null, config: Switches): boolean {
 	return [surfaceOfPath(path), surfaceOfRoute(routeId)].some(
 		(surface) => surface !== null && !surfaceOpen(surface, config)
 	);
