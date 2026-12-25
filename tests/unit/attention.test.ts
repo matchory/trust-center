@@ -44,6 +44,7 @@ describe('attentionItems', () => {
 			reviews: [],
 			eventsStopped: true,
 			mailOff: false,
+			jobs: [],
 			pending: []
 		});
 
@@ -112,6 +113,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			jobs: [{ name: 'mail:drain', since }],
 			pending: []
