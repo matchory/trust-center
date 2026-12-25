@@ -2,9 +2,9 @@ import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { SignJWT } from 'jose';
 import { expect, test } from './fixtures';
-import { createControlGroup } from '../../src/lib/server/content/controls';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { control, controlGroup, servicePrincipal } from '../../src/lib/server/db/schema';
+import { namedControlGroup } from '../helpers/controls';
 import { createApiClientViaAdmin, gotoAdmin, signInAsAdmin, submitAndWait } from '../helpers/admin';
 
 /** Principals are never deleted, so the ones registered here are disabled afterwards. */
@@ -28,7 +28,7 @@ const resource = () => `${base()}/api/v2`;
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
-	groupId = await createControlGroup(db, { slug: `svc-${randomUUID().slice(0, 8)}` });
+	groupId = await namedControlGroup(db, `svc-${randomUUID().slice(0, 8)}`);
 });
 
 test.afterAll(async () => {

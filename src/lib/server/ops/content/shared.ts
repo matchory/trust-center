@@ -377,6 +377,12 @@ const TIER_WORD: Record<DocumentTier, Word> = {
 	nda: m.pending_tier_nda
 };
 
+export function publishInTier(item: string, tier: DocumentTier, locale: Locale): string {
+	return tier === 'public'
+		? m.pending_publish_everyone({ item }, { locale })
+		: m.pending_publish_tier({ item, tier: TIER_WORD[tier]({}, { locale }) }, { locale });
+}
+
 export function tierChange(item: string, from: string, to: DocumentTier, locale: Locale): string {
 	if (to === 'public') return m.pending_tier_make_public({ item }, { locale });
 	const tier = TIER_WORD[to]({}, { locale });

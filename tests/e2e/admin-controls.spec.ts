@@ -824,6 +824,55 @@ test.describe('controls editor', () => {
 		}
 	});
 
+	test('a published control is not saved into a group with no name in the default language', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { groupId, controlId, suffix } = await openFull(page, fx);
+			const other = await createControlGroup(fx.db, { slug: `unnamed-${suffix}` });
+			fx.groups.push(other);
+			await setControlGroupTranslation(fx.db, other, 'en', {
+				name: `Unnamed ${suffix}`,
+				description: null
+			});
+			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
+
+			await page.locator('select[name="groupId"]').selectOption(other);
+			await submitAndWait(page, 'save-bar-save', '?/save');
+
+			await expect(page.getByTestId('error-control-group')).toContainText(
+				'Eine veröffentlichte Maßnahme braucht eine Gruppe mit einem Namen in der Standardsprache'
+			);
+			const [row] = await fx.db.select().from(control).where(eq(control.id, controlId));
+			expect(row).toMatchObject({ groupId, published: true });
+		} finally {
+			await fx.close();
+		}
+	});
+
+	test('a draft in a group with no name in the default language cannot be published, and says why', async ({
+		page
+	}) => {
+		const fx = openDb();
+		try {
+			const { groupId, ids } = await seedGroup(fx);
+			await fx.db
+				.update(controlGroupTranslation)
+				.set({ locale: 'en' })
+				.where(eq(controlGroupTranslation.groupId, groupId));
+			await signInAsAdmin(page);
+			await gotoAdmin(page, `/de/admin/controls/${ids[0]}`);
+
+			await expect(page.getByTestId('publish-toggle')).toBeDisabled();
+			await expect(page.getByTestId('publish-blocked')).toContainText(
+				'Eine veröffentlichte Maßnahme braucht eine Gruppe mit einem Namen in der Standardsprache'
+			);
+		} finally {
+			await fx.close();
+		}
+	});
+
 	test('a group named only in another language keeps that name, and says why on its tab', async ({
 		page
 	}) => {
