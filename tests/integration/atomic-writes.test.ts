@@ -7,7 +7,11 @@ import { createGroup, deleteGroup } from '../../src/lib/server/access/groups';
 import { inviteRequester } from '../../src/lib/server/access/invite';
 import { createLabel, deleteLabel } from '../../src/lib/server/access/labels';
 import { createRule, deleteRule, getRule } from '../../src/lib/server/access/rules';
-import { saveAccessSettings, getAccessSettings } from '../../src/lib/server/access/settings';
+import {
+	accessSettingsVersion,
+	getAccessSettings,
+	saveAccessSettings
+} from '../../src/lib/server/access/settings';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
 import { createRequesterSession, signOutRequester } from '../../src/lib/server/identity/requester';
@@ -274,6 +278,7 @@ describe('a console write whose event cannot be recorded', () => {
 		await expect(
 			saveAccessSettings(
 				failingInsert(db, auditEvent),
+				accessSettingsVersion(before),
 				{ ...before, grantDefaultDays: before.grantDefaultDays + 1 },
 				by()
 			)
@@ -378,12 +383,14 @@ describe('two of the same write at once', () => {
 			).length;
 		const was = await count();
 
-		await Promise.all([
-			saveAccessSettings(db, changed, by()),
-			saveAccessSettings(db, changed, by())
+		const version = accessSettingsVersion(before);
+		const results = await Promise.all([
+			saveAccessSettings(db, version, changed, by()),
+			saveAccessSettings(db, version, changed, by())
 		]);
+		expect(results.toSorted()).toEqual(['saved', 'stale']);
 
 		expect((await count()) - was).toBe(1);
-		await saveAccessSettings(db, before, by());
+		await saveAccessSettings(db, accessSettingsVersion(changed), before, by());
 	});
 });

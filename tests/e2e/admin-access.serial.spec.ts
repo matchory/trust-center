@@ -52,3 +52,21 @@ test('the response time and the personal-email notice persist across a reload', 
 	await expect(page.getByTestId('access-response-time')).toHaveValue('');
 	await expect(page.getByTestId('access-refuses-personal-email')).not.toBeChecked();
 });
+
+test('settings somebody else saved since the page loaded are not overwritten', async ({ page }) => {
+	await responseTimeSetting.set(db, null);
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/en/admin/settings/access');
+	await responseTimeSetting.set(db, 3);
+
+	await page.getByTestId('access-refuses-personal-email').click();
+	await page.getByTestId('access-save').click();
+	await expect(page.getByTestId('stale-edit')).toBeVisible();
+	expect(await responseTimeSetting.get(db)).toBe(3);
+
+	await page.reload();
+	await page.getByTestId('access-response-time').selectOption('5');
+	await page.getByTestId('access-save').click();
+	await expect(page.getByTestId('access-saved')).toBeVisible();
+	expect(await responseTimeSetting.get(db)).toBe(5);
+});

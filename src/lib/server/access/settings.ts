@@ -7,6 +7,7 @@ import {
 	type AcceptanceScope
 } from '../nda/settings';
 import { readSettings } from '../settings';
+import { valueVersion } from '../value-version';
 import { grantDefaultDaysSetting } from './grants';
 import {
 	refusesPersonalEmailSetting,
@@ -56,20 +57,29 @@ export async function getAccessSettings(db: Db): Promise<AccessSettings> {
 	};
 }
 
+/** `null` deletes a setting's row, so the rows' `updated_at` cannot tell that one changed. */
+export const accessSettingsVersion = (settings: AccessSettings): string =>
+	valueVersion([
+		settings.grantDefaultDays,
+		settings.defaultTemplateId,
+		settings.acceptanceScope,
+		settings.acceptanceDueDays,
+		settings.responseTimeDays,
+		settings.refusesPersonalEmail,
+		settings.showsRestrictedAnswers
+	]);
+
 export async function saveAccessSettings(
 	db: Db,
+	expectedVersion: string,
 	input: AccessSettings,
 	by: StaffAct
-): Promise<void> {
-	await db.transaction(async (tx) => {
+): Promise<'saved' | 'stale'> {
+	return db.transaction(async (tx) => {
 		// Two saves must not both read the old value and record the same move twice.
 		await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('settings.access'))`);
-		const [previousResponseTime, previousPersonalEmail, previousRestrictedAnswers] =
-			await readSettings(tx, [
-				responseTimeSetting,
-				refusesPersonalEmailSetting,
-				showsRestrictedAnswersSetting
-			]);
+		const previous = await getAccessSettings(tx);
+		if (accessSettingsVersion(previous) !== expectedVersion) return 'stale';
 
 		await grantDefaultDaysSetting.set(tx, input.grantDefaultDays);
 		await defaultTemplateSetting.set(tx, input.defaultTemplateId);
@@ -95,7 +105,7 @@ export async function saveAccessSettings(
 			}
 		});
 
-		if (input.responseTimeDays !== previousResponseTime) {
+		if (input.responseTimeDays !== previous.responseTimeDays) {
 			await responseTimeSetting.set(tx, input.responseTimeDays);
 			await recordEvent(tx, {
 				...event,
@@ -104,7 +114,7 @@ export async function saveAccessSettings(
 			});
 		}
 
-		if (input.refusesPersonalEmail !== previousPersonalEmail) {
+		if (input.refusesPersonalEmail !== previous.refusesPersonalEmail) {
 			await refusesPersonalEmailSetting.set(tx, input.refusesPersonalEmail);
 			await recordEvent(tx, {
 				...event,
@@ -113,7 +123,7 @@ export async function saveAccessSettings(
 			});
 		}
 
-		if (input.showsRestrictedAnswers !== previousRestrictedAnswers) {
+		if (input.showsRestrictedAnswers !== previous.showsRestrictedAnswers) {
 			await showsRestrictedAnswersSetting.set(tx, input.showsRestrictedAnswers);
 			await recordEvent(tx, {
 				...event,
@@ -121,5 +131,7 @@ export async function saveAccessSettings(
 				meta: { showsRestrictedAnswers: input.showsRestrictedAnswers }
 			});
 		}
+
+		return 'saved';
 	});
 }
