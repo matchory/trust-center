@@ -1,10 +1,10 @@
-import { and, asc, eq, gt, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
 import { newSecret, tokenDigest } from '../crypto/token';
 import type { UpdateKind } from '../../content-types';
 import { localizePath } from '../../i18n/locale';
 import { recordEvent, type Origin } from '../audit';
 import { getConfig } from '../config';
-import { subscription, subscriptionManageToken, subscriptionTopic } from '../db/schema';
+import { auditEvent, subscription, subscriptionManageToken, subscriptionTopic } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
 import type { Db } from '../db';
 
@@ -279,29 +279,57 @@ export async function saveSubscription(
 	});
 }
 
-export async function unsubscribe(db: Db, id: string, origin: Origin): Promise<void> {
+/** The erasure path of the log. Every event here is the subscriber's own, none a staff member's. */
+async function clearSubscriptionEvents(tx: DbTransaction, ids: readonly string[]): Promise<number> {
+	if (ids.length === 0) return 0;
+	const cleared = await tx
+		.update(auditEvent)
+		.set({ ip: null, ua: null })
+		.where(and(eq(auditEvent.subjectType, 'subscription'), inArray(auditEvent.subjectId, [...ids])))
+		.returning({ id: auditEvent.id });
+	return cleared.length;
+}
+
+export async function unsubscribe(db: Db, id: string): Promise<void> {
 	await db.transaction(async (tx) => {
 		const deleted = await tx
 			.delete(subscription)
 			.where(eq(subscription.id, id))
 			.returning({ id: subscription.id });
 		if (deleted.length === 0) return;
+		await clearSubscriptionEvents(tx, [id]);
 		await recordEvent(tx, {
 			// `actor_id` naming a row that is gone is intended.
 			actor: { type: 'subscriber', id },
 			action: 'subscription.unsubscribed',
 			subjectType: 'subscription',
-			subjectId: id,
-			...origin
+			subjectId: id
 		});
 	});
 }
 
-export async function sweepUnconfirmedSubscriptions(db: Db): Promise<{ deleted: number }> {
-	const deleted = await db
+/** Not recorded: an event beside the purge's own would lead back to the person. */
+export async function eraseSubscription(tx: DbTransaction, email: string): Promise<number> {
+	const deleted = await tx
 		.delete(subscription)
-		.where(and(isNull(subscription.confirmedAt), lt(subscription.confirmExpiresAt, new Date())))
+		.where(eq(subscription.email, email))
 		.returning({ id: subscription.id });
+	return clearSubscriptionEvents(
+		tx,
+		deleted.map((row) => row.id)
+	);
+}
 
-	return { deleted: deleted.length };
+export async function sweepUnconfirmedSubscriptions(db: Db): Promise<{ deleted: number }> {
+	return db.transaction(async (tx) => {
+		const deleted = await tx
+			.delete(subscription)
+			.where(and(isNull(subscription.confirmedAt), lt(subscription.confirmExpiresAt, new Date())))
+			.returning({ id: subscription.id });
+		await clearSubscriptionEvents(
+			tx,
+			deleted.map((row) => row.id)
+		);
+		return { deleted: deleted.length };
+	});
 }

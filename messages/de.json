@@ -1555,7 +1555,7 @@
 	"admin_purge": "Personenbezogene Daten löschen",
 	"admin_purge_already": "Die Daten dieser Person wurden bereits gelöscht.",
 	"admin_purge_confirm": "Jetzt löschen? Das lässt sich nicht rückgängig machen.",
-	"admin_purge_intro": "Entfernt Name, Unternehmen und E-Mail-Adresse dieser Person. Anfragen, über die noch niemand entschieden hat, werden geschlossen, ohne E-Mail an die Person. Anfragen, Freigaben und Audit-Log-Einträge der Person bleiben erhalten, aber ohne IP-Adresse, Browser und Bezug zu ihr. Dass sie einer Vereinbarung zugestimmt hat, bleibt mit ihrem Namen als Nachweis gespeichert. Ist ein Audit-Log-Archiv eingerichtet, bleiben die dort bereits abgelegten Kopien unverändert.",
+	"admin_purge_intro": "Entfernt Name, Unternehmen und E-Mail-Adresse dieser Person. Anfragen, über die noch niemand entschieden hat, werden geschlossen, ohne E-Mail an die Person. Hat diese Adresse Neuigkeiten abonniert, endet das Abonnement. Anfragen, Freigaben und Audit-Log-Einträge der Person bleiben erhalten, aber ohne IP-Adresse, Browser und Bezug zu ihr. Dass sie einer Vereinbarung zugestimmt hat, bleibt mit ihrem Namen als Nachweis gespeichert. Ist ein Audit-Log-Archiv eingerichtet, bleiben die dort bereits abgelegten Kopien unverändert.",
 	"admin_question": "Frage",
 	"admin_reorder_moved_into": "{name} ist jetzt in „{section}“ an Position {position} von {count}.",
 	"admin_request_decided_by_rule": "Von der Zugangsregel {pattern} entschieden",
