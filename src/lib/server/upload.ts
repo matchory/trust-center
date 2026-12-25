@@ -1,8 +1,4 @@
-import {
-	assertPdfInflationWithinBounds,
-	loadPdfWithinBounds,
-	PdfInflationRefused
-} from './pdf/inflation';
+import { runPdfJob } from './pdf/pool';
 
 export interface UploadedFile {
 	filename: string;
@@ -68,40 +64,34 @@ export function checkUploadBytes(file: UploadedFile, limits: UploadLimits): void
 	}
 }
 
-/** Pages, not bytes, are what stamping costs. An unreadable file could not be watermarked. */
-export async function readPdfPageCount(
+const unacceptable = (refusal: string) =>
+	new UploadRejected(`This PDF cannot be accepted: ${refusal}.`);
+
+/**
+ * Pages, not bytes, are what stamping costs. An unreadable file could not be watermarked. One that
+ * pdfjs may not draw is accepted, without a thumbnail; one that it is to parse is refused.
+ */
+export async function checkPdfUpload(
 	bytes: Uint8Array,
-	maxPages: number,
-	maxInflatedBytes: number
-): Promise<number> {
-	let pages: number;
-	try {
-		pages = (await loadPdfWithinBounds(bytes, maxInflatedBytes)).getPageCount();
-	} catch (cause) {
-		if (cause instanceof PdfInflationRefused) {
-			throw new UploadRejected(`This PDF cannot be accepted: ${cause.message}.`);
-		}
+	limits: { maxPages: number; maxInflatedBytes: number; pdfjs: 'parses' | 'draws' }
+): Promise<{ pages: number; drawable: boolean }> {
+	const { maxPages, maxInflatedBytes, pdfjs } = limits;
+	// A copy, as the caller goes on with its bytes. Cloning a view would copy all of its buffer.
+	const source = new Uint8Array(bytes);
+	const check = await runPdfJob(
+		{ kind: 'check', source, maxInflatedBytes, pdfjs },
+		// Callers may wait inside a transaction.
+		{ transfer: [source.buffer], urgent: true }
+	);
+
+	if (!check.readable) {
+		if (check.refusal !== null) throw unacceptable(check.refusal);
 		throw new UploadRejected('This file could not be read as a PDF.');
 	}
-
+	const { pages, pdfjsRefusal } = check;
 	if (pages > maxPages) {
 		throw new UploadRejected(`PDF has too many pages: ${pages}, limit ${maxPages}.`, 'pages');
 	}
-
-	return pages;
-}
-
-/** pdfjs decodes more streams than pdf-lib, so it needs the stricter check. */
-export async function assertPdfjsWithinBounds(
-	bytes: Uint8Array,
-	maxInflatedBytes: number
-): Promise<void> {
-	try {
-		await assertPdfInflationWithinBounds(bytes, maxInflatedBytes);
-	} catch (cause) {
-		if (cause instanceof PdfInflationRefused) {
-			throw new UploadRejected(`This PDF cannot be accepted: ${cause.message}.`);
-		}
-		throw cause;
-	}
+	if (pdfjs === 'parses' && pdfjsRefusal !== null) throw unacceptable(pdfjsRefusal);
+	return { pages, drawable: pdfjsRefusal === null };
 }

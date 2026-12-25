@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { fakeRequestEvent } from '../helpers/request-event';
+import { blankPdf, pdfUnpackingTo } from '../helpers/pdf';
 import { SeededRows, seedStaff } from '../setup/fixtures';
 
 const LOCALES = ['de', 'en'];
@@ -19,6 +20,8 @@ beforeAll(async () => {
 		OIDC_CLIENT_ID: 'trust-center',
 		OIDC_CLIENT_SECRET: 'secret',
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
+		MAX_UPLOAD_MB: '1',
+		MAX_PDF_PAGES: '3',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'version-page-refusals-'))
 	});
 });
@@ -46,10 +49,10 @@ afterAll(async () => {
 });
 
 async function post(
-	action: 'publish' | 'retire' | 'save' | 'removeTranslation',
+	action: 'publish' | 'retire' | 'save' | 'removeTranslation' | 'import',
 	templateId: string,
 	versionId: string,
-	fields: Record<string, string>
+	fields: Record<string, string | File>
 ): Promise<unknown> {
 	const { actions } =
 		await import('../../src/routes/(admin)/admin/agreements/[id=uuid]/versions/[versionId=uuid]/+page.server');
@@ -206,4 +209,18 @@ it('a removal posted for a published version is refused as published, and remove
 	).toMatchObject({ status: 409, data: { field: 'body', message: 'published' } });
 	expect(await bodiesOf(versionId)).toEqual({ de: '# NDA\n\nBody.', en: '# NDA\n\nBody.' });
 	expect(await events('nda_template_version.translation_removed', versionId)).toEqual([]);
+});
+
+it.each([
+	['has too many pages', () => blankPdf(4), 'pages'],
+	['cannot be read', async () => new TextEncoder().encode('no PDF'), 'unreadable'],
+	['unpacks past the bound', async () => pdfUnpackingTo(5 * 1024 * 1024), 'unreadable'],
+	['holds no text', () => blankPdf(3), 'no-text']
+])('an import of a PDF that %s says so', async (_, file, message) => {
+	const { templateId, versionId } = await seedVersion(false);
+	const upload = new File([new Uint8Array(await file())], 'nda.pdf', { type: 'application/pdf' });
+
+	expect(await post('import', templateId, versionId, { locale: 'de', file: upload })).toMatchObject(
+		{ status: 400, data: { field: 'import', locale: 'de', message } }
+	);
 });

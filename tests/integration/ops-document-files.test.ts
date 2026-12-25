@@ -5,12 +5,18 @@ import { join } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { pdfUnpackingTo } from '../helpers/pdf';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { opsModules, caught, inConsole, trackPeople, type Actor } from '../helpers/ops';
 
 vi.mock('../../src/lib/server/content/thumbnail', async (original) => {
 	const actual = await original<typeof import('../../src/lib/server/content/thumbnail')>();
 	return { ...actual, renderPdfThumbnail: vi.fn(actual.renderPdfThumbnail) };
+});
+
+vi.mock('../../src/lib/server/pdf/pool', async (original) => {
+	const actual = await original<typeof import('../../src/lib/server/pdf/pool')>();
+	return { ...actual, runPdfJob: vi.fn(actual.runPdfJob) };
 });
 
 let storageDir: string;
@@ -605,6 +611,81 @@ describe('document file operations', () => {
 
 		await run('documents.delete_file', inConsole(id), { documentId: created.id, fileId });
 		expect(await stored(row!.key!)).toBe(false);
+	});
+
+	it('upload_file keeps a file that would unpack past the bound when drawn, and draws none of it', async () => {
+		const id = await people.person();
+		const created = await newDocument(inConsole(id));
+		const { renderPdfThumbnail } = await import('../../src/lib/server/content/thumbnail');
+		vi.mocked(renderPdfThumbnail).mockClear();
+
+		const { fileId } = (await run('documents.upload_file', inConsole(id), {
+			documentId: created.id,
+			locale: 'de',
+			filename: 'a.pdf',
+			contentBase64: base64(pdfUnpackingTo(5 * 1024 * 1024)),
+			validFrom: null,
+			validUntil: null
+		})) as { fileId: string };
+
+		const { db } = await opsModules();
+		const { getDocumentForAdmin } = await import('../../src/lib/server/content/documents');
+		expect((await getDocumentForAdmin(db, created.id))!.files).toMatchObject([
+			{ id: fileId, hasThumbnail: false }
+		]);
+		expect(renderPdfThumbnail).not.toHaveBeenCalled();
+	});
+
+	it('upload_file fails as a fault, not as a refused file, when the PDF worker does, and stores nothing', async () => {
+		const id = await people.person();
+		const agent = await people.agentOf(id);
+		const created = await newDocument(inConsole(id));
+		const { PdfWorkerFailed, runPdfJob } = await import('../../src/lib/server/pdf/pool');
+		const before = await storedObjects();
+
+		for (const actor of [agent, inConsole(id)]) {
+			const failed = new PdfWorkerFailed('The PDF worker crashed.');
+			vi.mocked(runPdfJob).mockRejectedValueOnce(failed);
+			const upload = run('documents.upload_file', actor, {
+				documentId: created.id,
+				locale: 'de',
+				filename: 'a.pdf',
+				contentBase64: base64(await pdf()),
+				validFrom: null,
+				validUntil: null
+			});
+			expect(await caught(upload)).toBe(failed);
+		}
+		expect(await storedObjects()).toBe(before);
+	});
+
+	it('the console form says why a file was refused, and checks it once', async () => {
+		const id = await people.person();
+		const created = await newDocument(inConsole(id));
+		const { runPdfJob } = await import('../../src/lib/server/pdf/pool');
+		const { actions } =
+			await import('../../src/routes/(admin)/admin/documents/[id=uuid]/+page.server');
+		const submit = (bytes: Uint8Array) => {
+			const form = new FormData();
+			form.set('locale', 'de');
+			form.set('file', new File([new Uint8Array(bytes)], 'a.pdf', { type: 'application/pdf' }));
+			const event = fakeRequestEvent({
+				params: { id: created.id },
+				locals: { staff: { id }, locale: 'en' } as never
+			});
+			const request = new Request('https://trust.example.com/', { method: 'POST', body: form });
+			return (actions.uploadFile as (event: unknown) => Promise<unknown>)({ ...event, request });
+		};
+		const refused = (message: string) => ({
+			status: 400,
+			data: { field: 'file', locale: 'de', message }
+		});
+
+		vi.mocked(runPdfJob).mockClear();
+		expect(await submit(await pdf(MAX_PAGES + 1))).toMatchObject(refused('pages'));
+		expect(await submit(new TextEncoder().encode('no PDF'))).toMatchObject(refused('unreadable'));
+		expect(runPdfJob).toHaveBeenCalledTimes(2);
+		expect(await submit(await pdf())).toEqual({ saved: true });
 	});
 
 	it('upload_file does not hold the document’s row while it draws', async () => {

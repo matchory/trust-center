@@ -17,12 +17,7 @@ import {
 } from '#lib/server/ops/content/agreements.ts';
 import type { OpError } from '#lib/server/ops/errors.ts';
 import { pdfInflatedMax } from '#lib/server/pdf/inflation.ts';
-import {
-	assertPdfjsWithinBounds,
-	readPdfPageCount,
-	readUpload,
-	UploadRejected
-} from '#lib/server/upload.ts';
+import { checkPdfUpload, readUpload, UploadRejected } from '#lib/server/upload.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 import { nameOf } from '#lib/admin/names.ts';
@@ -131,9 +126,12 @@ export const actions: Actions = {
 			});
 
 			if (upload.contentType === 'application/pdf') {
-				const bound = pdfInflatedMax(getConfig().maxUploadBytes);
-				await readPdfPageCount(upload.bytes, getConfig().maxPdfPages, bound);
-				await assertPdfjsWithinBounds(upload.bytes, bound);
+				const { maxPdfPages, maxUploadBytes } = getConfig();
+				await checkPdfUpload(upload.bytes, {
+					maxPages: maxPdfPages,
+					maxInflatedBytes: pdfInflatedMax(maxUploadBytes),
+					pdfjs: 'parses'
+				});
 			}
 
 			const imported = await importAgreementBody(upload);

@@ -4,14 +4,12 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { describe, expect, it, vi } from 'vitest';
 import { renderPdfThumbnail } from '../../src/lib/server/content/thumbnail';
+import { onePage, stream } from '../helpers/pdf';
 
 vi.mock('node:child_process', async (original) => {
 	const actual = await original<typeof import('node:child_process')>();
 	return { ...actual, execFile: vi.fn(actual.execFile) };
 });
-
-const MB = 1024 * 1024;
-const BOUND = 64 * MB;
 
 async function pdf(size: [number, number], pages = 1): Promise<Uint8Array> {
 	const doc = await PDFDocument.create();
@@ -21,37 +19,6 @@ async function pdf(size: [number, number], pages = 1): Promise<Uint8Array> {
 	}
 	return doc.save();
 }
-
-const stream = (dict: string, data: Buffer): (string | Buffer)[] => [
-	`<< ${dict} /Length ${data.length} >>\nstream\n`,
-	data,
-	'\nendstream'
-];
-
-/** One A4 page whose objects 4 and up are the caller's. pdfjs rebuilds the missing xref table. */
-function onePage(resources: string, ...objects: (string | Buffer)[][]): Uint8Array {
-	const page = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << ${resources} >> >>`;
-	const all = [
-		['<< /Type /Catalog /Pages 2 0 R >>'],
-		['<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
-		[page],
-		...objects
-	];
-	return new Uint8Array(
-		Buffer.concat([
-			Buffer.from('%PDF-1.4\n'),
-			...all.flatMap((parts, index) => [
-				Buffer.from(`${index + 1} 0 obj\n`),
-				...parts.map((part) => (typeof part === 'string' ? Buffer.from(part, 'latin1') : part)),
-				Buffer.from('\nendobj\n')
-			]),
-			Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n')
-		])
-	);
-}
-
-const blankPageUnpackingTo = (bytes: number) =>
-	onePage('', stream('/Filter /FlateDecode', deflateSync(Buffer.alloc(bytes, ' '))));
 
 const pageFilledByBlackImage = (side: number) =>
 	onePage(
@@ -81,7 +48,7 @@ const text = (image: Uint8Array, from: number, to: number) =>
 describe('renderPdfThumbnail', () => {
 	it('draws the first page as a WebP of the thumbnail width', async () => {
 		const bytes = await pdf([595, 842], 3);
-		const image = (await renderPdfThumbnail(bytes, BOUND))!;
+		const image = (await renderPdfThumbnail(bytes))!;
 
 		expect(text(image, 0, 4)).toBe('RIFF');
 		expect(text(image, 8, 12)).toBe('WEBP');
@@ -91,47 +58,24 @@ describe('renderPdfThumbnail', () => {
 	it('leaves the bytes it was given readable', async () => {
 		const bytes = await pdf([595, 842]);
 		const before = bytes.slice();
-		await renderPdfThumbnail(bytes, BOUND);
+		await renderPdfThumbnail(bytes);
 		expect(bytes).toEqual(before);
 	});
 
 	it('cuts a page far taller than it is wide', async () => {
-		const image = (await renderPdfThumbnail(await pdf([200, 4000]), BOUND))!;
+		const image = (await renderPdfThumbnail(await pdf([200, 4000])))!;
 		expect(await dimensions(image)).toEqual({ width: 480, height: 960 });
 	});
 
 	it('is null for bytes that are no PDF', async () => {
-		expect(
-			await renderPdfThumbnail(new TextEncoder().encode('%PDF-1.7 nothing here'), BOUND)
-		).toBeNull();
-	});
-
-	it('does not hand pdfjs a file that unpacks past the bound', async () => {
-		const bytes = blankPageUnpackingTo(2 * MB);
-		expect(await renderPdfThumbnail(bytes, 4 * MB)).not.toBeNull();
-		expect(await renderPdfThumbnail(bytes, MB)).toBeNull();
-	});
-
-	it('counts what an image stream unpacks to, whatever size it declares', async () => {
-		const bytes = onePage(
-			'/XObject << /Im0 5 0 R >>',
-			stream('', Buffer.from('q 595 0 0 842 0 0 cm /Im0 Do Q')),
-			stream(
-				'/Type /XObject /Subtype /Image /Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode',
-				deflateSync(Buffer.alloc(2 * MB))
-			)
-		);
-		expect(await renderPdfThumbnail(bytes, 4 * MB)).not.toBeNull();
-		expect(await renderPdfThumbnail(bytes, MB)).toBeNull();
+		expect(await renderPdfThumbnail(new TextEncoder().encode('%PDF-1.7 nothing here'))).toBeNull();
 	});
 
 	it('draws an image, and leaves out one too large to decode', async () => {
-		expect(await centreIsDark((await renderPdfThumbnail(pageFilledByBlackImage(64), BOUND))!)).toBe(
-			true
+		expect(await centreIsDark((await renderPdfThumbnail(pageFilledByBlackImage(64)))!)).toBe(true);
+		expect(await centreIsDark((await renderPdfThumbnail(pageFilledByBlackImage(6400)))!)).toBe(
+			false
 		);
-		expect(
-			await centreIsDark((await renderPdfThumbnail(pageFilledByBlackImage(6400), BOUND))!)
-		).toBe(false);
 	});
 
 	it('gives up on a page it cannot draw in time, and never holds the event loop', async () => {
@@ -158,7 +102,7 @@ describe('renderPdfThumbnail', () => {
 			last = now;
 		}, 20);
 		try {
-			expect(await renderPdfThumbnail(bytes, BOUND)).toBeNull();
+			expect(await renderPdfThumbnail(bytes)).toBeNull();
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		} finally {
 			clearInterval(beat);
@@ -171,7 +115,7 @@ describe('renderPdfThumbnail', () => {
 		vi.mocked(execFile).mockImplementationOnce(() => {
 			throw new Error('spawn EMFILE');
 		});
-		expect(await renderPdfThumbnail(bytes, BOUND)).toBeNull();
-		expect(await renderPdfThumbnail(bytes, BOUND)).not.toBeNull();
+		expect(await renderPdfThumbnail(bytes)).toBeNull();
+		expect(await renderPdfThumbnail(bytes)).not.toBeNull();
 	});
 });
