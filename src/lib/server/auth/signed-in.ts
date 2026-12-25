@@ -68,7 +68,6 @@ export async function endColleagueAccess(
 	return db.transaction(async (transaction) => {
 		const tx = transaction as unknown as Db;
 		// Both in id order, as two admins may end each other's access at once.
-		// Both in id order, as two admins may end each other's access at once.
 		await tx
 			.select({ id: staffUser.id })
 			.from(staffUser)
