@@ -48,6 +48,7 @@ import {
 	expectedUpdatedAt,
 	FIRST_TEXT_WAITS,
 	isReadable,
+	keepsAll,
 	orNoText,
 	idListField,
 	lockCurrent,
@@ -408,15 +409,13 @@ export const updateDocumentOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, document, input.id, input.expectedUpdatedAt);
 		const { slug, categoryId, tier, groupIds, ownerStaffId, reviewIntervalDays } = input;
-		await updateDocument(ctx.db, input.id, {
-			slug,
-			categoryId,
-			tier,
-			ownerStaffId,
-			reviewIntervalDays
-		});
+		const settings = { slug, categoryId, tier, ownerStaffId, reviewIntervalDays };
+		if (keepsAll(settings, row) && sameSet(groupIds, await documentGroupIds(ctx.db, input.id))) {
+			return adminShape(ctx.db, input.id);
+		}
+		await updateDocument(ctx.db, input.id, settings);
 		await setDocumentGroups(ctx.db, input.id, groupIds);
 		const shape = await adminShape(ctx.db, input.id);
 		await recordEvent(ctx.db, {

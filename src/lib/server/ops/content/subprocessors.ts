@@ -34,6 +34,7 @@ import {
 	expectedUpdatedAt,
 	FIRST_TEXT_WAITS,
 	isReadable,
+	keepsAll,
 	namesOf,
 	orNoText,
 	lockCurrent,
@@ -364,7 +365,7 @@ export const updateSubprocessorOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+		const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
 		const meta = {
 			slug: input.slug,
 			name: input.name,
@@ -380,9 +381,10 @@ export const updateSubprocessorOp = defineOperation({
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
 		};
+		if (keepsAll(meta, row)) return adminShape(ctx.db, input.id);
 		await updateSubprocessor(ctx.db, input.id, meta);
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction('subprocessor', meta, (data) => data.published),
+			action: resolveMetaAction('subprocessor', row.published, input.published),
 			...audited(ctx, input.id),
 			meta: { ...meta }
 		});

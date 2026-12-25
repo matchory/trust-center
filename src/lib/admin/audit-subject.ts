@@ -125,7 +125,8 @@ export const AUDIT_VERB_SENTENCE = {
 	unpublished: m.audit_sentence_unpublished,
 	unsubscribed: m.audit_sentence_unsubscribed,
 	updated: m.audit_sentence_updated,
-	uploaded: m.audit_sentence_uploaded
+	uploaded: m.audit_sentence_uploaded,
+	withdrawn: m.audit_sentence_withdrawn
 } as const satisfies Record<AuditVerb, VerbTemplate>;
 
 /** Threaded for the unit suite, which runs outside the request's locale storage. */
@@ -555,6 +556,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'answer.created': { kind: 'answer', name: named },
 	'answer.updated': { kind: 'answer', name: named },
 	'answer.published': { kind: 'answer', name: named },
+	'answer.withdrawn': { kind: 'answer', name: named },
 	'answer.reviewed': { kind: 'answer', name: nameOnly },
 	'answer.auto_send_approved': { kind: 'answer', name: nameOnly },
 	'answer.auto_send_revoked': { kind: 'answer', name: nameOnly },
@@ -574,6 +576,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'certification.reviewed': { kind: 'certification', name: nameOnly },
 	'certification.updated': { kind: 'certification', name: named },
 	'certification.published': { kind: 'certification', name: named },
+	'certification.withdrawn': { kind: 'certification', name: named },
 	'certification.translation.updated': { kind: 'certification', name: nameOnly, detail: 'locales' },
 	'certification.translation_removed': { kind: 'certification', name: nameOnly, detail: 'locales' },
 	'certification.deleted': { kind: 'certification', name: nameOnly },
@@ -584,6 +587,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'control.reviewed': { kind: 'control', name: nameOnly },
 	'control.updated': { kind: 'control', name: named },
 	'control.published': { kind: 'control', name: named },
+	'control.withdrawn': { kind: 'control', name: named },
 	'control.translation.updated': { kind: 'control', name: nameOnly, detail: 'locales' },
 	'control.translation_removed': { kind: 'control', name: nameOnly, detail: 'locales' },
 	'control.deleted': { kind: 'control', name: nameOnly },
@@ -597,6 +601,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'posture.created': { kind: 'posture_statement', name: named },
 	'posture.updated': { kind: 'posture_statement', name: named },
 	'posture.published': { kind: 'posture_statement', name: named },
+	'posture.withdrawn': { kind: 'posture_statement', name: named },
 	'posture.translation.updated': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.translation_removed': { kind: 'posture_statement', name: nameOnly, detail: 'locales' },
 	'posture.deleted': { kind: 'posture_statement', name: nameOnly },
@@ -607,6 +612,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'subprocessor.reviewed': { kind: 'subprocessor', name: nameOnly },
 	'subprocessor.updated': { kind: 'subprocessor', name: named },
 	'subprocessor.published': { kind: 'subprocessor', name: named },
+	'subprocessor.withdrawn': { kind: 'subprocessor', name: named },
 	'subprocessor.translation.updated': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.translation_removed': { kind: 'subprocessor', name: nameOnly, detail: 'locales' },
 	'subprocessor.deleted': { kind: 'subprocessor', name: nameOnly },
@@ -617,6 +623,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'update.created': { kind: 'update_post', name: named },
 	'update.updated': { kind: 'update_post', name: named },
 	'update.published': { kind: 'update_post', name: named },
+	'update.withdrawn': { kind: 'update_post', name: named },
 	'update.translation.updated': { kind: 'update_post', name: nameOnly, detail: 'locales' },
 	'update.translation_removed': { kind: 'update_post', name: nameOnly, detail: 'locales' },
 	'update.deleted': { kind: 'update_post', name: nameOnly },

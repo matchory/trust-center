@@ -39,6 +39,7 @@ import { notifySubscribers } from '../subscriptions/notify';
 import { recordJobHealth } from './health';
 import { closeJobLocks, getJobLocks, runJob } from './runner';
 import type { Db } from '../db';
+import { recordDueUpdates } from '../ops/content/updates';
 import { expirePendingActions } from '../ops/pending';
 import { sweepOAuthTokens } from '../oauth/tokens';
 import { sweepUnusedClients } from '../oauth/clients';
@@ -230,6 +231,7 @@ export const JOBS: readonly Job[] = [
 			await sweepStorage(db, getStorage());
 		}
 	},
+	{ name: 'updates:record', everyMs: 60_000, run: recordDueUpdates },
 	{
 		name: 'subscriptions:notify',
 		everyMs: 15 * 60 * 1000,

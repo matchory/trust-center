@@ -50,6 +50,7 @@ export const AUDIT_VERB_TONE = {
 	revoked: 'danger',
 	role_removed: 'danger',
 	unpublished: 'danger',
+	withdrawn: 'danger',
 
 	downloaded: 'info',
 	generated: 'info',

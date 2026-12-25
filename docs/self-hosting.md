@@ -489,7 +489,7 @@ Take a database backup before upgrading. Migrations are not reversible.
 
 ## 7a. Background jobs
 
-The server runs eleven jobs in-process on a timer. There is nothing to install and
+The server runs twelve jobs in-process on a timer. There is nothing to install and
 no scheduler to configure. Each runs first a minute after the server starts, or
 after its interval if that is shorter, and then on its interval.
 
@@ -504,6 +504,7 @@ after its interval if that is shorter, and then on its interval.
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
 | `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, once it has expired, and when the review of a certificate, document, control or subprocessor is due (see "Content that expires or needs a review" below). |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `updates:record` | 1m | Records `update.published` in the audit log for an update whose publication date has come. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
@@ -1544,6 +1545,19 @@ on the total you are actually signing up for.
 Which events belong in your channel is your decision, not this application's;
 you are told what you are choosing rather than quietly given less than you
 asked for.
+
+**`<type>.published`** and **`<type>.withdrawn`** are recorded when an answer,
+certification, control, posture statement, subprocessor or update goes live and
+when it is taken down, once each. Every other change of its settings is
+`<type>.updated`, a change of an answer's tier included, and a save that changes
+nothing records nothing. A published control whose status hides it from the
+portal is not live. An update with a future date is recorded as
+`update.updated`, and as `update.published`, by the system, within a minute or
+so of the date. A document's events name the status it was given:
+`document.published`, `document.archived` and `document.unpublished` (returned
+to draft). An agreement version's are `nda_template_version.published` and
+`nda_template_version.retired`. Deleting something live records only its
+`.deleted`.
 
 **`certification.expiring`** and **`document.expiring`** are sent 60, 30 and 7
 days before published content expires (§7a). Their `data` names the item, its end

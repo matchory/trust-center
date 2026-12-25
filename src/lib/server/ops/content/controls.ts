@@ -37,6 +37,7 @@ import {
 	expectedUpdatedAt,
 	FIRST_TEXT_WAITS,
 	isReadable,
+	keepsAll,
 	changesReaders,
 	MOVE_ALONE,
 	movedReaders,
@@ -198,6 +199,14 @@ export const createControlOp = defineOperation({
 	}
 });
 
+async function evidenceOf(db: Db, id: string): Promise<string[]> {
+	const rows = await db
+		.select({ documentId: controlEvidence.documentId })
+		.from(controlEvidence)
+		.where(eq(controlEvidence.controlId, id));
+	return rows.map((row) => row.documentId);
+}
+
 const groupNames = (db: Db, groupId: string) =>
 	namesOf(db, controlGroupTranslation.groupId, controlGroupTranslation.name, groupId);
 
@@ -227,6 +236,9 @@ async function lockForUpdate(
 	return { row, target };
 }
 
+const isLive = (row: { published: boolean; status: string }) =>
+	row.published && isShownControlStatus(row.status);
+
 export const updateControlOp = defineOperation({
 	name: 'controls.update',
 	title: 'Update control',
@@ -255,21 +267,17 @@ export const updateControlOp = defineOperation({
 	// A status crossing `shownControl`'s line shows or withdraws the control as the flag does.
 	current: async (ctx, input) => {
 		const { row, target } = await lockForUpdate(ctx.db, input);
-		const evidence = await ctx.db
-			.select({ documentId: controlEvidence.documentId })
-			.from(controlEvidence)
-			.where(eq(controlEvidence.controlId, input.id));
+		const evidence = await evidenceOf(ctx.db, input.id);
 		const titles = await titlesOf(ctx.db, input.id);
-		const shown = row.published && isShownControlStatus(row.status);
 		return {
 			...row,
 			target,
 			moved: movedReaders(
-				shown ? titles : {},
+				isLive(row) ? titles : {},
 				await groupNames(ctx.db, row.groupId),
 				target?.names
 			),
-			evidence: evidence.map((item) => item.documentId),
+			evidence,
 			readable: isReadable(titles),
 			label: named(titles, ctx.locale, row.slug)
 		};
@@ -335,7 +343,7 @@ export const updateControlOp = defineOperation({
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
-		await lockForUpdate(ctx.db, input);
+		const { row } = await lockForUpdate(ctx.db, input);
 		const { id, evidence } = input;
 		const meta = {
 			slug: input.slug,
@@ -345,11 +353,14 @@ export const updateControlOp = defineOperation({
 			ownerStaffId: input.ownerStaffId,
 			reviewIntervalDays: input.reviewIntervalDays
 		};
+		if (keepsAll(meta, row) && sameSet(evidence, await evidenceOf(ctx.db, id))) {
+			return adminShape(ctx.db, id);
+		}
 		await updateControl(ctx.db, id, meta);
 		await setControlEvidence(ctx.db, id, evidence);
 		const shape = await adminShape(ctx.db, id);
 		await recordEvent(ctx.db, {
-			action: resolveMetaAction('control', meta, (data) => data.published),
+			action: resolveMetaAction('control', isLive(row), isLive(meta)),
 			...audited(ctx, id),
 			meta: {
 				...meta,
