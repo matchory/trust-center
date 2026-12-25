@@ -19,13 +19,13 @@ const SCRIPTED = `
 		if (documentTitle === 'crash') throw new Error('out of ideas');
 		if (documentTitle === 'exit') process.exit(3);
 		const answer = () =>
-			parentPort.postMessage({ ok: true, bytes: Uint8Array.of(seen), pages: threadId });
+			parentPort.postMessage({ ok: true, result: { bytes: Uint8Array.of(seen), pages: threadId } });
 		if (documentTitle === 'slow') setTimeout(answer, 100);
 		else answer();
 	});
 `;
 
-const job = (documentTitle: string): PdfJob => ({
+const job = (documentTitle: string): PdfJob<'draw'> => ({
 	kind: 'draw',
 	fontDir: '',
 	documentTitle,
@@ -131,7 +131,7 @@ describe('the PDF queue', () => {
 });
 
 describe('the real PDF worker', () => {
-	const stamp = async (source: Uint8Array): Promise<PdfJob> => ({
+	const stamp = async (source: Uint8Array): Promise<PdfJob<'stamp'>> => ({
 		kind: 'stamp',
 		source,
 		fontDir: './assets/fonts',

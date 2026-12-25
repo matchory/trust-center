@@ -36,13 +36,7 @@ import {
 	uploadDocumentFile
 } from '#lib/server/ops/content/documents.ts';
 import { OpError } from '#lib/server/ops/errors.ts';
-import { pdfInflatedMax } from '#lib/server/pdf/inflation.ts';
-import {
-	readPdfPageCount,
-	readUpload,
-	UploadRejected,
-	type UploadReason
-} from '#lib/server/upload.ts';
+import { readUpload, UploadRejected, type UploadReason } from '#lib/server/upload.ts';
 import { readForm } from '#lib/server/http/read-form.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -179,13 +173,7 @@ export const actions: Actions = {
 			if (cause instanceof OpError && cause.code === 'invalid') {
 				if (cause.field === 'filename') return rejected('filename');
 				if (cause.field?.startsWith('valid')) return rejected('dates');
-				const { maxPdfPages, maxUploadBytes } = getConfig();
-				const readable = await readPdfPageCount(
-					upload.bytes,
-					Number.MAX_SAFE_INTEGER,
-					pdfInflatedMax(maxUploadBytes)
-				).catch(() => 0);
-				return rejected(readable > maxPdfPages ? 'pages' : 'unreadable');
+				return rejected(cause.cause instanceof UploadRejected ? cause.cause.reason : 'unreadable');
 			}
 			return formFailure(cause, 'file');
 		}

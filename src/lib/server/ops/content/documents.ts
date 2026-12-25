@@ -37,7 +37,7 @@ import { slugField } from '../../slug';
 import { renderPdfThumbnail } from '../../content/thumbnail';
 import { getStorage, newStorageKey, type StorageAdapter } from '../../storage';
 import { pdfInflatedMax } from '../../pdf/inflation';
-import { baseName, checkUploadBytes, readPdfPageCount, UploadRejected } from '../../upload';
+import { baseName, checkPdfUpload, checkUploadBytes, UploadRejected } from '../../upload';
 import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
@@ -625,12 +625,19 @@ async function checkUpload(input: z.infer<typeof uploadInput>): Promise<CheckedU
 			maxBytes: config.maxUploadBytes,
 			allowedTypes: ['application/pdf']
 		});
-		const maxInflated = pdfInflatedMax(config.maxUploadBytes);
-		const pageCount = await readPdfPageCount(bytes, config.maxPdfPages, maxInflated);
-		return { ...file, pageCount, thumbnail: await renderPdfThumbnail(bytes, maxInflated) };
+		const { pages, drawable } = await checkPdfUpload(bytes, {
+			maxPages: config.maxPdfPages,
+			maxInflatedBytes: pdfInflatedMax(config.maxUploadBytes),
+			pdfjs: 'draws'
+		});
+		return {
+			...file,
+			pageCount: pages,
+			thumbnail: drawable ? await renderPdfThumbnail(bytes) : null
+		};
 	} catch (cause) {
 		if (cause instanceof UploadRejected) {
-			throw new OpError('invalid', { field: 'contentBase64', detail: cause.message });
+			throw new OpError('invalid', { field: 'contentBase64', detail: cause.message }, { cause });
 		}
 		throw cause;
 	}

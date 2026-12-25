@@ -1,3 +1,4 @@
+import { deflateSync } from 'node:zlib';
 import {
 	decodePDFRawStream,
 	PDFArray,
@@ -32,6 +33,37 @@ export async function textPdf(
 
 	return pdf.save();
 }
+
+export const stream = (dict: string, data: Buffer): (string | Buffer)[] => [
+	`<< ${dict} /Length ${data.length} >>\nstream\n`,
+	data,
+	'\nendstream'
+];
+
+/** One A4 page whose objects 4 and up are the caller's. pdfjs rebuilds the missing xref table. */
+export function onePage(resources: string, ...objects: (string | Buffer)[][]): Uint8Array {
+	const page = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << ${resources} >> >>`;
+	const all = [
+		['<< /Type /Catalog /Pages 2 0 R >>'],
+		['<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+		[page],
+		...objects
+	];
+	return new Uint8Array(
+		Buffer.concat([
+			Buffer.from('%PDF-1.4\n'),
+			...all.flatMap((parts, index) => [
+				Buffer.from(`${index + 1} 0 obj\n`),
+				...parts.map((part) => (typeof part === 'string' ? Buffer.from(part, 'latin1') : part)),
+				Buffer.from('\nendobj\n')
+			]),
+			Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n')
+		])
+	);
+}
+
+export const pdfUnpackingTo = (bytes: number) =>
+	onePage('', stream('/Filter /FlateDecode', deflateSync(Buffer.alloc(bytes, ' '))));
 
 /**
  * pdf-lib compresses content streams and writes glyph indices, not characters, so text is only

@@ -741,16 +741,18 @@ memory to serve once, while 100 pages of the same 25 MB take 0.4 seconds and
 uploaded, so a document already in storage from before you lowered it keeps
 working — re-upload it if you need the new limit applied.
 
-**Two PDFs are worked on at a time.** Each container stamps watermarks and draws
-acceptance records and company reports in two threads beside the one that answers
-requests, so a long document slows no page down. Leave memory for two of the
-largest files at once: two of 19 MB and 1,000 pages took about 700 MB,
-which the process may keep afterwards. They start with the first
-PDF and end after half a minute without one. What asks while both are busy waits
-its turn, acceptance records first. A PDF that takes longer than a minute is
-given up: the download fails and is not recorded as one, and a line with
-`"scope":"delivery"` in the container's log names the file. An acceptance whose
-record cannot be drawn is not recorded either, and can be made again.
+**Two PDFs are worked on at a time.** Each container stamps watermarks, draws
+acceptance records and company reports and checks uploaded PDFs in two threads
+beside the one that answers requests, so a long document slows no page down.
+Leave memory for two of the largest files at once: two of 19 MB and 1,000 pages
+took about 700 MB, which the process may keep afterwards. They start with the
+first PDF and end after half a minute without one. What asks while both are busy
+waits its turn, acceptance records and uploads first. A PDF that takes longer
+than a minute is given up: the download fails and is not recorded as one, and a
+line with `"scope":"delivery"` in the container's log names the file. An
+acceptance whose record cannot be drawn is not recorded either, and can be made
+again. An upload whose check is given up is answered with a server error and
+stores nothing: that is no verdict on the file, so it can be tried again.
 
 **To erase a requester,** see [§10](#10-erasure-requests).
 

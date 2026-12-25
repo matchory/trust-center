@@ -1,21 +1,18 @@
 import { Worker } from 'node:worker_threads';
 import { onShutdown } from '../shutdown.ts';
 import { PdfInflationRefused } from './inflation.ts';
-import type { PdfJob, PdfReply } from './worker.ts';
+import type { PdfJob, PdfKind, PdfReply, PdfResult } from './worker.ts';
 
 export class PdfWorkerFailed extends Error {
 	override name = 'PdfWorkerFailed';
 }
 
-export interface PdfResult {
-	bytes: Uint8Array<ArrayBuffer>;
-	pages: number;
-	queuedMs: number;
-}
-
 export interface PdfPool {
 	/** Takes `transfer` away from the caller. Urgent jobs go ahead of the others that wait. */
-	run(job: PdfJob, options?: { transfer?: ArrayBuffer[]; urgent?: boolean }): Promise<PdfResult>;
+	run<K extends PdfKind>(
+		job: PdfJob<K>,
+		options?: { transfer?: ArrayBuffer[]; urgent?: boolean }
+	): Promise<PdfResult<K> & { queuedMs: number }>;
 	close(): Promise<void>;
 }
 
@@ -25,7 +22,7 @@ interface Task {
 	urgent: boolean;
 	queuedAt: number;
 	startedAt: number;
-	resolve(result: PdfResult): void;
+	resolve(result: PdfResult & { queuedMs: number }): void;
 	reject(cause: unknown): void;
 }
 
@@ -83,10 +80,8 @@ export function createPdfPool(options: {
 		);
 		member.timer.unref();
 
-		if (reply.ok) {
-			const { bytes, pages } = reply;
-			task.resolve({ bytes, pages, queuedMs: task.startedAt - task.queuedAt });
-		} else if (reply.refused) task.reject(new PdfInflationRefused(reply.message));
+		if (reply.ok) task.resolve({ ...reply.result, queuedMs: task.startedAt - task.queuedAt });
+		else if (reply.refused) task.reject(new PdfInflationRefused(reply.message));
 		else task.reject(new Error(reply.message));
 		dispatch();
 	}
@@ -125,8 +120,8 @@ export function createPdfPool(options: {
 		run: (job, { transfer = [], urgent = false } = {}) =>
 			new Promise((resolve, reject) => {
 				if (closed) return reject(new PdfWorkerFailed('The server is stopping.'));
-				const task = {
-					job,
+				const task: Task = {
+					job: job as PdfJob,
 					transfer,
 					urgent,
 					queuedAt: performance.now(),
