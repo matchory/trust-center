@@ -111,6 +111,7 @@ export const AUDIT_VERB_SENTENCE = {
 	logo_removed: m.audit_sentence_logo_removed,
 	revoked: m.audit_sentence_revoked,
 	agreement_waived: m.audit_sentence_agreement_waived,
+	access_ended: m.audit_sentence_access_ended,
 	role_changed: m.audit_sentence_role_changed,
 	role_removed: m.audit_sentence_role_removed,
 	secret_replaced: m.audit_sentence_secret_replaced,
@@ -684,6 +685,7 @@ export const AUDIT_SUBJECT: Record<string, SubjectSpec> = {
 	'staff.login.succeeded': { kind: 'staff', name: none, detail: 'role' },
 	'staff.logout': { kind: 'staff', name: none },
 
+	'staff.access_ended': { kind: 'staff', name: none },
 	'staff.disabled': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.enabled': { kind: 'staff', name: none, detail: 'reason' },
 	'staff.role_changed': { kind: 'staff', name: none, detail: 'roleChange' },
