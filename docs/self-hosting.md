@@ -1269,7 +1269,8 @@ nobody can until the retention period expires. See
 - Their place in the queue: a request nobody has decided is closed. No mail is
   sent, the log records `access_request.closed`, and the insights count it as
   neither approved nor denied.
-- Every active session they hold, and every sign-in link not yet used.
+- Every session of theirs, with the IP address and user agent it was opened from,
+  and every sign-in link sent to them.
 
 **What it deliberately keeps**
 

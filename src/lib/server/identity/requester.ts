@@ -173,12 +173,12 @@ export async function createRequesterSession(
 	return { token, expiresAt };
 }
 
+/** `null` for a person erased since they proved who they are. */
 export async function signInRequester(
 	db: Db,
 	input: { requesterId: string; ttlHours: number; ip?: string | null; ua?: string | null }
-): Promise<{ token: string; expiresAt: Date }> {
-	return db.transaction(async (raw) => {
-		const tx = raw as unknown as Db;
+): Promise<{ token: string; expiresAt: Date } | null> {
+	return unlessPurged(db, input.requesterId, async (tx) => {
 		await revokeAllRequesterSessions(tx, input.requesterId);
 		return createRequesterSession(tx, input);
 	});
@@ -199,7 +199,7 @@ export async function validateRequesterSession(
 
 	if (!row) return null;
 	if (row.session.expiresAt.getTime() <= Date.now()) return null;
-	// Checked here too, so this does not depend on the purge having revoked the sessions.
+	// Checked here too, so this does not depend on the purge having deleted the sessions.
 	if (row.requester.purgedAt !== null) return null;
 
 	return { requester: row.requester, expiresAt: row.session.expiresAt };

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, desc, eq, inArray, isNotNull, like, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { recordEvent, recordEvents } from '../../src/lib/server/audit';
 import { createDb } from '../../src/lib/server/db';
@@ -121,7 +121,7 @@ describe('purgeRequester', () => {
 			ip: null,
 			storage: noStorage
 		});
-		expect(result.eventsPseudonymized).toBe(1);
+		expect(result!.eventsPseudonymized).toBe(1);
 
 		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.id, before[0]!.id));
 
@@ -302,7 +302,7 @@ describe('purgeRequester', () => {
 		]);
 	});
 
-	it('revokes every session and clears queued mail', async () => {
+	it('deletes every session and clears queued mail', async () => {
 		const { id, email } = await person();
 		await createRequesterSession(db, { requesterId: id, ttlHours: 24 });
 		await enqueueEmail(db, {
@@ -317,12 +317,7 @@ describe('purgeRequester', () => {
 
 		await purgeRequester(db, { requesterId: id, staffUserId, ip: null, storage: noStorage });
 
-		const revoked = await db
-			.select()
-			.from(requesterSession)
-			.where(and(eq(requesterSession.requesterId, id), isNotNull(requesterSession.revokedAt)));
-
-		expect(revoked.length).toBeGreaterThan(0);
+		expect(await db.$count(requesterSession, eq(requesterSession.requesterId, id))).toBe(0);
 
 		expect(await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))).toHaveLength(
 			0
@@ -526,13 +521,9 @@ describe('purging a signatory', () => {
 			}
 		]);
 
-		const { eventsPseudonymized } = await purgeRequester(db, {
-			requesterId,
-			staffUserId,
-			ip: null,
-			storage
+		expect(await purgeRequester(db, { requesterId, staffUserId, ip: null, storage })).toEqual({
+			eventsPseudonymized: 8
 		});
-		expect(eventsPseudonymized).toBe(8);
 
 		for (const id of [requesterId, acceptanceId]) {
 			const naming = await db.execute(
