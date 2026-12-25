@@ -8,6 +8,7 @@ import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedStaff } from '../setup/fixtures';
+import { namedControlGroup } from '../helpers/controls';
 
 const BASE = 'https://trust.example.com';
 const RATE_LIMIT = 30;
@@ -33,10 +34,9 @@ beforeAll(async () => {
 async function modules() {
 	const { getDb } = await import('../../src/lib/server/db/instance');
 	const schema = await import('../../src/lib/server/db/schema');
-	const { createControlGroup } = await import('../../src/lib/server/content/controls');
 	const { createGrant } = await import('../../src/lib/server/oauth/grants');
 	const { issueCode, exchangeCode } = await import('../../src/lib/server/oauth/tokens');
-	return { db: getDb(), schema, createControlGroup, createGrant, issueCode, exchangeCode };
+	return { db: getDb(), schema, createGrant, issueCode, exchangeCode };
 }
 
 const staff: string[] = [];
@@ -52,7 +52,7 @@ const REDIRECT = 'http://127.0.0.1:1/callback';
 let groupId: string;
 
 beforeAll(async () => {
-	const { db, schema, createControlGroup } = await modules();
+	const { db, schema } = await modules();
 	const [row] = await db
 		.insert(schema.oauthClient)
 		.values({
@@ -64,7 +64,7 @@ beforeAll(async () => {
 		})
 		.returning();
 	clientRowId = row!.id;
-	groupId = await createControlGroup(db, { slug: `api2-${randomUUID().slice(0, 8)}` });
+	groupId = await namedControlGroup(db, `api2-${randomUUID().slice(0, 8)}`);
 
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
 	const { registerOperation } = await import('../../src/lib/server/ops/registry');

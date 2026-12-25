@@ -2808,7 +2808,8 @@ library and report gaps, and no other tool is offered to it.
   so does a control group while it holds published controls: the portal shows
   a group only under a name in the reader's language or the default one. Where
   no name in the default language is stored, the others stay until there is
-  one. A
+  one. For the same reason a control is refused when it would be published in a
+  group with no name in the default language, or moved there while published. A
   draft agreement version's text in one language is removed with
   `agreements.delete_body`; a published version's text stays as it is.
 - **A limit per connection.** `MCP_RATE_LIMIT_PER_MINUTE` calls a minute
