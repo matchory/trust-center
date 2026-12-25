@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { m } from '#lib/paraglide/messages.js';
-import { asc, eq, sql } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { resolveMetaAction } from '../../admin/actions';
 import { VENDOR_LOGO_MAX_BYTES } from '../../../content-types';
@@ -413,6 +414,13 @@ function readLogo(contentBase64: string): { bytes: Uint8Array; contentType: stri
 	return { bytes, contentType };
 }
 
+const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+const sameLogo = (
+	row: { logoSha256: string | null; logoSource: string | null },
+	logo: { sha256: string; source: string }
+) => row.logoSha256 === logo.sha256 && row.logoSource === logo.source;
+
 export const setSubprocessorLogoOp = defineOperation({
 	name: 'subprocessors.set_logo',
 	title: 'Set subprocessor logo',
@@ -433,22 +441,27 @@ export const setSubprocessorLogoOp = defineOperation({
 	output: subprocessorAdmin,
 	current: async (ctx, input) => {
 		// Before the mode: no person is asked to confirm what `run` refuses.
-		if (input.logo) readLogo(input.logo.contentBase64);
+		const sent = input.logo && readLogo(input.logo.contentBase64);
 		const [row] = await ctx.db
 			.select({
 				slug: subprocessor.slug,
 				name: subprocessor.name,
 				published: subprocessor.published,
-				hasLogo: sql<boolean>`${subprocessor.logoStorageKey} IS NOT NULL`,
+				logoSha256: subprocessor.logoSha256,
+				logoSource: subprocessor.logoSource,
 				updatedAt: subprocessor.updatedAt
 			})
 			.from(subprocessor)
 			.where(eq(subprocessor.id, input.id));
-		return row ? { ...row, label: quoted(row.name, row.slug) } : null;
+		if (!row) return null;
+		const changes = sent
+			? !sameLogo(row, { sha256: sha256Of(sent.bytes), source: 'uploaded' })
+			: row.logoSha256 !== null;
+		return { ...row, changes, label: quoted(row.name, row.slug) };
 	},
 	review: {
 		type: 'subprocessors',
-		when: (input, current) => !!current?.published && (input.logo !== null || current.hasLogo)
+		when: (_input, current) => !!current?.published && current.changes
 	},
 	describe: (input, current, locale) =>
 		(input.logo ? m.pending_subprocessor_logo : m.pending_subprocessor_logo_remove)(
@@ -482,6 +495,10 @@ export const setSubprocessorLogoOp = defineOperation({
 		const stored = await storage.put(newStorageKey(), bytes);
 		try {
 			const row = await lockCurrent(ctx.db, subprocessor, input.id, input.expectedUpdatedAt);
+			if (sameLogo(row, { sha256: stored.sha256, source })) {
+				ctx.discard([stored.key]);
+				return adminShape(ctx.db, input.id);
+			}
 			await setSubprocessorLogo(ctx.db, input.id, {
 				storageKey: stored.key,
 				contentType,

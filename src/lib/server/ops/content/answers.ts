@@ -38,7 +38,9 @@ import {
 	answerCategoryTranslation,
 	answerOutcome,
 	answerTranslation,
-	answerVariant
+	answerVariant,
+	answerFrameworkRef,
+	answerReference
 } from '../../db/schema';
 import { IMPORT_ROWS_MAX } from '../../answers/sheet';
 import { slugAllocator, slugField, slugFrom } from '../../slug';
@@ -75,6 +77,7 @@ import {
 	requireOrder,
 	reviewedChange,
 	sameOrder,
+	sameSet,
 	textField,
 	TRANSLATION_MAX,
 	translationsInput,
@@ -664,6 +667,13 @@ export const setAnswerReferencesOp = defineOperation({
 				detail: 'it refers to something that does not exist'
 			});
 		}
+		const stored = await ctx.db
+			.select({ kind: answerReference.kind, targetId: answerReference.targetId })
+			.from(answerReference)
+			.where(eq(answerReference.answerId, input.id));
+		const keys = (items: { kind: string; targetId: string }[]) =>
+			items.map((item) => `${item.kind}:${item.targetId}`);
+		if (sameSet(keys(stored), keys(references))) return adminShape(ctx, input.id);
 		await setAnswerReferences(ctx.db, input.id, references);
 		await updateAnswer(ctx.db, input.id, {});
 		const shape = await adminShape(ctx, input.id);
@@ -699,6 +709,13 @@ export const setAnswerFrameworkRefsOp = defineOperation({
 	run: async (ctx, input) => {
 		await lockCurrent(ctx.db, answer, input.id, input.expectedUpdatedAt);
 		const refs = dedupeBy(input.refs, (item) => `${item.framework}:${item.ref}`);
+		const stored = await ctx.db
+			.select({ framework: answerFrameworkRef.framework, ref: answerFrameworkRef.ref })
+			.from(answerFrameworkRef)
+			.where(eq(answerFrameworkRef.answerId, input.id));
+		const keys = (items: { framework: string; ref: string }[]) =>
+			items.map((item) => `${item.framework}:${item.ref}`);
+		if (sameSet(keys(stored), keys(refs))) return adminShape(ctx, input.id);
 		// The refusal rolls back the rows already rewritten.
 		if (!(await setAnswerFrameworkRefs(ctx.db, input.id, refs))) {
 			throw new OpError('invalid', { field: 'refs', detail: 'duplicate' });
