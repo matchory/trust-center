@@ -7,6 +7,7 @@ import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { Scope } from '../../src/lib/scopes';
+import { namedControlGroup } from '../helpers/controls';
 import { insertAnswerCategory } from '../helpers/answers';
 import { seedStaff } from '../setup/fixtures';
 import { caught } from '../helpers/ops';
@@ -23,9 +24,9 @@ beforeAll(async () => {
 		OIDC_ADMIN_GROUP: 'trust-center-admins',
 		STORAGE_DIR: await mkdtemp(join(tmpdir(), 'ops-service-'))
 	});
-	const { db, createControlGroup } = await modules();
+	const { db } = await modules();
 	staffId = await seedStaff(db);
-	groupId = await createControlGroup(db, { slug: `ops-service-${randomUUID().slice(0, 8)}` });
+	groupId = await namedControlGroup(db, `ops-service-${randomUUID().slice(0, 8)}`);
 	answerCategoryId = await insertAnswerCategory(db, 'ops-service');
 });
 
@@ -36,7 +37,6 @@ async function modules() {
 	await import('../../src/lib/server/ops/index');
 	const { runOperation } = await import('../../src/lib/server/ops/run');
 	const { defineOperation } = await import('../../src/lib/server/ops/define');
-	const { createControlGroup } = await import('../../src/lib/server/content/controls');
 	const store = await import('../../src/lib/server/service-principals/store');
 	return {
 		db: getDb(),
@@ -44,7 +44,6 @@ async function modules() {
 		getOperation,
 		runOperation,
 		defineOperation,
-		createControlGroup,
 		store
 	};
 }
@@ -377,8 +376,10 @@ describe('a service principal in the runner', () => {
 		const actor = await service(['content:read', 'content:write']);
 		await newControl(actor);
 
+		const { updatedAt } = (await store.getPrincipal(db, actor.principalId))!;
 		await store.updatePrincipal(db, {
 			id: actor.principalId,
+			expectedUpdatedAt: updatedAt.toISOString(),
 			name: 'CRM sync',
 			description: '',
 			scopes: ['content:read'],
