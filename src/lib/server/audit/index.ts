@@ -1,14 +1,26 @@
 import { and, asc, desc, eq, gt, gte, lt, lte, sql, type SQL } from 'drizzle-orm';
 import { auditEvent } from '../db/schema';
 import type { Db } from '../db';
+import type { ConfirmedVia } from '../db/schema';
 import { activeTraceId } from '../telemetry';
 import { clipText } from '../text-input';
 import { applyMetaFreeze, reportUndeclaredMetaKeys } from './meta-keys';
 
+/** The person who confirmed what an agent asked for. */
+export type Confirmation = {
+	confirmedVia: ConfirmedVia;
+	confirmedBy: string;
+	pendingActionId: string;
+};
+
 /** A `staff` id is always a `staff_user.id`, never an OIDC `sub`, which belongs in `meta`. */
 export type AuditActor =
 	// `clientHost` is from the client's metadata URL, never a name the client chose.
-	| { type: 'staff'; id: string; via?: { grantId: string; clientHost: string } }
+	| {
+			type: 'staff';
+			id: string;
+			via?: { grantId: string; clientHost: string; confirmation?: Confirmation };
+	  }
 	| { type: 'staff-unresolved'; id: null }
 	| { type: 'requester'; id: string | null }
 	// The id is a `subscription.id`; the address never enters the log.
@@ -73,7 +85,11 @@ export async function recordEvent(db: Db, input: AuditEventInput): Promise<void>
 
 export async function recordEvents(db: Db, inputs: AuditEventInput[]): Promise<void> {
 	if (inputs.length === 0) return;
-	const frozen = inputs.map((input) => ({ input, ...applyMetaFreeze(input.action, input.meta) }));
+	const frozen = inputs.map((input) => {
+		const { meta, dropped } = applyMetaFreeze(input.action, input.meta);
+		const confirmation = input.actor.type === 'staff' ? input.actor.via?.confirmation : undefined;
+		return { input, dropped, meta: confirmation ? { ...meta, ...confirmation } : meta };
+	});
 
 	await db.insert(auditEvent).values(
 		frozen.map(({ input, meta }) => ({

@@ -1,8 +1,7 @@
 import type { z } from 'zod';
-import type { AuditActor } from '../audit';
+import type { AuditActor, Confirmation } from '../audit';
 import type { StaffRole } from '../auth/roles';
 import type { Db } from '../db';
-import type { ConfirmedVia } from '../db/schema';
 import type { Scope } from '../../scopes';
 import { OpError } from './errors';
 import type { ReviewType } from './review';
@@ -15,7 +14,10 @@ export type AgentMode = 'allowed' | 'confirm' | 'never';
 export type StaffActor = {
 	kind: 'staff';
 	staffId: string;
-	via: { kind: 'console' } | { kind: 'oauth'; grantId: string; clientHost: string };
+	via:
+		| { kind: 'console' }
+		/** With a `confirmation`, the call is one its person has confirmed, and does not wait again. */
+		| { kind: 'oauth'; grantId: string; clientHost: string; confirmation?: Confirmation };
 };
 
 /** The runner intersects `tokenScopes` with the principal's current scopes. */
@@ -28,18 +30,11 @@ export type ServiceActor = {
 
 export type Actor = StaffActor | ServiceActor;
 
-export type Confirmation = {
-	confirmedVia: ConfirmedVia;
-	confirmedBy: string;
-	pendingActionId: string;
-};
-
 export interface OpContext {
 	db: Db;
 	actor: (StaffActor & { role: Role }) | (ServiceActor & { scopes: readonly Scope[] });
 	now: Date;
 	locale: string;
-	confirmation?: Confirmation;
 	ip?: string;
 	ua?: string;
 	/** Deletes the objects once the outermost transaction commits, never inside it. */
@@ -105,7 +100,11 @@ export function actorToAudit(actor: Actor): AuditActor {
 		? {
 				type: 'staff',
 				id: actor.staffId,
-				via: { grantId: actor.via.grantId, clientHost: actor.via.clientHost }
+				via: {
+					grantId: actor.via.grantId,
+					clientHost: actor.via.clientHost,
+					confirmation: actor.via.confirmation
+				}
 			}
 		: { type: 'staff', id: actor.staffId };
 }

@@ -371,7 +371,7 @@ export const updateSubprocessorOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: resolveMetaAction('subprocessor', meta, (data) => data.published),
 			...audited(ctx, input.id),
-			meta: { ...meta, ...ctx.confirmation }
+			meta: { ...meta }
 		});
 		return adminShape(ctx.db, input.id);
 	}
@@ -495,7 +495,7 @@ export const setSubprocessorLogoOp = defineOperation({
 			await recordEvent(ctx.db, {
 				action: 'subprocessor.logo_removed',
 				...audited(ctx, input.id),
-				meta: { name: row.name, ...ctx.confirmation }
+				meta: { name: row.name }
 			});
 			return adminShape(ctx.db, input.id);
 		}
@@ -521,8 +521,7 @@ export const setSubprocessorLogoOp = defineOperation({
 					name: row.name,
 					contentType,
 					sha256: stored.sha256,
-					source,
-					...ctx.confirmation
+					source
 				}
 			});
 			return adminShape(ctx.db, input.id);
@@ -585,7 +584,7 @@ export const deleteSubprocessorOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'subprocessor.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -651,7 +650,7 @@ export const reorderSubprocessorsOp = defineOperation({
 				subjectType: 'subprocessor',
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { ids: input.ids, ...ctx.confirmation }
+				meta: { ids: input.ids }
 			});
 		}
 		return (await listSubprocessorsForAdmin(ctx.db)).map(withDays);

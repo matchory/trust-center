@@ -482,8 +482,7 @@ export const setAgreementBody = defineOperation({
 			action: 'nda_template_version.updated',
 			...audited(ctx, 'nda_template_version', input.versionId),
 			meta: {
-				locales: submitted.map((entry) => entry.locale),
-				...ctx.confirmation
+				locales: submitted.map((entry) => entry.locale)
 			}
 		});
 		return versionShape(ctx.db, row.templateId, input.versionId);
@@ -571,8 +570,7 @@ export const publishAgreementVersion = defineOperation({
 		}
 		await recordEvent(ctx.db, {
 			action: 'nda_template_version.published',
-			...audited(ctx, 'nda_template_version', input.versionId),
-			meta: { ...ctx.confirmation }
+			...audited(ctx, 'nda_template_version', input.versionId)
 		});
 		return versionShape(ctx.db, row.templateId, input.versionId);
 	}
@@ -605,8 +603,7 @@ export const retireAgreementVersion = defineOperation({
 				action: 'nda_template_version.retired',
 				...audited(ctx, 'nda_template_version', input.versionId),
 				meta: {
-					version: row.version,
-					...ctx.confirmation
+					version: row.version
 				}
 			});
 		}

@@ -199,22 +199,10 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'controls.update spreads its parsed input minus id, expectedUpdatedAt and evidence.'
 	},
 	{
-		file: 'src/lib/server/ops/content/controls.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
-	},
-	{
 		file: 'src/lib/server/ops/content/answers.ts',
 		expr: 'meta',
 		keys: ['slug', 'categoryId', 'published', 'tier', 'ownerStaffId', 'reviewIntervalDays'],
 		note: 'answers.update spreads its parsed input minus id and expectedUpdatedAt.'
-	},
-	{
-		file: 'src/lib/server/ops/content/answers.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/lib/server/ops/content/certifications.ts',
@@ -231,30 +219,6 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 			'validUntil'
 		],
 		note: 'certifications.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
-	},
-	{
-		file: 'src/lib/server/ops/content/categories.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
-	},
-	{
-		file: 'src/lib/server/ops/content/review-mark.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action.'
-	},
-	{
-		file: 'src/lib/server/ops/content/translation-removal.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action.'
-	},
-	{
-		file: 'src/lib/server/ops/content/certifications.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/lib/server/ops/content/subprocessors.ts',
@@ -277,52 +241,16 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 		note: 'subprocessors.update spreads its parsed input minus id and expectedUpdatedAt, dates as Dates.'
 	},
 	{
-		file: 'src/lib/server/ops/content/subprocessors.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
-	},
-	{
 		file: 'src/lib/server/ops/content/updates.ts',
 		expr: 'meta',
 		keys: ['slug', 'kind', 'publishedAt', 'subprocessorIds', 'removedSubprocessorIds'],
 		note: 'updates.update spells its meta out from its parsed input, the date as an ISO string; every subprocessor named, and those named as removals.'
 	},
 	{
-		file: 'src/lib/server/ops/content/updates.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
-	},
-	{
 		file: 'src/lib/server/ops/content/posture.ts',
 		expr: 'meta',
 		keys: ['slug', 'status', 'linkKind', 'linkDocumentId', 'linkSection', 'linkUrl', 'published'],
 		note: 'posture.update spells its meta out from its parsed input, minus id and expectedUpdatedAt.'
-	},
-	{
-		file: 'src/lib/server/ops/content/posture.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
-	},
-	{
-		file: 'src/lib/server/ops/content/documents.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
-	},
-	{
-		file: 'src/lib/server/ops/content/agreements.ts',
-		expr: 'ctx.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'Set only when a person confirmed an agent’s pending action (operations spec §Agent modes).'
-	},
-	{
-		file: 'src/lib/server/content/documents.ts',
-		expr: 'input.confirmation',
-		keys: ['confirmedVia', 'confirmedBy', 'pendingActionId'],
-		note: 'document_file.deleted: set only when a person confirmed an agent’s pending deletion (operations spec §Agent modes).'
 	},
 	{
 		file: 'src/routes/auth/sso/callback/+server.ts',

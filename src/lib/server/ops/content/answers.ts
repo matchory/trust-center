@@ -389,8 +389,7 @@ export const updateAnswerOp = defineOperation({
 			...audited(ctx, id),
 			meta: {
 				...meta,
-				name: auditName(shape.questions),
-				...ctx.confirmation
+				name: auditName(shape.questions)
 			}
 		});
 		return shape;
@@ -477,8 +476,7 @@ export const reorderAnswersOp = defineOperation({
 				ua: ctx.ua,
 				meta: {
 					name: auditName(await categoryNames(ctx.db, input.categoryId)),
-					ids: input.ids,
-					...ctx.confirmation
+					ids: input.ids
 				}
 			});
 		}
@@ -554,8 +552,7 @@ export const setAnswerAutoSend = defineOperation({
 			action: input.approved ? 'answer.auto_send_approved' : 'answer.auto_send_revoked',
 			...audited(ctx, input.id),
 			meta: {
-				name: auditName(shape.questions),
-				...ctx.confirmation
+				name: auditName(shape.questions)
 			}
 		});
 		return shape;
@@ -994,7 +991,7 @@ export const deleteAnswerOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'answer.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}

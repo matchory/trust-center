@@ -14,7 +14,6 @@ import {
 	documentTranslation,
 	postureStatement
 } from '../db/schema';
-import type { Confirmation } from '../ops/define';
 import { documentCategories } from './categories';
 import { lastPosition, positionAfterMove, writeOrder } from './positions';
 
@@ -634,7 +633,6 @@ export async function deleteDocumentFile(
 		actor: AuditActor;
 		ip: string | undefined;
 		ua?: string;
-		confirmation?: Confirmation;
 	}
 ): Promise<string[] | null> {
 	return db.transaction(async (tx) => {
@@ -656,8 +654,7 @@ export async function deleteDocumentFile(
 			ip: input.ip,
 			ua: input.ua,
 			meta: {
-				documentId: input.documentId,
-				...input.confirmation
+				documentId: input.documentId
 			}
 		});
 		return storedKeys(row);

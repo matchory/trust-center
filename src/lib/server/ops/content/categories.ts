@@ -287,7 +287,7 @@ export function categoryOperations(kind: CategoryKind) {
 					subjectType: kind.type,
 					ip: ctx.ip,
 					ua: ctx.ua,
-					meta: { ids: input.ids, ...ctx.confirmation }
+					meta: { ids: input.ids }
 				});
 			}
 			return (await store.list(ctx.db)).map(toShape);

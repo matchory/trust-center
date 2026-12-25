@@ -292,8 +292,7 @@ export const updateCertificationOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
-				name: input.framework,
-				...ctx.confirmation
+				name: input.framework
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -390,7 +389,7 @@ export const deleteCertificationOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'certification.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -453,7 +452,7 @@ export const reorderCertificationsOp = defineOperation({
 				subjectType: 'certification',
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { ids: input.ids, ...ctx.confirmation }
+				meta: { ids: input.ids }
 			});
 		}
 		return (await listCertificationsForAdmin(ctx.db)).map(withDays);

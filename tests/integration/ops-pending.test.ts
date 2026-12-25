@@ -84,8 +84,7 @@ beforeAll(async () => {
 					action: 'test_pending.set',
 					actor: actorToAudit(ctx.actor),
 					subjectType: 'test',
-					subjectId: input.key,
-					meta: { ...ctx.confirmation }
+					subjectId: input.key
 				});
 				return { ok: true };
 			}

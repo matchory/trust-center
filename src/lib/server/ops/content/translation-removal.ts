@@ -113,7 +113,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 				subjectId: input.id,
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { name, locales: [input.locale], ...ctx.confirmation }
+				meta: { name, locales: [input.locale] }
 			});
 			return spec.shape(ctx, input.id);
 		}

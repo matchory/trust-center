@@ -368,8 +368,7 @@ export const updatePostureOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
-				name: auditName(await labelsOf(ctx.db, input.id)),
-				...ctx.confirmation
+				name: auditName(await labelsOf(ctx.db, input.id))
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -467,7 +466,7 @@ export const deletePostureOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'posture.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -588,8 +587,7 @@ export const reorderPostureOp = defineOperation({
 					meta: {
 						slug: slugs.get(id),
 						published: isPublished,
-						name: auditName(await labelsOf(ctx.db, id)),
-						...ctx.confirmation
+						name: auditName(await labelsOf(ctx.db, id))
 					}
 				});
 			}
@@ -599,7 +597,7 @@ export const reorderPostureOp = defineOperation({
 				subjectType: 'posture_statement',
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { shown: input.shown, hidden: input.hidden, ...ctx.confirmation }
+				meta: { shown: input.shown, hidden: input.hidden }
 			});
 		}
 		return (await listPostureForAdmin(ctx.db)).map(withIsoUpdatedAt);

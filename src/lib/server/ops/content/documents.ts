@@ -402,8 +402,7 @@ export const updateDocumentOp = defineOperation({
 				tier,
 				groupIds,
 				ownerStaffId,
-				reviewIntervalDays,
-				...ctx.confirmation
+				reviewIntervalDays
 			}
 		});
 		return shape;
@@ -512,8 +511,7 @@ export const setDocumentStatus = defineOperation({
 						: 'document.unpublished',
 			...audited(ctx, input.id),
 			meta: {
-				status: input.status,
-				...ctx.confirmation
+				status: input.status
 			}
 		});
 		return adminShape(ctx.db, input.id);
@@ -725,8 +723,7 @@ export const uploadDocumentFile = defineOperation({
 					documentId: input.documentId,
 					locale: input.locale,
 					sha256: stored.sha256,
-					filename: file.filename,
-					...ctx.confirmation
+					filename: file.filename
 				}
 			});
 			const [row] = await ctx.db
@@ -803,8 +800,7 @@ export const deleteDocumentFileOp = defineOperation({
 			documentId: input.documentId,
 			actor: actorToAudit(ctx.actor),
 			ip: ctx.ip,
-			ua: ctx.ua,
-			confirmation: ctx.confirmation
+			ua: ctx.ua
 		});
 		if (keys === null) throw new OpError('not_found');
 		ctx.discard(keys);
@@ -901,8 +897,7 @@ export const reorderDocumentsOp = defineOperation({
 				ua: ctx.ua,
 				meta: {
 					name: auditName(await categoryNames(ctx.db, input.categoryId)),
-					ids: input.ids,
-					...ctx.confirmation
+					ids: input.ids
 				}
 			});
 		}
@@ -1076,8 +1071,7 @@ export const pinDocumentsOp = defineOperation({
 				...audited(ctx, id),
 				meta: {
 					slug: slugs.get(id),
-					name: auditName(await titlesOf(ctx.db, id)),
-					...ctx.confirmation
+					name: auditName(await titlesOf(ctx.db, id))
 				}
 			});
 		}
@@ -1087,8 +1081,7 @@ export const pinDocumentsOp = defineOperation({
 				...audited(ctx, id),
 				meta: {
 					slug: slugs.get(id),
-					name: auditName(await titlesOf(ctx.db, id)),
-					...ctx.confirmation
+					name: auditName(await titlesOf(ctx.db, id))
 				}
 			});
 		}
@@ -1098,7 +1091,7 @@ export const pinDocumentsOp = defineOperation({
 			subjectType: 'document',
 			ip: ctx.ip,
 			ua: ctx.ua,
-			meta: { pinned: input.pinned, ...ctx.confirmation }
+			meta: { pinned: input.pinned }
 		});
 		return (await listDocumentsForAdmin(ctx.db)).map(withIsoUpdatedAt);
 	}

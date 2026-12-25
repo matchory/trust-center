@@ -332,8 +332,7 @@ export const updateControlOp = defineOperation({
 			meta: {
 				...meta,
 				name: auditName(shape.titles),
-				evidenceIds: evidence,
-				...ctx.confirmation
+				evidenceIds: evidence
 			}
 		});
 		return shape;
@@ -416,7 +415,7 @@ export const deleteControlOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'control.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -499,7 +498,7 @@ export const reorderControlsOp = defineOperation({
 				subjectId: input.groupId,
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { name: auditName(names), ids: input.ids, ...ctx.confirmation }
+				meta: { name: auditName(names), ids: input.ids }
 			});
 		}
 		return (await listControlsForAdmin(ctx.db, { groupId: input.groupId })).map(withIsoDates);

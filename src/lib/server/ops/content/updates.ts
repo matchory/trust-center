@@ -367,8 +367,7 @@ export const updateUpdateOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
-				name: auditName(shape.titles),
-				...ctx.confirmation
+				name: auditName(shape.titles)
 			}
 		});
 		return shape;
@@ -467,7 +466,7 @@ export const deleteUpdateOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'update.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}

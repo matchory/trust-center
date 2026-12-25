@@ -135,7 +135,16 @@ export async function confirmPendingAction(
 	const actor = {
 		kind: 'staff' as const,
 		staffId: target.staffUserId,
-		via: { kind: 'oauth' as const, grantId: target.grantId, clientHost: target.clientHost }
+		via: {
+			kind: 'oauth' as const,
+			grantId: target.grantId,
+			clientHost: target.clientHost,
+			confirmation: {
+				confirmedVia: input.via,
+				confirmedBy: input.staffId,
+				pendingActionId: input.id
+			}
+		}
 	};
 	let fault: unknown;
 	const discarded: string[] = [];
@@ -156,12 +165,6 @@ export async function confirmPendingAction(
 			if (!op) throw new OpError('not_found', { detail: `no operation ${row.operation}` });
 			await runOperation(op, actor, row.input, {
 				db: tx,
-				skipAgentMode: true,
-				confirmation: {
-					confirmedVia: input.via,
-					confirmedBy: input.staffId,
-					pendingActionId: input.id
-				},
 				discard: (keys) => {
 					discarded.push(...keys);
 				}
