@@ -27,6 +27,8 @@ export interface AcceptanceInput {
 	locales: readonly string[];
 }
 
+export class RequesterErased extends Error {}
+
 export async function recordAcceptance(
 	db: Db,
 	input: AcceptanceInput
@@ -56,10 +58,10 @@ export async function recordAcceptance(
 				companyDomain: requester.companyDomain
 			})
 			.from(requester)
-			.where(eq(requester.id, input.requesterId))
-			.limit(1);
+			.where(and(eq(requester.id, input.requesterId), isNull(requester.purgedAt)))
+			.for('share');
 
-		if (!person) throw new Error('no such requester');
+		if (!person) throw new RequesterErased('the requester does not exist or was erased');
 
 		const [inserted] = await tx
 			.insert(ndaAcceptance)

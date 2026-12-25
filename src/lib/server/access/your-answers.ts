@@ -1,6 +1,7 @@
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import { listRestrictedAnswers, type PublicAnswerGroup } from '../content/answers';
+import { unlessPurged } from '../identity/requester';
 import type { GatedTier } from '../../content-types';
 import type { Db } from '../db';
 import type { ResolvedAccess } from './resolve';
@@ -36,13 +37,17 @@ export async function recordAnswersViewed(
 		locale: string;
 		tiers: GatedTier[];
 	}
-): Promise<void> {
-	await recordEvent(db, {
-		action: 'requester.answers_viewed',
-		actor: { type: 'requester', id: view.requesterId },
-		subjectType: 'requester',
-		ip: view.ip ?? undefined,
-		ua: view.ua ?? undefined,
-		meta: { answerCount: view.answerCount, locale: view.locale, tiers: view.tiers }
+): Promise<boolean> {
+	const recorded = await unlessPurged(db, view.requesterId, async (tx) => {
+		await recordEvent(tx, {
+			action: 'requester.answers_viewed',
+			actor: { type: 'requester', id: view.requesterId },
+			subjectType: 'requester',
+			ip: view.ip ?? undefined,
+			ua: view.ua ?? undefined,
+			meta: { answerCount: view.answerCount, locale: view.locale, tiers: view.tiers }
+		});
+		return true;
 	});
+	return recorded ?? false;
 }

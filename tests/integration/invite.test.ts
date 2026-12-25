@@ -36,11 +36,14 @@ import {
 import { consumeSignInLink } from '../../src/lib/server/access/verify';
 import {
 	createRequesterSession,
+	upsertRequester,
 	validateRequesterSession
 } from '../../src/lib/server/identity/requester';
 import { activateGrants } from '../../src/lib/server/nda/activation';
 import { recordAcceptance } from '../../src/lib/server/nda/acceptance';
+import { purgeRequester } from '../../src/lib/server/purge';
 import { BY, seedAgreement, seedDocument, seedRequest, seedStaff } from '../setup/fixtures';
+import { nullStorage } from '../helpers/auditsink';
 import { useTestConfig } from '../helpers/config';
 import { queuedMailCleanup } from '../helpers/db';
 import { getBranding } from '../../src/lib/server/content/branding';
@@ -190,6 +193,38 @@ describe('inviteRequester', () => {
 		expect(inert).toBe(false);
 		expect(grantState(row, new Date())).toBe('active');
 		expect(row.termDays).toBe(30);
+	});
+
+	it('invites an address anew when its earlier holder is erased at the same moment', async () => {
+		const input = invitation();
+		const erased = await upsertRequester(db, { ...input, name: 'Earlier Holder' });
+		let pending: ReturnType<typeof inviteRequester>;
+		await db.transaction(async (tx) => {
+			// What an erasure does first.
+			await tx
+				.select({ id: requesterTable.id })
+				.from(requesterTable)
+				.where(eq(requesterTable.id, erased.id))
+				.for('update');
+			pending = inviteRequester(db, input);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			await purgeRequester(tx, {
+				requesterId: erased.id,
+				staffUserId: staffId,
+				ip: null,
+				storage: nullStorage
+			});
+		});
+
+		const { requesterId } = await pending!;
+		const [erasedNow] = await db
+			.select()
+			.from(requesterTable)
+			.where(eq(requesterTable.id, erased.id));
+		emails.push(erasedNow!.email);
+		expect(erasedNow!.purgedAt).not.toBeNull();
+		expect(requesterId).not.toBe(erased.id);
+		expect(await db.$count(accessGrant, eq(accessGrant.requesterId, erased.id))).toBe(0);
 	});
 
 	it('queues the invitation as mail rather than sending it', async () => {

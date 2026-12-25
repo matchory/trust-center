@@ -1,6 +1,6 @@
 /**
- * What each action may publish in `meta`. The log cannot be corrected and erasure clears only `ip`,
- * `ua` and `actor_id`, so a key here is permanent and must never carry requester personal data. Who
+ * What each action may publish in `meta`. No erasure reaches it, so a key here must never carry
+ * requester personal data, nor an id that leads to it: a requester's or an acceptance's. Who
  * confirmed an agent's call is not listed: `recordEvents` adds it to any action.
  */
 export const META_KEYS: Record<string, readonly string[]> = {

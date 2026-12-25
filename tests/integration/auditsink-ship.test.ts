@@ -323,6 +323,28 @@ describe('rebuildBatch', () => {
 		]);
 	});
 
+	it('ships an event again whose subject was all that led to the person', async () => {
+		await seedCursorAtHorizon(db);
+		const { requesterId } = await seedRequesterWithAuditEvent(db);
+		await recordEvent(db, {
+			action: 'requester.sign_in_requested',
+			actor: { type: 'system', id: null },
+			subjectType: 'requester',
+			subjectId: requesterId
+		});
+		await awaitHorizon(db);
+		const batch = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
+		const original = linesOf(batch!)[1]!;
+		expect(original).toMatchObject({ subject_id: requesterId, actor_id: null, ip: null });
+
+		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage: nullStorage });
+
+		await awaitHorizon(db);
+		const next = await buildBatch(db, { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 });
+		expect(linesOf(next!)).toContainEqual({ ...original, subject_id: null });
+		expect(new TextDecoder().decode(next!.body)).not.toContain(requesterId);
+	});
+
 	it('ships an event again only when a personal column was cleared', async () => {
 		await seedCursorAtHorizon(db);
 		await recordEvent(db, { actor: { type: 'system', id: null }, action: 'test.untouched' });

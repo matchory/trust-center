@@ -110,6 +110,32 @@ describe('audit log', () => {
 		expect(row?.action).toBe('test.pseudonymize');
 	});
 
+	it('permits clearing the subject of an event only where it leads to a person', async () => {
+		for (const [subjectType, clearable] of [
+			['requester', true],
+			['nda_acceptance', true],
+			['access_request', false],
+			['document', false]
+		] as const) {
+			const subjectId = `subject-of-${subjectType}`;
+			await recordEvent(db, {
+				action: 'test.subject',
+				actor: { type: 'system', id: null },
+				subjectType,
+				subjectId
+			});
+			const set = (value: string | null) =>
+				db.update(auditEvent).set({ subjectId: value }).where(eq(auditEvent.subjectId, subjectId));
+
+			expect(await rejectionCause(set('somebody-else')), subjectType).toMatch(/append-only/);
+			if (clearable) await set(null);
+			else expect(await rejectionCause(set(null)), subjectType).toMatch(/append-only/);
+			expect(await db.$count(auditEvent, eq(auditEvent.subjectId, subjectId)), subjectType).toBe(
+				clearable ? 0 : 1
+			);
+		}
+	});
+
 	it('rejects rewriting ip to a different value rather than clearing it', async () => {
 		await recordEvent(db, {
 			action: 'test.pseudonymize',

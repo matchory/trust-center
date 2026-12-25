@@ -40,16 +40,15 @@ export const actions: Actions = {
 		const person = await getRequesterForAdmin(db, event.params.id);
 		if (!person) error(404, 'Not found');
 
-		if (person.purgedAt) {
-			return fail<AdminActionFailure>(409, { field: 'requester', message: 'purged' });
-		}
-
-		await purgeRequester(db, {
+		const erased = await purgeRequester(db, {
 			requesterId: event.params.id,
 			staffUserId: event.locals.staff!.id,
 			ip: clientIp(event),
 			storage: getStorage()
 		});
+		if (!erased) {
+			return fail<AdminActionFailure>(409, { field: 'requester', message: 'purged' });
+		}
 
 		return { purged: true };
 	}

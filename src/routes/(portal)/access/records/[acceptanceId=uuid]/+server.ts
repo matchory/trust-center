@@ -3,6 +3,7 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { headRefused, refuseForeignNavigation } from '#lib/server/delivery/serve.ts';
+import { unlessPurged } from '#lib/server/identity/requester.ts';
 import { ndaAcceptance, ndaTemplate, ndaTemplateVersion } from '#lib/server/db/schema/index.ts';
 import { agreementTitles, attachmentDisposition, recordFilename } from '#lib/server/nda/names.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
@@ -70,15 +71,23 @@ export const GET: RequestHandler = async (event) => {
 	const title = (await agreementTitles(db, [row.templateId], locals.locale)).get(row.templateId)!;
 	const filename = recordFilename(title, row.version, locals.locale);
 
-	await recordEvent(db, {
-		action: 'nda_record.downloaded',
-		actor: { type: 'requester', id: requester.id },
-		subjectType: 'nda_acceptance',
-		subjectId: row.id,
-		ip: ip ?? undefined,
-		ua: request.headers.get('user-agent') ?? undefined,
-		meta: { slug: row.slug, version: row.version }
+	const recorded = await unlessPurged(db, requester.id, async (tx) => {
+		await recordEvent(tx, {
+			action: 'nda_record.downloaded',
+			actor: { type: 'requester', id: requester.id },
+			subjectType: 'nda_acceptance',
+			subjectId: row.id,
+			ip: ip ?? undefined,
+			ua: request.headers.get('user-agent') ?? undefined,
+			meta: { slug: row.slug, version: row.version }
+		});
+		return true;
 	});
+
+	if (!recorded) {
+		await body.cancel();
+		error(404, 'Not found');
+	}
 
 	return new Response(body, {
 		headers: {

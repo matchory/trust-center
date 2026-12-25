@@ -6,11 +6,10 @@ import {
 	accessRequestDocument,
 	accessRule,
 	accessRuleTier,
-	document,
-	requester as requesterTable
+	document
 } from '../db/schema';
-import { consumeMagicLink } from '../identity/magic-link';
-import { domainOf, upsertRequester } from '../identity/requester';
+import { consumeMagicLink, signInLinkOwner } from '../identity/magic-link';
+import { domainOf, unlessPurged, upsertRequester } from '../identity/requester';
 import { enqueueEmail } from '../mail/queue';
 import { getConfig } from '../config';
 import { createGrant, grantDefaultDaysSetting } from './grants';
@@ -197,29 +196,22 @@ export async function consumeSignInLink(
 	db: Db,
 	input: { token: string; ip: string | null; ua: string | null }
 ): Promise<{ requesterId: string } | null> {
-	return db.transaction(async (tx) => {
-		const link = await consumeMagicLink(tx, input.token, 'sign_in');
-		if (!link?.requesterId) return null;
+	const requesterId = await signInLinkOwner(db, input.token);
+	if (!requesterId) return null;
 
-		// An erased person is refused: the event would record an address no second purge clears.
-		// `FOR SHARE` orders this against the purge's row lock.
-		const [person] = await tx
-			.select({ purgedAt: requesterTable.purgedAt })
-			.from(requesterTable)
-			.where(eq(requesterTable.id, link.requesterId))
-			.for('share');
-		if (!person || person.purgedAt) return null;
+	return unlessPurged(db, requesterId, async (tx) => {
+		if (!(await consumeMagicLink(tx, input.token, 'sign_in'))) return null;
 
 		await recordEvent(tx, {
 			action: 'requester.signed_in',
-			actor: { type: 'requester', id: link.requesterId },
+			actor: { type: 'requester', id: requesterId },
 			subjectType: 'requester',
-			subjectId: link.requesterId,
+			subjectId: requesterId,
 			ip: input.ip ?? undefined,
 			ua: input.ua ?? undefined
 		});
 
-		return { requesterId: link.requesterId };
+		return { requesterId };
 	});
 }
 
