@@ -3,9 +3,10 @@ import { join, relative, sep } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-// Not seen by this walk: calls through an interface, functions passed as values, raw `execute` SQL.
+// Not seen by this walk: calls through an interface, raw `execute` SQL.
 const ROOT = process.cwd();
-const ADMIN_ROUTES = 'src/routes/(admin)/admin';
+const ROUTES = 'src/routes';
+const ADMIN_ROUTES = `${ROUTES}/(admin)/admin`;
 
 /** A path that reaches one of these has done its writing there. */
 const THROUGH_OPERATIONS = new Set(['runOperation', 'formAction', 'runConsoleOperation']);
@@ -13,15 +14,36 @@ const THROUGH_OPERATIONS = new Set(['runOperation', 'formAction', 'runConsoleOpe
 /** A route's own writes that are not content. */
 const ROUTE_TABLES = new Set(['rateLimit']);
 
-const routes = readdirSync(ADMIN_ROUTES, { recursive: true, encoding: 'utf8' })
-	.filter((file) => file.endsWith('+page.server.ts'))
-	.map((file) => join(ADMIN_ROUTES, file))
-	.filter((file) => /\bformAction\b/.test(readFileSync(file, 'utf8')))
+/** The content types whose only writer is an operation. */
+const CONTENT_TABLES =
+	/^(answer|certification|control|document|ndaTemplate|posture|subprocessor|update)(?!Group\b)/i;
+
+const routes = readdirSync(ROUTES, { recursive: true, encoding: 'utf8' })
+	.filter((file) => /\+(page\.server|layout\.server|server)\.ts$/.test(file))
+	.map((file) => join(ROUTES, file))
 	.sort();
 
-const CONTROL_ROUTE = join(ADMIN_ROUTES, 'requests/[id=uuid]/+page.server.ts');
+/** Named by a call and not only by an import, whichever adapter it is. */
+const onOperations = routes.filter(
+	(file) =>
+		file.startsWith(ADMIN_ROUTES) &&
+		/\b(formAction|saveAction|removeTranslationAction|runConsoleOperation)\(/.test(
+			readFileSync(file, 'utf8')
+		)
+);
 
-const program = ts.createProgram([...routes, CONTROL_ROUTE], {
+/** An access decision about content, not an edit of it. */
+const ACCESS_WRITES: Record<string, string> = {
+	// Membership in a group moves the version of the documents it is about.
+	'(admin)/admin/groups/[id=uuid]/+page.server.ts': 'update(document)',
+	// The version keeps when it was first accepted.
+	'(portal)/access/agreements/[templateId=uuid]/+page.server.ts': 'update(ndaTemplateVersion)'
+};
+
+const CONTROL_ROUTE = join(ADMIN_ROUTES, 'requests/[id=uuid]/+page.server.ts');
+const EXPORTS = new Set(['actions', 'load', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
+
+const program = ts.createProgram(routes, {
 	target: ts.ScriptTarget.ES2022,
 	module: ts.ModuleKind.ESNext,
 	moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -29,9 +51,7 @@ const program = ts.createProgram([...routes, CONTROL_ROUTE], {
 	noEmit: true,
 	strict: true,
 	skipLibCheck: true,
-	types: [],
-	baseUrl: ROOT,
-	paths: { '$lib/*': ['src/lib/*'], $lib: ['src/lib'] }
+	types: []
 });
 const checker = program.getTypeChecker();
 
@@ -46,9 +66,9 @@ const inProject = (node: ts.Node) => {
 	return file.startsWith('src') && !node.getSourceFile().isDeclarationFile;
 };
 
-function callee(call: ts.CallExpression): ts.Symbol | undefined {
+function named(node: ts.Expression): ts.Symbol | undefined {
 	const symbol = checker.getSymbolAtLocation(
-		ts.isPropertyAccessExpression(call.expression) ? call.expression.name : call.expression
+		ts.isPropertyAccessExpression(node) ? node.name : node
 	);
 	if (!symbol) return undefined;
 	return symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
@@ -91,22 +111,34 @@ function writesOutsideOperations(file: string): string[] {
 	const found: string[] = [];
 	const walked = new Set<ts.Node>();
 
+	function follow(symbol: ts.Symbol | undefined, path: string[]) {
+		for (const declaration of symbol?.declarations ?? []) {
+			const next = body(declaration);
+			if (next && !walked.has(next)) {
+				walked.add(next);
+				walk(next, [...path, `${symbol!.getName()} (${where(declaration)})`]);
+			}
+		}
+	}
+
+	function enter(node: ts.Expression, path: string[]) {
+		if (ts.isIdentifier(node)) follow(named(node), path);
+		walk(node, path);
+	}
+
 	function walk(node: ts.Node, path: string[]) {
 		if (ts.isCallExpression(node)) {
 			const write = databaseWrite(node);
 			if (write) found.push([...path, `${write} at ${where(node)}`].join(' -> '));
 
-			const symbol = callee(node);
+			const symbol = named(node.expression);
 			if (symbol && THROUGH_OPERATIONS.has(symbol.getName())) {
-				for (const argument of node.arguments) walk(argument, path);
+				for (const argument of node.arguments) enter(argument, path);
 				return;
 			}
-			for (const declaration of symbol?.declarations ?? []) {
-				const next = body(declaration);
-				if (next && !walked.has(next)) {
-					walked.add(next);
-					walk(next, [...path, `${symbol!.getName()} (${where(declaration)})`]);
-				}
+			follow(symbol, path);
+			for (const argument of node.arguments) {
+				if (ts.isIdentifier(argument)) follow(named(argument), path);
 			}
 		}
 		ts.forEachChild(node, (child) => walk(child, path));
@@ -117,24 +149,43 @@ function writesOutsideOperations(file: string): string[] {
 		if (!statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) continue;
 		for (const declaration of statement.declarationList.declarations) {
 			const name = declaration.name.getText();
-			if ((name === 'actions' || name === 'load') && declaration.initializer) {
-				walk(declaration.initializer, [`${name} (${where(declaration)})`]);
+			if (EXPORTS.has(name) && declaration.initializer) {
+				enter(declaration.initializer, [`${name} (${where(declaration)})`]);
 			}
 		}
 	}
 	return found;
 }
 
-describe('console routes on operations', () => {
-	it('are found, and the walk reaches through helpers to the database', () => {
-		expect(routes).toContain(join(ADMIN_ROUTES, 'controls/[id=uuid]/+page.server.ts'));
-		expect(routes.length).toBeGreaterThan(10);
+describe('what a route writes', () => {
+	it('is found through helpers, down to the database', () => {
+		expect(routes.length).toBeGreaterThan(100);
 		const decision = writesOutsideOperations(CONTROL_ROUTE);
 		expect(decision.some((path) => path.includes('insert(auditEvent)'))).toBe(true);
 		expect(decision.some((path) => path.includes('decideRequest'))).toBe(true);
 	});
 
-	it.each(routes)('%s writes nothing except through an operation', (file) => {
+	it('covers every way a console route calls an operation', () => {
+		for (const route of [
+			'controls/[id=uuid]/+page.server.ts',
+			'subprocessors/new/+page.server.ts',
+			'faq/import/+page.server.ts',
+			'insights/export/[metric]/+server.ts'
+		]) {
+			expect(onOperations).toContain(join(ADMIN_ROUTES, route));
+		}
+	});
+
+	it.each(onOperations)('%s writes nothing except through an operation', (file) => {
 		expect(writesOutsideOperations(file)).toEqual([]);
+	});
+
+	it.each(routes)('%s writes no content except through an operation', (file) => {
+		const content = writesOutsideOperations(file)
+			.map((path) => /((?:insert|update|delete)\((.*)\)) at [^ ]+$/s.exec(path)!)
+			.filter(([, , table]) => CONTENT_TABLES.test(table!))
+			.map(([, write]) => write);
+		const allowed = ACCESS_WRITES[relative(ROUTES, file)];
+		expect([...new Set(content)]).toEqual(allowed ? [allowed] : []);
 	});
 });

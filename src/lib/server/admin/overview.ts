@@ -4,6 +4,7 @@ import { EXPIRING_WINDOW_DAYS } from '#lib/admin-types.ts';
 import { expiringSoon } from '../access/expiry';
 import { grantStartedAt } from '../access/grants';
 import { openRequestSummary } from '../access/queue';
+import { activityIdsFit } from '../audit/stream';
 import { archiveMode, auditSinkBacklog } from '../auditsink/status';
 import { windowStart } from '../analytics';
 import { listExpiringContent } from '../content/expiry';
@@ -33,6 +34,7 @@ export interface PortalStatus {
 	lastPublishedAt: Date | null;
 	sinkMode: ReturnType<typeof archiveMode>;
 	sinkBehindSince: Date | null;
+	eventsStopped: boolean;
 	untranslated: number;
 }
 
@@ -120,6 +122,7 @@ export async function overviewSnapshot(
 		expiring,
 		blocked,
 		backlog,
+		idsFit,
 		published,
 		untranslated,
 		pending,
@@ -149,6 +152,7 @@ export async function overviewSnapshot(
 		expiringSoon(db, { days: EXPIRING_WINDOW_DAYS }),
 		blockedGrants(db, options.locales),
 		auditSinkBacklog(db),
+		activityIdsFit(db),
 		lastPublishedAt(db),
 		translationGaps(db, options.locales),
 		// With both agent switches off `/admin/agents` is a 404, so there is nothing to link to.
@@ -186,6 +190,7 @@ export async function overviewSnapshot(
 		attention: attentionItems({
 			blocked,
 			expiring,
+			eventsStopped: !idsFit,
 			backlog,
 			mailOff: !getConfig().mail.smtpUrl,
 			jobs,
@@ -198,6 +203,7 @@ export async function overviewSnapshot(
 			lastPublishedAt: published,
 			sinkMode: archiveMode(),
 			sinkBehindSince: backlog?.oldestAt ?? null,
+			eventsStopped: !idsFit,
 			untranslated
 		}
 	};

@@ -8,6 +8,7 @@ export interface RequestGroup {
 		id: string;
 		slug: string;
 		title: string;
+		lang: string | null;
 		summary: string | null;
 		tier: DocumentTier;
 	}[];

@@ -1,5 +1,6 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { auditBatch, auditBatchShipment } from '../db/schema';
+import { selectEvents } from '../audit/stream';
 import { recordAuditSinkBatch, recordAuditSinkDigestMismatch } from '../telemetry';
 import { AUDIT_SELECT, buildManifest, seqRange, serializeBatch } from './serialize';
 import { SinkError } from './port';
@@ -73,15 +74,13 @@ export async function claimShipments(
 		SELECT b.id, s.sink
 		FROM audit_batch b
 		CROSS JOIN unnest(${sql.param(sinks as string[])}::text[]) AS s(sink)
-		-- Excludes the synthetic zero-row cursor re-seed batch (spec §12): without
-		-- this, a re-seed after a restore would create a shipment row with
-		-- nothing to ship, permanently pending in a table with no DELETE.
+		-- A batch of no rows has nothing to ship, and its shipment row could never be deleted.
 		WHERE b.row_count > 0
 		  AND NOT EXISTS (
 		    SELECT 1 FROM audit_batch_shipment sh
 		    WHERE sh.batch_id = b.id AND sh.sink = s.sink
 		  )
-		ORDER BY b.cursor_xmin, b.cursor_seq
+		ORDER BY b.cursor_xid, b.cursor_seq
 		LIMIT ${limit}
 		ON CONFLICT (batch_id, sink) DO NOTHING
 	`);
@@ -96,7 +95,7 @@ export async function claimShipments(
 			WHERE sh.shipped_at IS NULL
 			  AND sh.next_attempt_at <= now()
 			  AND sh.sink = ANY(${sql.param(sinks as string[])}::text[])
-			ORDER BY b.cursor_xmin, b.cursor_seq
+			ORDER BY b.cursor_xid, b.cursor_seq
 			LIMIT ${limit}
 			FOR UPDATE OF sh SKIP LOCKED
 		) AS due
@@ -111,21 +110,20 @@ export async function claimShipments(
 	}));
 }
 
-/** An erasure moves its row out of the range, so a rebuilt batch can hold fewer rows. */
+/** The same rows as when it was cut, but with what an erasure has cleared since missing from them. */
 export async function rebuildBatch(db: Db, batchId: string): Promise<SinkBatch> {
 	const [meta] = await db.select().from(auditBatch).where(eq(auditBatch.id, batchId)).limit(1);
 	if (!meta) throw new SinkError('config');
 
-	const rows = (await db.execute(sql`
-		SELECT ${sql.raw(AUDIT_SELECT)}
-		FROM audit_event
-		WHERE (xmin::text::bigint, seq) > (${meta.prevCursorXmin}, ${meta.prevCursorSeq})
-		  AND (xmin::text::bigint, seq) <= (${meta.cursorXmin}, ${meta.cursorSeq})
-		-- Qualified: the projection aliases seq as text, and a bare name here
-		-- would sort by that output column ('1000' before '990') while the
-		-- keyset above compares the bigint, skipping rows for good.
-		ORDER BY xmin::text::bigint, audit_event.seq
-	`)) as unknown as AuditRowText[];
+	const prevCursor = { xid: meta.prevCursorXid, seq: meta.prevCursorSeq };
+	const cursor = { xid: meta.cursorXid, seq: meta.cursorSeq };
+	const rows = (await db.execute(
+		selectEvents(sql.raw(AUDIT_SELECT), {
+			after: prevCursor,
+			upTo: { through: cursor },
+			erasures: true
+		})
+	)) as unknown as AuditRowText[];
 
 	const { body, digest } = serializeBatch(rows);
 	const { min: minSeq, max: maxSeq } = seqRange(rows);
@@ -140,8 +138,8 @@ export async function rebuildBatch(db: Db, batchId: string): Promise<SinkBatch> 
 		manifest: buildManifest({
 			id: meta.id,
 			createdAt: meta.createdAt.toISOString(),
-			prevCursor: { xmin: meta.prevCursorXmin, seq: meta.prevCursorSeq },
-			cursor: { xmin: meta.cursorXmin, seq: meta.cursorSeq },
+			prevCursor,
+			cursor,
 			rowCount: rows.length,
 			minSeq,
 			maxSeq,

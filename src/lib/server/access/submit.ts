@@ -1,11 +1,13 @@
 import { and, eq, inArray } from 'drizzle-orm';
+import { pickInAnyLanguage } from '../../i18n/locale';
 import { recordEvent, type Origin } from '../audit';
+import { groupByKey } from '../collections';
 import { getConfig } from '../config';
-import { publishedDocument } from '../content/documents';
+import { gatedDocument } from '../content/documents';
 import { accessRequest, accessRequestDocument, document, documentTranslation } from '../db/schema';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { enqueueEmail } from '../mail/queue';
-import { allInScope, honouredTiers, PHASE_TIERS, setRequestTiers } from './scope';
+import { allInScope, honouredTiers, setRequestTiers } from './scope';
 import type { ScopeTier } from '#lib/access-types.ts';
 import type { Db } from '../db';
 
@@ -15,31 +17,42 @@ export interface RequestableDocument {
 	id: string;
 	slug: string;
 	title: string;
+	/** The title's language where it is not the reader's. */
+	lang: string | null;
 	tier: ScopeTier;
 }
 
 export async function requestableDocuments(db: Db, locale: string): Promise<RequestableDocument[]> {
-	const rows = await db
-		.select({
-			id: document.id,
-			slug: document.slug,
-			title: documentTranslation.title,
-			tier: document.tier
-		})
-		.from(document)
-		.leftJoin(
-			documentTranslation,
-			and(eq(documentTranslation.documentId, document.id), eq(documentTranslation.locale, locale))
-		)
-		.where(and(inArray(document.tier, [...PHASE_TIERS]), publishedDocument()))
-		.orderBy(document.position);
+	const { locales, defaultLocale } = getConfig();
+	const [rows, titles] = await Promise.all([
+		db
+			.select({ id: document.id, slug: document.slug, tier: document.tier })
+			.from(document)
+			.where(gatedDocument())
+			.orderBy(document.position),
+		db
+			.select({
+				documentId: documentTranslation.documentId,
+				locale: documentTranslation.locale,
+				title: documentTranslation.title
+			})
+			.from(documentTranslation)
+			.innerJoin(document, eq(document.id, documentTranslation.documentId))
+			.where(and(gatedDocument(), inArray(documentTranslation.locale, [...locales])))
+			.orderBy(documentTranslation.locale)
+	]);
+	const titlesByDocument = groupByKey(titles, (row) => row.documentId);
 
-	return rows.map((row) => ({
-		id: row.id,
-		slug: row.slug,
-		title: row.title ?? row.slug,
-		tier: row.tier as ScopeTier
-	}));
+	return rows.map((row) => {
+		const picked = pickInAnyLanguage(titlesByDocument.get(row.id) ?? [], locale, defaultLocale);
+		return {
+			id: row.id,
+			slug: row.slug,
+			title: picked?.value.title ?? row.slug,
+			lang: picked?.isFallback ? picked.locale : null,
+			tier: row.tier as ScopeTier
+		};
+	});
 }
 
 export interface SubmitRequestInput {

@@ -3,7 +3,6 @@ import type { Locale } from '../sentences';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { MarkdownNotInSubset, parseAgreementBody } from '../../../markdown/subset';
-import { translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import { groupByKey } from '../../collections';
 import { getConfig } from '../../config';
@@ -44,14 +43,13 @@ import {
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
-	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
-	reviewedText,
 	textField,
-	storedLocales,
 	translationsInput,
-	withIsoUpdatedAt
+	withIsoUpdatedAt,
+	sameText,
+	type TranslationValues
 } from './shared';
 import {
 	deleteTranslation,
@@ -59,6 +57,7 @@ import {
 	localeField,
 	removalSummary
 } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const templateRow = z.object({
 	id: z.string(),
@@ -124,11 +123,7 @@ const TRANSLATED = {
 	optional: ['description']
 } as const;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setTemplateTranslation(db, id, locale, {
 			name: entry.name!,
@@ -259,42 +254,33 @@ export const updateAgreement = defineOperation({
 	}
 });
 
-export const setAgreementTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'admin',
+	action: 'nda_template',
+	subjectType: 'nda_template',
+	output: templateAdmin,
+	published: async (ctx, row) =>
+		(await ctx.db.$count(
+			ndaTemplateVersion,
+			and(eq(ndaTemplateVersion.templateId, row.id), isNotNull(ndaTemplateVersion.effectiveFrom))
+		)) > 0,
+	label: async (ctx, row) => named(await namesOfTemplate(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_agreement_published,
+	auditName: async (db, id) => auditName(await namesOfTemplate(db, id)),
+	touch: (db, id) =>
+		db.update(ndaTemplate).set({ updatedAt: new Date() }).where(eq(ndaTemplate.id, id)),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setAgreementTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'agreements.set_translations',
 	title: 'Set agreement translations',
-	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged. ${notRemovable('agreements')} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
-	role: 'admin',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: templateAdmin,
-	current: async (ctx, input) => {
-		const row = await templateCurrent(ctx, input.id);
-		if (row) await readTranslationChange(ctx.db, input, TRANSLATED);
-		return row;
-	},
-	review: { type: 'agreements', when: (_input, current) => !!current?.published },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_agreement_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		const shape = await adminShape(ctx.db, input.id);
-		await recordEvent(ctx.db, {
-			action: translationAction('nda_template'),
-			...audited(ctx, 'nda_template', input.id),
-			meta: {
-				name: auditName(shape.names),
-				locales: [...values.keys()]
-			}
-		});
-		return shape;
-	}
+	summary: `Write an agreement template's name (required) and description (optional) per locale. A locale left out is unchanged, and so is an optional text; one sent empty is removed. ${notRemovable('agreements')} When an admin has put agreements under review, a change to one with a published version waits for your person.`,
+	review: 'agreements',
+	firstText: null,
+	write: writeTranslations
 });
 
 export const createAgreementVersion = defineOperation({
@@ -435,11 +421,8 @@ function submittedBodies(bodies: Record<string, string>) {
 }
 
 /** A stored text sent empty would be skipped, yet reported as saved. */
-async function refuseEmptied(db: Db, versionId: string, bodies: Record<string, string>) {
-	const stored = await storedLocales(db, ndaTemplateBody.versionId, versionId);
-	const locale = getConfig().locales.find(
-		(code) => stored.includes(code) && bodies[code]?.trim() === ''
-	);
+function refuseEmptied(stored: Record<string, string>, bodies: Record<string, string>) {
+	const locale = getConfig().locales.find((code) => code in stored && bodies[code]?.trim() === '');
 	if (locale) throw new OpError('invalid', { field: 'body', locale, ...EMPTIED });
 }
 
@@ -471,10 +454,17 @@ export const setAgreementBody = defineOperation({
 		}
 		await lockCurrent(ctx.db, ndaTemplateVersion, input.versionId, input.expectedUpdatedAt);
 		const submitted = submittedBodies(input.bodies);
-		await refuseEmptied(ctx.db, input.versionId, input.bodies);
-		if (submitted.length === 0) return versionShape(ctx.db, row.templateId, input.versionId);
+		const stored = await namesOf(
+			ctx.db,
+			ndaTemplateBody.versionId,
+			ndaTemplateBody.bodyMd,
+			input.versionId
+		);
+		refuseEmptied(stored, input.bodies);
+		const changed = submitted.filter(({ locale, body }) => !sameText(stored[locale], body));
+		if (changed.length === 0) return versionShape(ctx.db, row.templateId, input.versionId);
 
-		for (const entry of submitted) {
+		for (const entry of changed) {
 			await setVersionBody(ctx.db, input.versionId, entry.locale, entry.body);
 		}
 
@@ -482,8 +472,7 @@ export const setAgreementBody = defineOperation({
 			action: 'nda_template_version.updated',
 			...audited(ctx, 'nda_template_version', input.versionId),
 			meta: {
-				locales: submitted.map((entry) => entry.locale),
-				...ctx.confirmation
+				locales: changed.map((entry) => entry.locale)
 			}
 		});
 		return versionShape(ctx.db, row.templateId, input.versionId);
@@ -571,8 +560,7 @@ export const publishAgreementVersion = defineOperation({
 		}
 		await recordEvent(ctx.db, {
 			action: 'nda_template_version.published',
-			...audited(ctx, 'nda_template_version', input.versionId),
-			meta: { ...ctx.confirmation }
+			...audited(ctx, 'nda_template_version', input.versionId)
 		});
 		return versionShape(ctx.db, row.templateId, input.versionId);
 	}
@@ -605,8 +593,7 @@ export const retireAgreementVersion = defineOperation({
 				action: 'nda_template_version.retired',
 				...audited(ctx, 'nda_template_version', input.versionId),
 				meta: {
-					version: row.version,
-					...ctx.confirmation
+					version: row.version
 				}
 			});
 		}
@@ -615,29 +602,13 @@ export const retireAgreementVersion = defineOperation({
 });
 
 export const deleteAgreementTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'agreements.delete_translation',
 	title: 'Remove agreement translation',
 	summary: removalSummary(
 		"an agreement template's name and description",
 		'On an agreement with a published version it'
-	),
-	role: 'admin',
-	table: ndaTemplate,
-	owner: ndaTemplateTranslation.templateId,
-	action: 'nda_template',
-	subjectType: 'nda_template',
-	output: templateAdmin,
-	published: async (ctx, row) =>
-		(await ctx.db.$count(
-			ndaTemplateVersion,
-			and(eq(ndaTemplateVersion.templateId, row.id), isNotNull(ndaTemplateVersion.effectiveFrom))
-		)) > 0,
-	label: async (ctx, row) => named(await namesOfTemplate(ctx.db, row.id), ctx.locale, row.slug),
-	item: m.pending_item_agreement_published,
-	auditName: async (db, id) => auditName(await namesOfTemplate(db, id)),
-	touch: (db, id) =>
-		db.update(ndaTemplate).set({ updatedAt: new Date() }).where(eq(ndaTemplate.id, id)),
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	)
 });
 
 export const AGREEMENT_OPERATIONS = [

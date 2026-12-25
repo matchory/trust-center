@@ -97,7 +97,7 @@ describe('the visibility watermark', () => {
 	});
 
 	// A transaction's xid is assigned at its first write and its seq later, so a committed row above the
-	// horizon can hold a lower seq than one already scanned: hence a keyset on (xmin, seq).
+	// horizon can hold a lower seq than one already scanned: hence a keyset on (xid, seq).
 	it('delivers a committed event whose xid is above the horizon but whose seq is below a scanned row', async () => {
 		const endpointId = await createEndpoint(db, ['access_request.*']);
 		const earlySubject = crypto.randomUUID();
@@ -207,7 +207,7 @@ describe('fanOut', () => {
 		await db.transaction((tx) => fanOut(tx));
 
 		const [before] = await db
-			.select({ xmin: eventEndpoint.cursorXmin, seq: eventEndpoint.cursorSeq })
+			.select({ xid: eventEndpoint.cursorXid, seq: eventEndpoint.cursorSeq })
 			.from(eventEndpoint)
 			.where(eq(eventEndpoint.id, endpointId));
 		expect(before?.seq).toBeGreaterThan(0n);
@@ -285,14 +285,14 @@ describe('fanOut', () => {
 
 		// Back to where the tick found it, not to (1, 0), which would replay every other test's events.
 		const [start] = await db
-			.select({ xmin: eventEndpoint.cursorXmin, seq: eventEndpoint.cursorSeq })
+			.select({ xid: eventEndpoint.cursorXid, seq: eventEndpoint.cursorSeq })
 			.from(eventEndpoint)
 			.where(eq(eventEndpoint.id, endpointId));
 
 		await awaitHorizon(db);
 		await db.transaction(async (tx) => {
 			await fanOut(tx);
-			await tx.update(eventEndpoint).set({ cursorSeq: start!.seq, cursorXmin: start!.xmin });
+			await tx.update(eventEndpoint).set({ cursorSeq: start!.seq, cursorXid: start!.xid });
 		});
 		await awaitHorizon(db);
 		await db.transaction((tx) => fanOut(tx));
@@ -324,6 +324,25 @@ describe('fanOut', () => {
 		await awaitHorizon(db);
 		const resumed = await db.transaction((tx) => fanOut(tx));
 		expect(resumed.enqueued).toBe(1);
+	});
+});
+
+describe('an erasure', () => {
+	it('queues nothing again, however long ago the delivery was swept', async () => {
+		const endpointId = await createEndpoint(db, ['document.*']);
+		const actorId = crypto.randomUUID();
+		await recordEvent(db, {
+			action: 'document.downloaded',
+			actor: { type: 'requester', id: actorId }
+		});
+		await awaitHorizon(db);
+		expect((await db.transaction((tx) => fanOut(tx))).enqueued).toBe(1);
+		await db.delete(eventDelivery).where(eq(eventDelivery.endpointId, endpointId));
+
+		await db.update(auditEvent).set({ actorId: null }).where(eq(auditEvent.actorId, actorId));
+		await awaitHorizon(db);
+
+		expect((await db.transaction((tx) => fanOut(tx))).enqueued).toBe(0);
 	});
 });
 

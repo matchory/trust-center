@@ -37,7 +37,8 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 		readSettings(db, [responseTimeSetting, refusesPersonalEmailSetting, grantDefaultDaysSetting])
 	]);
 
-	// `requestableDocuments` is what `submitRequest` accepts; `listed` only lends order and titles.
+	// `listed` lends order and titles. What it leaves out stays on offer: a link with `?document=`
+	// survives a switch to a language the document has no title in.
 	const byId = new Map(requestable.map((doc) => [doc.id, doc]));
 	const groups: RequestGroup[] = listed
 		.map((category) => ({
@@ -50,6 +51,7 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 					id: doc.id,
 					slug: doc.slug,
 					title: doc.title,
+					lang: doc.isTranslationFallback ? doc.translationLocale : null,
 					summary: doc.summary,
 					tier: doc.tier
 				}))
@@ -66,6 +68,7 @@ export const load: PageServerLoad = async ({ locals, request, setHeaders, url })
 				id: doc.id,
 				slug: doc.slug,
 				title: doc.title,
+				lang: doc.lang,
 				summary: null,
 				tier: doc.tier
 			}))

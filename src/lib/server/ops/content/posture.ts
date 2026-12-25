@@ -8,7 +8,7 @@ import {
 	POSTURE_LINK_KINDS,
 	POSTURE_STATUSES
 } from '../../../content-types';
-import { resolveMetaAction, translationAction } from '../../admin/actions';
+import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
 import {
 	createPosture,
@@ -20,6 +20,7 @@ import {
 	stampHome,
 	updatePosture
 } from '../../content/posture';
+import { groupByKey } from '../../collections';
 import type { Db } from '../../db';
 import { postureStatement, postureStatementTranslation } from '../../db/schema';
 import { slugField } from '../../slug';
@@ -32,6 +33,9 @@ import {
 	createSlug,
 	deleteInput,
 	expectedUpdatedAt,
+	FIRST_TEXT_WAITS,
+	isReadable,
+	orNoText,
 	lockCurrent,
 	named,
 	namedRows,
@@ -41,21 +45,22 @@ import {
 	orderListField,
 	pinUpdatedAt,
 	publishOnly,
-	readTranslationChange,
 	readTranslationInput,
 	reviewedChange,
-	reviewedText,
 	requireEvery,
 	sameOrder,
+	shownIn,
 	translationsInput,
 	URL_MAX,
 	withIsoUpdatedAt,
 	listed,
 	requireVersions,
 	versionsField,
-	versionsOf
+	versionsOf,
+	type TranslationValues
 } from './shared';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
+import { setTranslationsOperation, translated } from './translation-write';
 
 const postureAdmin = z.object({
 	id: z.string(),
@@ -118,11 +123,7 @@ const VALUE_WORDS = {
 	}
 } satisfies Record<string, Record<string, Word>>;
 
-async function writeTranslations(
-	db: Db,
-	id: string,
-	values: Map<string, Record<string, string | null>>
-) {
+async function writeTranslations(db: Db, id: string, values: TranslationValues) {
 	for (const [locale, entry] of values) {
 		await setPostureTranslation(db, id, locale, {
 			label: entry.label!,
@@ -306,9 +307,11 @@ export const updatePostureOp = defineOperation({
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
+		const labels = await labelsOf(ctx.db, input.id);
 		return {
 			...row,
-			label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug),
+			readable: isReadable(labels),
+			label: named(labels, ctx.locale, row.slug),
 			publishedOthers: shownOf(order).filter((id) => id !== input.id).length
 		};
 	},
@@ -330,7 +333,11 @@ export const updatePostureOp = defineOperation({
 		if (!current || input.published !== current.published) {
 			const item = m.pending_item_posture({ label }, { locale });
 			return input.published
-				? m.pending_posture_publish({ item }, { locale })
+				? orNoText(
+						m.pending_posture_publish({ item }, { locale }),
+						current?.readable ?? true,
+						locale
+					)
 				: m.pending_posture_withdraw({ item }, { locale });
 		}
 		return reviewedChange(
@@ -368,55 +375,35 @@ export const updatePostureOp = defineOperation({
 			...audited(ctx, input.id),
 			meta: {
 				...meta,
-				name: auditName(await labelsOf(ctx.db, input.id)),
-				...ctx.confirmation
+				name: auditName(await labelsOf(ctx.db, input.id))
 			}
 		});
 		return adminShape(ctx.db, input.id);
 	}
 });
 
-export const setPostureTranslations = defineOperation({
+const TEXTS = translated({
+	...TRANSLATED,
+	role: 'approver',
+	action: 'posture',
+	subjectType: 'posture_statement',
+	output: postureAdmin,
+	published: (_ctx, row) => row.published,
+	label: async (ctx, row) => named(await labelsOf(ctx.db, row.id), ctx.locale, row.slug),
+	item: m.pending_item_posture_published,
+	auditName: async (db, id) => auditName(await labelsOf(db, id)),
+	touch: (db, id) => updatePosture(db, id, {}),
+	shape: (ctx, id) => adminShape(ctx.db, id)
+});
+
+export const setPostureTranslations = setTranslationsOperation({
+	...TEXTS,
 	name: 'posture.set_translations',
 	title: 'Set posture statement translations',
-	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${notRemovable('posture')} When an admin has put posture statements under review, a change to a published one waits for your person.`,
-	role: 'approver',
-	scope: 'content:write',
-	agent: 'allowed',
-	input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
-	output: postureAdmin,
-	current: async (ctx, input) => {
-		const [row] = await ctx.db
-			.select({
-				slug: postureStatement.slug,
-				published: postureStatement.published,
-				updatedAt: postureStatement.updatedAt
-			})
-			.from(postureStatement)
-			.where(eq(postureStatement.id, input.id));
-		if (!row) return null;
-		await readTranslationChange(ctx.db, input, TRANSLATED);
-		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
-	},
-	review: { type: 'posture', when: (_input, current) => !!current?.published },
-	describe: (input, current, locale) =>
-		reviewedText(
-			m.pending_item_posture_published({ label: current?.label ?? input.id }, { locale }),
-			readTranslationInput(input.translations, TRANSLATED).keys(),
-			locale
-		),
-	pin: pinUpdatedAt,
-	run: async (ctx, input) => {
-		const values = await readTranslationChange(ctx.db, input, TRANSLATED);
-		await writeTranslations(ctx.db, input.id, values);
-		await updatePosture(ctx.db, input.id, {});
-		await recordEvent(ctx.db, {
-			action: translationAction('posture'),
-			...audited(ctx, input.id),
-			meta: { name: auditName(await labelsOf(ctx.db, input.id)), locales: [...values.keys()] }
-		});
-		return adminShape(ctx.db, input.id);
-	}
+	summary: `Write a posture statement's label and statement (both required) per locale. A locale left out is unchanged. ${notRemovable('posture')} ${FIRST_TEXT_WAITS} When an admin has put posture statements under review, a change to a published one waits for your person.`,
+	review: 'posture',
+	firstText: { shows: (row) => row.published },
+	write: writeTranslations
 });
 
 export const deletePostureOp = defineOperation({
@@ -467,7 +454,7 @@ export const deletePostureOp = defineOperation({
 		await recordEvent(ctx.db, {
 			action: 'posture.deleted',
 			...audited(ctx, input.id),
-			meta: name || ctx.confirmation ? { name, ...ctx.confirmation } : undefined
+			meta: name ? { name } : undefined
 		});
 		return { deleted: true as const };
 	}
@@ -492,6 +479,21 @@ const sectionsOf = (rows: { id: string; published: boolean }[]) => ({
 	shown: shownOf(rows),
 	hidden: rows.filter((row) => !row.published).map((row) => row.id)
 });
+
+async function readableStatements(db: Db): Promise<Set<string>> {
+	const rows = await db
+		.select({
+			id: postureStatementTranslation.statementId,
+			locale: postureStatementTranslation.locale
+		})
+		.from(postureStatementTranslation);
+	const texts = groupByKey(rows, (row) => row.id);
+	return new Set(
+		[...texts]
+			.filter(([, own]) => shownIn(own.map((row) => row.locale)).length > 0)
+			.map(([id]) => id)
+	);
+}
 
 const sameSections = (a: Sections, b: Sections) =>
 	sameOrder(a.shown, b.shown) && sameOrder(a.hidden, b.hidden);
@@ -539,7 +541,8 @@ export const reorderPostureOp = defineOperation({
 				postureStatementTranslation.label,
 				rows,
 				ctx.locale
-			)
+			),
+			readable: await readableStatements(ctx.db)
 		};
 	},
 	agent: (input, current) =>
@@ -547,9 +550,14 @@ export const reorderPostureOp = defineOperation({
 	describe: (input, current, locale) => {
 		const list = (ids: readonly string[]) => listed(ids, current?.labels, locale);
 		const { published, withdrawn } = flips(input, current ? shownOf(current.rows) : []);
+		const shown = input.shown.map((id) =>
+			!current || current.readable.has(id)
+				? list([id])
+				: m.pending_posture_unreadable({ name: list([id]) }, { locale })
+		);
 		return [
-			input.shown.length > 0
-				? m.pending_posture_order({ list: list(input.shown) }, { locale })
+			shown.length > 0
+				? m.pending_posture_order({ list: shown.join(', ') }, { locale })
 				: m.pending_posture_nothing({}, { locale }),
 			published.length > 0
 				? m.pending_posture_publishes({ list: list(published) }, { locale })
@@ -588,8 +596,7 @@ export const reorderPostureOp = defineOperation({
 					meta: {
 						slug: slugs.get(id),
 						published: isPublished,
-						name: auditName(await labelsOf(ctx.db, id)),
-						...ctx.confirmation
+						name: auditName(await labelsOf(ctx.db, id))
 					}
 				});
 			}
@@ -599,7 +606,7 @@ export const reorderPostureOp = defineOperation({
 				subjectType: 'posture_statement',
 				ip: ctx.ip,
 				ua: ctx.ua,
-				meta: { shown: input.shown, hidden: input.hidden, ...ctx.confirmation }
+				meta: { shown: input.shown, hidden: input.hidden }
 			});
 		}
 		return (await listPostureForAdmin(ctx.db)).map(withIsoUpdatedAt);
@@ -607,24 +614,13 @@ export const reorderPostureOp = defineOperation({
 });
 
 export const deletePostureTranslationOp = deleteTranslationOperation({
+	...TEXTS,
 	name: 'posture.delete_translation',
 	title: 'Remove posture statement translation',
 	summary: removalSummary(
 		"a posture statement's label and statement",
 		'On a published statement it'
-	),
-	role: 'approver',
-	table: postureStatement,
-	owner: postureStatementTranslation.statementId,
-	action: 'posture',
-	subjectType: 'posture_statement',
-	output: postureAdmin,
-	published: (_ctx, row) => row.published,
-	label: async (ctx, row) => named(await labelsOf(ctx.db, row.id), ctx.locale, row.slug),
-	item: m.pending_item_posture_published,
-	auditName: async (db, id) => auditName(await labelsOf(db, id)),
-	touch: (db, id) => updatePosture(db, id, {}),
-	shape: (ctx, id) => adminShape(ctx.db, id)
+	)
 });
 
 export const POSTURE_OPERATIONS = [

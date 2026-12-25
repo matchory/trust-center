@@ -34,9 +34,9 @@ export const auditBatch = pgTable(
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-		cursorXmin: bigint('cursor_xmin', { mode: 'bigint' }).notNull(),
+		cursorXid: bigint('cursor_xid', { mode: 'bigint' }).notNull(),
 		cursorSeq: bigint('cursor_seq', { mode: 'bigint' }).notNull(),
-		prevCursorXmin: bigint('prev_cursor_xmin', { mode: 'bigint' }).notNull(),
+		prevCursorXid: bigint('prev_cursor_xid', { mode: 'bigint' }).notNull(),
 		prevCursorSeq: bigint('prev_cursor_seq', { mode: 'bigint' }).notNull(),
 		rowCount: integer('row_count').notNull(),
 		minSeq: bigint('min_seq', { mode: 'bigint' }).notNull(),
@@ -45,7 +45,7 @@ export const auditBatch = pgTable(
 		digest: text('digest').notNull()
 	},
 	(table) => [
-		unique('audit_batch_cursor_key').on(table.cursorXmin, table.cursorSeq),
+		unique('audit_batch_cursor_key').on(table.cursorXid, table.cursorSeq),
 		index('audit_batch_created_idx').on(table.createdAt)
 	]
 );

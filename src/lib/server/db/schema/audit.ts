@@ -54,24 +54,29 @@ export const auditEvent = pgTable(
 	]
 );
 
-/** A table, as backfilling a column would change every row's `xmin` and resend the history. */
+/** The order every reader follows. An `erasure` entry places a cleared event a second time. */
 export const auditEventXid = pgTable(
 	'audit_event_xid',
 	{
 		xid: bigint('xid', { mode: 'bigint' }).notNull(),
 		seq: bigint('seq', { mode: 'bigint' })
 			.notNull()
-			.references(() => auditEvent.seq)
+			.references(() => auditEvent.seq),
+		erasure: boolean('erasure').notNull().default(false)
 	},
 	(table) => [primaryKey({ columns: [table.xid, table.seq] })]
 );
 
-/** Random: a count restored from a backup would repeat. No row means zero. */
+/** No row means zero for both. The generation is random: a restored count would repeat. */
 export const auditEventXidGeneration = pgTable(
 	'audit_event_xid_generation',
 	{
 		id: boolean('id').primaryKey().default(true),
-		generation: bigint('generation', { mode: 'bigint' }).notNull()
+		generation: bigint('generation', { mode: 'bigint' }).notNull(),
+		/** Added to this server's transaction ids, so that they follow the ids of an earlier one. */
+		xidOffset: bigint('xid_offset', { mode: 'bigint' })
+			.notNull()
+			.default(sql`0`)
 	},
 	(table) => [check('audit_event_xid_generation_one_row', sql`${table.id}`)]
 );

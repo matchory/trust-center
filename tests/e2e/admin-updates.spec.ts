@@ -43,6 +43,44 @@ function openDb() {
 	};
 }
 
+test('Back returns to the list as it was searched and sorted', async ({ page }) => {
+	const h = openDb();
+	try {
+		const suffix = randomUUID().slice(0, 8);
+		for (const word of ['Alpha', 'Omega']) {
+			const id = await createUpdate(h.db, {
+				slug: `${word.toLowerCase()}-${suffix}`,
+				kind: 'advisory',
+				publishedAt: null
+			});
+			h.ids.push(id);
+			await setUpdateTranslation(h.db, id, 'de', { title: `${word} ${suffix}`, body: 'Text' });
+		}
+		await signInAsAdmin(page);
+		await gotoAdmin(page, '/de/admin/updates');
+		const search = page.getByTestId('updates-search');
+		const rows = page.locator('tbody tr');
+		await search.fill(suffix);
+		await page.getByTestId('updates-sort-title').click();
+		await page.getByTestId('updates-sort-title').click();
+		await expect(rows).toHaveCount(2);
+		await expect(rows.first()).toContainText('Omega');
+
+		await rows
+			.last()
+			.getByRole('link', { name: `Alpha ${suffix}` })
+			.click();
+		await expect(page).toHaveURL(new RegExp(`/updates/${h.ids[0]}$`));
+		await page.goBack();
+
+		await expect(search).toHaveValue(suffix);
+		await expect(rows).toHaveCount(2);
+		await expect(rows.first()).toContainText('Omega');
+	} finally {
+		await h.close();
+	}
+});
+
 type Fixture = ReturnType<typeof openDb>;
 
 async function seed({ db, ids }: Fixture, publishedAt: Date | null = null) {

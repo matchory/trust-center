@@ -7,7 +7,7 @@
 	import Panel from '#lib/components/ui/Panel.svelte';
 	import PageHeader from '#lib/components/ui/PageHeader.svelte';
 	import ScopeSummary from '#lib/components/admin/ScopeSummary.svelte';
-	import { formatDate } from '#lib/format.ts';
+	import { formatDay } from '#lib/format.ts';
 	import { localizePath } from '#lib/i18n/locale.ts';
 	import AuditEventList from '#lib/components/admin/AuditEventList.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -18,7 +18,7 @@
 
 <PageHeader
 	title={data.requester.email}
-	description={`${data.requester.name}, ${data.requester.company}, ${m.admin_first_seen_at()} ${formatDate(data.requester.firstSeenAt, data.locale)}`}
+	description={`${data.requester.name}, ${data.requester.company}, ${m.admin_first_seen_at()} ${formatDay(data.requester.firstSeenAt, data.locale)}`}
 />
 
 <div class="grid max-w-2xl grid-cols-1 gap-6">
@@ -41,7 +41,7 @@
 						href={localizePath(`/admin/requests/${request.id}`, data.locale)}
 						class="underline underline-offset-4"
 					>
-						{formatDate(request.createdAt, data.locale)}
+						{formatDay(request.createdAt, data.locale)}
 					</a>
 					<RequestStateBadge
 						status={request.status}
@@ -62,8 +62,8 @@
 			{#each data.requester.grants as grant (grant.id)}
 				<li class="flex flex-wrap items-center gap-x-3 gap-y-1">
 					<span>
-						{formatDate(grant.grantedAt, data.locale)} → {grant.expiresAt
-							? formatDate(grant.expiresAt, data.locale)
+						{formatDay(grant.grantedAt, data.locale)} → {grant.expiresAt
+							? formatDay(grant.expiresAt, data.locale)
 							: '—'}
 					</span>
 					<ScopeSummary
