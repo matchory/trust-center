@@ -71,32 +71,41 @@ export async function upsertRequester(
 	return row;
 }
 
-/** An existing row is returned untouched: an operator's guess must not replace what the person typed. */
+/**
+ * An existing row is returned untouched: an operator's guess must not replace what the person typed.
+ * It comes locked, so a concurrent second invitation sees the first one's grant.
+ */
 export async function findOrCreateInvitedRequester(
 	db: Db,
 	input: { email: string; name: string; company: string; locale: string }
 ): Promise<Requester> {
 	const email = input.email.trim().toLowerCase();
 
-	// Insert first: two concurrent invitations would otherwise collide on the unique address.
-	const [inserted] = await db
-		.insert(requester)
-		.values({
-			email,
-			name: input.name.trim(),
-			company: input.company.trim(),
-			companyDomain: domainOf(email),
-			locale: input.locale
-		})
-		.onConflictDoNothing({ target: requester.email })
-		.returning();
+	// A second round only when an erasure freed the address between the two statements.
+	for (let round = 0; round < 2; round++) {
+		// Insert first: two concurrent invitations would otherwise collide on the unique address.
+		const [inserted] = await db
+			.insert(requester)
+			.values({
+				email,
+				name: input.name.trim(),
+				company: input.company.trim(),
+				companyDomain: domainOf(email),
+				locale: input.locale
+			})
+			.onConflictDoNothing({ target: requester.email })
+			.returning();
+		if (inserted) return inserted;
 
-	if (inserted) return inserted;
+		const [existing] = await db
+			.select()
+			.from(requester)
+			.where(eq(requester.email, email))
+			.for('update');
+		if (existing) return existing;
+	}
 
-	const [existing] = await db.select().from(requester).where(eq(requester.email, email)).limit(1);
-	if (!existing) throw new Error('failed to resolve invited requester');
-
-	return existing;
+	throw new Error('failed to resolve invited requester');
 }
 
 /** The caller must answer `null` the same way, or it reveals which addresses are known. */

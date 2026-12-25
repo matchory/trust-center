@@ -96,14 +96,7 @@ export async function skippedInvitations(
 	return skipped;
 }
 
-/** Locks the requester's row, so a concurrent second invitation sees the first one's grant. */
 async function invitationSkip(tx: Db, requesterId: string): Promise<InviteSkip | null> {
-	await tx
-		.select({ id: requester.id })
-		.from(requester)
-		.where(eq(requester.id, requesterId))
-		.for('update');
-
 	const [grant] = await tx
 		.select({ id: accessGrant.id })
 		.from(accessGrant)
