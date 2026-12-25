@@ -76,3 +76,6 @@ WHERE ("actor_type" = 'requester' AND "actor_id" IN (SELECT "key" FROM "purged")
 	OR ("actor_type" = 'system' AND "subject_type" = 'access_request' AND "subject_id" IN (
 		SELECT r."id"::text FROM "access_request" r JOIN "purged" p ON p."id" = r."requester_id"
 	));
+--> statement-breakpoint
+DELETE FROM "requester_session"
+WHERE "requester_id" IN (SELECT "id" FROM "requester" WHERE "purged_at" IS NOT NULL);
