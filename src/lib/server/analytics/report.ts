@@ -1,9 +1,6 @@
 import type { GrantDisplayState } from '../../nda-types';
-import { PDFDocument } from 'pdf-lib';
-import { parseAgreementBody } from '../../markdown/subset';
 import { grantState } from '../access/grant-state';
-import { embedFaces } from '../pdf/fonts';
-import { layoutAgreement } from '../pdf/layout';
+import { runPdfJob } from '../pdf/pool';
 import type { CompanyDetail } from './index';
 
 function formatAt(date: Date): string {
@@ -179,22 +176,13 @@ export interface RenderReportInput {
 }
 
 export async function renderReport(input: RenderReportInput): Promise<Uint8Array> {
-	const pdf = await PDFDocument.create();
-	const faces = await embedFaces(pdf, input.fontDir);
 	const title = `Access report: ${input.detail.domain}`;
-
-	layoutAgreement(
-		pdf,
-		parseAgreementBody(
-			reportBody(input.detail, input.generatedAt, input.baseUrl, input.displayStates)
-		),
-		faces,
-		{
-			title,
-			lead: `Prepared by ${input.organization}`
-		}
-	);
-
-	pdf.setTitle(title);
-	return pdf.save();
+	const { bytes } = await runPdfJob({
+		kind: 'draw',
+		fontDir: input.fontDir,
+		documentTitle: title,
+		bodyMd: reportBody(input.detail, input.generatedAt, input.baseUrl, input.displayStates),
+		layout: { title, lead: `Prepared by ${input.organization}` }
+	});
+	return bytes;
 }

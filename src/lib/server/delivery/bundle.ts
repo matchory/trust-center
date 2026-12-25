@@ -1,38 +1,45 @@
 import JSZip from 'jszip';
 import { getBranding } from '../content/branding';
-import { deliverGatedFile, deliverPublicFile, recordDownload, type DeliveredFile } from './serve';
-import { slotPool } from './slots';
+import {
+	checkPublicFile,
+	deliverGatedFile,
+	recordDownload,
+	type DeliveredFile,
+	type PublicFile
+} from './serve';
+import { slotPool, timedBody } from './slots';
+import { storedZip } from './zip';
 import type { PublicDocumentCategory, PublicDocumentFile } from '../content/documents';
 import type { DocumentTier } from '../../content-types';
 import type { Db } from '../db';
 
 export const BUNDLE_MAX_BYTES = 200 * 1024 * 1024;
 
-/** Per process, because memory is. Two pools, so public traffic cannot hold every gated slot. */
+/** Per process, because memory is. */
 export const BUNDLE_CONCURRENCY = 2;
-export const PUBLIC_PACK_CONCURRENCY = 1;
 
 export const claimBundleSlot = slotPool(BUNDLE_CONCURRENCY);
 
-export const claimPublicPackSlot = slotPool(PUBLIC_PACK_CONCURRENCY);
+interface DownloadOrigin {
+	fileIds: readonly string[];
+	ip: string | null;
+	ua: string | null;
+	at?: Date;
+	maxBytes?: number;
+}
 
-export function bundleReadyDocuments(
+export async function bundleReadyDocuments(
 	db: Db,
-	input: {
+	input: DownloadOrigin & {
 		requester: NonNullable<App.Locals['requester']>;
 		locale: string;
-		fileIds: string[];
 		tiers: readonly DocumentTier[];
-		ip: string | null;
-		ua: string | null;
-		at?: Date;
-		maxBytes?: number;
 	}
 ): Promise<{ filename: string; bytes: Uint8Array } | null> {
 	const at = input.at ?? new Date();
-	return buildBundle(db, {
-		fileIds: input.fileIds,
-		deliver: (fileId) =>
+	const files = await everyFile(
+		input,
+		(fileId) =>
 			deliverGatedFile(db, {
 				fileId,
 				requester: input.requester,
@@ -40,27 +47,90 @@ export function bundleReadyDocuments(
 				tiers: input.tiers,
 				at
 			}),
-		record: {
-			requesterId: input.requester.id,
-			ip: input.ip,
-			ua: input.ua,
-			watermarked: true
-		},
-		at,
-		maxBytes: input.maxBytes
+		(file) => file.bytes.byteLength
+	);
+	if (!files) return null;
+
+	const names = entryNames(files.map((file) => file.filename));
+	const zip = new JSZip();
+	files.forEach((file, index) => {
+		// Stored, not deflated: a PDF's streams are already compressed.
+		zip.file(names[index]!, file.bytes, { date: at, compression: 'STORE' });
 	});
+	const bytes = await zip.generateAsync({ type: 'uint8array' });
+	const filename = archiveName((await getBranding(db)).organizationName, at);
+
+	const recorded = await recordAll(db, files, {
+		requesterId: input.requester.id,
+		ip: input.ip,
+		ua: input.ua,
+		watermarked: true
+	});
+	return recorded ? { filename, bytes } : null;
 }
 
-export function bundlePublicDocuments(
+/** Sent from storage as it is read, so a slow reader holds no copy of the archive. */
+export async function packPublicDocuments(
 	db: Db,
-	input: { fileIds: string[]; ip: string | null; ua: string | null; at?: Date; maxBytes?: number }
-): Promise<{ filename: string; bytes: Uint8Array } | null> {
-	return buildBundle(db, {
-		fileIds: input.fileIds,
-		deliver: (fileId) => deliverPublicFile(db, fileId),
-		record: { requesterId: null, ip: input.ip, ua: input.ua, watermarked: false },
-		at: input.at ?? new Date(),
-		maxBytes: input.maxBytes
+	input: DownloadOrigin
+): Promise<{ filename: string; size: number; body: ReadableStream<Uint8Array> } | null> {
+	const at = input.at ?? new Date();
+	const files = await everyFile(
+		input,
+		(fileId) => checkPublicFile(db, fileId),
+		(file: PublicFile) => file.size
+	);
+	if (!files) return null;
+
+	const names = entryNames(files.map((file) => file.filename));
+	const zip = storedZip(
+		files.map(({ size, crc32, open }, index) => ({ name: names[index]!, size, crc32, open })),
+		at
+	);
+	const filename = archiveName((await getBranding(db)).organizationName, at);
+
+	const recorded = await recordAll(db, files, {
+		requesterId: null,
+		ip: input.ip,
+		ua: input.ua,
+		watermarked: false
+	});
+	return recorded ? { filename, size: zip.size, body: timedBody(zip.chunks(), zip.size) } : null;
+}
+
+/** All of them within the ceiling, or null. */
+async function everyFile<File>(
+	input: DownloadOrigin,
+	deliver: (fileId: string) => Promise<File | null>,
+	sizeOf: (file: File) => number
+): Promise<File[] | null> {
+	const maxBytes = input.maxBytes ?? BUNDLE_MAX_BYTES;
+	const files: File[] = [];
+	let total = 0;
+
+	for (const fileId of input.fileIds) {
+		const file = await deliver(fileId);
+		if (!file) return null;
+
+		total += sizeOf(file);
+		if (total > maxBytes) return null;
+
+		files.push(file);
+	}
+	return files;
+}
+
+/** One transaction, after every file is known to be deliverable: all of the events, or none. */
+async function recordAll(
+	db: Db,
+	files: readonly Pick<DeliveredFile, 'fileId' | 'documentId' | 'audit'>[],
+	context: Parameters<typeof recordDownload>[2]
+): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		for (const file of files) {
+			if (!(await recordDownload(tx, file, context))) return false;
+		}
+		return true;
 	});
 }
 
@@ -70,57 +140,6 @@ export function publicPackFiles(
 	return categories.flatMap((category) =>
 		category.documents.flatMap((item) => (item.tier === 'public' && item.file ? [item.file] : []))
 	);
-}
-
-/** Every file is delivered before any event is written, and the events share one transaction. */
-async function buildBundle(
-	db: Db,
-	input: {
-		fileIds: string[];
-		deliver: (fileId: string) => Promise<DeliveredFile | null>;
-		record: {
-			requesterId: string | null;
-			ip: string | null;
-			ua: string | null;
-			watermarked: boolean;
-		};
-		at: Date;
-		maxBytes?: number;
-	}
-): Promise<{ filename: string; bytes: Uint8Array } | null> {
-	const { at } = input;
-	const maxBytes = input.maxBytes ?? BUNDLE_MAX_BYTES;
-	const delivered: DeliveredFile[] = [];
-	let total = 0;
-
-	for (const fileId of input.fileIds) {
-		const file = await input.deliver(fileId);
-		if (!file) return null;
-
-		total += file.bytes.byteLength;
-		if (total > maxBytes) return null;
-
-		delivered.push(file);
-	}
-
-	const names = entryNames(delivered.map((file) => file.filename));
-	const zip = new JSZip();
-	delivered.forEach((file, index) => {
-		// Stored, not deflated: a PDF's streams are already compressed.
-		zip.file(names[index]!, file.bytes, { date: at, compression: 'STORE' });
-	});
-
-	const bytes = await zip.generateAsync({ type: 'uint8array' });
-	const filename = archiveName((await getBranding(db)).organizationName, at);
-
-	const recorded = await db.transaction(async (tx) => {
-		for (const file of delivered) {
-			if (!(await recordDownload(tx, file, input.record))) return false;
-		}
-		return true;
-	});
-
-	return recorded ? { filename, bytes } : null;
 }
 
 const FALLBACK_ENTRY = 'document.pdf';

@@ -1,7 +1,6 @@
 import {
 	degrees,
 	PDFArray,
-	PDFDocument,
 	PDFHexString,
 	PDFName,
 	PDFRawStream,
@@ -10,11 +9,9 @@ import {
 	rgb,
 	type PDFPage
 } from 'pdf-lib';
-import { embedFace } from '../pdf/fonts';
-import { decodeWithinBounds, loadPdfWithinBounds } from '../pdf/inflation';
-import { coverageOf, degradeToCoverage, fitSize } from '../pdf/text';
-import { withSpan } from '../telemetry';
-import type { Span } from '@opentelemetry/api';
+import { embedFace } from '../pdf/fonts.ts';
+import { decodeWithinBounds, loadPdfWithinBounds } from '../pdf/inflation.ts';
+import { coverageOf, degradeToCoverage, fitSize } from '../pdf/text.ts';
 
 export interface WatermarkRecipient {
 	name: string;
@@ -24,33 +21,20 @@ export interface WatermarkRecipient {
 	notice: string;
 }
 
-export async function stampPdf(
-	source: Uint8Array | PDFDocument,
-	fontDir: string,
-	recipient: WatermarkRecipient,
-	deliveryId: string,
-	maxInflatedBytes: number
-): Promise<Uint8Array> {
-	return withSpan('document watermark', {}, (span) =>
-		stamp(source, fontDir, recipient, deliveryId, maxInflatedBytes, span)
-	);
+export interface StampInput {
+	source: Uint8Array;
+	fontDir: string;
+	recipient: WatermarkRecipient;
+	deliveryId: string;
+	maxInflatedBytes: number;
 }
 
-/** The recipient never reaches the span: erasure cannot reach telemetry. */
-async function stamp(
-	source: Uint8Array | PDFDocument,
-	fontDir: string,
-	recipient: WatermarkRecipient,
-	deliveryId: string,
-	maxInflatedBytes: number,
-	span: Span
-): Promise<Uint8Array> {
-	const pdf =
-		source instanceof PDFDocument ? source : await loadPdfWithinBounds(source, maxInflatedBytes);
+export async function stampPdf(input: StampInput): Promise<{ bytes: Uint8Array; pages: number }> {
+	const { recipient, deliveryId, maxInflatedBytes } = input;
+	const pdf = await loadPdfWithinBounds(input.source, maxInflatedBytes);
 	// Loading decodes no page content, so merging has a bound of its own.
 	const budget = { left: maxInflatedBytes };
-	span.setAttribute('document.pages', pdf.getPageCount());
-	const font = await embedFace(pdf, fontDir, 'regular');
+	const font = await embedFace(pdf, input.fontDir, 'regular');
 	const coverage = coverageOf(font);
 
 	const timestamp = `${recipient.at.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
@@ -104,7 +88,7 @@ async function stamp(
 	const id = PDFHexString.of(deliveryId);
 	pdf.context.trailerInfo.ID = pdf.context.obj([id, id]);
 
-	return pdf.save();
+	return { bytes: await pdf.save(), pages: pdf.getPageCount() };
 }
 
 /** One merged stream, so the stamp cannot be dropped alone. Delete the unstamped originals. */

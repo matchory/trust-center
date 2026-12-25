@@ -1,49 +1,30 @@
-import { error, redirect, type RequestEvent } from '@sveltejs/kit';
-import { localizePath } from '#lib/i18n/locale.ts';
+import { error, type RequestEvent } from '@sveltejs/kit';
 import { getConfig } from '#lib/server/config/index.ts';
 import { listPortalDocuments } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import {
-	bundlePublicDocuments,
-	claimPublicPackSlot,
-	publicPackFiles
-} from '#lib/server/delivery/bundle.ts';
+import { packPublicDocuments, publicPackFiles } from '#lib/server/delivery/bundle.ts';
 import { fileResponse } from '#lib/server/delivery/serve.ts';
-import { heldBody } from '#lib/server/delivery/slots.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
 
 /** POST only: scanners and link previews follow links, and each would be logged as downloads. */
 export const POST: RequestHandler = async (event) => {
-	const { locals, request } = event;
+	const { request } = event;
 	const db = getDb();
 	const ip = clientIp(event);
 	const fileIds = await packFileIds(event, ip);
 
-	const release = claimPublicPackSlot();
-	if (!release) {
-		// A named page, never a path from the form: that would be an open redirect.
-		const from = (await request.formData().catch(() => null))?.get('from');
-		const back = from === 'documents' ? '/documents' : '/';
-		redirect(303, `${localizePath(back, locals.locale)}?pack=busy`);
-	}
-
-	let bundle;
-	try {
-		bundle = await bundlePublicDocuments(db, {
-			fileIds,
-			ip,
-			ua: request.headers.get('user-agent')
-		});
-	} finally {
-		if (!bundle) release();
-	}
-	if (!bundle) error(404, 'Not found');
+	const pack = await packPublicDocuments(db, {
+		fileIds,
+		ip,
+		ua: request.headers.get('user-agent')
+	});
+	if (!pack) error(404, 'Not found');
 
 	return fileResponse(
-		{ contentType: 'application/zip', filename: bundle.filename },
-		{ body: heldBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
+		{ contentType: 'application/zip', filename: pack.filename },
+		{ body: pack.body, contentLength: pack.size }
 	);
 };
 

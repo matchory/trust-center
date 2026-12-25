@@ -183,11 +183,6 @@ test.describe('default theme', () => {
 		});
 		expect(forged.status()).toBe(403);
 
-		await page.goto('/en?pack=busy');
-		await expect(page.getByTestId('home-public-pack-busy')).toHaveText(
-			'The archive could not be prepared. Try again shortly, or download the documents individually.'
-		);
-
 		expect((await page.request.post('/documents/pack', { headers: { origin } })).status()).toBe(
 			404
 		);

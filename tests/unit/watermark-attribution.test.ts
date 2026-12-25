@@ -8,7 +8,7 @@ import {
 	PDFRef
 } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { stampPdf } from '../../src/lib/server/delivery/watermark';
+import { stampPdf, type WatermarkRecipient } from '../../src/lib/server/delivery/watermark';
 import { textPdf } from '../helpers/pdf';
 import { everyText, sizedRuns, trailerId } from '../helpers/pdf-runs';
 
@@ -23,6 +23,17 @@ const recipient = {
 	at: new Date('2026-08-29T10:00:00Z'),
 	notice: 'Confidential — provided under access grant.'
 };
+
+async function stamp(source: Uint8Array, who: WatermarkRecipient, maxInflatedBytes = BOUND) {
+	const { bytes } = await stampPdf({
+		source,
+		fontDir: FONT_DIR,
+		recipient: who,
+		deliveryId: DELIVERY_ID,
+		maxInflatedBytes
+	});
+	return bytes;
+}
 
 function pageStreams(pdf: PDFDocument, index: number): { ref: PDFRef; text: string }[] {
 	const node = pdf.getPage(index).node;
@@ -95,7 +106,7 @@ async function stripStampText(original: Uint8Array, stamped: Uint8Array): Promis
 describe('the watermark attributes a gated file to its recipient', () => {
 	it('cannot be dropped as a content stream of its own', async () => {
 		const original = await textPdf([{ text: 'Quarterly control figures', size: 12 }]);
-		const stamped = await stampPdf(original, FONT_DIR, recipient, DELIVERY_ID, BOUND);
+		const stamped = await stamp(original, recipient);
 		expect(everyText(await PDFDocument.load(stamped))).toContain(recipient.email);
 
 		const stripped = everyText(await PDFDocument.load(await stripAddedStreams(original, stamped)));
@@ -110,9 +121,7 @@ describe('the watermark attributes a gated file to its recipient', () => {
 		const originals = new Set(
 			pageStreams(await PDFDocument.load(original), 0).map((stream) => stream.text)
 		);
-		const pdf = await PDFDocument.load(
-			await stampPdf(original, FONT_DIR, recipient, DELIVERY_ID, BOUND)
-		);
+		const pdf = await PDFDocument.load(await stamp(original, recipient));
 
 		for (const [, object] of pdf.context.enumerateIndirectObjects()) {
 			if (!(object instanceof PDFRawStream)) continue;
@@ -123,7 +132,7 @@ describe('the watermark attributes a gated file to its recipient', () => {
 
 	it('still carries the delivery id once the visible stamp is cut out', async () => {
 		const original = await textPdf([{ text: 'Quarterly control figures', size: 12 }]);
-		const stamped = await stampPdf(original, FONT_DIR, recipient, DELIVERY_ID, BOUND);
+		const stamped = await stamp(original, recipient);
 
 		const cut = await PDFDocument.load(await stripStampText(original, stamped));
 		const text = everyText(cut);
@@ -142,13 +151,7 @@ describe('the watermark attributes a gated file to its recipient', () => {
 			email: 'a@corp.example'
 		};
 		const stamped = await PDFDocument.load(
-			await stampPdf(
-				await textPdf([{ text: 'Report', size: 12 }]),
-				FONT_DIR,
-				self,
-				DELIVERY_ID,
-				BOUND
-			)
+			await stamp(await textPdf([{ text: 'Report', size: 12 }]), self)
 		);
 		const runs = sizedRuns(stamped);
 

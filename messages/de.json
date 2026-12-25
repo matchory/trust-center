@@ -2600,7 +2600,6 @@
 	"portal_home_last_updated": "Zuletzt aktualisiert am",
 	"portal_home_description": "Informationen zu Sicherheit, Datenschutz und Compliance.",
 	"portal_home_public_pack": "Alle öffentlichen Dokumente herunterladen",
-	"portal_home_public_pack_busy": "Das Archiv konnte nicht erstellt werden. Versuchen Sie es gleich noch einmal oder laden Sie die Dokumente einzeln herunter.",
 	"portal_home_stand_audited": "Geprüft von {issuer}.",
 	"portal_home_stand_learn_more": "Mehr erfahren",
 	"portal_home_stand_scope": "Geltungsbereich:",
