@@ -103,6 +103,7 @@ into the build; `LOCALES` selects which of them are enabled.
 | `pnpm build`                | Build a production version of the app                     |
 | `pnpm test:unit`            | Run unit tests                                            |
 | `pnpm test:integration`     | Run integration tests against a disposable Postgres       |
+| `pnpm test:components`      | Run component tests in headless Chromium                  |
 | `pnpm test:e2e`             | Run end-to-end tests against a production preview build   |
 | `pnpm lint` / `pnpm format` | Check / fix formatting and lint issues                    |
 | `pnpm check`                | Type-check the project                                    |
