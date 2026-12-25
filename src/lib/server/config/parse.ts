@@ -183,6 +183,9 @@ export interface AppConfig {
 	};
 }
 
+/** Only checked here: adapter-node reads them from the environment itself, and never from a `_FILE`. */
+const ADAPTER_SETTINGS: ReadonlySet<string> = new Set(['ADDRESS_HEADER', 'XFF_DEPTH']);
+
 /** A parameter, so this module does not import Paraglide's generated runtime. */
 function buildSchema(compiledLocales: readonly string[]) {
 	return z
@@ -337,9 +340,29 @@ function buildSchema(compiledLocales: readonly string[]) {
 				listOf(EMAIL_DOMAIN_PATTERN, 'not a bare domain').transform((domains) =>
 					domains.map((domain) => domain.toLowerCase())
 				)
-			).default([])
+			).default([]),
+			ADDRESS_HEADER: z
+				.string()
+				.regex(/^[\w!#$%&'*+.^`|~-]*$/, 'must be the name of one header, such as X-Forwarded-For')
+				.optional(),
+			XFF_DEPTH: z.string().optional()
 		})
 		.superRefine((value, ctx) => {
+			// A blank one is refused too: adapter-node takes it as a number, not as unset.
+			if (
+				value.ADDRESS_HEADER?.toLowerCase() === 'x-forwarded-for' &&
+				value.XFF_DEPTH !== undefined &&
+				!/^\s*0*[1-9]\d*\s*$/.test(value.XFF_DEPTH)
+			) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['XFF_DEPTH'],
+					message:
+						`must be a whole number of proxies, 1 or more, not "${value.XFF_DEPTH}". ` +
+						'Remove the variable for the default of 1'
+				});
+			}
+
 			const unsupported = value.LOCALES.filter((locale) => !compiledLocales.includes(locale));
 
 			if (unsupported.length > 0) {
@@ -486,7 +509,8 @@ export function parseConfig(
 	read?: (path: string) => string
 ): AppConfig {
 	const schema = buildSchema(compiledLocales);
-	const result = schema.safeParse(resolveFileVariables(env, Object.keys(schema.shape), read));
+	const fromFiles = Object.keys(schema.shape).filter((name) => !ADAPTER_SETTINGS.has(name));
+	const result = schema.safeParse(resolveFileVariables(env, fromFiles, read));
 
 	if (!result.success) {
 		const problems = result.error.issues

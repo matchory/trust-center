@@ -129,8 +129,8 @@ refusal is recorded in the audit log.
 | `AGENT_EMAIL_DOMAINS` | with `AGENT_TRUSTED_ISSUERS` | — | Email domains a trusted issuer may vouch for, e.g. `example.com`. Issuers without a domain refuse to boot. See "Connecting Claude automatically". |
 | `PORT` | no | `3000` | Port the server listens on. |
 | `BODY_SIZE_LIMIT` | no | `40M` | Largest request body `adapter-node` accepts, uploads included. An agent uploads a file through MCP as base64, a third larger, so it must be at least `MAX_UPLOAD_MB × 4/3 + 1M` for agent uploads to work at the ceiling; the `25` default needs 35M. The JSON API's upload sends the file's own bytes, which that also allows. The branding page sends up to 30 MB of font files in one save, beside its logos; under a lower limit, a save past it is refused with a bare error. Forms sent without a staff session are capped at 64 KiB and 1,000 fields regardless. |
-| `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. |
-| `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. |
+| `ADDRESS_HEADER` | behind a proxy | — | Header to read the client address from. Set to `X-Forwarded-For`. See §8 — without it every audit event records your proxy's address. A value that cannot be a header's name refuses to boot. |
+| `XFF_DEPTH` | behind a proxy | `1` | How many proxies you trust in front of the app. Read only with `ADDRESS_HEADER=X-Forwarded-For`; there, anything but a whole number from 1 refuses to boot, an empty value included. |
 | `ORIGIN` | serving plain HTTP | — | The origin the app is reached at, e.g. `http://trust.example.com`. Needed only when TLS is **not** terminated in front of the container — see §8, where leaving it unset refuses every form POST. |
 | `PROTOCOL_HEADER` | alternative to `ORIGIN` | — | Header carrying the original scheme. Set to `X-Forwarded-Proto`. See §8. |
 

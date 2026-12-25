@@ -497,3 +497,46 @@ describe('GOOGLE_FONTS_ENABLED', () => {
 		);
 	});
 });
+
+describe('the client address settings', () => {
+	const parse = (env: Record<string, string | undefined>) => () =>
+		parseConfig({ ...valid, ...env }, COMPILED);
+
+	it.each([
+		{},
+		{ ADDRESS_HEADER: '' },
+		{ ADDRESS_HEADER: 'X-Forwarded-For' },
+		{ ADDRESS_HEADER: 'x-forwarded-for', XFF_DEPTH: '1' },
+		{ ADDRESS_HEADER: 'X-Forwarded-For', XFF_DEPTH: '12' },
+		{ ADDRESS_HEADER: 'X-Forwarded-For', XFF_DEPTH: ' 2 ' },
+		{ ADDRESS_HEADER: 'CF-Connecting-IP' }
+	])('accepts %j', (env) => {
+		expect(parse(env)).not.toThrow();
+	});
+
+	it.each(['X-Forwarded-For ', 'X-Forwarded-For, X-Real-IP', 'X-Forwarded-For: 1', '"X-Real-IP"'])(
+		'refuses %j, which is no header name',
+		(header) => {
+			expect(parse({ ADDRESS_HEADER: header })).toThrowError(/ADDRESS_HEADER: must be the name/);
+		}
+	);
+
+	it.each(['', '0', '-1', 'two', '1.5', '2 proxies'])('refuses a depth of %j', (depth) => {
+		expect(parse({ ADDRESS_HEADER: 'X-Forwarded-For', XFF_DEPTH: depth })).toThrowError(
+			/XFF_DEPTH: must be a whole number/
+		);
+	});
+
+	it.each(['', '0', 'two'])('leaves a depth of %j alone where nothing reads it', (depth) => {
+		expect(parse({ XFF_DEPTH: depth })).not.toThrow();
+		expect(parse({ ADDRESS_HEADER: 'X-Real-IP', XFF_DEPTH: depth })).not.toThrow();
+	});
+
+	it('does not read them from a file, as adapter-node would not', () => {
+		const read = () => {
+			throw new Error('read');
+		};
+		const env = { ...valid, ADDRESS_HEADER_FILE: '/run/a', XFF_DEPTH_FILE: '/run/b' };
+		expect(() => parseConfig(env, COMPILED, read)).not.toThrow();
+	});
+});
