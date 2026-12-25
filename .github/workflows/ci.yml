@@ -76,6 +76,10 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # In this job for its Chromium, and before the build, which the component
+      # tests need as little as a database.
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:components
       # No .env present: proves `pnpm build` needs neither runtime secrets nor a
       # reachable database. Configuration is read at boot, not at build.
       - run: pnpm build
@@ -83,7 +87,6 @@ jobs:
       # The dev IdP the admin specs sign in against, and the Postgres the e2e
       # suite creates its disposable database inside.
       - run: docker compose -f compose.dev.yaml up -d --wait --build
-      - run: pnpm exec playwright install --with-deps chromium
       # The e2e suite creates and migrates its own database per run
       # (tests/setup/e2e-db.ts), so the shared dev database is never migrated.
       - run: pnpm test:e2e
