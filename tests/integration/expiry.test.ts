@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createGrant, grantState } from '../../src/lib/server/access/grants';
 import {
@@ -87,8 +87,12 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-	// The job's query picks up any case's rows.
+	// The job's queries pick up any case's rows.
 	await db.delete(outboundEmail);
+	await db
+		.update(accessGrant)
+		.set({ revokedAt: new Date() })
+		.where(and(inArray(accessGrant.id, seeded.grants), isNull(accessGrant.revokedAt)));
 });
 
 const days = (n: number) => new Date(Date.now() + n * 24 * 60 * 60 * 1000);

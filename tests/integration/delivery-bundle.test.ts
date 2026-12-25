@@ -989,11 +989,15 @@ describe('POST /documents/pack', () => {
 		packListing.categories = null;
 	});
 
-	async function listedFile(filename: string, tier: 'public' | 'request' = 'public') {
+	async function listedFile(
+		filename: string,
+		tier: 'public' | 'request' = 'public',
+		locale = 'de'
+	) {
 		const { document, documentCategoryTranslation, documentTranslation } =
 			await import('../../src/lib/server/db/schema');
 		const handle = await db();
-		const file = await seedFile({ tier, filename });
+		const file = await seedFile({ tier, filename, locale });
 		const [row] = await handle
 			.select({ categoryId: document.categoryId })
 			.from(document)
@@ -1055,6 +1059,13 @@ describe('POST /documents/pack', () => {
 
 		expect(await downloadEvents([first.fileId, second.fileId])).toHaveLength(2);
 		expect(await downloadEvents([gated.fileId])).toHaveLength(0);
+	});
+
+	it('holds a file that exists only in another enabled language', async () => {
+		const { fileId } = await listedFile(`pack-${randomUUID()}.pdf`, 'public', 'en');
+
+		await (await get()).arrayBuffer();
+		expect(await downloadEvents([fileId])).toHaveLength(1);
 	});
 
 	// The list never loads a gated file, so only a hand-made row reaches the function's own tier check.
