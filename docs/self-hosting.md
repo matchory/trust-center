@@ -1047,9 +1047,9 @@ is cut off.
 The home page offers the public documents as one ZIP file, with a button that
 posts to `/{locale}/documents/pack`, whenever at least one of them has a file to offer
 and the files together stay within the ceiling below. The archive holds one file per public document: the one in the visitor's
-language or, where there is none, the one in the default language. A document
-with a file in neither is left out, as it has no download on the documents page
-either. No sign-in is needed. The files are the ones the single downloads serve,
+language or, where there is none, the one in the default language, or else in
+another enabled one. The documents page offers the same file and says when it is
+in another language. No sign-in is needed. The files are the ones the single downloads serve,
 untouched, and each is recorded in the audit log as its own download, with no
 person attached. The same all-or-nothing rule and 200 MB ceiling apply. Each
 container holds one public archive at a time, in a slot of its own, from the

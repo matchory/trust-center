@@ -1,6 +1,6 @@
 import { m } from '#lib/paraglide/messages.js';
-import { eq } from 'drizzle-orm';
 import { documentCategories } from '../../content/categories';
+import { publishedDocument } from '../../content/documents';
 import { document } from '../../db/schema';
 import { categoryOperations } from './categories';
 
@@ -17,7 +17,7 @@ const ops = categoryOperations({
 	store: documentCategories,
 	holds: { column: document.categoryId, word: 'documents' },
 	description: false,
-	review: { type: 'documents', published: eq(document.status, 'published') },
+	review: { type: 'documents', published: publishedDocument() },
 	requireDefaultName: true
 });
 

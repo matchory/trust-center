@@ -19,6 +19,7 @@ import {
 	setPostureTranslation,
 	updatePosture
 } from '../../src/lib/server/content/posture';
+import { useTestConfig } from '../helpers/config';
 
 let db: Db;
 let close: () => Promise<void>;
@@ -27,6 +28,7 @@ const prefix = `ps-${Date.now().toString(36)}`;
 const opts = { locale: 'de', defaultLocale: 'de' };
 
 beforeAll(() => {
+	useTestConfig();
 	const url = process.env.TEST_DATABASE_URL;
 	if (!url) throw new Error('TEST_DATABASE_URL not set by global setup');
 	({ db, close } = createDb(url));
@@ -156,12 +158,13 @@ describe('posture statements', () => {
 				kind: 'document',
 				documentId: doc,
 				fileId: tier === 'public' ? fileId : null,
+				fileFallbackLocale: null,
 				tier
 			});
 		}
 	);
 
-	it("links the visitor's own file, else the default locale's", async () => {
+	it("links the visitor's own file, else the default locale's, else another", async () => {
 		const categoryId = await createCategory(db, { slug: `${prefix}-cat`, position: 0 });
 		const doc = await createDocument(db, { slug: `${prefix}-files`, categoryId });
 		await updateDocument(db, doc, { status: 'published' });
@@ -178,7 +181,6 @@ describe('posture statements', () => {
 				validUntil: null,
 				uploadedByStaffId: null
 			});
-		const german = await file('de');
 		await statement(
 			'files',
 			{ linkKind: 'document', linkDocumentId: doc },
@@ -190,11 +192,12 @@ describe('posture statements', () => {
 		const linked = async (locale: string) =>
 			mine(await listPublicPostureStatements(db, { locale, defaultLocale: 'de' }))[0]?.link;
 
-		expect(await linked('en')).toMatchObject({ fileId: german });
-
 		const english = await file('en');
+		expect(await linked('de')).toMatchObject({ fileId: english, fileFallbackLocale: 'en' });
+
+		const german = await file('de');
 		expect(await linked('en')).toMatchObject({ fileId: english });
-		expect(await linked('de')).toMatchObject({ fileId: german });
+		expect(await linked('de')).toMatchObject({ fileId: german, fileFallbackLocale: null });
 	});
 
 	it('returns a null file id for a published document with no file', async () => {
@@ -205,7 +208,13 @@ describe('posture statements', () => {
 
 		const [item] = mine(await listPublicPostureStatements(db, opts));
 
-		expect(item?.link).toEqual({ kind: 'document', documentId: doc, fileId: null, tier: 'public' });
+		expect(item?.link).toEqual({
+			kind: 'document',
+			documentId: doc,
+			fileId: null,
+			fileFallbackLocale: null,
+			tier: 'public'
+		});
 	});
 
 	it('returns section and url links', async () => {

@@ -122,6 +122,46 @@ describe('llms.txt', () => {
 		).toContain('Only available in Deutsch.');
 	});
 
+	it('says which language a linked file is in when the asked one is missing', () => {
+		const body = render({
+			certifications: [
+				{
+					id: 'c',
+					slug: 'c',
+					framework: 'SOC 2',
+					issuer: null,
+					scope: 'Hosting',
+					scopeLocale: 'en',
+					isScopeFallback: false,
+					validFrom: null,
+					validUntil: null,
+					certificateFileId: 'file-1',
+					certificateFallbackLocale: 'de'
+				}
+			],
+			posture: [
+				{
+					id: 'p',
+					slug: 'p',
+					label: 'Report',
+					statement: 'We publish it',
+					status: 'none',
+					link: {
+						kind: 'document',
+						documentId: 'doc-1',
+						fileId: 'file-2',
+						fileFallbackLocale: 'de',
+						tier: 'public'
+					},
+					translationLocale: 'en',
+					isTranslationFallback: false
+				}
+			]
+		});
+		expect(body).toContain(`(${BASE}/api/documents/file-1) Only available in Deutsch.`);
+		expect(body).toContain(`(${BASE}/api/documents/file-2) Only available in Deutsch.`);
+	});
+
 	it('says which language the name of a group is in when the asked one is missing', () => {
 		const name = { id: 'g', slug: 'g', name: 'Berichte', nameLocale: 'de' };
 		const body = render({
