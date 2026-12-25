@@ -1,10 +1,11 @@
 import { and, asc, count, eq, gt, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { nameOf } from '../../admin/names';
-import { translationAction } from '../admin/actions';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import { recordEvent, type StaffAct } from '../audit';
+import { auditName, translationAction } from '../audit/naming';
 import { lastPosition, writeOrder } from '../content/positions';
+import { deleteTranslation } from '../content/translated';
 import {
 	accessGrant,
 	accessGrantGroup,
@@ -13,8 +14,7 @@ import {
 	document,
 	documentGroup
 } from '../db/schema';
-import { auditName, sameText } from '../ops/content/shared';
-import { deleteTranslation } from '../ops/content/translation-removal';
+import { sameText } from '../ops/content/shared';
 import { pgErrorCode } from '../db/errors';
 import { ScopeGroupInUse } from './scope';
 import type { Db } from '../db';

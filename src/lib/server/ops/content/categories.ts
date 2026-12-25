@@ -4,6 +4,7 @@ import { and, asc, eq, isNotNull, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { recordEvent } from '../../audit';
+import { auditName } from '../../audit/naming';
 import { getConfig } from '../../config';
 import type { CategoryRow, CategoryStore } from '../../content/categories';
 import type { Db } from '../../db';
@@ -13,7 +14,6 @@ import { OpError } from '../errors';
 import type { ReviewType } from '../review';
 import {
 	notRemovable,
-	auditName,
 	createSlug,
 	expectedUpdatedAt,
 	firstTextMode,

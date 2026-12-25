@@ -9,8 +9,8 @@ import {
 	DEFAULT_REVIEW_INTERVAL_DAYS,
 	FRAMEWORKS
 } from '../../../content-types';
-import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent, recordEvents } from '../../audit';
+import { auditName, resolveMetaAction } from '../../audit/naming';
 import { MATCHED_ON, searchLibrary } from '../../content/answer-library';
 import {
 	type AdminAnswer,
@@ -57,7 +57,6 @@ import { OpError } from '../errors';
 import {
 	notRemovable,
 	ANSWER_REFERENCES_MAX,
-	auditName,
 	changesOf,
 	createSlug,
 	deleteInput,

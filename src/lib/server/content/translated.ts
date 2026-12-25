@@ -1,5 +1,6 @@
-import { inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
+import type { Db } from '../db';
 
 /** `foreignKey` is the translation table's column that names the row, `owner` the row's own id. */
 export function hasTranslation(
@@ -20,4 +21,18 @@ export function translatedNames(foreignKey: PgColumn, value: PgColumn, owner: Pg
 	return sql<Record<string, string> | null>`(
 		SELECT jsonb_object_agg(${locale}, ${value}) FROM ${foreignKey.table} WHERE ${foreignKey} = ${owner}
 	)`;
+}
+
+export async function deleteTranslation(
+	db: Db,
+	owner: PgColumn,
+	id: string,
+	locale: string
+): Promise<boolean> {
+	const table = owner.table as PgTable & { locale: PgColumn };
+	const gone = await db
+		.delete(table)
+		.where(and(eq(owner, id), eq(table.locale, locale)))
+		.returning({ locale: table.locale });
+	return gone.length > 0;
 }

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { DOCUMENT_STATUSES, DOCUMENT_TIERS, type DocumentTier } from '../../../content-types';
 import { documentGroupIds, setDocumentGroups } from '../../access/groups';
 import { recordEvent } from '../../audit';
+import { auditName } from '../../audit/naming';
 import { documentShownIn } from '../../../admin/documents';
 import { getConfig } from '../../config';
 import {
@@ -42,7 +43,6 @@ import { actorColumns, actorToAudit, defineOperation, type OpContext } from '../
 import { OpError } from '../errors';
 import {
 	notRemovable,
-	auditName,
 	changesOf,
 	createSlug,
 	expectedUpdatedAt,

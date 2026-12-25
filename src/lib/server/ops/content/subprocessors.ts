@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto';
 import { m } from '#lib/paraglide/messages.js';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { resolveMetaAction } from '../../admin/actions';
 import { VENDOR_LOGO_MAX_BYTES } from '../../../content-types';
 import { recordEvent } from '../../audit';
+import { resolveMetaAction } from '../../audit/naming';
 import {
 	createSubprocessor,
 	deleteSubprocessor,

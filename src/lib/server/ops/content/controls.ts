@@ -3,8 +3,8 @@ import type { Word } from '../sentences';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { CONTROL_STATUSES, isShownControlStatus, type ControlStatus } from '../../../content-types';
-import { resolveMetaAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { auditName, resolveMetaAction } from '../../audit/naming';
 import { getConfig } from '../../config';
 import {
 	createControl,
@@ -30,7 +30,6 @@ import { actorToAudit, defineOperation, type OpContext } from '../define';
 import { OpError } from '../errors';
 import {
 	notRemovable,
-	auditName,
 	changesOf,
 	createSlug,
 	deleteInput,

@@ -1,7 +1,7 @@
 import { m } from '#lib/paraglide/messages.js';
 import { z } from 'zod';
-import { translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
+import { translationAction } from '../../audit/naming';
 import type { Db } from '../../db';
 import { actorToAudit, defineOperation, type OpContext, type Role } from '../define';
 import type { ReviewType } from '../review';

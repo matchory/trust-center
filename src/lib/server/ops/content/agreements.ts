@@ -4,6 +4,8 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { MarkdownNotInSubset, parseAgreementBody } from '../../../markdown/subset';
 import { recordEvent } from '../../audit';
+import { auditName } from '../../audit/naming';
+import { deleteTranslation } from '../../content/translated';
 import { groupByKey } from '../../collections';
 import { getConfig } from '../../config';
 import type { Db } from '../../db';
@@ -34,7 +36,6 @@ import {
 	EMPTIED,
 	notRemovable,
 	AGREEMENT_BODY_MAX,
-	auditName,
 	changesOf,
 	createSlug,
 	expectedUpdatedAt,
@@ -51,12 +52,7 @@ import {
 	sameText,
 	type TranslationValues
 } from './shared';
-import {
-	deleteTranslation,
-	deleteTranslationOperation,
-	localeField,
-	removalSummary
-} from './translation-removal';
+import { deleteTranslationOperation, localeField, removalSummary } from './translation-removal';
 import { setTranslationsOperation, translated } from './translation-write';
 
 const templateRow = z.object({

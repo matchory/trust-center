@@ -606,12 +606,6 @@ export function quoted(name: string | null, slug: string): string {
 	return shown ? `\u201c${shown}\u201d` : slug;
 }
 
-/** Never half a surrogate pair, which jsonb refuses. */
-export function auditName(names: Record<string, string>): string | undefined {
-	const name = nameFor(names, getConfig().defaultLocale);
-	return name === null ? undefined : name.slice(0, SHORT_TEXT_MAX).replace(/[\ud800-\udbff]$/, '');
-}
-
 export async function createSlug(
 	db: Db,
 	column: PgColumn,
