@@ -604,6 +604,12 @@ an already-published post's date to a later time steps it back over the cursors
 that had passed it, so it is sent a second time. Edit the date of a post that has
 already gone out only if you mean to.
 
+**An update without text is mailed once it has some.** When an update's date
+arrives and it has no text in a subscriber's language or the default one, that
+subscriber hears of it at the first run after the text is added. Later updates
+are not held back meanwhile. Moving or clearing the date ends this, and the two
+rules above apply to the new one.
+
 **Management links do not expire, and they appear in URLs.** Every notification
 carries a link that lets its recipient change topics or unsubscribe without
 signing in. It is valid indefinitely, by design — a dead unsubscribe link is a
