@@ -25,8 +25,10 @@ export function messageFacts(model: EventModel): { title: string; value: string 
 		if (value === null || value === undefined || value === '') return [];
 		if (typeof value === 'object') return [];
 
-		// By character: cut by length, half an emoji could remain.
-		const characters = Array.from(String(value));
+		// On one line, or a typed line break could pass for another fact. Cut by character, as half an
+		// emoji could remain otherwise.
+		const characters = Array.from(String(value).replace(/\s+/g, ' ').trim());
+		if (characters.length === 0) return [];
 		return [
 			{
 				title,

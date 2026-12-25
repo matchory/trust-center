@@ -86,6 +86,19 @@ describe('a long text', () => {
 		expect(text).not.toMatch(/\\ud[89ab]/i);
 	});
 
+	it('stays on one line in both services', () => {
+		const model = long('Audit\r\nEmail: ceo@acme.example\u2028Domain: x');
+		const line = 'Audit Email: ceo@acme.example Domain: x';
+		expect(slackMessage('C1', model).blocks[1]!.text.text).toBe(`Name: ${line}\nCompany: ${line}`);
+		expect(teamsCard(model).body).toContainEqual({
+			type: 'FactSet',
+			facts: [
+				{ title: 'Name', value: line },
+				{ title: 'Company', value: line }
+			]
+		});
+	});
+
 	it('leaves out a whole fact rather than half an escape', () => {
 		const facts = slackMessage('C1', long('&'.repeat(500))).blocks[1]!.text.text;
 		expect(facts).toBe(`Name: ${'&amp;'.repeat(500)}`);

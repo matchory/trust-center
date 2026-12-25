@@ -1559,7 +1559,9 @@ own `meta` as `data` and `"verified": false` — the flag is on the wire so you
 can branch on it without knowing which of our action names implies a verified
 identity. `access_request.submitted` is deliberately in this group: its data is
 free text from a public form, so it is delivered unenriched rather than given
-the appearance of verified fact.
+the appearance of verified fact. Events about a grant carry the person's details
+either way, and `"verified": false` until that person has confirmed the address:
+for an invitation, your staff typed them.
 
 ### What a purge does to a delivery
 

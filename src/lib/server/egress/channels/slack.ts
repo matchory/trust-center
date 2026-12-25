@@ -58,7 +58,7 @@ const section = (text: string) => ({
 export function slackMessage(channelId: string, model: EventModel) {
 	const summary = escapeSlack(model.summary);
 	const facts = messageFacts(model)
-		.map((fact) => `${fact.title}: ${escapeSlack(fact.value).replace(/\s+/g, ' ')}`)
+		.map((fact) => `${fact.title}: ${escapeSlack(fact.value)}`)
 		.reduce((text, line) => {
 			const longer = text === '' ? line : `${text}\n${line}`;
 			return longer.length > MAX_SECTION ? text : longer;

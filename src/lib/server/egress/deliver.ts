@@ -303,7 +303,8 @@ async function recordFailure(db: Db, row: ClaimedDelivery, outcome: Failure): Pr
 				lastError: outcome.reason,
 				nextAttemptAt: sql`now() + make_interval(secs => ${retryDelaySeconds(attempts, outcome.retryAfterSeconds)})`
 			})
-			.where(eq(eventDelivery.id, row.id));
+			// Skipping the backlog may have settled it while it was sent.
+			.where(and(eq(eventDelivery.id, row.id), eq(eventDelivery.status, 'pending')));
 
 		// A refused message says nothing about the channel.
 		if (!endpoint.enabled || outcome.reason === 'message_refused') return !endpoint.enabled;

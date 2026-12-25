@@ -158,6 +158,26 @@ describe('switching a failing endpoint off', () => {
 		]);
 	});
 
+	it('leaves a delivery alone that was skipped while it was sent', async () => {
+		let id = '';
+		const server = await webhooks.serve((_request, response) => {
+			void db
+				.update(eventDelivery)
+				.set({ status: 'skipped' })
+				.where(eq(eventDelivery.endpointId, id))
+				.then(() => response.writeHead(500).end());
+		});
+		id = await createEndpoint(db, ['certification.*'], { url: server.url });
+		await emitAndDeliver(server.port);
+
+		expect(server.requests).toHaveLength(1);
+		const [row] = await db
+			.select({ status: eventDelivery.status })
+			.from(eventDelivery)
+			.where(eq(eventDelivery.endpointId, id));
+		expect(row?.status).toBe('skipped');
+	});
+
 	it('starts over at a success', async () => {
 		const server = await webhooks.serve((_request, response) => response.writeHead(200).end());
 		const id = await createEndpoint(db, ['certification.*'], {
