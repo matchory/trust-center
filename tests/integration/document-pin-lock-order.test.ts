@@ -362,3 +362,33 @@ it('deleting a group moves the version of a document that joined it meanwhile', 
 	expect(await deleting).toBe(true);
 	expect(await version()).toBeGreaterThan(before);
 });
+
+it('deleting a group that a document has just joined never deadlocks with a write of its documents', async () => {
+	const { createGroup, deleteGroup, setDocumentGroups } =
+		await import('../../src/lib/server/access/groups');
+	const { document } = await import('../../src/lib/server/db/schema');
+	const { ids } = await threeDocuments();
+	const [joins, , member] = [...ids].sort() as [string, string, string];
+	const groupId = await createGroup(one, { slug: `lock-${crypto.randomUUID()}`, position: 0 }, BY);
+	await setDocumentGroups(one, member, [groupId]);
+	const lock = (db: Db, id: string) =>
+		db.select({ id: document.id }).from(document).where(eq(document.id, id)).for('no key update');
+
+	let deleting: Promise<boolean> | undefined;
+	let writing: Promise<unknown> | undefined;
+	await holder.transaction(async (tx) => {
+		await setDocumentGroups(tx, joins, [groupId]);
+		deleting = deleteGroup(one, groupId, BY);
+		deleting.catch(noop);
+		await until(1);
+		writing = two.transaction(async (other) => {
+			await lock(other, joins);
+			await lock(other, member);
+		});
+		writing.catch(noop);
+		await until(2);
+	});
+	const results = await Promise.allSettled([deleting!, writing!]);
+	expectNoDeadlock(results);
+	expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+});

@@ -280,20 +280,38 @@ export async function groupGrantCounts(
 	return row!;
 }
 
-/** The group, then its documents in id order, then the group again: a document joins holding its own row. */
+class JoinedMeanwhile extends Error {}
+
+/**
+ * The group, then its documents in id order, then the group again: a document joins holding its own
+ * row. One that joined in between would be locked out of order, so the savepoint gives all back.
+ */
 export async function lockGroupForDelete(db: Db, id: string): Promise<AdminGroupDetail | null> {
-	const row = db.select({ id: accessGroup.id }).from(accessGroup).where(eq(accessGroup.id, id));
-	const [locked] = await row.for('no key update');
-	if (!locked) return null;
-	await db
-		.select({ id: document.id })
-		.from(document)
-		.where(inArray(document.id, membersOf(db, id)))
-		.orderBy(asc(document.id))
-		.for('no key update');
-	// Waits for a document that is just joining, so that the read below sees it.
-	await row.for('update');
-	return getGroup(db, id);
+	for (;;) {
+		try {
+			return await db.transaction(async (tx) => {
+				const row = tx
+					.select({ id: accessGroup.id })
+					.from(accessGroup)
+					.where(eq(accessGroup.id, id));
+				const [found] = await row.for('no key update');
+				if (!found) return null;
+				const locked = await tx
+					.select({ id: document.id })
+					.from(document)
+					.where(inArray(document.id, membersOf(tx, id)))
+					.orderBy(asc(document.id))
+					.for('no key update');
+				await row.for('update');
+				const group = (await getGroup(tx, id))!;
+				const held = new Set(locked.map((member) => member.id));
+				if (group.documentIds.some((member) => !held.has(member))) throw new JoinedMeanwhile();
+				return group;
+			});
+		} catch (cause) {
+			if (!(cause instanceof JoinedMeanwhile)) throw cause;
+		}
+	}
 }
 
 const membersOf = (db: Db, id: string) =>
