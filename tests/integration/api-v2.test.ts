@@ -712,11 +712,14 @@ describe('a service principal', () => {
 
 	it('403 on the next call once the scope is removed, before the token expires', async () => {
 		const { db } = await modules();
-		const { updatePrincipal } = await import('../../src/lib/server/service-principals/store');
+		const { getPrincipal, updatePrincipal } =
+			await import('../../src/lib/server/service-principals/store');
 		const { id, byStaffId, token } = await principalToken(['content:read']);
 		expect((await rest('GET', '/controls', { token })).status).toBe(200);
+		const { updatedAt } = (await getPrincipal(db, id))!;
 		await updatePrincipal(db, {
 			id,
+			expectedUpdatedAt: updatedAt.toISOString(),
 			name: 'CRM sync',
 			description: '',
 			scopes: [],

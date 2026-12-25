@@ -15,9 +15,13 @@ import {
 	controlGroup,
 	document,
 	documentCategory,
+	servicePrincipal,
+	staffUser,
 	updatePost
 } from '../../src/lib/server/db/schema';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { createApiClient, deleteApiClients } from '../helpers/api-client';
+import { seedStaff } from '../setup/fixtures';
 
 test('saving a control that changed since the page loaded says so and writes nothing', async ({
 	page
@@ -183,6 +187,36 @@ test('a rule that changed since the page loaded is neither saved nor deleted', a
 		await expect.poll(async () => (await stored())?.priority).toBe(9);
 	} finally {
 		await db.delete(accessRule).where(eq(accessRule.id, rule!.id));
+		await close();
+	}
+});
+
+test('an API client that changed since the page loaded is not overwritten', async ({ page }) => {
+	const databaseUrl = process.env.DATABASE_URL;
+	if (!databaseUrl) throw new Error('DATABASE_URL is not set');
+	const { db, close } = createDb(databaseUrl);
+	const staffId = await seedStaff(db);
+	const { principalId } = await createApiClient(db, { staffId, scopes: ['content:read'] });
+	try {
+		await signInAsAdmin(page);
+		await gotoAdmin(page, `/en/admin/api-clients/${principalId}/edit`);
+		await db
+			.update(servicePrincipal)
+			.set({ scopes: [], updatedAt: new Date(Date.now() + 60_000) })
+			.where(eq(servicePrincipal.id, principalId));
+
+		await page.getByTestId('api-client-name').fill('Renamed');
+		await page.getByTestId('save-bar-save').click();
+		await expect(page.getByTestId('stale-edit')).toBeVisible();
+		await expect(page.getByTestId('api-client-name')).toHaveValue('Renamed');
+		const [row] = await db
+			.select({ scopes: servicePrincipal.scopes })
+			.from(servicePrincipal)
+			.where(eq(servicePrincipal.id, principalId));
+		expect(row?.scopes).toEqual([]);
+	} finally {
+		await deleteApiClients(db, [principalId]);
+		await db.delete(staffUser).where(eq(staffUser.id, staffId));
 		await close();
 	}
 });

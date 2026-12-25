@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ApiClientScopes from '#lib/components/admin/ApiClientScopes.svelte';
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import EditorShell from '#lib/components/admin/editor/EditorShell.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -28,10 +29,11 @@
 			description: string;
 			scopes: readonly Scope[];
 			labelIds: readonly string[];
+			updatedAt: Date;
 		} | null;
 		coverage: ComponentProps<typeof ApiClientScopes>['coverage'];
 		labels: ComponentProps<typeof ApiClientScopes>['labels'];
-		form: { field?: string } | null;
+		form: { field?: string; message?: string } | null;
 	} = $props();
 
 	const fieldLabels = {
@@ -43,12 +45,15 @@
 	};
 </script>
 
+<StaleNotice {form} />
+
 <EditorShell
 	{title}
 	meta={null}
 	portalHref={null}
 	formId="api-client-form"
 	{action}
+	version={principal?.updatedAt}
 	{fieldLabels}
 	{saveLabel}
 >
