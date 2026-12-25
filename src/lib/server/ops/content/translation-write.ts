@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { z } from 'zod';
 import { translationAction } from '../../admin/actions';
 import { recordEvent } from '../../audit';
@@ -7,9 +8,12 @@ import type { ReviewType } from '../review';
 import type { Locale } from '../sentences';
 import {
 	expectedUpdatedAt,
+	firstTextMode,
+	newTexts,
 	pinUpdatedAt,
 	readTranslationChange,
 	reviewedText,
+	textWords,
 	translationsInput,
 	type TranslatedFields,
 	type TranslationValues,
@@ -34,7 +38,10 @@ export interface Translated<T extends Versioned, O extends z.ZodType> extends Tr
 export const translated = <T extends Versioned, O extends z.ZodType>(spec: Translated<T, O>) =>
 	spec;
 
-/** Only texts that differ from the stored ones are written, recorded, and wait under review. */
+/**
+ * Only texts that differ from the stored ones are written, recorded, and wait under review. The first
+ * one readers of a locale get of a published item shows it to them, so it waits as a publish does.
+ */
 export function setTranslationsOperation<T extends Versioned, O extends z.ZodType>(
 	spec: Translated<T, O> & {
 		/** Permanent. */
@@ -42,6 +49,15 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 		title: string;
 		summary: string;
 		review: ReviewType;
+		/** `null` where readers see the item without a text too. */
+		firstText: {
+			shows: (row: T['$inferSelect']) => boolean;
+			sentence?: (
+				current: { row: T['$inferSelect']; label: string; now: Date },
+				words: ReturnType<typeof textWords>,
+				locale: Locale
+			) => string;
+		} | null;
 		write: (db: Db, id: string, values: TranslationValues) => Promise<unknown>;
 	}
 ) {
@@ -51,24 +67,37 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 		summary: spec.summary,
 		role: spec.role,
 		scope: 'content:write',
-		agent: 'allowed',
+		...(spec.firstText && { strongScope: 'content:publish' }),
 		input: z.object({ id: z.string().uuid(), expectedUpdatedAt, translations: translationsInput }),
 		output: spec.output,
 		current: async (ctx, input) => {
-			const { row, changed } = await readTranslationChange(ctx.db, input, spec);
+			const { row, stored, changed } = await readTranslationChange(ctx.db, input, spec);
 			return {
+				row,
+				now: ctx.now,
 				updatedAt: row.updatedAt,
+				texts: spec.firstText?.shows(row) ? newTexts(stored, changed) : null,
 				locales: [...changed.keys()],
 				published: await spec.published(ctx, row),
 				label: await spec.label(ctx, row)
 			};
 		},
+		agent: spec.firstText
+			? (_input, { texts }) => (texts ? firstTextMode(texts) : 'allowed')
+			: 'allowed',
 		review: {
 			type: spec.review,
 			when: (_input, current) => current.published && current.locales.length > 0
 		},
-		describe: (_input, current, locale) =>
-			reviewedText(spec.item({ label: current.label }, { locale }), current.locales, locale),
+		describe: (_input, current, locale) => {
+			const item = spec.item({ label: current.label }, { locale });
+			if (!current.texts?.readers.length) return reviewedText(item, current.locales, locale);
+			const words = textWords(current.texts, locale);
+			return (
+				spec.firstText?.sentence?.(current, words, locale) ??
+				m.pending_text_first({ ...words, item }, { locale })
+			);
+		},
 		pin: pinUpdatedAt,
 		run: async (ctx, input) => {
 			const { changed } = await readTranslationChange(ctx.db, input, spec);

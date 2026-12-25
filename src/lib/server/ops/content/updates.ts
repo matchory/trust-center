@@ -38,11 +38,13 @@ import {
 	deleteInput,
 	expectedUpdatedAt,
 	ID_LIST_MAX,
+	isReadable,
 	lockCurrent,
 	named,
 	quoted,
 	namesFromInput,
 	namesOf,
+	orNoText,
 	pinUpdatedAt,
 	readTranslationInput,
 	reviewedChange,
@@ -164,7 +166,7 @@ const KIND_WORD: Record<UpdateKind, Word> = {
 	advisory: m.pending_kind_advisory
 };
 
-function readable(iso: string): string {
+function utcMinute(iso: string): string {
 	const utc = new Date(iso).toISOString();
 	return `${utc.slice(0, 10)} ${utc.slice(11, 16)} UTC`;
 }
@@ -276,13 +278,15 @@ export const updateUpdateOp = defineOperation({
 						.select({ id: subprocessor.id, name: subprocessor.name })
 						.from(subprocessor)
 						.where(inArray(subprocessor.id, ids));
+		const titles = await titlesOf(ctx.db, input.id);
 		return {
 			...row,
 			publishedAt: row.publishedAt?.toISOString() ?? null,
 			subprocessors: announcedKeys(links),
 			links,
 			subprocessorNames: Object.fromEntries(names.map((item) => [item.id, item.name])),
-			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
+			readable: isReadable(titles),
+			label: named(titles, ctx.locale, row.slug)
 		};
 	},
 	// A future date publishes by itself later, and a new kind on a dated post can mail new subscribers.
@@ -315,6 +319,8 @@ export const updateUpdateOp = defineOperation({
 		const label = current?.label ?? input.slug;
 		const item = m.pending_item_update({ label }, { locale });
 		const kind = KIND_WORD[input.kind]({}, { locale });
+		const announced = (change: string) =>
+			orNoText(change, current?.readable ?? true, locale, m.pending_update_no_text);
 		if (current && sameInstant(input.publishedAt, current.publishedAt)) {
 			if (input.kind === current.kind) {
 				return reviewedChange(
@@ -326,16 +332,22 @@ export const updateUpdateOp = defineOperation({
 					locale
 				);
 			}
-			return m.pending_update_kind(
-				{ item, from: KIND_WORD[current.kind as UpdateKind]({}, { locale }), kind },
-				{ locale }
+			return announced(
+				m.pending_update_kind(
+					{ item, from: KIND_WORD[current.kind as UpdateKind]({}, { locale }), kind },
+					{ locale }
+				)
 			);
 		}
 		if (input.publishedAt === null) return m.pending_update_withdraw({ item }, { locale });
 		if (current?.publishedAt) {
-			return m.pending_update_move({ item, date: readable(input.publishedAt), kind }, { locale });
+			return announced(
+				m.pending_update_move({ item, date: utcMinute(input.publishedAt), kind }, { locale })
+			);
 		}
-		return m.pending_update_publish({ item, date: readable(input.publishedAt), kind }, { locale });
+		return announced(
+			m.pending_update_publish({ item, date: utcMinute(input.publishedAt), kind }, { locale })
+		);
 	},
 	pin: pinUpdatedAt,
 	run: async (ctx, input) => {
@@ -388,8 +400,29 @@ export const setUpdateTranslations = setTranslationsOperation({
 	...TEXTS,
 	name: 'updates.set_translations',
 	title: 'Set update translations',
-	summary: `Write an update's title and body (both required) per locale. A locale left out is unchanged. ${notRemovable('updates')} When an admin has put updates under review, a change to a dated one waits for your person.`,
+	summary: `Write an update's title and body (both required) per locale. A locale left out is unchanged. ${notRemovable('updates')} On a dated update, a text in a language whose readers have none yet waits for your person, as it makes the update appear and may email subscribers, and it must be the only text the call changes. When an admin has put updates under review, a change to a dated one waits for your person.`,
 	review: 'updates',
+	firstText: {
+		shows: (row) => row.publishedAt !== null,
+		sentence: ({ row, label, now }, words, locale) => {
+			const publishedAt = row.publishedAt!;
+			const kind = KIND_WORD[row.kind as UpdateKind]({}, { locale });
+			return publishedAt > now
+				? m.pending_update_text_scheduled(
+						{
+							...words,
+							kind,
+							item: m.pending_item_update_scheduled({ label }, { locale }),
+							date: utcMinute(publishedAt.toISOString())
+						},
+						{ locale }
+					)
+				: m.pending_update_text_published(
+						{ ...words, kind, item: m.pending_item_update_published({ label }, { locale }) },
+						{ locale }
+					);
+		}
+	},
 	write: writeTranslations
 });
 

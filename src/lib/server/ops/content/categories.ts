@@ -16,7 +16,9 @@ import {
 	auditName,
 	createSlug,
 	expectedUpdatedAt,
+	firstTextMode,
 	movesPublished,
+	newTexts,
 	named,
 	namesFromInput,
 	namesOf,
@@ -28,6 +30,7 @@ import {
 	requireOrder,
 	reviewedChange,
 	sameOrder,
+	textWords,
 	translationsInput,
 	withIsoUpdatedAt,
 	listed
@@ -51,8 +54,9 @@ export interface CategoryKind {
 	holds: { column: PgColumn; word: string };
 	review: { type: ReviewType; published: SQL };
 	description: boolean;
-	/** The portal skips a document category that has no name in the reader's or the default locale. */
 	requireDefaultName: boolean;
+	/** The portal leaves out what it holds for readers who have no name for it. */
+	hidesUnnamed: boolean;
 }
 
 export function categoryOperations(kind: CategoryKind) {
@@ -176,10 +180,10 @@ export function categoryOperations(kind: CategoryKind) {
 	const update = defineOperation({
 		name: `${kind.plural}.update`,
 		title: `Update ${kind.noun}`,
-		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged${kind.description ? ', and so is a description; one sent empty is removed' : ''}. ${notRemovable(kind.plural)} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
+		summary: `Change a ${kind.noun}'s names${kind.description ? ' and descriptions' : ''}. ${skipped}${kind.requireDefaultName ? ' and' : ';'} a locale left out is unchanged${kind.description ? ', and so is a description; one sent empty is removed' : ''}. ${notRemovable(kind.plural)}${kind.hidesUnnamed ? ` On one that holds published ${kind.holds.word}, a name in a language whose readers have none yet waits for your person, as it makes them appear, and it must be the only text the call changes.` : ''} The order is ${kind.plural}.reorder's. When an admin has put ${kind.review.type} under review, a change to one that holds published ${kind.holds.word} waits for your person.`,
 		role: 'approver',
 		scope: 'content:write',
-		agent: 'allowed',
+		...(kind.hidesUnnamed && { strongScope: 'content:publish' }),
 		input: z.object({
 			id: z.string().uuid(),
 			expectedUpdatedAt,
@@ -193,21 +197,32 @@ export function categoryOperations(kind: CategoryKind) {
 				.from(table)
 				.where(eq(store.table.id, input.id));
 			if (!row) return null;
-			const { changed } = await readTranslationChange(ctx.db, input, translated);
+			const { stored, changed } = await readTranslationChange(ctx.db, input, translated);
+			const published = await holdsPublished(ctx.db, input.id);
 			const names = await namesOf(ctx.db, store.key, store.translations.name, input.id);
 			return {
 				...row,
 				locales: [...changed.keys()],
-				published: await holdsPublished(ctx.db, input.id),
+				published,
+				texts: published && kind.hidesUnnamed ? newTexts(stored, changed) : null,
 				label: named(names, ctx.locale, row.slug)
 			};
 		},
+		agent: kind.hidesUnnamed
+			? (_input, current) => (current?.texts ? firstTextMode(current.texts) : 'allowed')
+			: 'allowed',
 		review: {
 			type: kind.review.type,
 			when: (_input, current) => !!current?.published && current.locales.length > 0
 		},
 		describe: (_input, current, locale) => {
-			const { label, locales } = current!;
+			const { label, locales, texts } = current!;
+			if (texts?.readers.length) {
+				return m.pending_name_first(
+					{ item: kind.sentences.item({ label }, { locale }), ...textWords(texts, locale) },
+					{ locale }
+				);
+			}
 			const what = kind.description ? m.pending_change_names_descriptions : m.pending_change_names;
 			return reviewedChange(
 				kind.sentences.item({ label }, { locale }),

@@ -60,6 +60,40 @@ test('a visitor submits a request and is told to check their email', async ({ pa
 	await expect(page.getByTestId('request-submitted')).toBeVisible();
 });
 
+test('a document titled in one language only stays chosen when the language is switched', async ({
+	page
+}) => {
+	const suffix = randomUUID().slice(0, 8);
+	const [category] = await db
+		.insert(documentCategory)
+		.values({ slug: `one-language-${suffix}` })
+		.returning({ id: documentCategory.id });
+	const [doc] = await db
+		.insert(document)
+		.values({
+			slug: `one-language-${suffix}`,
+			categoryId: category!.id,
+			tier: 'request',
+			status: 'published'
+		})
+		.returning({ id: document.id });
+	await db
+		.insert(documentTranslation)
+		.values({ documentId: doc!.id, locale: 'en', title: `Audit report ${suffix}` });
+	try {
+		await page.goto(`/en/request?document=${doc!.id}`);
+		await awaitHydration(page);
+		await page.getByTestId('locale-switch-de').click();
+		await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+
+		await expect(page.getByTestId(`request-document-one-language-${suffix}`)).toBeChecked();
+		await expect(page.locator('[lang="en"]', { hasText: `Audit report ${suffix}` })).toBeVisible();
+	} finally {
+		await db.delete(document).where(eq(document.id, doc!.id));
+		await db.delete(documentCategory).where(eq(documentCategory.id, category!.id));
+	}
+});
+
 test('switching the language changes the documents offered too', async ({ page }) => {
 	const suffix = randomUUID().slice(0, 8);
 	const [category] = await db

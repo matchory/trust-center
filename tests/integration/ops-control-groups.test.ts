@@ -237,11 +237,12 @@ describe('control group operations', () => {
 		expect(await events('control_group.deleted', created.id)).toHaveLength(1);
 	});
 
-	it('an agent may run every group operation without confirmation', async () => {
+	it('an agent asks for no group operation but a name that makes controls appear', async () => {
 		const { getOperation } = await opsModules();
-		for (const name of ['list', 'create', 'update', 'reorder', 'delete']) {
+		for (const name of ['list', 'create', 'reorder', 'delete']) {
 			expect(getOperation(`control_groups.${name}`)?.agent).toBe('allowed');
 		}
+		expect(getOperation('control_groups.update')?.strongScope).toBe('content:publish');
 	});
 });
 
