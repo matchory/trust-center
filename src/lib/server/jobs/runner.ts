@@ -48,7 +48,8 @@ export async function closeJobLocks(): Promise<void> {
 export async function runJob(
 	locks: JobLocks,
 	name: string,
-	fn: () => Promise<void>
+	fn: () => Promise<void>,
+	afterLock?: () => Promise<void>
 ): Promise<JobResult> {
 	const key = lockKey(name);
 
@@ -59,6 +60,7 @@ export async function runJob(
 			const result = await locked(locks, key, fn);
 
 			span.setAttribute('job.lock_acquired', result.ran);
+			if (result.ran) await afterLock?.();
 			recordJobTick({
 				name,
 				outcome: result.ran ? 'ok' : 'locked',
@@ -67,7 +69,6 @@ export async function runJob(
 
 			return result;
 		} catch (cause) {
-			// No `job.lock_acquired`: the lock query itself may have thrown, so the state is unknown.
 			recordJobTick({ name, outcome: 'error', seconds: (performance.now() - started) / 1000 });
 			throw cause;
 		}

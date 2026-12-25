@@ -1,17 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../src/lib/server/db';
-import type { JobLocks, JobResult } from '../../src/lib/server/jobs/runner';
+import type { JobLocks } from '../../src/lib/server/jobs/runner';
 
-const runJob =
-	vi.fn<(locks: JobLocks, name: string, fn: () => Promise<void>) => Promise<JobResult>>();
+const runJob = vi.fn<typeof import('../../src/lib/server/jobs/runner').runJob>();
 
 const closeJobLocks = vi.fn(async () => {});
 
 vi.mock('../../src/lib/server/jobs/runner', () => ({
 	closeJobLocks: () => closeJobLocks(),
 	getJobLocks: () => ({}) as JobLocks,
-	runJob: (locks: JobLocks, name: string, fn: () => Promise<void>) => runJob(locks, name, fn)
+	runJob: (...args: Parameters<typeof runJob>) => runJob(...args)
 }));
+
+vi.mock('../../src/lib/server/jobs/health', () => ({ recordJobHealth: async () => {} }));
 
 vi.mock('../../src/lib/server/db/instance', () => ({
 	getDb: () => ({}) as Db
@@ -34,12 +35,13 @@ let deliveriesBeforeLockReleased = -1;
 
 function onlyEgress(ran: boolean) {
 	deliveriesBeforeLockReleased = -1;
-	runJob.mockImplementation(async (_db, name, fn) => {
+	runJob.mockImplementation(async (_locks, name, fn, afterLock) => {
 		if (name !== 'egress:deliver') return { ran: false };
 		if (!ran) return { ran: false };
 		await fn();
 		// Read while the real `runJob` would still hold the lock.
 		deliveriesBeforeLockReleased = runEgressDeliveries.mock.calls.length;
+		await afterLock?.();
 		return { ran: true };
 	});
 }

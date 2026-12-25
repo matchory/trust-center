@@ -499,6 +499,17 @@ lock and its release to different server connections. Each job starts at a
 random point in the first minute after start, then runs on its interval. Set `RUN_JOBS=false` if you would rather run a
 dedicated worker instance.
 
+**A failing job shows in three places.** The server log has one JSON line per
+failed run, with `"level":"error"`, the job's name in `job` and the error; a
+failed database query is logged by its statement and error code, without the
+values in it. The console's overview lists, under **Needs attention**, every job
+whose last run failed and since when, and drops it after the next run that
+succeeds, whichever instance ran it. With telemetry on (§11),
+`trustcenter.job.tick` counts runs by job and `outcome`. A run counts as failed
+when any part of it did, the deliveries of `egress:deliver` and
+`auditsink:batch` that follow the locked part included; a single endpoint or
+mail that could not be delivered is not a failed run, and is retried on its own.
+
 **Mail is queued, never sent inline.** A request or a staff decision is never
 held up by, or failed by, an unreachable mail server. With `SMTP_URL` unset the
 queue accepts work and never drains it — correct for a build or a test run, and

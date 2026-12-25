@@ -139,6 +139,11 @@
 									{m.admin_overview_item_sink({
 										date: formatDate(item.oldestAt, data.locale)
 									})}
+								{:else if item.kind === 'job-failing'}
+									{m.admin_overview_item_job({
+										job: item.job,
+										date: formatDate(item.since, data.locale)
+									})}
 								{:else if item.kind === 'mail-off'}
 									{m.admin_overview_item_mail_off()}
 								{:else if item.kind === 'agent-pending'}
