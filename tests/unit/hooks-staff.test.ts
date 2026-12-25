@@ -1,11 +1,11 @@
-import { isHttpError } from '@sveltejs/kit';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { isHttpError, isRedirect } from '@sveltejs/kit';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyHandleEnv, fakeEvent, fakeResolve } from '../helpers/hooks';
 
 vi.mock('../../src/lib/server/auth/session', async (original) => ({
 	...(await original<typeof import('../../src/lib/server/auth/session')>()),
 	validateStaffSession: vi.fn(async (_db: unknown, token: string) =>
-		token === 'admin' || token === 'approver'
+		['admin', 'approver', 'contributor'].includes(token)
 			? {
 					user: { id: `${token}-id`, email: `${token}@example.com`, name: token, role: token },
 					expiresAt: new Date(Date.now() + 60_000)
@@ -30,15 +30,17 @@ function staffEvent(
 	pathname: string,
 	routeId: string | null,
 	token: string | undefined,
-	method = 'GET'
+	method = 'GET',
+	{ search = '', headers = {} }: { search?: string; headers?: Record<string, string> } = {}
 ) {
-	const event = fakeEvent(pathname, '', routeId);
+	const event = fakeEvent(pathname, search, routeId);
 	const remove = vi.fn();
 	return {
 		event: {
 			...event,
-			request: new Request(`${SELF}${pathname}`, {
+			request: new Request(`${SELF}${pathname}${search}`, {
 				method,
+				headers,
 				...(method === 'POST'
 					? {
 							headers: { 'content-type': 'application/x-www-form-urlencoded', origin: SELF },
@@ -59,7 +61,7 @@ async function statusOf(run: Response | Promise<Response>): Promise<number> {
 	try {
 		return (await run).status;
 	} catch (caught) {
-		if (isHttpError(caught)) return caught.status;
+		if (isHttpError(caught) || isRedirect(caught)) return caught.status;
 		throw caught;
 	}
 }
@@ -85,6 +87,7 @@ const ADMIN_ONLY: [string, string][] = [
 	['/de/admin/facts', '/(admin)/admin/facts'],
 	['/de/admin/api-clients', '/(admin)/admin/api-clients'],
 	['/de/admin/settings/sign-in', '/(admin)/admin/settings/sign-in'],
+	['/de/admin/_states', '/(admin)/admin/_states'],
 	['/de/admin/audit', '/(admin)/admin/audit'],
 	['/de/admin/audit/export', '/(admin)/admin/audit/export'],
 	['/de/admin/companies/acme.example/report', '/(admin)/admin/companies/[domain]/report']
@@ -135,6 +138,187 @@ describe('handle: the approver boundary', () => {
 		await handle({ event: staffEvent(path, id, 'approver').event, resolve });
 
 		expect(resolve).toHaveBeenCalledOnce();
+	});
+});
+
+const REQUESTS = '/(admin)/admin/requests';
+
+describe('handle: the console without a session', () => {
+	it.each([
+		['/de/admin', '', '/(admin)/admin', 'GET', '/de/admin'],
+		['/de/admin/requests', '?q=a&page=2', REQUESTS, 'GET', '/de/admin/requests?q=a&page=2'],
+		['/de/admin/requests', '', REQUESTS, 'HEAD', '/de/admin/requests'],
+		['/admin/requests', '?q=a', REQUESTS, 'GET', '/de/admin/requests?q=a'],
+		['/de/admin/agents', '', '/(admin)/admin/agents', 'GET', '/de/admin/agents']
+	])(
+		'sends %s%s (%s, %s) to sign in and back to %s, before a load runs',
+		async (path, search, id, method, returnTo) => {
+			const handle = await loadHandle();
+			const resolve = fakeResolve();
+			const { event } = staffEvent(path, id, undefined, method, { search });
+
+			await expect((async () => handle({ event, resolve }))()).rejects.toMatchObject({
+				status: 303,
+				location: `/auth/sso/login?returnTo=${encodeURIComponent(returnTo)}`
+			});
+			expect(resolve).not.toHaveBeenCalled();
+		}
+	);
+
+	it.each(
+		[
+			['/de/admin/requests/export', '/(admin)/admin/requests/export'],
+			['/de/admin/audit/export', '/(admin)/admin/audit/export'],
+			['/de/admin/insights/export/requests', '/(admin)/admin/insights/export/[metric]'],
+			['/de/admin/companies/acme.example/report', '/(admin)/admin/companies/[domain]/report'],
+			[
+				'/de/admin/documents/x/files/y/thumbnail',
+				'/(admin)/admin/documents/[id=uuid]/files/[fileId=uuid]/thumbnail'
+			]
+		].flatMap(([path, id]) => [
+			[path!, id!, 'GET'],
+			[path!, id!, 'HEAD']
+		])
+	)('refuses the endpoint %s (%s, %s) without a redirect', async (path, id, method) => {
+		const handle = await loadHandle();
+		const resolve = fakeResolve();
+		const { event } = staffEvent(path!, id!, undefined, method, {
+			headers: { accept: 'text/html' }
+		});
+
+		const response = await handle({ event, resolve });
+
+		expect(response.status).toBe(403);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('answers a data request with the redirect as JSON', async () => {
+		const handle = await loadHandle();
+		const resolve = fakeResolve();
+		const { event } = staffEvent('/de/admin/requests', REQUESTS, undefined);
+		Object.assign(event, { isDataRequest: true });
+
+		const response = await handle({ event, resolve });
+
+		expect(await response.json()).toEqual({
+			type: 'redirect',
+			location: '/auth/sso/login?returnTo=%2Fde%2Fadmin%2Frequests'
+		});
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it('leaves an address no route matches to the 404 page', async () => {
+		const handle = await loadHandle();
+		const resolve = fakeResolve(404);
+
+		await handle({ event: staffEvent('/de/admin/nowhere', null, undefined).event, resolve });
+
+		expect(resolve).toHaveBeenCalledOnce();
+	});
+});
+
+describe('handle: a console route nobody gave a role', () => {
+	const PATH = '/de/admin/rules/added-later';
+	const ID = '/(admin)/admin/rules/added-later';
+
+	afterEach(() => vi.restoreAllMocks());
+
+	it.each(
+		['admin', 'approver', 'contributor'].flatMap((role) => [
+			[role, 'GET'],
+			[role, 'HEAD'],
+			[role, 'POST']
+		])
+	)('is refused to %s on %s, and logged by its route', async (role, method) => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const handle = await loadHandle();
+		const resolve = fakeResolve();
+		const { event } = staffEvent(PATH, ID, role, method, {
+			search: '?q=private',
+			headers: { accept: 'text/html' }
+		});
+
+		const response = await handle({ event, resolve });
+
+		expect(response.status).toBe(403);
+		expect(response.headers.get('cache-control')).toBe('no-store');
+		expect(resolve).not.toHaveBeenCalled();
+		expect(log).toHaveBeenCalledOnce();
+		expect(JSON.parse(log.mock.calls[0]![0] as string)).toMatchObject({
+			level: 'error',
+			scope: 'console',
+			route: ID
+		});
+		expect(log.mock.calls[0]![0]).not.toContain('private');
+	});
+
+	it('is refused without a session too, with no way in through sign-in', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const handle = await loadHandle();
+		const resolve = fakeResolve();
+
+		const response = await handle({ event: staffEvent(PATH, ID, undefined).event, resolve });
+
+		expect(response.status).toBe(403);
+		expect(resolve).not.toHaveBeenCalled();
+	});
+});
+
+describe('handle: the contributor boundary', () => {
+	it.each([
+		['/de/admin/requests', REQUESTS, 'GET'],
+		['/de/admin/requests', REQUESTS, 'POST'],
+		['/de/admin/requests/export', '/(admin)/admin/requests/export', 'GET'],
+		['/de/admin/rules', '/(admin)/admin/rules', 'GET'],
+		['/de/admin', '/(admin)/admin', 'POST']
+	])('refuses %s (%s) on %s', async (path, id, method) => {
+		const handle = await loadHandle();
+		const resolve = fakeResolve();
+
+		expect(
+			await statusOf(handle({ event: staffEvent(path, id, 'contributor', method).event, resolve }))
+		).toBe(403);
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it.each(['GET', 'HEAD'])('leads from the overview to the library on %s', async (method) => {
+		const handle = await loadHandle();
+		const { event } = staffEvent('/de/admin', '/(admin)/admin', 'contributor', method);
+
+		await expect((async () => handle({ event, resolve: fakeResolve() }))()).rejects.toMatchObject({
+			status: 303,
+			location: '/de/admin/library'
+		});
+	});
+
+	it.each([
+		['/de/admin/library', '/(admin)/admin/library'],
+		['/de/admin/agents', '/(admin)/admin/agents'],
+		['/de/admin/refused', '/(admin)/admin/refused']
+	])('lets a contributor reach %s', async (path, id) => {
+		const handle = await loadHandle();
+		const resolve = fakeResolve();
+
+		await handle({ event: staffEvent(path, id, 'contributor').event, resolve });
+
+		expect(resolve).toHaveBeenCalledOnce();
+	});
+
+	it('names the refused endpoint on the refusal page', async () => {
+		const handle = await loadHandle();
+		const { event } = staffEvent(
+			'/de/admin/companies/acme.example/report',
+			'/(admin)/admin/companies/[domain]/report',
+			'approver',
+			'GET',
+			{ headers: { accept: 'text/html' } }
+		);
+
+		await expect((async () => handle({ event, resolve: fakeResolve() }))()).rejects.toMatchObject({
+			status: 303,
+			location: '/de/admin/refused?from=companies/report'
+		});
 	});
 });
 
