@@ -3,7 +3,7 @@
 	import FileText from '@lucide/svelte/icons/file-text';
 	import Layers from '@lucide/svelte/icons/layers';
 	import Mail from '@lucide/svelte/icons/mail';
-	import { nameOf } from '#lib/admin/names.ts';
+	import { namesApart } from '#lib/admin/names.ts';
 	import Avatar from '#lib/components/ui/Avatar.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
@@ -35,6 +35,8 @@
 			return template ? [template] : [];
 		})
 	);
+
+	let agreementNames = $derived(namesApart(data.templates, data.locale, data.defaultLocale));
 
 	const waived = new SvelteSet<string>();
 
@@ -204,7 +206,7 @@
 									<div class="flex flex-wrap items-start gap-x-4 gap-y-2">
 										<div class="grid min-w-0 grow basis-48 gap-0.5">
 											<span class="font-medium wrap-anywhere">
-												{nameOf(row.names, data.locale, data.defaultLocale) ?? row.slug}
+												{agreementNames[row.id]}
 											</span>
 											{#if row.effectiveVersionNumber === null}
 												<span class="text-sm text-warn">

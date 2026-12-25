@@ -2,7 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { documentShownIn, documentState } from '#lib/admin/documents.ts';
 	import { textError, translationError } from '#lib/admin/form-failures.ts';
-	import { nameOf } from '#lib/admin/names.ts';
+	import { nameOf, namesApart } from '#lib/admin/names.ts';
 	import { filledLocales, readableSentence } from '#lib/admin/publishing.ts';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
@@ -141,14 +141,7 @@
 				})
 	);
 
-	const groupNames = $derived(
-		Object.fromEntries(
-			data.groups.map((group) => [
-				group.id,
-				nameOf(group.names, data.locale, data.defaultLocale) ?? group.slug
-			])
-		)
-	);
+	const groupNames = $derived(namesApart(data.groups, data.locale, data.defaultLocale));
 
 	const fileDeleteText = (file: File) =>
 		(published && file.isCurrent

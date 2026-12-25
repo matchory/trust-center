@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { nameOf } from '#lib/admin/names.ts';
+	import { nameOf, namesApart } from '#lib/admin/names.ts';
 	import CategoryEditor from '#lib/components/admin/CategoryEditor.svelte';
 	import DocumentPicker from '#lib/components/admin/editor/DocumentPicker.svelte';
 	import { tierLabel } from '#lib/portal/words.ts';
@@ -21,6 +21,8 @@
 			tier: tierLabel(doc.tier, 'list')
 		}))
 	);
+
+	let agreementNames = $derived(namesApart(data.templates, data.locale, data.defaultLocale));
 </script>
 
 {#snippet extra()}
@@ -35,7 +37,7 @@
 				</option>
 				{#each data.templates as template (template.id)}
 					<option value={template.id} selected={template.id === data.group.ndaTemplateId}>
-						{nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
+						{agreementNames[template.id]}
 					</option>
 				{/each}
 			</Select>

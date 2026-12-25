@@ -1,5 +1,6 @@
 import { m } from '#lib/paraglide/messages.js';
 import { asc, inArray } from 'drizzle-orm';
+import { calledApart } from '../../../admin/names';
 import { listGroups } from '../../access/groups';
 import { groupByKey } from '../../collections';
 import type { Db } from '../../db';
@@ -25,21 +26,8 @@ export interface GroupWords {
 	agreement: Label;
 }
 
-/** Without what a reader does not see: two names that look the same are the same. */
-const seen = (label: string) =>
-	label
-		.normalize('NFKC')
-		.replace(/\p{Cf}/gu, '')
-		.toLowerCase();
-
-/** With the slug where another row reads the same. */
-function calledAmong(rows: readonly Named[], row: Named, language: string): string {
-	const label = named(row.names, language, row.slug);
-	const twin = rows.some(
-		(other) => other.id !== row.id && seen(named(other.names, language, other.slug)) === seen(label)
-	);
-	return twin ? `${label} [${row.slug}]` : label;
-}
+const calledAmong = (rows: readonly Named[], row: Named, language: string) =>
+	calledApart(rows, row, ({ names, slug }) => named(names, language, slug));
 
 async function agreements(db: Db): Promise<Named[]> {
 	const [rows, texts] = await Promise.all([

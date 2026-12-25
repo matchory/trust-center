@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { blockedAgreementSentence } from '#lib/admin/agreements.ts';
 	import { grantHolder, revokeQuestion } from '#lib/admin/grant-holder.ts';
-	import { nameOf } from '#lib/admin/names.ts';
 	import ConfirmAction from '#lib/components/admin/ConfirmAction.svelte';
 	import DescriptionList from '#lib/components/ui/DescriptionList.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
@@ -112,8 +111,7 @@
 				{#if data.current.owed.length > 0}
 					<ul class="grid gap-3">
 						{#each data.current.owed as agreement (agreement.templateId)}
-							{@const name =
-								nameOf(agreement.names, data.locale, data.defaultLocale) ?? agreement.slug}
+							{@const { name } = agreement}
 							<li class="grid gap-0.5" data-testid="grant-current-{agreement.slug}">
 								<span class="text-sm font-medium">{name}</span>
 								{#if agreement.acceptedAt}
@@ -172,7 +170,7 @@
 			{#each data.requirements as row (row.templateId)}
 				<li class="grid gap-0.5">
 					<span class="text-sm font-medium">
-						{nameOf(row.names, data.locale, data.defaultLocale) ?? row.slug}
+						{row.name}
 					</span>
 					<span class="text-sm text-ink-muted">
 						{row.disposition === 'waived'

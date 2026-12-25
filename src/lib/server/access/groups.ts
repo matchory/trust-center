@@ -1,5 +1,5 @@
 import { and, asc, count, eq, gt, inArray, isNull, notInArray, sql } from 'drizzle-orm';
-import { nameOf } from '../../admin/names';
+import { namesApart } from '../../admin/names';
 import { groupByKey } from '../collections';
 import { getConfig } from '../config';
 import { actorOf, recordEvent, type Act } from '../audit';
@@ -71,11 +71,7 @@ export async function listGroups(db: Db): Promise<AdminGroupRow[]> {
 }
 
 export async function groupNames(db: Db, locale: string): Promise<Record<string, string>> {
-	const groups = await listGroups(db);
-	const { defaultLocale } = getConfig();
-	return Object.fromEntries(
-		groups.map((group) => [group.id, nameOf(group.names, locale, defaultLocale) ?? group.slug])
-	);
+	return namesApart(await listGroups(db), locale, getConfig().defaultLocale);
 }
 
 export async function getGroup(db: Db, id: string): Promise<AdminGroupDetail | null> {

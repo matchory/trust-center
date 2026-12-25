@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { nameOf } from '#lib/admin/names.ts';
+	import { namesApart } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
 	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
@@ -15,6 +15,8 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	let agreementNames = $derived(namesApart(data.templates, data.locale, data.defaultLocale));
 </script>
 
 <PageHeader title={m.admin_access_settings()} />
@@ -52,7 +54,7 @@
 					</option>
 					{#each data.templates as template (template.id)}
 						<option value={template.id} selected={template.id === data.defaultTemplateId}>
-							{nameOf(template.names, data.locale, data.defaultLocale) ?? template.slug}
+							{agreementNames[template.id]}
 						</option>
 					{/each}
 				</Select>
