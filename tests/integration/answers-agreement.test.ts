@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
-import { GATED_TIERS } from '../../src/lib/content-types';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { decideRequest } from '../../src/lib/server/access/decide';
 import { grantDisplayStates } from '../../src/lib/server/access/display-state';
@@ -44,6 +43,7 @@ import { defaultTemplateSetting } from '../../src/lib/server/nda/settings';
 import { waiveGrantAgreement } from '../../src/lib/server/nda/waive';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { useTestConfig } from '../helpers/config';
+import { setAsideGatedContent } from '../helpers/gated-content';
 import {
 	inDays,
 	seedAgreement,
@@ -69,36 +69,12 @@ let requesterId: string;
 let requesters: string[];
 let documents: string[];
 let rules: string[];
-let foreignDocuments: { id: string; tier: string }[];
-let foreignAnswers: string[];
-
-const setTier = (rows: readonly { id: string }[], tier: string) =>
-	db
-		.update(document)
-		.set({ tier })
-		.where(
-			inArray(
-				document.id,
-				rows.map((row) => row.id)
-			)
-		);
+let restoreGatedContent: () => Promise<void>;
 
 beforeAll(async () => {
 	useTestConfig();
 	({ db, close } = createDb(process.env.TEST_DATABASE_URL!));
-	// A grant for a whole tier also covers what earlier files on this worker left behind.
-	foreignDocuments = await db
-		.select({ id: document.id, tier: document.tier })
-		.from(document)
-		.where(inArray(document.tier, [...GATED_TIERS]));
-	await setTier(foreignDocuments, 'public');
-	foreignAnswers = (
-		await db
-			.update(answer)
-			.set({ published: false })
-			.where(eq(answer.published, true))
-			.returning({ id: answer.id })
-	).map((row) => row.id);
+	restoreGatedContent = await setAsideGatedContent(db);
 	staffId = await seedStaff(db);
 	agreement = await seedAgreement(db, { slug: `answers-${randomUUID()}`, locales: LOCALES });
 	categoryId = await insertAnswerCategory(db, 'answers-agreement');
@@ -161,13 +137,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-	for (const tier of GATED_TIERS) {
-		await setTier(
-			foreignDocuments.filter((row) => row.tier === tier),
-			tier
-		);
-	}
-	await db.update(answer).set({ published: true }).where(inArray(answer.id, foreignAnswers));
+	await restoreGatedContent();
 	await deleteAnswerCategories(db, [categoryId]);
 	await db
 		.delete(ndaTemplateVersion)
