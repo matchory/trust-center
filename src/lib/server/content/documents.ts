@@ -57,11 +57,20 @@ export function publishedDocument() {
 	return eq(document.status, 'published');
 }
 
+/** Read without a session: a gated document's file must never be named by such a query. */
+export function publicDocument() {
+	return and(publishedDocument(), eq(document.tier, 'public'));
+}
+
+export function gatedDocument() {
+	return and(publishedDocument(), inArray(document.tier, [...GATED_TIERS]));
+}
+
 export async function hasGatedDocuments(db: Db): Promise<boolean> {
 	const [row] = await db
 		.select({ one: sql`1` })
 		.from(document)
-		.where(and(publishedDocument(), inArray(document.tier, [...GATED_TIERS])))
+		.where(gatedDocument())
 		.limit(1);
 	return row !== undefined;
 }
@@ -214,7 +223,7 @@ export function listPublicDocuments(
 	db: Db,
 	opts: { locale: string; defaultLocale: string }
 ): Promise<PublicDocumentCategory[]> {
-	return listDocumentsByTier(db, and(publishedDocument(), eq(document.tier, 'public')), opts);
+	return listDocumentsByTier(db, publicDocument(), opts);
 }
 
 export function listPortalDocuments(

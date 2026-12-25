@@ -3,7 +3,7 @@ import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
 import { contentDate } from './content-date';
 import { certification, certificationTranslation, document, documentFile } from '../db/schema';
-import { publishedDocument } from './documents';
+import { publicDocument } from './documents';
 import { lastPosition, writeOrder } from './positions';
 import { hasTranslation } from './translated';
 import type { PublicCertification } from '../../portal/stand';
@@ -69,8 +69,7 @@ export async function listPublicCertifications(
 							inArray(documentFile.documentId, documentIds),
 							eq(documentFile.isCurrent, true),
 							// Only a public document: otherwise the badge offers a download the portal refuses.
-							eq(document.tier, 'public'),
-							publishedDocument()
+							publicDocument()
 						)
 					)
 	]);

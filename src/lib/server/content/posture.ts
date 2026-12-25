@@ -8,7 +8,7 @@ import {
 } from '../../content-types';
 import { pickTranslation } from '../../i18n/locale';
 import type { Db } from '../db';
-import { publishedDocument } from './documents';
+import { portalDocument } from './documents';
 import { lastPosition, writeOrder } from './positions';
 import {
 	document,
@@ -54,7 +54,7 @@ export async function listPublicPostureStatements(
 			: db
 					.select({ id: document.id, tier: document.tier })
 					.from(document)
-					.where(and(inArray(document.id, documentIds), publishedDocument())),
+					.where(and(inArray(document.id, documentIds), portalDocument())),
 		documentIds.length === 0
 			? Promise.resolve([])
 			: db
