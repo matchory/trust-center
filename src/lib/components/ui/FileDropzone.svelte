@@ -3,7 +3,7 @@
 	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
-	let { class: className = '', children }: { class?: string; children: import('svelte').Snippet } =
+	let { class: className, children }: { class?: string; children: import('svelte').Snippet } =
 		$props();
 
 	let over = $state(false);
@@ -31,9 +31,12 @@
      as nothing else would name the chosen file. -->
 <label
 	bind:this={zone}
-	class="relative grid cursor-pointer gap-1 rounded-lg border border-dashed px-4 py-5 text-sm focus-within:ring-2 focus-within:ring-accent
-		{hydration.done ? '[&_input[type=file]]:sr-only' : ''}
-		{over ? 'border-accent bg-accent-surface' : 'border-line'}{className ? ` ${className}` : ''}"
+	class={[
+		'relative grid cursor-pointer gap-1 rounded-lg border border-dashed px-4 py-5 text-sm focus-within:ring-2 focus-within:ring-accent',
+		hydration.done && '[&_input[type=file]]:sr-only',
+		over ? 'border-accent bg-accent-surface' : 'border-line',
+		className
+	]}
 	onchange={refresh}
 	ondragover={(event) => {
 		event.preventDefault();

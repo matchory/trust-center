@@ -9,7 +9,7 @@
 	let {
 		refusedField,
 		introduced = false,
-		class: className = ''
+		class: className
 	}: {
 		refusedField: string | null;
 		introduced?: boolean;
@@ -19,11 +19,7 @@
 	const id = $props.id();
 </script>
 
-<section
-	id="resume"
-	aria-labelledby="{id}-title"
-	class="grid scroll-mt-8 gap-4{className ? ` ${className}` : ''}"
->
+<section id="resume" aria-labelledby="{id}-title" class={['grid scroll-mt-8 gap-4', className]}>
 	{#if introduced}
 		<h2 id="{id}-title" class="sr-only">{m.portal_request_resume_title()}</h2>
 	{:else}

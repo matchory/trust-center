@@ -15,7 +15,7 @@
 		variant = 'secondary',
 		size = 'md',
 		href,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: Props = $props();
@@ -33,12 +33,12 @@
 	// and long labels wrap.
 	const SIZE = { sm: 'min-h-8 px-2.5 py-0.5 text-base', md: 'min-h-9 px-3.5 py-1 text-base' };
 
-	let classes = $derived(
-		`inline-flex items-center justify-center gap-1.5 rounded-lg font-medium ${VARIANT[variant]} ${SIZE[size]}` +
-			' disabled:border-line disabled:bg-panel-muted disabled:text-ink-faint' +
-			' aria-busy:cursor-progress motion-safe:aria-busy:animate-pulse' +
-			(className ? ` ${className}` : '')
-	);
+	let classes = $derived([
+		`inline-flex items-center justify-center gap-1.5 rounded-lg font-medium ${VARIANT[variant]} ${SIZE[size]}`,
+		'disabled:border-line disabled:bg-panel-muted disabled:text-ink-faint',
+		'aria-busy:cursor-progress motion-safe:aria-busy:animate-pulse',
+		className
+	]);
 
 	// `aria-disabled`, not `disabled`: a fast save would flash every button on the page.
 	let element = $state<HTMLButtonElement>();

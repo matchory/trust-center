@@ -4,7 +4,7 @@
 	let {
 		checked = false,
 		onchange,
-		class: className = '',
+		class: className,
 		...rest
 	}: Omit<HTMLInputAttributes, 'type' | 'checked' | 'onchange'> & {
 		checked?: boolean;
@@ -24,7 +24,8 @@
 	defaultChecked={checked}
 	onchange={(event) => onchange?.(event.currentTarget.checked)}
 	{@attach report}
-	class="relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-ink-muted transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-panel before:transition-transform checked:bg-accent checked:before:translate-x-4 disabled:cursor-default disabled:bg-line-strong{className
-		? ` ${className}`
-		: ''}"
+	class={[
+		'relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-ink-muted transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-panel before:transition-transform checked:bg-accent checked:before:translate-x-4 disabled:cursor-default disabled:bg-line-strong',
+		className
+	]}
 />

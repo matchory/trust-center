@@ -9,7 +9,7 @@
 		tone,
 		title,
 		action = null,
-		class: className = '',
+		class: className,
 		children,
 		...rest
 	}: {
@@ -38,9 +38,7 @@
 
 <div
 	{...rest}
-	class="flex items-start gap-3 rounded-xl border px-5 py-4 {SURFACE[tone]}{className
-		? ` ${className}`
-		: ''}"
+	class={['flex items-start gap-3 rounded-xl border px-5 py-4', SURFACE[tone], className]}
 >
 	<Glyph size={16} class="mt-0.5 shrink-0 {INK[tone]}" aria-hidden="true" />
 
