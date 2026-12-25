@@ -12,7 +12,7 @@ import {
 	pendingAction,
 	staffUser
 } from '../../src/lib/server/db/schema';
-import { createPendingAction } from '../../src/lib/server/ops/pending';
+import { createPendingAction } from '../../src/lib/server/ops/pending-create';
 import { namedControlGroup } from '../helpers/controls';
 import { gotoAdmin, signInAs, submitAndWait } from '../helpers/admin';
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { brandingCss, parseBranding } from '../../src/lib/server/content/branding';
+import { parseBranding } from '../../src/lib/server/content/branding';
+import { brandingCss } from '../../src/lib/server/content/theme';
 
 const face = (
 	weight: [number, number],

@@ -46,13 +46,17 @@ SvelteKit (Svelte 5 runes, adapter-node) + Postgres via Drizzle + postgres-js. S
 - `src/routes/(portal)/` — the public, cacheable, cookie-free trust portal, plus the gated `/access` subtree.
 - `src/routes/(admin)/admin/` — staff area, guarded by `locals.staff` in its layout load.
 - `src/lib/{content,access}-types.ts` — shared enums (tiers, statuses, rule actions) used by both schema and UI.
-- `src/lib/components/portal/` — the portal's own primitives (`Band`, `Register`, `PortalField`, `ChoiceCard`, `StatusPill`, `StepsPanel`, the shell's header and footer). The console's `ui/` primitives are not used on public pages.
+- `src/lib/components/portal/` — the portal's own primitives (`Band`, `Register`, `PortalField`, `ChoiceCard`, `StatusPill`, `StepsPanel`, the shell's header and footer). Of the console's `ui/` primitives, public pages use only `Button` and `EmptyState`.
 - `src/lib/components/charts/` — every chart in the console, all drawn with LayerChart in the browser: one component per kind (`TimeColumns`, `TimeArea`, `Sparkline`, `CategoryColumns`, `BarList`, `Heatmap`), each inside `ChartFrame`, which holds the chart's height and shows a placeholder until it is drawn. What they share sits beside them: the series tones (`series.ts`), the one curve every line is drawn with (`curve.ts`), time axes and tooltips (`time.ts`), `ChartLegend` (selecting an item isolates its series) and `ChartTable` (buckets) and `ValueTable` (named values), the tables a screen reader gets, since `ChartFrame` is an image to it. `ChartFrame` also gives each chart its keyboard marks (`MarkKeys`, positioned by `style:` directives after mount, so nothing inline is server-rendered), and `ChartView` adds the table view and the CSV link. What a figure counts is said in the `help` of its `Panel` or `StatCard` (`ui/HelpTip`), never in a line of its own on the page. A page composes these and draws no chart of its own; a new kind of chart is a new component here. `Meter` is the one exception, a plain bar for a table cell or a tile.
 - `src/lib/portal/words.ts` — the plain words a visitor reads for internal names (tiers, control statuses). A page never renders a database value for these.
 - `src/lib/server/content/theme.ts` and `theme-assets.ts` — the operator theme: colour ramps and validation (`themeIssues`), `brandingCss()`, typeface sniffing, and the upload handling the branding action shares.
 - `src/lib/server/content/search.ts` — portal search: Postgres full-text over published public content, built on the same public predicates as the pages.
 - `src/lib/server/content/answer-library.ts` — library search (`searchLibrary`, behind `answers.search`): which answers fit a questionnaire question, matched by framework mapping, exact question, variant, then full-text, with the answer's state shown and never used to decide.
 - `src/lib/answers/` — answer state (`state.ts`, `state-parts.ts`: review, auto-send approval and the rest, shown as its parts) and `normalizeQuestion`, shared by server and console. `src/lib/server/answers/sheet.ts` reads an uploaded xlsx or csv for `answers.import` and refuses a workbook that inflates past its bounds.
+
+### Module boundaries
+
+The lint rule `local/module-boundaries` (`tools/eslint/module-boundaries.js`) holds which layer may import which at run time: `content`, `access`, `audit`, `db` and `delivery` know nothing of `ops`, `mcp`, `rest`, `admin`, `scim` or `jobs`; nothing in `src/lib` imports a route; browser code takes only types from the server. `tests/unit/module-cycles.test.ts` fails on an import cycle, and counts dynamic imports: break one by moving the shared code to a module below both sides.
 
 ### Lazy singletons
 
