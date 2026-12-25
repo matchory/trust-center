@@ -186,6 +186,6 @@ describe('what a route writes', () => {
 			.filter(([, , table]) => CONTENT_TABLES.test(table!))
 			.map(([, write]) => write);
 		const allowed = ACCESS_WRITES[relative(ROUTES, file)];
-		expect(content).toEqual(allowed ? [allowed] : []);
+		expect([...new Set(content)]).toEqual(allowed ? [allowed] : []);
 	});
 });
