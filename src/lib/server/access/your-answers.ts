@@ -1,69 +1,9 @@
-import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { recordEvent } from '../audit';
 import { getConfig } from '../config';
 import { listRestrictedAnswers, type PublicAnswerGroup } from '../content/answers';
-import { accessGrant, accessGrantTier, requester } from '../db/schema';
-import { validAcceptance } from '../nda/acceptance';
-import { acceptanceScopeSetting } from '../nda/settings';
-import { grantIsRunning } from './grant-state';
-import { waivedAgreements } from './coverage';
-import { restrictedAnswers } from './restricted-answers';
 import type { GatedTier } from '../../content-types';
 import type { Db } from '../db';
 import type { ResolvedAccess } from './resolve';
-
-/** Whole tiers only: a grant for single documents or groups says nothing about answers. */
-async function openAnswers(db: Db, where: SQL | undefined): Promise<Map<GatedTier, number>> {
-	const answers = await restrictedAnswers(db);
-	if (answers.size === 0) return new Map();
-
-	const granted = await db
-		.select({
-			grantId: accessGrant.id,
-			tier: accessGrantTier.tier,
-			requesterId: accessGrant.requesterId,
-			companyDomain: requester.companyDomain
-		})
-		.from(accessGrant)
-		.innerJoin(accessGrantTier, eq(accessGrantTier.grantId, accessGrant.id))
-		.innerJoin(requester, eq(requester.id, accessGrant.requesterId))
-		.where(and(where, grantIsRunning(), inArray(accessGrantTier.tier, [...answers.keys()])));
-
-	const open = new Map<GatedTier, number>();
-	for (const [tier, { count, templateId }] of answers) {
-		const covering = granted.filter((row) => row.tier === tier);
-		const [first] = covering;
-		if (!first) continue;
-		if (templateId) {
-			const waived = await waivedAgreements(
-				db,
-				covering.map((row) => row.grantId)
-			);
-			const free =
-				covering.some((row) => waived.has(`${row.grantId}:${templateId}`)) ||
-				(await validAcceptance(db, {
-					requesterId: first.requesterId,
-					companyDomain: first.companyDomain,
-					templateId,
-					scope: await acceptanceScopeSetting.get(db),
-					locales: getConfig().locales
-				}));
-			if (!free) continue;
-		}
-		open.set(tier, count);
-	}
-	return open;
-}
-
-/** The tiers whose answers this person can read now. */
-export async function answerAccess(db: Db, requesterId: string): Promise<GatedTier[]> {
-	return [...(await openAnswers(db, eq(accessGrant.requesterId, requesterId))).keys()];
-}
-
-export async function countGrantAnswers(db: Db, grantId: string): Promise<number> {
-	const open = await openAnswers(db, eq(accessGrant.id, grantId));
-	return [...open.values()].reduce((sum, count) => sum + count, 0);
-}
 
 export async function grantedAnswers(
 	db: Db,

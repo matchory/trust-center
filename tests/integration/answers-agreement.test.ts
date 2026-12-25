@@ -11,13 +11,11 @@ import {
 	postponeUnaskedDeadlines,
 	sendAcceptanceReminders
 } from '../../src/lib/server/access/expiry';
-import { heldBackDocuments } from '../../src/lib/server/access/grants';
 import { inviteRequester } from '../../src/lib/server/access/invite';
 import { showsRestrictedAnswersSetting } from '../../src/lib/server/access/portal-settings';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
 import { submitRequest } from '../../src/lib/server/access/submit';
 import { verifyRequest } from '../../src/lib/server/access/verify';
-import { answerAccess } from '../../src/lib/server/access/your-answers';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -224,11 +222,11 @@ describe('waiving an agreement that nda answers need', () => {
 	])('opens a running grant that covers %s', async (_, withDocument) => {
 		if (withDocument) await publishDocument('nda');
 		const grantId = await running(['nda']);
-		expect(await answerAccess(db, requesterId)).toEqual([]);
+		expect([...(await resolveAccess(db, requesterId, OPTIONS)).answers.keys()]).toEqual([]);
 
 		expect(await waive(grantId)).toBe('waived');
 
-		expect(await answerAccess(db, requesterId)).toEqual(['nda']);
+		expect([...(await resolveAccess(db, requesterId, OPTIONS)).answers.keys()]).toEqual(['nda']);
 		expect(await outstanding()).toEqual([]);
 		expect(await waive(grantId)).toBe('not_owed');
 	});
@@ -255,7 +253,7 @@ describe('waiving an agreement that nda answers need', () => {
 		expect(await mails()).toMatchObject([
 			{ template: 'access_started', payload: { documentCount: 1, answerCount: 0 } }
 		]);
-		expect(await answerAccess(db, requesterId)).toEqual([]);
+		expect([...(await resolveAccess(db, requesterId, OPTIONS)).answers.keys()]).toEqual([]);
 	});
 
 	it.each([
@@ -287,11 +285,14 @@ describe('a waiting grant that covers answers', () => {
 		const grantId = await waiting(['request', 'nda']);
 		expect((await activate()).activated).toEqual([]);
 		expect(await outstanding()).toEqual([agreement.templateId]);
-		expect(await answerAccess(db, requesterId)).toEqual([]);
+		expect([...(await resolveAccess(db, requesterId, OPTIONS)).answers.keys()]).toEqual([]);
 
 		await accept();
 		expect((await activate()).activated).toEqual([grantId]);
-		expect((await answerAccess(db, requesterId)).sort()).toEqual(['nda', 'request']);
+		expect([...(await resolveAccess(db, requesterId, OPTIONS)).answers.keys()].sort()).toEqual([
+			'nda',
+			'request'
+		]);
 	});
 
 	it('is not started, nor closed, by answers the portal does not show', async () => {
@@ -321,9 +322,11 @@ describe('a waiting grant that covers answers', () => {
 		const documentId = await publishDocument('request');
 		await waiting(['request', 'nda']);
 
-		expect((await heldBackDocuments(db, requesterId, OPTIONS)).waiting).toEqual([documentId]);
+		expect((await resolveAccess(db, requesterId, OPTIONS)).documents.waiting).toEqual([documentId]);
 		await retire();
-		expect((await heldBackDocuments(db, requesterId, OPTIONS)).unavailable).toEqual([documentId]);
+		expect((await resolveAccess(db, requesterId, OPTIONS)).documents.unavailable).toEqual([
+			documentId
+		]);
 	});
 });
 
@@ -405,7 +408,7 @@ describe('deciding on access to the nda tier with answers and no documents', () 
 		const outcome = await approve('waived');
 
 		expect(outcome?.active).toBe(true);
-		expect(await answerAccess(db, requesterId)).toEqual(['nda']);
+		expect([...(await resolveAccess(db, requesterId, OPTIONS)).answers.keys()]).toEqual(['nda']);
 		expect(await mails()).toMatchObject([
 			{ template: 'request_approved', payload: { documentCount: 0, answerCount: 1 } }
 		]);

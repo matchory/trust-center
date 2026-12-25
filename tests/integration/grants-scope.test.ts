@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
-	countGrantDocuments,
-	createGrant,
-	grantedDocuments
-} from '../../src/lib/server/access/grants';
-import { mayDownload } from '../../src/lib/server/access/resolve';
+	countItems,
+	mayDownload,
+	resolveAccess,
+	resolveGrant
+} from '../../src/lib/server/access/resolve';
+import { createGrant } from '../../src/lib/server/access/grants';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
@@ -119,7 +120,7 @@ describe('grant resolution over sets', () => {
 			termDays: 90
 		});
 
-		expect(await grantedDocuments(db, requesterId, { locales: LOCALES })).toEqual([]);
+		expect((await resolveAccess(db, requesterId, { locales: LOCALES })).documents.open).toEqual([]);
 	});
 
 	it('does not open an nda document for a grant of the nda tier alone', async () => {
@@ -155,7 +156,9 @@ describe('grant resolution over sets', () => {
 			termDays: 90
 		});
 
-		expect(await countGrantDocuments(db, grantId, { locales: LOCALES })).toBe(0);
+		expect(
+			countItems(await resolveGrant(db, grantId, { locales: LOCALES })).open.documentCount
+		).toBe(0);
 	});
 
 	it('deduplicates a document covered by two sources', async () => {
@@ -175,7 +178,7 @@ describe('grant resolution over sets', () => {
 			termDays: 90
 		});
 
-		const granted = await grantedDocuments(db, requesterId, { locales: LOCALES });
+		const granted = (await resolveAccess(db, requesterId, { locales: LOCALES })).documents.open;
 		expect(granted).toHaveLength(1);
 	});
 });

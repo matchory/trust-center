@@ -5,7 +5,7 @@ import { normalizeQuestion } from '../../src/lib/answers/normalize';
 import { agreementOwed } from '../../src/lib/server/access/agreements';
 import { showsRestrictedAnswersSetting } from '../../src/lib/server/access/portal-settings';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
-import { answerAccess, grantedAnswers } from '../../src/lib/server/access/your-answers';
+import { grantedAnswers } from '../../src/lib/server/access/your-answers';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -149,7 +149,9 @@ describe('grantedAnswers', () => {
 		await grantTiers('request', 'nda');
 		await db.delete(setting).where(eq(setting.key, showsRestrictedAnswersSetting.key));
 
-		expect(await answerAccess(db, requesterId)).toEqual([]);
+		expect([
+			...(await resolveAccess(db, requesterId, { locales: LOCALES })).answers.keys()
+		]).toEqual([]);
 	});
 
 	it('shows nothing for a grant that names documents', async () => {
@@ -226,7 +228,9 @@ describe('grantedAnswers', () => {
 		await accept();
 		await db.delete(setting).where(eq(setting.key, defaultTemplateSetting.key));
 
-		expect(await answerAccess(db, requesterId)).toEqual([]);
+		expect([
+			...(await resolveAccess(db, requesterId, { locales: LOCALES })).answers.keys()
+		]).toEqual([]);
 	});
 
 	it('closes nda answers again when a new version of the agreement is in force', async () => {

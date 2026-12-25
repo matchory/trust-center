@@ -1,92 +1,22 @@
-import { and, eq, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { groupByKey } from '../collections';
 import {
 	accessGrant,
 	accessRequest,
 	accessRequestDocument,
 	ndaTemplate,
-	ndaTemplateTranslation,
-	requester
+	ndaTemplateTranslation
 } from '../db/schema';
-import { validAcceptance } from '../nda/acceptance';
 import { agreementTitles } from '../nda/names';
 import { DefaultTemplateMissing, proposeRequirements } from '../nda/requirements';
-import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings';
+import { defaultTemplateSetting } from '../nda/settings';
 import { signableAgreements } from '../nda/templates';
-import { agreementsAsked, grantCoverage, owedAgreements } from './coverage';
+import { agreementsAsked, grantCoverage } from './coverage';
 import { grantIsLive } from './grant-state';
 import { requestTiers } from './scope';
 import { OPEN_REQUEST_STATUSES } from '../../access-types';
-import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
 import type { ResolvedAccess } from './resolve';
-import type { OwedAgreement } from '../nda/waiting';
-
-export interface GrantAgreements {
-	deliverable: number;
-	/** Of those, the ones whose agreements can all be accepted. */
-	reachable: number;
-	unresolvable: number;
-	owed: (OwedAgreement & { acceptanceId: string | null })[];
-}
-
-export async function grantAgreements(
-	db: Db,
-	where: SQL | undefined,
-	options: { locales: readonly string[]; scope?: AcceptanceScope }
-): Promise<Map<string, GrantAgreements>> {
-	const obligations = await owedAgreements(db, where);
-	const requesterIds = [...new Set([...obligations.values()].map((grant) => grant.requesterId))];
-	if (requesterIds.length === 0) return new Map();
-
-	const [scope, people] = await Promise.all([
-		options.scope ?? acceptanceScopeSetting.get(db),
-		db
-			.select({ id: requester.id, companyDomain: requester.companyDomain })
-			.from(requester)
-			.where(inArray(requester.id, requesterIds))
-	]);
-	const domains = new Map(people.map((row) => [row.id, row.companyDomain]));
-
-	const signable = await signableAgreements(
-		db,
-		[...obligations.values()].flatMap((grant) => grant.owed),
-		options.locales
-	);
-	const accepted = new Map<string, Awaited<ReturnType<typeof validAcceptance>>>();
-	const result = new Map<string, GrantAgreements>();
-
-	for (const [grantId, grant] of obligations) {
-		const owed: GrantAgreements['owed'] = [];
-		for (const templateId of grant.owed) {
-			const key = `${grant.requesterId}:${templateId}`;
-			if (!accepted.has(key)) {
-				const held = await validAcceptance(db, {
-					requesterId: grant.requesterId,
-					companyDomain: domains.get(grant.requesterId)!,
-					templateId,
-					scope,
-					locales: options.locales
-				});
-				accepted.set(key, held);
-			}
-			owed.push({
-				templateId,
-				acceptedAt: accepted.get(key)?.acceptedAt ?? null,
-				acceptanceId: accepted.get(key)?.acceptanceId ?? null,
-				signable: signable.has(templateId)
-			});
-		}
-		result.set(grantId, {
-			deliverable: grant.deliverable,
-			reachable: grant.owedByItem.filter((asks) => asks.every((id) => signable.has(id))).length,
-			unresolvable: grant.unresolvable,
-			owed
-		});
-	}
-
-	return result;
-}
 
 export interface OutstandingAgreement {
 	templateId: string;

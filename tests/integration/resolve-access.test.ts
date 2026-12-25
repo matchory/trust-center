@@ -1,20 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { and, eq, inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
-import { agreementOwed, grantAgreements } from '../../src/lib/server/access/agreements';
-import { grantIsLive } from '../../src/lib/server/access/grant-state';
-import {
-	countGrantDocuments,
-	grantedDocuments,
-	heldBackDocuments,
-	mayDownload as mayDownloadBefore
-} from '../../src/lib/server/access/grants';
+import { agreementOwed } from '../../src/lib/server/access/agreements';
 import { showsRestrictedAnswersSetting } from '../../src/lib/server/access/portal-settings';
-import { mayDownload, resolveAccess, resolveGrants } from '../../src/lib/server/access/resolve';
+import {
+	countItems,
+	mayDownload,
+	resolveAccess,
+	resolveGrants
+} from '../../src/lib/server/access/resolve';
 import { setGrantTiers } from '../../src/lib/server/access/scope';
-import { answerAccess, countGrantAnswers } from '../../src/lib/server/access/your-answers';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -63,6 +60,29 @@ interface GrantShape {
 	waived: Agreement[];
 }
 
+interface DocumentFacts {
+	id: string;
+	tier: Tier;
+	groups: readonly ('group' | 'retired')[];
+	file: boolean;
+	/** Published, and at a tier a grant can cover. */
+	grantable: boolean;
+}
+
+interface Person {
+	requesterId: string;
+	grants: { id: string; expiresAt: Date | null; shape: GrantShape }[];
+	accepted: readonly Agreement[];
+}
+
+interface Settings {
+	standard: 'standard' | 'retired' | null;
+	showsAnswers: boolean;
+	scope: 'person' | 'domain';
+}
+
+const ANSWERS: Record<Tier, number> = { request: 2, nda: 1 };
+
 let db: Db;
 let close: () => Promise<void>;
 let restoreGatedContent: () => Promise<void>;
@@ -71,8 +91,8 @@ let ruleId: string;
 const seeded = new SeededRows();
 const agreements = {} as Record<Agreement, Awaited<ReturnType<typeof seedAgreement>>>;
 const groups = {} as Record<'group' | 'retired', string>;
-const documents: string[] = [];
-const people: { requesterId: string; grants: string[]; shape: string }[] = [];
+const documents: DocumentFacts[] = [];
+const people: Person[] = [];
 
 const EXPIRES: Record<Phase, () => Date | null> = {
 	running: () => inDays(30),
@@ -88,12 +108,13 @@ async function seedPerson(shapes: readonly GrantShape[], accepted: readonly Agre
 	seeded.requesters.push(requesterId);
 	await db.update(requester).set({ companyDomain: DOMAIN }).where(eq(requester.id, requesterId));
 
-	const grants: string[] = [];
+	const grants: Person['grants'] = [];
 	for (const [index, shape] of shapes.entries()) {
-		const expiresAt = EXPIRES[shape.phase]();
+		const base = EXPIRES[shape.phase]();
+		const expiresAt = base && new Date(base.getTime() + index * 86_400_000);
 		const grantId = await seedGrant(db, {
 			requesterId,
-			expiresAt: expiresAt && new Date(expiresAt.getTime() + index * 86_400_000),
+			expiresAt,
 			acceptanceDueAt: expiresAt ? null : inDays(shape.phase === 'waiting' ? 7 : -1)
 		});
 		if (shape.phase === 'closed' || shape.phase === 'revoked') {
@@ -104,7 +125,7 @@ async function seedPerson(shapes: readonly GrantShape[], accepted: readonly Agre
 		}
 		await setGrantTiers(db, grantId, shape.tiers);
 		for (const at of shape.documents) {
-			await db.insert(accessGrantDocument).values({ grantId, documentId: documents[at]! });
+			await db.insert(accessGrantDocument).values({ grantId, documentId: documents[at]!.id });
 		}
 		for (const group of shape.groups) {
 			await db.insert(accessGrantGroup).values({ grantId, groupId: groups[group] });
@@ -116,7 +137,7 @@ async function seedPerson(shapes: readonly GrantShape[], accepted: readonly Agre
 				disposition: 'waived'
 			});
 		}
-		grants.push(grantId);
+		grants.push({ id: grantId, expiresAt, shape });
 		seeded.grants.push(grantId);
 	}
 	for (const name of accepted) {
@@ -130,7 +151,7 @@ async function seedPerson(shapes: readonly GrantShape[], accepted: readonly Agre
 			locales: LOCALES
 		});
 	}
-	people.push({ requesterId, grants, shape: JSON.stringify({ shapes, accepted }) });
+	people.push({ requesterId, grants, accepted });
 }
 
 /** Seeded, so a failure names the same person on every run. */
@@ -171,28 +192,29 @@ beforeAll(async () => {
 				for (const name of memberships) {
 					await db.insert(documentGroup).values({ documentId: id, groupId: groups[name] });
 				}
-				documents.push(id);
+				documents.push({ id, tier, groups: memberships, file, grantable: true });
 			}
 		}
 	}
-	documents.push(
-		await seedDocument(db, { slug: `resolve-${randomUUID()}`, tier: 'request', status: 'draft' }),
-		await seedDocument(db, { slug: `resolve-${randomUUID()}`, tier: 'public' })
-	);
-	seeded.documents.push(...documents);
+	for (const ungrantable of [
+		{ tier: 'request', status: 'draft' },
+		{ tier: 'public', status: 'published' }
+	] as const) {
+		const id = await seedDocument(db, { slug: `resolve-${randomUUID()}`, ...ungrantable });
+		documents.push({ id, tier: 'request', groups: [], file: true, grantable: false });
+	}
+	const ids = documents.map((row) => row.id);
+	seeded.documents.push(...ids);
 	for (const row of await db
 		.select({ categoryId: document.categoryId })
 		.from(document)
-		.where(inArray(document.id, documents))) {
+		.where(inArray(document.id, ids))) {
 		seeded.categories.push(row.categoryId);
 	}
 
 	categoryId = await insertAnswerCategory(db, 'resolve');
-	for (const [tier, count] of [
-		['request', 2],
-		['nda', 1]
-	] as const) {
-		for (let index = 0; index < count; index++) {
+	for (const tier of ['request', 'nda'] as const) {
+		for (let index = 0; index < ANSWERS[tier]; index++) {
 			const slug = `resolve-${tier}-${index}`;
 			const [row] = await db
 				.insert(answer)
@@ -264,49 +286,116 @@ afterAll(async () => {
 
 const sorted = <T>(values: Iterable<T>) => [...values].sort();
 
-async function before({ requesterId, grants }: (typeof people)[number], asked: string[]) {
-	const open = await grantedDocuments(db, requesterId, OPTIONS);
-	const openIds = new Set(open.map((row) => row.documentId));
-	const held = await heldBackDocuments(db, requesterId, OPTIONS);
-	const byGrant = await grantAgreements(db, inArray(accessGrant.id, grants), OPTIONS);
-	const live = await grantAgreements(
-		db,
-		and(eq(accessGrant.requesterId, requesterId), grantIsLive(new Date())),
-		OPTIONS
+/** What the seeded facts say, worked out without the database. */
+function expected(person: Person, asked: readonly string[], settings: Settings) {
+	const id = (name: Agreement) => agreements[name].templateId;
+	// Everybody here shares one domain, so one acceptance counts for all of them.
+	const accepted = new Set(
+		settings.scope === 'domain' ? people.flatMap((row) => row.accepted) : person.accepted
 	);
-	const outstanding = [...live.values()].flatMap((grant) =>
-		grant.owed.filter((row) => row.signable && !row.acceptedAt).map((row) => row.templateId)
-	);
-	const owedNow = [];
-	for (const { templateId } of Object.values(agreements)) {
-		if (await agreementOwed(db, requesterId, templateId, OPTIONS)) owedNow.push(templateId);
-	}
-	const downloads = [];
-	for (const id of asked) {
-		if (await mayDownloadBefore(db, requesterId, id, OPTIONS)) downloads.push(id);
-	}
-	const counts = [];
-	for (const id of grants) {
-		counts.push([await countGrantDocuments(db, id, OPTIONS), await countGrantAnswers(db, id)]);
-	}
+	accepted.delete('retired');
+
+	const open = new Map<string, Date>();
+	const waiting = new Set<string>();
+	const unavailable = new Set<string>();
+	const answers = new Set<Tier>();
+	const owed = new Set<string>();
+	const askedNow = new Set<string>();
+
+	const grants = person.grants.map(({ expiresAt, shape }) => {
+		const standard = settings.standard ? [settings.standard] : null;
+		const unwaived = (names: Agreement[] | null) =>
+			names && [...new Set(names)].filter((name) => !shape.waived.includes(name));
+		const items = [
+			...documents
+				.filter(
+					(row, at) =>
+						row.grantable &&
+						(shape.documents.includes(at) ||
+							shape.tiers.includes(row.tier) ||
+							row.groups.some((name) => shape.groups.includes(name)))
+				)
+				.map((row) => ({
+					documentId: row.id,
+					tier: null,
+					useful: row.file,
+					asks: unwaived(
+						row.tier === 'nda' ? standard && [...row.groups, ...standard] : [...row.groups]
+					)
+				})),
+			...shape.tiers
+				.filter((tier) => settings.showsAnswers && (tier === 'request' || standard))
+				.map((tier) => ({
+					documentId: null,
+					tier,
+					useful: true,
+					asks: unwaived(tier === 'nda' ? standard : [])
+				}))
+		];
+		const asks = new Set(items.flatMap((item) => item.asks ?? []));
+		const counts = { documentCount: 0, answerCount: 0 };
+
+		for (const item of items) {
+			if (!item.asks || (shape.phase !== 'running' && shape.phase !== 'waiting')) continue;
+			const blockers = (shape.phase === 'waiting' ? [...asks] : item.asks).filter(
+				(name) => !accepted.has(name)
+			);
+			if (shape.phase === 'running' && blockers.length === 0) {
+				if (item.tier) {
+					answers.add(item.tier);
+					counts.answerCount += ANSWERS[item.tier];
+				} else {
+					if (expiresAt! > (open.get(item.documentId) ?? 0)) open.set(item.documentId, expiresAt!);
+					if (item.useful) counts.documentCount++;
+				}
+			} else if (item.documentId) {
+				if (blockers.includes('retired')) unavailable.add(item.documentId);
+				else if (blockers.length > 0) waiting.add(item.documentId);
+				else if (!item.useful) unavailable.add(item.documentId);
+			}
+		}
+		if (shape.phase === 'running' || shape.phase === 'waiting') {
+			for (const name of asks) {
+				if (name === 'retired') continue;
+				askedNow.add(id(name));
+				if (!accepted.has(name)) owed.add(id(name));
+			}
+		}
+		if (items.length === 0) return { counts, resolved: null };
+		const offered = items.filter((item) => item.asks && item.useful);
+		return {
+			counts,
+			resolved: {
+				deliverable: offered.length,
+				reachable: offered.filter((item) => !item.asks!.includes('retired')).length,
+				unresolvable: items.filter((item) => !item.asks).length,
+				owed: sorted(
+					[...asks].map((name) => `${id(name)} ${name !== 'retired'} ${accepted.has(name)}`)
+				)
+			}
+		};
+	});
+
 	return {
-		open: sorted(open.map((row) => `${row.documentId} ${row.expiresAt.toISOString()}`)),
-		waiting: sorted(held.waiting.filter((id) => !openIds.has(id))),
-		unavailable: sorted(held.unavailable.filter((id) => !openIds.has(id))),
-		answers: sorted(await answerAccess(db, requesterId)),
-		outstanding: sorted(new Set(outstanding)),
-		owedNow: sorted(owedNow),
-		downloads: sorted(downloads),
-		counts,
-		grants: grants.map((id) => byGrant.get(id) ?? null)
+		open: sorted([...open].map(([documentId, until]) => `${documentId} ${until.toISOString()}`)),
+		waiting: sorted([...waiting].filter((row) => !open.has(row))),
+		unavailable: sorted([...unavailable].filter((row) => !open.has(row) && !waiting.has(row))),
+		answers: sorted(answers),
+		owed: sorted(owed),
+		askedNow: sorted(askedNow),
+		downloads: sorted(asked.filter((row) => open.has(row))),
+		grants
 	};
 }
 
-async function after({ requesterId, grants }: (typeof people)[number], asked: string[]) {
+async function actual({ requesterId, grants }: Person, asked: readonly string[]) {
 	const access = await resolveAccess(db, requesterId, OPTIONS);
-	const byGrant = await resolveGrants(db, inArray(accessGrant.id, grants), OPTIONS);
-	const own = eq(accessGrant.requesterId, requesterId);
-	const live = await resolveGrants(db, and(own, grantIsLive(new Date())), OPTIONS);
+	const ids = grants.map((grant) => grant.id);
+	const byGrant = await resolveGrants(db, inArray(accessGrant.id, ids), OPTIONS);
+	const askedNow = [];
+	for (const { templateId } of Object.values(agreements)) {
+		if (await agreementOwed(db, requesterId, templateId, OPTIONS)) askedNow.push(templateId);
+	}
 	const downloads = [];
 	for (const id of asked) {
 		if (await mayDownload(db, requesterId, id, OPTIONS)) downloads.push(id);
@@ -318,56 +407,53 @@ async function after({ requesterId, grants }: (typeof people)[number], asked: st
 		waiting: sorted(access.documents.waiting),
 		unavailable: sorted(access.documents.unavailable),
 		answers: sorted(access.answers.keys()),
-		outstanding: access.owed,
-		owedNow: sorted(
-			new Set(
-				[...live.values()].flatMap((grant) =>
-					grant.owed.filter((row) => row.signable).map((row) => row.templateId)
-				)
-			)
-		),
+		owed: access.owed,
+		askedNow: sorted(askedNow),
 		downloads: sorted(downloads),
-		counts: grants.map((id) => {
-			const open = (byGrant.get(id)?.items ?? []).filter((item) => item.state === 'open');
-			return [
-				open.filter((item) => item.kind === 'document' && item.hasFile).length,
-				open.reduce((sum, item) => sum + (item.kind === 'answers' ? item.count : 0), 0)
-			];
-		}),
-		grants: grants.map((id) => {
+		grants: ids.map((id) => {
 			const grant = byGrant.get(id);
-			if (!grant) return null;
+			const counts = countItems(grant).open;
+			if (!grant) return { counts, resolved: null };
 			const { deliverable, reachable, unresolvable, owed } = grant;
-			return { deliverable, reachable, unresolvable, owed };
+			return {
+				counts,
+				resolved: {
+					deliverable,
+					reachable,
+					unresolvable,
+					owed: sorted(
+						owed.map((row) => `${row.templateId} ${row.signable} ${row.acceptedAt !== null}`)
+					)
+				}
+			};
 		})
 	};
 }
 
-describe('the resolver answers as the functions it replaces', () => {
-	it.each([
-		['standard', true, 'person'],
-		['standard', false, 'person'],
-		['standard', true, 'domain'],
-		['retired', true, 'person'],
-		[null, true, 'person']
-	] as const)(
-		'default agreement %s, restricted answers shown %s, acceptance counts per %s',
-		async (standard, showsAnswers, scope) => {
+describe('what a grant and a person can open', () => {
+	it.each<Settings>([
+		{ standard: 'standard', showsAnswers: true, scope: 'person' },
+		{ standard: 'standard', showsAnswers: false, scope: 'person' },
+		{ standard: 'standard', showsAnswers: true, scope: 'domain' },
+		{ standard: 'retired', showsAnswers: true, scope: 'person' },
+		{ standard: null, showsAnswers: true, scope: 'person' }
+	])(
+		'default agreement $standard, restricted answers shown $showsAnswers, acceptance per $scope',
+		async (settings) => {
+			const { standard } = settings;
 			await defaultTemplateSetting.set(db, standard && agreements[standard].templateId);
-			await showsRestrictedAnswersSetting.set(db, showsAnswers);
-			await acceptanceScopeSetting.set(db, scope);
+			await showsRestrictedAnswersSetting.set(db, settings.showsAnswers);
+			await acceptanceScopeSetting.set(db, settings.scope);
 
 			const differences = [];
 			let opened = 0;
 			for (const [index, person] of people.entries()) {
-				const asked = documents.filter((_, at) => (at + index) % 5 === 0);
-				const [old, now] = await Promise.all([before(person, asked), after(person, asked)]);
-				opened += now.open.length + now.answers.length;
-				if (!isDeepStrictEqual(old, now)) {
-					differences.push({ shape: person.shape, old, now });
-				}
+				const asked = documents.filter((_, at) => (at + index) % 5 === 0).map((row) => row.id);
+				const [facts, resolved] = [expected(person, asked, settings), await actual(person, asked)];
+				opened += resolved.open.length + resolved.answers.length;
+				if (!isDeepStrictEqual(facts, resolved)) differences.push({ person, facts, resolved });
 			}
-			expect(differences.slice(0, 3)).toEqual([]);
+			expect(differences.slice(0, 2)).toEqual([]);
 			expect(opened).toBeGreaterThan(20);
 		},
 		120_000
