@@ -109,7 +109,7 @@ An **operation** (`defineOperation`, `src/lib/server/ops/define.ts`) is a named,
 
 Three transports call it, and none of them holds logic of its own:
 
-- **The console.** `formAction(op, { read, … })` turns a form into an operation call. A route on it has no `recordEvent` and calls no data function that writes; `tests/integration/ops-parity.test.ts` reads the route files to hold that.
+- **The console.** `formAction(op, { read, … })` turns a form into an operation call. A route that calls an operation writes nothing outside one, no audit event either, and no route of the app writes content outside one; `tests/unit/console-writes.test.ts` follows the calls from every route down to the database to hold that, and names the two exceptions, which are access decisions about a document or an agreement.
 - **MCP** at `/mcp`, stateless Streamable HTTP: every request carries its bearer token and is answered by a server built for it.
 - **The JSON API** under `/api/v2`, a REST API: `src/lib/server/rest/bindings.ts` names each operation's method and path, `If-Match` carries the version, a refusal is a problem document, and a change that waits answers 202. It has a generated OpenAPI document.
 
