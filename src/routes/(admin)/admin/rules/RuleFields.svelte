@@ -101,6 +101,6 @@
 	<Input data-testid="rule-note" name="note" value={rule?.note ?? ''} />
 </Field>
 
-{#if form?.field && form.field !== 'pattern'}
+{#if form?.field && form.field !== 'pattern' && form.message !== 'stale'}
 	<p data-testid="error-rule" class="text-sm text-danger">{m.admin_error_required()}</p>
 {/if}
