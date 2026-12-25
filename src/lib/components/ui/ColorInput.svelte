@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { isHexColour } from '#lib/contrast.ts';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import Input from './Input.svelte';
 
 	/** A native colour input draws the swatch, because the CSP refuses a `style` attribute. */
@@ -22,20 +22,17 @@
 		testId: string;
 	} = $props();
 
-	// Without JavaScript a pick would change nothing that is posted.
-	let hydrated = $state(false);
-	onMount(() => (hydrated = true));
-
 	let valid = $derived(isHexColour(value));
 	let picked = $derived((valid ? value : saved).toLowerCase());
 </script>
 
 <div class="flex items-center gap-2">
+	<!-- Without JavaScript a pick would change nothing that is posted. -->
 	<input
 		type="color"
 		value={picked}
 		defaultValue={picked}
-		disabled={disabled || !hydrated}
+		disabled={disabled || !hydration.done}
 		aria-label={pickLabel}
 		data-testid="{testId}-swatch"
 		oninput={(event) => (value = event.currentTarget.value)}

@@ -3,6 +3,7 @@
 	import { flushSync, onMount, tick, type Snippet } from 'svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import { isInviteAddress, splitInviteEntries } from '#lib/admin/invite-addresses.ts';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/** A text input once hydrated: an email input drops the trailing space that ends an address. */
@@ -53,7 +54,6 @@
 	let root = $state<HTMLElement>();
 	// svelte-ignore state_referenced_locally
 	let text = $state(initial);
-	let enhanced = $state(false);
 	let focused = $state(false);
 	let active = $state(-1);
 	let dismissed = $state(false);
@@ -62,7 +62,6 @@
 	let status = $state('');
 
 	onMount(() => {
-		enhanced = true;
 		if (text.trim()) commit(text);
 	});
 
@@ -75,7 +74,7 @@
 	$effect(() => {
 		const query = typing;
 		const exclude = [...addresses];
-		if (!enhanced || !search || query.length < SEARCH_MIN) {
+		if (!hydration.done || !search || query.length < SEARCH_MIN) {
 			found = [];
 			return;
 		}
@@ -97,7 +96,7 @@
 	});
 
 	const matches = $derived(found.filter((person) => !addresses.includes(person.email)));
-	const open = $derived(enhanced && focused && !dismissed && matches.length > 0);
+	const open = $derived(hydration.done && focused && !dismissed && matches.length > 0);
 
 	const message = $derived(
 		problem === null
@@ -379,10 +378,10 @@
 				bind:this={input}
 				bind:value={text}
 				id="{uid}-input"
-				type={enhanced ? 'text' : 'email'}
+				type={hydration.done ? 'text' : 'email'}
 				inputmode="email"
 				name={textName}
-				multiple={!enhanced}
+				multiple={!hydration.done}
 				required={addresses.length === 0}
 				autocomplete="off"
 				spellcheck="false"
@@ -391,10 +390,10 @@
 				class="h-7 min-w-48 flex-1 bg-transparent px-1.5 text-base text-ink placeholder:text-ink-faint focus-visible:outline-none"
 				aria-invalid={problem?.kind === 'invalid' || problem?.kind === 'max' || undefined}
 				aria-describedby="{uid}-hint{message ? ` ${uid}-problem` : ''}"
-				role={enhanced ? 'combobox' : undefined}
-				aria-autocomplete={enhanced ? 'list' : undefined}
-				aria-expanded={enhanced ? open : undefined}
-				aria-controls={enhanced ? `${uid}-list` : undefined}
+				role={hydration.done ? 'combobox' : undefined}
+				aria-autocomplete={hydration.done ? 'list' : undefined}
+				aria-expanded={hydration.done ? open : undefined}
+				aria-controls={hydration.done ? `${uid}-list` : undefined}
 				aria-activedescendant={open && active >= 0 ? `${uid}-option-${active}` : undefined}
 				onkeydown={keydown}
 				oninput={typed}
@@ -404,7 +403,7 @@
 			/>
 		</div>
 
-		{#if enhanced}
+		{#if hydration.done}
 			<!-- Always rendered, so `aria-controls` names an element that exists. -->
 			<ul
 				id="{uid}-list"
@@ -435,7 +434,7 @@
 		{/if}
 	</div>
 
-	<span id="{uid}-hint" class="text-sm text-ink-muted">{enhanced ? hint : plainHint}</span>
+	<span id="{uid}-hint" class="text-sm text-ink-muted">{hydration.done ? hint : plainHint}</span>
 	{#if message}
 		<span
 			id="{uid}-problem"

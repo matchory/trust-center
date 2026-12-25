@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { hydration } from '#lib/hydration.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let { class: className = '', children }: { class?: string; children: import('svelte').Snippet } =
@@ -7,8 +8,6 @@
 
 	let over = $state(false);
 	let chosen = $state<string[]>([]);
-	/** Without JavaScript the native control stays, since only it would name the chosen file. */
-	let drawn = $state(false);
 	let zone: HTMLLabelElement;
 	let input: HTMLInputElement | null = null;
 
@@ -18,7 +17,6 @@
 	}
 
 	onMount(() => {
-		drawn = true;
 		input = zone.querySelector<HTMLInputElement>('input[type=file]');
 		refresh();
 		// A form reset fires no `change`. `input.form`, as the input may sit outside its form.
@@ -29,11 +27,12 @@
 	});
 </script>
 
-<!-- The input is only visually hidden, so it stays in the tab order. -->
+<!-- The input is only visually hidden, so it stays in the tab order. Without JavaScript it is drawn,
+     as nothing else would name the chosen file. -->
 <label
 	bind:this={zone}
 	class="relative grid cursor-pointer gap-1 rounded-lg border border-dashed px-4 py-5 text-sm focus-within:ring-2 focus-within:ring-accent
-		{drawn ? '[&_input[type=file]]:sr-only' : ''}
+		{hydration.done ? '[&_input[type=file]]:sr-only' : ''}
 		{over ? 'border-accent bg-accent-surface' : 'border-line'}{className ? ` ${className}` : ''}"
 	onchange={refresh}
 	ondragover={(event) => {
@@ -52,7 +51,7 @@
 	}}
 >
 	{@render children()}
-	{#if drawn}
+	{#if hydration.done}
 		<span class="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 			<span
 				aria-hidden="true"
