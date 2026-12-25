@@ -23,7 +23,13 @@ import {
 } from '../nda/settings';
 import { readSettings } from '../settings';
 import { announceStartedGrant } from './expiry';
-import { countGrantDocuments, countGrantScope, createGrant, grantIsLive } from './grants';
+import {
+	countGrantAnswerScope,
+	countGrantDocuments,
+	countGrantScope,
+	createGrant,
+	grantIsLive
+} from './grants';
 import { labelIdsForDomain } from './labels';
 import { decideFromRules, listRules } from './rules';
 import { allInScope, honouredTiers } from './scope';
@@ -270,6 +276,7 @@ export async function inviteRequester(
 				url: magicLinkUrl(config.baseUrl, input.locale, { token, purpose: 'sign_in' }),
 				organization: (await getBranding(tx)).organizationName,
 				documentCount,
+				answerCount: await countGrantAnswerScope(tx, grantId),
 				linkTtlMinutes: config.magicLinkTtlMinutes
 			}
 		});

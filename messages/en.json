@@ -306,8 +306,8 @@
 	"admin_faq_review_stale": "Review overdue, last {date}",
 	"admin_faq_review_changed": "Changed since its review on {date}",
 	"admin_grant_current_accepted": "Accepted",
-	"admin_grant_current_hint": "From the agreements its documents carry today, without the waived ones.",
-	"admin_grant_current_nothing": "This grant has nothing to download right now.",
+	"admin_grant_current_hint": "From the agreements its documents and answers need today, without the waived ones.",
+	"admin_grant_current_nothing": "This grant opens nothing right now.",
 	"admin_grant_current_outstanding": "Not accepted yet",
 	"admin_grant_current_title": "Agreements needed now",
 	"admin_grant_waive": "Waive",
@@ -326,10 +326,10 @@
 			}
 		}
 	],
-	"admin_grant_requirements_hint": "What was decided with the grant, and what was waived since. A waiver applies wherever a document asks for that agreement.",
+	"admin_grant_requirements_hint": "What was decided with the grant, and what was waived since. A waiver applies wherever a document or an answer needs that agreement.",
 	"admin_grant_requirements_title": "Agreements decided for this grant",
 	"admin_grant_state_ready": "Ready to start",
-	"admin_grant_state_undeliverable": "Nothing to download",
+	"admin_grant_state_undeliverable": "Nothing to open",
 	"admin_grants_empty_action": "Invite someone",
 	"admin_grants_empty_message": "A grant gives a person access to protected documents, after a request or by invitation.",
 	"admin_grants_empty_title": "No grants yet",
@@ -2107,6 +2107,7 @@
 	"documents_valid_until": "Valid until {date}",
 	"documents_version": "Version {version}",
 	"download_confidentiality_notice": "Confidential. Provided under an access grant to the named recipient; do not redistribute.",
+	"mail_access_started_body_answers": "{organization} has given you access to its Trust Center, and that access has begun. Until {expiresAt} you can read answers there that are not public.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}",
 	"mail_access_started_body": [
 		{
 			"declarations": [
@@ -2126,8 +2127,8 @@
 		}
 	],
 	"mail_access_started_subject": "Your access has begun",
-	"mail_acceptance_expiring_body": "You have been given access to documents, but an agreement still needs your consent. Until you agree, the documents stay closed.\n\nThis access lapses on {dueAt}. To read the agreement, request a sign-in link with this email address here:\n{url}\n\nIf you no longer need the documents, ignore this message and the access lapses on its own.",
-	"mail_acceptance_expiring_subject": "One step left before your documents open",
+	"mail_acceptance_expiring_body": "You have been given access, but an agreement still needs your consent. Your access begins only after that.\n\nThis access lapses on {dueAt}. To read the agreement, request a sign-in link with this email address here:\n{url}\n\nIf you no longer need it, ignore this message and the access lapses on its own.",
+	"mail_acceptance_expiring_subject": "One step left before your access begins",
 	"mail_grant_expiring_body": [
 		{
 			"declarations": [
@@ -2158,6 +2159,7 @@
 		}
 	],
 	"mail_grant_expiring_subject": "Your document access ends soon",
+	"mail_invite_body_answers": "{organization} has given you access to answers in its Trust Center that are not public. Somebody at {organization} set this up for you.\n\nYour access page:\n{url}\n\nThe link works once and is valid for {lifetime}. If an agreement covers these answers, you will be asked to read and accept it before you can read them. If you were not expecting this message, ignore it — nothing happens until the link is used.",
 	"mail_invite_body": [
 		{
 			"declarations": [
@@ -2188,12 +2190,13 @@
 			],
 			"selectors": ["agreementCountPlural"],
 			"match": {
-				"agreementCountPlural=one": "Your request has been approved. Before you can open the documents, please read and accept one agreement.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {lifetime}.",
-				"agreementCountPlural=other": "Your request has been approved. Before you can open the documents, please read and accept {agreementCount} agreements.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {lifetime}."
+				"agreementCountPlural=one": "Your request has been approved. Before your access begins, please read and accept one agreement.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {lifetime}.",
+				"agreementCountPlural=other": "Your request has been approved. Before your access begins, please read and accept {agreementCount} agreements.\n\nContinue here:\n{url}\n\nThis link works once and is valid for {lifetime}."
 			}
 		}
 	],
-	"mail_request_acceptance_required_subject": "One step left before your documents open",
+	"mail_request_acceptance_required_subject": "One step left before your access begins",
+	"mail_request_approved_body_answers": "Your request has been approved. Until {expiresAt} you can read answers in our Trust Center that are not public.\n\nYour access page:\n{url}\n\nThis link works once and is valid for {lifetime}. After that, you can request a new sign-in link with this email address here:\n{signInUrl}",
 	"mail_request_approved_body": [
 		{
 			"declarations": [

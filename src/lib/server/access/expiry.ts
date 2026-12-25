@@ -1,5 +1,6 @@
 import { and, asc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { countGrantDocuments, grantIsWaiting } from './grants';
+import { countGrantAnswers } from './your-answers';
 import { accessGrant, requester } from '../db/schema';
 import { enqueueEmail } from '../mail/queue';
 import { grantAgreements } from '../nda/acceptance';
@@ -302,6 +303,7 @@ export async function announceStartedGrant(
 		payload: {
 			url: magicLinkUrl(options.baseUrl, grant.locale, { token, purpose: 'sign_in' }),
 			documentCount: await countGrantDocuments(db, grantId, { locales: options.locales }),
+			answerCount: await countGrantAnswers(db, grantId),
 			expiresAt: grant.expiresAt.toISOString().slice(0, 10),
 			linkTtlMinutes: options.linkTtlMinutes
 		}

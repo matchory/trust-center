@@ -16,7 +16,15 @@ import { signInAs } from '../helpers/access';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
 import { deleteAnswerCategories, insertAnswerCategory } from '../helpers/answers';
 import { awaitHydration } from '../helpers/hydration';
-import { inDays, seedGrant, seedInertGrant, seedRequester } from '../setup/fixtures';
+import {
+	gateGrantBehind,
+	inDays,
+	seedAgreement,
+	SeededRows,
+	seedGrant,
+	seedInertGrant,
+	seedRequester
+} from '../setup/fixtures';
 import { expect, test } from './fixtures';
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -34,6 +42,7 @@ let categoryId: string;
 let answerId: string;
 let savedSetting: boolean;
 const people: string[] = [];
+const gate = new SeededRows();
 
 test.beforeAll(async () => {
 	({ db, close: closeDb } = createDb(databaseUrl));
@@ -55,6 +64,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
 	await showsRestrictedAnswersSetting.set(db, savedSetting);
+	await gate.cleanUp(db);
 	for (const id of people) {
 		await db.delete(accessGrant).where(eq(accessGrant.requesterId, id));
 		await db.delete(requester).where(eq(requester.id, id));
@@ -164,9 +174,18 @@ test('nobody else reads them: ended, waiting, without a session, or with the set
 		.set({ revokedAt: new Date() })
 		.where(eq(accessGrant.id, revoked.grantId));
 	const waitingId = await person();
-	await setGrantTiers(db, await seedInertGrant(db, { requesterId: waitingId, requires: [] }), [
-		'request'
-	]);
+	const waitingGrant = await seedInertGrant(db, { requesterId: waitingId, requires: [] });
+	await setGrantTiers(db, waitingGrant, ['request']);
+	const { templateId } = await seedAgreement(db, {
+		slug: `restricted-${RUN}`,
+		locales: ['de', 'en']
+	});
+	gate.templates.push(templateId);
+	const gated = await gateGrantBehind(db, { grantId: waitingGrant, templateId });
+	gate.grants.push(waitingGrant);
+	gate.groups.push(gated.groupId);
+	gate.documents.push(gated.documentId);
+	gate.categories.push(gated.categoryId);
 	const live = await holder();
 
 	async function refused(requesterId: string | null, location: string) {

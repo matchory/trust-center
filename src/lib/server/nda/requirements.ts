@@ -1,5 +1,6 @@
 import { asc, eq, inArray, or, type SQL } from 'drizzle-orm';
 import { accessGrantNda, accessGroup, document, documentGroup } from '../db/schema';
+import { restrictedAnswers } from '../access/restricted-answers';
 import { effectiveVersion } from './templates';
 import type { NdaDisposition } from '../../nda-types';
 import type { Db } from '../db';
@@ -64,7 +65,14 @@ export async function proposeRequirements(
 	// `or()` of nothing is `undefined`, which would select the whole catalogue.
 	if (inScope.length === 0) return [];
 
-	return proposeFrom(await scopedDocuments(db, or(...inScope)!), options);
+	const [documents, answers] = await Promise.all([
+		scopedDocuments(db, or(...inScope)!),
+		restrictedAnswers(db)
+	]);
+	const forAnswers = [...answers].flatMap(([tier, { templateId }]) =>
+		templateId && scope.tiers.includes(tier) ? [templateId] : []
+	);
+	return [...new Set([...proposeFrom(documents, options), ...forAnswers])];
 }
 
 async function scopedDocuments(db: Db, where: SQL): Promise<ScopedDocument[]> {

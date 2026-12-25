@@ -723,9 +723,11 @@ agreement as a whole has no retirement of its own.
 When a request reaches `/admin/requests`, the decision page lists the agreements
 the requested scope currently requires — the union of the agreements carried by
 the groups those documents are in, plus the default agreement for anything at
-the `nda` tier. **The default is set at `/admin/settings/access`**, and an
-`nda`-tier document with no default configured cannot be approved at all: the
-page says so rather than quietly granting an ungated document.
+the `nda` tier, restricted answers included once
+[the portal shows them](#access-settings-visitors-see). **The default is set at
+`/admin/settings/access`**, and an `nda`-tier document with no default
+configured cannot be approved at all: the page says so rather than quietly
+granting an ungated document.
 
 For each agreement the approver either **confirms** it or **waives** it with a
 reason. A waiver is recorded as a row, not as an omission — "we have this on
@@ -960,9 +962,13 @@ no save date to count from, so the file appears only after the first save.
   - Only a grant for the **whole tier** opens answers. One that names documents
     or groups opens none.
   - An `nda` answer needs the default agreement, accepted or waived, and with no
-    default agreement none is shown. A person whose access has started is asked
-    to accept it for the answers alone; a grant that still waits for an
-    agreement shows no answers until it starts.
+    default agreement none is shown. It needs it as an `nda` document does: an
+    approval of the whole tier lists the agreement even when no document needs
+    it, access starts once it is accepted or waived, and a request that an
+    access rule would approve by itself goes to a person instead.
+  - Turning this on, or publishing the first `nda` answer, therefore also asks
+    people who already have access to the whole `nda` tier for the agreement.
+    Access that has started keeps running; what else it covers stays open.
   - Every time somebody opens the page, the audit log gets one
     `requester.answers_viewed` event with the number of answers, their tiers and
     the language, not which answers they were.
