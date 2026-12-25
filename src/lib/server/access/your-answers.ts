@@ -10,6 +10,7 @@ import { waivedAgreements } from './coverage';
 import { restrictedAnswers } from './restricted-answers';
 import type { GatedTier } from '../../content-types';
 import type { Db } from '../db';
+import type { ResolvedAccess } from './resolve';
 
 /** Whole tiers only: a grant for single documents or groups says nothing about answers. */
 async function openAnswers(db: Db, where: SQL | undefined): Promise<Map<GatedTier, number>> {
@@ -66,10 +67,10 @@ export async function countGrantAnswers(db: Db, grantId: string): Promise<number
 
 export async function grantedAnswers(
 	db: Db,
-	requesterId: string,
+	access: ResolvedAccess,
 	options: { locale: string }
 ): Promise<{ groups: PublicAnswerGroup[]; tiers: GatedTier[]; count: number }> {
-	const tiers = await answerAccess(db, requesterId);
+	const tiers = [...access.answers.keys()];
 	const groups =
 		tiers.length === 0
 			? []

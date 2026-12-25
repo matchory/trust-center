@@ -3,7 +3,7 @@ import { accessGrant, requester } from '../db/schema';
 import { validAcceptance } from '../nda/acceptance';
 import { acceptanceScopeSetting } from '../nda/settings';
 import { signableAgreements } from '../nda/templates';
-import { grantCoverage, type CoveredItem, type GrantCoverage } from './coverage';
+import { agreementsAsked, grantCoverage, type CoveredItem, type GrantCoverage } from './coverage';
 import { grantIsLive } from './grant-state';
 import type { GatedTier } from '../../content-types';
 import type { AcceptanceScope } from '../../nda-types';
@@ -40,12 +40,7 @@ export async function resolveGrants(
 	options: { locales: readonly string[]; scope?: AcceptanceScope; documentId?: string }
 ): Promise<Map<string, ResolvedGrant>> {
 	const grants = await grantCoverage(db, where, { documentId: options.documentId });
-	const owedBy = new Map(
-		[...grants].map(([grantId, grant]) => [
-			grantId,
-			[...new Set(grant.items.flatMap((item) => item.asks ?? []))].sort()
-		])
-	);
+	const owedBy = new Map([...grants].map(([grantId, grant]) => [grantId, agreementsAsked(grant)]));
 	const [signable, accepted] = await Promise.all([
 		signableAgreements(db, [...owedBy.values()].flat(), options.locales),
 		acceptances(
@@ -155,7 +150,7 @@ export interface ResolvedAccess {
 export async function resolveAccess(
 	db: Db,
 	requesterId: string,
-	options: { locales: readonly string[]; now?: Date }
+	options: { locales: readonly string[]; scope?: AcceptanceScope; now?: Date }
 ): Promise<ResolvedAccess> {
 	const grants = await resolveGrants(
 		db,
@@ -169,9 +164,7 @@ export async function resolveAccess(
 	const answers = new Map<GatedTier, number>();
 	const owed = new Set<string>();
 	for (const grant of grants.values()) {
-		for (const agreement of grant.owed) {
-			if (agreement.signable && !agreement.acceptedAt) owed.add(agreement.templateId);
-		}
+		for (const templateId of stillOwed(grant)) owed.add(templateId);
 		for (const item of grant.items) {
 			if (item.kind === 'answers') {
 				if (item.state === 'open') answers.set(item.tier, item.count);
@@ -194,3 +187,35 @@ export async function resolveAccess(
 		owed: [...owed].sort()
 	};
 }
+
+export interface ItemCounts {
+	/** With a file: one without gives nobody anything to read. */
+	documentCount: number;
+	answerCount: number;
+}
+
+/** `covered` leaves out what no agreement could open, and ignores whether the grant has started. */
+export function countItems(
+	grant: ResolvedGrant | undefined
+): Record<'open' | 'covered', ItemCounts> {
+	const count = (items: readonly CoveredItem[]) => ({
+		documentCount: items.filter((item) => item.kind === 'document' && item.hasFile).length,
+		answerCount: items.reduce((sum, item) => sum + (item.kind === 'answers' ? item.count : 0), 0)
+	});
+	const items = grant?.items ?? [];
+	return {
+		open: count(items.filter((item) => item.state === 'open')),
+		covered: count(items.filter((item) => item.state !== 'unresolvable'))
+	};
+}
+
+export async function resolveGrant(
+	db: Db,
+	grantId: string,
+	options: { locales: readonly string[]; scope?: AcceptanceScope }
+): Promise<ResolvedGrant | undefined> {
+	return (await resolveGrants(db, eq(accessGrant.id, grantId), options)).get(grantId);
+}
+
+export const stillOwed = (grant: ResolvedGrant): string[] =>
+	grant.owed.flatMap((row) => (row.signable && !row.acceptedAt ? [row.templateId] : []));

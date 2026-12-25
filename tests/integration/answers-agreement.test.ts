@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resolveAccess } from '../../src/lib/server/access/resolve';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { decideRequest } from '../../src/lib/server/access/decide';
@@ -212,7 +213,9 @@ async function grantRow(grantId: string) {
 }
 
 const outstanding = async () =>
-	(await outstandingAgreements(db, requesterId, { locale: 'de' })).map((row) => row.templateId);
+	(
+		await outstandingAgreements(db, await resolveAccess(db, requesterId, OPTIONS), { locale: 'de' })
+	).map((row) => row.templateId);
 
 describe('waiving an agreement that nda answers need', () => {
 	it.each([

@@ -1,11 +1,11 @@
 import { and, asc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { announceStartedGrant } from '../access/expiry';
 import { grantIsWaiting } from '../access/grant-state';
+import { resolveGrant } from '../access/resolve';
 import { recordEvent, type StaffAct } from '../audit';
 import type { Db } from '../db';
 import { accessGrant, accessGrantNda } from '../db/schema';
 import { unlessPurged } from '../identity/requester';
-import { grantAgreements } from '../access/agreements';
 import { activateGrants } from './activation';
 import { acceptanceScopeSetting } from './settings';
 import { waitingVerdict } from './waiting';
@@ -54,11 +54,8 @@ export async function waiveGrantAgreement(
 		if (!live) return 'ended';
 
 		const scope = await acceptanceScopeSetting.get(tx);
-		const agreements = await grantAgreements(tx, eq(accessGrant.id, grantId), {
-			locales: options.locales,
-			scope
-		});
-		const { deliverable, owed: allOwed } = agreements.get(grantId) ?? { deliverable: 0, owed: [] };
+		const resolved = await resolveGrant(tx, grantId, { locales: options.locales, scope });
+		const { deliverable, owed: allOwed } = resolved ?? { deliverable: 0, owed: [] };
 		if (!live.expiresAt) {
 			// `access_grant_inert_check`: a waiting grant has a deadline.
 			const waiting = { acceptanceDueAt: live.acceptanceDueAt!, deliverable, owed: allOwed };

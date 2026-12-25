@@ -11,7 +11,11 @@ export function grantIsLive(now: Date): SQL {
 		isNull(accessGrant.revokedAt),
 		or(
 			gt(accessGrant.expiresAt, now),
-			and(isNull(accessGrant.expiresAt), gt(accessGrant.acceptanceDueAt, now))
+			and(
+				isNull(accessGrant.expiresAt),
+				isNull(accessGrant.closedAt),
+				gt(accessGrant.acceptanceDueAt, now)
+			)
 		)
 	)!;
 }

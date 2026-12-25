@@ -1,6 +1,6 @@
 import { groupByKey } from '../collections';
 import { grantIsLive } from './grant-state';
-import { owedAgreements } from './coverage';
+import { agreementsAsked, grantCoverage } from './coverage';
 import { listTemplates } from '../nda/templates';
 import type { Db } from '../db';
 
@@ -17,12 +17,12 @@ export async function blockedGrants(
 	locales: readonly string[],
 	now = new Date()
 ): Promise<Map<string, BlockedAgreement[]>> {
-	const [owed, templates] = await Promise.all([
-		owedAgreements(db, grantIsLive(now)),
+	const [grants, templates] = await Promise.all([
+		grantCoverage(db, grantIsLive(now)),
 		listTemplates(db, locales)
 	]);
-	const requirements = [...owed].flatMap(([grantId, grant]) =>
-		grant.owed.map((templateId) => ({ grantId, templateId }))
+	const requirements = [...grants].flatMap(([grantId, grant]) =>
+		agreementsAsked(grant).map((templateId) => ({ grantId, templateId }))
 	);
 
 	const blockedById = new Map(

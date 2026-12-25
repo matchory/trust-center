@@ -1,5 +1,6 @@
 import { eq, inArray, TransactionRollbackError } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resolveAccess } from '../../src/lib/server/access/resolve';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
 import { agreementOwed } from '../../src/lib/server/access/agreements';
 import { showsRestrictedAnswersSetting } from '../../src/lib/server/access/portal-settings';
@@ -101,7 +102,11 @@ async function grantTiers(...tiers: ('request' | 'nda')[]): Promise<string> {
 }
 
 async function slugs(): Promise<string[]> {
-	const { groups } = await grantedAnswers(db, requesterId, { locale: 'en' });
+	const { groups } = await grantedAnswers(
+		db,
+		await resolveAccess(db, requesterId, { locales: LOCALES }),
+		{ locale: 'en' }
+	);
 	return groups
 		.flatMap((group) => group.answers)
 		.map((item) => item.slug)
@@ -109,7 +114,11 @@ async function slugs(): Promise<string[]> {
 }
 
 const outstanding = async (on: Db = db) =>
-	(await outstandingAgreements(on, requesterId, { locale: 'de' })).map((row) => row.templateId);
+	(
+		await outstandingAgreements(on, await resolveAccess(on, requesterId, { locales: LOCALES }), {
+			locale: 'de'
+		})
+	).map((row) => row.templateId);
 
 const accept = () =>
 	recordAcceptance(db, {
@@ -127,7 +136,11 @@ describe('grantedAnswers', () => {
 		await grantTiers('request');
 
 		expect(await slugs()).toEqual(['ya-request']);
-		const { groups } = await grantedAnswers(db, requesterId, { locale: 'en' });
+		const { groups } = await grantedAnswers(
+			db,
+			await resolveAccess(db, requesterId, { locales: LOCALES }),
+			{ locale: 'en' }
+		);
 		const item = groups.flatMap((group) => group.answers).find((row) => row.slug === 'ya-request');
 		expect(item).toMatchObject({ translationLocale: 'de', isTranslationFallback: true });
 	});
@@ -269,7 +282,11 @@ describe('grantedAnswers', () => {
 
 		await publish(false);
 		try {
-			expect(await grantedAnswers(db, requesterId, { locale: 'en' })).toMatchObject({
+			expect(
+				await grantedAnswers(db, await resolveAccess(db, requesterId, { locales: LOCALES }), {
+					locale: 'en'
+				})
+			).toMatchObject({
 				count: 1,
 				tiers: ['request']
 			});

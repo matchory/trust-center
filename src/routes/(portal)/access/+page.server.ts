@@ -1,6 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
+import { resolveAccess } from '#lib/server/access/resolve.ts';
 import { grantedAnswers } from '#lib/server/access/your-answers.ts';
 import { grantedDocumentList, heldBackDocumentList } from '#lib/server/access/your-documents.ts';
 import { BUNDLE_MAX_BYTES } from '#lib/server/delivery/bundle.ts';
@@ -21,15 +22,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const db = getDb();
 	// A grant whose documents no longer need the agreement it waited on starts here,
 	// instead of waiting out its deadline.
-	await activateGrants(db, requester.id, {
-		scope: await acceptanceScopeSetting.get(db),
-		locales: getConfig().locales
-	});
+	const { locales } = getConfig();
+	const scope = await acceptanceScopeSetting.get(db);
+	await activateGrants(db, requester.id, { scope, locales });
+	const access = await resolveAccess(db, requester.id, { scope, locales });
 
-	const [granted, answers, outstanding, records] = await Promise.all([
-		grantedDocumentList(db, requester.id, { locale: locals.locale }),
-		grantedAnswers(db, requester.id, { locale: locals.locale }),
-		outstandingAgreements(db, requester.id, { locale: locals.locale }),
+	const [granted, held, answers, outstanding, records] = await Promise.all([
+		grantedDocumentList(db, access, { locale: locals.locale }),
+		heldBackDocumentList(db, access, { locale: locals.locale }),
+		grantedAnswers(db, access, { locale: locals.locale }),
+		outstandingAgreements(db, access, { locale: locals.locale }),
 		db
 			.select({
 				acceptanceId: ndaAcceptance.id,
@@ -57,11 +59,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		name: titles.get(row.templateId)!
 	}));
 
-	const { waiting, unavailable } = await heldBackDocumentList(db, requester.id, {
-		locale: locals.locale,
-		granted: granted.documents
-	});
-
+	const { waiting, unavailable } = held;
 	const ready = granted.documents.filter((row) => row.fileId !== null);
 	const storedBytes = ready.reduce((sum, row) => sum + (row.sizeBytes ?? 0), 0);
 

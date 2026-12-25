@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { resolveAccess } from '../../src/lib/server/access/resolve';
 import { grantDisplayStates } from '../../src/lib/server/access/display-state';
 import { blockedGrants } from '../../src/lib/server/access/blocked';
 import { createGroup, setDocumentGroups } from '../../src/lib/server/access/groups';
@@ -196,7 +197,9 @@ async function accept(requesterId: string, seeded: { versionId: string; sha256: 
 }
 
 const owed = async (requesterId: string) =>
-	(await outstandingAgreements(db, requesterId, owedOptions)).map((row) => row.templateId);
+	(await outstandingAgreements(db, await resolveAccess(db, requesterId, options), owedOptions)).map(
+		(row) => row.templateId
+	);
 
 describe('a group’s agreement changes after the grant was decided', () => {
 	it('the list, the accept check and the gate all ask for the new one', async () => {
@@ -443,6 +446,18 @@ describe('a term starts only when something can be downloaded', () => {
 });
 
 describe('what the portal lists as waiting', () => {
+	it('lists nothing of a closed grant, and asks for nothing, whatever its deadline says', async () => {
+		const seeded = await agreement();
+		const { requesterId, grantId } = await world(seeded.templateId, { inert: true });
+		await db.update(accessGrant).set({ closedAt: new Date() }).where(eq(accessGrant.id, grantId));
+
+		expect(await resolveAccess(db, requesterId, options)).toMatchObject({
+			documents: { open: [], waiting: [], unavailable: [] },
+			owed: []
+		});
+		expect(await agreementOwed(db, requesterId, seeded.templateId, options)).toBe(false);
+	});
+
 	it('lists a document that only lacks its file as unavailable, not as nothing', async () => {
 		const { requesterId, documentId } = await fileless();
 		expect(await heldBackDocuments(db, requesterId, options)).toEqual({

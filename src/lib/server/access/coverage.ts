@@ -380,3 +380,6 @@ export async function grantCoverage(
 	}
 	return grants;
 }
+
+export const agreementsAsked = (grant: GrantCoverage): string[] =>
+	[...new Set(grant.items.flatMap((item) => item.asks ?? []))].sort();

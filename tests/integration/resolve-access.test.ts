@@ -3,11 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { normalizeQuestion } from '../../src/lib/answers/normalize';
-import {
-	agreementOwed,
-	grantAgreements,
-	outstandingAgreements
-} from '../../src/lib/server/access/agreements';
+import { agreementOwed, grantAgreements } from '../../src/lib/server/access/agreements';
 import { grantIsLive, grantIsRunning } from '../../src/lib/server/access/grant-state';
 import {
 	countGrantDocuments,
@@ -273,7 +269,14 @@ async function before({ requesterId, grants }: (typeof people)[number], asked: s
 	const openIds = new Set(open.map((row) => row.documentId));
 	const held = await heldBackDocuments(db, requesterId, OPTIONS);
 	const byGrant = await grantAgreements(db, inArray(accessGrant.id, grants), OPTIONS);
-	const outstanding = await outstandingAgreements(db, requesterId, { locale: 'de' });
+	const live = await grantAgreements(
+		db,
+		and(eq(accessGrant.requesterId, requesterId), grantIsLive(new Date())),
+		OPTIONS
+	);
+	const outstanding = [...live.values()].flatMap((grant) =>
+		grant.owed.filter((row) => row.signable && !row.acceptedAt).map((row) => row.templateId)
+	);
 	const owedNow = [];
 	for (const { templateId } of Object.values(agreements)) {
 		if (await agreementOwed(db, requesterId, templateId, OPTIONS)) owedNow.push(templateId);
@@ -291,7 +294,7 @@ async function before({ requesterId, grants }: (typeof people)[number], asked: s
 		waiting: sorted(held.waiting.filter((id) => !openIds.has(id))),
 		unavailable: sorted(held.unavailable.filter((id) => !openIds.has(id))),
 		answers: sorted(await answerAccess(db, requesterId)),
-		outstanding: sorted(outstanding.map((row) => row.templateId)),
+		outstanding: sorted(new Set(outstanding)),
 		owedNow: sorted(owedNow),
 		downloads: sorted(downloads),
 		counts,

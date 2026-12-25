@@ -1,9 +1,8 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { documentUpdatedAt } from '../content/documents';
 import { document, documentFile, documentTranslation } from '../db/schema';
-import { getConfig } from '../config';
-import { grantedDocuments, heldBackDocuments } from './grants';
 import type { Db } from '../db';
+import type { ResolvedAccess } from './resolve';
 
 export interface GrantedDocument {
 	documentId: string;
@@ -20,10 +19,10 @@ export interface GrantedDocument {
 
 export async function grantedDocumentList(
 	db: Db,
-	requesterId: string,
+	access: ResolvedAccess,
 	options: { locale: string }
 ): Promise<{ documents: GrantedDocument[]; expiresAt: Date | null; endsTogether: boolean }> {
-	const granted = await grantedDocuments(db, requesterId, { locales: getConfig().locales });
+	const granted = access.documents.open;
 	if (granted.length === 0) return { documents: [], expiresAt: null, endsTogether: true };
 
 	const rows = await db
@@ -88,14 +87,11 @@ export interface HeldBackDocument {
 
 export async function heldBackDocumentList(
 	db: Db,
-	requesterId: string,
-	options: { locale: string; granted: readonly GrantedDocument[] }
+	access: ResolvedAccess,
+	options: { locale: string }
 ): Promise<{ waiting: HeldBackDocument[]; unavailable: HeldBackDocument[] }> {
-	const held = await heldBackDocuments(db, requesterId, {
-		locales: getConfig().locales
-	});
-	const downloadable = new Set(options.granted.map((row) => row.documentId));
-	const ids = [...held.waiting, ...held.unavailable].filter((id) => !downloadable.has(id));
+	const held = access.documents;
+	const ids = [...held.waiting, ...held.unavailable];
 	if (ids.length === 0) return { waiting: [], unavailable: [] };
 
 	const rows = await db

@@ -1,6 +1,5 @@
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { groupByKey } from '../collections';
-import { getConfig } from '../config';
 import {
 	accessGrant,
 	accessRequest,
@@ -14,12 +13,13 @@ import { agreementTitles } from '../nda/names';
 import { DefaultTemplateMissing, proposeRequirements } from '../nda/requirements';
 import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings';
 import { signableAgreements } from '../nda/templates';
-import { owedAgreements } from './coverage';
+import { agreementsAsked, grantCoverage, owedAgreements } from './coverage';
 import { grantIsLive } from './grant-state';
 import { requestTiers } from './scope';
 import { OPEN_REQUEST_STATUSES } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
+import type { ResolvedAccess } from './resolve';
 import type { OwedAgreement } from '../nda/waiting';
 
 export interface GrantAgreements {
@@ -95,72 +95,26 @@ export interface OutstandingAgreement {
 	description: string | null;
 }
 
-/** An agreement with no version in force is left out: there is nothing to accept. */
 export async function outstandingAgreements(
 	db: Db,
-	requesterId: string,
-	options: {
-		locale: string;
-		now?: Date;
-		grantId?: string;
-	}
+	access: ResolvedAccess,
+	options: { locale: string }
 ): Promise<OutstandingAgreement[]> {
-	const locales = getConfig().locales;
-	const scope = await acceptanceScopeSetting.get(db);
-
-	const [person] = await db
-		.select({ companyDomain: requester.companyDomain })
-		.from(requester)
-		.where(eq(requester.id, requesterId))
-		.limit(1);
-
-	if (!person) return [];
-
-	const owed = await owedAgreements(
-		db,
-		and(
-			eq(accessGrant.requesterId, requesterId),
-			grantIsLive(options.now ?? new Date()),
-			options.grantId ? eq(accessGrant.id, options.grantId) : undefined
-		)
-	);
-	const required = [
-		...(await signableAgreements(
-			db,
-			[...owed.values()].flatMap((grant) => grant.owed),
-			locales
-		))
-	].sort();
-
-	if (required.length === 0) return [];
+	const { owed } = access;
+	if (owed.length === 0) return [];
 
 	const [slugRows, translations] = await Promise.all([
 		db
 			.select({ id: ndaTemplate.id, slug: ndaTemplate.slug })
 			.from(ndaTemplate)
-			.where(inArray(ndaTemplate.id, required)),
-		db
-			.select()
-			.from(ndaTemplateTranslation)
-			.where(inArray(ndaTemplateTranslation.templateId, required))
+			.where(inArray(ndaTemplate.id, owed)),
+		db.select().from(ndaTemplateTranslation).where(inArray(ndaTemplateTranslation.templateId, owed))
 	]);
 	const slugs = new Map(slugRows.map((row) => [row.id, row.slug]));
 	const byTemplate = groupByKey(translations, (row) => row.templateId);
 
-	const outstanding: string[] = [];
-	for (const templateId of required) {
-		const held = await validAcceptance(db, {
-			requesterId,
-			companyDomain: person.companyDomain,
-			templateId,
-			scope,
-			locales
-		});
-		if (!held) outstanding.push(templateId);
-	}
-
-	const titles = await agreementTitles(db, outstanding, options.locale);
-	return outstanding.map((templateId) => {
+	const titles = await agreementTitles(db, owed, options.locale);
+	return owed.map((templateId) => {
 		const own = byTemplate.get(templateId) ?? [];
 		return {
 			templateId,
@@ -181,11 +135,12 @@ export async function agreementOwed(
 ): Promise<boolean> {
 	if ((await signableAgreements(db, [templateId], options.locales)).size === 0) return false;
 
-	const owed = await owedAgreements(
+	const grants = await grantCoverage(
 		db,
 		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
 	);
-	if ([...owed.values()].some((grant) => grant.owed.includes(templateId))) return true;
+	if ([...grants.values()].some((grant) => agreementsAsked(grant).includes(templateId)))
+		return true;
 
 	const defaultTemplate = await defaultTemplateSetting.get(db);
 	const open = await db

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { resolveAccess } from '../../src/lib/server/access/resolve';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
 	accessGrant,
@@ -316,12 +317,15 @@ describe('whose acceptance covers whom', () => {
 });
 
 describe('what a requester still owes', () => {
-	const options = { locale: 'de' };
+	const outstanding = async () =>
+		outstandingAgreements(db, await resolveAccess(db, requesterId, { locales: LOCALES }), {
+			locale: 'de'
+		});
 
 	it('lists an agreement a grant of theirs requires', async () => {
 		await gated(await seedInertGrant(db, { requesterId, requires: [templateId] }));
 
-		expect(await outstandingAgreements(db, requesterId, options)).toMatchObject([{ templateId }]);
+		expect(await outstanding()).toMatchObject([{ templateId }]);
 	});
 
 	it('lists nothing once they have accepted it', async () => {
@@ -336,7 +340,7 @@ describe('what a requester still owes', () => {
 			locales: LOCALES
 		});
 
-		expect(await outstandingAgreements(db, requesterId, options)).toEqual([]);
+		expect(await outstanding()).toEqual([]);
 	});
 
 	it('lists nothing for a waived requirement', async () => {
@@ -349,7 +353,7 @@ describe('what a requester still owes', () => {
 			{ locales: LOCALES }
 		);
 
-		expect(await outstandingAgreements(db, requesterId, options)).toEqual([]);
+		expect(await outstanding()).toEqual([]);
 	});
 });
 
