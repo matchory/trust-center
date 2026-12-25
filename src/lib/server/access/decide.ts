@@ -22,6 +22,7 @@ import {
 import { readSettings } from '../settings';
 import { announceStartedGrant } from './expiry';
 import { countGrantDocuments, createGrant, grantDefaultDaysSetting } from './grants';
+import { countGrantAnswers } from './your-answers';
 import { allInScope, honouredTiers } from './scope';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { Db } from '../db';
@@ -353,6 +354,7 @@ async function notifyRequester(
 	// have accepted an agreement earlier.
 	const documentCount =
 		grantId && active ? await countGrantDocuments(tx, grantId, { locales: config.locales }) : 0;
+	const answerCount = grantId && active ? await countGrantAnswers(tx, grantId) : 0;
 	const agreementCount =
 		grantId && !active
 			? (await outstandingAgreements(tx, to.requesterId, { locale: to.locale, grantId })).length
@@ -369,7 +371,7 @@ async function notifyRequester(
 		template:
 			decided.status === 'denied'
 				? 'request_denied'
-				: documentCount > 0
+				: documentCount + answerCount > 0
 					? 'request_approved'
 					: agreementCount > 0
 						? 'request_acceptance_required'
@@ -378,6 +380,7 @@ async function notifyRequester(
 		payload: {
 			url: magicLinkUrl(config.baseUrl, to.locale, { token, purpose: 'sign_in' }),
 			documentCount,
+			answerCount,
 			agreementCount,
 			expiresAt: active
 				? new Date(Date.now() + input.termDays * 86_400_000).toISOString().slice(0, 10)

@@ -135,7 +135,7 @@ describe('grantedAnswers', () => {
 		await grantTiers('request', 'nda');
 		await db.delete(setting).where(eq(setting.key, showsRestrictedAnswersSetting.key));
 
-		expect(await answerAccess(db, requesterId)).toEqual({ tiers: [], owed: null });
+		expect(await answerAccess(db, requesterId)).toEqual([]);
 	});
 
 	it('shows nothing for a grant that names documents', async () => {
@@ -212,7 +212,7 @@ describe('grantedAnswers', () => {
 		await accept();
 		await db.delete(setting).where(eq(setting.key, defaultTemplateSetting.key));
 
-		expect(await answerAccess(db, requesterId)).toEqual({ tiers: [], owed: null });
+		expect(await answerAccess(db, requesterId)).toEqual([]);
 	});
 
 	it('closes nda answers again when a new version of the agreement is in force', async () => {

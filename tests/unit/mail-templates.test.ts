@@ -72,6 +72,21 @@ describe('renderTemplate', () => {
 		}
 	});
 
+	it('names answers, and no documents, where access opens only those', () => {
+		for (const locale of ['de', 'en'] as const) {
+			for (const id of ['request_approved', 'access_started', 'invite'] as const) {
+				const mail = render(id, locale, { ...SAMPLE, documentCount: 0, answerCount: 3 });
+				expect(mail.text, `${id}/${locale}`).toContain(SAMPLE.url);
+				expect(mail.text).toMatch(/answers|Antworten/);
+				expect(`${mail.subject} ${mail.text}`).not.toMatch(/document|Dokument|\{/i);
+			}
+			for (const id of ['request_acceptance_required', 'acceptance_expiring'] as const) {
+				const mail = render(id, locale, { ...SAMPLE, dueAt: '2026-12-01' });
+				expect(`${mail.subject} ${mail.text}`).not.toMatch(/document|Dokument/i);
+			}
+		}
+	});
+
 	it('renders the two locales differently for every template', () => {
 		for (const id of MAIL_TEMPLATES) {
 			const de = render(id, 'de', SAMPLE);

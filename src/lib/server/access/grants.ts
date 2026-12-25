@@ -16,13 +16,13 @@ import {
 } from '../db/schema';
 import { recordEvent, type StaffAct } from '../audit';
 import { groupByKey } from '../collections';
-import { validAcceptance } from '../nda/acceptance';
+import { grantAgreements, validAcceptance } from '../nda/acceptance';
 import { DefaultTemplateMissing, proposeFrom, proposeRequirements } from '../nda/requirements';
 import { acceptanceScopeSetting, defaultTemplateSetting } from '../nda/settings';
 import { signableAgreements } from '../nda/templates';
 import { getConfig } from '../config';
 import { defineSetting } from '../settings';
-import { answerAccess } from './your-answers';
+import { restrictedAnswers } from './restricted-answers';
 import {
 	grantGroups,
 	grantTiers,
@@ -33,6 +33,7 @@ import {
 } from './scope';
 import { OPEN_REQUEST_STATUSES } from '../../access-types';
 import type { ScopeTier } from '../../access-types';
+import type { GatedTier } from '../../content-types';
 import type { GrantState } from '../../nda-types';
 import type { Db } from '../db';
 import { publishedDocument } from '../content/documents';
@@ -224,20 +225,8 @@ function rowsAreGated(rows: readonly ConferredRow[]): boolean {
 async function currentRequirements(
 	db: Db,
 	rows: readonly ConferredRow[]
-): Promise<{ required: Map<string, string[]>; unresolvable: Set<string>; waived: Set<string> }> {
-	const [defaultTemplate, waivers] = await Promise.all([
-		defaultTemplateSetting.get(db),
-		db
-			.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
-			.from(accessGrantNda)
-			.where(
-				and(
-					inArray(accessGrantNda.grantId, [...new Set(rows.map((row) => row.grantId))]),
-					eq(accessGrantNda.disposition, 'waived')
-				)
-			)
-	]);
-
+): Promise<{ required: Map<string, string[]>; unresolvable: Set<string> }> {
+	const defaultTemplate = await defaultTemplateSetting.get(db);
 	const required = new Map<string, string[]>();
 	const unresolvable = new Set<string>();
 
@@ -258,19 +247,53 @@ async function currentRequirements(
 		}
 	}
 
-	return {
-		required,
-		unresolvable,
-		waived: new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`))
-	};
+	return { required, unresolvable };
+}
+
+/** As `grantId:templateId`. */
+export async function waivedAgreements(db: Db, grantIds: readonly string[]): Promise<Set<string>> {
+	if (grantIds.length === 0) return new Set();
+	const waivers = await db
+		.select({ grantId: accessGrantNda.grantId, templateId: accessGrantNda.ndaTemplateId })
+		.from(accessGrantNda)
+		.where(
+			and(
+				inArray(accessGrantNda.grantId, [...new Set(grantIds)]),
+				eq(accessGrantNda.disposition, 'waived')
+			)
+		);
+	return new Set(waivers.map((row) => `${row.grantId}:${row.templateId}`));
+}
+
+/** One row per tier with answers that a grant covers whole. */
+async function coveredAnswers(db: Db, where: SQL | undefined) {
+	const answers = await restrictedAnswers(db);
+	if (answers.size === 0) return [];
+
+	const rows = await db
+		.select({
+			grantId: accessGrant.id,
+			requesterId: accessGrant.requesterId,
+			tier: accessGrantTier.tier
+		})
+		.from(accessGrant)
+		.innerJoin(accessGrantTier, eq(accessGrantTier.grantId, accessGrant.id))
+		.where(and(where, inArray(accessGrantTier.tier, [...answers.keys()])));
+	return rows.map((row) => ({ ...row, ...answers.get(row.tier as GatedTier)! }));
+}
+
+/** Whether or not the grant has started and its agreement is accepted. */
+export async function countGrantAnswerScope(db: Db, grantId: string): Promise<number> {
+	const rows = await coveredAnswers(db, eq(accessGrant.id, grantId));
+	return rows.reduce((sum, row) => sum + row.count, 0);
 }
 
 export interface GrantObligation {
 	requesterId: string;
 	owed: string[];
-	/** Documents that can be downloaded once what it owes is accepted. */
+	/** Documents, and tiers of answers, that open once what it owes is accepted. */
 	deliverable: number;
-	owedByDocument: string[][];
+	owedByItem: string[][];
 	unresolvable: number;
 }
 
@@ -279,23 +302,38 @@ export async function owedAgreements(
 	db: Db,
 	where: SQL | undefined
 ): Promise<Map<string, GrantObligation>> {
-	const rows = await coveredRows(db, where);
+	const [rows, answers] = await Promise.all([coveredRows(db, where), coveredAnswers(db, where)]);
+	const gated = rowsAreGated(rows);
+	const [{ required, unresolvable }, waived] = await Promise.all([
+		gated
+			? currentRequirements(db, rows)
+			: { required: new Map<string, string[]>(), unresolvable: new Set<string>() },
+		waivedAgreements(db, [
+			...(gated ? rows.map((row) => row.grantId) : []),
+			...answers.filter((row) => row.templateId).map((row) => row.grantId)
+		])
+	]);
+
 	const obligations = new Map<string, GrantObligation>();
-	if (rows.length === 0) return obligations;
-
-	const { required, unresolvable, waived } = rowsAreGated(rows)
-		? await currentRequirements(db, rows)
-		: { required: new Map<string, string[]>(), unresolvable: new Set(), waived: new Set() };
-
-	for (const row of rows) {
+	const obligationOf = (row: { grantId: string; requesterId: string }) => {
 		const obligation = obligations.get(row.grantId) ?? {
 			requesterId: row.requesterId,
 			owed: [],
 			deliverable: 0,
-			owedByDocument: [],
+			owedByItem: [],
 			unresolvable: 0
 		};
 		obligations.set(row.grantId, obligation);
+		return obligation;
+	};
+	const owe = (obligation: GrantObligation, asks: readonly string[]) => {
+		for (const templateId of asks) {
+			if (!obligation.owed.includes(templateId)) obligation.owed.push(templateId);
+		}
+	};
+
+	for (const row of rows) {
+		const obligation = obligationOf(row);
 
 		if (unresolvable.has(row.documentId)) {
 			obligation.unresolvable++;
@@ -305,13 +343,20 @@ export async function owedAgreements(
 		const asks = (required.get(row.documentId) ?? []).filter(
 			(templateId) => !waived.has(`${row.grantId}:${templateId}`)
 		);
-		for (const templateId of asks) {
-			if (!obligation.owed.includes(templateId)) obligation.owed.push(templateId);
-		}
+		owe(obligation, asks);
 
 		if (!row.hasFile) continue;
 		obligation.deliverable++;
-		obligation.owedByDocument.push(asks);
+		obligation.owedByItem.push(asks);
+	}
+
+	for (const row of answers) {
+		const obligation = obligationOf(row);
+		const waiver = waived.has(`${row.grantId}:${row.templateId}`);
+		const asks = row.templateId && !waiver ? [row.templateId] : [];
+		owe(obligation, asks);
+		obligation.deliverable++;
+		obligation.owedByItem.push(asks);
 	}
 
 	for (const obligation of obligations.values()) obligation.owed.sort();
@@ -349,8 +394,12 @@ async function applyGate(
 
 	if (!rowsAreGated(rows)) return { delivered: [...rows], held: [] };
 
-	const [{ required, unresolvable, waived }, scope, people] = await Promise.all([
+	const [{ required, unresolvable }, waived, scope, people] = await Promise.all([
 		currentRequirements(db, rows),
+		waivedAgreements(
+			db,
+			rows.map((row) => row.grantId)
+		),
 		acceptanceScopeSetting.get(db),
 		db
 			.select({ id: requester.id, companyDomain: requester.companyDomain })
@@ -484,20 +533,21 @@ export async function heldBackDocuments(
 	options: DeliveryOptions,
 	now = new Date()
 ): Promise<{ waiting: string[]; unavailable: string[] }> {
-	const rows = await coveredRows(
-		db,
-		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
+	const live = and(eq(accessGrant.requesterId, requesterId), grantIsLive(now));
+	const [{ delivered, held }, agreements] = await Promise.all([
+		coveredRows(db, live).then((rows) => applyGate(db, rows, options)),
+		grantAgreements(db, live, options)
+	]);
+	const signable = new Set(
+		[...agreements.values()].flatMap(({ owed }) =>
+			owed.filter((agreement) => agreement.signable).map(({ templateId }) => templateId)
+		)
 	);
-	const { delivered, held } = await applyGate(db, rows, options);
-	const signable = await signableAgreements(
-		db,
-		held.flatMap((row) => row.outstanding),
-		options.locales
-	);
+	// Not from the documents alone: a waiting grant may owe an agreement only for its answers.
 	const outstandingByGrant = new Map(
-		[...groupByKey(held, (row) => row.grantId)].map(([grantId, bucket]) => [
+		[...agreements].map(([grantId, { owed }]) => [
 			grantId,
-			bucket.flatMap((row) => row.outstanding)
+			owed.filter((agreement) => !agreement.acceptedAt).map(({ templateId }) => templateId)
 		])
 	);
 
@@ -535,7 +585,6 @@ export async function agreementOwed(
 		and(eq(accessGrant.requesterId, requesterId), grantIsLive(now))
 	);
 	if ([...owed.values()].some((grant) => grant.owed.includes(templateId))) return true;
-	if ((await answerAccess(db, requesterId)).owed === templateId) return true;
 
 	const defaultTemplate = await defaultTemplateSetting.get(db);
 	const open = await db

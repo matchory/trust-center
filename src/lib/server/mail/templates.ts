@@ -102,6 +102,7 @@ function renderBody(
 	const options = { locale: assertIsLocale(locale) };
 	const url = String(payload.url ?? '');
 	const documentCount = Number(payload.documentCount ?? 0);
+	const answersOnly = documentCount === 0 && Number(payload.answerCount ?? 0) > 0;
 	const agreementCount = Number(payload.agreementCount ?? 0);
 	const expiresAt = mailDay(payload.expiresAt, options.locale);
 	const agreement = String(payload.agreement ?? '');
@@ -121,8 +122,10 @@ function renderBody(
 			};
 		case 'request_approved':
 			return {
-				subject: m.mail_request_approved_subject({}, options),
-				text: m.mail_request_approved_body(
+				subject: answersOnly
+					? m.mail_request_approved_unavailable_subject({}, options)
+					: m.mail_request_approved_subject({}, options),
+				text: (answersOnly ? m.mail_request_approved_body_answers : m.mail_request_approved_body)(
 					{ url, documentCount, expiresAt, lifetime, signInUrl: portalPath('/request?resume=1') },
 					options
 				)
@@ -167,15 +170,16 @@ function renderBody(
 		case 'invite':
 			return {
 				subject: m.mail_invite_subject({ organization }, options),
-				text:
-					documentCount > 0
+				text: answersOnly
+					? m.mail_invite_body_answers({ organization, url, lifetime }, options)
+					: documentCount > 0
 						? m.mail_invite_body({ organization, documentCount, url, lifetime }, options)
 						: m.mail_invite_body_unavailable({ organization, url, lifetime }, options)
 			};
 		case 'access_started':
 			return {
 				subject: m.mail_access_started_subject({}, options),
-				text: m.mail_access_started_body(
+				text: (answersOnly ? m.mail_access_started_body_answers : m.mail_access_started_body)(
 					{
 						organization,
 						documentCount,

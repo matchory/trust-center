@@ -306,8 +306,8 @@
 	"admin_faq_review_stale": "Prüfung überfällig, zuletzt {date}",
 	"admin_faq_review_changed": "Seit der Prüfung am {date} geändert",
 	"admin_grant_current_accepted": "Zugestimmt",
-	"admin_grant_current_hint": "Ergibt sich aus den aktuellen Vereinbarungen der Dokumente, ohne die nicht verlangten.",
-	"admin_grant_current_nothing": "Über diese Freigabe lässt sich derzeit nichts herunterladen.",
+	"admin_grant_current_hint": "Ergibt sich aus den Vereinbarungen, die Dokumente und Antworten derzeit verlangen, ohne die nicht verlangten.",
+	"admin_grant_current_nothing": "Diese Freigabe öffnet derzeit nichts.",
 	"admin_grant_current_outstanding": "Noch nicht zugestimmt",
 	"admin_grant_current_title": "Derzeit nötige Vereinbarungen",
 	"admin_grant_waive": "Darauf verzichten",
@@ -326,10 +326,10 @@
 			}
 		}
 	],
-	"admin_grant_requirements_hint": "Was mit der Freigabe entschieden wurde und worauf seither verzichtet wurde. Ein Verzicht gilt, wo ein Dokument diese Vereinbarung verlangt.",
+	"admin_grant_requirements_hint": "Was mit der Freigabe entschieden wurde und worauf seither verzichtet wurde. Ein Verzicht gilt, wo ein Dokument oder eine Antwort diese Vereinbarung verlangt.",
 	"admin_grant_requirements_title": "Für diese Freigabe entschiedene Vereinbarungen",
 	"admin_grant_state_ready": "Startbereit",
-	"admin_grant_state_undeliverable": "Nichts zum Herunterladen",
+	"admin_grant_state_undeliverable": "Öffnet derzeit nichts",
 	"admin_grants_empty_action": "Jemanden einladen",
 	"admin_grants_empty_message": "Eine Freigabe gibt einer Person Zugang zu geschützten Dokumenten, nach einer Anfrage oder auf Einladung.",
 	"admin_grants_empty_title": "Noch keine Freigaben",
@@ -2107,6 +2107,7 @@
 	"documents_valid_until": "Gültig bis {date}",
 	"documents_version": "Version {version}",
 	"download_confidentiality_notice": "Vertraulich. Bereitgestellt im Rahmen einer Freigabe für die genannte Person; Weitergabe nicht gestattet.",
+	"mail_access_started_body_answers": "{organization} hat Ihnen Zugang zum Trust Center gegeben, und dieser Zugang hat begonnen. Bis zum {expiresAt} können Sie dort Antworten lesen, die nicht öffentlich sind.\n\nIhre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Danach können Sie hier mit dieser E-Mail-Adresse einen neuen Anmeldelink anfordern:\n{signInUrl}",
 	"mail_access_started_body": [
 		{
 			"declarations": [
@@ -2126,8 +2127,8 @@
 		}
 	],
 	"mail_access_started_subject": "Ihr Zugang hat begonnen",
-	"mail_acceptance_expiring_body": "Sie haben Zugang zu Dokumenten erhalten, aber einer Vereinbarung haben Sie noch nicht zugestimmt. Bis dahin bleiben die Dokumente gesperrt.\n\nDieser Zugang verfällt am {dueAt}. Um die Vereinbarung zu lesen, fordern Sie hier mit dieser E-Mail-Adresse einen Anmeldelink an:\n{url}\n\nWenn Sie die Dokumente nicht mehr brauchen, ignorieren Sie diese Nachricht; der Zugang verfällt dann von selbst.",
-	"mail_acceptance_expiring_subject": "Noch ein Schritt bis zu Ihren Dokumenten",
+	"mail_acceptance_expiring_body": "Sie haben Zugang erhalten, aber einer Vereinbarung haben Sie noch nicht zugestimmt. Erst danach beginnt Ihr Zugang.\n\nDieser Zugang verfällt am {dueAt}. Um die Vereinbarung zu lesen, fordern Sie hier mit dieser E-Mail-Adresse einen Anmeldelink an:\n{url}\n\nWenn Sie ihn nicht mehr brauchen, ignorieren Sie diese Nachricht; der Zugang verfällt dann von selbst.",
+	"mail_acceptance_expiring_subject": "Noch ein Schritt, bis Ihr Zugang beginnt",
 	"mail_grant_expiring_body": [
 		{
 			"declarations": [
@@ -2158,6 +2159,7 @@
 		}
 	],
 	"mail_grant_expiring_subject": "Ihr Zugang zu den Dokumenten endet bald",
+	"mail_invite_body_answers": "{organization} hat Ihnen Zugang zu Antworten im Trust Center gegeben, die nicht öffentlich sind. Jemand bei {organization} hat den Zugang für Sie eingerichtet.\n\nIhre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Gilt für die Antworten eine Vereinbarung, lesen Sie diese und stimmen ihr zu, bevor Sie die Antworten lesen können. Falls Sie diese Nachricht nicht erwartet haben, ignorieren Sie sie einfach: Solange der Link nicht geöffnet wird, geschieht nichts.",
 	"mail_invite_body": [
 		{
 			"declarations": [
@@ -2188,12 +2190,13 @@
 			],
 			"selectors": ["agreementCountPlural"],
 			"match": {
-				"agreementCountPlural=one": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte eine Vereinbarung und stimmen ihr zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
-				"agreementCountPlural=other": "Ihre Anfrage wurde angenommen. Bevor Sie die Dokumente öffnen können, lesen Sie bitte {agreementCount} Vereinbarungen und stimmen ihnen zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig."
+				"agreementCountPlural=one": "Ihre Anfrage wurde angenommen. Bevor Ihr Zugang beginnt, lesen Sie bitte eine Vereinbarung und stimmen ihr zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig.",
+				"agreementCountPlural=other": "Ihre Anfrage wurde angenommen. Bevor Ihr Zugang beginnt, lesen Sie bitte {agreementCount} Vereinbarungen und stimmen ihnen zu.\n\nHier geht es weiter:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig."
 			}
 		}
 	],
-	"mail_request_acceptance_required_subject": "Noch ein Schritt bis zu Ihren Dokumenten",
+	"mail_request_acceptance_required_subject": "Noch ein Schritt, bis Ihr Zugang beginnt",
+	"mail_request_approved_body_answers": "Ihre Anfrage wurde angenommen. Bis zum {expiresAt} können Sie in unserem Trust Center Antworten lesen, die nicht öffentlich sind.\n\nIhre Zugangsseite:\n{url}\n\nDer Link funktioniert einmal und ist {lifetime} gültig. Danach können Sie hier mit dieser E-Mail-Adresse einen neuen Anmeldelink anfordern:\n{signInUrl}",
 	"mail_request_approved_body": [
 		{
 			"declarations": [
