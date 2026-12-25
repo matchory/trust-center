@@ -2,6 +2,7 @@
 	import { nameOf } from '#lib/admin/names.ts';
 	import { enhance } from '$app/forms';
 	import { guardSubmit } from '#lib/admin/submit-guard.svelte.ts';
+	import StaleNotice from '#lib/components/admin/StaleNotice.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
 	import Input from '#lib/components/ui/Input.svelte';
 	import Select from '#lib/components/ui/Select.svelte';
@@ -18,7 +19,10 @@
 
 <PageHeader title={m.admin_access_settings()} />
 
+<StaleNotice {form} />
+
 <form method="POST" use:enhance={guardSubmit} class="grid max-w-2xl gap-4">
+	<input type="hidden" name="expectedVersion" value={data.version} />
 	<Panel>
 		<div class="grid gap-4">
 			<Field label={m.admin_grant_default_days()}>

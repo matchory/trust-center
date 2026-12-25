@@ -376,8 +376,10 @@ describe('a service principal in the runner', () => {
 		const actor = await service(['content:read', 'content:write']);
 		await newControl(actor);
 
+		const { updatedAt } = (await store.getPrincipal(db, actor.principalId))!;
 		await store.updatePrincipal(db, {
 			id: actor.principalId,
+			expectedUpdatedAt: updatedAt.toISOString(),
 			name: 'CRM sync',
 			description: '',
 			scopes: ['content:read'],
