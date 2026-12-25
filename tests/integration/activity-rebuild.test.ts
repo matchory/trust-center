@@ -361,6 +361,32 @@ describe('activity ids', { shuffle: false }, () => {
 				)
 			).rejects.toMatchObject(refused);
 
+			const post = (fields: Record<string, string>) => {
+				const body = new FormData();
+				for (const [key, value] of Object.entries(fields)) body.append(key, value);
+				const event = fakeRequestEvent({
+					params: { id },
+					locals: { staff: { id: actor.staffUserId, role: 'admin' }, locale: 'en' } as never
+				});
+				return { ...event, request: new Request(event.url, { method: 'POST', body }) } as never;
+			};
+			const list =
+				await import('../../src/routes/(admin)/admin/settings/integrations/+page.server');
+			const detail =
+				await import('../../src/routes/(admin)/admin/settings/integrations/[id=uuid]/+page.server');
+			const answer = { status: 400, data: refused };
+			expect(await detail.actions.enable!(post({ skipBacklog: 'true' }))).toMatchObject(answer);
+			expect(
+				await list.actions.create!(
+					post({
+						name: 'new',
+						url: 'https://hooks.example.test/a',
+						format: 'teams',
+						patterns: 'skipped.*'
+					})
+				)
+			).toMatchObject(answer);
+
 			await rebuildActivityIds(client);
 			await awaitHorizon(db);
 			await setEndpointEnabled(db, id, { enabled: true, skipBacklog: true }, actor);

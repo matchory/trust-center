@@ -122,12 +122,15 @@ it('checks the ids and finds the head without reading the log', async () => {
 	const [newest] = await client`
 		SELECT prosrc AS body FROM pg_proc WHERE proname = 'audit_event_xid_newest'
 	`;
-	for (const query of [ACTIVITY_IDS_FIT, newest!.body as string]) {
-		const plan = await client.unsafe(`EXPLAIN ${query}`);
-		expect(plan.map((row) => row['QUERY PLAN']).join('\n')).not.toMatch(
-			/Seq Scan on audit_event|Sort/
-		);
-	}
+	await client.begin(async (tx) => {
+		await tx.unsafe('SET LOCAL enable_seqscan = off');
+		for (const query of [ACTIVITY_IDS_FIT, newest!.body as string]) {
+			const plan = await tx.unsafe(`EXPLAIN ${query}`);
+			expect(plan.map((row) => row['QUERY PLAN']).join('\n')).not.toMatch(
+				/Seq Scan on audit_(event|event_xid|batch)\b|Sort/
+			);
+		}
+	});
 
 	logged = [];
 	await streamHead(db);
