@@ -767,18 +767,16 @@ describe('/auth/oauth/revoke', () => {
 		expect((await call()).status).toBe(200);
 	});
 
-	it('a body that is not a form revokes nothing and is still a 200', async () => {
+	it.each([
+		['a body that is not a form', 'application/json', '{"token":"tcr_nothing"}'],
+		['a form without a token', 'application/x-www-form-urlencoded', 'token_type_hint=x'],
+		['an empty token', 'application/x-www-form-urlencoded', 'token=']
+	])('%s is refused, as it names nothing to revoke', async (_name, type, body) => {
 		const { POST } = await import('../../src/routes/auth/oauth/revoke/+server');
-		const { status } = await outcome(
-			POST(
-				event('/auth/oauth/revoke', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: '{"token":"tcr_nothing"}'
-				})
-			)
+		const result = await outcome(
+			POST(event('/auth/oauth/revoke', { method: 'POST', headers: { 'content-type': type }, body }))
 		);
-		expect(status).toBe(200);
+		expect(result).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
 	});
 
 	it.each(['tcs_nothing', 'tcsc_nothing'])(

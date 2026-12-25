@@ -3046,7 +3046,8 @@ needed in the `WWW-Authenticate` challenge. `POST <BASE_URL>/auth/oauth/revoke` 
 secret, as **Revoke** on the client's page does. Presenting the value is all it takes, so
 a leaked one can be ended by whoever finds it; the audit log records it as the client's
 own act. A client secret (`tcs_…`) and a SCIM secret are refused there with
-`unsupported_token_type`: revoke those in the console. The address answers 404 while
+`unsupported_token_type`: revoke those in the console. A request that names no
+`token` in a form body is refused with `invalid_request`. The address answers 404 while
 `MCP_ENABLED` and `API_ENABLED` are both off, and a static secret used for the activity
 feed or facts is then revoked in the console too.
 

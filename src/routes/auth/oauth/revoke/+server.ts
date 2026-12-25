@@ -17,7 +17,7 @@ export const POST: RequestHandler = async (event) => {
 	try {
 		form = await request.formData();
 	} catch {
-		// A malformed body revokes nothing and is answered like any other.
+		// Answered below, like a form that names no token.
 	}
 	const field = (name: string) => {
 		const value = form.get(name);
@@ -25,7 +25,10 @@ export const POST: RequestHandler = async (event) => {
 	};
 	const token = field('token');
 	if (token === null) {
-		return new Response(null, { status: 200, headers: NO_STORE });
+		return Response.json(
+			{ error: 'invalid_request', error_description: 'token is required, in a form body' },
+			{ status: 400, headers: NO_STORE }
+		);
 	}
 
 	const authorization = request.headers.get('authorization');
