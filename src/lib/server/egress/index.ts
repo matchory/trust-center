@@ -1,3 +1,4 @@
+import { ActivityIdsUnfit, activityIdsFit } from '../audit/stream';
 import { getConfig } from '../config';
 import { recordEgressFanout, withSpan } from '../telemetry';
 import { checkSigningKeyCanary } from './canary';
@@ -27,12 +28,26 @@ export async function runEgressClaim(db: Db): Promise<void> {
 		return;
 	}
 
+	const fit = await activityIdsFit(db);
+	// What is already queued still goes out.
+	if (!fit) {
+		console.error(
+			JSON.stringify({
+				level: 'error',
+				job: 'egress:deliver',
+				message: new ActivityIdsUnfit().message
+			})
+		);
+	}
+
 	claimed = await db.transaction(async (tx) => {
-		await withSpan('event fanout', {}, async (span) => {
-			const result = await fanOut(tx);
-			span.setAttribute('egress.enqueued', result.enqueued);
-			recordEgressFanout(result.enqueued);
-		});
+		if (fit) {
+			await withSpan('event fanout', {}, async (span) => {
+				const result = await fanOut(tx);
+				span.setAttribute('egress.enqueued', result.enqueued);
+				recordEgressFanout(result.enqueued);
+			});
+		}
 
 		return claimDeliveries(tx);
 	});

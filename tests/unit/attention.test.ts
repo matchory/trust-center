@@ -25,12 +25,28 @@ describe('attentionItems', () => {
 			backlog: { oldestAt: new Date('2026-09-01T00:00:00Z') },
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			pending: []
 		});
 
 		expect(items.map((item) => item.severity)).toEqual(['danger', 'danger', 'warn']);
 		expect(items.map((item) => item.kind)).toContain('audit-sink-backlog');
+	});
+
+	it('reports that no new events are read', () => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			content: [],
+			reviews: [],
+			eventsStopped: true,
+			mailOff: false,
+			pending: []
+		});
+
+		expect(items).toMatchObject([{ kind: 'events-stopped', severity: 'danger' }]);
 	});
 
 	it('says nothing when every check is satisfied', () => {
@@ -40,6 +56,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			pending: []
 		});
@@ -59,6 +76,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			pending: []
 		});
@@ -74,6 +92,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: true,
 			pending: []
 		});
@@ -96,6 +115,7 @@ describe('attentionItems', () => {
 					freshness
 				})),
 				backlog: null,
+				eventsStopped: false,
 				mailOff: false,
 				pending: []
 			});
@@ -114,6 +134,7 @@ describe('attentionItems', () => {
 			content: validities.map((validity, index) => ({ itemId: `item-${index}`, validity })),
 			reviews: [],
 			backlog: null,
+			eventsStopped: false,
 			mailOff: false,
 			pending: []
 		});
@@ -128,6 +149,7 @@ describe('attentionItems', () => {
 			backlog: null,
 			content: [],
 			reviews: [],
+			eventsStopped: false,
 			mailOff: false,
 			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]
 		});

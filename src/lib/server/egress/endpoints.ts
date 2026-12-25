@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { OPERATOR_DISABLE_REASON } from '../../egress-reasons';
-import { currentHorizon, recordEvent } from '../audit';
+import { recordEvent } from '../audit';
+import { streamHead } from '../audit/stream';
 import { localizePath } from '../../i18n/locale';
 import { getConfig } from '../config';
 import {
@@ -257,15 +258,16 @@ export async function createEndpoint(
 	const { name, format, patterns } = validate(input, allow, signingKey);
 
 	return db.transaction(async (tx) => {
+		// Not zero: a new endpoint must not replay the whole history.
+		const head = await streamHead(tx);
 		const [row] = await tx
 			.insert(eventEndpoint)
 			.values({
 				name,
 				url: input.url,
 				format,
-				// Not zero: a new endpoint must not replay the whole history.
-				cursorXmin: await currentHorizon(tx),
-				cursorSeq: 0n
+				cursorXid: head.xid,
+				cursorSeq: head.seq
 			})
 			.returning({ id: eventEndpoint.id });
 		const id = row!.id;
@@ -337,8 +339,9 @@ export async function setEndpointEnabled(
 		};
 
 		if (input.enabled && input.skipBacklog) {
-			values.cursorXmin = await currentHorizon(tx);
-			values.cursorSeq = 0n;
+			const head = await streamHead(tx);
+			values.cursorXid = head.xid;
+			values.cursorSeq = head.seq;
 		}
 
 		const updated = await tx

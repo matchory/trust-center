@@ -1,13 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import postgres from 'postgres';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { recordEvent } from '../../src/lib/server/audit';
+import { ActivityIdsUnfit, activityIdsFit } from '../../src/lib/server/audit/stream';
 import {
-	ActivityIdsUnfit,
-	activityIdsFit,
 	CursorSuperseded,
 	decodeCursor,
 	encodeCursor,
@@ -18,7 +17,11 @@ import {
 	REBUILT_ACTION,
 	rebuildActivityIds
 } from '../../tools/activity-ids.js';
+import { buildBatch, readCursor } from '../../src/lib/server/auditsink/reader';
+import { eventEndpoint } from '../../src/lib/server/db/schema';
+import { fanOut } from '../../src/lib/server/egress/fanout';
 import { rejectionCause } from '../helpers/db';
+import { createEndpoint } from '../helpers/egress';
 import { awaitHorizon } from '../helpers/horizon';
 import { fakeRequestEvent } from '../helpers/request-event';
 import { createApiClient } from '../helpers/api-client';
@@ -278,6 +281,29 @@ describe('activity ids', { shuffle: false }, () => {
 			await expect(readActivity(db, { cursor: decodeCursor(cursor) })).rejects.toThrow(
 				CursorSuperseded
 			);
+		});
+
+		it('leaves the webhooks and the sink where they stopped when forced', async () => {
+			const options = { batchRows: 1000, maxAgeMs: 0, maxBytes: 8e6 };
+			const endpointId = await createEndpoint(db, ['forced.*']);
+			await awaitHorizon(db);
+			while (await buildBatch(db, options));
+			const cursors = async () => [
+				await readCursor(db),
+				await db.select().from(eventEndpoint).where(eq(eventEndpoint.id, endpointId))
+			];
+			const stopped = await cursors();
+			await record('forced.unread');
+
+			await rebuildActivityIds(client, { force: true });
+			expect(await cursors()).toEqual(stopped);
+
+			await awaitHorizon(db);
+			const batch = await buildBatch(db, options);
+			expect(
+				[...new TextDecoder().decode(batch!.body).matchAll(/"action":"([^"]+)"/g)].map((m) => m[1])
+			).toEqual(['forced.unread', REBUILT_ACTION]);
+			expect((await db.transaction((tx) => fanOut(tx))).enqueued).toBe(1);
 		});
 
 		it('records the rebuild as one event, numbered like any other', async () => {

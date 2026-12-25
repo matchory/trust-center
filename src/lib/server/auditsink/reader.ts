@@ -1,8 +1,9 @@
 import { sql } from 'drizzle-orm';
-import { currentHorizon } from '../audit';
+import { openStream, selectEvents, STREAM_START } from '../audit/stream';
 import { auditBatch } from '../db/schema';
 import { AUDIT_SELECT, buildManifest, seqRange, serializeBatch } from './serialize';
 import type { AuditRowText } from './serialize';
+import type { StreamPosition } from '../audit/stream';
 import type { SinkBatch } from './port';
 import type { Db } from '../db';
 
@@ -13,35 +14,37 @@ export interface ReaderOptions {
 }
 
 /** The batch table is the cursor, so it can never pass rows that no batch describes. */
-export async function readCursor(tx: Db): Promise<{ xmin: bigint; seq: bigint }> {
+export async function readCursor(tx: Db): Promise<StreamPosition> {
 	const rows = (await tx.execute(sql`
-		SELECT cursor_xmin::text AS xmin, cursor_seq::text AS seq
+		SELECT cursor_xid::text AS xid, cursor_seq::text AS seq
 		FROM audit_batch
-		ORDER BY cursor_xmin DESC, cursor_seq DESC
+		ORDER BY audit_batch.cursor_xid DESC, audit_batch.cursor_seq DESC
 		LIMIT 1
-	`)) as unknown as { xmin: string; seq: string }[];
+	`)) as unknown as { xid: string; seq: string }[];
 
 	const head = rows[0];
-	return head ? { xmin: BigInt(head.xmin), seq: BigInt(head.seq) } : { xmin: 0n, seq: 0n };
+	return head ? { xid: BigInt(head.xid), seq: BigInt(head.seq) } : STREAM_START;
 }
 
-/** Waits for a full window or an aged row, as each batch is an undeletable object. */
+/**
+ * Waits for a full window or an aged row, as each batch is an undeletable object. Throws
+ * `ActivityIdsUnfit` when the stored ids do not fit this server.
+ */
 export async function buildBatch(tx: Db, options: ReaderOptions): Promise<SinkBatch | null> {
-	const [horizon, cursor] = await Promise.all([currentHorizon(tx), readCursor(tx)]);
+	const [horizon, cursor] = await Promise.all([openStream(tx), readCursor(tx)]);
 
-	const window = (await tx.execute(sql`
-		SELECT ${sql.raw(AUDIT_SELECT)},
-		       xmin::text::bigint AS xmin,
-		       (at < now() - make_interval(secs => ${options.maxAgeMs / 1000})) AS aged
-		FROM audit_event
-		WHERE xmin::text::bigint < ${horizon}
-		  AND (xmin::text::bigint, seq) > (${cursor.xmin}, ${cursor.seq})
-		-- Qualified: the projection aliases seq as text, and a bare name here
-		-- would sort by that output column ('1000' before '990') while the
-		-- keyset above compares the bigint, skipping rows for good.
-		ORDER BY xmin::text::bigint, audit_event.seq
-		LIMIT ${options.batchRows}
-	`)) as unknown as (AuditRowText & { xmin: string; aged: boolean })[];
+	const columns = sql`
+		${sql.raw(AUDIT_SELECT)},
+		x.xid::text AS xid,
+		(e.at < now() - make_interval(secs => ${options.maxAgeMs / 1000})) AS aged`;
+	const window = (await tx.execute(
+		selectEvents(columns, {
+			after: cursor,
+			upTo: { horizon },
+			erasures: true,
+			limit: options.batchRows
+		})
+	)) as unknown as (AuditRowText & { xid: string; aged: boolean })[];
 
 	if (window.length === 0) return null;
 
@@ -66,9 +69,9 @@ export async function buildBatch(tx: Db, options: ReaderOptions): Promise<SinkBa
 	const [inserted] = await tx
 		.insert(auditBatch)
 		.values({
-			prevCursorXmin: cursor.xmin,
+			prevCursorXid: cursor.xid,
 			prevCursorSeq: cursor.seq,
-			cursorXmin: BigInt(last.xmin),
+			cursorXid: BigInt(last.xid),
 			cursorSeq: BigInt(last.seq),
 			rowCount: rows.length,
 			minSeq,
@@ -86,7 +89,7 @@ export async function buildBatch(tx: Db, options: ReaderOptions): Promise<SinkBa
 			id: inserted!.id,
 			createdAt: inserted!.createdAt.toISOString(),
 			prevCursor: cursor,
-			cursor: { xmin: BigInt(last.xmin), seq: BigInt(last.seq) },
+			cursor: { xid: BigInt(last.xid), seq: BigInt(last.seq) },
 			rowCount: rows.length,
 			minSeq,
 			maxSeq,

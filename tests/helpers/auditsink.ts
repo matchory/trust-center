@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { InferInsertModel } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
-import { currentHorizon, recordEvent } from '../../src/lib/server/audit';
+import { recordEvent } from '../../src/lib/server/audit';
+import { streamHead } from '../../src/lib/server/audit/stream';
 import type { AuditSinkAdapter } from '../../src/lib/server/auditsink/port';
 import { SinkError } from '../../src/lib/server/auditsink/port';
 import { readCursor } from '../../src/lib/server/auditsink/reader';
@@ -17,9 +18,9 @@ export function batchRow(input: {
 	rowCount?: number;
 }): InferInsertModel<typeof auditBatch> {
 	return {
-		prevCursorXmin: input.prev[0],
+		prevCursorXid: input.prev[0],
 		prevCursorSeq: input.prev[1],
-		cursorXmin: input.cursor[0],
+		cursorXid: input.cursor[0],
 		cursorSeq: input.cursor[1],
 		rowCount: input.rowCount ?? 1,
 		minSeq: 1n,
@@ -37,16 +38,16 @@ export async function seedCursorAtHorizon(
 	db: Db,
 	{ batched = false }: { batched?: boolean } = {}
 ): Promise<void> {
-	const horizon = await currentHorizon(db);
+	const head = await streamHead(db);
 	const [maxSeq] = (await db.execute(
 		sql`SELECT coalesce(max(seq), 0)::text AS seq FROM audit_event`
 	)) as unknown as { seq: string }[];
 
 	await db.insert(auditBatch).values({
-		prevCursorXmin: 0n,
+		prevCursorXid: 0n,
 		prevCursorSeq: 0n,
-		cursorXmin: horizon,
-		cursorSeq: BigInt(maxSeq!.seq),
+		cursorXid: head.xid,
+		cursorSeq: head.seq,
 		rowCount: 0,
 		minSeq: 0n,
 		maxSeq: batched ? BigInt(maxSeq!.seq) : 0n,
@@ -61,11 +62,11 @@ export async function insertBatch(
 	input: { rowCount?: number } = {}
 ): Promise<{ id: string }> {
 	const head = await readCursor(db);
-	const next: [bigint, bigint] = [head.xmin, head.seq + 1n];
+	const next: [bigint, bigint] = [head.xid, head.seq + 1n];
 
 	const [row] = await db
 		.insert(auditBatch)
-		.values(batchRow({ prev: [head.xmin, head.seq], cursor: next, rowCount: input.rowCount }))
+		.values(batchRow({ prev: [head.xid, head.seq], cursor: next, rowCount: input.rowCount }))
 		.returning({ id: auditBatch.id });
 
 	return { id: row!.id };

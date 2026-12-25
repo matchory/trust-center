@@ -75,6 +75,8 @@ Append-only, enforced by Postgres triggers (the end of `drizzle/0000_baseline.sq
 
 `recordEvent()` has no update or delete counterpart. `AuditActor` is a discriminated union so a `staff` actor's id is always a `staff_user.id` and never a raw OIDC `sub`. Action names are permanent once written — `translationAction()` and `resolveMetaAction()` in `src/lib/server/admin/actions.ts` own the naming convention. Reads are keyset-paginated on `seq`, never OFFSET.
 
+**One stream for every reader** (`src/lib/server/audit/stream.ts`): the audit sink, the webhook fan-out and the activity feed read `audit_event_xid` in the order `(xid, seq)`, below the oldest running transaction, through `openStream` and `selectEvents`. Never order or page a reader by `audit_event.seq` or by the row's `xmin`: a lower `seq` can commit later, and an erasure changes the `xmin`. An erasure adds a second entry for each row it clears (`erasure`), written by a trigger; only the sink reads those, because its copies must be corrected. A stored id never changes, as the sink's batches are ranges of them. After a restore into a server that has counted less far, `openStream` throws `ActivityIdsUnfit`, the insert trigger stores id 0 so that the state lasts, and `tools/rebuild-activity-ids.js` raises `xid_offset` so that new ids follow the old. A new reader starts at `streamHead`, calls `assertActivityIdsFit` on the long-lived handle (it counts the log once per handle, and every transaction is a new handle) and catches `ActivityIdsUnfit`. A new table that stores a cursor goes into `NEWEST` in `tools/activity-ids.js`.
+
 ### Sessions and cookies
 
 Two independent identities on `event.locals`:
