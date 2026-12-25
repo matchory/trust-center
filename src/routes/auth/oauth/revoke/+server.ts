@@ -1,4 +1,5 @@
 import { getDb } from '#lib/server/db/instance.ts';
+import { faultFields } from '#lib/server/fault.ts';
 import { clientIp } from '#lib/server/http/client-ip.ts';
 import { OAuthError } from '#lib/server/oauth/errors.ts';
 import {
@@ -66,7 +67,7 @@ export const POST: RequestHandler = async (event) => {
 				level: 'error',
 				scope: 'oauth',
 				route: '/auth/oauth/revoke',
-				message: cause instanceof Error ? cause.message : String(cause)
+				...faultFields(cause)
 			})
 		);
 		return new Response(null, { status: 503, headers: { ...NO_STORE, 'retry-after': '5' } });
