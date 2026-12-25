@@ -271,3 +271,10 @@ it('records only the languages whose text differs, and nothing where none does',
 		(await textEvents()).map((event) => (event.meta as { locales: string[] }).locales)
 	).toEqual(expect.arrayContaining([['de', 'en'], ['en']]));
 });
+
+it('a name no address can be made from is refused beside the names, with what was typed', async () => {
+	expect(await create({ de: '!!!' })).toMatchObject({
+		status: 400,
+		data: { field: 'slug', values: { 'name.de': '!!!' } }
+	});
+});
