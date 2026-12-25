@@ -486,7 +486,7 @@ after its interval if that is shorter, and then on its interval.
 | `requests:sweep` | 15m | Deletes access requests whose verification link expired unused, with the address, IP address and user agent their submission recorded. |
 | `grants:remind` | 6h | Mails a requester once shortly before their access expires, unless there is nothing for them to download; nudges once before an outstanding agreement's deadline; and closes approvals whose agreement was not accepted by its deadline. One accepted in time starts, even if that is noticed later. An approval whose documents ask for no agreement, or for none that can be accepted right now, is not closed: it starts if its documents can be downloaded, and the requester is mailed; its deadline moves on otherwise. |
 | `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, once it has expired, and when the review of a certificate, document, control or subprocessor is due (see "Content that expires or needs a review" below). |
-| `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, and deletes agents' clients that were asked about but never connected. |
+| `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, with the IP address and user agent the audit log recorded for them, and deletes agents' clients that were asked about but never connected. |
 | `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
@@ -585,6 +585,12 @@ either do not log query strings for `/*/subscribe/*`, or hold those logs to the
 same retention and access rules as the database. A queued mail, link included,
 stays in `outbound_email` until it has been sent or has failed and is
 `MAIL_RETENTION_DAYS` old.
+
+**Unsubscribing leaves nothing about the person in the audit log.** It deletes
+the subscription with its address, and clears the IP address and user agent from
+every event the subscription recorded. The events stay, naming only the random id
+of the subscription that is gone. With the audit log sink on, copies already
+shipped keep both ([§13](#13-audit-log-sink)).
 
 ## 7b. Access governance
 
@@ -1222,15 +1228,18 @@ nobody can until the retention period expires. See
 - Their place in the queue: a request nobody has decided is closed. No mail is
   sent, the log records `access_request.closed`, and the insights count it as
   neither approved nor denied.
+- Their subscription to update notifications, if that address has one, and the IP
+  address and user agent on its audit events.
 - Every active session they hold, and every sign-in link not yet used.
 
 **What it deliberately keeps**
 
 - **The audit events themselves.** They are pseudonymized, not deleted: the
   record that a document was downloaded at a particular moment survives, without
-  the record of who downloaded it. This is the only operation anywhere in this
-  product that modifies `audit_event`, and it is column-scoped to those three
-  identifiers — a database trigger refuses every DELETE regardless.
+  the record of who downloaded it. Only an erasure modifies `audit_event`: this
+  purge, the end of a subscription, and the sweep of requests nobody confirmed.
+  All are column-scoped to those three identifiers — a database trigger refuses
+  every other change, and every DELETE.
 - **The `requester` row itself**, blanked. Their grants and requests reference
   it, and dropping the row would take that history with it.
 - **Their grants and requests**, which continue to show what was asked for and
@@ -1827,7 +1836,7 @@ shipped, from either sink:
   shipped. Object keys are dated, not ordered, and PROCID is not either.
 - **Nulls alone do not indicate an erasure.** Most audit events have no IP
   address to begin with — anything a background job or the system itself did.
-  Only a *differing pair* under one `id` shows that a purge happened.
+  Only a *differing pair* under one `id` shows that something was erased.
 - **A duplicate is not evidence of an erasure.** It has several other causes,
   listed above.
 
@@ -2037,7 +2046,8 @@ count. Above them, coverage: the log's head, what the batches cover, and how man
 recorded events are above the last batched sequence — with no batch cut, it says
 the whole log is outstanding rather than counting it.
 
-A digest mismatch is **expected** after an erasure request and is not an alarm:
+A digest mismatch is **expected** after an erasure — a purge, an unsubscribe, or
+the sweep of an unconfirmed request or subscription — and is not an alarm:
 the batch was rebuilt without the erased rows, so its bytes no longer match the
 digest recorded when it was cut.
 

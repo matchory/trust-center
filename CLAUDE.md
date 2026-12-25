@@ -71,7 +71,7 @@ This is the single most cross-cutting concern; touching it means reading `src/ho
 
 ### Audit log
 
-Append-only, enforced by Postgres triggers (the end of `drizzle/0000_baseline.sql`), not by convention: DELETE and TRUNCATE are blocked, and UPDATE may only _clear_ `ip`, `ua`, and `actor_id` — the requester-erasure path. This rests on a companion invariant: **requester personal data appears in `audit_event` only in those three columns**, never in `meta` and never in `subject_id`. Keep it that way when adding events.
+Append-only, enforced by Postgres triggers (the end of `drizzle/0000_baseline.sql`), not by convention: DELETE and TRUNCATE are blocked, and UPDATE may only _clear_ `ip`, `ua`, and `actor_id` — the erasure path: a requester's purge, the sweep of unconfirmed requests, and the end of a subscription (unsubscribing, its sweep or the purge of the same address), which clears `ip` and `ua`. This rests on a companion invariant: **personal data of a requester or subscriber appears in `audit_event` only in those three columns**, never in `meta` and never in `subject_id`. Keep it that way when adding events.
 
 `recordEvent()` has no update or delete counterpart. `AuditActor` is a discriminated union so a `staff` actor's id is always a `staff_user.id` and never a raw OIDC `sub`. Action names are permanent once written — `translationAction()` and `resolveMetaAction()` in `src/lib/server/admin/actions.ts` own the naming convention. Reads are keyset-paginated on `seq`, never OFFSET.
 

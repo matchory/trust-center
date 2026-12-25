@@ -76,7 +76,7 @@ export const actions: Actions = {
 		const found = await subscriptionByManageToken(getDb(), String(form.get('token') ?? ''));
 		if (!found) redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));
 
-		await unsubscribe(getDb(), found.id, requestOrigin(event));
+		await unsubscribe(getDb(), found.id);
 
 		// A redirect: the `load` that runs after an action would 404 on the deleted row.
 		redirect(303, localizePath('/subscribe/manage?gone=1', event.locals.locale));

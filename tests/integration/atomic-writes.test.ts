@@ -356,7 +356,7 @@ describe('two of the same write at once', () => {
 			origin: {}
 		});
 
-		await Promise.all([unsubscribe(db, subscriptionId, {}), unsubscribe(db, subscriptionId, {})]);
+		await Promise.all([unsubscribe(db, subscriptionId), unsubscribe(db, subscriptionId)]);
 
 		expect(await events(subscriptionId, 'subscription.unsubscribed')).toHaveLength(1);
 	});
