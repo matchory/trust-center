@@ -78,6 +78,13 @@
       "when": 1798188822659,
       "tag": "0010_event_stream",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798201097714,
+      "tag": "0011_clearable_subject",
+      "breakpoints": true
     }
   ]
 }
