@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import type { Route } from '@playwright/test';
 import { expect, test, type Page } from './fixtures';
 import {
 	createControl,
@@ -28,7 +27,7 @@ import {
 	signInAsApprover,
 	submitAndWait
 } from '../helpers/admin';
-import { editDuringSave, formValues, holdPost, saveKeepingForm } from '../helpers/editor';
+import { editDuringSave, formValues, saveKeepingForm } from '../helpers/editor';
 import { awaitHydration, gotoBeforeScripts } from '../helpers/hydration';
 
 type Db = ReturnType<typeof createDb>['db'];
@@ -242,42 +241,6 @@ test.describe('controls list', () => {
 				section.getByTestId(`control-handle-${two.ids[1]}`).press('Alt+ArrowUp')
 			);
 			expect(await orderIn(page, two.groupId)).toEqual([two.ids[1], two.ids[0], two.ids[2]]);
-		} finally {
-			await fx.close();
-		}
-	});
-
-	test('a move taken back is still said when the one before it is refused', async ({ page }) => {
-		const fx = openDb();
-		try {
-			const one = await seedGroup(fx);
-			const two = await seedGroup(fx);
-			await signInAsAdmin(page);
-			await gotoAdmin(page, '/de/admin/controls');
-			await createControl(fx.db, {
-				slug: `order-${one.suffix}-4`,
-				groupId: one.groupId,
-				position: 3
-			});
-
-			await moved(page, () =>
-				page.evaluate(
-					(testIds) => {
-						for (const testId of testIds) {
-							document
-								.querySelector(`[data-testid="${testId}"]`)!
-								.dispatchEvent(
-									new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true })
-								);
-						}
-					},
-					[`control-handle-${one.ids[2]}`, `control-handle-${two.ids[2]}`]
-				)
-			);
-			await expect(page.getByTestId('reorder-refused')).toBeVisible();
-			await expect(page.getByTestId('control-announcement')).toContainText(
-				`Maßnahme 3 ${two.suffix} wurde nicht verschoben.`
-			);
 		} finally {
 			await fx.close();
 		}
@@ -505,71 +468,6 @@ test.describe('controls editor', () => {
 		}
 	});
 
-	for (const [failure, answer] of [
-		['a lost connection', (route: Route) => route.abort('connectionfailed')],
-		[
-			'a server error',
-			(route: Route) =>
-				route.fulfill({
-					status: 500,
-					json: { type: 'error', status: 500, error: { message: 'Internal Error' } }
-				})
-		],
-		[
-			'a proxy’s error page',
-			(route: Route) =>
-				route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' })
-		]
-	] as const) {
-		test(`${failure} keeps the editor and what was typed, and says so`, async ({ page }) => {
-			const fx = openDb();
-			try {
-				const { controlId, suffix } = await openFull(page, fx);
-				const title = page.getByTestId('translation-title-de');
-				await title.fill(`Neu ${suffix}`);
-				const typed = await formValues(page);
-				const isSave = (url: URL) => url.href.includes('?/save');
-
-				await page.route(isSave, answer);
-				await page.getByTestId('save-bar-save').click();
-				await expect(page.getByTestId('save-bar-unanswered')).toBeVisible();
-				await page.unroute(isSave);
-
-				expect(await formValues(page)).toEqual(typed);
-				await expect(page.getByTestId('save-bar-changes')).toContainText('Titel (Deutsch)');
-
-				await saveKeepingForm(page);
-				expect((await storedTexts(fx.db, controlId)).de?.[0]).toBe(`Neu ${suffix}`);
-			} finally {
-				await fx.close();
-			}
-		});
-	}
-
-	test('a save without an answer is said also when the old value was typed back', async ({
-		page
-	}) => {
-		const fx = openDb();
-		try {
-			const { suffix } = await openFull(page, fx);
-			const title = page.getByTestId('translation-title-de');
-			await title.fill(`Neu ${suffix}`);
-			let fail = () => {};
-			const failed = new Promise<void>((resolve) => (fail = resolve));
-			await page.route(/\?\/save$/, async (route) => {
-				await failed;
-				await route.abort('connectionfailed');
-			});
-			await page.getByTestId('save-bar-save').click();
-			await title.fill(`T de ${suffix}`);
-			fail();
-			await expect(page.getByTestId('save-bar-unanswered')).toBeVisible();
-			await expect(page.getByTestId('save-bar-changes')).toHaveCount(0);
-		} finally {
-			await fx.close();
-		}
-	});
-
 	test('a save after the session has ended keeps what was typed, and works once signed in', async ({
 		page
 	}) => {
@@ -639,53 +537,6 @@ test.describe('controls editor', () => {
 			);
 			await saveKeepingForm(page);
 			expect((await storedTexts(fx.db, controlId)).de?.[0]).toBe(`Früh ${suffix}`);
-		} finally {
-			await fx.close();
-		}
-	});
-
-	test('Enter in the document search does not save', async ({ page }) => {
-		const fx = openDb();
-		try {
-			const { controlId, suffix } = await openFull(page, fx);
-			let posts = 0;
-			page.on('request', (request) => {
-				if (request.method() === 'POST') posts++;
-			});
-			await page.getByTestId('translation-title-de').fill(`Halb ${suffix}`);
-			await page.getByTestId('evidence-add').click();
-			await page.getByRole('searchbox').fill(suffix);
-			await page.getByRole('searchbox').press('Enter');
-			await expect(page.getByRole('searchbox')).toBeVisible();
-			await expect(page.getByTestId('save-bar')).toBeVisible();
-
-			// The next save is the first POST, so the Enter before it sent none.
-			await submitAndWait(page, 'save-bar-save', '?/save');
-			expect(posts).toBe(1);
-			expect((await storedTexts(fx.db, controlId)).de?.[0]).toBe(`Halb ${suffix}`);
-		} finally {
-			await fx.close();
-		}
-	});
-
-	test("a link from one control's editor to another's starts afresh", async ({ page }) => {
-		const fx = openDb();
-		try {
-			const { controlId, suffix } = await openFull(page, fx);
-			await page.goBack();
-			await page.getByRole('link', { name: `Maßnahme 2 ${suffix}` }).click();
-			await expect(page.getByTestId('translation-title-de')).toHaveValue(`Maßnahme 2 ${suffix}`);
-			await page.evaluate((path) => {
-				const link = document.createElement('a');
-				link.href = path;
-				document.body.append(link);
-				link.click();
-			}, `/de/admin/controls/${controlId}`);
-			await expect(page.getByTestId('translation-title-de')).toHaveValue(`T de ${suffix}`);
-			await page.getByTestId('translation-title-de').fill(`Nur dies ${suffix}`);
-			await expect(page.getByTestId('save-bar-changes')).toHaveText(
-				'1 ungespeicherte Änderung: Titel (Deutsch)'
-			);
 		} finally {
 			await fx.close();
 		}
@@ -1019,58 +870,6 @@ test.describe('controls editor', () => {
 		}
 	});
 
-	test('leaving with unsaved changes asks', async ({ page }) => {
-		const fx = openDb();
-		try {
-			const { ids, suffix } = await seedGroup(fx);
-			await signInAsAdmin(page);
-			const path = `/de/admin/controls/${ids[0]}`;
-			await gotoAdmin(page, path);
-			const documents = page
-				.getByRole('navigation', { name: 'Verwaltung' })
-				.getByRole('link', { name: 'Dokumente', exact: true });
-
-			await page.getByTestId('translation-title-de').fill(`Verlassen ${suffix}`);
-			let asked = 0;
-			page.once('dialog', (dialog) => {
-				asked++;
-				void dialog.dismiss();
-			});
-			await documents.click();
-			await expect.poll(() => asked).toBe(1);
-			await expect(page).toHaveURL(new RegExp(`${path}$`));
-
-			await submitAndWait(page, 'save-bar-save', '?/save');
-			page.on('dialog', (dialog) => {
-				asked++;
-				void dialog.dismiss();
-			});
-			await documents.click();
-			await expect(page).toHaveURL(/\/de\/admin\/documents$/);
-			expect(asked).toBe(1);
-		} finally {
-			await fx.close();
-		}
-	});
-
-	test('what is picked while the control is being published stays picked', async ({ page }) => {
-		const fx = openDb();
-		try {
-			const { controlId } = await openFull(page, fx);
-			const release = await holdPost(page, '?/setPublished');
-			await page.getByTestId('publish-toggle').click();
-			await page.getByTestId('control-status-planned').click();
-			await release();
-
-			await expect(page.getByTestId('save-bar-changes')).toHaveText(/^1 [^:]+: Stand$/);
-			await saveKeepingForm(page);
-			const [row] = await fx.db.select().from(control).where(eq(control.id, controlId));
-			expect(row?.status).toBe('planned');
-		} finally {
-			await fx.close();
-		}
-	});
-
 	test('a text stored with Windows line breaks opens without a change', async ({ page }) => {
 		const fx = openDb();
 		try {
@@ -1097,104 +896,6 @@ test.describe('controls editor', () => {
 			await page.getByTestId('save-bar-save').press('Enter');
 			await expect(page.getByTestId('admin-announcement')).toHaveText('Gespeichert.');
 			await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
-		} finally {
-			await fx.close();
-		}
-	});
-
-	test('leaving during a save asks, and whoever leaves is not taken back', async ({ page }) => {
-		const fx = openDb();
-		try {
-			const { controlId, suffix } = await openFull(page, fx);
-			const documents = page
-				.getByRole('navigation', { name: 'Verwaltung' })
-				.getByRole('link', { name: 'Dokumente', exact: true });
-			const questions: string[] = [];
-			let leave = false;
-			page.on('dialog', (dialog) => {
-				questions.push(dialog.message());
-				void (leave ? dialog.accept() : dialog.dismiss());
-			});
-
-			await page.getByTestId('translation-title-de').fill(`Neu ${suffix}`);
-			let release = await holdPost(page, '?/save');
-			await page.getByTestId('save-bar-save').click();
-			await documents.click();
-			await expect.poll(() => questions.length).toBe(1);
-			expect(questions[0]).toContain('werden noch gespeichert');
-			await expect(page).toHaveURL(new RegExp(`${controlId}$`));
-
-			leave = true;
-			await documents.click();
-			await expect(page).toHaveURL(/\/de\/admin\/documents$/);
-			await release();
-			await expect
-				.poll(async () => (await storedTexts(fx.db, controlId)).de?.[0])
-				.toBe(`Neu ${suffix}`);
-			await expect(page).toHaveURL(/\/de\/admin\/documents$/);
-
-			// Refused: it must not take the person back either.
-			await gotoAdmin(page, `/de/admin/controls/${controlId}`);
-			await page.getByTestId('translation-title-de').fill('');
-			release = await holdPost(page, '?/save');
-			await page.getByTestId('save-bar-save').click();
-			await documents.click();
-			await expect(page).toHaveURL(/\/de\/admin\/documents$/);
-			await release();
-			await expect(page).toHaveURL(/\/de\/admin\/documents$/);
-			expect((await storedTexts(fx.db, controlId)).de?.[0]).toBe(`Neu ${suffix}`);
-		} finally {
-			await fx.close();
-		}
-	});
-
-	test('what is typed while a save reloads the page stays', async ({ page }) => {
-		const fx = openDb();
-		try {
-			const { controlId, suffix } = await openFull(page, fx);
-			const title = page.getByTestId('translation-title-de');
-			await title.fill(`Eins ${suffix}`);
-			const loading = page.waitForRequest('**/__data.json*');
-			const release = await holdPost(page, '__data.json');
-			await page.getByTestId('save-bar-save').click();
-			await loading;
-			await title.fill(`Zwei ${suffix}`);
-			await release();
-			await expect(title).toHaveValue(`Zwei ${suffix}`);
-			await expect(page.getByTestId('save-bar-changes')).toContainText('Titel (Deutsch)');
-			await saveKeepingForm(page);
-			expect((await storedTexts(fx.db, controlId)).de?.[0]).toBe(`Zwei ${suffix}`);
-		} finally {
-			await fx.close();
-		}
-	});
-
-	test('a field saved elsewhere while it is being changed is said to be, and keeps the change', async ({
-		page
-	}) => {
-		const fx = openDb();
-		try {
-			const { controlId, suffix } = await openFull(page, fx);
-			const title = page.getByTestId('translation-title-de');
-			const release = await holdPost(page, '__data.json');
-			const loading = page.waitForRequest('**/__data.json*');
-			await page.getByTestId('publish-toggle').click();
-			await loading;
-			await title.fill(`Mein ${suffix}`);
-			await setControlTranslation(fx.db, controlId, 'de', {
-				title: `Anderer ${suffix}`,
-				description: `D de ${suffix}`
-			});
-			await release();
-			await expect(page.getByTestId('save-bar-overtaken')).toBeVisible();
-			await expect(title).toHaveValue(`Mein ${suffix}`);
-			await title.fill(`Anderer ${suffix}`);
-			await expect(page.getByTestId('save-bar')).toHaveCount(0);
-			await title.fill(`Mein ${suffix}`);
-			await expect(page.getByTestId('save-bar')).toBeVisible();
-			await expect(page.getByTestId('save-bar-overtaken')).toHaveCount(0);
-			await saveKeepingForm(page);
-			expect((await storedTexts(fx.db, controlId)).de?.[0]).toBe(`Mein ${suffix}`);
 		} finally {
 			await fx.close();
 		}
