@@ -44,7 +44,7 @@
 	let offersRequest = $derived(!requesterEmail && !inRequestFlow && hasGatedDocuments);
 
 	let entries = $derived([
-		{ key: 'overview', path: '/', label: m.nav_overview() },
+		{ key: 'overview', path: '/' as const, label: m.nav_overview() },
 		...presentPortalSections(sections).map((section) => ({
 			key: section.key,
 			path: section.path,

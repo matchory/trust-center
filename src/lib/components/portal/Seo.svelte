@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
-	import { localizePath, stripLocale } from '#lib/i18n/locale.ts';
+	import { localizeAnyPath, stripLocale } from '#lib/i18n/locale.ts';
 	import { documentTitle } from '#lib/document-title.ts';
 
 	let {
@@ -26,7 +26,7 @@
 
 	// The configured origin: behind a TLS proxy `page.url.origin` has the wrong scheme.
 	let basePath = $derived(stripLocale(page.url.pathname, COMPILED_LOCALES).path);
-	let canonical = $derived(`${baseUrl}${localizePath(basePath, locale)}`);
+	let canonical = $derived(`${baseUrl}${localizeAnyPath(basePath, locale)}`);
 </script>
 
 <svelte:head>
@@ -43,14 +43,14 @@
 		<link
 			rel="alternate"
 			hreflang={alternate}
-			href="{baseUrl}{localizePath(basePath, alternate)}"
+			href="{baseUrl}{localizeAnyPath(basePath, alternate)}"
 		/>
 	{/each}
 	{#if !noindex}
 		<link
 			rel="alternate"
 			hreflang="x-default"
-			href="{baseUrl}{localizePath(basePath, defaultLocale)}"
+			href="{baseUrl}{localizeAnyPath(basePath, defaultLocale)}"
 		/>
 	{/if}
 

@@ -28,7 +28,8 @@ declare global {
 		}
 		interface PageData {
 			/** An array is a trail that ends with the page itself; each `path` is locale-free. */
-			breadcrumb?: string | readonly { label: string; path?: string }[];
+			breadcrumb?:
+				string | readonly { label: string; path?: import('#lib/page-path.ts').AppPath }[];
 		}
 	}
 }

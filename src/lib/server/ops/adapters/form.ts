@@ -1,5 +1,6 @@
 import { error, fail, redirect, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
 import { localizePath } from '#lib/i18n/locale.ts';
+import type { AppPath, ListPath, PagePath } from '#lib/page-path.ts';
 import type { z } from 'zod';
 import { typedValues, type AdminActionFailure } from '../../admin/actions';
 import { getDb } from '../../db/instance';
@@ -233,18 +234,18 @@ export function saveAction<R extends object = object>(opts: SaveActionOptions<R>
 	};
 }
 
-const toPath = (path: string, event: AdminEvent) =>
+const toPath = (path: AppPath, event: AdminEvent) =>
 	redirect(303, localizePath(path, event.locals.locale));
 
 /** For a delete: one already gone ends where a delete does. */
-export const landOn = (path: string) =>
+export const landOn = (path: PagePath) =>
 	({
 		onSuccess: (_result, event) => toPath(path, event),
 		onNotFound: (event) => toPath(path, event)
 	}) satisfies Partial<FormActionOptions>;
 
 export const openCreated =
-	(path: string): NonNullable<FormActionOptions['onSuccess']> =>
+	(path: ListPath): NonNullable<FormActionOptions['onSuccess']> =>
 	(result, event) =>
 		toPath(`${path}/${(result as { id: string }).id}`, event);
 

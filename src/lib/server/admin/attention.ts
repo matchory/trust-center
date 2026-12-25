@@ -1,3 +1,4 @@
+import type { PagePath } from '../../page-path';
 import type { BlockedAgreement } from '../access/blocked';
 import type { ExpiringGrant } from '../access/expiry';
 import type { ExpiringItem } from '../content/expiry';
@@ -13,21 +14,21 @@ export type AttentionItem =
 			severity: 'danger';
 			names: Record<string, string>;
 			slug: string;
-			href: string;
+			href: PagePath;
 	  }
-	| { kind: 'events-stopped'; severity: 'danger'; href: string }
-	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: string }
+	| { kind: 'events-stopped'; severity: 'danger'; href: PagePath }
+	| { kind: 'audit-sink-backlog'; severity: 'danger'; oldestAt: Date; href: PagePath }
 	| { kind: 'job-failing'; severity: 'danger'; job: string; since: Date; href: null }
-	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: string }
-	| { kind: 'content'; severity: AttentionSeverity; count: number; href: string }
-	| { kind: 'mail-undelivered'; severity: 'danger'; count: number; href: string }
+	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: PagePath }
+	| { kind: 'content'; severity: AttentionSeverity; count: number; href: PagePath }
+	| { kind: 'mail-undelivered'; severity: 'danger'; count: number; href: PagePath }
 	| { kind: 'mail-off'; severity: 'warn'; href: null }
 	| {
 			kind: 'agent-pending';
 			severity: 'warn';
 			clientHost: string;
 			description: string;
-			href: string;
+			href: PagePath;
 	  };
 
 export interface AttentionContext {

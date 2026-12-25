@@ -2,6 +2,7 @@ import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { formatDay } from '../../format';
 import { localizePath } from '../../i18n/locale';
+import type { AppPath } from '../../page-path';
 import { linkLifetime } from '../../portal/lifetime';
 import type { MailAttachment } from './index';
 
@@ -112,7 +113,7 @@ function renderBody(
 		Number(payload.linkTtlMinutes ?? context.linkTtlMinutes),
 		options.locale
 	);
-	const portalPath = (path: string) => `${context.baseUrl}${localizePath(path, locale)}`;
+	const portalPath = (path: AppPath) => `${context.baseUrl}${localizePath(path, locale)}`;
 
 	switch (id) {
 		case 'verify_request':

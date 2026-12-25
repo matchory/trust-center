@@ -28,7 +28,7 @@ import {
 	validateRequesterSession
 } from '#lib/server/identity/requester.ts';
 import { COMPILED_LOCALES } from '#lib/i18n/compiled.ts';
-import { classifyPath, localizePath, resolveLocale } from '#lib/i18n/locale.ts';
+import { classifyPath, localizeAnyPath, localizePath, resolveLocale } from '#lib/i18n/locale.ts';
 import { assertIsLocale, overwriteServerAsyncLocalStorage } from '#lib/paraglide/runtime.js';
 import type { RoutePrefix } from '#lib/route-prefix.ts';
 import { isAdminRoute, parseTheme, THEME_COOKIE, themeAttribute } from '#lib/theme.ts';
@@ -119,7 +119,7 @@ function isStaffRoute(routeId: RouteId | null): boolean {
 function signInPath({ url, locals }: Parameters<Handle>[0]['event']): string {
 	// Sign-in returns only to a path with a locale.
 	const path =
-		locals.pathLocale === null ? localizePath(url.pathname, locals.locale) : url.pathname;
+		locals.pathLocale === null ? localizeAnyPath(url.pathname, locals.locale) : url.pathname;
 	return `/auth/sso/login?returnTo=${encodeURIComponent(path + url.search)}`;
 }
 

@@ -25,8 +25,8 @@ import ScrollText from '@lucide/svelte/icons/scroll-text';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import Tags from '@lucide/svelte/icons/tags';
 import UsersRound from '@lucide/svelte/icons/users-round';
-import type { RouteId } from '$app/types';
 import type { LucideIcon } from '@lucide/svelte';
+import type { PagePath } from '#lib/page-path.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { StaffRole } from '#lib/server/auth/roles.ts';
 
@@ -39,10 +39,8 @@ export const SECTION_GROUPS: readonly { key: SectionGroup; label: () => string }
 	{ key: 'settings', label: () => m.admin_nav_group_settings() }
 ];
 
-type PathIn<Id> = Id extends `/(admin)${infer Path}` ? Path : never;
-
 export interface AdminSection {
-	path: PathIn<RouteId>;
+	path: PagePath;
 	label: () => string;
 	role?: StaffRole;
 	contributor?: true;
