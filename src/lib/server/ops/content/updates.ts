@@ -41,7 +41,7 @@ import {
 	isReadable,
 	keepsAll,
 	lockCurrent,
-	named,
+	labelled,
 	quoted,
 	namesFromInput,
 	namesOf,
@@ -308,7 +308,7 @@ export const updateUpdateOp = defineOperation({
 			links,
 			subprocessorNames: Object.fromEntries(names.map((item) => [item.id, item.name])),
 			readable: isReadable(titles),
-			label: named(titles, ctx.locale, row.slug)
+			label: labelled(titles, row.slug)
 		};
 	},
 	// A future date publishes by itself later, and a new kind on a dated post can mail new subscribers.
@@ -338,7 +338,7 @@ export const updateUpdateOp = defineOperation({
 			current?.publishedAt != null && changesOf(comparable(input), current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
-		const label = current?.label ?? input.slug;
+		const label = current?.label(locale) ?? input.slug;
 		const item = m.pending_item_update({ label }, { locale });
 		const kind = KIND_WORD[input.kind]({}, { locale });
 		const announced = (change: string) =>
@@ -438,7 +438,7 @@ const TEXTS = translated({
 	subjectType: 'update_post',
 	output: updateAdmin,
 	published: (_ctx, row) => row.publishedAt !== null,
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await titlesOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_update_dated,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
 	touch: (db, id) => updateUpdate(db, id, {}),
@@ -453,7 +453,8 @@ export const setUpdateTranslations = setTranslationsOperation({
 	review: 'updates',
 	firstText: {
 		shows: (row) => row.publishedAt !== null,
-		sentence: ({ row, label, now }, words, locale) => {
+		sentence: ({ row, now, ...current }, words, locale) => {
+			const label = current.label(locale);
 			const publishedAt = row.publishedAt!;
 			const kind = KIND_WORD[row.kind as UpdateKind]({}, { locale });
 			return publishedAt > now
@@ -498,7 +499,7 @@ export const deleteUpdateOp = defineOperation({
 		return {
 			...row,
 			scheduled: row.publishedAt !== null && row.publishedAt > ctx.now,
-			label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug)
+			label: labelled(await titlesOf(ctx.db, input.id), row.slug)
 		};
 	},
 	agent: (_input, current) => (current?.publishedAt ? 'confirm' : 'allowed'),
@@ -507,7 +508,10 @@ export const deleteUpdateOp = defineOperation({
 			{
 				item: (current?.scheduled
 					? m.pending_item_update_scheduled
-					: m.pending_item_update_published)({ label: current?.label ?? input.id }, { locale })
+					: m.pending_item_update_published)(
+					{ label: current?.label(locale) ?? input.id },
+					{ locale }
+				)
 			},
 			{ locale }
 		),

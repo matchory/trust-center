@@ -38,7 +38,7 @@ import {
 	keysOf,
 	orNoText,
 	lockCurrent,
-	named,
+	labelled,
 	namedRows,
 	namesFromInput,
 	namesOf,
@@ -316,7 +316,7 @@ export const updatePostureOp = defineOperation({
 		return {
 			...row,
 			readable: isReadable(labels),
-			label: named(labels, ctx.locale, row.slug),
+			label: labelled(labels, row.slug),
 			publishedOthers: shownOf(order).filter((id) => id !== input.id).length
 		};
 	},
@@ -334,7 +334,7 @@ export const updatePostureOp = defineOperation({
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
-		const label = current?.label ?? input.slug;
+		const label = current?.label(locale) ?? input.slug;
 		if (!current || input.published !== current.published) {
 			const item = m.pending_item_posture({ label }, { locale });
 			return input.published
@@ -346,7 +346,7 @@ export const updatePostureOp = defineOperation({
 				: m.pending_posture_withdraw({ item }, { locale });
 		}
 		return reviewedChange(
-			m.pending_item_posture_published({ label: current.label }, { locale }),
+			m.pending_item_posture_published({ label: current.label(locale) }, { locale }),
 			changesOf(input, current, REVIEWED, ['linkDocumentId'], locale, VALUE_WORDS),
 			locale
 		);
@@ -395,7 +395,7 @@ const TEXTS = translated({
 	subjectType: 'posture_statement',
 	output: postureAdmin,
 	published: (_ctx, row) => row.published,
-	label: async (ctx, row) => named(await labelsOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await labelsOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_posture_published,
 	auditName: async (db, id) => auditName(await labelsOf(db, id)),
 	touch: (db, id) => updatePosture(db, id, {}),
@@ -432,14 +432,14 @@ export const deletePostureOp = defineOperation({
 			.from(postureStatement)
 			.where(eq(postureStatement.id, input.id));
 		if (!row) return null;
-		return { ...row, label: named(await labelsOf(ctx.db, input.id), ctx.locale, row.slug) };
+		return { ...row, label: labelled(await labelsOf(ctx.db, input.id), row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (_input, current, locale) =>
 		m.pending_delete(
 			{
 				item: m.pending_item_posture_published(
-					{ label: current?.label ?? m.pending_gone({}, { locale }) },
+					{ label: current?.label(locale) ?? m.pending_gone({}, { locale }) },
 					{ locale }
 				)
 			},
@@ -545,8 +545,7 @@ export const reorderPostureOp = defineOperation({
 				ctx.db,
 				postureStatementTranslation.statementId,
 				postureStatementTranslation.label,
-				rows,
-				ctx.locale
+				rows
 			),
 			readable: await readableStatements(ctx.db)
 		};

@@ -31,6 +31,7 @@ import {
 	isReadable,
 	keepsAll,
 	keysOf,
+	type Label,
 	namesOf,
 	orNoText,
 	movesPublished,
@@ -103,6 +104,12 @@ const TRANSLATED = {
 	owner: certificationTranslation.certificationId,
 	required: ['scope']
 } as const;
+
+/** The same in every language. */
+const labelOf =
+	(row: { framework: string; slug: string }): Label =>
+	() =>
+		quoted(row.framework, row.slug);
 
 const updateInput = z.object({
 	id: z.string().uuid(),
@@ -254,7 +261,7 @@ export const updateCertificationOp = defineOperation({
 							input.id
 						)
 					),
-					label: quoted(row.framework, row.slug)
+					label: labelOf(row)
 				}
 			: null;
 	},
@@ -271,12 +278,15 @@ export const updateCertificationOp = defineOperation({
 	describe: (input, current, locale) => {
 		if (current && input.published === current.published) {
 			return reviewedChange(
-				m.pending_item_certification_published({ label: current.label }, { locale }),
+				m.pending_item_certification_published({ label: current.label(locale) }, { locale }),
 				changesOf(input, current, DESCRIBED, ['certificateDocumentId', 'ownerStaffId'], locale),
 				locale
 			);
 		}
-		const item = m.pending_item_certification({ label: current?.label ?? input.slug }, { locale });
+		const item = m.pending_item_certification(
+			{ label: current?.label(locale) ?? input.slug },
+			{ locale }
+		);
 		return input.published
 			? orNoText(m.pending_publish({ item }, { locale }), current?.readable ?? true, locale)
 			: m.pending_withdraw({ item }, { locale });
@@ -316,7 +326,7 @@ const TEXTS = translated({
 	subjectType: 'certification',
 	output: certificationAdmin,
 	published: (_ctx, row) => row.published,
-	label: (_ctx, row) => quoted(row.framework, row.slug),
+	label: (_ctx, row) => labelOf(row),
 	item: m.pending_item_certification_published,
 	auditName: frameworkOf,
 	touch: touchCertification,
@@ -354,14 +364,14 @@ export const deleteCertificationOp = defineOperation({
 			.where(eq(certification.id, input.id))
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: quoted(row.framework, row.slug) };
+		return { ...row, label: labelOf(row) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current, locale) =>
 		m.pending_delete(
 			{
 				item: m.pending_item_certification_published(
-					{ label: current?.label ?? input.id },
+					{ label: current?.label(locale) ?? input.id },
 					{ locale }
 				)
 			},
@@ -421,7 +431,7 @@ export const reorderCertificationsOp = defineOperation({
 		return {
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
-			labels: new Map(rows.map((row) => [row.id, quoted(row.framework, row.slug)]))
+			labels: new Map(rows.map((row) => [row.id, labelOf(row)]))
 		};
 	},
 	review: { type: 'certifications', when: movesPublished },
@@ -462,7 +472,7 @@ export const markCertificationReviewed = markReviewedOperation({
 	table: certification,
 	subjectType: 'certification',
 	output: certificationAdmin,
-	label: (_ctx, row) => quoted(row.framework, row.slug),
+	label: (_ctx, row) => labelOf(row),
 	item: m.pending_item_certification,
 	auditName: frameworkOf,
 	mark: updateCertification,

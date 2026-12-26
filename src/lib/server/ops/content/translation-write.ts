@@ -16,6 +16,7 @@ import {
 	reviewedText,
 	textWords,
 	translationsInput,
+	type Label,
 	type TranslatedFields,
 	type TranslationValues,
 	type Versioned
@@ -29,7 +30,7 @@ export interface Translated<T extends Versioned, O extends z.ZodType> extends Tr
 	subjectType: SubjectKind;
 	output: O;
 	published: (ctx: OpContext, row: T['$inferSelect']) => boolean | Promise<boolean>;
-	label: (ctx: OpContext, row: T['$inferSelect']) => string | Promise<string>;
+	label: (ctx: OpContext, row: T['$inferSelect']) => Label | Promise<Label>;
 	item: (inputs: { label: string }, options: { locale: Locale }) => string;
 	auditName: (db: Db, id: string) => Promise<string | null | undefined>;
 	touch: (db: Db, id: string) => Promise<unknown>;
@@ -54,7 +55,7 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 		firstText: {
 			shows: (row: T['$inferSelect']) => boolean;
 			sentence?: (
-				current: { row: T['$inferSelect']; label: string; now: Date },
+				current: { row: T['$inferSelect']; label: Label; now: Date },
 				words: ReturnType<typeof textWords>,
 				locale: Locale
 			) => string;
@@ -94,7 +95,7 @@ export function setTranslationsOperation<T extends Versioned, O extends z.ZodTyp
 			}
 		}),
 		describe: (_input, current, locale) => {
-			const item = spec.item({ label: current.label }, { locale });
+			const item = spec.item({ label: current.label(locale) }, { locale });
 			if (!current.texts?.readers.length) return reviewedText(item, current.locales, locale);
 			const words = textWords(current.texts, locale);
 			return (

@@ -69,7 +69,7 @@ export function deleteTranslationOperation<T extends Versioned, O extends z.ZodT
 		describe: (input, current, locale) =>
 			m.pending_translation_remove(
 				{
-					item: spec.item({ label: current.label }, { locale }),
+					item: spec.item({ label: current.label(locale) }, { locale }),
 					language: languageName(input.locale, locale)
 				},
 				{ locale }
