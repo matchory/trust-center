@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, notInArray } from 'drizzle-orm';
 import { newSecret, tokenDigest } from '../crypto/token';
 import type { UpdateKind } from '../../content-types';
 import { localizePath } from '../../i18n/locale';
@@ -29,13 +29,21 @@ async function replaceTopics(
 	subscriptionId: string,
 	topics: readonly UpdateKind[]
 ): Promise<void> {
-	// A repeated topic violates the primary key, and as a confirmed address never gets this far, the
-	// 500 would reveal who is subscribed.
-	const unique = [...new Set(topics)];
-	await tx.delete(subscriptionTopic).where(eq(subscriptionTopic.subscriptionId, subscriptionId));
-	if (unique.length > 0) {
-		await tx.insert(subscriptionTopic).values(unique.map((topic) => ({ subscriptionId, topic })));
-	}
+	await tx
+		.delete(subscriptionTopic)
+		.where(
+			and(
+				eq(subscriptionTopic.subscriptionId, subscriptionId),
+				notInArray(subscriptionTopic.topic, [...topics])
+			)
+		);
+	if (topics.length === 0) return;
+	// A kept topic keeps its cursor; an added one starts at now, or it would mail its back catalogue.
+	const lastNotifiedAt = new Date();
+	await tx
+		.insert(subscriptionTopic)
+		.values(topics.map((topic) => ({ subscriptionId, topic, lastNotifiedAt })))
+		.onConflictDoNothing();
 }
 
 export type SubscribeResult =
@@ -182,9 +190,7 @@ export async function confirmSubscription(
 			.set({
 				confirmedAt: now,
 				confirmTokenHash: null,
-				confirmExpiresAt: null,
-				// Never null, or the first mail would carry the entire back catalogue.
-				lastNotifiedAt: now
+				confirmExpiresAt: null
 			})
 			.where(
 				and(
@@ -200,6 +206,11 @@ export async function confirmSubscription(
 			});
 
 		if (!row) return null;
+
+		await tx
+			.update(subscriptionTopic)
+			.set({ lastNotifiedAt: now })
+			.where(eq(subscriptionTopic.subscriptionId, row.id));
 
 		await recordEvent(tx, {
 			actor: { type: 'subscriber', id: row.id },
@@ -251,8 +262,6 @@ export async function subscriptionByManageToken(
 	};
 }
 
-// Always advances the cursor, or an added topic would deliver everything published since the last
-// mail.
 export async function saveSubscription(
 	db: Db,
 	id: string,
@@ -262,7 +271,7 @@ export async function saveSubscription(
 	await db.transaction(async (tx) => {
 		const saved = await tx
 			.update(subscription)
-			.set({ locale: input.locale, lastNotifiedAt: new Date() })
+			.set({ locale: input.locale })
 			.where(eq(subscription.id, id))
 			.returning({ id: subscription.id });
 		if (saved.length === 0) return;

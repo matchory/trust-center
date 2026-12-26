@@ -592,9 +592,7 @@ describe('a mail that is late', () => {
 
 	it('is not sent to somebody who unsubscribed since, and is no lost mail then', async () => {
 		const email = `late-${randomUUID()}@acme.example`;
-		await db
-			.insert(subscription)
-			.values({ email, locale: 'en', confirmedAt: new Date(), lastNotifiedAt: new Date() });
+		await db.insert(subscription).values({ email, locale: 'en', confirmedAt: new Date() });
 		const notice = { posts: [], manageUrl: url };
 		expect((await late('subscription_already', 60, notice, email)).text).toBeDefined();
 

@@ -542,11 +542,12 @@ test.describe('portal polish', () => {
 			.values({
 				email: `shell-${randomUUID()}@example.test`,
 				locale: 'en',
-				confirmedAt: new Date(),
-				lastNotifiedAt: new Date()
+				confirmedAt: new Date()
 			})
 			.returning({ id: subscription.id });
-		await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+		await db
+			.insert(subscriptionTopic)
+			.values({ subscriptionId: row!.id, topic: 'document', lastNotifiedAt: new Date() });
 		await seedManageToken(db, row!.id, manageToken);
 		try {
 			await page.setViewportSize({ width: 1280, height: 900 });
@@ -659,11 +660,12 @@ test.describe('fixture theme', () => {
 			.values({
 				email: `shell-${randomUUID()}@example.test`,
 				locale: 'en',
-				confirmedAt: new Date(),
-				lastNotifiedAt: new Date()
+				confirmedAt: new Date()
 			})
 			.returning({ id: subscription.id });
-		await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+		await db
+			.insert(subscriptionTopic)
+			.values({ subscriptionId: row!.id, topic: 'document', lastNotifiedAt: new Date() });
 		await seedManageToken(db, row!.id, manageToken);
 
 		try {

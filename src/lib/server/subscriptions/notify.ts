@@ -1,4 +1,4 @@
-import { inArray, sql } from 'drizzle-orm';
+import { asc, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { livePost } from '../content/updates';
@@ -12,6 +12,7 @@ import type { MailNoticeItem, MailTemplate } from '../mail/templates';
 export interface NoticePost {
 	id: string;
 	slug: string;
+	kind: string;
 	publishedAt: Date;
 	translations: readonly { locale: string; title: string; body: string }[];
 }
@@ -26,7 +27,8 @@ export interface NoticeSubscription {
 
 export interface NoticePlan {
 	subscriptionId: string;
-	cursor: Date;
+	/** By topic. */
+	cursors: ReadonlyMap<string, Date>;
 	/** Posts with no text this subscriber can read. */
 	unreadable: readonly NoticePost[];
 	mail: {
@@ -36,7 +38,7 @@ export interface NoticePlan {
 	} | null;
 }
 
-// A plan even with no mail: the cursor must advance, or unsendable posts return on every tick.
+// A plan even with no mail: the cursors must advance, or unsendable posts return on every tick.
 export function planNotices(
 	subscriptions: readonly NoticeSubscription[],
 	options: {
@@ -54,10 +56,11 @@ export function planNotices(
 
 		const items: MailNoticeItem[] = [];
 		const unreadable: NoticePost[] = [];
-		let cursor = item.posts[0]!.publishedAt;
+		const cursors = new Map<string, Date>();
 
 		for (const post of item.posts) {
-			if (post.publishedAt > cursor) cursor = post.publishedAt;
+			const cursor = cursors.get(post.kind);
+			if (!cursor || post.publishedAt > cursor) cursors.set(post.kind, post.publishedAt);
 
 			const title = pickTranslation(
 				post.translations.map((row) => ({ locale: row.locale, value: row.title })),
@@ -84,7 +87,7 @@ export function planNotices(
 
 		plans.push({
 			subscriptionId: item.id,
-			cursor,
+			cursors,
 			unreadable,
 			mail:
 				items.length === 0
@@ -104,8 +107,8 @@ export function planNotices(
 }
 
 /**
- * Who has yet to hear of a post that had no text for them on its date: their cursor is past it. Void
- * once the post's date changes, as the cursor then decides again.
+ * Who has yet to hear of a post that had no text for them on its date: the topic's cursor is past it.
+ * Void once the post's date changes, as the cursor then decides again.
  */
 const awaitingText = defineSetting(
 	'subscriptions.awaiting_text',
@@ -189,6 +192,7 @@ interface NoticeRow {
 	locale: string;
 	post_id: string;
 	slug: string;
+	kind: string;
 	published_at: Date;
 	translation_locale: string | null;
 	title: string | null;
@@ -214,18 +218,16 @@ export async function notifySubscribers(
 
 	const due = (await db.execute(sql`
 		WITH due AS (
-			SELECT s.id, s.email, s.locale, s.last_notified_at
+			SELECT s.id, s.email, s.locale
 			FROM subscription s
+			JOIN subscription_topic t ON t.subscription_id = s.id
+			JOIN ${updatePost}
+				ON ${updatePost.kind} = t.topic
+			 AND ${updatePost.publishedAt} > t.last_notified_at
+			 AND ${live}
 			WHERE s.confirmed_at IS NOT NULL
-			  AND EXISTS (
-				SELECT 1
-				FROM subscription_topic t
-				JOIN ${updatePost} ON ${updatePost.kind} = t.topic
-				WHERE t.subscription_id = s.id
-				  AND ${updatePost.publishedAt} > s.last_notified_at
-				  AND ${live}
-			  )
-			ORDER BY s.last_notified_at ASC
+			GROUP BY s.id
+			ORDER BY min(t.last_notified_at)
 			LIMIT ${limit}
 		)
 		SELECT
@@ -234,6 +236,7 @@ export async function notifySubscribers(
 			due.locale        AS locale,
 			${updatePost.id}  AS post_id,
 			${updatePost.slug} AS slug,
+			${updatePost.kind} AS kind,
 			${updatePost.publishedAt} AS published_at,
 			tr.locale         AS translation_locale,
 			tr.title          AS title,
@@ -242,7 +245,7 @@ export async function notifySubscribers(
 		JOIN subscription_topic t ON t.subscription_id = due.id
 		JOIN ${updatePost}
 			ON ${updatePost.kind} = t.topic
-		 AND ${updatePost.publishedAt} > due.last_notified_at
+		 AND ${updatePost.publishedAt} > t.last_notified_at
 		 AND ${live}
 		LEFT JOIN update_post_translation tr ON tr.post_id = ${updatePost.id}
 		ORDER BY due.id, ${updatePost.publishedAt} ASC
@@ -265,7 +268,7 @@ export async function notifySubscribers(
 			) AS a(subscription_id, post_id)
 		), readable AS (
 			SELECT s.id, s.email, s.locale, ${updatePost.id} AS post_id,
-				${updatePost.slug}, ${updatePost.publishedAt}
+				${updatePost.slug}, ${updatePost.kind}, ${updatePost.publishedAt}
 			FROM awaited a
 			JOIN subscription s ON s.id = a.subscription_id
 			JOIN ${updatePost} ON ${updatePost.id} = a.post_id
@@ -287,6 +290,7 @@ export async function notifySubscribers(
 			r.locale          AS locale,
 			r.post_id         AS post_id,
 			r.slug            AS slug,
+			r.kind            AS kind,
 			r.published_at    AS published_at,
 			tr.locale         AS translation_locale,
 			tr.title          AS title,
@@ -324,6 +328,7 @@ export async function notifySubscribers(
 			post = {
 				id: row.post_id,
 				slug: row.slug,
+				kind: row.kind,
 				publishedAt: new Date(row.published_at),
 				translations: []
 			};
@@ -331,7 +336,7 @@ export async function notifySubscribers(
 			item.posts.push(post);
 		}
 
-		// A post with no translation arrives with nulls and must still move the cursor.
+		// A post with no translation arrives with nulls and must still move its topic's cursor.
 		if (row.translation_locale && row.title !== null && row.body !== null) {
 			post.translations.push({
 				locale: row.translation_locale,
@@ -349,6 +354,19 @@ export async function notifySubscribers(
 	const awaited = owedAfter(owed, plans, mailed);
 
 	await db.transaction(async (tx) => {
+		// Before their topics, as a save locks them; the other order deadlocks.
+		await tx
+			.select({ id: subscription.id })
+			.from(subscription)
+			.where(
+				inArray(
+					subscription.id,
+					plans.map((plan) => plan.subscriptionId)
+				)
+			)
+			.orderBy(asc(subscription.id))
+			.for('no key update');
+
 		if (mails.length > 0) {
 			// A concurrent unsubscribe fails this tick on the foreign key, so nobody gone is mailed.
 			await tx.insert(subscriptionManageToken).values(
@@ -370,18 +388,22 @@ export async function notifySubscribers(
 		if (JSON.stringify(awaited) !== JSON.stringify(stored)) await awaitingText.set(tx, awaited);
 
 		const values = sql.join(
-			plans.map(
-				(plan) => sql`(${plan.subscriptionId}::uuid, ${plan.cursor.toISOString()}::timestamptz)`
+			plans.flatMap((plan) =>
+				[...plan.cursors].map(
+					([topic, cursor]) =>
+						sql`(${plan.subscriptionId}::uuid, ${topic}, ${cursor.toISOString()}::timestamptz)`
+				)
 			),
 			sql`, `
 		);
-		// Only forward: a concurrent `saveSubscription` may already have pushed the cursor further.
+		// Only forward: a topic dropped and added again since the read starts at a later time.
 		await tx.execute(sql`
-			UPDATE subscription
+			UPDATE subscription_topic t
 			SET last_notified_at = v.cursor
-			FROM (VALUES ${values}) AS v(id, cursor)
-			WHERE subscription.id = v.id
-			  AND subscription.last_notified_at < v.cursor
+			FROM (VALUES ${values}) AS v(id, topic, cursor)
+			WHERE t.subscription_id = v.id
+			  AND t.topic = v.topic
+			  AND t.last_notified_at < v.cursor
 		`);
 	});
 

@@ -101,8 +101,7 @@ describe('erasing a requester', () => {
 				[email, `other-${email}`].map((address) => ({
 					email: address,
 					locale: 'en',
-					confirmedAt: new Date(),
-					lastNotifiedAt: new Date()
+					confirmedAt: new Date()
 				}))
 			)
 			.returning({ id: subscription.id });
