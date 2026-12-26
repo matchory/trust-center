@@ -397,3 +397,29 @@ describe('handle: console answers and shared caches', () => {
 		expect(response.headers.has('cache-control')).toBe(false);
 	});
 });
+
+describe('handle: the Agents page while agents are off', () => {
+	it.each([
+		['a signed-in person’s read to the page', 'admin', 'GET', true],
+		['a signed-in person’s write to the gate', 'admin', 'POST', false],
+		['a visitor’s read to the gate', undefined, 'GET', false]
+	])('leaves %s', async (_, token, method, reachesPage) => {
+		vi.resetModules();
+		applyHandleEnv();
+		vi.stubEnv('MCP_ENABLED', 'false');
+		vi.stubEnv('API_ENABLED', 'false');
+		const handle = await loadHandle();
+		const resolve = fakeResolve();
+		const { event } = staffEvent('/de/admin/agents', '/(admin)/admin/agents', token, method);
+
+		const response = await handle({ event, resolve });
+
+		expect(resolve).toHaveBeenCalledTimes(reachesPage ? 1 : 0);
+		expect(response.status).toBe(reachesPage ? 200 : 404);
+	});
+
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.resetModules();
+	});
+});
