@@ -13,6 +13,7 @@ import {
 } from '../../src/lib/server/db/schema';
 import { revokeGrant } from '../../src/lib/server/oauth/grants';
 import { deleteScimGroup, patchScimGroup } from '../../src/lib/server/scim/groups';
+import { patchScimUser } from '../../src/lib/server/scim/users';
 import { seedStaff } from '../setup/fixtures';
 
 const GROUPS = { admin: `admins-${randomUUID()}` };
@@ -96,28 +97,28 @@ async function untilBlocked(): Promise<void> {
 				WHERE wait_event_type = 'Lock' AND datname = current_database()`
 		);
 		if (row!.waiting > 0) return;
-		if (Date.now() > deadline) throw new Error('the group change never waited for a lock');
+		if (Date.now() > deadline) throw new Error('the SCIM change never waited for a lock');
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	}
 }
 
-/** Runs the group's deletion between two steps of another transaction. */
-async function deleteBetween(
-	groupId: string,
+/** Runs a SCIM change between two steps of another transaction. */
+async function changeBetween(
+	change: () => Promise<unknown>,
 	first: (tx: Db) => Promise<unknown>,
 	second: (tx: Db) => Promise<unknown>
 ) {
-	let deletion: Promise<void> | undefined;
+	let changed: Promise<unknown> | undefined;
 	const other = holder.transaction(async (raw) => {
 		const tx = raw as unknown as Db;
 		await first(tx);
-		deletion = deleteScimGroup(db, groupId, actor, GROUPS);
-		deletion.catch(() => {});
+		changed = change();
+		changed.catch(() => {});
 		await untilBlocked();
 		await second(tx);
 	});
 	const outcomes = await Promise.allSettled([other]);
-	return [...outcomes, ...(await Promise.allSettled([deletion]))].map((outcome) =>
+	return [...outcomes, ...(await Promise.allSettled([changed]))].map((outcome) =>
 		outcome.status === 'fulfilled' ? 'done' : (outcome.reason.cause?.code ?? outcome.reason)
 	);
 }
@@ -127,8 +128,8 @@ it('an admin who ends a colleague’s connection as both leave the group does no
 	const [colleague, admin] = people as [(typeof people)[0], (typeof people)[0]];
 	const grantId = await grant(colleague.staffId);
 
-	const outcomes = await deleteBetween(
-		groupId,
+	const outcomes = await changeBetween(
+		() => deleteScimGroup(db, groupId, actor, GROUPS),
 		(tx) => tx.select().from(staffUser).where(eq(staffUser.id, admin.staffId)).for('key share'),
 		(tx) => revokeGrant(tx, { grantId, byStaffId: admin.staffId })
 	);
@@ -145,7 +146,40 @@ it('ending every connection of a client as its people leave the group does not d
 	await grant(people[1]!.staffId, low);
 	const end = (grantId: string) => (tx: Db) => revokeGrant(tx, { grantId, byStaffId: outsider });
 
-	expect(await deleteBetween(groupId, end(low), end(high))).toEqual(['done', 'done']);
+	expect(
+		await changeBetween(() => deleteScimGroup(db, groupId, actor, GROUPS), end(low), end(high))
+	).toEqual(['done', 'done']);
+});
+
+it.each([
+	{ order: 'one', at: [0, 1] },
+	{ order: 'the other', at: [1, 0] }
+])('ending a client’s grants beside a deactivation, in $order order', async ({ at }) => {
+	const userName = `${randomUUID()}@acme.example`;
+	const outsider = await seedStaff(db);
+	const people = [await seedStaff(db), await seedStaff(db)];
+	staffIds.push(outsider, ...people);
+	await db.update(staffUser).set({ idpUsername: userName }).where(inArray(staffUser.id, people));
+	const [record] = await db.insert(scimUser).values({ userName }).returning();
+	scimIds.push(record!.id);
+	const [low, high] = [randomUUID(), randomUUID()].sort() as [string, string];
+	await grant(people[at[0]!]!, high);
+	await grant(people[at[1]!]!, low);
+	const end = (grantId: string) => (tx: Db) => revokeGrant(tx, { grantId, byStaffId: outsider });
+
+	const outcomes = await changeBetween(
+		() =>
+			patchScimUser(
+				db,
+				record!.id,
+				{ Operations: [{ op: 'replace', path: 'active', value: false }] },
+				actor
+			),
+		end(low),
+		end(high)
+	);
+
+	expect(outcomes).toEqual(['done', 'done']);
 });
 
 it('a change waits for nobody whose membership it leaves alone', async () => {
