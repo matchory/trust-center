@@ -40,7 +40,7 @@
 		"@milkdown/core": "^7.22.1",
 		"@milkdown/plugin-listener": "^7.22.1",
 		"@milkdown/preset-commonmark": "^7.22.1",
-		"@modelcontextprotocol/client": "2.5.0",
+		"@modelcontextprotocol/client": "2.6.0",
 		"@playwright/test": "^1.62.1",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.5.0",
