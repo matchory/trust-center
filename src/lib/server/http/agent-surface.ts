@@ -13,8 +13,12 @@ type Switches = {
 	scim: { enabled: boolean };
 };
 
-/** Answer even while `API_ENABLED` is off. */
-const CLIENT_ENDPOINTS = new Set<string>(['/api/v2/activity', '/api/v2/facts'] satisfies RouteId[]);
+/** Answer whatever the switches say, as does what ends the secret that opens them. */
+const CLIENT_ENDPOINTS = new Set<string>([
+	'/api/v2/activity',
+	'/api/v2/facts',
+	'/auth/oauth/revoke'
+] satisfies RouteId[]);
 
 export function surfaceOfPath(path: string): AgentSurface | null {
 	if (path === '/.well-known/oauth-protected-resource/mcp') return 'mcp';

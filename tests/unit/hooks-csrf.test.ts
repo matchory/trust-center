@@ -69,15 +69,20 @@ describe('handle: cross-site form submissions', () => {
 		expect(response.status).toBe(403);
 	});
 
-	// The gate's 404 shows that the form check let the request by.
-	it.each(['/auth/oauth/token', '/auth/oauth/revoke'])(
-		'lets a form with no Origin through to %s',
-		async (path) => {
-			const response = await handle({ event: formPost(path, path), resolve: fakeResolve() });
+	it('lets a form with no Origin through to the token endpoint, where the agent gate answers', async () => {
+		const path = '/auth/oauth/token';
+		const response = await handle({ event: formPost(path, path), resolve: fakeResolve() });
 
-			expect(response.status).toBe(404);
-		}
-	);
+		expect(response.status).toBe(404);
+	});
+
+	it('lets a form with no Origin through to the revocation endpoint', async () => {
+		const path = '/auth/oauth/revoke';
+		const resolve = fakeResolve();
+		await handle({ event: formPost(path, path), resolve });
+
+		expect(resolve).toHaveBeenCalledOnce();
+	});
 
 	it('goes by the matched route, not the path as written', async () => {
 		const response = await handle({

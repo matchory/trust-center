@@ -54,7 +54,7 @@ test('with agents and SCIM off, no spelling of their paths reaches its route', a
 		['GET', '/.well-known/oauth-protected-resource/%6Dcp'],
 		['GET', '/auth/%6Fauth/authorize'],
 		['POST', '/auth/oauth/%74oken'],
-		['POST', '/auth/%6Fauth/revoke'],
+		['POST', '/auth/oauth/token'],
 		['GET', '/auth/scim/Users'],
 		['GET', '/auth/%73cim/Users'],
 		['GET', '/de/admin/%6Fauth/consent'],
@@ -71,6 +71,37 @@ test('with agents and SCIM off, no spelling of their paths reaches its route', a
 			maxRedirects: 0
 		});
 		expect(response.status(), `${method} ${path}`).toBe(404);
+	}
+});
+
+test('with agents off, whoever holds a static secret can still revoke it', async ({ request }) => {
+	const { createDb } = await import('../../src/lib/server/db');
+	const { upsertStaffUser } = await import('../../src/lib/server/auth/session');
+	const { staffUser } = await import('../../src/lib/server/db/schema');
+	const { createApiClient, deleteApiClients } = await import('../helpers/api-client');
+	const { eq } = await import('drizzle-orm');
+	const { randomUUID } = await import('node:crypto');
+
+	const { db, close } = createDb(process.env.DATABASE_URL!);
+	const sub = `revoke-off-${randomUUID()}`;
+	const user = await upsertStaffUser(db, {
+		oidcSub: sub,
+		email: `${sub}@example.test`,
+		name: 'Revoke while off',
+		role: 'admin'
+	});
+	const client = await createApiClient(db, { staffId: user.id, scopes: ['activity:read'] });
+	const activity = () =>
+		request.get('/api/v2/activity', { headers: { authorization: `Bearer ${client.secret}` } });
+	try {
+		expect((await activity()).status()).toBe(200);
+		const revoked = await request.post('/auth/oauth/revoke', { form: { token: client.secret } });
+		expect(revoked.status()).toBe(200);
+		expect((await activity()).status()).toBe(401);
+	} finally {
+		await deleteApiClients(db, [client.principalId]);
+		await db.delete(staffUser).where(eq(staffUser.id, user.id));
+		await close();
 	}
 });
 

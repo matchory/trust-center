@@ -1083,7 +1083,6 @@ describe('with both agent switches off', () => {
 	it.each([
 		'/auth/oauth/authorize',
 		'/auth/oauth/token',
-		'/auth/oauth/revoke',
 		'/.well-known/oauth-authorization-server',
 		'/.well-known/oauth-protected-resource/mcp',
 		'/.well-known/oauth-protected-resource/api/v2',
@@ -1091,7 +1090,7 @@ describe('with both agent switches off', () => {
 		'/api/v2/controls',
 		'/api/v2/openapi.json',
 		'/de/admin/oauth/consent'
-	])('every agent path 404s: %s', async (path) => {
+	])('every agent path but revocation 404s: %s', async (path) => {
 		await withSwitches('false', 'false', async () => {
 			const { handle } = await import('../../src/hooks.server');
 			let resolved = false;

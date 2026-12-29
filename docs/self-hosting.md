@@ -123,8 +123,8 @@ refusal is recorded in the audit log.
 | `AUDIT_SINK_SYSLOG_FACILITY` | no | `local0` | Syslog facility the messages claim. One of `user`, `daemon`, `auth`, `syslog`, `authpriv`, `ftp`, `local0`–`local7`. See §13. |
 | `AUDIT_SINK_SYSLOG_MAX_MESSAGE_BYTES` | no | `8192` | Largest single framed message, matching rsyslog's default. A row above it fails the batch rather than being truncated. See §13. |
 | `API_RATE_LIMIT_PER_MINUTE` | no | `120` | Authenticated `/api/v2` calls one API client or connected agent may make per minute, the activity feed and facts included — each, not per deployment. Between 1 and 60,000; no value disables the limiter. See §14. |
-| `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on. See "Agents and MCP". |
-| `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on. See "Agents and MCP". |
+| `MCP_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the MCP server (`/mcp`). Off, `/mcp` and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `API_ENABLED` is on (`/auth/oauth/revoke` always does). See "Agents and MCP". |
+| `API_ENABLED` | no | `false` | Lets staff connect AI agents through OAuth to the JSON API (`/api/v2`), a REST API, and lets API clients (service principals, registered under **API clients**) obtain tokens and call it. Off, every `/api/v2` path and its resource metadata answer 404; the OAuth endpoints, the consent page and the Agents page answer while this or `MCP_ENABLED` is on (`/auth/oauth/revoke` always does). See "Agents and MCP". |
 | `SCIM_ENABLED` | no | `false` | Serves SCIM provisioning at `/auth/scim`, so your identity provider can switch staff off and on and change their roles through groups. Off, its paths answer 404. Independent of the two switches above. See §15. |
 | `GOOGLE_FONTS_ENABLED` | no | `true` | Offers the Google Fonts picker on the branding page, for which this server fetches Google's family list and a chosen family's files. Off, the server never contacts Google and typefaces are uploaded only. Visitors' browsers never contact Google either way. See "Typeface". |
 | `AGENT_SIGNIN_MAX_AGE_DAYS` | no | `7` | How long a connected agent keeps working after its person last signed in; then the person signs in again to reconnect it. Between 1 and 90. |
@@ -2835,10 +2835,11 @@ Two switches, each off by default, and each turns on one way in:
 
 What the two share answers while either is on: `/auth/oauth/*`,
 `/.well-known/oauth-authorization-server`, the consent page and the console's
-Agents page. A path whose switch is off answers 404, however it is spelled,
-and with both off the Agents entry is not in the console's navigation. An
-agent can connect only to a resource whose switch is on: an authorization
-request for the other is refused with `invalid_target`.
+Agents page. Only `/auth/oauth/revoke` always answers, so that a secret or token
+can be ended whatever the switches say. A path whose switch is off answers 404,
+however it is spelled, and with both off the Agents entry is not in the
+console's navigation. An agent can connect only to a resource whose switch is
+on: an authorization request for the other is refused with `invalid_target`.
 
 Whichever you turn on must be reachable from wherever the agent runs: from the
 person's machine for a local client.
@@ -2909,8 +2910,8 @@ and have not been tried against either product.
 A client that runs in a web page on another origin can connect too. The
 discovery documents (`/.well-known/oauth-authorization-server` and
 `/.well-known/oauth-protected-resource/*`), `/auth/oauth/token`, `/auth/oauth/revoke`,
-`/mcp` and `/api/v2` (its OpenAPI document included), each while its switch
-is on, answer any origin (`Access-Control-Allow-Origin: *`) and answer its
+`/mcp` and `/api/v2` (its OpenAPI document included), each while it answers at
+all, answer any origin (`Access-Control-Allow-Origin: *`) and answer its
 preflight. The JSON API's `If-Match` may be sent, and its `ETag` and
 `Location` read, from such a page. None of them reads
 a cookie, and none ever allows credentials, so a page gains nothing from its
@@ -3279,9 +3280,8 @@ secret, as **Revoke** on the client's page does. Presenting the value is all it 
 a leaked one can be ended by whoever finds it; the audit log records it as the client's
 own act. A client secret (`tcs_…`) and a SCIM secret are refused there with
 `unsupported_token_type`: revoke those in the console. A request that names no
-`token` in a form body is refused with `invalid_request`. The address answers 404 while
-`MCP_ENABLED` and `API_ENABLED` are both off, and a static secret used for the activity
-feed or facts is then revoked in the console too.
+`token` in a form body is refused with `invalid_request`. The address answers even while
+`MCP_ENABLED` and `API_ENABLED` are both off, as the activity feed and facts do.
 
 **In the audit log.** An event made by a client names it ("API client" in the
 **By** filter, and its name beside the event). The archive carries the
