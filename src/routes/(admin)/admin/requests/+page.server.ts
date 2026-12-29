@@ -8,6 +8,7 @@ import {
 	unverifiedCount
 } from '#lib/server/access/queue.ts';
 import { requestDrill } from '#lib/server/analytics/drill.ts';
+import { roleReaches } from '#lib/server/auth/console-routes.ts';
 import { getConfig } from '#lib/server/config/index.ts';
 import { getDocumentForAdmin } from '#lib/server/content/documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
@@ -32,6 +33,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		requests,
 		counts,
 		segment,
+		mayExport: roleReaches(locals.staff!.role, '/(admin)/admin/requests/export'),
 		rules: Object.fromEntries(await rulesThatDecided(db, ruleDecided)),
 		narrowed: narrowed.active
 			? {

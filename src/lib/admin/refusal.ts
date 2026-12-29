@@ -10,6 +10,10 @@ export const REFUSED_PAGES: Readonly<Record<string, { routeId: RouteId; body: ()
 	'companies/report': {
 		routeId: '/(admin)/admin/companies/[domain]/report',
 		body: () => m.admin_error_role_company_report_body()
+	},
+	'requests/export': {
+		routeId: '/(admin)/admin/requests/export',
+		body: () => m.admin_error_role_requests_export_body()
 	}
 };
 

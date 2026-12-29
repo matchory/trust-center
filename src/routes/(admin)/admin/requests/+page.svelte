@@ -144,7 +144,7 @@
 
 <PageHeader title={m.nav_requests()} description={m.admin_requests_intro()}>
 	{#snippet actions()}
-		{#if rows.length > 0}
+		{#if data.mayExport && rows.length > 0}
 			<Button
 				href={`${localizePath('/admin/requests/export', data.locale)}${page.url.search}`}
 				size="sm"

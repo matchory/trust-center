@@ -598,8 +598,8 @@ test('the queue exports the segment on screen as CSV', async ({ page }) => {
 	await signInAsAdmin(page);
 	await gotoAdmin(page, '/de/admin/requests');
 
-	await page.getByTestId('request-segment-decided').click();
-	await expect(page.getByTestId('request-export')).toHaveAttribute('href', /segment=decided/);
+	await page.getByTestId('request-segment-all').click();
+	await expect(page.getByTestId('request-export')).toHaveAttribute('href', /segment=all/);
 
 	const response = await page.request.get('/de/admin/requests/export?segment=pending');
 	expect(response.status()).toBe(200);
@@ -613,11 +613,22 @@ test('the queue exports the segment on screen as CSV', async ({ page }) => {
 	expect(body).toContain(requestId);
 });
 
-test('the export is the queue’s audience, not the audit log’s', async ({ page }) => {
+test('an approver sees the queue without its export, which is an admin’s', async ({ page }) => {
+	const { requestId } = await pendingRequest();
 	await signInAsApprover(page);
+	await gotoAdmin(page, '/de/admin/requests');
+	await expect(page.getByTestId(`request-${requestId}`)).toBeVisible();
+	await expect(page.getByTestId('request-export')).toHaveCount(0);
 
 	const response = await page.request.get('/de/admin/requests/export');
-	expect(response.status()).toBe(200);
+	expect(response.status()).toBe(403);
+	expect(await response.text()).not.toContain(requestId);
+
+	await page.goto('/de/admin/requests/export');
+	await expect(page).toHaveURL(/\/de\/admin\/refused\?from=requests\/export$/);
+	await expect(page.getByTestId('admin-error')).toContainText(
+		'Ihre Rolle umfasst den Export der Anfragen nicht.'
+	);
 });
 
 test('the export refuses a caller with no staff session', async ({ page }) => {
