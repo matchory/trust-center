@@ -48,6 +48,8 @@ export const eventEndpoint = pgTable(
 		url: text('url'),
 		/** Slack's or Teams' own id of the channel. */
 		channelId: text('channel_id'),
+		/** Whether people decide requests from this channel's messages. */
+		decisions: boolean('decisions').notNull().default(false),
 		secretVersion: integer('secret_version').notNull().default(1),
 		enabled: boolean('enabled').notNull().default(true),
 		/** With `cursorSeq` a position in `audit_event_xid`. */
@@ -69,6 +71,10 @@ export const eventEndpoint = pgTable(
 			'event_endpoint_address_check',
 			sql`(${table.kind} = 'webhook') = (${table.url} IS NOT NULL)
 			AND (${table.kind} = 'webhook') = (${table.channelId} IS NULL)`
+		),
+		check(
+			'event_endpoint_decisions_check',
+			sql`${table.kind} <> 'webhook' OR ${table.decisions} = false`
 		),
 		check(
 			'event_endpoint_disabled_check',

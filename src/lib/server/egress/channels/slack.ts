@@ -6,14 +6,16 @@ import {
 	type PostOutcome,
 	type Transport
 } from '../client';
-import { ERASED_TEXT, messageFacts, oneLine } from './facts';
-import type { EventModel } from '../model';
+import { APPROVE_ELSEWHERE, CONFIRM_TEXT, ERASED_TEXT, messageFacts, oneLine } from './facts';
+import type { ChatDecision, EventModel } from '../model';
 
 export interface SlackCredentials {
 	botToken: string;
+	/** Set when Slack may report clicks. */
+	signingSecret?: string;
 }
 
-const SLACK_API = 'https://slack.com/api';
+export const SLACK_API = 'https://slack.com/api';
 
 const CREDENTIAL_ERRORS = new Set([
 	'not_authed',
@@ -40,7 +42,8 @@ const MESSAGE_ERRORS = new Set([
 	'msg_too_long',
 	'no_text',
 	'cant_update_message',
-	'edit_window_closed'
+	'edit_window_closed',
+	'expired_trigger_id'
 ]);
 
 /**
@@ -65,6 +68,41 @@ const section = (text: string) => ({
 	text: { type: 'mrkdwn', text, verbatim: true }
 });
 
+export const APPROVE_ACTION = 'request_approve';
+export const DENY_ACTION = 'request_deny';
+
+const plain = (text: string) => ({ type: 'plain_text', text });
+
+const BUTTONS = {
+	approve: { action_id: APPROVE_ACTION, label: 'Approve', style: 'primary' },
+	deny: { action_id: DENY_ACTION, label: 'Deny', style: 'danger' }
+} as const;
+
+function button(decision: ChatDecision) {
+	const { action_id, label, style } = BUTTONS[decision];
+	return {
+		type: 'button',
+		action_id,
+		style,
+		text: plain(label),
+		confirm: {
+			title: plain('Are you sure?'),
+			text: plain(CONFIRM_TEXT[decision]),
+			confirm: plain(label),
+			deny: plain('Cancel'),
+			style
+		}
+	};
+}
+
+function decisionBlocks(decisions: readonly ChatDecision[]) {
+	if (decisions.length === 0) return [];
+	return [
+		...(decisions.includes('approve') ? [] : [section(APPROVE_ELSEWHERE)]),
+		{ type: 'actions', elements: decisions.map(button) }
+	];
+}
+
 export function slackMessage(channelId: string, model: EventModel) {
 	const summary = escapeSlack(model.summary);
 	const facts = messageFacts(model)
@@ -82,7 +120,7 @@ export function slackMessage(channelId: string, model: EventModel) {
 	return {
 		channel: channelId,
 		text: summary,
-		blocks,
+		blocks: [...blocks, ...decisionBlocks(model.decisions ?? [])],
 		unfurl_links: false,
 		unfurl_media: false
 	};
@@ -116,21 +154,51 @@ export async function updateSlack(
 	return callSlack('chat.update', { ...content, ts: at.messageId }, credentials, transport, api);
 }
 
-async function callSlack(
-	method: 'chat.postMessage' | 'chat.update',
+const workspaces = new Map<string, string>();
+
+/** The workspace the bot token belongs to, or null when Slack does not say. */
+export async function slackWorkspace(
+	{ botToken }: SlackCredentials,
+	transport: Transport,
+	api = SLACK_API
+): Promise<string | null> {
+	const known = workspaces.get(botToken);
+	if (known) return known;
+
+	const result = await slackRequest('auth.test', {}, botToken, transport, api);
+	const answer =
+		result.kind === 'failed'
+			? null
+			: (parsedJson(result.body) as { ok?: unknown; team_id?: unknown } | null);
+	if (answer?.ok !== true || typeof answer.team_id !== 'string') return null;
+	workspaces.set(botToken, answer.team_id);
+	return answer.team_id;
+}
+
+const slackRequest = (
+	method: string,
+	body: object,
+	botToken: string,
+	transport: Transport,
+	api: string
+) =>
+	request({
+		...transport,
+		url: `${api}/${method}`,
+		body: JSON.stringify(body),
+		contentType: 'application/json; charset=utf-8',
+		headers: { authorization: `Bearer ${botToken}` },
+		maxAnswerBytes: READ_ANSWER_BYTES
+	});
+
+export async function callSlack(
+	method: 'chat.postMessage' | 'chat.update' | 'chat.postEphemeral' | 'views.open',
 	body: object,
 	credentials: SlackCredentials,
 	transport: Transport,
 	api: string
 ): Promise<PostOutcome> {
-	const result = await request({
-		...transport,
-		url: `${api}/${method}`,
-		body: JSON.stringify(body),
-		contentType: 'application/json; charset=utf-8',
-		headers: { authorization: `Bearer ${credentials.botToken}` },
-		maxAnswerBytes: READ_ANSWER_BYTES
-	});
+	const result = await slackRequest(method, body, credentials.botToken, transport, api);
 	if (result.kind === 'failed') return result;
 
 	const { statusCode, retryAfterSeconds } = result;

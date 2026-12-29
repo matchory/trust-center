@@ -20,7 +20,7 @@ import { pendingDepthByEndpoint } from './deliver';
 import { endpointAction, endpointSubject, FAMILIES, type EndpointFamily } from './family';
 import { filtersByEndpoint, isValidPattern, matchesPattern, topicFilter, topicOf } from './filter';
 import { displaySecret, endpointSecret } from './secret';
-import { destinationOf, sendEvent, type SendOptions } from './send';
+import { acceptsClicks, destinationOf, sendEvent, type SendOptions } from './send';
 import type { Db } from '../db';
 
 export type DeliveryStatus = 'pending' | 'delivered' | 'failed' | 'skipped';
@@ -53,6 +53,7 @@ export interface ChannelDetail extends EndpointState {
 	kind: ChannelKind;
 	channelId: string;
 	topics: NotificationTopic[];
+	decisions: boolean;
 }
 
 export interface EndpointInput {
@@ -66,6 +67,8 @@ export interface ChannelInput {
 	/** The channel's link, or its bare id. */
 	channel: string;
 	topics: string[];
+	/** Whether people may approve and deny from its messages. */
+	decisions: boolean;
 }
 
 /** Omitted means "read the environment"; `signingKey: undefined` means "no key". */
@@ -87,6 +90,7 @@ export class EndpointInvalid extends Error {
 			| 'credentials'
 			| 'patterns'
 			| 'topics'
+			| 'decisions'
 			| 'restored'
 			| 'id'
 	) {
@@ -97,6 +101,11 @@ export class EndpointInvalid extends Error {
 
 function resolved(options: EndpointOptions | undefined): SendOptions {
 	return options ? { allow: [], enabled: true, channels: {}, ...options } : getConfig().egress;
+}
+
+export function decidingChannels(): ChannelKind[] {
+	const { channels } = getConfig().egress;
+	return CHANNEL_KINDS.filter((kind) => acceptsClicks(channels, kind));
 }
 
 export function connectedChannels(): ChannelKind[] {
@@ -129,6 +138,7 @@ interface ValidEndpoint {
 	kind: EndpointKind;
 	url: string | null;
 	channelId: string | null;
+	decisions: boolean;
 }
 
 function validWebhook(input: EndpointInput, options: EndpointOptions | undefined): ValidEndpoint {
@@ -149,7 +159,7 @@ function validWebhook(input: EndpointInput, options: EndpointOptions | undefined
 			'signing_key'
 		);
 	}
-	return { ...common, kind: 'webhook', url: input.url, channelId: null };
+	return { ...common, kind: 'webhook', url: input.url, channelId: null, decisions: false };
 }
 
 function validChannel(input: ChannelInput, options: EndpointOptions | undefined): ValidEndpoint {
@@ -163,7 +173,16 @@ function validChannel(input: ChannelInput, options: EndpointOptions | undefined)
 	if (!resolved(options).channels[address.kind]) {
 		throw new EndpointInvalid(`no credentials are configured for ${address.kind}`, 'credentials');
 	}
-	return { name, patterns: topics.map(topicFilter), ...address, url: null };
+	if (input.decisions && !acceptsClicks(resolved(options).channels, address.kind)) {
+		throw new EndpointInvalid(`${address.kind} cannot report clicks`, 'decisions');
+	}
+	return {
+		name,
+		patterns: topics.map(topicFilter),
+		...address,
+		url: null,
+		decisions: input.decisions
+	};
 }
 
 async function recordEndpointEvent(
@@ -266,7 +285,8 @@ const channelDetail = (
 	...state,
 	kind: row.kind as ChannelKind,
 	channelId: row.channelId!,
-	topics: filters.flatMap((filter) => topicOf(filter) ?? [])
+	topics: filters.flatMap((filter) => topicOf(filter) ?? []),
+	decisions: row.decisions
 });
 
 export async function listEndpoints(db: Db): Promise<EndpointSummary[]> {
@@ -301,6 +321,13 @@ async function requirePlaceInLog(db: Db): Promise<void> {
 	}
 }
 
+const settingsMeta = ({ name, kind, patterns, decisions }: ValidEndpoint) => ({
+	name,
+	kind,
+	patterns,
+	...(kind !== 'webhook' && { decisions })
+});
+
 async function insert(db: Db, valid: ValidEndpoint, actor: EndpointActor): Promise<string> {
 	const { patterns, ...values } = valid;
 	await requirePlaceInLog(db);
@@ -322,8 +349,8 @@ async function insert(db: Db, valid: ValidEndpoint, actor: EndpointActor): Promi
 			.insert(eventEndpointFilter)
 			.values(patterns.map((pattern) => ({ endpointId: id, pattern })));
 
-		const { name, kind } = valid;
-		await recordEndpointEvent(tx, actor, { id, kind }, 'created', { name, kind, patterns });
+		const { kind } = valid;
+		await recordEndpointEvent(tx, actor, { id, kind }, 'created', settingsMeta(valid));
 
 		return id;
 	});
@@ -379,8 +406,8 @@ async function replace(
 			.insert(eventEndpointFilter)
 			.values(patterns.map((pattern) => ({ endpointId: id, pattern })));
 
-		const { name, kind } = valid;
-		await recordEndpointEvent(tx, actor, { id, kind }, 'updated', { name, kind, patterns });
+		const { kind } = valid;
+		await recordEndpointEvent(tx, actor, { id, kind }, 'updated', settingsMeta(valid));
 	});
 }
 

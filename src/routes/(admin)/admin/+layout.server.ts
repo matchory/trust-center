@@ -3,6 +3,7 @@ import { cachedOpenRequestCount } from '#lib/server/access/queue.ts';
 import { activityIdsFit } from '#lib/server/audit/stream.ts';
 import { auditSinkBacklog } from '#lib/server/auditsink/status.ts';
 import { getConfig } from '#lib/server/config/index.ts';
+import { decidingChannels } from '#lib/server/egress/endpoints.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { surfaceOpen } from '#lib/server/http/agent-surface.ts';
 import { redirect } from '@sveltejs/kit';
@@ -24,6 +25,7 @@ export const load: LayoutServerLoad = async ({ locals, setHeaders, parent, url }
 		locales,
 		defaultLocale,
 		mailOff: !getConfig().mail.smtpUrl,
+		chatDecisions: getConfig().egress.enabled && decidingChannels().length > 0,
 		agentsEnabled: surfaceOpen('either', getConfig()),
 		auditSinkBacklog: contributor ? null : await auditSinkBacklog(getDb()),
 		eventsStopped: !contributor && !(await activityIdsFit(getDb())),

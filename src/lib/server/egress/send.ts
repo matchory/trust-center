@@ -13,7 +13,8 @@ export interface ChannelCredentials {
 }
 
 export type Destination = { id: string } & (
-	{ kind: 'webhook'; url: string; secretVersion: number } | { kind: ChannelKind; channelId: string }
+	| { kind: 'webhook'; url: string; secretVersion: number }
+	| { kind: ChannelKind; channelId: string; decisions: boolean }
 );
 
 /** Which address a row holds is `event_endpoint_address_check`'s to enforce. */
@@ -23,11 +24,17 @@ export function destinationOf(row: {
 	url: string | null;
 	channelId: string | null;
 	secretVersion: number;
+	decisions: boolean;
 }): Destination {
-	const { id, kind, secretVersion } = row;
+	const { id, kind, secretVersion, decisions } = row;
 	return kind === 'webhook'
 		? { id, kind, url: row.url!, secretVersion }
-		: { id, kind, channelId: row.channelId! };
+		: { id, kind, channelId: row.channelId!, decisions };
+}
+
+/** Whether this deployment can tell that a click comes from the service. */
+export function acceptsClicks(channels: ChannelCredentials, kind: ChannelKind): boolean {
+	return kind === 'slack' && channels.slack?.signingSecret !== undefined;
 }
 
 export interface SendOptions {

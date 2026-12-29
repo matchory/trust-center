@@ -4,6 +4,7 @@ import { CLIENT_ADDRESS_HEADER } from './tests/e2e/fixtures';
 import { provisionE2eDatabase } from './tests/setup/e2e-db';
 import { isSerialLane, serialLane as laneOf } from './tests/setup/e2e-lanes';
 import { provisionE2ePorts } from './tests/setup/e2e-ports';
+import { E2E_SLACK_SIGNING_SECRET } from './tests/helpers/slack';
 
 // Free ports, new for each run: two worktrees can run at once, and no run meets a stale server.
 // One server per agent switch: a gate reading the wrong switch shows only where the two disagree.
@@ -65,6 +66,7 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			// Pinned: a developer's own .env may have real credentials, and sending on.
 			EVENT_EGRESS_ENABLED: 'false',
 			SLACK_BOT_TOKEN: 'xoxb-e2e',
+			SLACK_SIGNING_SECRET: '',
 			TEAMS_APP_ID: '',
 			TEAMS_APP_SECRET: '',
 			TEAMS_TENANT_ID: '',
@@ -113,7 +115,14 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			DATABASE_POOL_MAX: '3',
 			RUN_MIGRATIONS: 'false',
 			RUN_JOBS: 'false',
-			API_ENABLED: 'true'
+			API_ENABLED: 'true',
+			// No jobs run here, so nothing is sent.
+			EVENT_EGRESS_ENABLED: 'true',
+			SLACK_BOT_TOKEN: 'xoxb-e2e',
+			SLACK_SIGNING_SECRET: E2E_SLACK_SIGNING_SECRET,
+			TEAMS_APP_ID: '',
+			TEAMS_APP_SECRET: '',
+			TEAMS_TENANT_ID: ''
 		}
 	},
 	{

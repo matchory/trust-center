@@ -32,19 +32,26 @@ export interface RequestedScope {
 	documents: { id: string; slug: string; title: string; tier: string }[];
 }
 
-function requestedFact(requested: RequestedScope): { title: string; value: string }[] {
+function requestedItems(requested: RequestedScope): { shown: string[]; left: number } {
 	const items = [
 		...requested.tiers.map((tier) => TIER_SCOPES[tier]),
 		...requested.documents.map((document) => oneLine(document.title))
 	];
-	if (items.length === 0) return [];
-
 	const shown: string[] = [];
 	for (const item of items) {
 		if ([...shown, item].join(', ').length > MAX_VALUE) break;
 		shown.push(item);
 	}
-	const left = items.length - shown.length;
+	return { shown, left: items.length - shown.length };
+}
+
+/** Nobody approves from a message what it does not name. */
+export const namesAllRequested = (requested: RequestedScope) =>
+	requestedItems(requested).left === 0;
+
+function requestedFact(requested: RequestedScope): { title: string; value: string }[] {
+	const { shown, left } = requestedItems(requested);
+	if (shown.length + left === 0) return [];
 	return [
 		{
 			title: 'Requested',
@@ -83,3 +90,10 @@ export function messageFacts(model: EventModel): { title: string; value: string 
 	const { requested } = model.data as { requested?: RequestedScope };
 	return requested ? [...requestedFact(requested), ...facts] : facts;
 }
+
+export const CONFIRM_TEXT = {
+	approve: 'This grants everything the message lists, for the default term.',
+	deny: 'This denies the request without a reason. You can give one in the trust center.'
+} as const;
+
+export const APPROVE_ELSEWHERE = 'This request can only be approved in the trust center.';

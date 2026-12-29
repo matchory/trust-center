@@ -54,7 +54,8 @@ export async function storeMessage(
 				channelId: to.channelId,
 				...message,
 				auditSeq: BigInt(model.seq),
-				...about
+				requesterId: about.requesterId,
+				openRequestId: about.openRequestId
 			})
 			.onConflictDoNothing();
 	});

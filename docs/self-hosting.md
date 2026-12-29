@@ -102,6 +102,7 @@ refusal is recorded in the audit log.
 | `EVENT_SIGNING_KEY` | for webhooks | — | Root key, minimum 32 characters, from which each webhook's signing secret is derived. Never stored. Required before a webhook can be saved; notification channels do not need one. Changing it re-keys every webhook and halts all sending until the stored canary matches. See §12. |
 | `EVENT_EGRESS_ALLOW` | no | — | Comma-separated `host:port` entries permitting delivery to private address ranges, for a receiver inside your own network. Loopback and link-local are refused regardless. See §12. |
 | `SLACK_BOT_TOKEN` | for Slack channels | — | The bot token (`xoxb-…`) of your own Slack app. See §12. |
+| `SLACK_SIGNING_SECRET` | no | — | Your Slack app's signing secret. Set, people can approve and deny requests from Slack messages in the channels where you allow it. Needs `SLACK_BOT_TOKEN`. See §12. |
 | `TEAMS_APP_ID` | for Teams channels | — | The application (client) id of your own Teams bot. Set all three Teams variables or none. See §12. |
 | `TEAMS_APP_SECRET` | with `TEAMS_APP_ID` | — | A client secret of that application. |
 | `TEAMS_TENANT_ID` | with `TEAMS_APP_ID` | — | The directory (tenant) id it is registered in. |
@@ -1571,8 +1572,8 @@ canary halts all sending until it matches.
 
 ### Notification channels: Slack
 
-You register a Slack app of your own; it needs no address of yours and receives
-nothing.
+You register a Slack app of your own. For sending messages it needs no address of
+yours.
 
 1. At `api.slack.com/apps`, create an app in your workspace.
 2. Under **OAuth & Permissions**, add the bot scope `chat:write` and install the
@@ -1581,6 +1582,33 @@ nothing.
 4. In Slack, add the app to the channel (`/invite @your-app`).
 5. Copy the channel's link in Slack and paste it under Notification channels.
    Press **Send test message**.
+
+### Approving and denying from Slack
+
+Off unless you set it up. A message about a waiting request then has the buttons
+**Approve** and **Deny**.
+
+1. In your Slack app, copy the **Signing Secret** under **Basic Information**, set
+   it as `SLACK_SIGNING_SECRET` and restart.
+2. Under **Interactivity & Shortcuts**, turn interactivity on and set the request
+   URL to `<BASE_URL>/api/chat/slack`. Slack must reach that address from the
+   internet. If a sign-in proxy stands in front of this deployment, exempt exactly
+   that path. Until the secret is set, it answers 404.
+3. On the channel's page, turn on **Let people approve and deny from this channel**.
+
+Being in the Slack channel gives nobody a right to decide. Each person connects
+their own Slack account once: their first click asks for a code, which they create
+under **Chat account** in the console. Every click then checks that the person is
+an approver or administrator, is not disabled, and has signed in to the console
+within `AGENT_SIGNIN_MAX_AGE_DAYS`. Ending somebody's access under **Sign-in**
+disconnects their Slack account too.
+
+**Approve** grants everything that was requested, for the default term. Whatever
+needs an agreement can only be approved in the console, and so can another term,
+another scope or a reason for a denial. The audit log names the person, and says
+that the decision came through Slack. A request signed more than five minutes ago,
+or by anybody but your Slack app, is refused, and so is a click by a guest from
+another workspace.
 
 ### Notification channels: Microsoft Teams
 

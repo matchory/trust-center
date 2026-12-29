@@ -3,6 +3,8 @@ import { eq, inArray } from 'drizzle-orm';
 import { expect, test } from './fixtures';
 import { createDb, type Db } from '../../src/lib/server/db';
 import {
+	chatAccount,
+	chatLinkCode,
 	control,
 	controlGroup,
 	oauthClient,
@@ -10,8 +12,10 @@ import {
 	oauthToken,
 	pendingAction
 } from '../../src/lib/server/db/schema';
+import { tokenDigest } from '../../src/lib/server/crypto/token';
 import { namedControlGroup } from '../helpers/controls';
 import { gotoAdmin, signInAsAdmin } from '../helpers/admin';
+import { signedSlackRequest } from '../helpers/slack';
 
 /**
  * The client document is seeded as already fetched: the server cannot reach a public address. Calls
@@ -187,4 +191,55 @@ test('an agent connects to the REST API, writes, and waits for its person', asyn
 		.from(control)
 		.where(eq(control.id, row.id));
 	expect(after!.published).toBe(true);
+});
+
+test('a person connects a Slack account with a code, and disconnects it', async ({ page }) => {
+	await signInAsAdmin(page);
+	await gotoAdmin(page, '/de/admin/chat-account');
+	await expect(page.getByTestId('admin-nav-chat-account')).toBeVisible();
+	await page.getByTestId('chat-code-create').click();
+	const code = await page.getByTestId('chat-code-value').innerText();
+
+	expect(code).toMatch(/^\w{5}-\w{5}$/);
+
+	// Entering the code goes through Slack, which this server cannot reach.
+	const [person] = await db
+		.select({ staffId: chatLinkCode.staffUserId })
+		.from(chatLinkCode)
+		.where(eq(chatLinkCode.codeHash, tokenDigest(code.replace('-', ''))));
+	const userId = `U${randomUUID().slice(0, 8)}`;
+	await db
+		.insert(chatAccount)
+		.values({ staffUserId: person!.staffId, kind: 'slack', tenantId: 'T1', userId });
+
+	await page.getByTestId('chat-code-done').click();
+	await expect(page.getByTestId('chat-code')).toHaveCount(0);
+	await expect(page.getByTestId('chat-account-slack')).toContainText(userId);
+	await page.getByTestId('chat-unlink-slack').click();
+	await page.getByTestId('chat-unlink-slack-confirm').click();
+	await expect(page.getByTestId('chat-accounts-empty')).toBeVisible();
+});
+
+test('a Slack request that is no form is refused unread', async ({ request }) => {
+	const { headers } = signedSlackRequest({});
+	const response = await request.post('/api/chat/slack', {
+		headers: { ...headers, 'content-type': 'application/octet-stream' },
+		data: Buffer.alloc(1024 * 1024)
+	});
+	expect(response.status()).toBe(415);
+});
+
+test('a Slack request without a signature is refused under every spelling of its path', async ({
+	request
+}) => {
+	const { data, headers } = signedSlackRequest({});
+	const unsigned = { data, headers: { 'content-type': headers['content-type'] } };
+	for (const path of ['/api/chat/slack', '/api/%63hat/slack']) {
+		for (const sent of [unsigned, signedSlackRequest({}, 'y'.repeat(32))]) {
+			expect((await request.post(path, sent)).status(), path).toBe(401);
+		}
+	}
+	const signed = await request.post('/api/chat/slack', signedSlackRequest({}));
+	expect(signed.status()).toBe(200);
+	expect(signed.headers()['set-cookie']).toBeUndefined();
 });

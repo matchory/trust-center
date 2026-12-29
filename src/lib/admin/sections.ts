@@ -17,6 +17,7 @@ import ListChecks from '@lucide/svelte/icons/list-checks';
 import LockKeyhole from '@lucide/svelte/icons/lock-keyhole';
 import LogIn from '@lucide/svelte/icons/log-in';
 import MessageSquare from '@lucide/svelte/icons/message-square';
+import MessageSquareLock from '@lucide/svelte/icons/message-square-lock';
 import Megaphone from '@lucide/svelte/icons/megaphone';
 import Palette from '@lucide/svelte/icons/palette';
 import Plug from '@lucide/svelte/icons/plug';
@@ -45,6 +46,7 @@ export interface AdminSection {
 	role?: StaffRole;
 	contributor?: true;
 	requiresAgents?: true;
+	requiresChat?: true;
 	group: SectionGroup;
 	icon: LucideIcon;
 }
@@ -141,6 +143,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
 		requiresAgents: true,
 		group: 'settings',
 		icon: Bot
+	},
+	{
+		path: '/admin/chat-account',
+		label: () => m.admin_chat_account(),
+		requiresChat: true,
+		group: 'settings',
+		icon: MessageSquareLock
 	},
 	{
 		path: '/admin/settings/branding',

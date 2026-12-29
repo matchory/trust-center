@@ -367,7 +367,8 @@ describe('activity ids', { shuffle: false }, () => {
 					{
 						name: 'new',
 						channel: 'https://acme.slack.com/archives/C0123456789',
-						topics: ['requests_waiting']
+						topics: ['requests_waiting'],
+						decisions: false
 					},
 					actor,
 					{ signingKey: undefined, channels: { slack: { botToken: 'xoxb-test' } } }

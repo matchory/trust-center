@@ -1,7 +1,7 @@
 import { and, asc, eq, exists, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { recordEvent, type Origin } from '../audit';
 import type { Db } from '../db';
-import { oauthGrant, staffSession, staffUser } from '../db/schema';
+import { chatAccount, chatLinkCode, oauthGrant, staffSession, staffUser } from '../db/schema';
 import type { StaffRole } from './roles';
 import { endStaffAccess } from './session';
 
@@ -13,9 +13,10 @@ export interface SignedInPerson {
 	lastLoginAt: Date | null;
 	hasSession: boolean;
 	agents: number;
+	chatAccounts: number;
 }
 
-/** Everyone with a session or a connected agent: whoever has neither has nothing to end. */
+/** Everyone with a session, a connected agent or chat account, or a code to connect one: whoever has none has nothing to end. */
 export async function listSignedIn(db: Db, staffId?: string): Promise<SignedInPerson[]> {
 	const session = exists(
 		db
@@ -38,7 +39,8 @@ export async function listSignedIn(db: Db, staffId?: string): Promise<SignedInPe
 			role: staffUser.role,
 			lastLoginAt: staffUser.lastLoginAt,
 			hasSession: sql<boolean>`${session}`,
-			agents: db.$count(oauthGrant, grants)
+			agents: db.$count(oauthGrant, grants),
+			chatAccounts: db.$count(chatAccount, eq(chatAccount.staffUserId, staffUser.id))
 		})
 		.from(staffUser)
 		.where(
@@ -52,6 +54,23 @@ export async function listSignedIn(db: Db, staffId?: string): Promise<SignedInPe
 							.select({ one: sql`1` })
 							.from(oauthGrant)
 							.where(grants)
+					),
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(chatAccount)
+							.where(eq(chatAccount.staffUserId, staffUser.id))
+					),
+					exists(
+						db
+							.select({ one: sql`1` })
+							.from(chatLinkCode)
+							.where(
+								and(
+									eq(chatLinkCode.staffUserId, staffUser.id),
+									gt(chatLinkCode.expiresAt, sql`now()`)
+								)
+							)
 					)
 				)
 			)

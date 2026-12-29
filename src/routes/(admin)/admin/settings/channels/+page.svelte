@@ -56,6 +56,7 @@
 					name={form?.values?.name ?? ''}
 					channel={form?.values?.channel ?? ''}
 					topics={form?.values?.topics?.split(',') ?? ['requests_waiting']}
+					decisions={form?.values?.decisions === 'on'}
 					field={form?.field}
 				/>
 				<div class="flex flex-wrap items-center gap-2">

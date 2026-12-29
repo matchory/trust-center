@@ -16,7 +16,8 @@ export const META_KEYS = {
 		'groupIds',
 		'termDays',
 		'documentCount',
-		'requirements'
+		'requirements',
+		'via'
 	],
 	'access_request.denied': [
 		'ruleId',
@@ -28,7 +29,8 @@ export const META_KEYS = {
 		'groupIds',
 		'termDays',
 		'documentCount',
-		'requirements'
+		'requirements',
+		'via'
 	],
 	'access_request.closed': [],
 	'access_request.info_requested': [
@@ -509,8 +511,9 @@ export const META_KEYS = {
 	],
 	'event_endpoint.deleted': ['name', 'kind'],
 	'event_endpoint.disabled': ['name', 'kind', 'reason', 'lastStatusCode'],
-	'notification_channel.created': ['name', 'kind', 'patterns'],
+	'notification_channel.created': ['name', 'kind', 'patterns', 'decisions'],
 	'notification_channel.updated': [
+		'decisions',
 		'name',
 		'kind',
 		'patterns',
@@ -535,6 +538,8 @@ export const META_KEYS = {
 	'staff.logout': [],
 
 	'staff.access_ended': [],
+	'chat_account.linked': ['kind'],
+	'chat_account.unlinked': ['kind'],
 	'staff.disabled': ['reason'],
 	'staff.enabled': ['reason'],
 	'staff.role_changed': ['from', 'to'],

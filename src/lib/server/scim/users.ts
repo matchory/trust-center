@@ -1,6 +1,7 @@
 import { and, asc, count, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { scimUser, staffSession, staffUser } from '../db/schema';
 import { recordEvent } from '../audit';
+import { endChatAccess } from '../auth/chat-access';
 import { lockStaffGrants, revokeStaffGrants } from '../oauth/grants';
 import { applyPatch, ScimError, USER_SCHEMA } from './protocol';
 import type { UserFields, UserFilter } from './protocol';
@@ -117,6 +118,10 @@ async function enforce(
 			await revokeStaffGrants(tx as unknown as Db, {
 				staffId: staff.id,
 				reason,
+				byScimSecretId: actor.secretId
+			});
+			await endChatAccess(tx as unknown as Db, {
+				staffId: staff.id,
 				byScimSecretId: actor.secretId
 			});
 

@@ -23,6 +23,7 @@ export const CONSOLE_ROUTES: Readonly<Record<ConsoleRoute, StaffRole>> = {
 	'/(admin)/admin/attention': 'approver',
 	'/(admin)/admin/audit': 'admin',
 	'/(admin)/admin/audit/export': 'admin',
+	'/(admin)/admin/chat-account': 'approver',
 	'/(admin)/admin/certifications': 'approver',
 	'/(admin)/admin/certifications/[id=uuid]': 'approver',
 	'/(admin)/admin/certifications/new': 'approver',

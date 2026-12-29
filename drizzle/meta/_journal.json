@@ -113,6 +113,13 @@
       "when": 1798547567170,
       "tag": "0015_channel_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798547584706,
+      "tag": "0016_chat_decisions",
+      "breakpoints": true
     }
   ]
 }

@@ -17,10 +17,12 @@ import type { AuditEventRow } from '../audit';
 import { requestTiers } from '../access/scope';
 import { groupByKey } from '../collections';
 import { localizePath, pickInAnyLanguage, pickTranslation } from '../../i18n/locale';
-import type { RequestedScope } from './channels/facts';
+import { OPEN_REQUEST_STATUSES } from '../../access-types';
+import { approvableAsRequested } from '../access/decide';
+import { namesAllRequested, type RequestedScope } from './channels/facts';
 import type { AppPath } from '../../page-path';
 import type { Db } from '../db';
-import type { EventModel } from './model';
+import type { ChatDecision, EventModel } from './model';
 
 export type EnrichedEvent = Omit<EventModel, 'deliveryId'>;
 
@@ -149,6 +151,13 @@ const enrichAccessRequest: Enricher = async (db, row, context) => {
 	const person = identity(requester);
 	if ('skip' in person) return person;
 
+	const open =
+		row.action === 'access_request.pending' &&
+		(OPEN_REQUEST_STATUSES as readonly string[]).includes(request.status);
+	const approvable =
+		open && namesAllRequested(requested) && (await approvableAsRequested(db, request.id));
+	const decisions: ChatDecision[] = !open ? [] : approvable ? ['approve', 'deny'] : ['deny'];
+
 	return {
 		data: {
 			...person.person,
@@ -171,7 +180,8 @@ const enrichAccessRequest: Enricher = async (db, row, context) => {
 		link: `${context.baseUrl}${localizePath(`/admin/requests/${request.id}`, context.locale)}`,
 		about: {
 			requesterId: request.requesterId!,
-			openRequestId: row.action === 'access_request.pending' ? request.id : null
+			openRequestId: row.action === 'access_request.pending' ? request.id : null,
+			decisions
 		}
 	};
 };
