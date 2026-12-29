@@ -35,7 +35,6 @@
 		fieldLabels,
 		saveLabel,
 		saveQuestion = null,
-		dirty = $bindable(false),
 		saving = true,
 		removeTranslation = false,
 		main,
@@ -64,7 +63,6 @@
 		saveLabel: string;
 		/** Asked before a save: for one that does more than the person may expect. */
 		saveQuestion?: string | null;
-		dirty?: boolean;
 		/** False where there is nothing to save: without JavaScript the bar is always drawn. */
 		saving?: boolean;
 		/** Draws the form a language tab's removal posts: forms cannot nest. */
@@ -75,9 +73,6 @@
 	} = $props();
 
 	const editor = hasEditorForm() ? editorForm() : setEditorForm(new EditorForm());
-	$effect(() => {
-		dirty = editor.dirty;
-	});
 
 	let generation = $state(0);
 	let heading: HTMLElement;

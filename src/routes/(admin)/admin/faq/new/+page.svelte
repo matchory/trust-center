@@ -20,7 +20,6 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'answer-form';
-	let dirty = $state(false);
 
 	// The default locale always: the slug is made from its question.
 	const locales = $derived([...new Set([data.defaultLocale, data.formLocale])]);
@@ -54,7 +53,6 @@
 		{formId}
 		{fieldLabels}
 		saveLabel={m.admin_create()}
-		bind:dirty
 	>
 		{#snippet main()}
 			{#each locales as locale, index (locale)}

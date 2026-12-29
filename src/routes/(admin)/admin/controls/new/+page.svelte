@@ -17,7 +17,6 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'control-form';
-	let dirty = $state(false);
 
 	const fieldLabels = $derived({
 		groupId: m.admin_control_group(),
@@ -37,7 +36,6 @@
 	{formId}
 	{fieldLabels}
 	saveLabel={m.admin_create()}
-	bind:dirty
 >
 	{#snippet main()}
 		<div class="grid gap-3">

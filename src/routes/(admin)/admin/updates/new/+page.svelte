@@ -17,7 +17,6 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'update-form';
-	let dirty = $state(false);
 
 	const fieldLabels = $derived({
 		kind: m.admin_kind(),
@@ -33,7 +32,6 @@
 	{formId}
 	{fieldLabels}
 	saveLabel={m.admin_create()}
-	bind:dirty
 >
 	{#snippet main()}
 		<Field

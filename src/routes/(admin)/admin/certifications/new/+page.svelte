@@ -14,7 +14,6 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'certification-form';
-	let dirty = $state(false);
 
 	const fieldLabels = $derived({
 		framework: m.admin_framework(),
@@ -31,7 +30,6 @@
 	{formId}
 	{fieldLabels}
 	saveLabel={m.admin_create()}
-	bind:dirty
 >
 	{#snippet main()}
 		<Field
