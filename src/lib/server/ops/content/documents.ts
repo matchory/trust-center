@@ -67,6 +67,7 @@ import {
 	movesPublished,
 	pinUpdatedAt,
 	readTranslationInput,
+	quoted,
 	requireOrder,
 	requireVersions,
 	reviewedChange,
@@ -691,7 +692,7 @@ export const uploadDocumentFile = defineOperation({
 	describe: (input, current, locale) =>
 		m.pending_document_upload(
 			{
-				filename: baseName(input.filename),
+				filename: quoted(baseName(input.filename), 'file'),
 				locale: input.locale,
 				item: m.pending_item_document_published(
 					{ label: current?.label(locale) ?? input.documentId },

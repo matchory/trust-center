@@ -222,7 +222,7 @@ describe('document file operations', () => {
 			run('documents.upload_file', agent, {
 				documentId: created.id,
 				locale: 'en',
-				filename: 'report.pdf',
+				filename: 'a” b\n\u202ec.pdf',
 				contentBase64: base64(await pdf()),
 				validFrom: null,
 				validUntil: null
@@ -231,12 +231,16 @@ describe('document file operations', () => {
 		expect(refusal.code).toBe('confirmation_required');
 		expect(await storedObjects()).toBe(before);
 		const [pending] = await db
-			.select({ description: schema.pendingAction.description })
+			.select({
+				descriptions: schema.pendingAction.descriptions,
+				description: schema.pendingAction.description
+			})
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending!.description).toBe(
-			`Upload report.pdf as the new en file of the published document ${created.slug}`
+			`Upload “a" b c.pdf” as the new en file of the published document ${created.slug}`
 		);
+		expect(pending!.descriptions.de).toContain('„a" b c.pdf“ als neue Datei hochladen');
 
 		const confirmed = await confirmPendingAction(db, {
 			id: refusal.pendingActionId,
@@ -565,7 +569,7 @@ describe('document file operations', () => {
 		expect(refusal).toMatchObject({ code: 'confirmation_required' });
 		const [waiting] = await waitingFor(agent.via.grantId);
 		expect(waiting).toMatchObject({
-			description: `Upload a.pdf as the new en file of the published document ${junk}`,
+			description: `Upload “a.pdf” as the new en file of the published document ${junk}`,
 			input: { expectedUpdatedAt: renamed.updatedAt }
 		});
 
