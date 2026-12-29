@@ -2,7 +2,7 @@ export interface StoredEntry {
 	name: string;
 	size: number;
 	crc32: number;
-	open(): Promise<ReadableStream<Uint8Array>>;
+	open(): Promise<Iterable<Uint8Array> | AsyncIterable<Uint8Array>>;
 }
 
 const LOCAL_BYTES = 30;

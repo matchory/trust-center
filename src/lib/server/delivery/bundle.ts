@@ -1,13 +1,13 @@
-import JSZip from 'jszip';
 import { getBranding } from '../content/branding';
 import {
 	checkPublicFile,
 	deliverGatedFile,
 	recordDownload,
-	type DeliveredFile,
-	type PublicFile
+	type ArchivedFile,
+	type DeliveredFile
 } from './serve';
 import { slotPool, timedBody } from './slots';
+import { openSpool } from './spool';
 import { storedZip } from './zip';
 import type { PublicDocumentCategory, PublicDocumentFile } from '../content/documents';
 import type { DocumentTier } from '../../content-types';
@@ -15,10 +15,21 @@ import type { Db } from '../db';
 
 export const BUNDLE_MAX_BYTES = 200 * 1024 * 1024;
 
-/** Per process, because memory is. */
+/** Per process, because memory is. Held until an archive is on disk, or read if it is in memory. */
 export const BUNDLE_CONCURRENCY = 2;
 
 export const claimBundleSlot = slotPool(BUNDLE_CONCURRENCY);
+
+const claimPerson = slotPool(Number.POSITIVE_INFINITY);
+
+/** Whether an archive of theirs is being built or sent. */
+export const bundleRunning = claimPerson.holds;
+
+interface Archive {
+	filename: string;
+	size: number;
+	body: ReadableStream<Uint8Array>;
+}
 
 interface DownloadOrigin {
 	fileIds: readonly string[];
@@ -28,6 +39,7 @@ interface DownloadOrigin {
 	maxBytes?: number;
 }
 
+/** `running`: this person has an archive under way. `busy`: no slot or no room on disk is free. */
 export async function bundleReadyDocuments(
 	db: Db,
 	input: DownloadOrigin & {
@@ -35,53 +47,83 @@ export async function bundleReadyDocuments(
 		locale: string;
 		tiers: readonly DocumentTier[];
 	}
-): Promise<{ filename: string; bytes: Uint8Array } | null> {
-	const at = input.at ?? new Date();
-	const files = await everyFile(
-		input,
-		(fileId) =>
-			deliverGatedFile(db, {
-				fileId,
-				requester: input.requester,
-				locale: input.locale,
-				tiers: input.tiers,
-				at
-			}),
-		(file) => file.bytes.byteLength
-	);
-	if (!files) return null;
+): Promise<Archive | 'running' | 'busy' | null> {
+	const releasePerson = claimPerson(input.requester.id);
+	if (!releasePerson) return 'running';
+	const releaseSlot = claimBundleSlot();
+	const spool = releaseSlot && (await openSpool(input.maxBytes ?? BUNDLE_MAX_BYTES));
+	if (!spool) {
+		releaseSlot?.();
+		releasePerson();
+		return 'busy';
+	}
 
-	const names = entryNames(files.map((file) => file.filename));
-	const zip = new JSZip();
-	files.forEach((file, index) => {
-		// Stored, not deflated: a PDF's streams are already compressed.
-		zip.file(names[index]!, file.bytes, { date: at, compression: 'STORE' });
-	});
-	const bytes = await zip.generateAsync({ type: 'uint8array' });
-	const filename = archiveName((await getBranding(db)).organizationName, at);
+	const release = () => {
+		releaseSlot();
+		releasePerson();
+		void spool.close();
+	};
 
-	const recorded = await recordAll(db, files, {
-		requesterId: input.requester.id,
-		ip: input.ip,
-		ua: input.ua,
-		watermarked: true
-	});
-	return recorded ? { filename, bytes } : null;
+	let archive: Archive | null = null;
+	try {
+		const at = input.at ?? new Date();
+		const files = await everyFile(
+			input,
+			(fileId) =>
+				deliverGatedFile(db, {
+					fileId,
+					requester: input.requester,
+					locale: input.locale,
+					tiers: input.tiers,
+					at
+				}),
+			(file) => file.bytes.byteLength,
+			async ({ bytes, ...file }) => ({ ...file, ...(await spool.add(bytes)) })
+		);
+		spool.seal();
+		if (!spool.inMemory) releaseSlot();
+
+		archive =
+			files &&
+			(await recordedArchive(db, files, at, release, {
+				requesterId: input.requester.id,
+				ip: input.ip,
+				ua: input.ua,
+				watermarked: true
+			}));
+		return archive;
+	} finally {
+		if (!archive) release();
+	}
 }
 
 /** Sent from storage as it is read, so a slow reader holds no copy of the archive. */
-export async function packPublicDocuments(
-	db: Db,
-	input: DownloadOrigin
-): Promise<{ filename: string; size: number; body: ReadableStream<Uint8Array> } | null> {
-	const at = input.at ?? new Date();
+export async function packPublicDocuments(db: Db, input: DownloadOrigin): Promise<Archive | null> {
 	const files = await everyFile(
 		input,
 		(fileId) => checkPublicFile(db, fileId),
-		(file: PublicFile) => file.size
+		(file) => file.size,
+		async (file) => file
 	);
-	if (!files) return null;
+	return (
+		files &&
+		recordedArchive(db, files, input.at ?? new Date(), () => {}, {
+			requesterId: null,
+			ip: input.ip,
+			ua: input.ua,
+			watermarked: false
+		})
+	);
+}
 
+/** Null when a download could not be recorded; `release` is then the caller's to call. */
+async function recordedArchive(
+	db: Db,
+	files: readonly ArchivedFile[],
+	at: Date,
+	release: () => void,
+	context: Parameters<typeof recordDownload>[2]
+): Promise<Archive | null> {
 	const names = entryNames(files.map((file) => file.filename));
 	const zip = storedZip(
 		files.map(({ size, crc32, open }, index) => ({ name: names[index]!, size, crc32, open })),
@@ -89,23 +131,19 @@ export async function packPublicDocuments(
 	);
 	const filename = archiveName((await getBranding(db)).organizationName, at);
 
-	const recorded = await recordAll(db, files, {
-		requesterId: null,
-		ip: input.ip,
-		ua: input.ua,
-		watermarked: false
-	});
-	return recorded ? { filename, size: zip.size, body: timedBody(zip.chunks(), zip.size) } : null;
+	if (!(await recordAll(db, files, context))) return null;
+	return { filename, size: zip.size, body: timedBody(zip.chunks(), zip.size, release) };
 }
 
 /** All of them within the ceiling, or null. */
-async function everyFile<File>(
+async function everyFile<File, Kept>(
 	input: DownloadOrigin,
 	deliver: (fileId: string) => Promise<File | null>,
-	sizeOf: (file: File) => number
-): Promise<File[] | null> {
+	sizeOf: (file: File) => number,
+	keep: (file: File) => Promise<Kept>
+): Promise<Kept[] | null> {
 	const maxBytes = input.maxBytes ?? BUNDLE_MAX_BYTES;
-	const files: File[] = [];
+	const files: Kept[] = [];
 	let total = 0;
 
 	for (const fileId of input.fileIds) {
@@ -115,7 +153,7 @@ async function everyFile<File>(
 		total += sizeOf(file);
 		if (total > maxBytes) return null;
 
-		files.push(file);
+		files.push(await keep(file));
 	}
 	return files;
 }

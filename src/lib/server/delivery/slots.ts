@@ -1,23 +1,14 @@
-const SEND_CHUNK_BYTES = 64 * 1024;
+export const SEND_CHUNK_BYTES = 64 * 1024;
 
 /** What a 1 Mbit/s line needs, plus half a minute. */
 export function sendDeadlineMs(byteLength: number): number {
 	return 30_000 + (byteLength / 125_000) * 1000;
 }
 
-function* pieces(bytes: Uint8Array): Generator<Uint8Array> {
+export function* pieces(bytes: Uint8Array): Generator<Uint8Array> {
 	for (let at = 0; at < bytes.byteLength; at += SEND_CHUNK_BYTES) {
 		yield bytes.subarray(at, at + SEND_CHUNK_BYTES);
 	}
-}
-
-/** Holds the slot until read, cancelled or timed out: a stalled client keeps the bytes in memory. */
-export function heldBody(
-	bytes: Uint8Array,
-	release: () => void = () => {},
-	deadlineMs?: number
-): ReadableStream<Uint8Array> {
-	return timedBody(pieces(bytes), bytes.byteLength, release, deadlineMs);
 }
 
 /** Calls `release` once: when the last piece is read, the reader gives up or the time is over. */
