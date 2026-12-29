@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setResponse } from '@sveltejs/kit/node';
 import { and, eq, inArray } from 'drizzle-orm';
+import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { nullStorage } from '../helpers/auditsink';
@@ -15,7 +16,7 @@ import { fakeRequestEvent } from '../helpers/request-event';
 import { inDays, SeededRows, seedAgreement, seedInertGrant, seedStaff } from '../setup/fixtures';
 import type { Db } from '../../src/lib/server/db';
 import type { recordDownload as RecordDownload } from '../../src/lib/server/delivery/serve';
-import { unzip } from '../helpers/zip';
+import { storedEntries, unzip } from '../helpers/zip';
 
 const recordFault = vi.hoisted(() => ({ current: null as typeof RecordDownload | null }));
 
@@ -53,6 +54,25 @@ vi.mock('../../src/lib/server/pdf/pool', async (importOriginal) => {
 		runPdfJob: async (...args: Parameters<typeof actual.runPdfJob>) => {
 			stampFault.current?.();
 			return actual.runPdfJob(...args);
+		}
+	};
+});
+
+const diskFault = vi.hoisted(() => ({ current: null as ((write: number) => void) | null }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('node:fs/promises')>();
+	return {
+		...actual,
+		open: async (...args: Parameters<typeof actual.open>) => {
+			const file = await actual.open(...args);
+			const write = file.write.bind(file) as (...args: unknown[]) => unknown;
+			let writes = 0;
+			file.write = (async (...input: unknown[]) => {
+				diskFault.current?.(++writes);
+				return write(...input);
+			}) as typeof file.write;
+			return file;
 		}
 	};
 });
@@ -227,7 +247,7 @@ async function downloadEvents(fileIds: string[]) {
 
 async function bundle(holder: Holder, fileIds: string[], at?: Date) {
 	const { bundleReadyDocuments } = await import('../../src/lib/server/delivery/bundle');
-	return bundleReadyDocuments(await db(), {
+	const result = await bundleReadyDocuments(await db(), {
 		requester: holder,
 		locale: 'de',
 		fileIds,
@@ -236,6 +256,41 @@ async function bundle(holder: Holder, fileIds: string[], at?: Date) {
 		ua: 'bundle-test',
 		at
 	});
+	if (result === null) return null;
+	if (typeof result === 'string') throw new Error(`refused: ${result}`);
+	const bytes = new Uint8Array(await new Response(result.body).arrayBuffer());
+	expect(bytes.byteLength).toBe(result.size);
+	return { bytes };
+}
+
+/** A spool gives its room back only once its file is closed, so all of it is free only then. */
+async function expectNothingHeld(): Promise<void> {
+	const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+		await import('../../src/lib/server/delivery/bundle');
+	const { openSpool, SPOOL_MAX_BYTES } = await import('../../src/lib/server/delivery/spool');
+	await vi.waitFor(async () => {
+		const spool = await openSpool(SPOOL_MAX_BYTES);
+		await spool?.close();
+		expect(spool).not.toBeNull();
+	});
+
+	const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+	for (const release of held) release?.();
+	expect(held.every(Boolean)).toBe(true);
+}
+
+/** As in a container whose file system is read-only. */
+async function withoutTemporaryFiles<T>(run: () => Promise<T>): Promise<T> {
+	const before = process.env.TMPDIR;
+	process.env.TMPDIR = join(import.meta.filename, 'none');
+	const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+	try {
+		return await run();
+	} finally {
+		if (before === undefined) delete process.env.TMPDIR;
+		else process.env.TMPDIR = before;
+		logged.mockRestore();
+	}
 }
 
 describe('bundleReadyDocuments', () => {
@@ -269,6 +324,45 @@ describe('bundleReadyDocuments', () => {
 			expect(event.subjectType).toBe('document_file');
 			expect((event.meta as { watermarked: boolean }).watermarked).toBe(true);
 		}
+	});
+
+	it.each([
+		['from disk', <T>(run: () => Promise<T>) => run()],
+		['from memory', withoutTemporaryFiles]
+	])('writes the entries JSZip writes for the same files, %s', async (_, mode) => {
+		const holder = await seedHolder();
+		const files: Awaited<ReturnType<typeof seedFile>>[] = [];
+		for (const filename of ['zuletzt.pdf', 'Pr\u00fcfbericht.pdf', 'policy.pdf', 'Policy.pdf']) {
+			files.push(await seedFile({ filename }));
+		}
+		await grant(
+			holder,
+			files.map((file) => file.documentId)
+		);
+		const at = new Date('2026-11-02T23:41:37.000Z');
+
+		const result = await mode(() =>
+			bundle(
+				holder,
+				files.map((file) => file.fileId),
+				at
+			)
+		);
+		const entries = Object.entries(await unzip(result!.bytes));
+		expect(entries.map(([name]) => name)).toEqual([
+			'zuletzt.pdf',
+			'Pr\u00fcfbericht.pdf',
+			'policy.pdf',
+			'Policy (2).pdf'
+		]);
+
+		const reference = new JSZip();
+		for (const [name, bytes] of entries) {
+			reference.file(name, bytes, { date: at, compression: 'STORE' });
+		}
+		expect(storedEntries(result!.bytes)).toEqual(
+			storedEntries(await reference.generateAsync({ type: 'uint8array' }))
+		);
 	});
 
 	it('records each file exactly as a single download records it', async () => {
@@ -580,13 +674,17 @@ describe('bundleReadyDocuments', () => {
 	});
 });
 
-describe('heldBody', () => {
+describe('timedBody', () => {
 	const bytes = Uint8Array.from({ length: 200 * 1024 }, (_, index) => index % 251);
 
+	async function bodyOf(release: () => void, deadlineMs?: number) {
+		const { pieces, timedBody } = await import('../../src/lib/server/delivery/slots');
+		return timedBody(pieces(bytes), bytes.byteLength, release, deadlineMs);
+	}
+
 	it('hands the archive out a piece at a time and frees the slot with the last', async () => {
-		const { heldBody } = await import('../../src/lib/server/delivery/slots');
 		const release = vi.fn();
-		const reader = heldBody(bytes, release).getReader();
+		const reader = (await bodyOf(release)).getReader();
 
 		const first = await reader.read();
 		expect(first.value!.byteLength).toBe(64 * 1024);
@@ -603,9 +701,8 @@ describe('heldBody', () => {
 	});
 
 	it('frees the slot when the reader gives up', async () => {
-		const { heldBody } = await import('../../src/lib/server/delivery/slots');
 		const release = vi.fn();
-		const reader = heldBody(bytes, release).getReader();
+		const reader = (await bodyOf(release)).getReader();
 		await reader.read();
 		expect(release).not.toHaveBeenCalled();
 
@@ -614,9 +711,8 @@ describe('heldBody', () => {
 	});
 
 	it('fails the download and frees the slot when the deadline passes unread', async () => {
-		const { heldBody } = await import('../../src/lib/server/delivery/slots');
 		const release = vi.fn();
-		const reader = heldBody(bytes, release, 20).getReader();
+		const reader = (await bodyOf(release, 20)).getReader();
 		await reader.read();
 		expect(release).not.toHaveBeenCalled();
 
@@ -897,33 +993,148 @@ describe('GET /access/documents/all', () => {
 		await response.body!.cancel();
 	});
 
-	// The archive stays in memory until its last byte is read, so the slot must be held as long.
-	it('keeps its slot until the archive has been read', async () => {
-		const { BUNDLE_CONCURRENCY, claimBundleSlot } =
-			await import('../../src/lib/server/delivery/bundle');
-		const first = await seedFile();
-		const second = await seedFile();
-		const ready = async () => {
-			const holder = await seedHolder();
-			await grant(holder, [first.documentId, second.documentId]);
-			return holder;
-		};
+	describe('while archives are unread', () => {
+		async function unreadArchives() {
+			const { BUNDLE_CONCURRENCY } = await import('../../src/lib/server/delivery/bundle');
+			const files = [await seedFile(), await seedFile()];
+			const ready = async () => {
+				const holder = await seedHolder();
+				await grant(
+					holder,
+					files.map((file) => file.documentId)
+				);
+				return holder;
+			};
+			const unread: Response[] = [];
+			for (let slot = 0; slot < BUNDLE_CONCURRENCY; slot++) unread.push(await get(await ready()));
+			expect(unread.map((response) => response.status)).toEqual(unread.map(() => 200));
+			return { unread, ready };
+		}
 
-		const unread = [];
-		for (let slot = 0; slot < BUNDLE_CONCURRENCY; slot++) unread.push(await get(await ready()));
-		expect(unread.map((response) => response.status)).toEqual(unread.map(() => 200));
-		await expect(get(await ready())).rejects.toMatchObject({
-			status: 303,
-			location: '/de/access?bundle=busy'
+		it('serves the next person, since a slot is held only until the archive is on disk', async () => {
+			const { unread, ready } = await unreadArchives();
+
+			const next = await get(await ready());
+			expect(next.status).toBe(200);
+			expect(Object.keys(await unzip(new Uint8Array(await next.arrayBuffer())))).toHaveLength(2);
+
+			for (const response of unread) {
+				const body = new Uint8Array(await response.arrayBuffer());
+				expect(Object.keys(await unzip(body))).toHaveLength(2);
+			}
+			await expectNothingHeld();
 		});
 
-		for (const response of unread) await response.arrayBuffer();
-		const held = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
-		try {
-			expect(held.every(Boolean)).toBe(true);
-		} finally {
-			for (const release of held) release?.();
+		it('keeps the slot of an archive in memory until it is read', async () => {
+			await withoutTemporaryFiles(async () => {
+				const { unread, ready } = await unreadArchives();
+				await expect(get(await ready())).rejects.toMatchObject({
+					status: 303,
+					location: '/de/access?bundle=busy'
+				});
+				for (const response of unread) await response.arrayBuffer();
+			});
+			await expectNothingHeld();
+		});
+	});
+
+	describe('the disk an archive takes', () => {
+		async function ready() {
+			const holder = await seedHolder();
+			const files = [await seedFile(), await seedFile()];
+			await grant(
+				holder,
+				files.map((file) => file.documentId)
+			);
+			return { holder, fileIds: files.map((file) => file.fileId) };
 		}
+
+		it('answers busy and records nothing while there is no room, then serves', async () => {
+			const { openSpool, SPOOL_MAX_BYTES } = await import('../../src/lib/server/delivery/spool');
+			const { holder, fileIds } = await ready();
+
+			const full = await openSpool(SPOOL_MAX_BYTES);
+			await expect(get(holder)).rejects.toMatchObject({
+				status: 303,
+				location: '/de/access?bundle=busy'
+			});
+			expect(await downloadEvents(fileIds)).toHaveLength(0);
+			await full!.close();
+
+			const response = await get(holder);
+			expect(response.status).toBe(200);
+			await response.arrayBuffer();
+			await expectNothingHeld();
+		});
+
+		it('is free after a download that is cancelled halfway', async () => {
+			const { holder } = await ready();
+			const reader = (await get(holder)).body!.getReader();
+			await reader.read();
+			await reader.read();
+			await reader.cancel();
+			await expectNothingHeld();
+		});
+
+		it('is free after a download that is not read in time', async () => {
+			const { sendDeadlineMs } = await import('../../src/lib/server/delivery/slots');
+			const { holder } = await ready();
+			const timers = vi.spyOn(globalThis, 'setTimeout');
+			try {
+				const response = await get(holder);
+				const deadline = sendDeadlineMs(Number(response.headers.get('content-length')));
+				const [expire] = timers.mock.calls.find(([, ms]) => ms === deadline)!;
+				(expire as () => void)();
+				await expect(response.arrayBuffer()).rejects.toThrow('not read in time');
+			} finally {
+				timers.mockRestore();
+			}
+			await expectNothingHeld();
+			await (await get(holder)).body!.cancel();
+		});
+
+		it('is free after a download that cannot be recorded', async () => {
+			const { holder, fileIds } = await ready();
+			recordFault.current = async () => {
+				throw new Error('audit write failed');
+			};
+			try {
+				await expect(get(holder)).rejects.toThrow('audit write failed');
+			} finally {
+				recordFault.current = null;
+			}
+			expect(await downloadEvents(fileIds)).toHaveLength(0);
+			await expectNothingHeld();
+		});
+
+		it('still sends the whole archive when it is full, and holds the slot meanwhile', async () => {
+			const { BUNDLE_CONCURRENCY, claimBundleSlot } =
+				await import('../../src/lib/server/delivery/bundle');
+			const { holder, fileIds } = await ready();
+			const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+			diskFault.current = (write) => {
+				if (write === 2) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' });
+			};
+			let response: Response;
+			try {
+				response = await get(holder);
+			} finally {
+				diskFault.current = null;
+				logged.mockRestore();
+			}
+
+			const others = Array.from({ length: BUNDLE_CONCURRENCY }, () => claimBundleSlot());
+			for (const release of others) release?.();
+			expect(others.filter(Boolean)).toHaveLength(BUNDLE_CONCURRENCY - 1);
+
+			const entries = await unzip(new Uint8Array(await response.arrayBuffer()));
+			expect(Object.keys(entries)).toHaveLength(2);
+			for (const bytes of Object.values(entries)) {
+				expect(await drawnText(bytes)).toContain(holder.email);
+			}
+			expect(await downloadEvents(fileIds)).toHaveLength(2);
+			await expectNothingHeld();
+		});
 	});
 
 	it('frees its slot whether the bundle was served or refused', async () => {
@@ -1044,17 +1255,18 @@ describe('GET /access/documents/all', () => {
 		});
 
 		it('frees the place when the deadline passes, and when the connection closes', async () => {
-			const { heldBody, slotPool } = await import('../../src/lib/server/delivery/slots');
+			const { pieces, slotPool, timedBody } = await import('../../src/lib/server/delivery/slots');
 			const claim = slotPool(2);
 			const bytes = new Uint8Array(64 * 1024 * 1024);
 
-			const unread = heldBody(bytes, claim('person')!, 20);
+			const unread = timedBody(pieces(bytes), bytes.byteLength, claim('person')!, 20);
 			expect(claim('person')).toBeNull();
 			await vi.waitFor(() => expect(claim.holds('person')).toBe(false));
 			await unread.cancel().catch(() => {});
 
 			const server = createServer((_, response) => {
-				void setResponse(response, new Response(heldBody(bytes, claim('person')!)));
+				const body = timedBody(pieces(bytes), bytes.byteLength, claim('person')!);
+				void setResponse(response, new Response(body));
 			});
 			await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
 			try {

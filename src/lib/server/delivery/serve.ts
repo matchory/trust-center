@@ -15,7 +15,8 @@ import { getStorage, StorageObjectNotFound } from '../storage';
 import { withSpan } from '../telemetry';
 import { pdfInflatedMax, PdfInflationRefused } from '../pdf/inflation';
 import { runPdfJob } from '../pdf/pool';
-import { heldBody, slotPool } from './slots';
+import { pieces, slotPool, timedBody } from './slots';
+import type { StoredEntry } from './zip';
 import { m } from '../../paraglide/messages.js';
 import { assertIsLocale } from '../../paraglide/runtime.js';
 import { localizePath } from '../../i18n/locale';
@@ -89,8 +90,7 @@ export async function serveDocumentFile(
 		if (!recorded) error(404, 'Not found');
 
 		return fileResponse(file, {
-			// For its send deadline: the slot is already free.
-			body: heldBody(file.bytes),
+			body: timedBody(pieces(file.bytes), file.bytes.byteLength),
 			// The stamped length: the stored one would truncate the download.
 			contentLength: file.bytes.byteLength
 		});
@@ -317,14 +317,10 @@ export async function deliverGatedFile(
 	};
 }
 
-export interface PublicFile extends Omit<DeliveredFile, 'bytes'> {
-	size: number;
-	crc32: number;
-	open(): Promise<ReadableStream<Uint8Array>>;
-}
+export type ArchivedFile = Omit<DeliveredFile, 'bytes'> & Omit<StoredEntry, 'name'>;
 
 /** Read through once, so a file that cannot be sent is known before anything is recorded or sent. */
-export async function checkPublicFile(db: Db, fileId: string): Promise<PublicFile | null> {
+export async function checkPublicFile(db: Db, fileId: string): Promise<ArchivedFile | null> {
 	if (!isUuid(fileId)) return null;
 
 	const row = await findFile(db, fileId, ['public']);

@@ -1126,24 +1126,52 @@ nothing: if any file cannot be delivered, or the archive would exceed 200 MB,
 nothing is sent and nothing is recorded, and the single downloads still work.
 Each address and each person may build ten archives an hour.
 
-**Size memory for two archives at once.** An archive is built in memory, with
-the watermarked files and the ZIP side by side, so one peaks at roughly twice
-the 200 MB ceiling, and it stays in memory until the download has finished.
-Each container holds at most two at a time, being built or being sent, about
-800 MB on top of its ordinary use; a third request in that moment is sent back
-to the page, which asks the person to try again shortly or download the files
-one by one. A download that is not read gives its place up after the time a
-1 Mbit/s line needs for it plus half a minute, about 28 minutes at 200 MB, and
-is cut off.
+**Allow 1 GB of temporary disk space.** Each file is written to the temporary
+directory as soon as it is watermarked, and the archive is sent from there. A
+container makes at most two archives at a time, and sends as many as there is
+room for: all archives being made or sent take at most 1 GB per container. One
+that is being made counts with the full 200 MB, and with its real size once it
+is complete. When two are being made already, or there is no room for another,
+the person is sent back to the page, which asks them to try again shortly or
+download the files one by one.
 
-**One person has at most one of these places at a time.** Whoever starts a second
+The directory is `/tmp`, which in the published image is part of the container's
+writable layer, so there is nothing to set up. Outside the image, `TMPDIR` can
+name another. The files have no name: `ls` and `du` do not show them, `df`
+counts them, and the system frees their space when a download ends or the
+process stops, however it stops.
+
+**A container with a read-only file system needs a writable `/tmp`** for this:
+
+```yaml
+services:
+  app:
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+```
+
+A `tmpfs` is memory, and what is written to it counts towards the container's
+memory limit. Mount a volume that user 65532 can write to at `/tmp` instead if
+that is too much; no backup needs it.
+
+**Without a writable temporary directory, or when its disk is full, the
+watermarked files stay in memory.** The archive then keeps one of the two places
+until its download has finished, so size memory for two of them, about 400 MB on
+top of ordinary use. The container's log has a line with `"scope":"delivery"`:
+once per start when no file can be created, and each time the disk is full.
+
+**A download that is not read is cut off** after the time a 1 Mbit/s line needs
+for it plus half a minute, about 28 minutes at 200 MB.
+
+**One person has at most one archive at a time.** Whoever starts a second
 archive while their first is being built or sent is sent back to the page, which
-says so; that start does not count towards the ten an hour. The place is free
-again as soon as the download has finished, failed or been cancelled. When a
-connection breaks off without the server noticing, it is free after the time
-limit above. An archive given up while it is being built keeps its place until
-it is built. The places are counted per container, so with several replicas a
-person can have one on each.
+says so; that start does not count towards the ten an hour. They can start again
+as soon as the download has finished, failed or been cancelled. When a
+connection breaks off without the server noticing, they can after the time limit
+above. An archive given up while it is being built still counts until it is
+built. This is counted per container, so with several replicas a person can have
+one on each.
 
 ### "Download all public documents"
 

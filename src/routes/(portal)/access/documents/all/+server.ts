@@ -4,14 +4,13 @@ import { getConfig } from '#lib/server/config/index.ts';
 import { resolveAccess } from '#lib/server/access/resolve.ts';
 import { grantedDocumentList, readyFileIds } from '#lib/server/access/your-documents.ts';
 import { getDb } from '#lib/server/db/instance.ts';
-import { bundleReadyDocuments, claimBundleSlot } from '#lib/server/delivery/bundle.ts';
+import { bundleReadyDocuments, bundleRunning } from '#lib/server/delivery/bundle.ts';
 import {
 	fileResponse,
 	GATED_TIERS,
 	headRefused,
 	refuseForeignNavigation
 } from '#lib/server/delivery/serve.ts';
-import { heldBody } from '#lib/server/delivery/slots.ts';
 import { clientIp, limiterAddress } from '#lib/server/http/client-ip.ts';
 import { consumeRateLimit, rateLimitKey } from '#lib/server/ratelimit.ts';
 import type { RequestHandler } from './$types';
@@ -23,7 +22,7 @@ export const GET: RequestHandler = async (event) => {
 
 	const back = localizePath('/access', locals.locale);
 	// Before the limits: a refused start builds nothing, so it spends none of the hour's archives.
-	if (locals.requester && claimBundleSlot.holds(locals.requester.id)) {
+	if (locals.requester && bundleRunning(locals.requester.id)) {
 		redirect(303, `${back}?bundle=running`);
 	}
 
@@ -60,31 +59,20 @@ export const GET: RequestHandler = async (event) => {
 
 	if (fileIds.length < 2) error(404, 'Not found');
 
-	// Claimed last, so nothing that answers 404 holds a slot; `heldBody` releases it once the
-	// response has been read or dropped.
-	const release = claimBundleSlot(requester.id);
-	if (!release) {
-		redirect(303, `${back}?bundle=${claimBundleSlot.holds(requester.id) ? 'running' : 'busy'}`);
-	}
-
-	let bundle;
-	try {
-		bundle = await bundleReadyDocuments(db, {
-			requester,
-			locale: locals.locale,
-			fileIds,
-			tiers: GATED_TIERS,
-			ip,
-			ua: request.headers.get('user-agent')
-		});
-	} finally {
-		if (!bundle) release();
-	}
+	const bundle = await bundleReadyDocuments(db, {
+		requester,
+		locale: locals.locale,
+		fileIds,
+		tiers: GATED_TIERS,
+		ip,
+		ua: request.headers.get('user-agent')
+	});
+	if (bundle === 'running' || bundle === 'busy') redirect(303, `${back}?bundle=${bundle}`);
 	if (!bundle) error(404, 'Not found');
 
 	return fileResponse(
 		{ contentType: 'application/zip', filename: bundle.filename },
-		{ body: heldBody(bundle.bytes, release), contentLength: bundle.bytes.byteLength }
+		{ body: bundle.body, contentLength: bundle.size }
 	);
 };
 
