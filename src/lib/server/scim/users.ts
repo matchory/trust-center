@@ -1,7 +1,7 @@
-import { and, asc, count, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { scimUser, staffSession, staffUser } from '../db/schema';
 import { recordEvent } from '../audit';
-import { revokeStaffGrants } from '../oauth/grants';
+import { lockStaffGrants, revokeStaffGrants } from '../oauth/grants';
 import { applyPatch, ScimError, USER_SCHEMA } from './protocol';
 import type { UserFields, UserFilter } from './protocol';
 import type { Db } from '../db';
@@ -43,22 +43,34 @@ function conflict(): ScimError {
 	return new ScimError(409, 'uniqueness', 'userName is already in use');
 }
 
+type Governing = Pick<ScimUserRow, 'id' | 'userName' | 'staffUserId'>;
+
 // Also by sign-in name: somebody who signed in before their SCIM record existed was never linked.
-export async function governedStaff(
-	tx: Tx,
-	row: Pick<ScimUserRow, 'id' | 'userName' | 'staffUserId'>
-): Promise<{ id: string; disabledAt: Date | null }[]> {
-	return tx
-		.select({ id: staffUser.id, disabledAt: staffUser.disabledAt })
+const governedBy = (row: Governing) =>
+	sql`(${staffUser.id} = ${row.staffUserId}
+		OR (lower(${staffUser.idpUsername}) = lower(${row.userName})
+			AND NOT EXISTS (
+				SELECT 1 FROM ${scimUser} other
+				WHERE other.staff_user_id = ${staffUser.id} AND other.id <> ${row.id}
+			)))`;
+
+export async function governedStaff(tx: Tx, row: Governing): Promise<{ id: string }[]> {
+	return tx.select({ id: staffUser.id }).from(staffUser).where(governedBy(row));
+}
+
+// Nobody a record governs by name alone may drop out of its reach, or into that of the next record
+// with the old name.
+async function carryName(tx: Tx, from: Governing, to: Governing): Promise<void> {
+	await tx
+		.select({ id: staffUser.id })
 		.from(staffUser)
-		.where(
-			sql`${staffUser.id} = ${row.staffUserId}
-				OR (lower(${staffUser.idpUsername}) = lower(${row.userName})
-					AND NOT EXISTS (
-						SELECT 1 FROM ${scimUser} other
-						WHERE other.staff_user_id = ${staffUser.id} AND other.id <> ${row.id}
-					))`
-		);
+		.where(or(governedBy(from), governedBy(to)))
+		.orderBy(asc(staffUser.id))
+		.for('update');
+	await tx
+		.update(staffUser)
+		.set({ idpUsername: to.userName })
+		.where(and(governedBy(from), sql`lower(${staffUser.idpUsername}) = lower(${from.userName})`));
 }
 
 async function enforce(
@@ -69,7 +81,20 @@ async function enforce(
 ): Promise<void> {
 	const disabling = !row.active;
 	const reason = disabling ? 'scim_deactivated' : 'scim_reactivated';
-	const governed = await governedStaff(tx, row);
+	// Locked before the grants are read, as a consent's approval locks it: a concurrent one commits
+	// first, or finds the row disabled.
+	const governed = await tx
+		.select({ id: staffUser.id, disabledAt: staffUser.disabledAt })
+		.from(staffUser)
+		.where(governedBy(row))
+		.orderBy(asc(staffUser.id))
+		.for('update');
+	if (disabling) {
+		await lockStaffGrants(
+			tx,
+			governed.map((staff) => staff.id)
+		);
+	}
 
 	if (disabling && wasActive && governed.length === 0) {
 		await recordEvent(tx, {
@@ -83,13 +108,6 @@ async function enforce(
 
 	for (const staff of governed) {
 		if (disabling) {
-			// The row first, as a consent's approval locks it: a concurrent one commits before the grants
-			// are read below, or finds the row disabled.
-			await tx
-				.select({ id: staffUser.id })
-				.from(staffUser)
-				.where(eq(staffUser.id, staff.id))
-				.for('update');
 			// Even for a row already disabled: a session minted in a race must not outlive this call.
 			await tx
 				.update(staffSession)
@@ -195,6 +213,7 @@ async function update(
 				.where(eq(scimUser.id, id))
 				.returning();
 
+			if (row!.userName !== current.userName) await carryName(tx, current, row!);
 			await enforce(tx, row!, actor, current.active);
 			return row!;
 		});

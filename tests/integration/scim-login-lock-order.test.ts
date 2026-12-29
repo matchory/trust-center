@@ -5,7 +5,12 @@ import { createScimSecret } from '../../src/lib/server/scim/secret';
 import { upsertStaffUser } from '../../src/lib/server/auth/session';
 import { createDb, type Db } from '../../src/lib/server/db';
 import { scimSecret, scimUser, staffUser } from '../../src/lib/server/db/schema';
-import { createScimUser, reconcileLogin, type ScimActor } from '../../src/lib/server/scim/users';
+import {
+	createScimUser,
+	patchScimUser,
+	reconcileLogin,
+	type ScimActor
+} from '../../src/lib/server/scim/users';
 
 /** A SCIM update locks its record, then the staff row; a sign-in must keep that order. */
 
@@ -65,11 +70,14 @@ const signIn = async (staffId: string, name: string) =>
 
 const uniqueName = () => `${randomUUID()}@acme.example`;
 
-async function waitingOnRecords(): Promise<number> {
+const waitingOnRecords = () => waitingOn('scim_user');
+const waitingOnStaff = () => waitingOn('staff_user');
+
+async function waitingOn(table: string): Promise<number> {
 	const rows = await db.execute<{ n: string }>(sql`
 		SELECT count(*)::text AS n FROM pg_stat_activity
 		WHERE wait_event_type = 'Lock' AND datname = current_database()
-		  AND query ILIKE '%"scim_user"%'`);
+		  AND query ILIKE ${`%"${table}"%`}`);
 	return Number(rows[0]?.n ?? 0);
 }
 
@@ -136,4 +144,41 @@ it('a sign-in that lets go of an old record waits for a SCIM update of that reco
 			[newRecordId, staffId]
 		])
 	);
+});
+
+it('a deactivation spares somebody who is signing in under another record', async () => {
+	const oldName = uniqueName();
+	const staffId = await staff();
+	await signIn(staffId, oldName);
+	const oldRecordId = await provision(oldName);
+	const newName = uniqueName();
+	await provision(newName);
+
+	let signedIn!: () => void;
+	const hasSignedIn = new Promise<void>((resolve) => (signedIn = resolve));
+	let commit!: () => void;
+	const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+	const login = holder.transaction(async (tx) => {
+		await reconcileLogin(tx as unknown as Db, staffId, newName, { claimed: 'admin', scim: null });
+		signedIn();
+		await mayCommit;
+	});
+	await hasSignedIn;
+
+	const deactivation = patchScimUser(
+		db,
+		oldRecordId,
+		{ Operations: [{ op: 'replace', path: 'active', value: false }] },
+		actor
+	);
+	const deadline = Date.now() + 10_000;
+	while ((await waitingOnStaff()) < 1) {
+		if (Date.now() > deadline) throw new Error('the deactivation never waited on the staff row');
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+	commit();
+	await Promise.all([login, deactivation]);
+
+	const [row] = await db.select().from(staffUser).where(eq(staffUser.id, staffId));
+	expect(row!.disabledAt).toBeNull();
 });

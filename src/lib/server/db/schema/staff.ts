@@ -7,7 +7,7 @@ export const staffUser = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		oidcSub: text('oidc_sub').notNull().unique(),
 		email: text('email').notNull(),
-		// OIDC_USERNAME_CLAIM at the last login; SCIM's `userName` is matched against it.
+		// OIDC_USERNAME_CLAIM at the last login, or the name SCIM has since changed it to.
 		idpUsername: text('idp_username'),
 		name: text('name').notNull(),
 		role: text('role').notNull(),

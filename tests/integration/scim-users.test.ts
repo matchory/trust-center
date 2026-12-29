@@ -318,6 +318,89 @@ describe('reactivation', () => {
 	});
 });
 
+describe('a rename', () => {
+	const send = (id: string, userName: string, active: boolean) =>
+		replaceScimUser(db, id, { userName, externalId: null, displayName: null, active }, actor);
+	async function disabled(staffId: string) {
+		const [row] = await db.select().from(staffUser).where(eq(staffUser.id, staffId));
+		return row!.disabledAt !== null;
+	}
+
+	it('while deactivated keeps hold of somebody reached by name only', async () => {
+		const name = uniqueName();
+		const member = await staff(name);
+		const record = await provision(name);
+		const renamed = uniqueName();
+
+		await deactivate(record.id);
+		await send(record.id, renamed, false);
+		expect(await disabled(member.id)).toBe(true);
+		await reactivate(record.id);
+
+		expect(await disabled(member.id)).toBe(false);
+		expect((await eventsFor(member.id)).map((event) => event.action)).toEqual([
+			'staff.disabled',
+			'staff.enabled'
+		]);
+		expect(await reconcileLogin(db, member.id, renamed, CLAIM)).toMatchObject({
+			verdict: 'allowed'
+		});
+	});
+
+	it('keeps hold of every staff member who has the name', async () => {
+		const name = uniqueName();
+		const members = [await staff(name), await staff(name.toUpperCase())];
+		const record = await provision(name, false);
+		const states = () => Promise.all(members.map((member) => disabled(member.id)));
+		expect(await states()).toEqual([true, true]);
+
+		await send(record.id, uniqueName(), false);
+		await reactivate(record.id);
+
+		expect(await states()).toEqual([false, false]);
+	});
+
+	it('that deactivates in the same request ends the access of somebody reached by name', async () => {
+		const name = uniqueName();
+		const member = await staff(name);
+		const record = await provision(name);
+
+		await send(record.id, uniqueName(), false);
+
+		expect(await disabled(member.id)).toBe(true);
+		expect(await validateStaffSession(db, member.token)).toBeNull();
+	});
+
+	it('leaves nobody behind for the next record with the old name', async () => {
+		const name = uniqueName();
+		const member = await staff(name);
+		const record = await provision(name);
+		await deactivate(record.id);
+		await send(record.id, uniqueName(), false);
+
+		const successor = await provision(name);
+		expect(await disabled(member.id)).toBe(true);
+
+		await reactivate(record.id);
+		await deactivate(successor.id);
+		expect(await disabled(member.id)).toBe(false);
+	});
+
+	it('does not take along a staff member linked to another record', async () => {
+		const name = uniqueName();
+		const other = await provision(uniqueName());
+		const member = await staff(name);
+		await db.update(scimUser).set({ staffUserId: member.id }).where(eq(scimUser.id, other.id));
+		const record = await provision(name);
+
+		await send(record.id, uniqueName(), false);
+		await db.update(scimUser).set({ staffUserId: null }).where(eq(scimUser.id, other.id));
+		await deactivate(record.id);
+
+		expect(await disabled(member.id)).toBe(false);
+	});
+});
+
 describe('a record that does not exist', () => {
 	it('answers 404 to an update', async () => {
 		await expect(deactivate(randomUUID())).rejects.toMatchObject({ status: 404 });
