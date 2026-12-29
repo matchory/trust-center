@@ -9,6 +9,7 @@
 		STANDING_LABEL,
 		versionStanding
 	} from '#lib/admin/agreements.ts';
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import { completeness, removeFormId, translatedLabels } from '#lib/admin/translated.ts';
@@ -32,7 +33,7 @@
 	let { data, form }: Pick<PageProps, 'data' | 'form'> = $props();
 
 	const formId = 'version-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 	const uid = $props.id();
 	const publishHintId = `${uid}-publish`;
 	const copyHintId = `${uid}-copy`;
@@ -54,22 +55,15 @@
 	);
 	let importFailed = $state<string | null>(null);
 
-	// svelte-ignore state_referenced_locally
-	let texts = $state<Record<string, string>>({
-		...data.bodies,
-		...(asPosted && { [asPosted.locale]: asPosted.markdown })
-	});
 	let editors: Record<string, { setMarkdown: (markdown: string) => void }> = $state({});
 
 	$effect(() => {
-		if (dirty) return;
-		texts = { ...data.bodies };
-		imported = {};
+		if (!editor.dirty) imported = {};
 	});
 
-	// Before hydration `dirty` cannot see an import, and publishing would publish the saved text.
+	// Before hydration the form cannot see an import, and publishing would publish the saved text.
 	let started = $state(false);
-	const unsaved = $derived(editable && (dirty || (!started && asPosted !== null)));
+	const unsaved = $derived(editable && (editor.dirty || (!started && asPosted !== null)));
 
 	function apply(next: Imported) {
 		imported = { ...imported, [next.locale]: next };
@@ -108,7 +102,10 @@
 	}
 
 	// Published while somebody typed, the page must show what is stored.
-	const shownTexts = $derived(editable ? texts : data.bodies);
+	const shownText = (locale: string) =>
+		(editable ? (editor.value(`body.${locale}`) ?? imported[locale]?.markdown) : null) ??
+		data.bodies[locale] ??
+		'';
 
 	const missingSaved = $derived(data.locales.filter((locale) => !data.bodies[locale]?.trim()));
 
@@ -199,7 +196,6 @@
 	version={version.updatedAt}
 	{fieldLabels}
 	saveLabel={m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		{#if bodyError}
@@ -222,10 +218,10 @@
 						stored: (locale) => !!data.bodies[locale]
 					}
 				: null}
-			completeness={(locale) => completeness({ body: shownTexts[locale]?.trim() }, ['body'])}
+			completeness={(locale) => completeness({ body: shownText(locale).trim() }, ['body'])}
 		>
 			{#snippet children(locale)}
-				{@const shown = preview(shownTexts[locale] ?? '')}
+				{@const shown = preview(shownText(locale))}
 				<div class="grid gap-4">
 					{#if editable}
 						<FileDropzone>
@@ -290,7 +286,6 @@
 								value={(browser ? undefined : imported[locale]?.markdown) ??
 									data.bodies[locale] ??
 									''}
-								onchange={(markdown) => (texts[locale] = markdown)}
 							/>
 						</Field>
 					{/if}

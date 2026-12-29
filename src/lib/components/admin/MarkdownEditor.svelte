@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount } from 'svelte';
 	import type { Editor } from '@milkdown/core';
 	import { kept } from '#lib/admin/kept.svelte.ts';
 	import { announceTyped } from '#lib/components/ui/announce-typed.ts';
@@ -8,14 +8,12 @@
 		name,
 		value = '',
 		testId,
-		label,
-		onchange
+		label
 	}: {
 		name: string;
 		label: string;
 		value?: string;
 		testId?: string;
-		onchange?: (markdown: string) => void;
 	} = $props();
 
 	// The textarea is the form's field and the editor mirrors it, so saving works without JavaScript.
@@ -37,17 +35,11 @@
 	function write(next: string): void {
 		own = next;
 		markdown.current = next;
-		onchange?.(next);
 	}
 
-	/**
-	 * Milkdown updates after the keystroke's own `input` event, so the save bar needs
-	 * another. From the host: one from the field would read as typed there.
-	 */
 	function writeFromScript(next: string): void {
 		writtenInField = false;
 		write(next);
-		void tick().then(() => host?.dispatchEvent(new Event('input', { bubbles: true })));
 	}
 
 	export function setMarkdown(next: string): void {
@@ -59,7 +51,6 @@
 	$effect(() => {
 		if (markdown.current === own) return;
 		own = markdown.current;
-		onchange?.(own);
 		void remount();
 	});
 
