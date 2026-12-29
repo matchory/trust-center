@@ -5,7 +5,7 @@ import { listGroups } from '../../access/groups';
 import { groupByKey } from '../../collections';
 import type { Db } from '../../db';
 import { accessGroup, ndaTemplate, ndaTemplateTranslation } from '../../db/schema';
-import { named, requireVersions } from '../content/shared';
+import { nameFor, quoted, requireVersions, type Label } from '../content/shared';
 import type { Locale } from '../sentences';
 
 interface Named {
@@ -13,8 +13,6 @@ interface Named {
 	slug: string;
 	names: Record<string, string>;
 }
-
-type Label = (locale: Locale) => string;
 
 /** A document group as a pending sentence speaks of it, and the version it was read at. */
 export interface GroupWords {
@@ -27,7 +25,7 @@ export interface GroupWords {
 }
 
 const calledAmong = (rows: readonly Named[], row: Named, language: string) =>
-	calledApart(rows, row, ({ names, slug }) => named(names, language, slug));
+	calledApart(rows, row, ({ names, slug }) => quoted(nameFor(names, language), slug));
 
 async function agreements(db: Db): Promise<Named[]> {
 	const [rows, texts] = await Promise.all([

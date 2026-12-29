@@ -20,7 +20,7 @@ import {
 	firstTextMode,
 	movesPublished,
 	newTexts,
-	named,
+	labelled,
 	namesFromInput,
 	namesOf,
 	orderInput,
@@ -206,7 +206,7 @@ export function categoryOperations(kind: CategoryKind) {
 				locales: [...changed.keys()],
 				published,
 				texts: published && kind.hidesUnnamed ? newTexts(stored, changed) : null,
-				label: named(names, ctx.locale, row.slug)
+				label: labelled(names, row.slug)
 			};
 		},
 		agent: kind.hidesUnnamed
@@ -218,15 +218,13 @@ export function categoryOperations(kind: CategoryKind) {
 		},
 		describe: (_input, current, locale) => {
 			const { label, locales, texts } = current!;
+			const item = kind.sentences.item({ label: label(locale) }, { locale });
 			if (texts?.readers.length) {
-				return m.pending_name_first(
-					{ item: kind.sentences.item({ label }, { locale }), ...textWords(texts, locale) },
-					{ locale }
-				);
+				return m.pending_name_first({ item, ...textWords(texts, locale) }, { locale });
 			}
 			const what = kind.description ? m.pending_change_names_descriptions : m.pending_change_names;
 			return reviewedChange(
-				kind.sentences.item({ label }, { locale }),
+				item,
 				locales.length > 0 ? [what({ locales: locales.join(', ') }, { locale })] : [],
 				locale
 			);
@@ -283,7 +281,7 @@ export function categoryOperations(kind: CategoryKind) {
 			return {
 				order: rows.map((row) => row.id),
 				published,
-				labels: new Map(rows.map((row) => [row.id, named(row.names, ctx.locale, row.slug)]))
+				labels: new Map(rows.map((row) => [row.id, labelled(row.names, row.slug)]))
 			};
 		},
 		review: {
@@ -374,11 +372,7 @@ export function categoryOperations(kind: CategoryKind) {
 		output: shape,
 		published: (ctx, row) => holdsPublished(ctx.db, row.id),
 		label: async (ctx, row) =>
-			named(
-				await namesOf(ctx.db, store.key, store.translations.name, row.id),
-				ctx.locale,
-				row.slug
-			),
+			labelled(await namesOf(ctx.db, store.key, store.translations.name, row.id), row.slug),
 		item: kind.sentences.item,
 		auditName: async (db, id) =>
 			auditName(await namesOf(db, store.key, store.translations.name, id)),

@@ -41,7 +41,7 @@ function settingsRules<I extends z.ZodType>(name: string, rules: Case<I>) {
 	const held = (stored: object = {}) =>
 		Object.fromEntries(Object.entries(stored).filter(([field]) => field in settings));
 	const row = (stored?: object) =>
-		({ ...settings, label: '“Item”', readable: true, ...rules.stored, ...stored }) as never;
+		({ ...settings, label: () => '“Item”', readable: true, ...rules.stored, ...stored }) as never;
 	const mode = (input: Input, stored?: object) =>
 		(op.agent as (input: Input, current: never) => string)(input, row(stored));
 	const alone = (field: keyof Input) => ({ [field]: changes[field as keyof typeof changes] });

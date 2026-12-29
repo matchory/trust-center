@@ -549,9 +549,9 @@ export function tierChange(item: string, from: string, to: DocumentTier, locale:
 
 export const listed = (
 	ids: readonly string[],
-	labels: ReadonlyMap<string, string> | undefined,
+	labels: ReadonlyMap<string, Label> | undefined,
 	locale: Locale
-) => ids.map((id) => labels?.get(id) ?? m.pending_unknown({}, { locale })).join(', ');
+) => ids.map((id) => labels?.get(id)?.(locale) ?? m.pending_unknown({}, { locale })).join(', ');
 
 export async function namesOf(
 	db: Db,
@@ -569,13 +569,16 @@ export async function namesOf(
 
 type Names = Record<string, string>;
 
-/** Every row's name per language, by id. */
-export async function rowNames(
+/** A name as a pending sentence quotes it: each of its languages asks for its own. */
+export type Label = (locale: Locale) => string;
+
+/** Every row's label, by id. */
+export async function namedRows(
 	db: Db,
 	owner: PgColumn,
 	field: PgColumn,
-	rows: readonly { id: string }[]
-): Promise<Map<string, Names>> {
+	rows: readonly { id: string; slug: string }[]
+): Promise<Map<string, Label>> {
 	if (rows.length === 0) return new Map();
 	const table = owner.table as PgTable & { locale: PgColumn };
 	const texts = await db
@@ -589,23 +592,14 @@ export async function rowNames(
 		);
 	const byRow = groupByKey(texts, (text) => text.id as string);
 	return new Map(
-		rows.map(({ id }): [string, Names] => [
+		rows.map(({ id, slug }): [string, Label] => [
 			id,
-			Object.fromEntries((byRow.get(id) ?? []).map((text) => [text.locale, text.name]))
+			labelled(
+				Object.fromEntries((byRow.get(id) ?? []).map((text) => [text.locale, text.name])),
+				slug
+			)
 		])
 	);
-}
-
-/** Every row's name as a pending sentence quotes it, by id. */
-export async function namedRows(
-	db: Db,
-	owner: PgColumn,
-	field: PgColumn,
-	rows: readonly { id: string; slug: string }[],
-	locale: string
-): Promise<Map<string, string>> {
-	const names = await rowNames(db, owner, field, rows);
-	return new Map(rows.map(({ id, slug }) => [id, named(names.get(id) ?? {}, locale, slug)]));
 }
 
 export function namesFromInput(
@@ -619,9 +613,15 @@ export function nameFor(names: Record<string, string>, locale: string): string |
 	return nameOf(names, locale, getConfig().defaultLocale);
 }
 
-export function named(names: Record<string, string>, locale: string, slug: string): string {
+/** `Locale`, not `string`: `ctx.locale` is the caller's, and no sentence is written in it. */
+export function named(names: Names, locale: Locale, slug: string): string {
 	return quoted(nameFor(names, locale), slug);
 }
+
+export const labelled =
+	(names: Names, slug: string): Label =>
+	(locale) =>
+		named(names, locale, slug);
 
 const QUOTED_MAX = 80;
 

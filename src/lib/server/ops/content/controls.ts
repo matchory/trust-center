@@ -47,6 +47,7 @@ import {
 	orderInput,
 	lockCurrent,
 	movesPublished,
+	labelled,
 	named,
 	namedRows,
 	namesFromInput,
@@ -286,7 +287,7 @@ export const updateControlOp = defineOperation({
 			),
 			evidence,
 			readable: isReadable(titles),
-			label: named(titles, ctx.locale, row.slug)
+			label: labelled(titles, row.slug)
 		};
 	},
 	agent: (input, current) => {
@@ -316,7 +317,7 @@ export const updateControlOp = defineOperation({
 		when: (input, current) => current.published && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
-		const { label } = current;
+		const label = current.label(locale);
 		if (input.published !== current.published) {
 			const item = m.pending_item_control({ label }, { locale });
 			return input.published
@@ -378,7 +379,7 @@ const TEXTS = translated({
 	subjectType: 'control',
 	output: controlAdmin,
 	published: (_ctx, row) => row.published,
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await titlesOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_control_published,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
 	touch: touchControl,
@@ -411,12 +412,17 @@ export const deleteControlOp = defineOperation({
 			.where(eq(control.id, input.id))
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: named(await titlesOf(ctx.db, input.id), ctx.locale, row.slug) };
+		return { ...row, label: labelled(await titlesOf(ctx.db, input.id), row.slug) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current, locale) =>
 		m.pending_delete(
-			{ item: m.pending_item_control_published({ label: current?.label ?? input.id }, { locale }) },
+			{
+				item: m.pending_item_control_published(
+					{ label: current?.label(locale) ?? input.id },
+					{ locale }
+				)
+			},
 			{ locale }
 		),
 	pin: pinUpdatedAt,
@@ -480,21 +486,15 @@ export const reorderControlsOp = defineOperation({
 		return {
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
-			label: named(names, ctx.locale, group.slug),
-			labels: await namedRows(
-				ctx.db,
-				controlTranslation.controlId,
-				controlTranslation.title,
-				rows,
-				ctx.locale
-			)
+			label: labelled(names, group.slug),
+			labels: await namedRows(ctx.db, controlTranslation.controlId, controlTranslation.title, rows)
 		};
 	},
 	review: { type: 'controls', when: movesPublished },
 	describe: (input, current, locale) =>
 		m.pending_reorder_controls(
 			{
-				label: current?.label ?? m.pending_unknown({}, { locale }),
+				label: current?.label(locale) ?? m.pending_unknown({}, { locale }),
 				list: listed(input.ids, current?.labels, locale)
 			},
 			{ locale }
@@ -534,7 +534,7 @@ export const markControlReviewed = markReviewedOperation({
 	table: control,
 	subjectType: 'control',
 	output: controlAdmin,
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await titlesOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_control,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
 	mark: updateControl,

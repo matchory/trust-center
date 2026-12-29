@@ -53,6 +53,7 @@ import {
 	ID_LIST_MAX,
 	idListField,
 	lockCurrent,
+	labelled,
 	named,
 	namesFromInput,
 	namesOf,
@@ -329,7 +330,7 @@ export const updateDocumentOp = defineOperation({
 		const target = await categoryOf(ctx.db, input.categoryId);
 		return {
 			slug: row.slug,
-			label: named(titles, ctx.locale, row.slug),
+			label: labelled(titles, row.slug),
 			target,
 			moved: movedReaders(titles, (await categoryOf(ctx.db, row.categoryId))!.names, target?.names),
 			categoryId: row.categoryId,
@@ -366,7 +367,7 @@ export const updateDocumentOp = defineOperation({
 		when: (input, current) => !!current && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
-		const label = current?.label ?? input.slug;
+		const label = current?.label(locale) ?? input.slug;
 		const item = m.pending_item_document_published({ label }, { locale });
 		if (current && input.tier !== current.tier) {
 			const change = tierChange(item, current.tier, input.tier, locale);
@@ -447,7 +448,7 @@ const TEXTS = translated({
 	subjectType: 'document',
 	output: documentAdmin,
 	published: (_ctx, row) => row.status === 'published',
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await titlesOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_document_published,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
 	touch: touchDocument,
@@ -491,13 +492,13 @@ export const setDocumentStatus = defineOperation({
 		return {
 			...row,
 			readable: isReadable(titles),
-			label: named(titles, ctx.locale, row.slug),
+			label: labelled(titles, row.slug),
 			groups: await groupWords(ctx.db, await documentGroupIds(ctx.db, input.id))
 		};
 	},
 	agent: (input, current) => (current?.status === input.status ? 'allowed' : 'confirm'),
 	describe: (input, current, locale) => {
-		const item = m.pending_item_document({ label: current?.label ?? input.id }, { locale });
+		const item = m.pending_item_document({ label: current?.label(locale) ?? input.id }, { locale });
 		if (input.status === 'archived') return m.pending_document_archive({ item }, { locale });
 		if (input.status === 'draft') return m.pending_document_draft({ item }, { locale });
 		if (!current) return m.pending_publish({ item }, { locale });
@@ -682,7 +683,7 @@ export const uploadDocumentFile = defineOperation({
 		if (!row) return null;
 		return {
 			...row,
-			label: named(await titlesOf(ctx.db, input.documentId), ctx.locale, row.slug)
+			label: labelled(await titlesOf(ctx.db, input.documentId), row.slug)
 		};
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
@@ -692,7 +693,7 @@ export const uploadDocumentFile = defineOperation({
 				filename: baseName(input.filename),
 				locale: input.locale,
 				item: m.pending_item_document_published(
-					{ label: current?.label ?? input.documentId },
+					{ label: current?.label(locale) ?? input.documentId },
 					{ locale }
 				)
 			},
@@ -807,13 +808,13 @@ export const deleteDocumentFileOp = defineOperation({
 		if (!row) return null;
 		return {
 			...row,
-			label: named(await titlesOf(ctx.db, input.documentId), ctx.locale, row.slug)
+			label: labelled(await titlesOf(ctx.db, input.documentId), row.slug)
 		};
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
 	describe: (input, current, locale) => {
 		const item = m.pending_item_document_published(
-			{ label: current?.label ?? input.documentId },
+			{ label: current?.label(locale) ?? input.documentId },
 			{ locale }
 		);
 		if (!current?.locale) return m.pending_document_delete_file_unknown({ item }, { locale });
@@ -883,8 +884,8 @@ async function lockedCategory(db: Db, categoryId: string) {
 const categoryNames = (db: Db, categoryId: string) =>
 	namesOf(db, documentCategoryTranslation.categoryId, documentCategoryTranslation.name, categoryId);
 
-const titled = (db: Db, rows: readonly { id: string; slug: string }[], locale: string) =>
-	namedRows(db, documentTranslation.documentId, documentTranslation.title, rows, locale);
+const titled = (db: Db, rows: readonly { id: string; slug: string }[]) =>
+	namedRows(db, documentTranslation.documentId, documentTranslation.title, rows);
 
 export const reorderDocumentsOp = defineOperation({
 	name: 'documents.reorder',
@@ -904,15 +905,15 @@ export const reorderDocumentsOp = defineOperation({
 		return {
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.status === 'published').map((row) => row.id)),
-			label: named(await categoryNames(ctx.db, input.categoryId), ctx.locale, category.slug),
-			labels: await titled(ctx.db, rows, ctx.locale)
+			label: labelled(await categoryNames(ctx.db, input.categoryId), category.slug),
+			labels: await titled(ctx.db, rows)
 		};
 	},
 	review: { type: 'documents', when: movesPublished },
 	describe: (input, current, locale) =>
 		m.pending_reorder_documents(
 			{
-				label: current?.label ?? m.pending_unknown({}, { locale }),
+				label: current?.label(locale) ?? m.pending_unknown({}, { locale }),
 				list: listed(input.ids, current?.labels, locale)
 			},
 			{ locale }
@@ -1052,7 +1053,7 @@ export const pinDocumentsOp = defineOperation({
 			rows,
 			pinned,
 			notShown: await notShown(ctx.db, named),
-			labels: await titled(ctx.db, named, ctx.locale)
+			labels: await titled(ctx.db, named)
 		};
 	},
 	agent: (input, current) =>
@@ -1147,7 +1148,7 @@ export const markDocumentReviewed = markReviewedOperation({
 	table: document,
 	subjectType: 'document',
 	output: documentAdmin,
-	label: async (ctx, row) => named(await titlesOf(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await titlesOf(ctx.db, row.id), row.slug),
 	item: m.pending_item_document,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
 	mark: updateDocument,

@@ -47,6 +47,7 @@ import {
 	pinOrder,
 	pinUpdatedAt,
 	quoted,
+	type Label,
 	readTranslationInput,
 	requireOrder,
 	reviewedChange,
@@ -228,6 +229,12 @@ export const createSubprocessorOp = defineOperation({
 
 const toDate = (value: string | null) => (value ? new Date(value) : null);
 
+/** The same in every language. */
+const labelOf =
+	(row: { name: string; slug: string }): Label =>
+	() =>
+		quoted(row.name, row.slug);
+
 const updateInput = z.object({
 	id: z.string().uuid(),
 	expectedUpdatedAt,
@@ -308,7 +315,7 @@ export const updateSubprocessorOp = defineOperation({
 							input.id
 						)
 					),
-					label: quoted(row.name, row.slug)
+					label: labelOf(row)
 				}
 			: null;
 	},
@@ -334,7 +341,7 @@ export const updateSubprocessorOp = defineOperation({
 		when: (input, current) => !!current?.published && changesOf(input, current, REVIEWED).length > 0
 	},
 	describe: (input, current, locale) => {
-		const label = current?.label ?? input.slug;
+		const label = current?.label(locale) ?? input.slug;
 		const listedOnceReadable = (change: string) =>
 			orNoText(change, current?.readable ?? true, locale);
 		if (!current || input.published !== current.published) {
@@ -393,7 +400,7 @@ const TEXTS = translated({
 	subjectType: 'subprocessor',
 	output: subprocessorAdmin,
 	published: (_ctx, row) => row.published,
-	label: (_ctx, row) => quoted(row.name, row.slug),
+	label: (_ctx, row) => labelOf(row),
 	item: m.pending_item_subprocessor_published,
 	auditName: nameOf,
 	touch: touchSubprocessor,
@@ -470,7 +477,7 @@ export const setSubprocessorLogoOp = defineOperation({
 		const changes = sent
 			? !sameLogo(row, { sha256: sha256Of(sent.bytes), source: 'uploaded' })
 			: row.logoSha256 !== null;
-		return { ...row, changes, label: quoted(row.name, row.slug) };
+		return { ...row, changes, label: labelOf(row) };
 	},
 	review: {
 		type: 'subprocessors',
@@ -480,7 +487,7 @@ export const setSubprocessorLogoOp = defineOperation({
 		(input.logo ? m.pending_subprocessor_logo : m.pending_subprocessor_logo_remove)(
 			{
 				item: m.pending_item_subprocessor_published(
-					{ label: current?.label ?? input.id },
+					{ label: current?.label(locale) ?? input.id },
 					{ locale }
 				)
 			},
@@ -559,14 +566,14 @@ export const deleteSubprocessorOp = defineOperation({
 			.where(eq(subprocessor.id, input.id))
 			.for('update');
 		if (!row) return null;
-		return { ...row, label: quoted(row.name, row.slug) };
+		return { ...row, label: labelOf(row) };
 	},
 	agent: (_input, current) => (current?.published ? 'confirm' : 'allowed'),
 	describe: (input, current, locale) =>
 		m.pending_delete(
 			{
 				item: m.pending_item_subprocessor_published(
-					{ label: current?.label ?? input.id },
+					{ label: current?.label(locale) ?? input.id },
 					{ locale }
 				)
 			},
@@ -634,7 +641,7 @@ export const reorderSubprocessorsOp = defineOperation({
 		return {
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.published).map((row) => row.id)),
-			labels: new Map(rows.map((row) => [row.id, quoted(row.name, row.slug)]))
+			labels: new Map(rows.map((row) => [row.id, labelOf(row)]))
 		};
 	},
 	review: { type: 'subprocessors', when: movesPublished },
@@ -678,7 +685,7 @@ export const markSubprocessorReviewed = markReviewedOperation({
 	table: subprocessor,
 	subjectType: 'subprocessor',
 	output: subprocessorAdmin,
-	label: (_ctx, row) => quoted(row.name, row.slug),
+	label: (_ctx, row) => labelOf(row),
 	item: m.pending_item_subprocessor,
 	auditName: nameOf,
 	mark: updateSubprocessor,

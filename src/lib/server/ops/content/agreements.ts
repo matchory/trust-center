@@ -41,7 +41,8 @@ import {
 	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
-	named,
+	labelled,
+	type Label,
 	namesFromInput,
 	namesOf,
 	pinUpdatedAt,
@@ -137,8 +138,11 @@ const audited = (ctx: OpContext, subjectType: SubjectKind, id: string) => ({
 	ua: ctx.ua
 });
 
-const versionItem = (current: { version: number; label: string }, locale: Locale) =>
-	m.pending_item_agreement_version({ version: current.version, label: current.label }, { locale });
+const versionItem = (current: { version: number; label: Label }, locale: Locale) =>
+	m.pending_item_agreement_version(
+		{ version: current.version, label: current.label(locale) },
+		{ locale }
+	);
 
 async function templateCurrent(ctx: OpContext, id: string) {
 	const [row] = await ctx.db
@@ -153,7 +157,7 @@ async function templateCurrent(ctx: OpContext, id: string) {
 	return {
 		...row,
 		published: published > 0,
-		label: named(await namesOfTemplate(ctx.db, id), ctx.locale, row.slug)
+		label: labelled(await namesOfTemplate(ctx.db, id), row.slug)
 	};
 }
 
@@ -233,7 +237,7 @@ export const updateAgreement = defineOperation({
 	},
 	describe: (input, current, locale) =>
 		reviewedChange(
-			m.pending_item_agreement_published({ label: current!.label }, { locale }),
+			m.pending_item_agreement_published({ label: current!.label(locale) }, { locale }),
 			changesOf(input, current!, { slug: m.pending_field_slug }, [], locale),
 			locale
 		),
@@ -263,7 +267,7 @@ const TEXTS = translated({
 			ndaTemplateVersion,
 			and(eq(ndaTemplateVersion.templateId, row.id), isNotNull(ndaTemplateVersion.effectiveFrom))
 		)) > 0,
-	label: async (ctx, row) => named(await namesOfTemplate(ctx.db, row.id), ctx.locale, row.slug),
+	label: async (ctx, row) => labelled(await namesOfTemplate(ctx.db, row.id), row.slug),
 	item: m.pending_item_agreement_published,
 	auditName: async (db, id) => auditName(await namesOfTemplate(db, id)),
 	touch: (db, id) =>
@@ -370,7 +374,7 @@ async function labelledVersion(ctx: OpContext, versionId: string) {
 	const row = await lockedVersion(ctx.db, versionId);
 	if (!row) return null;
 	const names = await namesOfTemplate(ctx.db, row.templateId);
-	return { ...row, label: named(names, ctx.locale, row.slug) };
+	return { ...row, label: labelled(names, row.slug) };
 }
 
 type LockedVersion = Awaited<ReturnType<typeof labelledVersion>>;

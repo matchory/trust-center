@@ -34,7 +34,7 @@ import {
 	createSlug,
 	expectedUpdatedAt,
 	lockCurrent,
-	named,
+	listed,
 	namesFromInput,
 	notRemovable,
 	ORDER_LIST_MAX,
@@ -45,7 +45,7 @@ import {
 	readTranslationChange,
 	readTranslationInput,
 	requireVersions,
-	rowNames,
+	namedRows,
 	sameText,
 	translationsInput,
 	versionsField,
@@ -148,7 +148,7 @@ const TEXTS = translated({
 	subjectType: 'access_group',
 	output: groupDetail,
 	published: () => true,
-	label: (ctx, row) => row.slug,
+	label: (_ctx, row) => () => row.slug,
 	item: m.pending_item_access_group,
 	auditName: async (db, id) => auditName((await getGroup(db, id))!.names),
 	touch: touchGroup,
@@ -372,9 +372,13 @@ const isPublished = (row: { status: string }) => row.status === 'published';
 
 async function titled(ctx: OpContext, rows: readonly { id: string; slug: string }[]) {
 	const { documentId, title } = documentTranslation;
-	const titles = await rowNames(ctx.db, documentId, title, rows);
+	const titles = await namedRows(ctx.db, documentId, title, rows);
 	return (some: typeof rows, locale: Locale) =>
-		some.map(({ id, slug }) => named(titles.get(id) ?? {}, locale, slug)).join(', ');
+		listed(
+			some.map((row) => row.id),
+			titles,
+			locale
+		);
 }
 
 async function lockChange(ctx: OpContext, input: z.infer<typeof changeInput>) {
