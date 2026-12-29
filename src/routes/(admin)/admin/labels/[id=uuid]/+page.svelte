@@ -9,8 +9,6 @@
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
-
-	let dirty = $state(false);
 </script>
 
 <StaleNotice {form} />
@@ -23,7 +21,6 @@
 	action="?/save"
 	fieldLabels={{ name: m.admin_name(), description: m.admin_label_description() }}
 	saveLabel={m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<!-- `_`-prefixed, so the save bar never counts them. -->

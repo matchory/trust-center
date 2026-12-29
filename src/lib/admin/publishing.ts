@@ -26,10 +26,3 @@ export function readableSentence(
 		seconds: PORTAL_CACHE_SECONDS
 	});
 }
-
-/** The locales in which every one of `fields` has been typed. */
-export const filledLocales = (
-	typed: Readonly<Record<string, Readonly<Record<string, string>>>>,
-	fields: readonly string[]
-): string[] =>
-	Object.keys(typed).filter((locale) => fields.every((field) => typed[locale]![field]?.trim()));

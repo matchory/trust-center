@@ -5,6 +5,7 @@
 		versionStanding,
 		versionToCopy
 	} from '#lib/admin/agreements.ts';
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { slugError, textError, translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
@@ -26,7 +27,7 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'agreement-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 	const hintId = $props.id();
 
 	const template = $derived(data.template);
@@ -72,7 +73,6 @@
 	version={template.updatedAt}
 	{fieldLabels}
 	saveLabel={m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<LocaleTabs
@@ -162,8 +162,8 @@
 								from: source.version
 							})
 						: m.admin_agreement_new_version_confirm({ version: nextVersion })}
-					disabled={dirty}
-					describedBy={dirty ? hintId : undefined}
+					disabled={editor.dirty}
+					describedBy={editor.dirty ? hintId : undefined}
 				>
 					{#snippet fields()}
 						{#if source}
@@ -171,7 +171,7 @@
 						{/if}
 					{/snippet}
 				</ConfirmAction>
-				{#if dirty}
+				{#if editor.dirty}
 					<p id={hintId} class="text-ink-muted">{m.admin_publish_save_first()}</p>
 				{/if}
 			</div>

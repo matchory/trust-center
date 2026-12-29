@@ -17,7 +17,6 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'subprocessor-form';
-	let dirty = $state(false);
 	let name = $state('');
 
 	const language = $derived(endonym(data.defaultLocale));
@@ -53,7 +52,6 @@
 	multipart
 	{fieldLabels}
 	saveLabel={m.admin_create()}
-	bind:dirty
 >
 	{#snippet main()}
 		<Field

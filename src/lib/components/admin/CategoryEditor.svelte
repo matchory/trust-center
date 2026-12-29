@@ -65,8 +65,6 @@
 		keptNameSentence?: string;
 	} = $props();
 
-	let dirty = $state(false);
-
 	let labels = $derived({
 		...translatedLabels(locales, { name: m.admin_name(), description: m.admin_description() }),
 		...fieldLabels
@@ -87,7 +85,6 @@
 	version={item.updatedAt}
 	fieldLabels={labels}
 	saveLabel={m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<LocaleTabs

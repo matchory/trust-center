@@ -4,15 +4,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import SegmentedChoice from './SegmentedChoice.svelte';
 
-	let {
-		value,
-		formId,
-		onpick
-	}: {
-		value: string;
-		formId: string;
-		onpick?: (status: string) => void;
-	} = $props();
+	let { value, formId }: { value: string; formId: string } = $props();
 </script>
 
 <SegmentedChoice
@@ -22,5 +14,4 @@
 	{value}
 	{formId}
 	testIdPrefix="control-status"
-	{onpick}
 />

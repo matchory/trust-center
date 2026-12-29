@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { filledLocales, publishedState, readableSentence } from '#lib/admin/publishing.ts';
+	import { publishedState, readableSentence } from '#lib/admin/publishing.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { SHORT_TEXT_MAX, TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
@@ -26,7 +27,7 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'certification-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 
 	const translationFor = (locale: string) =>
 		data.certification.translations.find((translation) => translation.locale === locale) ?? null;
@@ -39,14 +40,10 @@
 	const shownIn = $derived(readableIn(savedLocales, data.locales, data.defaultLocale));
 	const contentState = $derived(publishedState(data.certification.published, shownIn));
 
-	let typed = $state<Record<string, { scope: string }>>({});
-	$effect(() => {
-		if (!dirty) typed = {};
-	});
 	const liveAfterSave = $derived(
 		data.certification.published &&
 			readableIn(
-				[...savedLocales, ...filledLocales(typed, ['scope'])],
+				[...savedLocales, ...editor.filled(data.locales, ['scope'])],
 				data.locales,
 				data.defaultLocale
 			).length > 0
@@ -106,7 +103,6 @@
 	version={data.certification.updatedAt}
 	{fieldLabels}
 	saveLabel={liveAfterSave ? m.admin_save_and_publish_live() : m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<Field label={m.admin_framework()} error={frameworkError}>
@@ -137,7 +133,6 @@
 							rows={3}
 							maxlength={TRANSLATION_MAX}
 							value={translationFor(locale)?.scope ?? ''}
-							oninput={(event) => (typed[locale] = { scope: event.currentTarget.value })}
 						/>
 					</Field>
 					{#if form?.field === 'scope' && form?.locale === locale}
@@ -213,7 +208,7 @@
 		<PublishPanel
 			{sentence}
 			publishing={!data.certification.published}
-			disabled={dirty}
+			disabled={editor.dirty}
 			expectedUpdatedAt={data.certification.updatedAt.toISOString()}
 		/>
 
@@ -224,7 +219,7 @@
 			testId="certification"
 			ownerHint={data.mailOff ? null : m.admin_owner_expiry_hint()}
 			locale={data.locale}
-			{dirty}
+			dirty={editor.dirty}
 			{form}
 		/>
 

@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
 	import { postureSectionLabel, postureStatusLabel } from '#lib/admin/posture.ts';
-	import { filledLocales, publishedState, readableSentence } from '#lib/admin/publishing.ts';
+	import { publishedState, readableSentence } from '#lib/admin/publishing.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
 	import LocaleTabs from '#lib/components/admin/LocaleTabs.svelte';
@@ -34,7 +35,7 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'posture-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 
 	const translationFor = (locale: string) =>
 		data.statement.translations.find((translation) => translation.locale === locale) ?? null;
@@ -49,11 +50,7 @@
 
 	// Hidden, never removed: a field taken out of the form reads to the save bar as a change. All
 	// three show before hydration.
-	// svelte-ignore state_referenced_locally
-	let linkKind = $state<PostureLinkKind>(data.statement.linkKind);
-	$effect(() => {
-		if (!dirty) linkKind = data.statement.linkKind;
-	});
+	const linkKind = $derived(editor.value('linkKind') ?? data.statement.linkKind);
 
 	const savedLocales = $derived(
 		data.statement.translations.map((translation) => translation.locale)
@@ -62,21 +59,14 @@
 	const contentState = $derived(publishedState(data.statement.published, shownIn));
 	const full = $derived(data.shownOthers >= MAX_PUBLIC_POSTURE_STATEMENTS);
 
-	let typed = $state<Record<string, Record<string, string>>>({});
-	$effect(() => {
-		if (!dirty) typed = {};
-	});
 	const liveAfterSave = $derived(
 		data.statement.published &&
 			readableIn(
-				[...savedLocales, ...filledLocales(typed, ['label', 'statement'])],
+				[...savedLocales, ...editor.filled(data.locales, ['label', 'statement'])],
 				data.locales,
 				data.defaultLocale
 			).length > 0
 	);
-	const type = (locale: string, field: 'label' | 'statement', value: string) => {
-		typed[locale] = { ...typed[locale], [field]: value };
-	};
 
 	const sentence = $derived(
 		readableSentence(
@@ -131,7 +121,6 @@
 	version={data.statement.updatedAt}
 	{fieldLabels}
 	saveLabel={liveAfterSave ? m.admin_save_and_publish_live() : m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<LocaleTabs
@@ -150,7 +139,6 @@
 							value={translationFor(locale)?.label ?? ''}
 							maxlength={TRANSLATION_MAX}
 							placeholder={m.admin_placeholder_posture_label()}
-							oninput={(event) => type(locale, 'label', event.currentTarget.value)}
 						/>
 					</Field>
 
@@ -165,7 +153,6 @@
 							rows={3}
 							maxlength={TRANSLATION_MAX}
 							value={translationFor(locale)?.statement ?? ''}
-							oninput={(event) => type(locale, 'statement', event.currentTarget.value)}
 						/>
 					</Field>
 				</div>
@@ -183,7 +170,6 @@
 					}))}
 					value={data.statement.linkKind}
 					testIdPrefix="posture-link-kind"
-					onpick={(kind) => (linkKind = kind as PostureLinkKind)}
 				/>
 
 				<div class={hydration.done && linkKind !== 'document' ? 'hidden' : 'contents'}>
@@ -240,7 +226,7 @@
 		<PublishPanel
 			{sentence}
 			publishing={!data.statement.published}
-			disabled={dirty}
+			disabled={editor.dirty}
 			blocked={!data.statement.published && (full || refusedFull)
 				? m.admin_posture_publish_full({ max: MAX_PUBLIC_POSTURE_STATEMENTS })
 				: null}

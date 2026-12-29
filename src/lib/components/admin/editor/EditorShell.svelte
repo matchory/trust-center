@@ -4,6 +4,12 @@
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import type { Snippet } from 'svelte';
 	import { confirmed } from '#lib/admin/confirm.ts';
+	import {
+		EditorForm,
+		editorForm,
+		hasEditorForm,
+		setEditorForm
+	} from '#lib/admin/editor-form.svelte.ts';
 	import { removeFormId } from '#lib/admin/translated.ts';
 	import ContentStateBadge from '#lib/components/admin/ContentStateBadge.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
@@ -29,7 +35,6 @@
 		fieldLabels,
 		saveLabel,
 		saveQuestion = null,
-		dirty = $bindable(false),
 		saving = true,
 		removeTranslation = false,
 		main,
@@ -58,7 +63,6 @@
 		saveLabel: string;
 		/** Asked before a save: for one that does more than the person may expect. */
 		saveQuestion?: string | null;
-		dirty?: boolean;
 		/** False where there is nothing to save: without JavaScript the bar is always drawn. */
 		saving?: boolean;
 		/** Draws the form a language tab's removal posts: forms cannot nest. */
@@ -67,6 +71,8 @@
 		below?: Snippet;
 		rail?: Snippet;
 	} = $props();
+
+	const editor = hasEditorForm() ? editorForm() : setEditorForm(new EditorForm());
 
 	let generation = $state(0);
 	let heading: HTMLElement;
@@ -123,6 +129,7 @@
 		>
 			<div class="grid grid-cols-1 gap-6">
 				<form
+					bind:this={editor.element}
 					id={formId}
 					method="POST"
 					{action}
@@ -163,7 +170,6 @@
 			{fieldLabels}
 			{saveLabel}
 			question={saveQuestion}
-			bind:dirty
 			ondiscard={() => {
 				generation++;
 			}}
