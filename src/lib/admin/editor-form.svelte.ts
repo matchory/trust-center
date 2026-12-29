@@ -16,7 +16,7 @@ interface SaveListener {
 
 /** What is saved of an editor's form and what its fields hold. The fields stay the source. */
 export class EditorForm {
-	element: HTMLFormElement | null = null;
+	element = $state.raw<HTMLFormElement | null>(null);
 	problem = $state<'unanswered' | 'signed-out' | 'overtaken' | null>(null);
 
 	#saved = $state.raw<FormSnapshot>(EMPTY);
