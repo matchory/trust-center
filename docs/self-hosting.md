@@ -3038,6 +3038,8 @@ library and report gaps, and no other tool is offered to it.
   a restricted tier, or moves it there, names its document groups too, each with
   its agreement: an agent may have set them before, without confirmation. Where
   two groups or two agreements have the same name, the slug stands beside it.
+  A document's slug always stands beside its title, as in
+  `“SOC 2 report” [soc-2-report]`.
   Publishing or retiring an agreement
   version waits only when it would change something: a call that would be
   refused or change nothing (a version already published, already retired, a

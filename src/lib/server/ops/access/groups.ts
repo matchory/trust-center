@@ -23,12 +23,7 @@ import { auditName } from '../../audit/naming';
 import { getConfig } from '../../config';
 import { isGated } from '../../content/documents';
 import type { Db } from '../../db';
-import {
-	accessGroup,
-	accessGroupTranslation,
-	document,
-	documentTranslation
-} from '../../db/schema';
+import { accessGroup, accessGroupTranslation, document } from '../../db/schema';
 import { slugField } from '../../slug';
 import {
 	createSlug,
@@ -45,12 +40,12 @@ import {
 	readTranslationChange,
 	readTranslationInput,
 	requireVersions,
-	namedRows,
 	sameText,
 	translationsInput,
 	versionsField,
 	versionsOf
 } from '../content/shared';
+import { documentLabels } from '../content/document-words';
 import { deleteTranslationOperation } from '../content/translation-removal';
 import { setTranslationsOperation, translated } from '../content/translation-write';
 import { actorToAudit, defineOperation, type OpContext } from '../define';
@@ -371,12 +366,11 @@ const versionedDocument = {
 const isPublished = (row: { status: string }) => row.status === 'published';
 
 async function titled(ctx: OpContext, rows: readonly { id: string; slug: string }[]) {
-	const { documentId, title } = documentTranslation;
-	const titles = await namedRows(ctx.db, documentId, title, rows);
+	const labels = await documentLabels(ctx.db, rows);
 	return (some: typeof rows, locale: Locale) =>
 		listed(
 			some.map((row) => row.id),
-			titles,
+			labels,
 			locale
 		);
 }

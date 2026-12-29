@@ -850,7 +850,7 @@ describe('a document is named by its title', () => {
 		).toMatchObject({ code: 'invalid', field: 'slug' });
 	});
 
-	it('the sentence a person confirms quotes the title, not the slug', async () => {
+	it('the sentence a person confirms quotes the title, with the slug', async () => {
 		const id = await people.person();
 		const agent = await people.agentOf(id);
 		const name = title();
@@ -874,7 +874,7 @@ describe('a document is named by its title', () => {
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, refusal.pendingActionId));
 		expect(pending?.description).toBe(
-			`Publish the document “${name}” in the request tier; its document groups: none`
+			`Publish the document “${name}” [${created.slug}] in the request tier; its document groups: none`
 		);
 	});
 

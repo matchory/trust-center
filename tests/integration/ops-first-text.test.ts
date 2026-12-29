@@ -411,7 +411,9 @@ describe.each([
 		expect(await shownIn(kind, item.id)).toEqual(['en']);
 		const pending = await pendingOf(refusal);
 		expect(pending.description).toMatch(
-			/^Move the published \w+ \u201c\w+\u201d to \u201cZugang\u201d; it can then appear on the portal in German, where it has not appeared$/
+			given.kind === 'documents'
+				? /^Move the published document \u201c\w+\u201d \[[a-z0-9-]+\] to \u201cZugang\u201d; it can then appear on the portal in German, where it has not appeared$/
+				: /^Move the published \w+ \u201c\w+\u201d to \u201cZugang\u201d; it can then appear on the portal in German, where it has not appeared$/
 		);
 		expect(await caught(move(item, agent, target.id, { ownerStaffId: staffId }))).toMatchObject({
 			code: 'invalid',

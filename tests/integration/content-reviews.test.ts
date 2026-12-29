@@ -385,7 +385,8 @@ describe('marking reviewed', () => {
 			.select()
 			.from(schema.pendingAction)
 			.where(eq(schema.pendingAction.id, (refusal as { pendingActionId: string }).pendingActionId));
-		expect(waiting!.description).toBe(`Mark the ${kind} “Named” as reviewed`);
+		const named = kind === 'document' ? `“Named” [${before!.slug}]` : '“Named”';
+		expect(waiting!.description).toBe(`Mark the ${kind} ${named} as reviewed`);
 		const [after] = await db.select().from(table).where(eq(table.id, id));
 		expect(after!.reviewedAt).toBeNull();
 	});
