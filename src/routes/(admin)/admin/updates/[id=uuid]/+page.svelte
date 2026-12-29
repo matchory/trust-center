@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { translationError } from '#lib/admin/form-failures.ts';
-	import { filledLocales, readableSentence } from '#lib/admin/publishing.ts';
+	import { readableSentence } from '#lib/admin/publishing.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { fromUtcInput, updateState, utcInputValue } from '#lib/admin/updates.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
@@ -28,7 +29,7 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'update-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 
 	const translationFor = (locale: string) =>
 		data.post.translations.find((translation) => translation.locale === locale) ?? null;
@@ -65,26 +66,17 @@
 					.join(' ')
 	);
 
-	let typedDate = $state<string | null>(null);
-	let typed = $state<Record<string, Record<string, string>>>({});
-	$effect(() => {
-		if (dirty) return;
-		typedDate = null;
-		typed = {};
-	});
-	const type = (locale: string, field: 'title' | 'body', value: string) => {
-		typed[locale] = { ...typed[locale], [field]: value };
-	};
-
 	const dateAfterSave = $derived.by(() => {
-		const date = new Date(fromUtcInput(typedDate ?? utcInputValue(data.post.publishedAt)) ?? NaN);
+		const date = new Date(
+			fromUtcInput(editor.value('publishedAt') ?? utcInputValue(data.post.publishedAt)) ?? NaN
+		);
 		return Number.isNaN(date.getTime()) ? null : date;
 	});
 	const liveAfterSave = $derived(
 		dateAfterSave !== null &&
 			dateAfterSave <= data.now &&
 			readableIn(
-				[...savedLocales, ...filledLocales(typed, ['title', 'body'])],
+				[...savedLocales, ...editor.filled(data.locales, ['title', 'body'])],
 				data.locales,
 				data.defaultLocale
 			).length > 0
@@ -94,7 +86,7 @@
 		data.mailOn ? m.admin_update_withdraw_confirm_mail() : m.admin_update_withdraw_confirm()
 	);
 	const saveQuestion = $derived(
-		!live || typedDate === null
+		!live || !editor.changed.includes('publishedAt')
 			? null
 			: dateAfterSave === null
 				? withdraw
@@ -161,7 +153,6 @@
 	{fieldLabels}
 	saveLabel={liveAfterSave ? m.admin_save_and_publish_live() : m.admin_save()}
 	{saveQuestion}
-	bind:dirty
 >
 	{#snippet main()}
 		<LocaleTabs
@@ -186,7 +177,6 @@
 							value={saved?.title ?? ''}
 							maxlength={TRANSLATION_MAX}
 							placeholder={m.admin_placeholder_update_title()}
-							oninput={(event) => type(locale, 'title', event.currentTarget.value)}
 						/>
 					</Field>
 
@@ -202,7 +192,6 @@
 							rows={8}
 							maxlength={TRANSLATION_MAX}
 							value={saved?.body ?? ''}
-							oninput={(event) => type(locale, 'body', event.currentTarget.value)}
 						/>
 					</Field>
 
@@ -216,10 +205,10 @@
 								<span class="ml-2">{updateKindLabel(data.post.kind)}</span>
 							</p>
 							<h2 class="text-lg font-semibold text-ink">
-								{typed[locale]?.title ?? saved?.title ?? ''}
+								{editor.value(`title.${locale}`) ?? saved?.title ?? ''}
 							</h2>
 							<p class="max-w-[62ch] whitespace-pre-line text-ink">
-								{typed[locale]?.body ?? saved?.body ?? ''}
+								{editor.value(`body.${locale}`) ?? saved?.body ?? ''}
 							</p>
 						</article>
 					</details>
@@ -254,7 +243,7 @@
 					? m.admin_update_unschedule()
 					: null}
 			question={live ? withdraw : null}
-			disabled={dirty}
+			disabled={editor.dirty}
 			expectedUpdatedAt={data.post.updatedAt.toISOString()}
 		/>
 
@@ -281,7 +270,6 @@
 						form={formId}
 						data-testid="update-published-at"
 						value={utcInputValue(data.post.publishedAt)}
-						oninput={(event) => (typedDate = event.currentTarget.value)}
 					/>
 				</Field>
 				{#if localTime}

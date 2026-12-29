@@ -41,24 +41,20 @@
 	};
 	const DIRECTIONS = ANNOUNCED_CHANGES.map((value) => ({ value, label: LABEL[value]() }));
 
-	async function changed(next: Item[]) {
-		items.current = next;
-		await tick();
-		root.dispatchEvent(new Event('input', { bubbles: true }));
-	}
-
 	const focusOn = (selector: string) => root.querySelector<HTMLElement>(selector)?.focus();
 
 	async function add({ id, endedAt }: Option) {
 		const direction = endedAt && endedAt <= new Date() ? 'removed' : 'added';
-		await changed([...items.current, { id, direction }]);
+		items.current = [...items.current, { id, direction }];
+		await tick();
 		focusOn(`[data-direction="${id}"] input:checked`);
 	}
 
 	async function remove(id: string) {
 		const index = named.findIndex((item) => item.id === id);
 		const neighbour = named[index + 1] ?? named[index - 1];
-		await changed(items.current.filter((item) => item.id !== id));
+		items.current = items.current.filter((item) => item.id !== id);
+		await tick();
 		if (neighbour) focusOn(`[data-remove="${neighbour.id}"]`);
 		else search?.focus();
 	}
