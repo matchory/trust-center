@@ -35,18 +35,13 @@
 	const rows = kept(() => stored);
 	let root: HTMLElement;
 
-	async function changed() {
-		await tick();
-		root.dispatchEvent(new Event('input', { bubbles: true }));
-	}
-
 	const edit = (key: number, change: Partial<Row>) =>
 		(rows.current = rows.current.map((item) => (item.key === key ? { ...item, ...change } : item)));
 
 	async function remove(key: number) {
 		const left = rows.current.filter((item) => item.key !== key);
 		rows.current = left.length > 0 ? left : [row(FRAMEWORKS[0], '', true)];
-		await changed();
+		await tick();
 		Array.from(root.querySelectorAll<HTMLInputElement>('input[id^="ref-"]')).at(-1)?.focus();
 	}
 

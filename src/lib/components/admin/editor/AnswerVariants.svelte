@@ -69,7 +69,6 @@
 				: others;
 		edits.current = { ...edits.current, choices };
 		await tick();
-		root.dispatchEvent(new Event('input', { bubbles: true }));
 		root.querySelector<HTMLElement>(focusOn)?.focus();
 	}
 

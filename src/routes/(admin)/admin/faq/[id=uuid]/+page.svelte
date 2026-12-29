@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { answerContentState } from '#lib/admin/answers.ts';
 	import { translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf } from '#lib/admin/names.ts';
-	import { filledLocales, readableSentence } from '#lib/admin/publishing.ts';
+	import { readableSentence } from '#lib/admin/publishing.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { stateParts } from '#lib/answers/state-parts.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
@@ -36,7 +37,7 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'answer-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 
 	const answer = $derived(data.answer);
 
@@ -63,28 +64,18 @@
 		})
 	);
 
-	let picked = $state<{ tier?: AnswerTier; categoryId?: string }>({});
-	let typed = $state<Record<string, Record<string, string>>>({});
-	$effect(() => {
-		if (dirty) return;
-		picked = {};
-		typed = {};
-	});
 	const liveAfterSave = $derived(
 		answerContentState({
 			published: answer.published,
-			tier: picked.tier ?? answer.tier,
+			tier: (editor.value('tier') as AnswerTier | undefined) ?? answer.tier,
 			shownIn: readableIn(
-				[...savedLocales, ...filledLocales(typed, ['question', 'answer'])],
+				[...savedLocales, ...editor.filled(data.locales, ['question', 'answer'])],
 				data.locales,
 				data.defaultLocale
 			),
-			categoryNamed: categoryNamed(picked.categoryId ?? answer.categoryId)
+			categoryNamed: categoryNamed(editor.value('categoryId') ?? answer.categoryId)
 		}) === 'published'
 	);
-	const type = (locale: string, field: 'question' | 'answer', value: string) => {
-		typed[locale] = { ...typed[locale], [field]: value };
-	};
 
 	const sentence = $derived.by(() => {
 		if (answer.tier !== 'public') {
@@ -200,7 +191,6 @@
 	version={answer.updatedAt}
 	{fieldLabels}
 	saveLabel={liveAfterSave ? m.admin_save_and_publish_live() : m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<LocaleTabs
@@ -220,7 +210,6 @@
 							maxlength={TRANSLATION_MAX}
 							value={translationFor(locale)?.question ?? ''}
 							placeholder={m.admin_placeholder_question()}
-							oninput={(event) => type(locale, 'question', event.currentTarget.value)}
 						/>
 					</Field>
 
@@ -231,7 +220,6 @@
 							rows={8}
 							maxlength={TRANSLATION_MAX}
 							value={translationFor(locale)?.answer ?? ''}
-							oninput={(event) => type(locale, 'answer', event.currentTarget.value)}
 						/>
 					</Field>
 				</div>
@@ -282,7 +270,7 @@
 		<PublishPanel
 			{sentence}
 			publishing={!answer.published}
-			disabled={dirty}
+			disabled={editor.dirty}
 			expectedUpdatedAt={version}
 		/>
 
@@ -292,13 +280,7 @@
 					label={m.admin_category()}
 					error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
 				>
-					<Select
-						data-testid="answer-category"
-						name="categoryId"
-						form={formId}
-						class="w-full"
-						onchange={(event) => (picked.categoryId = event.currentTarget.value)}
-					>
+					<Select data-testid="answer-category" name="categoryId" form={formId} class="w-full">
 						{#each data.categories as category (category.id)}
 							<option value={category.id} selected={category.id === answer.categoryId}>
 								{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
@@ -308,13 +290,7 @@
 				</Field>
 
 				<Field label={m.admin_tier()}>
-					<Select
-						data-testid="answer-tier"
-						name="tier"
-						form={formId}
-						class="w-full"
-						onchange={(event) => (picked.tier = event.currentTarget.value as AnswerTier)}
-					>
+					<Select data-testid="answer-tier" name="tier" form={formId} class="w-full">
 						{#each ANSWER_TIERS as tier (tier)}
 							<option value={tier} selected={tier === answer.tier}>
 								{tierLabel(tier, 'list')}
@@ -366,7 +342,7 @@
 					label: m.admin_mark_reviewed(),
 					sentence: m.admin_answer_mark_reviewed_confirm(),
 					confirm: m.admin_mark_reviewed_yes(),
-					disabled: dirty
+					disabled: editor.dirty
 				})}
 
 				<div class="grid gap-2">
@@ -383,7 +359,7 @@
 							? m.admin_answer_auto_send_revoke_yes()
 							: m.admin_answer_auto_send_approve_yes(),
 						approved: String(!approved),
-						disabled: dirty || (!approved && !answer.published)
+						disabled: editor.dirty || (!approved && !answer.published)
 					})}
 					{#if autoSendNote}
 						<p class="text-ink-muted" data-testid="answer-auto-send-note">{autoSendNote}</p>
@@ -392,7 +368,7 @@
 						<p role="alert" class="text-danger">{m.admin_error_auto_send_unpublished()}</p>
 					{/if}
 				</div>
-				{#if dirty}
+				{#if editor.dirty}
 					<p class="text-ink-muted">{m.admin_answer_review_save_first()}</p>
 				{/if}
 			</div>
