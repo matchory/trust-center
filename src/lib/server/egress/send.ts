@@ -34,7 +34,9 @@ export function destinationOf(row: {
 
 /** Whether this deployment can tell that a click comes from the service. */
 export function acceptsClicks(channels: ChannelCredentials, kind: ChannelKind): boolean {
-	return kind === 'slack' && channels.slack?.signingSecret !== undefined;
+	return kind === 'slack'
+		? channels.slack?.signingSecret !== undefined
+		: channels.teams !== undefined;
 }
 
 export interface SendOptions {

@@ -7,8 +7,8 @@ import {
 	type PostOutcome,
 	type Transport
 } from '../client';
-import { ERASED_TEXT, messageFacts, oneLine } from './facts';
-import type { EventModel } from '../model';
+import { APPROVE_ELSEWHERE, CONFIRM_TEXT, ERASED_TEXT, messageFacts, oneLine } from './facts';
+import type { ChatDecision, EventModel } from '../model';
 
 export interface TeamsCredentials {
 	appId: string;
@@ -27,12 +27,47 @@ export function escapeMarkdown(value: string): string {
 	return value.replace(/\\/g, '\\\\').replace(/[[\]()*_`~#>|-]/g, (match) => `\\${match}`);
 }
 
+export const DECISION_VERBS = {
+	approve: 'request_approve',
+	deny: 'request_deny'
+} as const satisfies Record<ChatDecision, string>;
+
+const LABELS = { approve: 'Approve', deny: 'Deny' } as const;
+
+/** The first click only unfolds the question, in the client: nothing is sent until the second. */
+const confirmedAction = (decision: ChatDecision) => ({
+	type: 'Action.ShowCard',
+	title: LABELS[decision],
+	card: {
+		type: 'AdaptiveCard',
+		body: [
+			{ type: 'TextBlock', text: 'Are you sure?', weight: 'Bolder' },
+			{ type: 'TextBlock', text: CONFIRM_TEXT[decision], wrap: true }
+		],
+		actions: [
+			{
+				type: 'Action.Execute',
+				title: LABELS[decision],
+				verb: DECISION_VERBS[decision],
+				style: decision === 'approve' ? 'positive' : 'destructive'
+			}
+		]
+	}
+});
+
 /** Kept at 1.4: a newer card fails to render on some Teams clients. */
 export function teamsCard(model: EventModel): Record<string, unknown> {
 	const facts = messageFacts(model).map((fact) => ({
 		title: fact.title,
 		value: escapeMarkdown(fact.value)
 	}));
+	const decisions = model.decisions ?? [];
+	const actions = [
+		...decisions.map(confirmedAction),
+		...(model.link !== null
+			? [{ type: 'Action.OpenUrl', title: 'Open in trust center', url: model.link }]
+			: [])
+	];
 
 	return {
 		type: 'AdaptiveCard',
@@ -48,11 +83,12 @@ export function teamsCard(model: EventModel): Record<string, unknown> {
 			...(model.outcome
 				? [{ type: 'TextBlock', text: escapeMarkdown(model.outcome), wrap: true }]
 				: []),
-			...(facts.length > 0 ? [{ type: 'FactSet', facts }] : [])
+			...(facts.length > 0 ? [{ type: 'FactSet', facts }] : []),
+			...(decisions.length > 0 && !decisions.includes('approve')
+				? [{ type: 'TextBlock', text: APPROVE_ELSEWHERE, wrap: true }]
+				: [])
 		],
-		...(model.link !== null
-			? { actions: [{ type: 'Action.OpenUrl', title: 'Open in trust center', url: model.link }] }
-			: {})
+		...(actions.length > 0 && { actions })
 	};
 }
 

@@ -34,7 +34,7 @@ Licensed under [AGPL-3.0-or-later](./LICENSE).
     document is downloaded — sent as signed [Standard Webhooks](https://www.standardwebhooks.com),
     filtered per endpoint.
   - **Notification channels.** Messages in Slack and Microsoft Teams, about what each channel's
-    team wants to hear. From Slack, approvers can decide a waiting request. Neither these nor webhooks leave the container unless
+    team wants to hear. From either, approvers can decide a waiting request. Neither these nor webhooks leave the container unless
     `EVENT_EGRESS_ENABLED` is set, and private addresses are refused unless explicitly allowed.
   - **An audit log sink.** The audit log is shipped in batches to an S3 bucket under object lock, or
     to a SIEM over syslog, with a digest per batch that an auditor can re-verify.

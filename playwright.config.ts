@@ -120,9 +120,9 @@ const allServers: Extract<NonNullable<PlaywrightTestConfig['webServer']>, unknow
 			EVENT_EGRESS_ENABLED: 'true',
 			SLACK_BOT_TOKEN: 'xoxb-e2e',
 			SLACK_SIGNING_SECRET: E2E_SLACK_SIGNING_SECRET,
-			TEAMS_APP_ID: '',
-			TEAMS_APP_SECRET: '',
-			TEAMS_TENANT_ID: ''
+			TEAMS_APP_ID: '00000000-0000-4000-8000-00000000c4a7',
+			TEAMS_APP_SECRET: 'e2e',
+			TEAMS_TENANT_ID: '00000000-0000-4000-8000-00000000c4a8'
 		}
 	},
 	{

@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
 import { z } from 'zod';
-import { localizePath } from '../../i18n/locale';
 import { getConfig } from '../config';
 import { safeEqual } from '../crypto/token';
 import {
@@ -10,7 +9,7 @@ import {
 	SLACK_API,
 	slackWorkspace
 } from '../egress/channels/slack';
-import { linkWithCode, type ChatIdentity } from './accounts';
+import { linkPage, linkWithCode, type ChatIdentity } from './accounts';
 import { decideFromClick, redrawSoon } from './decide';
 import { CLICK_ANSWERS, linkAnswer } from './words';
 import type { Transport } from '../egress/client';
@@ -80,8 +79,6 @@ const plain = (text: string) => ({ type: 'plain_text', text });
 const paragraph = (text: string) => ({ type: 'section', text: { type: 'mrkdwn', text } });
 
 function linkView(): object {
-	const { baseUrl, defaultLocale } = getConfig();
-	const page = `${baseUrl}${localizePath('/admin/chat-account', defaultLocale)}`;
 	return {
 		type: 'modal',
 		callback_id: 'link',
@@ -90,7 +87,7 @@ function linkView(): object {
 		close: plain('Cancel'),
 		blocks: [
 			paragraph(
-				`To decide from Slack, connect your Slack account once. <${page}|Get a code in the trust center> and enter it here.`
+				`To decide from Slack, connect your Slack account once. <${linkPage()}|Get a code in the trust center> and enter it here.`
 			),
 			{
 				type: 'input',

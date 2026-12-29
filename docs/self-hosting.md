@@ -1278,7 +1278,8 @@ Postgres is down would restart every replica at once, which cures nothing.
   matter what is set up in the database. If you turn it on and add a webhook,
   this deployment POSTs events to **your** URL; if you add a notification
   channel, it posts messages to Slack (`slack.com`) or Microsoft
-  (`login.microsoftonline.com` and `smba.trafficmanager.net`). It sends nothing
+  (`login.microsoftonline.com`, `smba.trafficmanager.net` and, once Teams reports
+  a click, `login.botframework.com`). It sends nothing
   anywhere else, and never to us (§12). The first three bullets above are
   unchanged by that: egress is
   server-to-server, so the portal still makes no third-party request from a
@@ -1630,6 +1631,25 @@ clouds, which have addresses of their own, are not supported either.
 Messages carry no images and nothing that is loaded from elsewhere. A company
 name is free text somebody else typed, so it is escaped for each service and
 cannot mention anybody or hide a link.
+
+### Approving and denying from Teams
+
+It works as from Slack, with the same rules for who may decide and what can only be
+approved in the console. The differences are in the setup:
+
+1. In the bot's registration, set the messaging endpoint to
+   `<BASE_URL>/api/chat/teams`. Microsoft must reach that address from the internet.
+   If a sign-in proxy stands in front of this deployment, exempt exactly that path.
+   It answers 404 while the Teams variables or `EVENT_EGRESS_ENABLED` are not set.
+2. On the channel's page, turn on **Let people approve and deny from this channel**.
+
+Each person connects their own Teams account with a code, once. This deployment
+accepts only what carries a token of Microsoft's bot service for your bot, and only
+from your tenant. A guest of your tenant counts as part of it, but like everybody
+needs a code from the console. Unlike Slack's signature, the token does not cover the
+message and stays valid until it expires, so let no proxy log the `Authorization`
+header of this path. To check the token, it fetches Microsoft's public keys from
+`login.botframework.com`.
 
 ### Messages that change after they are sent
 

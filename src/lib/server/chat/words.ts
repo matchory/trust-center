@@ -12,9 +12,11 @@ export const CLICK_ANSWERS: Record<Exclude<ClickOutcome, 'unlinked'>, string> = 
 		'This request cannot be approved from here, for example because it needs an agreement. Decide it in the trust center.'
 };
 
+export const connectedAs = (name: string) => `You are connected as ${name}.`;
+
 export function linkAnswer(outcome: LinkOutcome): string {
 	if (outcome.ok) {
-		return `You are connected as ${outcome.name}. Close this window and click the button again.`;
+		return `${connectedAs(outcome.name)} Close this window and click the button again.`;
 	}
 	return outcome.reason === 'throttled'
 		? 'Too many attempts. Try again in ten minutes.'
