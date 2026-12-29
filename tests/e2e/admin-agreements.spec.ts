@@ -794,6 +794,24 @@ test('a second import keeps the notice of the first while its text is unsaved', 
 	await expect(page.getByTestId('version-copy-hint')).toBeVisible();
 });
 
+test('the notice of an import goes once its text is saved or discarded', async ({ page }) => {
+	await draftVersion(page);
+	const struck = [{ text: 'Zwei Jahre.' }, { text: 'Fünf Jahre.', strike: true }];
+	const notice = page.getByTestId('import-dropped-de');
+	await importDocx(page, 'de', struck);
+	await expect(notice).toBeVisible();
+	await expect(page.getByTestId('preview-de')).toContainText('Zwei Jahre.');
+	await submitAndWait(page, 'save-bar-save', '?/save');
+	await expect(notice).toBeHidden();
+	await expect(page.getByTestId('preview-de')).toContainText('Zwei Jahre.');
+
+	await importDocx(page, 'de', [{ text: 'Drei Jahre.' }, ...struck]);
+	await expect(notice).toBeVisible();
+	await page.getByTestId('save-bar-discard').click();
+	await expect(notice).toBeHidden();
+	await expect(page.getByTestId('preview-de')).not.toContainText('Drei Jahre.');
+});
+
 test('what is typed while the version is published is not shown as its text', async ({ page }) => {
 	await draftVersion(page);
 	await saveBodies(page, 'Eins.');
