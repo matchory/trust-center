@@ -67,7 +67,7 @@ export const CONSOLE_ROUTES: Readonly<Record<ConsoleRoute, StaffRole>> = {
 	'/(admin)/admin/requesters/[id=uuid]': 'admin',
 	'/(admin)/admin/requests': 'approver',
 	'/(admin)/admin/requests/[id=uuid]': 'approver',
-	'/(admin)/admin/requests/export': 'approver',
+	'/(admin)/admin/requests/export': 'admin',
 	'/(admin)/admin/rules': 'admin',
 	'/(admin)/admin/rules/[id=uuid]': 'admin',
 	'/(admin)/admin/rules/new': 'admin',

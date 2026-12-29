@@ -2594,6 +2594,7 @@
 	"admin_error_role_body": "Ihre Rolle umfasst diese Seite nicht.",
 	"admin_error_role_company_body": "Ihre Rolle umfasst die Unternehmensseiten nicht.",
 	"admin_error_role_company_report_body": "Ihre Rolle umfasst die Zugangsberichte zu Unternehmen nicht.",
+	"admin_error_role_requests_export_body": "Ihre Rolle umfasst den Export der Anfragen nicht.",
 	"admin_error_role_section_body": "Ihre Rolle umfasst den Bereich „{section}“ nicht.",
 	"admin_error_consent_not_yours_body": "Dieses Formular wurde nicht für Sie ausgestellt. Starten Sie erneut in Ihrem Agenten.",
 	"admin_error_account_disabled_title": "Zugang beendet",

@@ -82,4 +82,15 @@ describe('roleReaches', () => {
 		expect(roleReaches('approver', requests)).toBe(true);
 		expect(roleReaches('contributor', requests)).toBe(false);
 	});
+
+	it('leaves what exports or lists the people who ask for access to admins', () => {
+		for (const id of [
+			'/(admin)/admin/requests/export',
+			'/(admin)/admin/requesters',
+			'/(admin)/admin/companies/[domain]/report'
+		]) {
+			expect(roleReaches('admin', id), id).toBe(true);
+			expect(roleReaches('approver', id), id).toBe(false);
+		}
+	});
 });
