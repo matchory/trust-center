@@ -22,6 +22,7 @@ export type AttentionItem =
 	| { kind: 'expiring-grant'; severity: 'warn'; name: string; expiresAt: Date; href: PagePath }
 	| { kind: 'content'; severity: AttentionSeverity; count: number; href: PagePath }
 	| { kind: 'mail-undelivered'; severity: 'danger'; count: number; href: PagePath }
+	| { kind: 'records-overdue'; severity: 'danger'; count: number; href: PagePath }
 	| { kind: 'mail-off'; severity: 'warn'; href: null }
 	| {
 			kind: 'agent-pending';
@@ -40,6 +41,7 @@ export interface AttentionContext {
 	backlog: { oldestAt: Date } | null;
 	mailOff: boolean;
 	jobs: readonly FailingJob[];
+	overdueRecords: number;
 	mail: { failed: number; retrying: number };
 	pending: readonly { id: string; clientHost: string; description: string }[];
 }
@@ -131,6 +133,20 @@ export const ATTENTION_CHECKS: AttentionCheck[] = [
 							kind: 'mail-undelivered' as const,
 							severity: 'danger' as const,
 							count: mail.failed + mail.retrying,
+							href: '/admin/attention'
+						}
+					]
+				: []
+	},
+	{
+		key: 'records-overdue',
+		run: ({ overdueRecords }) =>
+			overdueRecords > 0
+				? [
+						{
+							kind: 'records-overdue' as const,
+							severity: 'danger' as const,
+							count: overdueRecords,
 							href: '/admin/attention'
 						}
 					]

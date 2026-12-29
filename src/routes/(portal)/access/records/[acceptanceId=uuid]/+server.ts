@@ -1,5 +1,6 @@
-import { error } from '@sveltejs/kit';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { error, redirect } from '@sveltejs/kit';
+import { and, eq } from 'drizzle-orm';
+import { localizePath } from '#lib/i18n/locale.ts';
 import { recordEvent } from '#lib/server/audit/index.ts';
 import { getDb } from '#lib/server/db/instance.ts';
 import { headRefused, refuseForeignNavigation } from '#lib/server/delivery/serve.ts';
@@ -44,15 +45,13 @@ export const GET: RequestHandler = async (event) => {
 		.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
 		.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
 		.where(
-			and(
-				eq(ndaAcceptance.id, params.acceptanceId),
-				eq(ndaAcceptance.requesterId, requester.id),
-				isNotNull(ndaAcceptance.recordPdfKey)
-			)
+			and(eq(ndaAcceptance.id, params.acceptanceId), eq(ndaAcceptance.requesterId, requester.id))
 		)
 		.limit(1);
 
-	if (!row?.storageKey) error(404, 'Not found');
+	if (!row) error(404, 'Not found');
+	// Not drawn yet, which that page says.
+	if (!row.storageKey) redirect(303, localizePath('/access', locals.locale));
 
 	const storage = getStorage();
 	let body: ReadableStream<Uint8Array>;

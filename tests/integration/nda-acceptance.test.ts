@@ -1,7 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { resolveAccess } from '../../src/lib/server/access/resolve';
@@ -23,10 +20,9 @@ import {
 	validAcceptance,
 	VersionMoved
 } from '../../src/lib/server/nda/acceptance';
-import { renderRecord, storeRecord } from '../../src/lib/server/nda/record';
+import { renderRecord } from '../../src/lib/server/nda/record';
 import { recordRequirements } from '../../src/lib/server/nda/requirements';
 import { createVersion, publishVersion, setVersionBody } from '../../src/lib/server/nda/templates';
-import { createLocalStorage } from '../../src/lib/server/storage/local';
 import { drawnText } from '../helpers/pdf';
 import {
 	gateGrantBehind,
@@ -380,37 +376,5 @@ describe('the acceptance record', () => {
 		expect(drawn).toContain('keep it quiet');
 		expect(drawn).toContain('a'.repeat(64));
 		expect(drawn).toContain('203.0.113.9');
-	});
-
-	it('records the stored key on the acceptance', async () => {
-		const storage = createLocalStorage(await mkdtemp(join(tmpdir(), 'nda-record-')));
-		const { acceptanceId } = await recordAcceptance(db, {
-			requesterId,
-			versionId,
-			typedName: 'Łukasz Nowak',
-			sha256: bodySha,
-			ip: '203.0.113.9',
-			ua: 'test',
-			locales: LOCALES
-		});
-
-		const bytes = await renderRecord({
-			fontDir: FONT_DIR,
-			title: 'Mutual NDA',
-			version: 1,
-			bodyMd: '# Mutual NDA\n\nBody.',
-			typedName: 'Łukasz Nowak',
-			email: requesterEmail,
-			company: 'Acme GmbH',
-			acceptedAt: new Date(),
-			ip: '203.0.113.9',
-			sha256: bodySha,
-			locale: 'en'
-		});
-		await storeRecord(db, storage, acceptanceId, bytes);
-
-		const [row] = await db.select().from(ndaAcceptance).where(eq(ndaAcceptance.id, acceptanceId));
-		expect(row?.recordPdfKey).toMatch(/\S/);
-		expect(await storage.stat(row!.recordPdfKey!)).not.toBeNull();
 	});
 });

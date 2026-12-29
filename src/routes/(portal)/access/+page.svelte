@@ -334,6 +334,14 @@
 								acceptedAt: formatDay(record.acceptedAt, data.locale)
 							})}
 						</span>
+						{#if !record.ready}
+							<span
+								data-testid="access-record-due-{record.slug}"
+								class="block p-small text-ink-muted"
+							>
+								{m.access_record_due()}
+							</span>
+						{/if}
 					</td>
 					<td class="whitespace-nowrap text-ink-muted {UPDATED}">
 						<time datetime={record.acceptedAt.toISOString()}>
@@ -341,14 +349,16 @@
 						</time>
 					</td>
 					<td class="text-right whitespace-nowrap">
-						<a
-							href={localizePath(`/access/records/${record.acceptanceId}`, data.locale)}
-							data-testid="access-record-download-{record.slug}"
-							aria-label="{m.access_record_link()}, {record.name}"
-							class="p-link"
-						>
-							{m.access_record_link()}
-						</a>
+						{#if record.ready}
+							<a
+								href={localizePath(`/access/records/${record.acceptanceId}`, data.locale)}
+								data-testid="access-record-download-{record.slug}"
+								aria-label="{m.access_record_link()}, {record.name}"
+								class="p-link"
+							>
+								{m.access_record_link()}
+							</a>
+						{/if}
 					</td>
 				</tr>
 			{/each}

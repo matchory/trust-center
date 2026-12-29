@@ -28,6 +28,7 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
@@ -46,6 +47,7 @@ describe('attentionItems', () => {
 			eventsStopped: true,
 			mailOff: false,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
@@ -63,6 +65,7 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
@@ -85,6 +88,7 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
@@ -103,6 +107,7 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: true,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
@@ -120,12 +125,33 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 2, retrying: 1 },
 			pending: []
 		});
 
 		expect(items).toEqual([
 			{ kind: 'mail-undelivered', severity: 'danger', count: 3, href: '/admin/attention' }
+		]);
+	});
+
+	it('counts the acceptances whose record is missing', () => {
+		const items = attentionItems({
+			blocked: new Map(),
+			expiring: [],
+			backlog: null,
+			content: [],
+			reviews: [],
+			eventsStopped: false,
+			mailOff: false,
+			jobs: [],
+			overdueRecords: 2,
+			mail: { failed: 0, retrying: 0 },
+			pending: []
+		});
+
+		expect(items).toEqual([
+			{ kind: 'records-overdue', severity: 'danger', count: 2, href: '/admin/attention' }
 		]);
 	});
 
@@ -140,6 +166,7 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: false,
 			jobs: [{ name: 'mail:drain', since }],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
@@ -167,6 +194,7 @@ describe('attentionItems', () => {
 				eventsStopped: false,
 				mailOff: false,
 				jobs: [],
+				overdueRecords: 0,
 				mail: { failed: 0, retrying: 0 },
 				pending: []
 			});
@@ -188,6 +216,7 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: []
 		});
@@ -205,6 +234,7 @@ describe('attentionItems', () => {
 			eventsStopped: false,
 			mailOff: false,
 			jobs: [],
+			overdueRecords: 0,
 			mail: { failed: 0, retrying: 0 },
 			pending: [{ id: 'p-1', clientHost: 'claude.ai', description: 'Publish control mfa' }]
 		});

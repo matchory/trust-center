@@ -26,6 +26,7 @@ import { getMailer, MailNotConfigured } from '../mail';
 import { drainOutbox } from '../mail/queue';
 import { activateWaitingGrants } from '../nda/activation';
 import { acceptanceDueDaysSetting } from '../nda/settings';
+import { drawUndrawnRecords } from '../nda/undrawn';
 import {
 	expireUnsentQuestions,
 	sweepEventDeliveries,
@@ -152,6 +153,16 @@ interface Job {
 
 export const JOBS: readonly Job[] = [
 	{ name: 'mail:drain', everyMs: 15_000, run: drainMailQueue },
+	{
+		name: 'records:draw',
+		everyMs: 60_000,
+		run: (db) => drawUndrawnRecords(db, getStorage(), 'recent')
+	},
+	{
+		name: 'records:retry',
+		everyMs: 15 * 60 * 1000,
+		run: (db) => drawUndrawnRecords(db, getStorage(), 'overdue')
+	},
 	{
 		name: 'egress:deliver',
 		everyMs: 15_000,

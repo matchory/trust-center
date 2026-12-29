@@ -70,6 +70,21 @@
 		}
 	]);
 
+	type RecordRow = PageData['records'][number];
+
+	const recordColumns = $derived([
+		{
+			key: 'agreement',
+			header: m.admin_attention_records_agreement(),
+			sortValue: (row: RecordRow) => row.agreement
+		},
+		{
+			key: 'accepted',
+			header: m.admin_attention_records_accepted(),
+			sortValue: (row: RecordRow) => row.acceptedAt.getTime()
+		}
+	]);
+
 	function byEnd(row: Row) {
 		return row.validUntil.getTime();
 	}
@@ -123,6 +138,30 @@
 					</span>
 				{:else if key === 'queued'}
 					<span class="tabular whitespace-nowrap">{formatDay(row.queuedAt, data.locale)}</span>
+				{/if}
+			{/snippet}
+		</DataTable>
+	</section>
+{/if}
+
+{#if data.records.length > 0}
+	<section class="mt-6" data-testid="attention-records">
+		<h2 class="mb-1 text-sm font-semibold">{m.admin_attention_records_title()}</h2>
+		<p class="mb-3 text-sm text-ink-muted">{m.admin_attention_records_hint()}</p>
+		<DataTable
+			rows={data.records}
+			columns={recordColumns}
+			testIdPrefix="attention-record"
+			searchText={(row) => [row.agreement, row.email].join(' ')}
+		>
+			{#snippet cell(row, key)}
+				{#if key === 'agreement'}
+					<span class="font-medium">{row.agreement}</span>
+					<span class="block text-sm wrap-anywhere text-ink-muted">
+						{m.access_record_version({ version: row.version })}, {row.email}
+					</span>
+				{:else if key === 'accepted'}
+					<span class="tabular whitespace-nowrap">{formatDay(row.acceptedAt, data.locale)}</span>
 				{/if}
 			{/snippet}
 		</DataTable>

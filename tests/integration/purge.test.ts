@@ -26,7 +26,6 @@ import {
 import { drainOutbox, enqueueEmail } from '../../src/lib/server/mail/queue';
 import { createSmtpMailer } from '../../src/lib/server/mail/smtp';
 import { recordAcceptance, validAcceptance } from '../../src/lib/server/nda/acceptance';
-import { storeRecord } from '../../src/lib/server/nda/record';
 import { getRequestForAdmin, listRequestsForAdmin } from '../../src/lib/server/access/queue';
 import { purgeRequester } from '../../src/lib/server/purge';
 import { createLocalStorage, newStorageKey } from '../../src/lib/server/storage/local';
@@ -435,12 +434,12 @@ describe('purging a signatory', () => {
 			locales: LOCALES
 		}));
 
-		recordKey = await storeRecord(
-			db,
-			storage,
-			acceptanceId,
-			new TextEncoder().encode('%PDF-1.7 record')
-		);
+		recordKey = newStorageKey();
+		await storage.put(recordKey, new TextEncoder().encode('%PDF-1.7 record'));
+		await db
+			.update(ndaAcceptance)
+			.set({ recordPdfKey: recordKey })
+			.where(eq(ndaAcceptance.id, acceptanceId));
 
 		attachmentKey = newStorageKey();
 		await storage.put(attachmentKey, new TextEncoder().encode('%PDF-1.7 copy'));
