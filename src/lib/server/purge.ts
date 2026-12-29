@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { closeErasedRequests } from './access/erasure';
 import { recordEvent } from './audit';
 import {
@@ -125,6 +125,22 @@ export async function purgeRequester(
 			.update(ndaAcceptance)
 			.set({ recordPdfKey: null })
 			.where(eq(ndaAcceptance.requesterId, input.requesterId));
+
+		// The copies for staff, which the address above does not find.
+		const attached = records.map(
+			({ key }) =>
+				sql`${outboundEmail.payload} @> ${JSON.stringify({ attachments: [{ storageKey: key }] })}::jsonb`
+		);
+		if (attached.length > 0) {
+			await tx
+				.update(outboundEmail)
+				.set({ status: 'failed', lastError: 'requester purged' })
+				.where(and(or(...attached), eq(outboundEmail.status, 'pending')));
+			await tx
+				.update(outboundEmail)
+				.set({ payload: {} })
+				.where(or(...attached));
+		}
 
 		// Before the commit, unlike every other delete: if storage fails, a retry must still find the
 		// keys.

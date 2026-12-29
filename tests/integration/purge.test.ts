@@ -472,6 +472,33 @@ describe('purging a signatory', () => {
 		expect(await storage.stat(recordKey)).toBeNull();
 	});
 
+	it('withdraws the copy for staff that is still to be sent, as its attachment is gone', async () => {
+		const [copy] = await db
+			.insert(outboundEmail)
+			.values({
+				to: 'staff@trust.example',
+				template: 'nda_record',
+				locale: 'en',
+				payload: {
+					agreement: 'Mutual NDA',
+					attachments: [
+						{ filename: 'acceptance.pdf', contentType: 'application/pdf', storageKey: recordKey }
+					]
+				}
+			})
+			.returning({ id: outboundEmail.id });
+
+		await purgeRequester(db, { requesterId, staffUserId, ip: null, storage });
+
+		const [row] = await db.select().from(outboundEmail).where(eq(outboundEmail.id, copy!.id));
+		expect(row).toMatchObject({
+			to: 'staff@trust.example',
+			status: 'failed',
+			lastError: 'requester purged'
+		});
+		expect(row!.payload).toEqual({});
+	});
+
 	it('rolls back when the record cannot be deleted, so a retry still finds it', async () => {
 		const failing: StorageAdapter = {
 			...storage,
