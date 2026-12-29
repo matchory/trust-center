@@ -12,6 +12,7 @@ function post(seed: Partial<NoticePost> & { id: string; publishedAt: Date }): No
 	return {
 		...seed,
 		slug: seed.slug ?? seed.id,
+		kind: seed.kind ?? 'advisory',
 		translations: seed.translations ?? [
 			{ locale: 'de', title: `Titel ${seed.id}`, body: 'Rumpf' },
 			{ locale: 'en', title: `Title ${seed.id}`, body: 'Body' }
@@ -56,7 +57,7 @@ describe('planNotices', () => {
 			OPTIONS
 		)[0]!;
 
-		expect(plan.cursor.toISOString()).toBe('2026-03-02T10:00:00.000Z');
+		expect(plan.cursors).toEqual(new Map([['advisory', new Date('2026-03-02T10:00:00.000Z')]]));
 	});
 
 	it('gives two subscribers with different posts different cursors', () => {
@@ -71,8 +72,31 @@ describe('planNotices', () => {
 			OPTIONS
 		);
 
-		expect(plans[0]!.cursor.toISOString()).toBe('2026-03-01T10:00:00.000Z');
-		expect(plans[1]!.cursor.toISOString()).toBe('2026-03-05T10:00:00.000Z');
+		expect(plans[0]!.cursors).toEqual(
+			new Map([['advisory', new Date('2026-03-01T10:00:00.000Z')]])
+		);
+		expect(plans[1]!.cursors).toEqual(
+			new Map([['advisory', new Date('2026-03-05T10:00:00.000Z')]])
+		);
+	});
+
+	it('advances each topic to its own latest post', () => {
+		const plan = planNotices(
+			[
+				subscriber([
+					post({ id: 'a', publishedAt: new Date('2026-03-01T10:00:00Z') }),
+					post({ id: 'b', kind: 'document', publishedAt: new Date('2026-03-02T10:00:00Z') })
+				])
+			],
+			OPTIONS
+		)[0]!;
+
+		expect(plan.cursors).toEqual(
+			new Map([
+				['advisory', new Date('2026-03-01T10:00:00Z')],
+				['document', new Date('2026-03-02T10:00:00Z')]
+			])
+		);
 	});
 
 	it('skips a post with no title in the requested or default locale, and still advances', () => {
@@ -90,7 +114,7 @@ describe('planNotices', () => {
 		)[0]!;
 
 		expect(plan.mail).toBeNull();
-		expect(plan.cursor.toISOString()).toBe('2026-03-01T10:00:00.000Z');
+		expect(plan.cursors).toEqual(new Map([['advisory', new Date('2026-03-01T10:00:00.000Z')]]));
 	});
 
 	it('advances past a skipped post that is later than the last usable one', () => {
@@ -109,7 +133,7 @@ describe('planNotices', () => {
 		)[0]!;
 
 		expect(plan.mail?.payload.items).toHaveLength(1);
-		expect(plan.cursor.toISOString()).toBe('2026-03-05T10:00:00.000Z');
+		expect(plan.cursors).toEqual(new Map([['advisory', new Date('2026-03-05T10:00:00.000Z')]]));
 	});
 
 	it('skips a post with no translations at all', () => {
@@ -123,7 +147,7 @@ describe('planNotices', () => {
 		)[0]!;
 
 		expect(plan.mail).toBeNull();
-		expect(plan.cursor.toISOString()).toBe('2026-03-01T10:00:00.000Z');
+		expect(plan.cursors).toEqual(new Map([['advisory', new Date('2026-03-01T10:00:00.000Z')]]));
 	});
 
 	it('labels a title that resolved by fallback', () => {

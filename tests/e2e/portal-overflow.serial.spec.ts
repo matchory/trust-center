@@ -74,11 +74,12 @@ test.beforeAll(async () => {
 		.values({
 			email: address('manage'),
 			locale: 'en',
-			confirmedAt: new Date(),
-			lastNotifiedAt: new Date()
+			confirmedAt: new Date()
 		})
 		.returning({ id: subscription.id });
-	await db.insert(subscriptionTopic).values({ subscriptionId: row!.id, topic: 'document' });
+	await db
+		.insert(subscriptionTopic)
+		.values({ subscriptionId: row!.id, topic: 'document', lastNotifiedAt: new Date() });
 	await seedManageToken(db, row!.id, manageToken);
 
 	const [stored] = await db.select().from(setting).where(eq(setting.key, BRANDING_SETTING_KEY));

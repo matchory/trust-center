@@ -509,7 +509,7 @@ after its interval if that is shorter, and then on its interval.
 | `content:remind` | 6h | Reminds staff 60, 30 and 7 days before a published certificate, or the current file of a published document, reaches the end of its validity, once it has expired, and when the review of a certificate, document, control or subprocessor is due (see "Content that expires or needs a review" below). |
 | `retention:sweep` | 6h | Drops spent rate-limit counters, deletes settled notifications past `MAIL_RETENTION_DAYS`, withdraws a "Send a question" mail still unsent seven days after it was queued, deletes unconfirmed subscriptions whose confirmation token has expired, with the IP address and user agent the audit log recorded for them, and deletes agents' clients that were asked about but never connected. |
 | `updates:record` | 1m | Records `update.published` in the audit log for an update whose publication date has come. |
-| `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified, and advances each subscription's cursor. |
+| `subscriptions:notify` | 15m | Mails confirmed subscribers about update posts published since they were last notified about that kind, and advances each subscription's cursors. |
 | `storage:sweep` | 24h | Deletes stored files that no database row names and that are more than a day old: a file whose deletion failed after its row was removed, or an upload whose save failed after the file was written. Recorded in the audit log as one event with the count. It deletes nothing, and logs an error, when the database names none of the old files or leaves more than 100 of them unnamed (§6). It lists the bucket or `STORAGE_DIR`, so an S3 key needs `s3:ListBucket` (§6). |
 
 Every tick takes a Postgres advisory lock named for its job, so running more
@@ -630,8 +630,9 @@ their own, under **Needs attention** in the FAQ, and are not mailed about.
 Subscribers are mailed about update posts every 15 minutes. Two consequences of
 how "published" is decided are worth knowing before they surprise you.
 
-**A back-dated post notifies nobody.** Each subscription remembers when it was
-last notified, and a post is sent if it went live after that. Setting
+**A back-dated post notifies nobody.** Each subscription remembers, for every kind
+of update it covers, the date of the last one it was mailed, and a post is sent
+if its date is later. A kind added later starts at the time it was added. Setting
 `published_at` to a date in the past means "this was already announced", so the
 post appears on the updates page and no mail goes out. That is intended — the
 alternative is mailing people about a change they were told about last week.

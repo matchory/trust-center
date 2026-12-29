@@ -14,16 +14,12 @@ export const subscription = pgTable(
 		confirmTokenHash: text('confirm_token_hash').unique(),
 		confirmExpiresAt: timestamp('confirm_expires_at', { withTimezone: true }),
 		confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
-		lastNotifiedAt: timestamp('last_notified_at', { withTimezone: true }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(table) => [
 		index('subscription_confirm_expires_idx')
 			.on(table.confirmExpiresAt)
 			.where(sql`${table.confirmedAt} IS NULL`),
-		index('subscription_last_notified_idx')
-			.on(table.lastNotifiedAt)
-			.where(sql`${table.confirmedAt} IS NOT NULL`),
 		check(
 			'subscription_confirm_token_check',
 			sql`(${table.confirmedAt} IS NULL) = (${table.confirmTokenHash} IS NOT NULL)`
@@ -31,10 +27,6 @@ export const subscription = pgTable(
 		check(
 			'subscription_confirm_expires_check',
 			sql`(${table.confirmedAt} IS NULL) = (${table.confirmExpiresAt} IS NOT NULL)`
-		),
-		check(
-			'subscription_cursor_check',
-			sql`(${table.confirmedAt} IS NULL) = (${table.lastNotifiedAt} IS NULL)`
 		)
 	]
 );
@@ -58,10 +50,12 @@ export const subscriptionTopic = pgTable(
 		subscriptionId: uuid('subscription_id')
 			.notNull()
 			.references(() => subscription.id, { onDelete: 'cascade' }),
-		topic: text('topic').notNull()
+		topic: text('topic').notNull(),
+		lastNotifiedAt: timestamp('last_notified_at', { withTimezone: true }).notNull()
 	},
 	(table) => [
 		primaryKey({ columns: [table.subscriptionId, table.topic] }),
+		index('subscription_topic_cursor_idx').on(table.topic, table.lastNotifiedAt),
 		check(
 			'subscription_topic_check',
 			sql`${table.topic} IN ('document', 'subprocessor', 'certification', 'advisory')`
