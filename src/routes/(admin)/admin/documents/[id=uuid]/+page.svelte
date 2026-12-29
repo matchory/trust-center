@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
 	import { documentShownIn, documentState } from '#lib/admin/documents.ts';
 	import { textError, translationError } from '#lib/admin/form-failures.ts';
 	import { nameOf, namesApart } from '#lib/admin/names.ts';
-	import { filledLocales, readableSentence } from '#lib/admin/publishing.ts';
+	import { readableSentence } from '#lib/admin/publishing.ts';
 	import { guarded } from '#lib/admin/submit-guard.svelte.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { TRANSLATION_MAX } from '#lib/bounds.ts';
@@ -37,7 +38,7 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'document-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 
 	const translationFor = (locale: string) =>
 		data.document.translations.find((translation) => translation.locale === locale) ?? null;
@@ -58,19 +59,12 @@
 
 	const pinned = $derived(data.document.pinPosition !== null);
 
-	let typed = $state<Record<string, Record<string, string>>>({});
-	let pickedCategory = $state<string | null>(null);
-	$effect(() => {
-		if (dirty) return;
-		typed = {};
-		pickedCategory = null;
-	});
 	const liveAfterSave = $derived.by(() => {
-		const categoryId = pickedCategory ?? data.document.categoryId;
+		const categoryId = editor.value('categoryId') ?? data.document.categoryId;
 		const category = data.categories.find((row) => row.id === categoryId);
 		const titled = [
 			...data.document.translations.map((translation) => translation.locale),
-			...filledLocales(typed, ['title'])
+			...editor.filled(data.locales, ['title'])
 		];
 		return (
 			published &&
@@ -214,7 +208,7 @@
 							testId="file-delete-{file.id}"
 							label={m.admin_delete()}
 							sentence={fileDeleteText(file)}
-							disabled={dirty}
+							disabled={editor.dirty}
 						>
 							{#snippet fields()}
 								<input type="hidden" name="fileId" value={file.id} />
@@ -270,12 +264,12 @@
 					variant="secondary"
 					data-testid="file-upload-{locale}"
 					class="justify-self-start"
-					disabled={dirty}
+					disabled={editor.dirty}
 				>
 					{m.admin_upload()}
 				</Button>
 				<p class="text-sm text-ink-muted" data-testid="file-upload-note-{locale}">
-					{dirty
+					{editor.dirty
 						? m.admin_publish_save_first()
 						: published
 							? m.admin_document_upload_note_live()
@@ -299,7 +293,6 @@
 	version={data.document.updatedAt}
 	{fieldLabels}
 	saveLabel={liveAfterSave ? m.admin_save_and_publish_live() : m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		<LocaleTabs
@@ -317,7 +310,6 @@
 							name="title.{locale}"
 							maxlength={TRANSLATION_MAX}
 							value={translationFor(locale)?.title ?? ''}
-							oninput={(event) => (typed[locale] = { title: event.currentTarget.value })}
 						/>
 					</Field>
 
@@ -350,7 +342,7 @@
 		<PublishPanel
 			{sentence}
 			publishing={!published}
-			disabled={dirty}
+			disabled={editor.dirty}
 			label={published ? m.admin_document_unpublish() : null}
 			note={published ? takedownNote : null}
 			expectedUpdatedAt={data.document.updatedAt.toISOString()}
@@ -362,12 +354,7 @@
 					label={m.admin_category()}
 					error={form?.field === 'categoryId' ? m.admin_error_missing_category() : null}
 				>
-					<Select
-						name="categoryId"
-						form={formId}
-						data-testid="document-category"
-						onchange={(event) => (pickedCategory = event.currentTarget.value)}
-					>
+					<Select name="categoryId" form={formId} data-testid="document-category">
 						{#each data.categories as category (category.id)}
 							<option value={category.id} selected={category.id === data.document.categoryId}>
 								{nameOf(category.names, data.locale, data.defaultLocale) ?? category.slug}
@@ -442,7 +429,7 @@
 			testId="document"
 			ownerHint={data.mailOff ? null : m.admin_owner_expiry_hint()}
 			locale={data.locale}
-			{dirty}
+			dirty={editor.dirty}
 			{form}
 		/>
 
