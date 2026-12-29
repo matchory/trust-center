@@ -15,6 +15,7 @@ import { readForm } from '#lib/server/http/read-form.ts';
 import { resolveGrant } from '#lib/server/access/resolve.ts';
 import { grantRequirements } from '#lib/server/nda/requirements.ts';
 import { listTemplates } from '#lib/server/nda/templates.ts';
+import { undrawnAmong } from '#lib/server/nda/undrawn.ts';
 import { waiveGrantAgreement } from '#lib/server/nda/waive.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -46,6 +47,11 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 		owed: []
 	};
 
+	const undrawn = await undrawnAmong(
+		db,
+		owed.flatMap(({ acceptanceId }) => (acceptanceId ? [acceptanceId] : []))
+	);
+
 	const displayState = (await grantDisplayStates(db, [grant], config.locales, blocked)).get(
 		grant.id
 	)!;
@@ -64,6 +70,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 						const template = byId.get(agreement.templateId);
 						return {
 							...agreement,
+							recordDue: agreement.acceptanceId !== null && undrawn.has(agreement.acceptanceId),
 							slug: template?.slug ?? agreement.templateId,
 							name: agreementNames[agreement.templateId] ?? agreement.templateId
 						};

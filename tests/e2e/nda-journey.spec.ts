@@ -114,13 +114,19 @@ test('an NDA-gated document is requested, approved, accepted and downloaded', as
 	await expect(page.getByTestId('agreements-none')).toBeVisible();
 
 	const [person] = await db.select().from(requester).where(eq(requester.email, email));
-	const [acceptance] = await db
-		.select()
-		.from(ndaAcceptance)
-		.where(eq(ndaAcceptance.requesterId, person!.id));
+	const accepted = async () => {
+		const [row] = await db
+			.select()
+			.from(ndaAcceptance)
+			.where(eq(ndaAcceptance.requesterId, person!.id));
+		return row;
+	};
+	await expect
+		.poll(async () => (await accepted())?.recordPdfKey, { timeout: 20_000 })
+		.toMatch(/\S/);
+	const acceptance = await accepted();
 	expect(acceptance?.typedName).toBe('Šimon Čech');
 	expect(acceptance?.templateSha256).toMatch(/^[0-9a-f]{64}$/);
-	expect(acceptance?.recordPdfKey).toMatch(/\S/);
 
 	const recordMail = (
 		await db.select().from(outboundEmail).where(eq(outboundEmail.to, email))

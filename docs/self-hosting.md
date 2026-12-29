@@ -493,13 +493,15 @@ Take a database backup before upgrading. Migrations are not reversible.
 
 ## 7a. Background jobs
 
-The server runs twelve jobs in-process on a timer. There is nothing to install and
+The server runs fourteen jobs in-process on a timer. There is nothing to install and
 no scheduler to configure. Each runs first a minute after the server starts, or
 after its interval if that is shorter, and then on its interval.
 
 | Job | Every | What it does |
 |---|---|---|
 | `mail:drain` | 15s | Sends queued mail from `outbound_email`. A mail the server does not accept is tried again for seven days (see below). |
+| `records:draw` | 1m | Creates the PDF record of an agreement accepted in the last 15 minutes, and queues its emails, where the server that took the acceptance has not done so within a minute (§7c). |
+| `records:retry` | 15m | The same for acceptances older than that. |
 | `egress:deliver` | 15s | Sends events to webhooks and notification channels (§12), when sending is on. |
 | `auditsink:batch` | 1m | Cuts and ships batches of the audit log to the sink (§13), when it is on. |
 | `sessions:cleanup` | 1h | Deletes expired staff and requester sessions, expired sign-in and verification links, and agents' expired tokens. |
@@ -748,11 +750,11 @@ beside the one that answers requests, so a long document slows no page down.
 Leave memory for two of the largest files at once: two of 19 MB and 1,000 pages
 took about 700 MB, which the process may keep afterwards. They start with the
 first PDF and end after half a minute without one. What asks while both are busy
-waits its turn, acceptance records and uploads first. A PDF that takes longer
+waits its turn, uploads first. A PDF that takes longer
 than a minute is given up: the download fails and is not recorded as one, and a
 line with `"scope":"delivery"` in the container's log names the file. An
-acceptance whose record cannot be drawn is not recorded either, and can be made
-again. An upload whose check is given up is answered with a server error and
+acceptance counts whether or not its record can be drawn: the record is tried
+again (§7c). An upload whose check is given up is answered with a server error and
 stores nothing: that is no verdict on the file, so it can be tried again.
 
 **To erase a requester,** see [§10](#10-erasure-requests).
@@ -867,6 +869,18 @@ exact text they were shown, their typed name, email, company, the timestamp in
 UTC, the IP address, and the SHA-256 of the text. It is stored, mailed to them,
 mailed to `STAFF_NOTIFICATION_EMAIL` if you have set one, and downloadable from
 their access page afterwards.
+
+The acceptance counts, and the access it opens starts, before the PDF exists. The
+server that took it creates the record right afterwards, usually within seconds;
+until then the access page says that the record is not ready. If that fails, or
+the server stops in between, the jobs `records:draw` and `records:retry` (§7a) try
+again for as long as it takes, so with `RUN_JOBS=false` everywhere such a record
+stays missing. The record states the text, name, company, address, time and IP
+address of the acceptance, whenever it is created; the agreement's name in its
+heading is the one it has at that moment. Records missing after 15 minutes are
+listed under **Needs attention** in the console, and a failure is logged with
+`"scope":"acceptance-records"` and the ids of the acceptances. An erasure cancels
+a record that is still to be created.
 
 The hash is what makes it evidence: the record pins the exact bytes that person
 saw, and a published version can no longer be edited, so the two agree

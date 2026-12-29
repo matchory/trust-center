@@ -9,7 +9,6 @@ import {
 import { matchRule } from '../access/rules';
 import { groupByKey } from '../collections';
 import { effectiveVersion, versionsInForce } from './templates';
-import type { EffectiveVersion } from './templates';
 import type { AccessRuleAction, ScopeTier } from '../../access-types';
 import type { AcceptanceScope } from '../../nda-types';
 import type { Db } from '../db';
@@ -32,7 +31,7 @@ export class RequesterErased extends Error {}
 export async function recordAcceptance(
 	db: Db,
 	input: AcceptanceInput
-): Promise<{ acceptanceId: string; created: boolean; effective: EffectiveVersion }> {
+): Promise<{ acceptanceId: string; created: boolean }> {
 	return db.transaction(async (tx) => {
 		const [version] = await tx
 			.select({ templateId: ndaTemplateVersion.templateId })
@@ -94,7 +93,7 @@ export async function recordAcceptance(
 				.limit(1);
 
 			if (!existing) throw new Error('conflicting acceptance vanished');
-			return { acceptanceId: existing.id, created: false, effective };
+			return { acceptanceId: existing.id, created: false };
 		}
 
 		await tx
@@ -104,7 +103,7 @@ export async function recordAcceptance(
 				and(eq(ndaTemplateVersion.id, input.versionId), isNull(ndaTemplateVersion.firstAcceptedAt))
 			);
 
-		return { acceptanceId: inserted.id, created: true, effective };
+		return { acceptanceId: inserted.id, created: true };
 	});
 }
 

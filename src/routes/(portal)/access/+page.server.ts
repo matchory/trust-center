@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { and, desc, eq, isNotNull } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { localizePath } from '#lib/i18n/locale.ts';
 import { resolveAccess } from '#lib/server/access/resolve.ts';
 import { grantedAnswers } from '#lib/server/access/your-answers.ts';
@@ -38,14 +38,13 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				acceptedAt: ndaAcceptance.acceptedAt,
 				templateId: ndaTemplate.id,
 				slug: ndaTemplate.slug,
-				version: ndaTemplateVersion.version
+				version: ndaTemplateVersion.version,
+				ready: sql<boolean>`${ndaAcceptance.recordPdfKey} IS NOT NULL`
 			})
 			.from(ndaAcceptance)
 			.innerJoin(ndaTemplateVersion, eq(ndaTemplateVersion.id, ndaAcceptance.versionId))
 			.innerJoin(ndaTemplate, eq(ndaTemplate.id, ndaTemplateVersion.templateId))
-			.where(
-				and(eq(ndaAcceptance.requesterId, requester.id), isNotNull(ndaAcceptance.recordPdfKey))
-			)
+			.where(eq(ndaAcceptance.requesterId, requester.id))
 			.orderBy(desc(ndaAcceptance.acceptedAt))
 	]);
 

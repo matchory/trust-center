@@ -14,6 +14,7 @@ import { getConfig } from '../config';
 import { surfaceOpen } from '../http/agent-surface';
 import { failingJobs } from '../jobs/health';
 import { countUndelivered } from '../mail/undelivered';
+import { countOverdueRecords } from '../nda/undrawn';
 import { listPendingActions } from '../ops/pending';
 import { attentionItems } from './attention';
 import type { AttentionItem } from './attention';
@@ -129,7 +130,8 @@ export async function overviewSnapshot(
 		content,
 		reviews,
 		jobs,
-		mail
+		mail,
+		overdueRecords
 	] = await Promise.all([
 		openRequestSummary(db),
 		// `::int`, because `int8` arrives as a string.
@@ -166,7 +168,8 @@ export async function overviewSnapshot(
 		}),
 		listDueReviews(db, { defaultLocale: getConfig().defaultLocale, now }),
 		failingJobs(db),
-		countUndelivered(db)
+		countUndelivered(db),
+		countOverdueRecords(db)
 	]);
 
 	const row = grants[0];
@@ -195,6 +198,7 @@ export async function overviewSnapshot(
 			mailOff: !getConfig().mail.smtpUrl,
 			jobs,
 			mail,
+			overdueRecords,
 			pending,
 			content,
 			reviews

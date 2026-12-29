@@ -116,6 +116,14 @@
 								<span class="text-sm font-medium">{name}</span>
 								{#if agreement.acceptedAt}
 									<span class="text-sm text-ink-muted">{m.admin_grant_current_accepted()}</span>
+									{#if agreement.recordDue}
+										<span
+											class="text-sm text-ink-muted"
+											data-testid="grant-record-due-{agreement.slug}"
+										>
+											{m.admin_grant_record_due()}
+										</span>
+									{/if}
 								{:else if agreement.signable}
 									<span class="text-sm text-ink-muted">{m.admin_grant_current_outstanding()}</span>
 								{:else}

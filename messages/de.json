@@ -1,6 +1,7 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"access_record_accepted_at": "Zugestimmt am {acceptedAt}",
+	"access_record_due": "Der Nachweis ist noch nicht fertig. Sobald er es ist, können Sie ihn hier herunterladen.",
 	"access_record_link": "Nachweis herunterladen",
 	"access_record_version": "Fassung {version}",
 	"access_records_title": "Ihre Zustimmungsnachweise",
@@ -306,6 +307,7 @@
 	"admin_faq_review_stale": "Prüfung überfällig, zuletzt {date}",
 	"admin_faq_review_changed": "Seit der Prüfung am {date} geändert",
 	"admin_grant_current_accepted": "Zugestimmt",
+	"admin_grant_record_due": "Der Zustimmungsnachweis ist noch nicht erstellt.",
 	"admin_grant_current_hint": "Ergibt sich aus den Vereinbarungen, die Dokumente und Antworten derzeit verlangen, ohne die nicht verlangten.",
 	"admin_grant_current_nothing": "Diese Freigabe öffnet derzeit nichts.",
 	"admin_grant_current_outstanding": "Noch nicht zugestimmt",
@@ -1243,6 +1245,16 @@
 		}
 	],
 	"admin_overview_item_mail_off": "Es werden keine E-Mails verschickt, weil SMTP_URL nicht gesetzt ist. Anfragende können keine Anfrage bestätigen und keine Einladung öffnen.",
+	"admin_overview_item_records": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Der Nachweis zu {count} Zustimmung wurde nicht erstellt.",
+				"countPlural=other": "Die Nachweise zu {count} Zustimmungen wurden nicht erstellt."
+			}
+		}
+	],
 	"admin_overview_item_sink": "Audit-Log-Einträge seit {date} sind noch nicht im Archiv.",
 	"admin_overview_portal": "Stand des Portals",
 	"admin_overview_published": "Zuletzt veröffentlicht",
@@ -1389,6 +1401,10 @@
 	"admin_attention_mail_erased": "Adresse gelöscht",
 	"admin_attention_mail_resend": "Erneut senden",
 	"admin_attention_mail_resent": "Die E-Mail ist wieder eingereiht.",
+	"admin_attention_records_title": "Nicht erstellte Zustimmungsnachweise",
+	"admin_attention_records_hint": "Diesen Vereinbarungen wurde vor mehr als 15 Minuten zugestimmt. Die Zustimmungen gelten, aber der Nachweis als PDF fehlt noch. Falls das Erstellen fehlschlug, steht der Grund im Serverprotokoll. Wo Hintergrundaufgaben laufen, wird es alle 15 Minuten erneut versucht. Sobald ein Nachweis erstellt ist, werden die E-Mails damit eingereiht, und der Eintrag verschwindet hier.",
+	"admin_attention_records_agreement": "Vereinbarung",
+	"admin_attention_records_accepted": "Zugestimmt am",
 	"admin_mail_name_invite": "Einladung",
 	"admin_mail_name_record": "Kopie eines Zustimmungsnachweises",
 	"admin_mail_reason_recipient_rejected": "Der Mailserver hat die Adresse abgelehnt",

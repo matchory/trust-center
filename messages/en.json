@@ -1,6 +1,7 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"access_record_accepted_at": "Accepted {acceptedAt}",
+	"access_record_due": "The record is not ready yet. Once it is, you can download it here.",
 	"access_record_link": "Download record",
 	"access_record_version": "Version {version}",
 	"access_records_title": "Acceptance records",
@@ -306,6 +307,7 @@
 	"admin_faq_review_stale": "Review overdue, last {date}",
 	"admin_faq_review_changed": "Changed since its review on {date}",
 	"admin_grant_current_accepted": "Accepted",
+	"admin_grant_record_due": "The acceptance record has not been created yet.",
 	"admin_grant_current_hint": "From the agreements its documents and answers need today, without the waived ones.",
 	"admin_grant_current_nothing": "This grant opens nothing right now.",
 	"admin_grant_current_outstanding": "Not accepted yet",
@@ -1243,6 +1245,16 @@
 		}
 	],
 	"admin_overview_item_mail_off": "No email is sent, because SMTP_URL is not set. Requesters cannot confirm a request or open an invitation.",
+	"admin_overview_item_records": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "The record of {count} acceptance has not been created.",
+				"countPlural=other": "The records of {count} acceptances have not been created."
+			}
+		}
+	],
 	"admin_overview_item_sink": "Audit-log entries since {date} have not reached the archive.",
 	"admin_overview_portal": "Portal status",
 	"admin_overview_published": "Last published",
@@ -1389,6 +1401,10 @@
 	"admin_attention_mail_erased": "Address erased",
 	"admin_attention_mail_resend": "Send again",
 	"admin_attention_mail_resent": "The email is queued again.",
+	"admin_attention_records_title": "Acceptance records not created",
+	"admin_attention_records_hint": "These agreements were accepted more than 15 minutes ago, and the acceptances count, but the PDF record is still missing. If creating it failed, the server log says why. It is tried again every 15 minutes where background jobs run. Once it is created, the emails with the record are queued and the entry disappears here.",
+	"admin_attention_records_agreement": "Agreement",
+	"admin_attention_records_accepted": "Accepted",
 	"admin_mail_name_invite": "Invitation",
 	"admin_mail_name_record": "Copy of an acceptance record",
 	"admin_mail_reason_recipient_rejected": "The mail server refused the address",
