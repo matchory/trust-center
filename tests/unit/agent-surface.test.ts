@@ -21,6 +21,9 @@ describe('surfaceOfPath', () => {
 		['/api/v2/controls', 'api'],
 		['/.well-known/oauth-protected-resource/api/v2', 'api'],
 		['/auth/oauth/token', 'either'],
+		['/auth/oauth/authorize', 'either'],
+		['/auth/oauth/revoke', null],
+		['/auth/oauth/revoke/x', 'either'],
 		['/auth/scim', 'scim'],
 		['/auth/scim/Users', 'scim'],
 		['/auth/sso/login', null],
@@ -43,6 +46,8 @@ describe('surfaceOfRoute', () => {
 		['/(admin)/admin/agents', 'either'],
 		['/(admin)/admin/oauth/consent', 'either'],
 		['/auth/oauth/token', 'either'],
+		['/auth/oauth/authorize', 'either'],
+		['/auth/oauth/revoke', null],
 		['/auth/scim/Users/[id=uuid]', 'scim'],
 		['/auth/sso/login', null],
 		[null, null]
@@ -71,6 +76,10 @@ describe('agentRefused', () => {
 
 	it('refuses the shared paths with both off', () => {
 		expect(agentRefused('/auth/oauth/token', '/auth/oauth/token', neither)).toBe(true);
+	});
+
+	it('lets a secret be revoked with both off', () => {
+		expect(agentRefused('/auth/oauth/revoke', '/auth/oauth/revoke', neither)).toBe(false);
 	});
 
 	it('answers SCIM by its own switch, whatever the agents’ say', () => {
