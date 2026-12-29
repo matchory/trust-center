@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { filledLocales, readableSentence } from '#lib/admin/publishing.ts';
+	import { EditorForm, setEditorForm } from '#lib/admin/editor-form.svelte.ts';
+	import { readableSentence } from '#lib/admin/publishing.ts';
 	import { subprocessorState } from '#lib/admin/subprocessors.ts';
 	import { completeness, removalOf, translatedLabels } from '#lib/admin/translated.ts';
 	import { textError } from '#lib/admin/form-failures.ts';
@@ -28,7 +29,7 @@
 	let { data, form }: PageProps = $props();
 
 	const formId = 'subprocessor-form';
-	let dirty = $state(false);
+	const editor = setEditorForm(new EditorForm());
 
 	const item = $derived(data.subprocessor);
 
@@ -47,14 +48,10 @@
 	const contentState = $derived(subprocessorState(item, shownIn));
 	const ended = $derived(!!item.endedAt && item.endedAt.getTime() <= Date.now());
 
-	let typed = $state<Record<string, Record<string, string>>>({});
-	$effect(() => {
-		if (!dirty) typed = {};
-	});
 	const liveAfterSave = $derived(
 		item.published &&
 			readableIn(
-				[...savedLocales, ...filledLocales(typed, ['purpose', 'dataCategories'])],
+				[...savedLocales, ...editor.filled(data.locales, ['purpose', 'dataCategories'])],
 				data.locales,
 				data.defaultLocale
 			).length > 0
@@ -138,7 +135,6 @@
 	version={item.updatedAt}
 	{fieldLabels}
 	saveLabel={liveAfterSave ? m.admin_save_and_publish_live() : m.admin_save()}
-	bind:dirty
 >
 	{#snippet main()}
 		{#if item.coverage}
@@ -195,11 +191,6 @@
 								rows={2}
 								maxlength={TRANSLATION_MAX}
 								value={translationFor(locale)?.[text.field] ?? ''}
-								oninput={(event) =>
-									(typed[locale] = {
-										...typed[locale],
-										[text.field]: event.currentTarget.value
-									})}
 							/>
 						</Field>
 					{/each}
@@ -281,7 +272,7 @@
 		<PublishPanel
 			{sentence}
 			publishing={!item.published}
-			disabled={dirty}
+			disabled={editor.dirty}
 			expectedUpdatedAt={item.updatedAt.toISOString()}
 		/>
 
@@ -322,7 +313,7 @@
 			testId="subprocessor"
 			ownerHint={data.mailOff ? null : m.admin_owner_review_hint()}
 			locale={data.locale}
-			{dirty}
+			dirty={editor.dirty}
 			{form}
 		/>
 

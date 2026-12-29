@@ -38,6 +38,13 @@ export class EditorForm {
 		return this.#typed.get(name)?.[0];
 	}
 
+	/** The locales in which every one of `fields` holds a text. */
+	filled(locales: readonly string[], fields: readonly string[]): string[] {
+		return locales.filter((locale) =>
+			fields.every((field) => this.value(`${field}.${locale}`)?.trim())
+		);
+	}
+
 	/** The form as it was just drawn, for this item or after a discard. */
 	open() {
 		this.#sent = null;

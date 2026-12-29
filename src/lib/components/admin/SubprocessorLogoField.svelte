@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import Globe from '@lucide/svelte/icons/globe';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -53,7 +53,6 @@
 	let looked = $state<string | null>(null);
 	let domainInput: HTMLInputElement;
 	let fileInput: HTMLInputElement;
-	let changeInput: HTMLInputElement;
 	let dropzone: FileDropzone;
 
 	// The first effect, so that a file chosen before hydration is not cleared by the next.
@@ -85,11 +84,7 @@
 		lookup = 'idle';
 	}
 
-	async function choose(next: Staged) {
-		choice.current = { logo, staged: next };
-		await tick();
-		changeInput.dispatchEvent(new Event('input', { bubbles: true }));
-	}
+	const choose = (next: Staged) => (choice.current = { logo, staged: next });
 
 	const stage = (file: File, source: Source, from: string | null) =>
 		choose({
@@ -104,12 +99,12 @@
 		forgetLookup();
 		const file = fileInput.files?.[0];
 		if (file && ACCEPTED.includes(file.type) && file.size <= VENDOR_LOGO_MAX_BYTES) {
-			void stage(file, 'uploaded', null);
+			stage(file, 'uploaded', null);
 			return;
 		}
 		if (file) lookup = 'file-refused';
 		fileInput.value = '';
-		if (staged?.kind === 'file') void choose(null);
+		if (staged?.kind === 'file') choose(null);
 	}
 
 	const LOOKUP_REFUSED: Record<number, typeof lookup> = {
@@ -120,7 +115,7 @@
 
 	/** Another site's logo must not stay staged when this one has none. */
 	function forgetFetched(value: string) {
-		if (staged?.kind === 'file' && staged.from && staged.from !== value) void choose(null);
+		if (staged?.kind === 'file' && staged.from && staged.from !== value) choose(null);
 	}
 
 	async function lookUp(value: string) {
@@ -145,7 +140,7 @@
 		fileInput.files = transfer.files;
 		dropzone.refresh();
 		lookup = 'idle';
-		void stage(file, 'fetched', value);
+		stage(file, 'fetched', value);
 	}
 
 	function typedDomain(): string {
@@ -172,12 +167,12 @@
 		// Without JavaScript the button submits the removal itself.
 		event.preventDefault();
 		forgetLookup();
-		void choose({ kind: 'remove', mark: 'remove' });
+		choose({ kind: 'remove', mark: 'remove' });
 	}
 
 	function undo() {
 		forgetLookup();
-		void choose(null);
+		choose(null);
 	}
 
 	const shown = $derived(
@@ -331,10 +326,4 @@
 	</div>
 </Field>
 
-<input
-	type="hidden"
-	bind:this={changeInput}
-	name="logoChange"
-	form={formId}
-	value={staged?.mark ?? ''}
-/>
+<input type="hidden" name="logoChange" form={formId} value={staged?.mark ?? ''} />
