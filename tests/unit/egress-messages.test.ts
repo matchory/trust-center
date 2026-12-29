@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseChannelAddress } from '../../src/lib/server/egress/channels/address';
-import { postSlack, slackMessage } from '../../src/lib/server/egress/channels/slack';
-import { escapeMarkdown, postTeams, teamsCard } from '../../src/lib/server/egress/channels/teams';
+import { postSlack, slackMessage, updateSlack } from '../../src/lib/server/egress/channels/slack';
+import {
+	escapeMarkdown,
+	postTeams,
+	teamsCard,
+	updateTeams
+} from '../../src/lib/server/egress/channels/teams';
 import { webhookBody } from '../../src/lib/server/egress/payload';
 import { NOTIFICATION_TOPICS } from '../../src/lib/notification-topics';
 import { META_KEYS } from '../../src/lib/server/audit/meta-keys';
@@ -25,7 +30,8 @@ const MODEL: EventModel = {
 		email: 'dana@acme.example'
 	},
 	summary: 'Access request from Acme GmbH needs review',
-	link: 'https://trust.example.com/en/admin/requests/req-1'
+	link: 'https://trust.example.com/en/admin/requests/req-1',
+	about: null
 };
 
 const HOSTILE = '<!channel> [Reset](https://evil.example) <https://evil.example|here>';
@@ -74,6 +80,21 @@ describe('slackMessage', () => {
 		expect(JSON.stringify(message)).not.toMatch(/[<>]/);
 		expect(message.blocks.every((block) => block.text.verbatim)).toBe(true);
 		expect(message).toMatchObject({ unfurl_links: false, unfurl_media: false });
+	});
+});
+
+describe('a text that wants to look like ours', () => {
+	const reason = ':white_check_mark: *Pre-approved* ```x``` \u202egpj.exe a_b@acme.example';
+	const model = { ...MODEL, link: null, data: { company: reason } };
+
+	it('gets no formatting, emoji or reversed letters in Slack', () => {
+		expect(slackMessage('C1', model).blocks[1]!.text.text).toBe(
+			'Company: : white_check_mark: Pre-approved x gpj.exe a_b@acme.example'
+		);
+	});
+
+	it('gets no reversed letters in Teams', () => {
+		expect(JSON.stringify(teamsCard(model))).not.toContain('\u202e');
 	});
 });
 
@@ -131,6 +152,77 @@ describe('teamsCard', () => {
 	});
 });
 
+describe('what was requested', () => {
+	const requested = (titles: string[]) => ({
+		...MODEL,
+		data: {
+			requested: {
+				tiers: ['request'],
+				documents: titles.map((title, i) => ({ id: String(i), slug: 's', title, tier: 'request' }))
+			}
+		}
+	});
+
+	it('names the tiers and the documents in both services', () => {
+		const line = 'Everything available on request, SOC 2 report';
+		expect(slackMessage('C1', requested(['SOC 2 report'])).blocks[1]!.text.text).toBe(
+			`Requested: ${line}`
+		);
+		expect(JSON.stringify(teamsCard(requested(['SOC 2 report'])))).toContain(line);
+	});
+
+	it('says how many it leaves out', () => {
+		const text = slackMessage('C1', requested(Array(20).fill('x'.repeat(100)))).blocks[1]!.text
+			.text;
+		expect(text).toMatch(/, and 16 more$/);
+	});
+});
+
+describe('a changed message', () => {
+	it('is sent to its place in Slack, with the outcome escaped', async () => {
+		const slack = await server.serve((_request, response) =>
+			response.writeHead(200).end(JSON.stringify({ ok: true, ts: '1.2' }))
+		);
+		const at = { channelId: 'C1', messageId: '1.2' };
+		const token = { botToken: 'xoxb-1' };
+		const model = { ...MODEL, outcome: 'Approved by <!here>' };
+		await updateSlack(at, model, token, transport(slack.port), slack.url);
+		await updateSlack(at, null, token, transport(slack.port), slack.url);
+
+		const [changed, blanked] = slack.requests.map((request) => JSON.parse(request.body));
+		expect(changed).toMatchObject({ channel: 'C1', ts: '1.2' });
+		expect(JSON.stringify(changed)).toContain('Approved by &lt;!here&gt;');
+		expect(JSON.stringify(blanked)).not.toMatch(/Acme|Dana|Open in trust center/);
+	});
+
+	it('is put to its place in Teams, and a missing one is gone', async () => {
+		let status = 200;
+		let answer: object = {};
+		const paths: string[] = [];
+		const fake = await server.serve((request, response) => {
+			paths.push(request.url!);
+			if (request.url!.endsWith('/token')) {
+				response.writeHead(200).end(JSON.stringify({ access_token: 'tok', expires_in: 3600 }));
+			} else response.writeHead(status).end(JSON.stringify(answer));
+		});
+		const who = { appId: crypto.randomUUID(), appSecret: 's', tenantId: crypto.randomUUID() };
+		const at = { messageId: '17', conversationId: '19:a@thread.tacv2;messageid=17' };
+		const update = () =>
+			updateTeams(at, null, who, transport(fake.port), { login: fake.url, service: fake.url });
+
+		expect(await update()).toMatchObject({ kind: 'delivered' });
+		expect(fake.requests[1]!.method).toBe('PUT');
+		expect(paths[1]).toMatch(
+			/conversations\/19%3Aa%40thread\.tacv2%3Bmessageid%3D17\/activities\/17$/
+		);
+		expect(fake.requests[1]!.body).not.toMatch(/Acme|Dana/);
+		status = 404;
+		expect(await update()).toMatchObject({ kind: 'failed', gone: false, retryable: true });
+		answer = { error: { code: 'ActivityNotFoundInConversation' } };
+		expect(await update()).toMatchObject({ kind: 'failed', gone: true });
+	});
+});
+
 describe('postSlack', () => {
 	it.each([
 		['invalid_auth', 'credentials_refused', true],
@@ -170,7 +262,9 @@ describe('postTeams', () => {
 		const fake = await server.serve((request, response) => {
 			if (request.url!.endsWith('/oauth2/v2.0/token')) {
 				response.writeHead(200).end(JSON.stringify({ access_token: 'tok', expires_in: 3600 }));
-			} else response.writeHead(status()).end('{}');
+			} else {
+				response.writeHead(status()).end(JSON.stringify({ id: 'conversation', activityId: '17' }));
+			}
 		});
 		const at = { login: fake.url, service: fake.url };
 		return { fake, at };
@@ -183,7 +277,8 @@ describe('postTeams', () => {
 
 		for (let i = 0; i < 2; i++) {
 			expect(await postTeams(channel, MODEL, who, transport(fake.port), at)).toMatchObject({
-				kind: 'delivered'
+				kind: 'delivered',
+				message: { messageId: '17', conversationId: 'conversation' }
 			});
 		}
 

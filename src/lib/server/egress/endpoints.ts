@@ -572,6 +572,7 @@ export async function sendTestEvent(
 			actor: { type: 'staff', id: null },
 			verified: false,
 			data: {},
+			about: null,
 			summary: 'Test message from the trust center. Nothing happened.',
 			link: `${baseUrl}${localizePath(`${FAMILIES[family].page}/${id}`, locale)}`
 		},

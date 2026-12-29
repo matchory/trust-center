@@ -7,7 +7,7 @@ vi.mock('../../src/lib/server/config', () => ({
 	getConfig: () => ({
 		baseUrl: 'https://trust.example.com',
 		defaultLocale: 'de',
-		egress: { enabled: egressEnabled(), signingKey: 'k'.repeat(32), allow: [] }
+		egress: { enabled: egressEnabled(), signingKey: 'k'.repeat(32), allow: [], channels: {} }
 	})
 }));
 
@@ -29,6 +29,13 @@ vi.mock('../../src/lib/server/audit/stream', async (original) => ({
 vi.mock('../../src/lib/server/egress/deliver', () => ({
 	claimDeliveries: () => claimDeliveries(),
 	deliverClaimed: () => deliverClaimed()
+}));
+
+const claimMessages = vi.fn(async () => []);
+const redrawMessages = vi.fn(async () => {});
+vi.mock('../../src/lib/server/egress/messages', () => ({
+	claimMessages: () => claimMessages(),
+	redrawMessages: () => redrawMessages()
 }));
 
 vi.mock('../../src/lib/server/egress/canary', () => ({
@@ -53,6 +60,8 @@ describe('the egress kill switch', () => {
 		expect(fanOut).not.toHaveBeenCalled();
 		expect(claimDeliveries).not.toHaveBeenCalled();
 		expect(deliverClaimed).not.toHaveBeenCalled();
+		expect(claimMessages).not.toHaveBeenCalled();
+		expect(redrawMessages).not.toHaveBeenCalled();
 		expect(checkSigningKeyCanary).not.toHaveBeenCalled();
 	});
 
@@ -64,6 +73,7 @@ describe('the egress kill switch', () => {
 
 		expect(fanOut).toHaveBeenCalled();
 		expect(claimDeliveries).toHaveBeenCalled();
+		expect(redrawMessages).toHaveBeenCalled();
 		expect(checkSigningKeyCanary).toHaveBeenCalled();
 	});
 

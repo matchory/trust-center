@@ -38,8 +38,14 @@ export function parseRetryAfter(value: string | undefined, now = Date.now()): nu
 	return Math.min(seconds, RETRY_AFTER_CAP_SECONDS);
 }
 
+/** Where a chat service put a message. */
+export interface PostedMessage {
+	messageId: string;
+	conversationId: string | null;
+}
+
 export type PostOutcome =
-	| { kind: 'delivered'; statusCode: number }
+	| { kind: 'delivered'; statusCode: number; message?: PostedMessage }
 	| {
 			kind: 'failed';
 			statusCode: number | null;
@@ -75,6 +81,7 @@ export interface Transport {
 }
 
 export interface PostInput extends Transport {
+	method?: 'POST' | 'PUT';
 	url: string;
 	body: string;
 	contentType: string;
@@ -143,7 +150,7 @@ export async function request(input: PostInput): Promise<Answer | Failure> {
 			hostname: url.hostname,
 			port: pinned.port,
 			path: `${url.pathname}${url.search}`,
-			method: 'POST',
+			method: input.method ?? 'POST',
 			headers: {
 				...input.headers,
 				'content-type': input.contentType,

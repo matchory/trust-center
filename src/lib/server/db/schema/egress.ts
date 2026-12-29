@@ -12,6 +12,8 @@ import {
 	unique,
 	uuid
 } from 'drizzle-orm/pg-core';
+import { accessRequest } from './access';
+import { requester } from './requesters';
 
 export const CHANNEL_KINDS = ['slack', 'teams'] as const;
 export type ChannelKind = (typeof CHANNEL_KINDS)[number];
@@ -123,6 +125,45 @@ export const eventDelivery = pgTable(
 		check(
 			'event_delivery_status_check',
 			sql`${table.status} IN ('pending', 'delivered', 'failed', 'skipped')`
+		)
+	]
+);
+
+/** Where a message that names a person was posted, so that it can be changed or blanked. */
+export const channelMessage = pgTable(
+	'channel_message',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		// Address and kind are copied: a message outlives its channel's entry in the console.
+		endpointId: uuid('endpoint_id').references(() => eventEndpoint.id, { onDelete: 'set null' }),
+		kind: text('kind').$type<ChannelKind>().notNull(),
+		channelId: text('channel_id').notNull(),
+		/** Slack's `ts` or Teams' activity id. */
+		messageId: text('message_id').notNull(),
+		/** Teams only: the conversation a message started. */
+		conversationId: text('conversation_id'),
+		auditSeq: bigint('audit_seq', { mode: 'bigint' }).notNull(),
+		requesterId: uuid('requester_id')
+			.notNull()
+			.references(() => requester.id, { onDelete: 'cascade' }),
+		/** Set while the message shows a request as waiting for a decision. */
+		openRequestId: uuid('open_request_id').references(() => accessRequest.id, {
+			onDelete: 'set null'
+		}),
+		attempts: integer('attempts').notNull().default(0),
+		nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [
+		unique('channel_message_place_key').on(table.kind, table.channelId, table.messageId),
+		index('channel_message_requester_idx').on(table.requesterId),
+		index('channel_message_open_idx')
+			.on(table.openRequestId)
+			.where(sql`${table.openRequestId} IS NOT NULL`),
+		check('channel_message_kind_check', sql`${table.kind} IN ('slack', 'teams')`),
+		check(
+			'channel_message_conversation_check',
+			sql`(${table.kind} = 'teams') = (${table.conversationId} IS NOT NULL)`
 		)
 	]
 );

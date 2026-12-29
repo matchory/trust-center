@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import {
 	accessGrant,
 	accessRequest,
+	accessRequestDocument,
 	auditEvent,
 	document,
 	documentFile,
@@ -13,7 +14,10 @@ import {
 } from '../db/schema';
 import { withholdMeta, type AuditAction } from '../audit/meta-keys';
 import type { AuditEventRow } from '../audit';
-import { localizePath, pickTranslation } from '../../i18n/locale';
+import { requestTiers } from '../access/scope';
+import { groupByKey } from '../collections';
+import { localizePath, pickInAnyLanguage, pickTranslation } from '../../i18n/locale';
+import type { RequestedScope } from './channels/facts';
 import type { AppPath } from '../../page-path';
 import type { Db } from '../db';
 import type { EventModel } from './model';
@@ -34,6 +38,7 @@ interface Enriched {
 	summary: string;
 	link: string | null;
 	verified?: boolean;
+	about?: EventModel['about'];
 }
 
 type Enricher = (
@@ -82,6 +87,40 @@ async function hasConfirmedAddress(db: Db, requesterId: string): Promise<boolean
 	return event !== undefined;
 }
 
+async function requestedScope(db: Db, requestId: string, locale: string): Promise<RequestedScope> {
+	const [tiers, rows] = await Promise.all([
+		requestTiers(db, requestId),
+		db
+			.select({
+				id: document.id,
+				slug: document.slug,
+				tier: document.tier,
+				locale: documentTranslation.locale,
+				title: documentTranslation.title
+			})
+			.from(accessRequestDocument)
+			.innerJoin(document, eq(document.id, accessRequestDocument.documentId))
+			.leftJoin(documentTranslation, eq(documentTranslation.documentId, document.id))
+			.where(eq(accessRequestDocument.requestId, requestId))
+			.orderBy(document.position, document.id, documentTranslation.locale)
+	]);
+
+	return {
+		tiers,
+		documents: [...groupByKey(rows, (row) => row.id).values()].map((translations) => {
+			const { id, slug, tier } = translations[0]!;
+			const picked = pickInAnyLanguage(
+				translations.flatMap(({ locale, title }) =>
+					locale !== null && title !== null ? [{ locale, value: title }] : []
+				),
+				locale,
+				locale
+			);
+			return { id, slug, title: picked?.value.value ?? slug, tier };
+		})
+	};
+}
+
 const enrichAccessRequest: Enricher = async (db, row, context) => {
 	if (row.subjectId === null) return { skip: 'missing' };
 
@@ -92,8 +131,9 @@ const enrichAccessRequest: Enricher = async (db, row, context) => {
 		.limit(1);
 	if (!request) return { skip: 'missing' };
 
-	const [requester, [grant]] = await Promise.all([
+	const [requester, requested, [grant]] = await Promise.all([
 		loadRequester(db, request.requesterId),
+		requestedScope(db, request.id, context.locale),
 		db
 			.select({
 				id: accessGrant.id,
@@ -115,6 +155,7 @@ const enrichAccessRequest: Enricher = async (db, row, context) => {
 			requestId: request.id,
 			status: request.status,
 			justification: request.justification,
+			requested,
 			...(row.meta as Record<string, unknown> | null),
 			...(grant
 				? {
@@ -127,7 +168,11 @@ const enrichAccessRequest: Enricher = async (db, row, context) => {
 			...(request.reason !== null ? { reason: request.reason } : {})
 		},
 		summary: summaryFor(row.action, person.person.company),
-		link: `${context.baseUrl}${localizePath(`/admin/requests/${request.id}`, context.locale)}`
+		link: `${context.baseUrl}${localizePath(`/admin/requests/${request.id}`, context.locale)}`,
+		about: {
+			requesterId: request.requesterId!,
+			openRequestId: row.action === 'access_request.pending' ? request.id : null
+		}
 	};
 };
 
@@ -159,7 +204,8 @@ const enrichGrant =
 			},
 			summary: summary(grant, person.person.company),
 			link: `${context.baseUrl}${localizePath('/admin/grants', context.locale)}`,
-			verified: await hasConfirmedAddress(db, grant.requesterId)
+			verified: await hasConfirmedAddress(db, grant.requesterId),
+			about: { requesterId: grant.requesterId, openRequestId: null }
 		};
 	};
 
@@ -199,7 +245,8 @@ const enrichNdaAcceptance =
 				verb === 'accepted'
 					? `${person.person.company} accepted ${acceptance.slug} v${acceptance.version}`
 					: `${person.person.company} downloaded their ${acceptance.slug} record`,
-			link: `${context.baseUrl}${localizePath(`/admin/requesters/${acceptance.requesterId}`, context.locale)}`
+			link: `${context.baseUrl}${localizePath(`/admin/requesters/${acceptance.requesterId}`, context.locale)}`,
+			about: { requesterId: acceptance.requesterId, openRequestId: null }
 		};
 	};
 
@@ -262,7 +309,8 @@ const enrichDocumentDownloaded: Enricher = async (db, row, context) => {
 	return {
 		data: { ...person.person, ...document_ },
 		summary: `${person.person.company} downloaded ${document_.title}`,
-		link: `${context.baseUrl}${localizePath(`/admin/documents/${file.documentId}`, context.locale)}`
+		link: `${context.baseUrl}${localizePath(`/admin/documents/${file.documentId}`, context.locale)}`,
+		about: { requesterId: row.actorId, openRequestId: null }
 	};
 };
 
@@ -386,7 +434,12 @@ async function buildModel(
 
 		return {
 			kind: 'model',
-			model: { ...shared, ...result, verified: result.verified ?? true }
+			model: {
+				...shared,
+				...result,
+				verified: result.verified ?? true,
+				about: result.about ?? null
+			}
 		};
 	}
 
@@ -397,7 +450,8 @@ async function buildModel(
 			verified: false,
 			data: (row.meta as Record<string, unknown> | null) ?? {},
 			summary: summaryFor(row.action),
-			link: null
+			link: null,
+			about: null
 		}
 	};
 }
