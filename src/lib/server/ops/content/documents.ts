@@ -65,7 +65,6 @@ import {
 	orderInput,
 	pinOrder,
 	movesPublished,
-	namedRows,
 	pinUpdatedAt,
 	readTranslationInput,
 	requireOrder,
@@ -88,6 +87,7 @@ import {
 	type SettingOf,
 	type TranslationValues
 } from './shared';
+import { documentLabels, documentWords } from './document-words';
 import { markReviewedOperation } from './review-mark';
 import { deleteTranslationOperation, removalSummary } from './translation-removal';
 import { setTranslationsOperation, translated } from './translation-write';
@@ -155,6 +155,9 @@ async function adminShape(db: Db, id: string) {
 
 const titlesOf = (db: Db, id: string) =>
 	namesOf(db, documentTranslation.documentId, documentTranslation.title, id);
+
+const wordsOf = async (db: Db, row: { id: string; slug: string }) =>
+	(await documentWords(db, [row])).get(row.id)!;
 
 async function categoryOf(db: Db, id: string) {
 	const [row] = await db
@@ -326,11 +329,11 @@ export const updateDocumentOp = defineOperation({
 		if (askedGroups.length < new Set(input.groupIds).size) {
 			throw new OpError('invalid', { field: 'groupIds', detail: 'no such document group' });
 		}
-		const titles = await titlesOf(ctx.db, input.id);
+		const { titles, label } = await wordsOf(ctx.db, { id: input.id, slug: row.slug });
 		const target = await categoryOf(ctx.db, input.categoryId);
 		return {
 			slug: row.slug,
-			label: labelled(titles, row.slug),
+			label,
 			target,
 			moved: movedReaders(titles, (await categoryOf(ctx.db, row.categoryId))!.names, target?.names),
 			categoryId: row.categoryId,
@@ -448,7 +451,7 @@ const TEXTS = translated({
 	subjectType: 'document',
 	output: documentAdmin,
 	published: (_ctx, row) => row.status === 'published',
-	label: async (ctx, row) => labelled(await titlesOf(ctx.db, row.id), row.slug),
+	label: async (ctx, row) => (await wordsOf(ctx.db, row)).label,
 	item: m.pending_item_document_published,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
 	touch: touchDocument,
@@ -488,11 +491,11 @@ export const setDocumentStatus = defineOperation({
 			// Locked, so "nothing changes" still holds when `run` reads the status.
 			.for('update');
 		if (!row) return null;
-		const titles = await titlesOf(ctx.db, input.id);
+		const { titles, label } = await wordsOf(ctx.db, { id: input.id, slug: row.slug });
 		return {
 			...row,
 			readable: isReadable(titles),
-			label: labelled(titles, row.slug),
+			label,
 			groups: await groupWords(ctx.db, await documentGroupIds(ctx.db, input.id))
 		};
 	},
@@ -681,10 +684,8 @@ export const uploadDocumentFile = defineOperation({
 			.where(eq(document.id, input.documentId))
 			.for('update');
 		if (!row) return null;
-		return {
-			...row,
-			label: labelled(await titlesOf(ctx.db, input.documentId), row.slug)
-		};
+		const { label } = await wordsOf(ctx.db, { id: input.documentId, slug: row.slug });
+		return { ...row, label };
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
 	describe: (input, current, locale) =>
@@ -806,10 +807,8 @@ export const deleteDocumentFileOp = defineOperation({
 			// Postgres cannot lock the nullable side of an outer join.
 			.for('update', { of: document });
 		if (!row) return null;
-		return {
-			...row,
-			label: labelled(await titlesOf(ctx.db, input.documentId), row.slug)
-		};
+		const { label } = await wordsOf(ctx.db, { id: input.documentId, slug: row.slug });
+		return { ...row, label };
 	},
 	agent: (_input, current) => (current?.status === 'published' ? 'confirm' : 'allowed'),
 	describe: (input, current, locale) => {
@@ -884,9 +883,6 @@ async function lockedCategory(db: Db, categoryId: string) {
 const categoryNames = (db: Db, categoryId: string) =>
 	namesOf(db, documentCategoryTranslation.categoryId, documentCategoryTranslation.name, categoryId);
 
-const titled = (db: Db, rows: readonly { id: string; slug: string }[]) =>
-	namedRows(db, documentTranslation.documentId, documentTranslation.title, rows);
-
 export const reorderDocumentsOp = defineOperation({
 	name: 'documents.reorder',
 	title: 'Reorder documents',
@@ -906,7 +902,7 @@ export const reorderDocumentsOp = defineOperation({
 			order: rows.map((row) => row.id),
 			published: new Set(rows.filter((row) => row.status === 'published').map((row) => row.id)),
 			label: labelled(await categoryNames(ctx.db, input.categoryId), category.slug),
-			labels: await titled(ctx.db, rows)
+			labels: await documentLabels(ctx.db, rows)
 		};
 	},
 	review: { type: 'documents', when: movesPublished },
@@ -1053,7 +1049,7 @@ export const pinDocumentsOp = defineOperation({
 			rows,
 			pinned,
 			notShown: await notShown(ctx.db, named),
-			labels: await titled(ctx.db, named)
+			labels: await documentLabels(ctx.db, named)
 		};
 	},
 	agent: (input, current) =>
@@ -1148,7 +1144,7 @@ export const markDocumentReviewed = markReviewedOperation({
 	table: document,
 	subjectType: 'document',
 	output: documentAdmin,
-	label: async (ctx, row) => labelled(await titlesOf(ctx.db, row.id), row.slug),
+	label: async (ctx, row) => (await wordsOf(ctx.db, row)).label,
 	item: m.pending_item_document,
 	auditName: async (db, id) => auditName(await titlesOf(db, id)),
 	mark: updateDocument,

@@ -295,7 +295,7 @@ describe('documents.reorder', () => {
 			)) as { code: string; pendingActionId: string };
 			expect(refusal).toMatchObject({ code: 'confirmation_required' });
 			expect(await pendingDescription(refusal.pendingActionId)).toBe(
-				'Reorder the documents of category \u201cReports\u201d: \u201cC\u201d, \u201cB\u201d, \u201cA\u201d'
+				`Reorder the documents of category \u201cReports\u201d: \u201cC\u201d [${rows[2]!.slug}], \u201cB\u201d [${rows[1]!.slug}], \u201cA\u201d [${rows[0]!.slug}]`
 			);
 			expect(await events('document.reordered', category)).toHaveLength(1);
 
@@ -412,8 +412,11 @@ describe('documents.pin', () => {
 			pendingActionId: string;
 		};
 		expect(refusal.code).toBe('confirmation_required');
+		const [nameA, nameB, nameC] = ['A', 'B', 'C'].map(
+			(title, index) => `\u201c${title}\u201d [${rows[index]!.slug}]`
+		);
 		expect(await pendingDescription(refusal.pendingActionId)).toBe(
-			'Pin to the home page, in this order: \u201cA\u201d, \u201cB\u201d (not published, so shown only once it is); this pins \u201cA\u201d, \u201cB\u201d (not published, so shown only once it is); this unpins \u201cC\u201d'
+			`Pin to the home page, in this order: ${nameA}, ${nameB} (not published, so shown only once it is); this pins ${nameA}, ${nameB} (not published, so shown only once it is); this unpins ${nameC}`
 		);
 		expect(await pinsNow()).toEqual([c]);
 		await run('documents.pin', inConsole(id), { pinned: [c, a] });
@@ -549,8 +552,8 @@ describe('documents.pin', () => {
 			asked.push(await pendingDescription(refusal.pendingActionId));
 		}
 		expect(asked).toEqual([
-			'Publish the document \u201cA\u201d to every visitor; it was pinned to the home page when this was asked',
-			'Publish the document \u201cB\u201d to every visitor'
+			`Publish the document \u201cA\u201d [${rows[0]!.slug}] to every visitor; it was pinned to the home page when this was asked`,
+			`Publish the document \u201cB\u201d [${rows[1]!.slug}] to every visitor`
 		]);
 	});
 

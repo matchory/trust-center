@@ -137,6 +137,8 @@ const write = (
 		translations
 	});
 
+const slugOf = async (id: string) => (await run('documents.get', agent, { id })).slug;
+
 type Doc = Record<string, unknown> & { id: string; updatedAt: string; groupIds: string[] };
 
 async function saveDocument(actor: unknown, id: string, changes: Record<string, unknown>) {
@@ -468,12 +470,13 @@ describe('the documents of a group', () => {
 		});
 		const joins = await newDocument('published', 'nda', 'Pentest');
 
+		const [joining, leaving] = [await slugOf(joins), await slugOf(leaves)];
 		const { sentences, confirm } = await waiting(
 			change(agent, withAgreement, { add: [joins], remove: [leaves] })
 		);
 		expect(sentences).toEqual([
-			'Change the documents of the document group “Kundenpaket”: add “Pentest”; remove “Entwurf”; its agreement: “NDA Kunden”',
-			'Dokumente der Dokumentgruppe „Kundenpaket“ ändern: „Pentest“ aufnehmen; „Entwurf“ entfernen; Vereinbarung der Gruppe: „NDA Kunden“'
+			`Change the documents of the document group “Kundenpaket”: add “Pentest” [${joining}]; remove “Entwurf” [${leaving}]; its agreement: “NDA Kunden”`,
+			`Dokumente der Dokumentgruppe „Kundenpaket“ ändern: „Pentest“ [${joining}] aufnehmen; „Entwurf“ [${leaving}] entfernen; Vereinbarung der Gruppe: „NDA Kunden“`
 		]);
 		expect(await confirm()).toMatchObject({ outcome: 'confirmed' });
 		expect((await get(group.id)).documentIds).toEqual([joins]);
@@ -520,7 +523,7 @@ describe('the documents of a group', () => {
 			change(agent, held, { add: [member, joins], remove: [stranger] })
 		);
 		expect(sentences[0]).toBe(
-			'Change the documents of the document group “Genau”: add “Neu dabei”; its agreement: none'
+			`Change the documents of the document group “Genau”: add “Neu dabei” [${await slugOf(joins)}]; its agreement: none`
 		);
 		await setDocumentGroups(db, member, []);
 		await setDocumentGroups(db, stranger, [group.id]);
@@ -570,22 +573,23 @@ describe('what a sentence calls a group', () => {
 		const strict = await named('Kunden', 'Customers', ['NDA Stammkunden', 'Customer NDA']);
 		const open = await named('Presse', 'Press');
 		const id = await newDocument('published', 'request', EN);
+		const slug = await slugOf(id);
 
 		expect((await waiting(change(agent, strict, { add: [id] }))).sentences).toEqual([
-			'Change the documents of the document group “Customers”: add “Pentest”; its agreement: “Customer NDA”',
-			'Dokumente der Dokumentgruppe „Kunden“ ändern: „Pentest“ aufnehmen; Vereinbarung der Gruppe: „NDA Stammkunden“'
+			`Change the documents of the document group “Customers”: add “Pentest” [${slug}]; its agreement: “Customer NDA”`,
+			`Dokumente der Dokumentgruppe „Kunden“ ändern: „Pentest“ [${slug}] aufnehmen; Vereinbarung der Gruppe: „NDA Stammkunden“`
 		]);
 		await saveDocument(inConsole(admin), id, { groupIds: [open.id] });
 		const swap = await waiting(saveDocument(agent, id, { groupIds: [strict.id] }));
 		expect(swap.sentences).toEqual([
-			'Change the document groups of the published document “Pentest” from “Press” (agreement: none) to “Customers” (agreement: “Customer NDA”)',
-			'Veröffentlichtes Dokument „Pentest“: Dokumentgruppen von „Presse“ (Vereinbarung: keine) auf „Kunden“ (Vereinbarung: „NDA Stammkunden“) ändern'
+			`Change the document groups of the published document “Pentest” [${slug}] from “Press” (agreement: none) to “Customers” (agreement: “Customer NDA”)`,
+			`Veröffentlichtes Dokument „Pentest“ [${slug}]: Dokumentgruppen von „Presse“ (Vereinbarung: keine) auf „Kunden“ (Vereinbarung: „NDA Stammkunden“) ändern`
 		]);
 
 		const draft = await newDocument('draft', 'nda', EN);
 		await saveDocument(agent, draft, { groupIds: [open.id] });
 		expect((await waiting(publish(agent, draft))).sentences[0]).toBe(
-			'Publish the document “Pentest” in the nda tier; its document groups: “Press” (agreement: none)'
+			`Publish the document “Pentest” [${await slugOf(draft)}] in the nda tier; its document groups: “Press” (agreement: none)`
 		);
 	});
 
@@ -594,7 +598,7 @@ describe('what a sentence calls a group', () => {
 		const [first, second] = [await newGroup(name), await newGroup(`${name.toUpperCase()}\u200b`)];
 		const id = await newDocument('published', 'request', EN);
 		expect((await waiting(change(agent, first, { add: [id] }))).sentences[0]).toBe(
-			`Change the documents of the document group “${name}” [${first.slug}]: add “Pentest”; its agreement: none`
+			`Change the documents of the document group “${name}” [${first.slug}]: add “Pentest” [${await slugOf(id)}]; its agreement: none`
 		);
 		expect(
 			(await waiting(saveDocument(agent, id, { groupIds: [first.id] }))).sentences[0]
@@ -685,14 +689,15 @@ it("a document's title is in the language of the sentence from the group's side"
 		{ documentId: id, locale: 'de', title: 'Prüfbericht' },
 		{ documentId: id, locale: 'en', title: 'Audit report' }
 	]);
+	const slug = await slugOf(id);
 	const group = await newGroup();
 	const { sentences } = await waiting(change(agent, group, { add: [id] }));
-	expect(sentences[0]).toContain('add “Audit report”');
-	expect(sentences[1]).toContain('„Prüfbericht“ aufnehmen');
+	expect(sentences[0]).toContain(`add “Audit report” [${slug}]`);
+	expect(sentences[1]).toContain(`„Prüfbericht“ [${slug}] aufnehmen`);
 	await change(inConsole(admin), group, { add: [id] });
 	const removal = await waiting(run('access_groups.delete', agent, { id: group.id }));
-	expect(removal.sentences[0]).toContain('holds “Audit report”');
-	expect(removal.sentences[1]).toContain('die „Prüfbericht“ enthält');
+	expect(removal.sentences[0]).toContain(`holds “Audit report” [${slug}]`);
+	expect(removal.sentences[1]).toContain(`die „Prüfbericht“ [${slug}] enthält`);
 });
 
 describe('with documents under review', () => {
@@ -700,6 +705,7 @@ describe('with documents under review', () => {
 		const { db } = await opsModules();
 		const { setReviewedTypes } = await import('../../src/lib/server/ops/review');
 		const id = await newDocument('published', 'public', 'Whitepaper');
+		const slug = await slugOf(id);
 		const draft = await newDocument('draft', 'public');
 		const group = await newGroup('Medien');
 		const held = await change(inConsole(admin), await newGroup('Alt'), { add: [id] });
@@ -708,13 +714,13 @@ describe('with documents under review', () => {
 		try {
 			const sentence = async (promise: Promise<unknown>) => (await waiting(promise)).sentences[0];
 			expect(await sentence(change(agent, group, { add: [id] }))).toBe(
-				'Change the documents of the document group “Medien”: add “Whitepaper”; its agreement: none'
+				`Change the documents of the document group “Medien”: add “Whitepaper” [${slug}]; its agreement: none`
 			);
 			expect(await sentence(change(agent, held, { remove: [id] }))).toContain(
-				'remove “Whitepaper”'
+				`remove “Whitepaper” [${slug}]`
 			);
 			expect(await sentence(run('access_groups.delete', agent, { id: held.id }))).toBe(
-				'Delete the document group “Alt”, which holds “Whitepaper”'
+				`Delete the document group “Alt”, which holds “Whitepaper” [${slug}]`
 			);
 			expect(
 				await sentence(saveDocument(agent, id, { groupIds: [held.id, group.id], slug: `s-${id}` }))
@@ -758,13 +764,13 @@ describe('deleting a group', () => {
 		expect(await outcome(remove(agent, unread.id))).toBe('done');
 
 		const group = await newGroup('Alt');
-		await change(inConsole(admin), group, {
-			add: [await newDocument('published', 'request', 'SOC 2')]
-		});
+		const held = await newDocument('published', 'request', 'SOC 2');
+		const slug = await slugOf(held);
+		await change(inConsole(admin), group, { add: [held] });
 		const { sentences, confirm } = await waiting(remove(agent, group.id));
 		expect(sentences).toEqual([
-			'Delete the document group “Alt”, which holds “SOC 2”',
-			'Dokumentgruppe „Alt“ löschen, die „SOC 2“ enthält'
+			`Delete the document group “Alt”, which holds “SOC 2” [${slug}]`,
+			`Dokumentgruppe „Alt“ löschen, die „SOC 2“ [${slug}] enthält`
 		]);
 		expect(await confirm()).toMatchObject({ outcome: 'confirmed' });
 		expect((await events(group.id)).at(-1)).toMatchObject({

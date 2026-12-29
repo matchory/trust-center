@@ -572,6 +572,26 @@ type Names = Record<string, string>;
 /** A name as a pending sentence quotes it: each of its languages asks for its own. */
 export type Label = (locale: Locale) => string;
 
+/** Every row's names by locale, by id. */
+export async function namesByRow(
+	db: Db,
+	owner: PgColumn,
+	field: PgColumn,
+	ids: readonly string[]
+): Promise<Map<string, Names>> {
+	const table = owner.table as PgTable & { locale: PgColumn };
+	const texts = await db
+		.select({ id: owner, locale: table.locale, name: field })
+		.from(table)
+		.where(inArray(owner, [...ids]));
+	return new Map(
+		[...groupByKey(texts, (text) => text.id as string)].map(([id, own]) => [
+			id,
+			Object.fromEntries(own.map((text) => [text.locale, text.name]))
+		])
+	);
+}
+
 /** Every row's label, by id. */
 export async function namedRows(
 	db: Db,
@@ -580,26 +600,13 @@ export async function namedRows(
 	rows: readonly { id: string; slug: string }[]
 ): Promise<Map<string, Label>> {
 	if (rows.length === 0) return new Map();
-	const table = owner.table as PgTable & { locale: PgColumn };
-	const texts = await db
-		.select({ id: owner, locale: table.locale, name: field })
-		.from(table)
-		.where(
-			inArray(
-				owner,
-				rows.map((row) => row.id)
-			)
-		);
-	const byRow = groupByKey(texts, (text) => text.id as string);
-	return new Map(
-		rows.map(({ id, slug }): [string, Label] => [
-			id,
-			labelled(
-				Object.fromEntries((byRow.get(id) ?? []).map((text) => [text.locale, text.name])),
-				slug
-			)
-		])
+	const names = await namesByRow(
+		db,
+		owner,
+		field,
+		rows.map((row) => row.id)
 	);
+	return new Map(rows.map(({ id, slug }) => [id, labelled(names.get(id) ?? {}, slug)]));
 }
 
 export function namesFromInput(
