@@ -243,3 +243,15 @@ test('a Slack request without a signature is refused under every spelling of its
 	expect(signed.status()).toBe(200);
 	expect(signed.headers()['set-cookie']).toBeUndefined();
 });
+
+test('a Teams activity without a token of Microsoft is refused', async ({ request }) => {
+	const part = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+	const forged = `${part({ alg: 'none' })}.${part({ iss: 'https://evil.example' })}.x`;
+	for (const authorization of ['', `Bearer ${forged}`]) {
+		const response = await request.post('/api/chat/teams', {
+			headers: { authorization },
+			data: { type: 'invoke' }
+		});
+		expect(response.status()).toBe(401);
+	}
+});

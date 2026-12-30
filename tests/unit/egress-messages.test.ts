@@ -173,6 +173,23 @@ describe('teamsCard', () => {
 		expect(text).toContain('\\\\[Reset\\\\]');
 	});
 
+	it('asks before it sends a decision, and says where to approve what it cannot', () => {
+		const open = { type: 'Action.OpenUrl' };
+		const asks = (title: string, verb: string) => ({
+			type: 'Action.ShowCard',
+			title,
+			card: { body: [{ text: 'Are you sure?' }, {}], actions: [{ type: 'Action.Execute', verb }] }
+		});
+		expect(teamsCard({ ...MODEL, decisions: ['approve', 'deny'] }).actions).toMatchObject([
+			asks('Approve', 'request_approve'),
+			asks('Deny', 'request_deny'),
+			open
+		]);
+		const denyOnly = teamsCard({ ...MODEL, decisions: ['deny'] });
+		expect(denyOnly.actions).toMatchObject([asks('Deny', 'request_deny'), open]);
+		expect(JSON.stringify(denyOnly)).toContain('can only be approved in the trust center');
+	});
+
 	it('escapes every character an Adaptive Card treats as markup', () => {
 		expect(escapeMarkdown('**a** _b_ `c`')).toBe('\\*\\*a\\*\\* \\_b\\_ \\`c\\`');
 		expect(escapeMarkdown('Acme GmbH')).toBe('Acme GmbH');

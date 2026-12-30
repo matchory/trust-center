@@ -6,7 +6,8 @@ import {
 	channelMessage,
 	eventEndpoint,
 	requester,
-	staffUser
+	staffUser,
+	type ChannelKind
 } from '../db/schema';
 import { MAX_ATTEMPTS, retryDelaySeconds, type PostedMessage } from './client';
 import { enrichEvent, type EnrichContext } from './enrich';
@@ -144,6 +145,29 @@ async function decidedModel(
 		deliveryId: row.id,
 		outcome: decision.by ? `${verb} by ${decision.by}` : verb
 	};
+}
+
+/** A stored message as it stands while its request waits, or null once it is decided or erased. */
+export async function waitingModel(
+	db: Db,
+	at: { kind: ChannelKind; channelId: string; messageId: string },
+	context: EnrichContext
+): Promise<EventModel | null> {
+	const [row] = await db
+		.select({ id: channelMessage.id, audit: auditEvent })
+		.from(channelMessage)
+		.innerJoin(auditEvent, eq(auditEvent.seq, channelMessage.auditSeq))
+		.where(
+			and(
+				eq(channelMessage.kind, at.kind),
+				eq(channelMessage.channelId, at.channelId),
+				eq(channelMessage.messageId, at.messageId)
+			)
+		);
+	const enriched = row && (await enrichEvent(db, row.audit, context));
+	if (!enriched || enriched.kind === 'skip') return null;
+	const { decisions } = enriched.model.about ?? {};
+	return decisions?.length ? { ...enriched.model, deliveryId: row.id, decisions } : null;
 }
 
 export async function redrawMessages(

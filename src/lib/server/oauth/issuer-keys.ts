@@ -1,10 +1,13 @@
 import type { JSONWebKeySet } from 'jose';
-import { guardedGet, type GuardedFetchOptions } from './fetch-guard';
+import { guardedGet, type GuardedFetchOptions, type PinnedOptions } from './fetch-guard';
 import { OAuthError } from './errors';
 
 export interface IssuerKeyOptions extends GuardedFetchOptions {
 	now?: Date;
 	forceRefresh?: boolean;
+	/** For an issuer whose discovery document is not below its own address. */
+	discoveryUrl?: string;
+	limits?: Pick<PinnedOptions, 'maxBytes' | 'timeoutMs'>;
 }
 
 const KEY_TTL_MS = 60 * 60_000;
@@ -61,7 +64,10 @@ async function fetchKeys(
 	opts: IssuerKeyOptions
 ): Promise<JSONWebKeySet> {
 	try {
-		const discovery = await getJson(new URL(`${issuer}/.well-known/openid-configuration`), opts);
+		const discovery = await getJson(
+			new URL(opts.discoveryUrl ?? `${issuer}/.well-known/openid-configuration`),
+			opts
+		);
 		const { issuer: claimed, jwks_uri: jwksUri } = discovery as {
 			issuer?: unknown;
 			jwks_uri?: unknown;
@@ -87,7 +93,7 @@ async function fetchKeys(
 	}
 }
 
-async function getJson(url: URL, opts: GuardedFetchOptions): Promise<object> {
+async function getJson(url: URL, opts: IssuerKeyOptions): Promise<object> {
 	const response = await guardedGet(url, opts);
 	let parsed: unknown;
 	try {

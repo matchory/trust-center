@@ -51,6 +51,7 @@ test('with agents and SCIM off, no spelling of their paths reaches its route', a
 		['POST', '/mcp'],
 		['POST', '/%6Dcp'],
 		['POST', '/api/chat/slack'],
+		['POST', '/api/chat/teams'],
 		['POST', '/api/%63hat/slack'],
 		['GET', '/.well-known/%6Fauth-authorization-server'],
 		['GET', '/.well-known/oauth-protected-resource/%6Dcp'],

@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { and, eq, gt, or, sql } from 'drizzle-orm';
+import { localizePath } from '../../i18n/locale';
 import { recordEvent, type Origin } from '../audit';
 import { getConfig } from '../config';
 import { tokenDigest } from '../crypto/token';
@@ -21,6 +22,11 @@ export interface ChatIdentity {
 export interface Decider {
 	id: string;
 	email: string;
+}
+
+export function linkPage(): string {
+	const { baseUrl, defaultLocale } = getConfig();
+	return `${baseUrl}${localizePath('/admin/chat-account', defaultLocale)}`;
 }
 
 const CODE_MINUTES = 5;

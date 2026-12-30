@@ -7,6 +7,7 @@ import { endColleagueAccess } from '../../src/lib/server/auth/signed-in';
 import { createLinkCode, linkWithCode } from '../../src/lib/server/chat/accounts';
 import { decideFromClick } from '../../src/lib/server/chat/decide';
 import { answerSlack, validSlackSignature } from '../../src/lib/server/chat/slack';
+import { answerTeams } from '../../src/lib/server/chat/teams';
 import { recordEvent } from '../../src/lib/server/audit';
 import { enrichEvent } from '../../src/lib/server/egress/enrich';
 import { createDb, type Db } from '../../src/lib/server/db';
@@ -28,10 +29,14 @@ import { createEndpoint, deliverOptions, webhookFixture } from '../helpers/egres
 import { seedDocument, seedRequest, seedRequester, seedStaff } from '../setup/fixtures';
 
 const SECRET = 's'.repeat(32);
+const TENANT = '6f9619ff-8b86-4d11-b42d-00c04fc964ff';
 useTestConfig({
 	EVENT_EGRESS_ENABLED: 'true',
 	SLACK_BOT_TOKEN: 'xoxb-test',
-	SLACK_SIGNING_SECRET: SECRET
+	SLACK_SIGNING_SECRET: SECRET,
+	TEAMS_APP_ID: crypto.randomUUID(),
+	TEAMS_APP_SECRET: 'secret',
+	TEAMS_TENANT_ID: TENANT
 });
 
 let db: Db;
@@ -378,6 +383,99 @@ describe('what Slack sends', () => {
 		const { transport } = await slackServer();
 		for (const payload of [{}, null, { type: 'shortcut' }, { ...clicked('1.1'), actions: [] }]) {
 			expect(await answerSlack(db, payload, transport)).toBeNull();
+		}
+	});
+});
+
+describe('what Teams sends', () => {
+	const channelId = '19:abc@thread.tacv2';
+	const messageId = '1767000000001';
+	const activity = (verb: string, over: Record<string, unknown> = {}, data?: object) => ({
+		type: 'invoke',
+		name: 'adaptiveCard/action',
+		from: { id: '29:user' },
+		conversation: { id: `${channelId};messageid=${messageId}`, tenantId: TENANT },
+		channelData: { tenant: { id: TENANT } },
+		replyToId: messageId,
+		value: { action: { type: 'Action.Execute', verb, data } },
+		...over
+	});
+	const text = async (sent: object) => JSON.stringify((await answerTeams(db, sent))!.body);
+
+	async function posted() {
+		const requesterId = await seedRequester(db);
+		const requestId = await seedRequest(db, { requesterId });
+		await db.insert(accessRequestDocument).values({ requestId, documentId });
+		await recordEvent(db, {
+			action: 'access_request.pending',
+			actor: { type: 'requester', id: requesterId },
+			subjectType: 'access_request',
+			subjectId: requestId
+		});
+		const [event] = await eventsOn(requestId);
+		await db
+			.update(eventEndpoint)
+			.set({ kind: 'teams', channelId })
+			.where(eq(eventEndpoint.id, endpointId));
+		await db.insert(channelMessage).values({
+			endpointId,
+			kind: 'teams',
+			channelId,
+			messageId,
+			conversationId: `${channelId};messageid=${messageId}`,
+			auditSeq: event!.seq,
+			requesterId,
+			openRequestId: requestId
+		});
+		return requestId;
+	}
+
+	it('asks for a code first, then shows the message again and takes the decision', async () => {
+		const requestId = await posted();
+		expect(await text(activity('request_approve'))).toContain('Input.Text');
+		expect(await statusOf(requestId)).toBe('pending');
+
+		expect(await text(activity('link', {}, { code: 'nope' }))).toContain('wrong or has expired');
+		const { code } = await createLinkCode(db, staffId);
+		const linked = await text(activity('link', {}, { code }));
+		expect(linked).toContain('You are connected as An Approver');
+		expect(linked).toContain('request_approve');
+
+		expect(await text(activity('request_approve'))).toContain('You approved this request');
+		expect(await statusOf(requestId)).toBe('approved');
+		const event = (await eventsOn(requestId)).find((e) => e.action === 'access_request.approved');
+		expect(event!.meta).toMatchObject({ via: 'teams' });
+	});
+
+	it.each([
+		['another tenant', { conversation: { id: 'x', tenantId: 'other' } }],
+		['a tenant it contradicts', { channelData: { tenant: { id: 'other' } } }],
+		['no tenant at all', { conversation: { id: 'x' }, channelData: {} }]
+	])('refuses a click from %s', async (_case, over) => {
+		const requestId = await posted();
+		const { code } = await createLinkCode(db, staffId);
+		await answerTeams(db, activity('link', {}, { code }));
+		expect(await text(activity('request_approve', over))).toContain('does not allow this');
+		expect(await statusOf(requestId)).toBe('pending');
+	});
+
+	it('refuses a click on a card that is not where the conversation says', async () => {
+		const requestId = await posted();
+		const { code } = await createLinkCode(db, staffId);
+		await answerTeams(db, activity('link', {}, { code }));
+		for (const over of [
+			{ replyToId: '1' },
+			{ conversation: { id: channelId, tenantId: TENANT } },
+			{ conversation: { id: `${channelId};messageid=2`, tenantId: TENANT }, replyToId: '2' }
+		]) {
+			expect(await text(activity('request_approve', over))).toContain('no longer accepts');
+		}
+		expect(await statusOf(requestId)).toBe('pending');
+	});
+
+	it('ignores every other activity', async () => {
+		for (const sent of [null, {}, { type: 'message', text: 'hi' }, activity('other')]) {
+			expect(await answerTeams(db, sent)).toBeNull();
 		}
 	});
 });
