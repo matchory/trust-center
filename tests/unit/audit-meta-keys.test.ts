@@ -218,6 +218,12 @@ interface UnresolvedMeta {
 
 const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
+		file: 'src/lib/server/access/decide.ts',
+		expr: 'input.via && { via: input.via }',
+		keys: ['via'],
+		note: 'Only on a decision made from a chat message: the name of the service.'
+	},
+	{
 		file: 'src/lib/server/oauth/grants.ts',
 		expr: 'input.reason !== undefined && { reason: input.reason }',
 		keys: ['reason'],
@@ -236,7 +242,16 @@ const UNRESOLVED_META: UnresolvedMeta[] = [
 	{
 		file: 'src/lib/server/egress/endpoints.ts',
 		expr: 'meta',
-		keys: ['name', 'kind', 'patterns', 'enabled', 'reason', 'skippedBacklog', 'secretVersion'],
+		keys: [
+			'name',
+			'kind',
+			'patterns',
+			'decisions',
+			'enabled',
+			'reason',
+			'skippedBacklog',
+			'secretVersion'
+		],
 		note:
 			'recordEndpointEvent’s `meta` parameter, from its five call sites: endpoint ' +
 			'configuration, no personal data. The URL is deliberately absent — it carries a shared ' +

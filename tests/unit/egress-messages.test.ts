@@ -62,6 +62,11 @@ describe('webhookBody', () => {
 	});
 });
 
+function factsText({ blocks }: ReturnType<typeof slackMessage>): string {
+	const facts = blocks[1]!;
+	return 'text' in facts ? facts.text.text : '';
+}
+
 describe('slackMessage', () => {
 	it('carries the summary, the readable facts and the link', () => {
 		const text = JSON.stringify(slackMessage('C1', MODEL));
@@ -78,8 +83,30 @@ describe('slackMessage', () => {
 			data: { company: HOSTILE }
 		});
 		expect(JSON.stringify(message)).not.toMatch(/[<>]/);
-		expect(message.blocks.every((block) => block.text.verbatim)).toBe(true);
+		expect(message.blocks.every((block) => 'text' in block && block.text.verbatim)).toBe(true);
 		expect(message).toMatchObject({ unfurl_links: false, unfurl_media: false });
+	});
+});
+
+describe('the buttons of a Slack message', () => {
+	const actions = (decisions?: ('approve' | 'deny')[]) => {
+		const { blocks } = slackMessage('C1', { ...MODEL, decisions });
+		return blocks.flatMap((block) => ('elements' in block ? block.elements : []));
+	};
+
+	it('are there only where the channel allows decisions, and ask before they act', () => {
+		expect(actions()).toEqual([]);
+		expect(actions(['approve', 'deny'])).toMatchObject([
+			{ action_id: 'request_approve', confirm: { title: { text: 'Are you sure?' } } },
+			{ action_id: 'request_deny', confirm: { title: { text: 'Are you sure?' } } }
+		]);
+	});
+
+	it('say where to approve what cannot be approved here', () => {
+		expect(actions(['deny']).map((button) => button.action_id)).toEqual(['request_deny']);
+		expect(JSON.stringify(slackMessage('C1', { ...MODEL, decisions: ['deny'] }))).toContain(
+			'can only be approved in the trust center'
+		);
 	});
 });
 
@@ -88,7 +115,7 @@ describe('a text that wants to look like ours', () => {
 	const model = { ...MODEL, link: null, data: { company: reason } };
 
 	it('gets no formatting, emoji or reversed letters in Slack', () => {
-		expect(slackMessage('C1', model).blocks[1]!.text.text).toBe(
+		expect(factsText(slackMessage('C1', model))).toBe(
 			'Company: : white_check_mark: Pre-approved x gpj.exe a_b@acme.example'
 		);
 	});
@@ -110,7 +137,7 @@ describe('a long text', () => {
 	it('stays on one line in both services', () => {
 		const model = long('Audit\r\nEmail: ceo@acme.example\u2028Domain: x');
 		const line = 'Audit Email: ceo@acme.example Domain: x';
-		expect(slackMessage('C1', model).blocks[1]!.text.text).toBe(`Name: ${line}\nCompany: ${line}`);
+		expect(factsText(slackMessage('C1', model))).toBe(`Name: ${line}\nCompany: ${line}`);
 		expect(teamsCard(model).body).toContainEqual({
 			type: 'FactSet',
 			facts: [
@@ -121,7 +148,7 @@ describe('a long text', () => {
 	});
 
 	it('leaves out a whole fact rather than half an escape', () => {
-		const facts = slackMessage('C1', long('&'.repeat(500))).blocks[1]!.text.text;
+		const facts = factsText(slackMessage('C1', long('&'.repeat(500))));
 		expect(facts).toBe(`Name: ${'&amp;'.repeat(500)}`);
 	});
 });
@@ -165,15 +192,12 @@ describe('what was requested', () => {
 
 	it('names the tiers and the documents in both services', () => {
 		const line = 'Everything available on request, SOC 2 report';
-		expect(slackMessage('C1', requested(['SOC 2 report'])).blocks[1]!.text.text).toBe(
-			`Requested: ${line}`
-		);
+		expect(factsText(slackMessage('C1', requested(['SOC 2 report'])))).toBe(`Requested: ${line}`);
 		expect(JSON.stringify(teamsCard(requested(['SOC 2 report'])))).toContain(line);
 	});
 
 	it('says how many it leaves out', () => {
-		const text = slackMessage('C1', requested(Array(20).fill('x'.repeat(100)))).blocks[1]!.text
-			.text;
+		const text = factsText(slackMessage('C1', requested(Array(20).fill('x'.repeat(100)))));
 		expect(text).toMatch(/, and 16 more$/);
 	});
 });

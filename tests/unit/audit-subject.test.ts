@@ -324,6 +324,20 @@ describe('the audit sentence', () => {
 		);
 	});
 
+	it('says that a decision came through a chat service', () => {
+		const sentence = auditSubjectSentence(
+			row({
+				action: 'access_request.denied',
+				actorType: 'staff',
+				subjectType: 'access_request',
+				meta: { tiers: [], via: 'slack' }
+			}),
+			{},
+			EN
+		);
+		expect(sentence).toMatch(/ via Slack denied /);
+	});
+
 	describe('an event an agent made for its person', () => {
 		const agent = (action: string, over: Partial<SentenceRow> = {}) =>
 			row({

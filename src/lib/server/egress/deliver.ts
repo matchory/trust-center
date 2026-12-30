@@ -8,7 +8,13 @@ import { failure, MAX_ATTEMPTS, retryDelaySeconds, type Failure } from './client
 import { enrichEvent, type EnrichOutcome } from './enrich';
 import { endpointAction, endpointSubject } from './family';
 import { storeMessage } from './messages';
-import { destinationOf, sendEvent, type Destination, type SendOptions } from './send';
+import {
+	acceptsClicks,
+	destinationOf,
+	sendEvent,
+	type Destination,
+	type SendOptions
+} from './send';
 import type { Db } from '../db';
 
 export const CLAIM_LIMIT = 25;
@@ -80,7 +86,7 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 	// disabled.
 	const rows = (await tx.execute(sql`
 		SELECT d.id, d.endpoint_id, d.audit_seq, d.audit_id, d.attempts,
-		       e.name, e.kind, e.url, e.channel_id, e.secret_version
+		       e.name, e.kind, e.url, e.channel_id, e.secret_version, e.decisions
 		FROM event_delivery d
 		JOIN event_endpoint e ON e.id = d.endpoint_id
 		WHERE d.id = ANY(${sql.param(candidates.map((row) => row.id))}::uuid[])
@@ -98,6 +104,7 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 		url: string | null;
 		channel_id: string | null;
 		secret_version: number;
+		decisions: boolean;
 	}[];
 
 	if (rows.length === 0) return [];
@@ -126,7 +133,8 @@ export async function claimDeliveries(tx: Db): Promise<ClaimedDelivery[]> {
 			kind: row.kind,
 			url: row.url,
 			channelId: row.channel_id,
-			secretVersion: row.secret_version
+			secretVersion: row.secret_version,
+			decisions: row.decisions
 		})
 	}));
 }
@@ -215,7 +223,16 @@ export async function deliverClaimed(
 
 		if (!(await stillClaimed(db, row))) continue;
 
-		const model = { ...enriched.model, deliveryId: row.id };
+		const { endpoint } = row;
+		const decidable =
+			endpoint.kind !== 'webhook' &&
+			endpoint.decisions &&
+			acceptsClicks(options.channels, endpoint.kind);
+		const model = {
+			...enriched.model,
+			deliveryId: row.id,
+			decisions: decidable ? enriched.model.about?.decisions : undefined
+		};
 
 		const outcome = await withSpan(
 			'event deliver',

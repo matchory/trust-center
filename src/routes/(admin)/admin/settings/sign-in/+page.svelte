@@ -136,7 +136,7 @@
 								? m.admin_signed_in_session()
 								: m.admin_signed_in_no_session()}{person.agents > 0
 								? ` · ${m.admin_signed_in_agents({ count: person.agents })}`
-								: ''}
+								: ''}{person.chatAccounts > 0 ? ` · ${m.admin_signed_in_chat()}` : ''}
 						</span>
 					</div>
 					{#if person.id !== data.ownId}

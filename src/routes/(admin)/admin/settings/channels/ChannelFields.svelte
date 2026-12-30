@@ -10,11 +10,13 @@
 		name,
 		channel,
 		topics,
+		decisions,
 		field
 	}: {
 		name: string;
 		channel: string;
 		topics: readonly string[];
+		decisions: boolean;
 		field: string | null | undefined;
 	} = $props();
 
@@ -23,6 +25,7 @@
 		channel: m.admin_channels_error_channel,
 		credentials: m.admin_channels_error_credentials,
 		topics: m.admin_channels_error_topics,
+		decisions: m.admin_channels_error_decisions,
 		restored: m.admin_integrations_error_restored
 	};
 </script>
@@ -51,5 +54,20 @@
 		</label>
 	{/each}
 </fieldset>
+
+<div class="grid gap-1 text-sm">
+	<label class="flex items-start gap-2">
+		<input
+			type="checkbox"
+			name="decisions"
+			defaultChecked={decisions}
+			data-testid="channel-decisions"
+			aria-describedby="channel-decisions-hint"
+			class="mt-0.5 shrink-0"
+		/>
+		{m.admin_channels_decisions()}
+	</label>
+	<p id="channel-decisions-hint" class="pl-6 text-ink-muted">{m.admin_channels_decisions_hint()}</p>
+</div>
 
 <EndpointFormError {field} messages={ERRORS} testId="channel-error" />

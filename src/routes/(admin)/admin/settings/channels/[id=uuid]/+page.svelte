@@ -27,6 +27,7 @@
 				name={data.channel.name}
 				channel={data.channel.channelId}
 				topics={data.channel.topics}
+				decisions={data.channel.decisions}
 				field={form?.field}
 			/>
 			{#if form?.saved}

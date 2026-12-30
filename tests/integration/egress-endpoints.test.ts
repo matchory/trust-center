@@ -500,7 +500,8 @@ describe('notification channels', () => {
 	const CHANNEL = {
 		name: 'Security',
 		channel: 'https://acme.slack.com/archives/C0123456789',
-		topics: ['requests_waiting', 'nonsense']
+		topics: ['requests_waiting', 'nonsense'],
+		decisions: false
 	};
 
 	it('needs no signing key, and is no webhook', async () => {
@@ -529,6 +530,21 @@ describe('notification channels', () => {
 		await expect(
 			createChannel(db, { ...CHANNEL, channel: 'https://hooks.slack.com/x' }, actor, SLACK)
 		).rejects.toMatchObject({ field: 'channel' });
+	});
+
+	it('takes decisions only from a service that can report clicks, and records the switch', async () => {
+		const deciding = { ...CHANNEL, decisions: true };
+		await expect(createChannel(db, deciding, actor, SLACK)).rejects.toMatchObject({
+			field: 'decisions'
+		});
+		const signingSecret = 's'.repeat(32);
+		const id = await createChannel(db, deciding, actor, {
+			...SLACK,
+			channels: { slack: { botToken: 'xoxb-test', signingSecret } }
+		});
+		expect(await getChannel(db, id)).toMatchObject({ decisions: true });
+		const [event] = await db.select().from(auditEvent).where(eq(auditEvent.subjectId, id));
+		expect(event!.meta).toMatchObject({ decisions: true });
 	});
 
 	it('is not reachable through the webhook functions, nor a webhook through the channel ones', async () => {

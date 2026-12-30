@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { AuditReason } from '../../admin/audit-subject';
 import { newSecret, tokenDigest } from '../crypto/token';
 import { staffSession, staffUser } from '../db/schema';
+import { endChatAccess } from './chat-access';
 import type { Db } from '../db';
 import { revokeStaffGrants } from '../oauth/grants';
 import type { StaffRole } from './roles';
@@ -110,6 +111,7 @@ export async function endStaffAccess(
 		await tx.update(staffUser).set({ lastLoginAt: null }).where(eq(staffUser.id, input.staffId));
 		await revokeAllStaffSessions(tx as unknown as Db, input.staffId);
 		await revokeStaffGrants(tx as unknown as Db, input);
+		await endChatAccess(tx as unknown as Db, input);
 		return staff?.role;
 	});
 }

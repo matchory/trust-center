@@ -307,6 +307,8 @@ function buildSchema(compiledLocales: readonly string[]) {
 						'expected a bot token: xoxb- and then letters, digits and hyphens only'
 					)
 			),
+			// A shorter one is not Slack's, and would make a click easy to forge.
+			SLACK_SIGNING_SECRET: blankAsUndefined(z.string().min(32)),
 			TEAMS_APP_ID: blankAsUndefined(z.string().uuid()),
 			TEAMS_APP_SECRET: blankAsUndefined(z.string().min(1)),
 			TEAMS_TENANT_ID: blankAsUndefined(z.string().uuid()),
@@ -441,6 +443,13 @@ function buildSchema(compiledLocales: readonly string[]) {
 				'AUDIT_SINK_S3_ACCESS_KEY_ID',
 				'AUDIT_SINK_S3_SECRET_ACCESS_KEY'
 			);
+			if (value.SLACK_SIGNING_SECRET !== undefined && value.SLACK_BOT_TOKEN === undefined) {
+				ctx.addIssue({
+					code: 'custom',
+					path: ['SLACK_SIGNING_SECRET'],
+					message: 'needs SLACK_BOT_TOKEN: without it nothing is posted that could be clicked'
+				});
+			}
 			allOrNone('TEAMS_APP_ID', 'TEAMS_APP_SECRET', 'TEAMS_TENANT_ID');
 			allOrNone(
 				'STORAGE_S3_BUCKET',
@@ -609,7 +618,12 @@ export function parseConfig(
 			signingKey: parsed.EVENT_SIGNING_KEY,
 			allow: parsed.EVENT_EGRESS_ALLOW ?? [],
 			channels: {
-				slack: parsed.SLACK_BOT_TOKEN ? { botToken: parsed.SLACK_BOT_TOKEN } : undefined,
+				slack: parsed.SLACK_BOT_TOKEN
+					? {
+							botToken: parsed.SLACK_BOT_TOKEN,
+							signingSecret: parsed.SLACK_SIGNING_SECRET
+						}
+					: undefined,
 				teams: parsed.TEAMS_APP_ID
 					? {
 							appId: parsed.TEAMS_APP_ID,

@@ -1,7 +1,14 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { recordEvent, type Origin } from '../audit';
 import { getConfig } from '../config';
-import { accessRequest, accessRequestQuestion, outboundEmail, requester } from '../db/schema';
+import {
+	accessRequest,
+	accessRequestDocument,
+	accessRequestQuestion,
+	outboundEmail,
+	requester,
+	type ChannelKind
+} from '../db/schema';
 import { issueMagicLink, magicLinkUrl } from '../identity/magic-link';
 import { unlessPurged } from '../identity/requester';
 import { replyToAddress } from '../mail/address';
@@ -22,13 +29,15 @@ import { readSettings } from '../settings';
 import { announceStartedGrant } from './expiry';
 import { createGrant, grantDefaultDaysSetting } from './grants';
 import { countItems, resolveGrant, stillOwed } from './resolve';
-import { allInScope, honouredTiers } from './scope';
+import { allInScope, honouredTiers, requestTiers } from './scope';
 import type { AccessRequestStatus, ScopeTier } from '../../access-types';
 import type { Db } from '../db';
 
 export type Decision = 'approve' | 'deny' | 'request_info';
 
 export class DecisionRejected extends Error {}
+
+export class AgreementInScope extends DecisionRejected {}
 
 export class QuestionNotCurrent extends Error {}
 
@@ -47,6 +56,10 @@ export interface DecideRequestInput {
 	requirements: readonly RequirementChoice[];
 	questionAskedAt?: Date | null;
 	origin: Origin;
+	/** The chat service whose message carried the decision. */
+	via?: ChannelKind;
+	/** Refuses an approval that needs an agreement, instead of requiring it. */
+	refuseAgreements?: boolean;
 }
 
 interface DecidedRequest {
@@ -127,7 +140,8 @@ export async function decideRequest(
 							choices: input.requirements,
 							termDays,
 							dueDays,
-							defaultTemplateId
+							defaultTemplateId,
+							refuseAgreements: input.refuseAgreements ?? false
 						});
 		}
 
@@ -146,7 +160,8 @@ export async function decideRequest(
 				documentCount: documentIds.length,
 				requirements: decided.requirements.map(
 					(entry) => `${entry.templateId}:${entry.disposition}`
-				)
+				),
+				...(input.via && { via: input.via })
 			}
 		});
 
@@ -194,6 +209,59 @@ export async function decideRequest(
 
 	if (!outcome) throw new DecisionRejected('the requester was erased');
 	return outcome;
+}
+
+async function requestedScope(db: Db, requestId: string) {
+	const [tiers, documents] = await Promise.all([
+		requestTiers(db, requestId),
+		db
+			.select({ id: accessRequestDocument.documentId })
+			.from(accessRequestDocument)
+			.where(eq(accessRequestDocument.requestId, requestId))
+	]);
+	return { tiers, documentIds: documents.map(({ id }) => id), groupIds: [] };
+}
+
+/** Everything that was asked for and nothing else, for the default term and without an agreement. */
+export async function decideAsRequested(
+	db: Db,
+	input: {
+		requestId: string;
+		staff: DecideRequestInput['staff'];
+		decision: Extract<Decision, 'approve' | 'deny'>;
+		via: ChannelKind;
+	}
+): Promise<DecisionOutcome | null> {
+	return decideRequest(db, {
+		...input,
+		...(await requestedScope(db, input.requestId)),
+		termDays: null,
+		reason: null,
+		requirements: [],
+		refuseAgreements: true,
+		origin: {}
+	});
+}
+
+/** The tier counts by itself: while it holds no document, nothing in it requires an agreement yet. */
+const needsAgreement = (tiers: readonly string[], requirements: readonly unknown[]) =>
+	tiers.includes('nda') || requirements.length > 0;
+
+/** Whether `decideAsRequested` would approve it now. */
+export async function approvableAsRequested(db: Db, requestId: string): Promise<boolean> {
+	const scope = await requestedScope(db, requestId);
+	if (scope.documentIds.length === 0 && scope.tiers.length === 0) return false;
+	if (!(await allInScope(db, scope.documentIds))) return false;
+	try {
+		const defaultTemplateId = await defaultTemplateSetting.get(db);
+		return !needsAgreement(
+			scope.tiers,
+			await proposeRequirements(db, scope, { defaultTemplateId })
+		);
+	} catch (cause) {
+		if (cause instanceof DefaultTemplateMissing) return false;
+		throw cause;
+	}
 }
 
 /**
@@ -255,6 +323,7 @@ async function approve(
 		termDays: number;
 		dueDays: number;
 		defaultTemplateId: string | null;
+		refuseAgreements: boolean;
 	}
 ): Promise<DecidedRequest> {
 	const { documentIds, tiers, groupIds } = input.scope;
@@ -273,6 +342,9 @@ async function approve(
 		input.choices,
 		input.defaultTemplateId
 	);
+	if (input.refuseAgreements && needsAgreement(tiers, requirements)) {
+		throw new AgreementInScope('the scope needs an agreement');
+	}
 	const inert = requirements.some((entry) => entry.disposition === 'required');
 
 	const { grantId } = await createGrant(tx, {

@@ -33,7 +33,8 @@
 				(section) =>
 					section.group === group.key &&
 					sectionShownTo(section, data.staff.role) &&
-					(!section.requiresAgents || data.agentsEnabled)
+					(!section.requiresAgents || data.agentsEnabled) &&
+					(!section.requiresChat || data.chatDecisions)
 			)
 		})).filter((group) => group.sections.length > 0)
 	);

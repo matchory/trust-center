@@ -7,6 +7,7 @@ import type { RouteId } from '$app/types';
 const EXEMPT_ROUTES = new Set<string>([
 	'/auth/oauth/token',
 	'/auth/oauth/revoke',
+	'/api/chat/slack',
 	'/api/v2/[...path]',
 	'/auth/scim/Groups/[id=uuid]'
 ] satisfies RouteId[]);
