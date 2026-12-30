@@ -1370,6 +1370,8 @@ nobody can until the retention period expires. See
   neither approved nor denied.
 - Their subscription to update notifications, if that address has one, and the IP
   address and user agent on its audit events.
+- What a notification channel shows of them in Slack or Teams, shortly afterwards
+  ([§12](#messages-that-change-after-they-are-sent)).
 - Every session of theirs, with the IP address and user agent it was opened from,
   and every sign-in link sent to them.
 
@@ -1560,6 +1562,10 @@ Envelope keys are `snake_case`; keys inside `data` are `camelCase`, because
     "requestId": "9c1e5a3d-…",
     "status": "pending",
     "justification": "Vendor security review",
+    "requested": {
+      "tiers": ["request"],
+      "documents": [{ "id": "b7d0c2f4-…", "slug": "soc-2", "title": "SOC 2 report", "tier": "nda" }]
+    },
     "termDays": 90
   }
 }
@@ -1638,6 +1644,23 @@ clouds, which have addresses of their own, are not supported either.
 Messages carry no images and nothing that is loaded from elsewhere. A company
 name is free text somebody else typed, so it is escaped for each service and
 cannot mention anybody or hide a link.
+
+### Messages that change after they are sent
+
+A message about a request that waits for a decision lists what was requested. Once
+somebody decides it, wherever they do, the message says who and how. Nobody is
+notified of the change.
+
+When you erase a requester (§10), the messages that name them are replaced by a
+sentence that says so, in the channel they were posted to, even if you have
+disabled or removed that channel here since. This takes some minutes for a person
+with many messages. It is tried until it succeeds, and logged as an error once ten
+tries have failed. It needs `EVENT_EGRESS_ENABLED` and the service's credentials:
+with either gone, the messages stay as they are.
+
+Out of reach are a message whose place the service did not confirm, and what the
+service keeps of its own: older versions of a message, exports, and the
+notification on somebody's phone.
 
 ### Deduplicate on `webhook-id`, never on the body
 
@@ -1788,8 +1811,8 @@ record of record either way — nothing is lost, only un-notified.
 An event that leaves this application has left the reach of its erasure
 mechanism, the ids in `subject` and `actor` included. `purgeRequester` clears
 personal data from this database and from mail queued but not yet sent; it cannot
-reach an n8n execution history, a message in Slack or Teams, or a CRM record that
-an earlier delivery caused to be written. Those
+reach an n8n execution history or a CRM record that an earlier delivery caused to
+be written, and of a message in Slack or Teams only what is shown in the channel. Those
 are your systems, on your subprocessor list, and your Art. 17 obligation
 reaches them exactly as it reaches the HubSpot record your automation wrote.
 

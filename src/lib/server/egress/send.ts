@@ -1,6 +1,6 @@
 import { failure, postEvent, type PostOutcome } from './client';
-import { postSlack, type SlackCredentials } from './channels/slack';
-import { postTeams, type TeamsCredentials } from './channels/teams';
+import { postSlack, updateSlack, type SlackCredentials } from './channels/slack';
+import { postTeams, updateTeams, type TeamsCredentials } from './channels/teams';
 import { webhookBody } from './payload';
 import { webhookHeaders } from './secret';
 import type { ChannelKind, EndpointKind } from '../db/schema';
@@ -79,4 +79,26 @@ export async function sendEvent(
 			});
 		}
 	}
+}
+
+export async function updateMessage(
+	at: { kind: ChannelKind; channelId: string; messageId: string; conversationId: string | null },
+	model: EventModel | null,
+	options: SendOptions
+): Promise<PostOutcome> {
+	const transport = { enabled: options.enabled, allow: options.allow, lookup: options.lookup };
+	const { slack, teams } = options.channels;
+
+	if (at.kind === 'slack') {
+		if (!slack) return failure('credentials_missing');
+		return updateSlack(at, model, slack, transport, options.origins?.slack);
+	}
+	if (!teams) return failure('credentials_missing');
+	return updateTeams(
+		{ messageId: at.messageId, conversationId: at.conversationId! },
+		model,
+		teams,
+		transport,
+		{ login: options.origins?.teamsLogin, service: options.origins?.teamsService }
+	);
 }

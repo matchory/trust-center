@@ -19,7 +19,7 @@ vi.mock('../../src/lib/server/auditsink/adapters', () => ({
 }));
 vi.mock('../../src/lib/server/config', () => ({
 	getConfig: () => ({
-		egress: { enabled: true, signingKey: undefined },
+		egress: { enabled: true, signingKey: undefined, channels: {} },
 		auditSink: {
 			enabled: true,
 			batchRows: 500,

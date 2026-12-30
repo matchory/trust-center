@@ -7,6 +7,7 @@ import * as schema from '../../src/lib/server/db/schema';
 const ERASURE: Record<string, string> = {
 	access_grant: 'kept: names nobody once the requester is blanked',
 	access_request: 'kept: names nobody once its texts are blanked',
+	channel_message: 'kept until the message is blanked, then deleted; no event names one',
 	magic_link: 'deleted, and no event names one',
 	nda_acceptance: 'kept with the name; the trigger lets the purge clear its id from the log',
 	requester_session: 'deleted, and no event names one'

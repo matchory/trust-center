@@ -4,15 +4,16 @@ import { recordEgressFanout, withSpan } from '../telemetry';
 import { checkSigningKeyCanary } from './canary';
 import { claimDeliveries, deliverClaimed } from './deliver';
 import { fanOut } from './fanout';
+import { claimMessages, redrawMessages, type ClaimedMessage } from './messages';
 import type { ClaimedDelivery } from './deliver';
 import type { Db } from '../db';
 
 /** Handed to phase two of the same tick, which runs without `runJob`'s lock. */
-let claimed: ClaimedDelivery[] = [];
+let claimed: { deliveries: ClaimedDelivery[]; messages: ClaimedMessage[] } | null = null;
 
 /** Opens its own transaction: `runJob` holds its lock on another connection. */
 export async function runEgressClaim(db: Db): Promise<void> {
-	claimed = [];
+	claimed = null;
 	const config = getConfig();
 	if (!config.egress.enabled) return;
 
@@ -42,21 +43,23 @@ export async function runEgressClaim(db: Db): Promise<void> {
 			});
 		}
 
-		return claimDeliveries(tx);
+		return {
+			deliveries: await claimDeliveries(tx),
+			messages: await claimMessages(tx, config.egress.channels)
+		};
 	});
 }
 
 export async function runEgressDeliveries(db: Db): Promise<void> {
 	// Cleared before the first await, or a later tick whose phase one returned early sends it again.
 	const batch = claimed;
-	claimed = [];
-	const config = getConfig();
+	claimed = null;
+	if (!batch) return;
 
-	if (batch.length > 0) {
-		await deliverClaimed(db, batch, {
-			...config.egress,
-			baseUrl: config.baseUrl,
-			locale: config.defaultLocale
-		});
-	}
+	const { egress, baseUrl, defaultLocale: locale } = getConfig();
+	const options = { ...egress, baseUrl, locale };
+	await Promise.all([
+		deliverClaimed(db, batch.deliveries, options),
+		redrawMessages(db, batch.messages, options)
+	]);
 }

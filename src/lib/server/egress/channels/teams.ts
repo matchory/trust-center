@@ -7,7 +7,7 @@ import {
 	type PostOutcome,
 	type Transport
 } from '../client';
-import { messageFacts } from './facts';
+import { ERASED_TEXT, messageFacts, oneLine } from './facts';
 import type { EventModel } from '../model';
 
 export interface TeamsCredentials {
@@ -39,7 +39,15 @@ export function teamsCard(model: EventModel): Record<string, unknown> {
 		$schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
 		version: '1.4',
 		body: [
-			{ type: 'TextBlock', text: escapeMarkdown(model.summary), wrap: true, weight: 'Bolder' },
+			{
+				type: 'TextBlock',
+				text: escapeMarkdown(oneLine(model.summary)),
+				wrap: true,
+				weight: 'Bolder'
+			},
+			...(model.outcome
+				? [{ type: 'TextBlock', text: escapeMarkdown(model.outcome), wrap: true }]
+				: []),
 			...(facts.length > 0 ? [{ type: 'FactSet', facts }] : [])
 		],
 		...(model.link !== null
@@ -51,18 +59,28 @@ export function teamsCard(model: EventModel): Record<string, unknown> {
 /** Shown in notifications, where an escape might appear as typed: markup is left out instead. */
 const plainText = (value: string) => value.replace(/[\\[\]*_`~<>|]/g, '');
 
+const cardMessage = (summary: string, content: Record<string, unknown>) => ({
+	type: 'message',
+	summary,
+	attachments: [{ contentType: 'application/vnd.microsoft.card.adaptive', content }]
+});
+
+const eventMessage = (model: EventModel) => cardMessage(plainText(model.summary), teamsCard(model));
+
+const blankMessage = () =>
+	cardMessage(ERASED_TEXT, {
+		type: 'AdaptiveCard',
+		$schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
+		version: '1.4',
+		body: [{ type: 'TextBlock', text: ERASED_TEXT, wrap: true }]
+	});
+
 function teamsConversation(channelId: string, tenantId: string, model: EventModel) {
 	return {
 		isGroup: true,
 		tenantId,
 		channelData: { channel: { id: channelId }, tenant: { id: tenantId } },
-		activity: {
-			type: 'message',
-			summary: plainText(model.summary),
-			attachments: [
-				{ contentType: 'application/vnd.microsoft.card.adaptive', content: teamsCard(model) }
-			]
-		}
+		activity: eventMessage(model)
 	};
 }
 
@@ -118,23 +136,79 @@ export async function postTeams(
 	transport: Transport,
 	{ login = TEAMS_LOGIN, service = TEAMS_SERVICE } = {}
 ): Promise<PostOutcome> {
+	return callTeams(
+		{
+			method: 'POST',
+			url: `${service}/v3/conversations`,
+			body: teamsConversation(channelId, credentials.tenantId, model)
+		},
+		credentials,
+		transport,
+		login
+	);
+}
+
+/** A null model leaves nothing of the message but that it was erased. */
+export async function updateTeams(
+	at: { messageId: string; conversationId: string },
+	model: EventModel | null,
+	credentials: TeamsCredentials,
+	transport: Transport,
+	{ login = TEAMS_LOGIN, service = TEAMS_SERVICE } = {}
+): Promise<PostOutcome> {
+	const conversation = encodeURIComponent(at.conversationId);
+	return callTeams(
+		{
+			method: 'PUT',
+			url: `${service}/v3/conversations/${conversation}/activities/${encodeURIComponent(at.messageId)}`,
+			body: model ? eventMessage(model) : blankMessage()
+		},
+		credentials,
+		transport,
+		login
+	);
+}
+
+async function callTeams(
+	call: { method: 'POST' | 'PUT'; url: string; body: object },
+	credentials: TeamsCredentials,
+	transport: Transport,
+	login: string
+): Promise<PostOutcome> {
 	const access = await accessToken(credentials, transport, login);
 	if (!('token' in access)) return access;
 
 	const result = await request({
 		...transport,
-		url: `${service}/v3/conversations`,
-		body: JSON.stringify(teamsConversation(channelId, credentials.tenantId, model)),
+		method: call.method,
+		url: call.url,
+		body: JSON.stringify(call.body),
 		contentType: 'application/json; charset=utf-8',
-		headers: { authorization: `Bearer ${access.token}` }
+		headers: { authorization: `Bearer ${access.token}` },
+		maxAnswerBytes: READ_ANSWER_BYTES
 	});
 	if (result.kind === 'failed') return result;
 
 	const { statusCode, retryAfterSeconds } = result;
-	if (statusCode >= 200 && statusCode < 300) return { kind: 'delivered', statusCode };
+	if (statusCode >= 200 && statusCode < 300) {
+		const answer = parsedJson(result.body) as { id?: unknown; activityId?: unknown } | null;
+		return {
+			kind: 'delivered',
+			statusCode,
+			...(typeof answer?.id === 'string' &&
+				typeof answer.activityId === 'string' && {
+					message: { messageId: answer.activityId, conversationId: answer.id }
+				})
+		};
+	}
 	if (statusCode === 401) {
 		tokens.delete(tokenKey(credentials));
 		return failure('credentials_refused', { statusCode });
+	}
+	// Every other 404 may pass, and an erased person's message must not be forgotten for one.
+	const refusal = parsedJson(result.body) as { error?: { code?: unknown } } | null;
+	if (statusCode === 404 && /^(Activity|Message)NotFound/.test(String(refusal?.error?.code))) {
+		return failure('message_refused', { statusCode, retryable: false, gone: true });
 	}
 	if (statusCode === 403 || statusCode === 404) {
 		return failure('channel_unreachable', { statusCode });

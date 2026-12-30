@@ -7,6 +7,7 @@ import { recordEgressDelivery, withSpan } from '../telemetry';
 import { failure, MAX_ATTEMPTS, retryDelaySeconds, type Failure } from './client';
 import { enrichEvent, type EnrichOutcome } from './enrich';
 import { endpointAction, endpointSubject } from './family';
+import { storeMessage } from './messages';
 import { destinationOf, sendEvent, type Destination, type SendOptions } from './send';
 import type { Db } from '../db';
 
@@ -247,6 +248,7 @@ export async function deliverClaimed(
 		);
 
 		if (outcome.kind === 'delivered') {
+			await storeMessage(db, row.endpoint, model, outcome.message);
 			await db.transaction(async (tx) => {
 				// The endpoint first, everywhere: saving one locks it and then its deliveries.
 				// No audit event: it would match the endpoint's own filter and recur.
